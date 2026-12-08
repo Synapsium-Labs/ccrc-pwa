@@ -5985,7 +5985,11 @@ fi
 # input substitution such as `diff <(sort a) <(sort b)` is no feed), and a pipe continued across comment lines (`SHFED`'s lead skips up to eight
 # `#…` lines, bounded; `| # c\nbash`, `|\n  # c\n  bash`; a ninth comment line stays open). Named and left open there: `exec < <(…); bash`
 # (reading it needs state across pieces: the redirection belongs to the shell, not to a later piece), a wrapper before the shell inside `>(`
-# (`>(sudo bash)`), and more than eight comment lines after a pipe. THE CUT IS ONE LINEAR PASS (final re-review 2, N1): `cutinfo` cuts the
+# (`>(sudo bash)`), and more than eight comment lines after a pipe. FINAL FIX 4 (NB1): a pipe on a line that begins with a pipe (blanks
+# allowed) is a Markdown table row, never a pipeline (bash refuses such a line), so it feeds no shell (`fedpipe` carries two flags per segment:
+# the line began with a pipe, and the text before the pipe on its line is blank; decided per segment, no regex over the whole text). Named and
+# left open there: `echo '…' | bash # done` (a trailing comment after the fed shell) and a `|` inside the comment that follows a pipe
+# (`echo '…' | # a | b` then `bash`). THE CUT IS ONE LINEAR PASS (final re-review 2, N1): `cutinfo` cuts the
 # normed text once per `fmatch` call, not once per row, with string `split`/`join` only, no regex `split` (jq's regex split slices the
 # string by code point per piece, quadratic in the number of cuts: 12 s at 16 KB on a Markdown table naming `setup`): `\u0001` is the
 # cut mark (a `\u0001` in the text is first made `\u0002`); a `find` action word with its blanks is replaced by `fcut`, an explicit
@@ -6228,7 +6232,14 @@ def SHFED: "\\A(?:" + SP + "*#[^\n]*\n){0,8}" + RLEAD0 + RWRAP + "(?:" + NS + "*
 def SHIN: "(?:^|" + SP + ")(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)|source|\\.)(?:" + SP + "+(?:-[^" + WS + "<]*|[0-9]*(?:&>>?|>{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*|" + SP + "+[^" + WS + "&<>]" + NS + "*)|[0-9]*<&(?:[0-9]+|-))){0,8}(?:" + SP + "*(?:<<<|<\\(|<" + SP + "*<\\()|" + SP + "+[0-9]+(?:<<<|<" + SP + "*<\\())";
 def SHOUT: ">\\(" + SP + "*(?:[^" + WS + "()<>|;&]{0,64}/)?(?:bash|sh|dash|zsh|ksh)(?![A-Za-z0-9_.-])";
 def WSH: WS | gsub("\n"; "");
-def fedpipe: split("|") as $r | ([$r[0]] + ($r[1:] | map(ltrimstr("&")))) as $s | any(range(1; $s | length); . as $i | ($s[$i] | contains("sh")) and ($s[$i - 1] | test("[^" + WS + "][" + WSH + "]*\\z")) and ($s[$i] | test(SHFED)));
+def hblank: test("\\A[" + WSH + "]*\\z");
+def lastline: (split("\n") | .[-1]) // "";
+def fedpipe: split("|") as $r | ([$r[0]] + ($r[1:] | map(ltrimstr("&")))) as $s | ($s | length) as $n
+  | any(foreach range(0; $n) as $k ({S: false, P: false};
+      ($s[$k] | contains("\n")) as $nl
+      | {S: (if $k == 0 or $nl then false else (.S or .P) end),
+         P: (if $nl then ($s[$k] | lastline | hblank) elif $k == 0 then ($s[$k] | hblank) else false end)};
+      ($k + 1 < $n) and (.S | not) and ($s[$k + 1] | contains("sh")) and ($s[$k] | test("[^" + WS + "][" + WSH + "]*\\z")) and ($s[$k + 1] | test(SHFED))); .);
 def feedsin: (contains("<") and test(SHIN)) or (contains(">(") and test(SHOUT));
 def isws: . as $c | ($c >= 9 and $c <= 13) or $c == 32 or $c == 160 or $c == 5760 or ($c >= 8192 and $c <= 8202) or $c == 8232 or $c == 8233 or $c == 8239 or $c == 8287 or $c == 12288 or $c == 65279;
 def alen($a; $i): if $a[$i + 1] != 45 then 0

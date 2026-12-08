@@ -90,6 +90,17 @@ text and of kept escapes behind the four literals.
   across pieces); a wrapper before the shell inside `>(` (`>(sudo bash)`); more than eight comment lines after a pipe; and every
   item above (B3, B4, I1b, M1, M2, M5, the flag-operand wrappers).
 
+### Final fix 4 (re-review 3: NB1, and the kit-find timeout)
+
+- **NB1, closed.** A pipe on a line that begins with a pipe (blanks allowed) is a Markdown table row, never a pipeline, so it feeds
+  no shell, in both copies. A PR body with a table, a heading and a fence tagged `bash` no longer refuses on any mention of the
+  verb; five corpus rows pin it (the four shapes of the re-review and the older table, blank line, fence shape). The decision is
+  per segment from the text before the pipe on its own line, with no regex over the whole text.
+- **Named and left open (observations):** `echo '…' | bash # done` (a trailing comment after the fed shell) answers escalate, and a
+  `|` inside the comment that follows a pipe (`echo '…' | # a | b`, then the shell on the next line) does too; bash runs both.
+- The kit-find case of `session-hook-account-deny.test.ts` has its own 60 s timeout (about 100 hook calls per caller, 18.6-19.3 s
+  alone on main and 19.6-20.3 s here, against the 20 s default).
+
 What stays open, named in the comments of both copies (an accident guard: the cost of each is a form that stays approvable,
 never a wrongly forbidden one, except M1 and M5, which refuse more than bash would run):
 

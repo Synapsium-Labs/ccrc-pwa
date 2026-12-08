@@ -11579,5 +11579,26 @@
     "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
     "class": "escalate",
     "why": "guards-fix-1 final fix 4 (NB1, older shape): table, blank line, fence tagged bash, with no heading between"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' \\\n| bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (NB1 ruling): a backslash-newline joins the lines, so a pipe at the start of the next line is a real pipeline and feeds the shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' \\\n   | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (NB1 ruling): a backslash-newline then blanks then a pipe is one logical line"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' \\\n|& bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (NB1 ruling): a backslash-newline then |& is one logical line"
   }
 ]

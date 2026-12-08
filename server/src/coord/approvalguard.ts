@@ -394,7 +394,10 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  `bash 0< <(…)`), an input-duplication word in the flag run (`bash <&- <<< '…'`), a shell right after `>(`
  *  (`SHELL_OUT`: `printf '…' > >(bash)`, `… | tee >(sh)`) and a pipe continued across up to eight comment lines
  *  (`SHELL_FED`'s lead). Named and left open there: `exec < <(…); bash` (reading it needs state across pieces), a wrapper
- *  before the shell inside `>(` (`>(sudo bash)`), and a ninth comment line after a pipe. The hook cuts once with string
+ *  before the shell inside `>(` (`>(sudo bash)`), and a ninth comment line after a pipe. Final fix 4 (NB1): a pipe on a
+ *  line that begins with a pipe (blanks allowed) is a Markdown table row, never a pipeline (bash refuses such a line), so it
+ *  feeds no shell (`fedPipe`, the twin of the hook's `fedpipe`). Named and left open in both: `echo '…' | bash # done` (a
+ *  trailing comment after the fed shell) and a `|` inside the comment that follows a pipe. The hook cuts once with string
  *  splits (N1); this copy's V8 splits are linear and stay.
  *  Named and left open (B3, B4), the same as the hook's comment: `bash -s -- x` (positional words), `printf '<verb>\n' | bash`
  *  (`pruneNorm` reads `\n` in quotes as `n`), a table whose shell word is not the first cell (refused, safe), a real fed shell
@@ -441,7 +444,18 @@ const SHELL_FED = new RegExp(String.raw`^(?:\s*#[^\n]*\n){0,8}` + RUN_LEAD0 + RU
  *  A backtick, newline, `(` or `;` before a shell word is no pipe. The hook's `fedpipe` is the twin. */
 const fedPipe = (n: string): boolean => {
   const segs = n.split(/\|&?/);
-  return segs.some((s, i) => i > 0 && /[^\s][^\S\n]*$/.test(segs[i - 1] as string) && SHELL_FED.test(s));
+  // `table`: the line this pipe is on began with a pipe (a Markdown table row; bash refuses a line that begins with `|`).
+  // `blank`: the text before the pipe that follows this segment, on its line, is blank.
+  let table = false;
+  let blank = false;
+  for (let k = 0; k < segs.length; k++) {
+    const s = segs[k] as string;
+    const nl = s.includes('\n');
+    table = k === 0 || nl ? false : table || blank;
+    blank = nl ? /^[^\S\n]*$/.test(s.slice(s.lastIndexOf('\n') + 1)) : k === 0 ? /^[^\S\n]*$/.test(s) : false;
+    if (k + 1 < segs.length && !table && /[^\s][^\S\n]*$/.test(s) && SHELL_FED.test(segs[k + 1] as string)) return true;
+  }
+  return false;
 };
 const runsAtCommand = (lit: string, re: RegExp, any: RegExp) => (t: string): boolean => {
   const n = pruneNorm(t);

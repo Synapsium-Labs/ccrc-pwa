@@ -17,6 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
+import { scaled } from './timeScale.js';
 
 const HOOK = path.resolve(__dirname, '../../ccd/session-hook.sh');
 /** The one MUST-ALLOW corpus, iterated, never respelled (`account-deny.test.ts` and the plan's Step 4b read it too). */
@@ -510,6 +511,7 @@ describe('the account arm denies on every session (D-6202)', () => {
   // `-exec`/`-execdir`/`-ok`/`-okdir` or a pipe into an `xargs` writer removes or replaces every pin and route together, so it is refused
   // WHATEVER its root when a `-name`, `-iname`, `-path`, `-ipath`, `-regex` or `-iregex` predicate names `kit`, `.kit` or `.kitpin` (a word, a
   // suffix or a glob, any case). Each row stays red with the F1 row of `dmatch` deleted.
+  // About 100 hook calls per caller: measured 18.6-19.3 s alone on origin/main and 19.6-20.3 s on this branch against the 20 s default; the hook's added setup and sizing rows cost about 10 ms a call.
   it.each(CALLERS)('%s: a find with a writer, whatever its root, whose predicate names kit, .kit or .kitpin is refused, and one that does not name them stays open (Kit W2 PR B review 4491, F1)', (_c, id, extra) => {
     for (const command of [
       // the review's seven measured forms
@@ -564,7 +566,7 @@ describe('the account arm denies on every session (D-6202)', () => {
       "find ~ -name '*.kitpin' -exec cat {} \\; | xargs cat",
       "find ~ -name '*.kitpin' -exec echo {} \\; -exec cat {} \\;", "find ~ -name '*.kitpin' -exec echo 'a;b' \\; -exec cat {} \\;",
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
-  });
+  }, scaled(60_000));
 
   // Review 4491, F4: a directory-destination option of `wget` and `curl`, and an `xargs` writer after a one-step `cd` into the registry
   // directory or the store (the absolute row applied `xargsw`; the `cd` row did not). Refused here; the same word to another directory is open.
