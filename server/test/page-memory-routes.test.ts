@@ -821,13 +821,13 @@ describe('the box-wide page row cap reaches the write door', () => {
       });
       // The door hands every verdict to the store; a refused one lands nothing, and the store makes no row for it.
       expect(applied).toHaveBeenCalledTimes(1);
-      expect(applied.mock.calls[0]![2].landed).toBe(false);
+      expect(applied.mock.calls[0]![2]).toMatchObject({ kind: 'apply', landed: false });
       expect(readPage(db, { ...known, path: 'new.html' })).toBeNull();
       expect(pageCount(db)).toBe(1);
       const kept = await app.inject({ method: 'PUT', url: `${PM}?${PQ({ path: 'p1.html' })}`, payload: batch(2, DEFAULT_PLACE, [set('more', 1)]) });
       expect({ status: kept.statusCode, results: (JSON.parse(kept.body) as Rec).results }).toStrictEqual({ status: 200, results: [{ key: 'more', ok: true, rev: 2 }] });
       expect(applied).toHaveBeenCalledTimes(2);
-      expect(applied.mock.calls[1]![2].landed).toBe(true);
+      expect(applied.mock.calls[1]![2]).toMatchObject({ kind: 'apply', landed: true });
       expect(readStored(db, known).has('more')).toBe(true);
     } finally { await app.close(); }
   });
