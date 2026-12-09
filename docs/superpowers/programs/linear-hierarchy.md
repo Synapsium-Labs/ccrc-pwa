@@ -73,7 +73,7 @@ They decide every question the plan leaves open.
 | 8 | team and workspace mapping (spec §3.1): the project row's workspace, the pass over workspace and key pairs, attached issues as evidence (built, off), a coordinator's suggestion, the Overlord's link as a call made for the operator, the console | D-8808, D-8809 | #3123 | **merged** 2026-11-21 as `6c3ea2c55` (head `dbc6483eb`, by the merge queue; run 2862 closed done): three review rounds (2971, 2997, 3020); accepted at the cap, migration **116**; six follow-up tickets, one dropped as built |
 | 9 design | automatic ticket creation and team rollout | — | #3887 | **merged** 2026-11-30 as `7c57c57584`; rollout records problems without pausing |
 | 9 tickets | `w9-auto-ticket`: switch, unticketed pull requests and review notes | D-9205 to D-9208 | #3917 | **merged** 2026-12-01 as `8169ea24d3` at reviewed head `5045b3b715`; run 4388 closed done, `auto-ticket-landed` met; migration slot **146**, after Flows at **145** |
-| 9 rollout | `w9-auto-rollout`: automate the other teams after the pilot report | — | #3952 | review 4530 returned five findings; review 4544 accepted the fix with a reporting limit (call 2563). Review 4557 accepted the merge resolution at `d656242351` (call 2595). The first queue run failed `test (pwa)`; the one guarded retry (call 2599) passed PWA and failed `test (server)`. Server investigation found the identical assertion on an earlier queue run without rollout code. #3961 and #3970 landed first, taking schema slots 148 and 149. The unchanged draft still has six measured conflicts with main. Item 825 authorized one scoped repair and an independent review. The repair landed at `17a34661b4` (migration slot 168, the summary raised as O8, three test fixtures; green on CI run 48096166179). Review 5444 accepted it with D-9492 to D-9494 (call 4326). Run 4498 is at `merging`, held on the landing line until main's health is measured. Not merged; live proof pending |
+| 9 rollout | `w9-auto-rollout`: automate the other teams after the pilot report | — | #3952 | **merged** 2026-12-08 as `25877693ad` (head `17a34661b4`; run 4498 closed done 2026-12-09); `auto-rollout-landed` stays open until a team migrates live (call 4543). History: review 4530 returned five findings; review 4544 accepted the fix with a reporting limit (call 2563). Review 4557 accepted the merge resolution at `d656242351` (call 2595). The first queue run failed `test (pwa)`; the one guarded retry (call 2599) passed PWA and failed `test (server)`. Server investigation found the identical assertion on an earlier queue run without rollout code. #3961 and #3970 landed first, taking schema slots 148 and 149. The unchanged draft still has six measured conflicts with main. Item 825 authorized one scoped repair and an independent review. The repair landed at `17a34661b4` (migration slot 168, the summary raised as O8, three test fixtures; green on CI run 48096166179). Review 5444 accepted it with D-9492 to D-9494 (call 4326). Follow-ups D-9492 to D-9494: run 5575 (`w9-rollout-followups`) |
 
 ## Decisions & deviations
 
@@ -197,6 +197,14 @@ They decide every question the plan leaves open.
   bound unbuilt; hand-edited teams still rank last). Follow-up ticket `w9-rollout-followups` carries the three fixes.
   Run 4498 advanced to `merging`; its entry 1018 is pinned at `17a34661b4`, held for `health-unmeasured` (main's health
   at `5d4f0f0718` read `gh-failed`), so the PR went back to a draft (D-9115) until a read answers `ready`.
+- **2026-12-09 — rollout merged; follow-ups opened (call 4543).** #3952 merged on 2026-12-08 as `25877693ad` at the
+  reviewed head `17a34661b4`. Run 4498 closed done after the PR
+  read MERGED at that head. The code merge is not live proof: call 4543 leaves `auto-rollout-landed` open until the
+  first team after the pilot migrates live, and the pilot itself still waits on the operator's go in the console.
+  Run 5575 (wave 9, ticket `w9-rollout-followups`) was opened planned before 4498 closed, so the programme stayed
+  active; it carries D-9492 to D-9494. Mail read through 58209 (from 56715). The checkpoint's title in the plan said
+  "after a clean report", wording from before the 2026-11-30 ruling; it now reads "The first team after the pilot
+  migrates by itself, its problems recorded for the summary" (plan put, call 4595; no other plan object changed).
 - **2026-12-02 — keep Linear write attribution at the Kit gateway boundary (call 2780).** The shared proxy entry is
   the right seam, but the packet moved attribution outside the existing HTTP deadline. Asked for a revised packet
   that preserves that deadline and the route contract. Keep the write policy and journal unchanged; recommend verified
