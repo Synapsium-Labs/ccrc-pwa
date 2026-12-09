@@ -365,6 +365,46 @@ describe('the routes\' own paths', () => {
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
   });
 
+  // Put back on a settled report only while its migration reads applied (D-9492, P13).
+  const settledReport = (id: number, over: Record<string, unknown> = {}) => itemView({ id, state: 'done', action: { verb: 'linear-report', migrationId: 4 }, ...over });
+  const showReport = async (item: ReturnType<typeof itemView>, read: Promise<MigrationView>, settle: () => Promise<void>) => {
+    const store = mk();
+    act(() => store.setState({ waiting: waitingView({ items: [item] }) }));
+    vi.spyOn(api, 'migration').mockReturnValue(read);
+    render(<ItemRoute id={item.id} store={store} />);
+    await settle();
+  };
+
+  it('a settled report whose migration reads applied draws Put back and not Done', async () => {
+    await showReport(settledReport(31), Promise.resolve(migrationView({ id: 4, state: 'applied' as MigrationView['state'] })),
+      async () => { await screen.findByRole('button', { name: 'Put back' }); });
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+  });
+
+  it('a settled report whose migration reads put-back draws no Put back', async () => {
+    await showReport(settledReport(32), Promise.resolve(migrationView({ id: 4, state: 'put-back' as MigrationView['state'] })),
+      async () => { await waitFor(() => expect(document.querySelector('[data-migration-counts]')).not.toBeNull()); });
+    expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
+  });
+
+  it('a settled report whose migration read failed draws no Put back', async () => {
+    await showReport(settledReport(33), Promise.reject(new ApiError(404, { ok: false, error: 'not-found' })),
+      async () => { await screen.findByText(MIGRATION_BODY_TEXT.unread); });
+    expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
+  });
+
+  it('a settled report whose migration read is still pending draws no Put back', async () => {
+    await showReport(settledReport(34), new Promise<MigrationView>(() => undefined), async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
+  });
+
+  it('an open report whose migration read failed still draws Put back and Done', async () => {
+    await showReport(itemView({ id: 35, action: { verb: 'linear-report', migrationId: 4 } }), Promise.reject(new ApiError(404, { ok: false, error: 'not-found' })),
+      async () => { await screen.findByText(MIGRATION_BODY_TEXT.unread); });
+    expect(screen.getByRole('button', { name: 'Put back' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
+  });
+
   it('an item of another kind reads no migration', () => {
     const store = mk();
     act(() => store.setState({ waiting: waitingView({ items: [itemView({ id: 24 }), itemView({ id: 25, action: { verb: 'linear-drift', bindingId: 8 } })] }) }));

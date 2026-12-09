@@ -62,21 +62,46 @@ describe('the hierarchy items\' controls', () => {
     await waitFor(() => expect(call).toHaveBeenCalledWith(41, { act: 'put-back' }));
   });
 
-  it('a settled report shows Put back and not Done', async () => {
+  it('a settled report with an applied migration shows Put back and not Done', async () => {
     const call = sent();
-    controls({ verb: 'linear-report', migrationId: 3 }, { state: 'done' });
+    render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' })} handWords="x" migrationState="applied" />);
     expect(screen.queryByText(LINEAR_ITEM_TEXT.done)).toBeNull();
     click('Put back');
     click('Put the team back');
     await waitFor(() => expect(call).toHaveBeenCalledWith(41, { act: 'put-back' }));
   });
 
-  it('linearOf admits a settled report only, on the item page, and a settled map shows nothing', () => {
-    expect(linearOf(act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' }), 'item')).toEqual({ verb: 'linear-report', migrationId: 3 });
-    expect(linearOf(act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' }), 'row')).toBeNull();
-    expect(linearOf(act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' }), 'item')).toBeNull();
-    expect(linearOf(act({ verb: 'linear-drift', teamKey: 'AAA' } as never, { state: 'done' }), 'item')).toBeNull();
-    const { container } = render(<LinearItemControls item={act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' })} handWords="x" />);
+  it('a settled report draws nothing unless its migration reads applied (D-9492, P13)', () => {
+    for (const migrationState of [undefined, null, 'put-back', 'failed', 'proposed'] as const) {
+      const { container, unmount } = render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' })} handWords="x"
+                                                                {...(migrationState === undefined ? {} : { migrationState: migrationState as never })} />);
+      expect(container.innerHTML).toBe('');
+      unmount();
+    }
+  });
+
+  it('an open report keeps Put back and Done whatever the migration state', () => {
+    for (const migrationState of [undefined, 'failed', 'put-back'] as const) {
+      const { unmount } = render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 })} handWords="x"
+                                                     {...(migrationState === undefined ? {} : { migrationState: migrationState as never })} />);
+      expect(screen.getByRole('button', { name: 'Put back' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: LINEAR_ITEM_TEXT.done })).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('linearOf admits a settled report only while its migration is applied, on the item page, and a settled map shows nothing', () => {
+    const report = act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' });
+    expect(linearOf(report, 'item', 'applied')).toEqual({ verb: 'linear-report', migrationId: 3 });
+    expect(linearOf(report, 'item')).toBeNull();
+    expect(linearOf(report, 'item', null)).toBeNull();
+    expect(linearOf(report, 'item', 'put-back' as never)).toBeNull();
+    expect(linearOf(report, 'item', 'failed' as never)).toBeNull();
+    expect(linearOf(act({ verb: 'linear-report', migrationId: 3 }), 'item', 'failed' as never)).toEqual({ verb: 'linear-report', migrationId: 3 });
+    expect(linearOf(report, 'row', 'applied')).toBeNull();
+    expect(linearOf(act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' }), 'item', 'applied')).toBeNull();
+    expect(linearOf(act({ verb: 'linear-drift', teamKey: 'AAA' } as never, { state: 'done' }), 'item', 'applied')).toBeNull();
+    const { container } = render(<LinearItemControls item={act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' })} handWords="x" migrationState="applied" />);
     expect(container.innerHTML).toBe('');
   });
 
