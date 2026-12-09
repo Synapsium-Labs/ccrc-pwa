@@ -17,6 +17,11 @@
  * read like any other foreign one, and from the repository root below; the pwa build's inputs (the source trees it
  * compiles, the test and browser trees its typecheck includes, and its tsconfig, vite and Storybook configs) are
  * scanned for any path that resolves under docs/.
+ *
+ * A read joined from the repository root (`path.join(REPO, 'docs', ...)`) has no `..` segment, so the plain scan cannot
+ * see it. A second arm finds those through the file's root bindings and judges them for the browser leg's files: each
+ * one is an offender unless it is in the measured form (a helper called only inside `describe.runIf(MEASURE)`, or a read
+ * inside that block), which no CI leg runs. The planted cases at the end of this file pin the arm.
  */
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
@@ -51,8 +56,12 @@ function walk(dir: string, out: string[] = []): string[] {
 
 /** Every repo-relative path a file's `path.join/resolve` call or relative string literal points at. */
 function targetsOf(file: string): string[] {
-  const text = readFileSync(file, 'utf8');
-  const here = path.dirname(file);
+  return targetsOfText(path.relative(ROOT, file), readFileSync(file, 'utf8'));
+}
+
+/** The same scan over TEXT, for the file at the repo-relative path `rel`: a planted case needs no file on disk. */
+function targetsOfText(rel: string, text: string): string[] {
+  const here = path.resolve(ROOT, path.dirname(rel));
   const found = new Set<string>();
   for (const m of text.matchAll(/path\.(?:join|resolve)\(([^;]*?)\)/gs)) {
     const segs = [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map((x) => x[1] ?? x[2]);
@@ -63,6 +72,107 @@ function targetsOf(file: string): string[] {
     found.add(path.relative(ROOT, path.resolve(here, m[1])));
   }
   return [...found];
+}
+
+// A read JOINED FROM THE REPOSITORY ROOT has no `..` segment in its own call, so the scan above cannot see it:
+//   const REPO = path.resolve(import.meta.dirname, '..', '..');
+//   readFileSync(path.join(REPO, 'docs', 'conventions', 'a.html'));
+// This arm sees it. A root binding is a top-level `const NAME = path.resolve|join(<this file's directory>, <literals>)`
+// that lands inside the repository (the base is `import.meta.dirname`, `__dirname` or `here`). Every
+// `path.join|resolve(NAME, <literals>)` on a bound NAME is a read of that repo-relative path, as far as its literal
+// arguments go (it stops at the first argument that is not a literal).
+//
+// THE STATED FORM for a read behind the measure switch. A root-joined read in a file the browser leg runs is admitted
+// only when the file imports `MEASURE` from `./measurement` AND the read sits
+//   (a) inside a top-level `describe.runIf(MEASURE)(` block, meaning the text from a line that starts with
+//       `describe.runIf(MEASURE)(` to the first later line that is exactly `});`, or
+//   (b) inside a top-level helper (`const NAME =` or `function NAME` at the start of a line, not exported) whose every
+//       use of `NAME` elsewhere in the file is a call `NAME(` inside such a block, with at least one call.
+// Anything else is a read the leg makes at import or in an unswitched case, so it is an offender. No CI leg sets
+// `CCRC_MEASURE`, so a read in the measured form never runs there.
+const ROOT_BINDING = /^const\s+(\w+)\s*=\s*path\.(?:resolve|join)\(\s*(?:import\.meta\.dirname|__dirname|here)\s*((?:,\s*(?:'[^'\n]*'|"[^"\n]*")\s*)*),?\s*\)\s*;/gm;
+const MEASURE_IMPORT = /^import\s*\{[^}]*\bMEASURE\b[^}]*\}\s*from\s*['"]\.\/measurement(?:\.js)?['"]/m;
+const LITERAL = /'([^'\n]*)'|"([^"\n]*)"/g;
+
+interface RootRead { target: string; offset: number }
+
+/** Every root-joined read in `text` (the file at repo-relative `rel`), with the character offset of its call. */
+function rootJoinedReads(rel: string, text: string): RootRead[] {
+  const here = path.resolve(ROOT, path.dirname(rel));
+  const bound = new Map<string, string>();
+  for (const m of text.matchAll(ROOT_BINDING)) {
+    const segs = [...m[2]!.matchAll(LITERAL)].map((x) => x[1] ?? x[2]!);
+    const dir = path.relative(ROOT, path.resolve(here, ...segs));
+    if (dir === '..' || dir.startsWith(`..${path.sep}`) || path.isAbsolute(dir)) continue;
+    bound.set(m[1]!, dir);
+  }
+  const reads: RootRead[] = [];
+  for (const m of text.matchAll(/path\.(?:join|resolve)\(\s*(\w+)\s*((?:,\s*(?:'[^'\n]*'|"[^"\n]*")\s*)*)/g)) {
+    const dir = bound.get(m[1]!);
+    if (dir === undefined) continue;
+    const segs = [...m[2]!.matchAll(LITERAL)].map((x) => x[1] ?? x[2]!);
+    const target = path.relative(ROOT, path.resolve(ROOT, dir, ...segs));
+    if (target === '' || target === '..' || target.startsWith(`..${path.sep}`)) continue;
+    reads.push({ target, offset: m.index });
+  }
+  return reads;
+}
+
+/** The character ranges of the top-level measured blocks: from a `describe.runIf(MEASURE)(` line to the next `});` line. */
+function measuredBlocks(text: string): Array<[number, number]> {
+  const lines = text.split('\n');
+  const starts: number[] = [];
+  let at = 0;
+  for (const l of lines) { starts.push(at); at += l.length + 1; }
+  const blocks: Array<[number, number]> = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i]!.startsWith('describe.runIf(MEASURE)(')) continue;
+    let j = i + 1;
+    while (j < lines.length && lines[j] !== '});') j++;
+    blocks.push([starts[i]!, j < lines.length ? starts[j]! + 3 : text.length]);
+  }
+  return blocks;
+}
+
+/** The character ranges of the top-level, unexported helpers: a `const NAME =` or `function NAME` line, to the line before the next
+ *  line at column 0 that is not a continuation (blank, indented, or starting `}`, `)` or `]`). */
+function helperRanges(text: string): Array<{ name: string; from: number; to: number }> {
+  const lines = text.split('\n');
+  const starts: number[] = [];
+  let at = 0;
+  for (const l of lines) { starts.push(at); at += l.length + 1; }
+  const out: Array<{ name: string; from: number; to: number }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(?:const\s+(\w+)\s*=|function\s+(\w+))/.exec(lines[i]!);
+    if (m === null) continue;
+    let j = i + 1;
+    while (j < lines.length && /^(?:$|[\s})\]])/.test(lines[j]!)) j++;
+    out.push({ name: (m[1] ?? m[2])!, from: starts[i]!, to: j < lines.length ? starts[j]! : text.length });
+  }
+  return out;
+}
+
+/** Whether the root-joined read at `offset` is in the measured form (see the stated form above). */
+function inMeasuredForm(text: string, offset: number): boolean {
+  if (!MEASURE_IMPORT.test(text)) return false;
+  const blocks = measuredBlocks(text);
+  const inBlock = (o: number): boolean => blocks.some(([a, b]) => o >= a && o < b);
+  if (inBlock(offset)) return true;
+  const helper = helperRanges(text).find((h) => offset >= h.from && offset < h.to);
+  if (helper === undefined) return false;
+  let calls = 0;
+  for (const m of text.matchAll(new RegExp(`\\b${helper.name}\\b`, 'g'))) {
+    if (m.index >= helper.from && m.index < helper.to) continue;
+    // A use that is not a call, or a call outside a measured block, spoils the form.
+    if (text[m.index + helper.name.length] !== '(' || !inBlock(m.index)) return false;
+    calls++;
+  }
+  return calls > 0;
+}
+
+/** The root-joined reads of `text` that are NOT in the measured form: each one the browser leg may make in CI. */
+function unmeasuredRootReads(rel: string, text: string): string[] {
+  return rootJoinedReads(rel, text).filter((r) => !inMeasuredForm(text, r.offset)).map((r) => r.target);
 }
 
 /** A relative module specifier in an import, a re-export, a dynamic import or a require. */
@@ -108,14 +218,20 @@ function stripJsonComments(text: string): string {
 
 /** Every finding of `files` whose target `pkg` would skip on: a read the reach list does not know about. */
 function offendersOf(files: string[], pkgs: string[]): string[] {
+  return files.flatMap((file) => offendersOfText(path.relative(ROOT, file), readFileSync(file, 'utf8'), pkgs));
+}
+
+/** The same judgement over TEXT, for the file at the repo-relative path `rel`. The browser leg's files (those of `browser` or
+ *  `pwa-build`) are judged on the root-joined reads outside the measured form as well as on `targetsOfText`. */
+function offendersOfText(rel: string, text: string, pkgs: string[]): string[] {
+  const targets = new Set(targetsOfText(rel, text));
+  if (pkgs.some((p) => p === 'browser' || p === 'pwa-build')) for (const t of unmeasuredRootReads(rel, text)) targets.add(t);
   const offenders: string[] = [];
-  for (const file of files) {
-    for (const target of targetsOf(file)) {
-      if (target.startsWith('..')) continue;
-      const probe = existsSync(path.join(ROOT, target)) && statSync(path.join(ROOT, target)).isDirectory() ? `${target}/x` : target;
-      for (const pkg of pkgs) {
-        if (skipsTests(pkg, [probe])) offenders.push(`${path.relative(ROOT, file)} reads ${target}, foreign to ${pkg}`);
-      }
+  for (const target of targets) {
+    if (target.startsWith('..')) continue;
+    const probe = existsSync(path.join(ROOT, target)) && statSync(path.join(ROOT, target)).isDirectory() ? `${target}/x` : target;
+    for (const pkg of pkgs) {
+      if (skipsTests(pkg, [probe])) offenders.push(`${rel} reads ${target}, foreign to ${pkg}`);
     }
   }
   return offenders;
@@ -228,5 +344,58 @@ describe('the reach list follows what the tests read across trees', () => {
     const all = TREES.filter((t) => t.dir.startsWith('pwa/')).flatMap((t) => walk(path.join(ROOT, t.dir))).flatMap(targetsOf);
     expect(all.some((t) => t.startsWith('server/test/fixtures/panes'))).toBe(true);
     expect(all).toContain('server/src/laneSchedule.ts');
+  });
+
+  // The root-joined arm. Guard the guard: it must see the lab page's read, in the measured form, or it went blind.
+  it('root-joined reads: sees the lab case\'s read of docs/ and admits it in the measured form', () => {
+    const rel = 'pwa/browser/docs-lab-pages.browser.test.ts';
+    const text = readFileSync(path.join(ROOT, rel), 'utf8');
+    const reads = rootJoinedReads(rel, text);
+    expect(reads.filter((r) => r.target === 'docs' || r.target.startsWith('docs/')).length,
+      'the arm no longer sees the lab case\'s read of docs/ — it went blind').toBeGreaterThan(0);
+    expect(reads.filter((r) => !inMeasuredForm(text, r.offset)), 'the lab case\'s read left the measured form').toEqual([]);
+    expect(offendersOfText(rel, text, ['browser', 'pwa-build'])).toEqual([]);
+  });
+
+  describe('root-joined reads: planted cases, judged by the functions the tree uses', () => {
+    const REL = 'pwa/browser/planted.browser.test.ts';
+    const BIND = "const REPO = path.resolve(import.meta.dirname, '..', '..');";
+    const MEASURE_IMPORT_LINE = "import { MEASURE } from './measurement';";
+    const READ = "readFileSync(path.join(REPO, 'docs', 'conventions', 'a.html'))";
+    const HELPER = "const labFile = (n: string) => readFileSync(path.join(REPO, 'docs', n));";
+    const planted = (...lines: string[]): string => `${lines.join('\n')}\n`;
+    const judged = (text: string): string[] => offendersOfText(REL, text, ['browser']);
+
+    it('P1: a root-joined read at the top level is an offender, foreign to browser', () => {
+      expect(judged(planted(BIND, `const x = ${READ};`))).toEqual([`${REL} reads docs/conventions/a.html, foreign to browser`]);
+    });
+
+    it('P2: the same read inside the measured block, with the import, is admitted', () => {
+      expect(judged(planted(MEASURE_IMPORT_LINE, BIND, "describe.runIf(MEASURE)('x', () => {", `  const x = ${READ};`, '});'))).toEqual([]);
+    });
+
+    it('P3: a helper called only inside the measured block is admitted, and one call at the top level makes it an offender', () => {
+      const block = ["describe.runIf(MEASURE)('x', () => {", "  const y = labFile('a.html');", '});'];
+      expect(judged(planted(MEASURE_IMPORT_LINE, BIND, HELPER, '', ...block))).toEqual([]);
+      expect(judged(planted(MEASURE_IMPORT_LINE, BIND, HELPER, '', "const z = labFile('b.html');", '', ...block)))
+        .toEqual([`${REL} reads docs, foreign to browser`]);
+    });
+
+    it('P3b: a helper never called, or used without a call, is an offender', () => {
+      expect(judged(planted(MEASURE_IMPORT_LINE, BIND, HELPER))).toHaveLength(1);
+      expect(judged(planted(MEASURE_IMPORT_LINE, BIND, HELPER, '', "describe.runIf(MEASURE)('x', () => {", '  const y = [1].map(labFile);', '});')))
+        .toHaveLength(1);
+    });
+
+    it('P4: the measured block without the MEASURE import from ./measurement is an offender', () => {
+      expect(judged(planted(BIND, "describe.runIf(MEASURE)('x', () => {", `  const x = ${READ};`, '});'))).toHaveLength(1);
+      expect(judged(planted("import { MEASURE } from './elsewhere';", BIND, "describe.runIf(MEASURE)('x', () => {", `  const x = ${READ};`, '});')))
+        .toHaveLength(1);
+    });
+
+    it('P5: a read that resolves under pwa/src/docs is not a read of docs/', () => {
+      expect(judged(planted(BIND, "const a = path.join(import.meta.dirname, '..', 'src', 'docs', 'x.ts');",
+        "const b = path.join(REPO, 'pwa', 'src', 'docs');"))).toEqual([]);
+    });
   });
 });
