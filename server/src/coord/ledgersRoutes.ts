@@ -1154,8 +1154,8 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
       // record theirs. No step-up: the uuid comes from the registry, never the caller; only the item's own programme moves;
       // and only while the registry row is the incarnation the item is about (the PR argues it).
       const actor: ProgrammeActor = deps.authEnabled ? { kind: 'operator', id: deviceActor(deps.sessionAuth(req).device) } : OPERATOR_UNMEASURED;
-      return Promise.all([ports.registryUuidOf(peek.raisedBy), ports.registryIncarnationOf(peek.raisedBy)])
-        .then(([registry, registryIncarnation]) => tickItem(reply, coord, id, body, { registry, registryIncarnation, actor }));
+      return ports.registryRowOf(peek.raisedBy)
+        .then(({ registry, registryIncarnation }) => tickItem(reply, coord, id, body, { registry, registryIncarnation, actor }));
     }
     return tickItem(reply, coord, id, body, undefined);
   });
@@ -1197,10 +1197,10 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     const res = tickNow(coord, id, answer, plan, now, renewal);
     // A refused rebind refuses the tick (`tickRebindVerdict`, decided once in L1, review A4): nothing was written and the item
     // stays open; the answer names the reason, which the console words.
-    if (!res.ok && res.why === LEDGER_ROUTE_REFUSALS.renewalRebindRefused) {
+    if (!res.ok && 'verdict' in res) {
       const v: Extract<TickRebindVerdict, { kind: 'refuse' }> = res.verdict;
       console.warn(`ccrc-server: tick of item ${id} refused: the renewed coordinator's programme could not be rebound (${v.why}: ${v.detail})`);
-      return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.renewalRebindRefused, { why: v.why, detail: `item ${id} was not ticked: ${v.detail}` });
+      return refuseRoute(reply, v.code, { why: v.why, detail: `item ${id} was not ticked: ${v.detail}` });
     }
     if (!res.ok) return refuseRoute(reply, res.why, { detail: `item ${id} cannot be ticked from here` });
     deps.bus.emit('waiting');

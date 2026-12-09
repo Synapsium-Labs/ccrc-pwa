@@ -120,3 +120,20 @@ export async function registryIncarnationOf(io: FleetIO, cfg: CcrcConfig, id: st
   if (read.kind === 'value') return { kind: 'measured', incarnation: read.v };
   return read.kind === 'absent' ? { kind: 'absent' } : { kind: 'unmeasured', detail: `${id}'s registry incarnation could not be read` };
 }
+
+/**
+ * The registry row's conversation uuid and its incarnation as ONE reading (D-9495, review F3). They live in two files (`$REG/<id>`
+ * and `$REG/<id>.generation`), so the uuid is read between two reads of the incarnation: when those two differ, the row was
+ * recreated during the reading, and the incarnation answers `unmeasured`, so one row's incarnation is never paired with
+ * another's uuid. (A row recreated twice to the same incarnation between the reads is not seen; an incarnation is a fresh uuid.)
+ */
+export async function registryRowOf(io: FleetIO, cfg: CcrcConfig, id: string):
+  Promise<{ readonly registry: RegistryUuidRead; readonly registryIncarnation: IncarnationRead }> {
+  const before = await registryIncarnationOf(io, cfg, id);
+  const registry = await registryUuidOf(io, cfg, id);
+  const after = await registryIncarnationOf(io, cfg, id);
+  const same = before.kind === after.kind
+    && (before.kind !== 'measured' || (after.kind === 'measured' && before.incarnation === after.incarnation));
+  return { registry, registryIncarnation: same ? before
+    : { kind: 'unmeasured', detail: `${id}'s registry row changed while it was read (its incarnation moved), so its uuid is not that row's` } };
+}

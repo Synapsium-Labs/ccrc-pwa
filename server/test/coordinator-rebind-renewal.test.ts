@@ -11,6 +11,7 @@ import { genExpectOf, stepGeneration, type GenRow } from '../src/continuity/cont
 import { GEN_ACTIVE } from '../src/continuity/generationMachine.js';
 import { generationsPass, type EmptyTries, type GenerationsDeps, type RegistryFacts } from '../src/continuity/generationsLane.js';
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
+import { mintInTx } from '../src/coord/programmeLifecycleStore.js';
 import { snapshotFactsJson } from '../src/continuity/card.js';
 import type { CardFacts } from '../../shared/continuity-card.js';
 import { fakeTime, FAKE_T0, type FakeTime } from './fakeTime.js';
@@ -256,6 +257,54 @@ describe('the go-live rebind: a renewed generation that proves its conversation 
     expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
     expect(l.logs.some((x) => x.includes('was not rebound (registry-unmeasurable'))).toBe(true);
   });
+
+  it('F1: a planted start of the old row\'s conversation under the recreated row is never proven, so a later renewal moves nothing', () => {
+    const U3 = '33333333-3333-4333-8333-333333333333';
+    const l = lane();
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    renew(l, U2, INC_REUSED);
+    proveGeneration(l, U2);
+    // The recreated row reports a startup naming the OLD row's conversation (a start report is stored as sent; the registry
+    // still reads U2), so generation 3 is minted under the new row with conversation U1. It never reads its card as U1.
+    l.t.advance(30_000);
+    l.start('startup', U1, INC_REUSED);
+    l.pass();
+    expect(l.gen()).toMatchObject({ n: 3, state: 'carded' });
+    renew(l, U3, INC_REUSED);
+    proveGeneration(l, U3);
+    l.pass();
+    l.pass();
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(l.logs).toContain(`ccrc-server: generations: generation ${l.gen().id} went live: nothing of ${COORD}'s programmes moved (not-in-lineage)`);
+  });
+
+  // Review F2: an unfiled placeholder is not a rebind candidate. A /clear's conversation that owns nothing is given one; the
+  // renewal that follows moves the real programme only, and the placeholder stays where it is, never withdrawn, whatever its
+  // slug sorts before or after.
+  for (const slug of ['a-ph', 'z-ph']) {
+    it(`F2: go-live with a real programme on U1 and the unfiled placeholder ${slug} on U2 moves the programme only`, () => {
+      const U3 = '33333333-3333-4333-8333-333333333333';
+      const l = lane();
+      l.start('startup', U1);
+      proveGeneration(l, U1);
+      restart(l, U2, 'clear');
+      proveGeneration(l, U2);
+      l.s.db.exec('BEGIN');
+      const m = mintInTx(l.s.db, { slug, title: 'ph', state: 'active', placeholder: 'unfiled', actor: OPERATOR, why: 'fixture',
+        coordinator: { session: COORD, uuid: U2 } }, 2);
+      l.s.db.exec('COMMIT');
+      expect(m).toMatchObject({ ok: true });
+      renew(l, U3);
+      proveGeneration(l, U3);
+      l.pass();
+      l.pass();
+      expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U3 });
+      expect(l.s.db.prepare('SELECT placeholder, coordinator, coordinatorUuid FROM programs WHERE slug = ?').get(slug))
+        .toEqual({ placeholder: 'unfiled', coordinator: COORD, coordinatorUuid: U2 });
+      expect(l.logs.filter((x) => x.includes('not rebound'))).toEqual([]);
+    });
+  }
 
   it('a binding whose uuid is no earlier conversation of the session (a reused id the lane never saw) is never moved', () => {
     const l = lane();

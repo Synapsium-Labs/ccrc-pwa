@@ -27,7 +27,7 @@ describe('decideIncarnationRebind (L1)', () => {
   const INC = { kind: 'measured' as const, incarnation: 'inc-1' };
   const LINEAGE = { kind: 'measured' as const, incarnation: 'inc-1', conversations: ['u-0', 'u-1'] };
   const op = (o: Partial<Extract<RebindProof, { kind: 'operator' }>> = {}): RebindProof =>
-    ({ kind: 'operator', program: 'prog-a', registryIncarnation: INC, itemLineage: LINEAGE, ...o });
+    ({ kind: 'operator', program: 'prog-a', registryIncarnation: INC, itemLineage: LINEAGE, placeholderBound: false, ...o });
   const reg = (uuid: string) => ({ kind: 'measured' as const, uuid });
   it('refuses an unmeasured registry and a missing row as two words, and moves nothing', () => {
     expect(decideIncarnationRebind({ session: 'lane-a', registry: { kind: 'unmeasured', detail: 'd' }, bound, proof: op() }))
@@ -62,6 +62,12 @@ describe('decideIncarnationRebind (L1)', () => {
     // Only the item's programme is asked, so another programme's binding on the old row is never the reason.
     expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-3'), bound, proof: op() }))
       .toEqual({ kind: 'rebind', toUuid: 'u-3', moves: [{ slug: 'prog-a', fromUuid: 'u-1' }] });
+  });
+  it('the operator\'s proof refuses an item whose programme is an unfiled placeholder bound to the session, before any read (review F2)', () => {
+    for (const registry of [reg('u-2'), { kind: 'unmeasured' as const, detail: 'd' }]) {
+      expect(decideIncarnationRebind({ session: 'lane-a', registry, bound: [], proof: op({ placeholderBound: true }) }))
+        .toMatchObject({ kind: 'refuse', why: 'programme-placeholder' });
+    }
   });
   it('the operator\'s proof answers nothing to do before any refusal that only gates a move (review A2, A3, A4)', () => {
     const unreadable = { kind: 'unmeasured' as const, detail: 'd' };
@@ -119,10 +125,15 @@ describe('tickRebindVerdict (L1, review A4): the tick stands only when its rebin
       [{ slug: 'prog-a', result: { ok: true } }])).toEqual({ kind: 'stand' });
   });
   it('refuses on any policy refusal and on any write the writer refused, naming it', () => {
-    expect(tickRebindVerdict({ kind: 'refuse', why: 'incarnation-changed', detail: 'd' }, [])).toEqual({ kind: 'refuse', why: 'incarnation-changed', detail: 'd' });
+    expect(tickRebindVerdict({ kind: 'refuse', why: 'incarnation-changed', detail: 'd' }, []))
+      .toEqual({ kind: 'refuse', code: 'rebind-refused', why: 'incarnation-changed', detail: 'd' });
     expect(tickRebindVerdict({ kind: 'rebind', toUuid: 'u-2', moves: [{ slug: 'prog-a', fromUuid: 'u-1' }] },
       [{ slug: 'prog-a', result: { ok: false, kind: 'owns-another-programme', by: 'prog-b' } }]))
-      .toEqual({ kind: 'refuse', why: 'owns-another-programme', detail: 'prog-a was not rebound (owns-another-programme prog-b)' });
+      .toEqual({ kind: 'refuse', code: 'rebind-refused', why: 'owns-another-programme', detail: 'prog-a was not rebound (owns-another-programme prog-b)' });
+  });
+  it('a placeholder\'s refusal answers its own route word, so the console says to file it first (review F2)', () => {
+    expect(tickRebindVerdict({ kind: 'refuse', why: 'programme-placeholder', detail: 'd' }, []))
+      .toEqual({ kind: 'refuse', code: 'rebind-placeholder', why: 'programme-placeholder', detail: 'd' });
   });
 });
 

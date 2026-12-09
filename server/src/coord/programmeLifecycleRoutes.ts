@@ -50,9 +50,10 @@ export interface ProgrammeDoorPorts {
   /** The registry's reading of one session's conversation uuid now (`attribution.ts#registryUuidOf`): the tick of a degraded
    *  renewal's item rebinds the renewed session's programme to it (D-9495). */
   readonly registryUuidOf: (session: string) => Promise<RegistryUuidRead>;
-  /** The registry row's incarnation now (`attribution.ts#registryIncarnationOf`): that tick binds only while it is the
-   *  incarnation of the generation the item is about (D-9495, review A3). */
-  readonly registryIncarnationOf: (session: string) => Promise<IncarnationRead>;
+  /** The registry row's conversation uuid and incarnation now, from one bracketed read (`attribution.ts#registryRowOf`): that
+   *  tick binds only while the row is the incarnation the item is about, and a row recreated between the two reads is
+   *  unmeasured, never one row's incarnation paired with another's uuid (review F3). */
+  readonly registryRowOf: (session: string) => Promise<{ readonly registry: RegistryUuidRead; readonly registryIncarnation: IncarnationRead }>;
 }
 
 export interface ProgrammeDoorDeps {

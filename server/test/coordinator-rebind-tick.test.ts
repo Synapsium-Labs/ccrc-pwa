@@ -14,6 +14,10 @@ import { MAIL_TOKEN_HEADER } from '../src/coord/token.js';
 import { degradedItemTitle } from '../src/continuity/renewalActs.js';
 import { RENEWAL_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
 import { genExpectOf } from '../src/continuity/continuityStore.js';
+import { snapshotFactsJson } from '../src/continuity/card.js';
+import type { CardFacts } from '../../shared/continuity-card.js';
+import type { GenerationOutcome } from '../../shared/continuity.js';
+import type { MeasuredRead } from '../src/io.js';
 import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import { ID_GATE_TOKEN, recorder, seedRow } from './idGateFixture.js';
 import { testDeps } from './helpers.js';
@@ -28,15 +32,32 @@ const NEW = 'u-lane-a-renewed';
 const INC = 'aaaaaaaa-0000-4000-8000-000000000001';
 const INC_REUSED = 'bbbbbbbb-0000-4000-8000-000000000002';
 
-interface Rig { app: FastifyInstance; coord: CoordStore; home: string; cookie: string | null }
+interface Rig {
+  app: FastifyInstance; coord: CoordStore; home: string; cookie: string | null;
+  /** Contents the next reads of `$REG/lane-a.generation` answer, in order, before the file is read again (review F3). */
+  incarnationReads: string[];
+}
 const PASS = 'correct horse battery staple';
 const FAST: ScryptParams = { n: 1024, r: 8, p: 1, keylen: 32 };
 
-/** lane-a's generations 1 (conversation OLD) and 2 (the renewal, conversation NEW), of registry row incarnation `inc` (generation
- *  1 of `inc1` when given: a row recreated between them): the item the tests raise is about generation 2. */
-function seedGenerations(coord: CoordStore, inc2: string | null, inc1: string | null = inc2): void {
+/** One generation of lane-a as the fixture mints it: its conversation, the outcome the mint records on the one before it, its
+ *  row incarnation, and whether it was proven (`proven`) and its own conversation read its card after its start (`read`), as a
+ *  walk through probing leaves it. The lineage counts a conversation only when both hold (review F1). */
+interface GenSeed { readonly uuid: string; readonly outcome: GenerationOutcome; readonly inc: string | null; readonly proven: boolean; readonly read: boolean }
+
+const SNAPSHOT_FACTS: CardFacts = {
+  sessionId: 'lane-a', role: 'coordinator', roleWhy: 'it claims a run', at: 0,
+  runs: { kind: 'read', value: [] }, ledger: { kind: 'read', value: [] }, claims: { kind: 'read', value: [] }, intent: { kind: 'read', value: true },
+  itemsRaised: { kind: 'read', value: [] }, mailOutstanding: { kind: 'read', value: [] }, mailMore: false, notes: { kind: 'read', value: [] },
+  checkpoint: { kind: 'read', value: null }, history: { kind: 'read', value: { verb: 'ccrc history describe', node: null } },
+  timers: { kind: 'read', value: [] },
+};
+
+/** lane-a's generations, in order (by default 1, conversation OLD, proven; and 2, the degraded renewal, conversation NEW, not
+ *  proven): the item the tests raise is about the last one. Proven marks and card reads are written after every mint. */
+function seedGenerations(coord: CoordStore, gens: readonly GenSeed[]): void {
   let n = 0;
-  for (const [uuid, outcome, inc] of [[OLD, 'woken', inc1], [NEW, 'renewed', inc2]] as const) {
+  for (const { uuid, outcome, inc } of gens) {
     n += 1;
     const st = coord.insertStart({ sessionId: 'lane-a', reportId: `r-${n}`, uuid, source: 'startup', model: 'claude-opus-5-5',
       rowIncarnation: inc, reportedAt: n, receivedAt: n });
@@ -49,12 +70,26 @@ function seedGenerations(coord: CoordStore, inc2: string | null, inc1: string | 
       mono: 1_000, proc: 'p1', now: n }, old === undefined ? null : genExpectOf(old), true);
     if (!m.ok) throw new Error('not minted');
   }
+  gens.forEach((g, i) => {
+    const n = i + 1;
+    const start = coord.db.prepare("SELECT s.receivedAt AS at FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId "
+      + "WHERE g.sessionId = 'lane-a' AND g.n = ?").get(n) as { at: number };
+    if (g.proven) coord.db.prepare("UPDATE continuity_generations SET proven = 1 WHERE sessionId = 'lane-a' AND n = ?").run(n);
+    if (g.read) {
+      const id = `snap-${n}`;
+      const hash = `${'a'.repeat(60)}${String(1000 + n)}`;
+      if (!coord.insertSnapshot({ id, sessionId: 'lane-a', at: start.at, facts: snapshotFactsJson(SNAPSHOT_FACTS), hash }).ok) throw new Error('snapshot');
+      if (!coord.insertCardRead({ sessionId: 'lane-a', uuid: g.uuid, snapshotId: id, hash, pages: 1, at: start.at }).ok) throw new Error('read');
+    }
+  });
 }
+const PROVEN = { proven: true, read: true } as const;
+const UNPROVEN = { proven: false, read: false } as const;
 
 /** prog-a is bound to lane-a under its OLD conversation (its first run opened it); the registry now reads lane-a under NEW,
  *  as row incarnation `regInc` (null: no `.generation` file); lane-a's generations recorded `genInc`. */
 async function rig(registryUuid: string = NEW,
-  o: { regInc?: string | null; genInc?: string | null; gen1Inc?: string | null; armed?: boolean } = {}): Promise<Rig> {
+  o: { regInc?: string | null; genInc?: string | null; gen1Inc?: string | null; gens?: readonly GenSeed[]; armed?: boolean } = {}): Promise<Rig> {
   const home = mkTmp('ccrc-rebind-tick-');
   const regInc = o.regInc === undefined ? INC : o.regInc;
   seedRow(home, 'lane-a', { uuid: registryUuid, ...(regInc === null ? {} : { generation: regInc }) });
@@ -63,9 +98,16 @@ async function rig(registryUuid: string = NEW,
   if (armed) writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine(PASS, FAST, 1)}\n`, { mode: 0o600 });
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   const genInc = o.genInc === undefined ? INC : o.genInc;
-  seedGenerations(coord, genInc, o.gen1Inc === undefined ? genInc : o.gen1Inc);
+  seedGenerations(coord, o.gens ?? [{ uuid: OLD, outcome: 'woken', inc: o.gen1Inc === undefined ? genInc : o.gen1Inc, ...PROVEN },
+    { uuid: NEW, outcome: 'renewed', inc: genInc, ...UNPROVEN }]);
   const base = testDeps(home, recorder().run);
-  app = await buildServer({ ...base, cfg: { ...base.cfg, authEnabled: armed }, mailToken: ID_GATE_TOKEN, coord }, new Bus());
+  const incarnationReads: string[] = [];
+  const io = Object.create(base.io) as typeof base.io;
+  io.readFileMeasured = (p: string, ...rest: [number?, AbortSignal?]): Promise<MeasuredRead> => {
+    const next = p.endsWith(`${path.sep}lane-a.generation`) ? incarnationReads.shift() : undefined;
+    return next === undefined ? base.io.readFileMeasured(p, ...rest) : Promise.resolve({ ok: true, content: next } as MeasuredRead);
+  };
+  app = await buildServer({ ...base, io, cfg: { ...base.cfg, authEnabled: armed }, mailToken: ID_GATE_TOKEN, coord }, new Bus());
   let cookie: string | null = null;
   if (armed) {
     const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { passphrase: PASS } });
@@ -76,12 +118,12 @@ async function rig(registryUuid: string = NEW,
   }
   coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 1, waveOf: null, claimedBy: 'lane-a', claimedByUuid: OLD });
   expect(coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: OLD });
-  return { app, coord, home, cookie };
+  return { app, coord, home, cookie, incarnationReads };
 }
 
 /** The degraded renewal's item exactly as `renewalActs.ts#raiseDegraded` raises it: `ccrc`'s raise in lane-a's name. */
-const raiseDegraded = (r: Rig, actor: 'ccrc' | 'coordinator' = 'ccrc', program = 'prog-a'): number => r.coord.raiseItem({
-  program, runId: null, raisedBy: 'lane-a', kind: 'do', title: degradedItemTitle('lane-a', 2, 'probes failed twice'),
+const raiseDegraded = (r: Rig, actor: 'ccrc' | 'coordinator' = 'ccrc', program = 'prog-a', n = 2): number => r.coord.raiseItem({
+  program, runId: null, raisedBy: 'lane-a', kind: 'do', title: degradedItemTitle('lane-a', n, 'probes failed twice'),
   why: 'The renewal of lane-a did not complete.', how: ['Open the session and check that it is working.'], options: null,
   neededBy: 'soon', soonLabel: RENEWAL_ITEM_SOON_LABEL, secretSlot: null, operatorClass: 'O5',
 }, Date.now(), actor);
@@ -208,16 +250,56 @@ describe('B1: the tick of a degraded renewal\'s item rebinds the renewed coordin
     expect(coordEvents(r)).toHaveLength(1);
   });
 
-  it('R2: a renewed coordinator of an unfiled placeholder keeps it: the tick rebinds it, and it stays an unfiled placeholder', async () => {
+  it('F2: an item whose programme is an unfiled placeholder bound to the session refuses the tick in its own words; nothing moves', async () => {
     const r = await rig();
     r.coord.db.prepare("UPDATE programs SET placeholder = 'unfiled' WHERE slug = 'prog-a'").run();
     const id = raiseDegraded(r);
     const res = await tick(r, id);
+    expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-placeholder', 'programme-placeholder']);
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: OLD });
+    expect(r.coord.db.prepare("SELECT placeholder FROM programs WHERE slug = 'prog-a'").get()).toMatchObject({ placeholder: 'unfiled' });
+    expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+  });
+
+  // Review F1: a start report is stored as sent, so the recreated row can mint a generation under the OLD row's conversation.
+  // Generation 1 (row INC, OLD, proven); 2 (row INC_REUSED, U2, proven); 3 (row INC_REUSED, OLD again: the planted start); 4 (row
+  // INC_REUSED, NEW, the degraded renewal the item is about). prog-a is bound to OLD. Neither guard alone may let OLD count.
+  const U2 = 'u-lane-a-second';
+  for (const [name, planted] of [
+    ['never proven, though a card read by OLD stands after its start', { proven: false, read: true }],
+    ['proven (as a shadow walk\'s clearing marks it) with no card read by OLD after its start', { proven: true, read: false }],
+    ['neither proven nor read', UNPROVEN],
+  ] as const) {
+    it(`F1: a planted start of the old row's conversation under the new row (${name}) never puts it in the lineage: the tick refuses`, async () => {
+      const r = await rig(NEW, { regInc: INC_REUSED, gens: [
+        { uuid: OLD, outcome: 'woken', inc: INC, ...PROVEN }, { uuid: U2, outcome: 'renewed', inc: INC_REUSED, ...PROVEN },
+        { uuid: OLD, outcome: 'woken', inc: INC_REUSED, ...planted }, { uuid: NEW, outcome: 'renewed', inc: INC_REUSED, ...UNPROVEN },
+      ] });
+      const id = raiseDegraded(r, 'ccrc', 'prog-a', 4);
+      const res = await tick(r, id);
+      expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'not-in-lineage']);
+      expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: OLD });
+      expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+    });
+  }
+
+  it('F1: the live case still rebinds: the binding is the previous generation\'s, proven by its own card read before the renewal degraded', async () => {
+    const r = await rig(NEW, { gens: [{ uuid: OLD, outcome: 'woken', inc: INC, ...PROVEN }, { uuid: NEW, outcome: 'renewed', inc: INC, ...UNPROVEN }] });
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json()).toMatchObject({ rebind: { outcome: 'rebound', programmes: ['prog-a'] } });
-    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: NEW });
-    expect(r.coord.db.prepare("SELECT placeholder, state FROM programs WHERE slug = 'prog-a'").get())
-      .toMatchObject({ placeholder: 'unfiled' });
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: NEW });
+  });
+
+  it('F3: a row recreated between the reads of its incarnation and its uuid is unmeasured, never one row\'s incarnation with another\'s uuid', async () => {
+    const r = await rig();
+    // The first read of the incarnation is the item's row (INC); by the second, the row was recreated (INC_REUSED).
+    r.incarnationReads.push(INC, INC_REUSED);
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'incarnation-unmeasurable']);
+    expect(res.json().detail).toContain('changed while it was read');
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: OLD });
   });
 
   it('A2/A4: a programme already handed to another session stands on the tick, though the id was since reused', async () => {

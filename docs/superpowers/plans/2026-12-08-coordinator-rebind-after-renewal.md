@@ -14,6 +14,8 @@ lane and no second writer. The registry is read fresh for every move, and an unr
 - The uuid a binding moves to is always the one the registry reads for that session now, never one a caller names.
 - A row incarnation is the lineage. A workspace removed and recreated under the same id is a new incarnation, and it is
   never handed the old one's programme.
+- A lineage holds only proven conversations: generations of the same session and row that went through probing on a card
+  read by their own uuid. A start report is stored as sent, so a minted generation alone proves nothing.
 - Three paths move a binding: the continuity lane when a renewal goes live, the operator's tick of a degraded renewal's
   item, and the operator's Hand over to the same session.
 
@@ -24,20 +26,23 @@ lane and no second writer. The registry is read fresh for every move, and an unr
    - the generation it replaced ended `renewed`;
    - the generation recorded a row incarnation;
    - the registry names this generation's conversation;
-   - the binding sits on an earlier conversation of the same session and the same incarnation.
+   - the binding sits on an earlier proven conversation of the same session and the same incarnation.
 
    A wake, a crash, a swap, a `/clear` or an unmeasured start moves nothing. While the generation stays `active`, each
    later pass with a registry listing asks again. That pass is idempotent, so a pass with the registry unread, or a
    refused rebind, does not leave the coordinator stuck.
 2. **The tick.** When the operator ticks the server-minted item of a degraded renewal, the item's own programme moves to
    the registry's conversation. This happens only while the registry row's incarnation is the incarnation of the
-   generation the item is about, and only when the binding is on a conversation of a generation of that same session
-   and row. The generation the item is about can be the first of a recreated row, so the incarnation check alone would
-   pass for the old row's binding. Any refusal refuses the whole tick (`rebind-refused`, 409), and the item stays open.
-   The move records the signed-in operator's device.
-3. **Placeholders.** A session's unfiled placeholder is a rebind candidate under the same rules. The writer binds an
-   unfiled placeholder and withdraws only a placeholder other than the one being moved, so a rebind neither files nor
-   withdraws it.
+   generation the item is about, and only when the binding is on a proven conversation of that same session and row.
+   The generation the item is about can be the first of a recreated row, so the incarnation check alone would pass for
+   the old row's binding. Any refusal refuses the whole tick (`rebind-refused`, 409), and the item stays open. The move
+   records the signed-in operator's device. The registry's uuid and incarnation are one bracketed reading: a row
+   recreated between them reads as unmeasured.
+3. **Placeholders are not rebound.** A placeholder's rebinding waits for the join sweep's rule. With a real programme and
+   a placeholder both stale in one lineage, the writer's placeholder withdrawal or its heir rung would otherwise decide
+   by slug order. So no path moves an unfiled placeholder. The tick of an item whose programme is an unfiled placeholder
+   bound to the session refuses `rebind-placeholder` (409), and the console says to file the programme first. Nothing
+   mints an unfiled placeholder bound to a session today.
 4. **The same-id Hand over.** When the operator hands a programme over to the session it is already bound to, the binding
    takes that session's current conversation.
 5. **The Hand over button.** The programme header has a Hand over button. Its sheet starts on the stored binding's

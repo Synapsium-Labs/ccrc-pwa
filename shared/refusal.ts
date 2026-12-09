@@ -161,6 +161,9 @@ export const LEDGER_ROUTE_REFUSALS = {
   // The tick of a degraded renewal's item whose rebind of the renewed session's programme was refused (D-9495, review A4):
   // nothing is written and the item stays open; the body's `why` names the policy's or the writer's reason.
   renewalRebindRefused: 'rebind-refused',
+  // ...and the one refusal with its own words (review F2): the item's programme is an unfiled placeholder bound to the renewed
+  // session. A placeholder is not rebound until it is filed, and Hand over refuses it too, so the console says to file it.
+  renewalRebindPlaceholder: 'rebind-placeholder',
   // …and every failure AFTER the value is in its slot (review 1389 F3): the value is stored, the item is not ticked.
   storedNotTicked: 'stored-not-ticked',
   // The PL6 follow-up: a value carrying a line break (`secret-not-one-line`, programme item 8: one line is enough);
@@ -832,6 +835,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // CHOSEN, not measured: 409. The programme's binding is not in the state the tick needs (the registry, the incarnation or
   // another binding refused it); nothing in the operator's request is at fault, and the item stays open to tick again.
   [LEDGER_ROUTE_REFUSALS.renewalRebindRefused]: 409,
+  // CHOSEN, not measured: 409, as `rebind-refused`. The programme is still a placeholder; filing it changes the answer.
+  [LEDGER_ROUTE_REFUSALS.renewalRebindPlaceholder]: 409,
   // CHOSEN, not measured: 503, as `write-failed`. The box failed partway (a write, an fsync, the tick's transaction); the value
   // the operator sent is stored, and saving it again finishes the act.
   [LEDGER_ROUTE_REFUSALS.storedNotTicked]: 503,

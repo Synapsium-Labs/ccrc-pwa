@@ -20,8 +20,14 @@
 //     ticked after the id was reused binds nothing, and only a binding whose uuid is the conversation of a generation of that
 //     same session AND incarnation (review R1: the generation the item is about may be the first of a recreated row, so the
 //     two incarnation readings agree while the binding is the old row's; that binding refuses `not-in-lineage`).
+// A conversation counts in a lineage only when its generation was PROVEN through a card read by that conversation's own uuid
+// (review F1): a start report is stored as sent, so a minted generation alone proves nothing about its conversation.
+// A placeholder is never moved here (review F2): a placeholder's rebinding waits for the join sweep's rule, and the operator's
+// tick of an item whose programme is a placeholder bound to the session refuses `programme-placeholder`.
 // A binding with a null uuid (seeded by the migration) already matches by the session id alone, so it is never moved here.
 // The hand-over door to the same id (B2) is `identityPathUuid` below.
+
+import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
 
 /** The registry's reading of one session's conversation uuid, as the caller measured it: three words, never one null. */
 export type RegistryUuidRead =
@@ -54,14 +60,16 @@ export type IncarnationLineage =
 export type RebindProof =
   | { readonly kind: 'proven-generation'; readonly lineage: GenerationLineage }
   | { readonly kind: 'operator'; readonly program: string; readonly registryIncarnation: IncarnationRead;
-      readonly itemLineage: IncarnationLineage };
+      readonly itemLineage: IncarnationLineage;
+      /** The item's programme is an unfiled placeholder bound to this session (review F2): it is refused, never moved. */
+      readonly placeholderBound: boolean };
 
 /** One live programme bound to the session, with the uuid it is bound under. */
 export interface SessionBinding { readonly slug: string; readonly uuid: string | null }
 
 export const REBIND_REFUSALS = [
   'registry-unmeasurable', 'not-in-registry', 'registry-names-another-conversation', 'lineage-unreadable',
-  'incarnation-unmeasurable', 'incarnation-changed', 'not-in-lineage',
+  'incarnation-unmeasurable', 'incarnation-changed', 'not-in-lineage', 'programme-placeholder',
 ] as const;
 export type RebindRefusal = (typeof REBIND_REFUSALS)[number];
 
@@ -105,6 +113,10 @@ export function decideIncarnationRebind(input: {
   }
   // The operator's proof covers only the item's own programme (review A2): one not bound to the session has nothing to move,
   // whatever the registry reads, so its item can still be ticked (after a hand-over to another session, say).
+  if (proof.kind === 'operator' && proof.placeholderBound) {
+    return { kind: 'refuse', why: 'programme-placeholder',
+      detail: `${proof.program} is still an unfiled placeholder of ${session}, and a placeholder is not moved to a new conversation until it is filed` };
+  }
   if (proof.kind === 'operator' && !bound.some((b) => b.slug === proof.program)) return { kind: 'none', why: 'not-bound' };
   if (registry.kind === 'unmeasured') return { kind: 'refuse', why: 'registry-unmeasurable', detail: registry.detail };
   if (registry.kind === 'absent') return { kind: 'refuse', why: 'not-in-registry', detail: `no registry row names ${session}` };
@@ -159,14 +171,24 @@ export type RebindWrite = { readonly ok: true } | { readonly ok: false; readonly
  *  so the item stays open and the binding is never left stale behind a ticked item. */
 export type TickRebindVerdict =
   | { readonly kind: 'stand' }
-  | { readonly kind: 'refuse'; readonly why: string; readonly detail: string };
+  | { readonly kind: 'refuse'; readonly code: TickRebindRefusalCode; readonly why: string; readonly detail: string };
+
+/** The tick door's answer word for a refused tick: `rebind-placeholder` for a placeholder (its own console sentence: file it
+ *  first), `rebind-refused` for every other reason, which the body's `why` names. */
+export type TickRebindRefusalCode =
+  | typeof LEDGER_ROUTE_REFUSALS.renewalRebindRefused | typeof LEDGER_ROUTE_REFUSALS.renewalRebindPlaceholder;
 
 export function tickRebindVerdict(decision: RebindDecision, writes: readonly { readonly slug: string; readonly result: RebindWrite }[]): TickRebindVerdict {
-  if (decision.kind === 'refuse') return { kind: 'refuse', why: decision.why, detail: decision.detail };
+  if (decision.kind === 'refuse') {
+    const code = decision.why === 'programme-placeholder'
+      ? LEDGER_ROUTE_REFUSALS.renewalRebindPlaceholder : LEDGER_ROUTE_REFUSALS.renewalRebindRefused;
+    return { kind: 'refuse', code, why: decision.why, detail: decision.detail };
+  }
   if (decision.kind === 'none') return { kind: 'stand' };
   const failed = writes.find((w) => !w.result.ok);
   if (failed === undefined || failed.result.ok) return { kind: 'stand' };
-  return { kind: 'refuse', why: failed.result.kind, detail: `${failed.slug} was not rebound (${failed.result.kind} ${failed.result.by})` };
+  return { kind: 'refuse', code: LEDGER_ROUTE_REFUSALS.renewalRebindRefused, why: failed.result.kind,
+    detail: `${failed.slug} was not rebound (${failed.result.kind} ${failed.result.by})` };
 }
 
 /**

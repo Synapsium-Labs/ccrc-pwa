@@ -494,12 +494,16 @@ export function generationLineageOf(db: DatabaseSync, id: number):
     lineage: { kind: 'read', conversation: uuid, renewal: prev?.outcome === 'renewed', incarnation, earlier } };
 }
 
-/** THE same-incarnation filter of the rebind (D-9495): the conversations of the generations of one session AND one registry row
- *  incarnation, those minted before generation `beforeId` when it is given. Go-live's lineage and the tick's both read it, so a
- *  conversation of another row is never in either. */
+/** THE same-incarnation filter of the rebind (D-9495): the conversations of the PROVEN generations of one session AND one
+ *  registry row incarnation, those minted before generation `beforeId` when it is given. Go-live's lineage and the tick's both
+ *  read it, so a conversation of another row is never in either. A start report is stored as sent, so a minted generation
+ *  proves nothing about its conversation (review F1): one counts only when it is `proven` AND a card read by its own uuid
+ *  stands at or after its start (`cardReadOfStart`'s match, the machine's one way to `active` through probing). `proven` alone
+ *  is not enough: `clearShadowWalk` marks a shadow walk's `active` row proven without any read. */
 function conversationsOfIncarnation(db: DatabaseSync, identity: string, session: string, incarnation: string, beforeId: number | null): string[] {
   return (stmt(db, 'SELECT DISTINCT s.uuid AS uuid FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId '
-    + 'WHERE g.identity = ? AND g.sessionId = ? AND g.rowIncarnation = ? AND g.id < ?')
+    + 'WHERE g.identity = ? AND g.sessionId = ? AND g.rowIncarnation = ? AND g.id < ? AND g.proven = 1 '
+    + 'AND EXISTS (SELECT 1 FROM continuity_card_reads r WHERE r.sessionId = s.sessionId AND r.uuid = s.uuid AND r.at >= s.receivedAt)')
     .all(identity, session, incarnation, beforeId ?? Number.MAX_SAFE_INTEGER) as { uuid: unknown }[])
     .flatMap((r) => (typeof r.uuid === 'string' && r.uuid !== '' ? [r.uuid] : []));
 }

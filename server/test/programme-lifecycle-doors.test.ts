@@ -12,7 +12,7 @@ import { gateActorOf } from '../src/accounts/audit.js';
 import { attributionIdentity } from '../src/auth/attributionIdentity.js';
 import { designatePending } from '../src/coord/overlordDesignationStore.js';
 import { otherLaneReadsOf } from '../src/coord/otherLaneReads.js';
-import { attributionVerdict, registryIncarnationOf, registryUuidOf } from '../src/coord/attribution.js';
+import { attributionVerdict, registryRowOf, registryUuidOf } from '../src/coord/attribution.js';
 import { reclaimRun } from '../src/coord/reclaim.js';
 import { registerLedgerCoordinatorRoutes } from '../src/coord/ledgersRoutes.js';
 import { Bus } from '../src/bus.js';
@@ -67,7 +67,7 @@ async function rig(opts: { authEnabled?: boolean } = {}): Promise<Rig> {
     ports: { reclaim: { coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux, otherLaneReads }, serial: (fn) => fn(),
       readingOf: (s) => coordinatorReadingOf(deps.io, deps.cfg, s), attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
       registryUuidOf: (id) => registryUuidOf(deps.io, deps.cfg, id),
-      registryIncarnationOf: (id) => registryIncarnationOf(deps.io, deps.cfg, id) },
+      registryRowOf: (id) => registryRowOf(deps.io, deps.cfg, id) },
   });
   app = Fastify({ logger: false });
   app.post('/api/programmes', (req, reply) => doors.start(req, reply));

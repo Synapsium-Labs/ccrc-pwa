@@ -12408,7 +12408,7 @@ export class CoordStore {
    *  to the conversation the registry read (proof `operator`), in the tick's transaction, its event naming the item and the
    *  operator who ticked (`actor`, review A6). Only the item's own programme moves (A2), only while the registry row is the
    *  incarnation of the generation the item is about (A3: its `n`, read back from the server's title), and only from a
-   *  conversation of that same row (R1). Any refusal, by the
+   *  conversation of that same row (R1). An item whose programme is an unfiled placeholder bound to the session refuses (F2). Any refusal, by the
    *  policy or by the writer, refuses the whole tick (`tickRebindVerdict`, A4): nothing is written and the item stays open. */
   tickWithMail<T>(id: number, answer: string | null, now: number, queue: (item: ItemRow) => T,
     renewal?: { readonly registry: RegistryUuidRead; readonly registryIncarnation: IncarnationRead; readonly actor: lifecycle.ProgrammeActor }) {
@@ -12421,8 +12421,11 @@ export class CoordStore {
           const itemLineage: IncarnationLineage = n === null
             ? { kind: 'unmeasured', detail: `item ${item.id}'s title names no generation of ${item.raisedBy}` }
             : timers.incarnationLineageOf(this.db, item.raisedBy, n);
+          const row = lifecycle.programmeRowOf(this.db, item.program);
+          const placeholderBound = row !== null && row.placeholder === 'unfiled' && row.coordinator === item.raisedBy;
           rebound = this.rebindSessionInTx(item.raisedBy, renewal.registry,
-            { kind: 'operator', program: item.program, registryIncarnation: renewal.registryIncarnation, itemLineage }, renewal.actor,
+            { kind: 'operator', program: item.program, registryIncarnation: renewal.registryIncarnation, itemLineage, placeholderBound },
+            renewal.actor,
             `the operator ticked item ${item.id}, the degraded renewal of ${item.raisedBy}: its current conversation keeps the programme`,
             { item: item.id }, now);
           const verdict = tickRebindVerdict(rebound.decision, rebound.results);
@@ -12431,7 +12434,7 @@ export class CoordStore {
         return queue(item);
       });
     } catch (e) {
-      if (e instanceof TickRebindRefused) return { ok: false as const, why: LEDGER_ROUTE_REFUSALS.renewalRebindRefused, rebound: e.rebound, verdict: e.verdict };
+      if (e instanceof TickRebindRefused) return { ok: false as const, why: e.verdict.code, rebound: e.rebound, verdict: e.verdict };
       throw e;
     }
     return r.ok && rebound !== undefined ? { ...r, rebound } : r;
