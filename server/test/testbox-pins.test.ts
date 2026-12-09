@@ -299,9 +299,10 @@ describe('testboxReaders(): nothing outside docs/ reads a test box setting or th
   const TB10_HOLDERS = ['pwa/src/fleet/useTestboxView.ts'];
   // TB11 (D-7413) adds the doctor line (which reads the URL through ccrc's reader), the durations timer and its
   // service, the lifecycle rows that name the settings their files sit at, the README's test box section and settings
-  // sentence, and their tests. ccd/ccrc's update-lane call reads the URL there, already a TB1 holder.
+  // sentence, and their tests. ccd/ccrc's update-lane call reads the URL there, already a TB1 holder. The README's text
+  // has moved to the manual, under docs/, which the scan leaves out (spec 2026-12-09-readme-rewrite-design.md §2.1).
   const TB11_HOLDERS = [
-    'README.md', 'ccd/ccd-testbox-times', 'ccd/ccrc-doctor-checks', 'deploy/systemd/ccd-testbox-times.service',
+    'ccd/ccd-testbox-times', 'ccd/ccrc-doctor-checks', 'deploy/systemd/ccd-testbox-times.service',
     'server/test/ccrc-doctor-testbox.test.ts', 'server/test/ccrc-update-testbox-signal.test.ts', 'server/test/lifecycle.test.ts',
     'server/test/testbox-times.test.ts', 'shared/lifecycle.ts',
   ];

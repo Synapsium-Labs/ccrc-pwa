@@ -19,6 +19,7 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PRIVATE_NAMES, matchLine } from './private-names.mjs';
+import { MANUAL_PATH } from './manualText.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(join(REPO, rel), 'utf8');
@@ -107,7 +108,7 @@ describe('README states the notice, since no source file does', () => {
   // S8 rules out per-file headers, which makes this section the ONLY place the
   // copyright is asserted. That is a deliberate trade, and it only holds while
   // the section is actually there.
-  const readme = (): string => read('README.md');
+  const readme = (): string => read(MANUAL_PATH);
 
   it('has a License section naming the holder and the licence', () => {
     expect(readme()).toMatch(/^## License$/m);
@@ -151,7 +152,7 @@ describe('the release owner (S1)', () => {
     // record legitimately describes the history, and the S2 sweep owns it.
     expect(OLD_ORG, 'the previous org is no longer three PRIVATE_NAMES entries (split, merged, run together)')
       .toHaveLength(OLD_ORG_H8S.length);
-    const shipped = ['install.sh', 'ccd/ccrc', 'ccd/ccd', 'deploy/deploy.sh', 'README.md'];
+    const shipped = ['install.sh', 'ccd/ccrc', 'ccd/ccd', 'deploy/deploy.sh', MANUAL_PATH];
     for (const f of shipped) {
       if (!existsSync(join(REPO, f))) continue;
       const hits = read(f).split('\n').flatMap((line, i) => matchLine(line, OLD_ORG).map((h) => `${f}:${i + 1} #${h}`));
@@ -321,7 +322,7 @@ describe('third-party code: the lossless-claw MIT notice travels with the copied
   });
 
   it('README\'s License section names the third-party code and where its notice is', () => {
-    const readme = read('README.md');
+    const readme = read(MANUAL_PATH);
     const lic = readme.slice(readme.indexOf('\n## License\n'));
     expect(lic).toContain('**Third-party code.**');
     for (const s of ['lossless-claw', 'MIT', 'e05d8d3', 'Copyright (c) 2026 Josh Lehman / Martian Engineering',
@@ -358,7 +359,7 @@ describe('third-party code: the Tailwind MIT notice travels with the vendored pr
   it('reset.css says where it came from, and README\'s License section says where the notice is', () => {
     expect(read('ui/src/styles/reset.css').slice(0, 600))
       .toMatch(/Derived from tailwindcss preflight\.css @ v\d+\.\d+\.\d+, MIT,\s+see LICENSE\.tailwindcss/);
-    const readme = read('README.md');
+    const readme = read(MANUAL_PATH);
     const lic = readme.slice(readme.indexOf('\n## License\n'));
     for (const s of ['`ui/src/styles/reset.css`', 'Copyright (c) Tailwind Labs, Inc.', '`ui/src/styles/LICENSE.tailwindcss`']) {
       expect(lic, `README's License section does not name ${s}`).toContain(s);

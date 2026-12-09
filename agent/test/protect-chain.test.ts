@@ -20,6 +20,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
+import { readManual } from './manualText.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const deployDir = path.resolve(here, '..', '..', 'deploy');
@@ -102,7 +103,7 @@ describe('the protection chain the deploy declares (#1170)', () => {
     expect(conf).not.toContain("puts its refaults ahead of the sessions' I/O");
     expect(conf).toMatch(/io\.cost/);
     expect(conf).toMatch(/BFQ/);
-    const readme = readFileSync(path.join(deployDir, '..', 'README.md'), 'utf8');
+    const readme = readManual();
     expect(readme).not.toMatch(/wins I\/O/);
   });
 

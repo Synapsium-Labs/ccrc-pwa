@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { execFileSync } from 'node:child_process';
 import { CCRC_API } from './ccdWsHelpers.js';
 import { waveLifecycleText } from './waveLifecycle.js';
+import { MANUAL_PATH } from './manualText.js';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -279,7 +280,7 @@ describe('the coordinator skill: its contract', () => {
     // listed by line number, so a moved paragraph does not silently stop being
     // checked.
     const marker = 'ccd/coordinator-skill/SKILL.md';
-    for (const rel of ['README.md', 'CLAUDE.md']) {
+    for (const rel of [MANUAL_PATH, 'CLAUDE.md']) {
       const text = readFileSync(path.join(root, rel), 'utf8');
       let hits = 0;
       for (let i = text.indexOf(marker); i >= 0; i = text.indexOf(marker, i + 1)) {
@@ -4747,7 +4748,7 @@ describe('landing order wave 5h: the worker-starting re-run beside an intent-hel
   });
 
   it('README\'s Run lifecycle item 2 says the same of the worker-starting re-run', () => {
-    const readme = flat(readFileSync(path.join(root, 'README.md'), 'utf8'));
+    const readme = flat(readFileSync(path.join(root, MANUAL_PATH), 'utf8'));
     expect(readme).toContain('except on the `worker-starting` re-run, where the first pass may already have started or woken the bound worker\'s pane');
   });
 });

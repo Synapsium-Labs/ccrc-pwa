@@ -100,12 +100,16 @@ const NOT_A_READER: Readonly<Record<string, string>> = {
   'server/test/linear-fixtures.test.ts': OTHER_README,
   'server/test/linear-ops.test.ts': OTHER_README,
   'server/test/linear.test.ts': OTHER_README,
+  'server/test/manual-pointers.test.ts': COMMENT_ONLY,
   'server/test/readmeSizeClaim.ts': COMMENT_ONLY,
   'server/test/release-main.test.ts': FIXTURE_REPO,
   'server/test/release-stable.test.ts': FIXTURE_REPO,
   // It leaves the root README.md out of a `git grep` of prose; the manual is under docs/, which the same grep leaves out.
   'server/test/single-definition/late-census.test.ts': PATH_DATA,
   'server/test/testbox-transport.test.ts': FIXTURE_REPO,
+  // It checks that its tree walk listed the root README.md (still tracked, as the front page), and plants the name in a
+  // fixture corpus; it reads no README's text.
+  'server/test/topology-clean.test.ts': PATH_DATA,
   'server/test/workflow-control-census.test.ts': COMMENT_ONLY,
 };
 

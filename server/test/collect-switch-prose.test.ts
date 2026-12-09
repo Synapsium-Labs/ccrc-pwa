@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { COLLECT_LANE_LIVE_MARKER } from '../src/collectLane.js';
 import { COLLECT_LANE_JOURNAL_BASENAME } from '../src/coord/collectLaneJournal.js';
 
@@ -37,7 +38,7 @@ const LEAVING = 'server/test/collect-lane-leaving.test.ts';
 const DEVIATION = /\bD-\d/;
 
 describe("the switch's prose is true (path-identity spec §5)", () => {
-  const README = read('README.md');
+  const README = read(MANUAL_PATH);
   const switchBlock = (): string => flat(between('README, the switch', README,
     '**The switch in Settings (child reclamation wave 10).**', "**Reclaim's tail, corrected in wave 7"));
 

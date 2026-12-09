@@ -60,6 +60,7 @@ import path from 'node:path';
 import { DOCS_PAGE_PREFIX } from '../../shared/docs.js';
 import { ccdSource } from './ccdWsHelpers.js';
 import { HELPER_ROUTES } from './boxTokenHelperRoutes.js';
+import { MANUAL_PATH } from './manualText.js';
 import {
   REPO, read, COORD_SRC, SERVER_SRC, UPDATE_SRC, TOKEN_SRC, LEDGER_SRC, LINEAR_PROXY_SRC, LINKING_SRC, CALLS_SRC, REMAINING_SRC, REQUEST_SRC, FLOW_OUTCOME_SRC, GATEWAY_SRC, KIT_OAUTH_SRC, PLAN_SRC, CONTINUITY_SRC, GATE_PATTERNS, registrationsIn, lanesIn, handlerBody, UNGATED_DOORS, SESSION_ONLY_DOORS,
 } from './routeRegistrations.js';
@@ -98,7 +99,7 @@ const DECISION_MODEL_SRC = read('server/src/coord/decisionModelRoutes.ts');
  *  the operator's, behind the account gate: `LABEL_DOORS`. */
 const LABEL_SRC = read('server/src/coord/labelCardRoutes.ts');
 const GATE_SRC = read('server/src/auth/gate.ts');
-const README = read('README.md');
+const README = read(MANUAL_PATH);
 const CLAUDE_MD = read('CLAUDE.md');
 const AUTH_GATE_TEST = read('server/test/auth-gate.test.ts');
 const CCD_SRC = ccdSource();

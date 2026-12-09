@@ -82,7 +82,6 @@ const NAMES_ONLY = [
   'ccd/ccd-graph-sweep',                            // the writer (GR4: repos[] only)
   'ccd/ccrc-doctor-checks',                         // _check_graphify reads .passes[-1].repos[] (GR7, D-7353)
   'ccd/session-hook.sh',                            // the card's census line reads repos[] alone (GR7)
-  'README.md',
   'server/test/ccrc-doctor-graphify.test.ts',       // GR7's rows are repos[] fixtures (D-7353)
   'server/test/ccrc-doctorFixture.ts',              // healthy()'s census is a repos[] pass (GR7)
   'server/test/graph-migrate.test.ts',              // GR6's rows read repos[] (D-7352)
