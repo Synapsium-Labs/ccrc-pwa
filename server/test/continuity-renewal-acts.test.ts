@@ -517,6 +517,50 @@ describe('the renewal act, live (Task 4)', () => {
     expect(cp).toEqual([{ generationId: g.id }]);
   });
 
+  it('wave 357, fix F: a walk that failed after its note was stored does not wedge the next walk: its note replaces the old one', async () => {
+    const f = await atRest();
+    const NOTE = { threads: [], cautions: [], tone: 'calm' };
+    const g = f.gen();
+    const soft = (): void => { f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall()); };
+    // The first walk: checkpointed, the note stored (fresh), the walk moves on, and the renew is refused: back to active.
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
+    soft();
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(5_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { ...NOTE, tone: 'first' }, dropped: 0, at: f.t.ports.clock.wall(), since: f.gen().enteredAt }))
+      .toMatchObject({ ok: true, fresh: true });
+    // One cycle: the note feeds `handover`, the walk clears, and its renew is refused in the same cycle's acts.
+    await f.cycle(() => hardCap());
+    expect(f.gen()).toMatchObject({ n: 1, state: 'active' });
+    expect(f.host.renews).toHaveLength(1);
+    // The hold-off runs out; the second walk reaches checkpointed and its session writes its note again.
+    f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(g.id);
+    f.t.advance(PERIOD);
+    soft();
+    await f.cycle(() => hardCap());
+    const second = f.gen();
+    expect(second.state).toBe('checkpointed');
+    f.t.advance(5_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { ...NOTE, tone: 'second' }, dropped: 0, at: f.t.ports.clock.wall(), since: second.enteredAt }))
+      .toMatchObject({ ok: true, fresh: true });
+    // A resend within the same walk keeps the first note of this walk.
+    expect(f.s.putHandover({ generationId: g.id, note: { ...NOTE, tone: 'third' }, dropped: 0, at: f.t.ports.clock.wall() + 1, since: second.enteredAt }))
+      .toMatchObject({ ok: true, fresh: false });
+    const held = f.s.handoverOf(g.id);
+    expect(held.ok && held.handover?.note.tone).toBe('second');
+    // The next pass feeds `handover`: the walk leaves checkpointed at the note, not at its deadline, and renews.
+    f.host.answers = [];
+    f.t.advance(1_000);
+    const r = f.pass(() => hardCap());
+    expect(f.gen().state).toBe('clearing');
+    await f.act(r.planned);
+    expect(f.host.renews).toHaveLength(2);
+    // The checkpoint the renew sealed carries this walk's note.
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
+    expect(cp?.handover ?? '').toContain('second');
+  });
+
   it('a restarted Overlord\'s notes (keyed by its session id) reach its seal (review 2349 F2)', async () => {
     const f = await atRest();
     const g = f.gen();

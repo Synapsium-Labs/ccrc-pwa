@@ -529,7 +529,8 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
             const g = row(toId); const writes = chance(entropy, 0.7); const late = between(5, 90) * SEC;
             world.envAfter(late, () => {
               handoverAsked.delete(toId);
-              if (writes) doorWrite(() => { store.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'calm' }, dropped: 0, at: wall() }); });
+              // `since` as the door passes it: the generation's entry into its current state, read when the note is written.
+              if (writes) doorWrite(() => { store.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'calm' }, dropped: 0, at: wall(), since: rowById(g.id)?.enteredAt ?? g.enteredAt }); });
             });
             return true;
           },

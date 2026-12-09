@@ -1181,13 +1181,18 @@ export function noteById(db: DatabaseSync, id: number): NoteByIdRead {
 export interface HandoverRow { readonly generationId: number; readonly n: number; readonly note: HandoverNote; readonly dropped: number; readonly at: number }
 export type HandoverRead = { ok: true; handover: HandoverRow | null } | { ok: false; detail: string };
 
-/** The note door's handover writer: one row per generation. A second answers `fresh: false` and the first stands, and
- *  `dropped` is always the STORED row's count, never the refused attempt's (review 2039, F6). */
-export function putHandover(db: DatabaseSync, h: { generationId: number; note: HandoverNote; dropped: number; at: number }):
+/** The note door's handover writer: one row per generation, and one note per walk. A note stored before `since` (the
+ *  generation's current entry into `checkpointed`) belongs to an earlier walk, which the walk can never take
+ *  (`handoverSince`), so a new note replaces it and answers `fresh: true` (wave 357, fix F: once a walk stored a note and then
+ *  failed, every later walk on the generation waited for a note the door kept refusing). A second note within the same walk
+ *  answers `fresh: false` and the first stands, and `dropped` is always the STORED row's count, never the refused attempt's
+ *  (review 2039, F6). */
+export function putHandover(db: DatabaseSync, h: { generationId: number; note: HandoverNote; dropped: number; at: number; since: number }):
   { ok: true; fresh: boolean; dropped: number } | { ok: false } {
   try {
-    const res = stmt(db, 'INSERT INTO continuity_handovers (generationId, note, dropped, at) VALUES (?, ?, ?, ?) ON CONFLICT (generationId) DO NOTHING')
-      .run(h.generationId, JSON.stringify(h.note), h.dropped, h.at);
+    const res = stmt(db, 'INSERT INTO continuity_handovers (generationId, note, dropped, at) VALUES (?, ?, ?, ?) ON CONFLICT (generationId) '
+      + 'DO UPDATE SET note = excluded.note, dropped = excluded.dropped, at = excluded.at WHERE continuity_handovers.at < ?')
+      .run(h.generationId, JSON.stringify(h.note), h.dropped, h.at, h.since);
     if (Number(res.changes) === 1) return { ok: true, fresh: true, dropped: h.dropped };
     const held = stmt(db, 'SELECT dropped FROM continuity_handovers WHERE generationId = ?').get(h.generationId) as { dropped?: unknown } | undefined;
     const dropped = intOrNull(held?.dropped);

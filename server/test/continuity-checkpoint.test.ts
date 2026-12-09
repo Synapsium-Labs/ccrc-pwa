@@ -261,7 +261,7 @@ describe('the card\'s checkpoint fact', () => {
     const g1 = mint(c, 'renewed');
     mint(c, 'renewed');
     // The notes piece's own handover row is NOT the source: only the checkpoint row is read.
-    c.putHandover({ generationId: g1, note: { threads: [], cautions: ['from the notes row'], tone: 'ignored' }, dropped: 0, at: NOW });
+    c.putHandover({ generationId: g1, note: { threads: [], cautions: ['from the notes row'], tone: 'ignored' }, dropped: 0, at: NOW, since: 0 });
     expect((await facts(c)).checkpoint).toEqual({ kind: 'read', value: null });
     c.putCheckpoint({ generationId: g1, notes: [{ id: 4, at: NOW - 5, kind: 'thread', key: { kind: 'run', id: 11 }, waitsOn: 'w', next: 'n' }], rulings,
       handover: { n: 1, dropped: 1, note: { threads: [{ ref: { kind: 'run', id: 4 }, waitsOn: 'w', next: 'n' }], cautions: ['c'], tone: 't' } }, at: NOW - 9 });
