@@ -14,7 +14,8 @@
 // hides (ticket x2-fu-plain-view-print-comments, `printComments.ts`).
 //
 // THE WHOLE-PRINT CEILING (D-9163). A document in parts prints every part (PL3) only while the prepared trees hold at most
-// `PRINT_WHOLE_MAX_ELEMENTS` elements; above it the plan holds the part on screen alone, with `notice` saying so and how to print the
+// `PRINT_WHOLE_MAX_ELEMENTS` elements and its parts at most `PRINT_WHOLE_MAX_CHARS` characters of text (D-9503: a text file's weight
+// is its text, not its elements); above either the plan holds the part on screen alone, with `notice` saying so and how to print the
 // rest, so Print is never a silent short print and never the tap that kills the tab. The measure is counted here, from what is
 // prepared, before anything mounts. Printing every part above it, one part a print, is ticket x2-fu-print-bounded-sequence (D-9163);
 // no print selects or moves to another part.
@@ -41,6 +42,14 @@ export type Prepared = readonly (PrintPart | null)[];
  *  ticket x2-fu-print-bounded-sequence (D-9163). */
 export const PRINT_WHOLE_MAX_ELEMENTS = 120000;
 
+/** The most characters of text a whole print lays out: 8 MiB of characters (D-9503, ticket x2-fu-print-plain-budget). The element
+ *  count above sees almost nothing of a text file (its print tree is a few elements a part, each holding a 2 MiB `pre`) or of a part
+ *  printed plain, so a text file up to the range read's 64 MiB printed whole. Measured on the browser leg (desktop Chromium, one whole
+ *  print of a plain-text file, summed browser resident memory): 4 MiB, 3 parts, peak 2 111 MiB; 16 MiB, 9 parts, peak 4 173 MiB in
+ *  104 s; about 166 MiB a MiB of text above the page's own. Above this, the same as above the element ceiling, under the same
+ *  sentence. */
+export const PRINT_WHOLE_MAX_CHARS = 8 * 1048576;
+
 export interface PrintPlan {
   readonly parts: readonly PrintPart[];
   /** The one line the view holds instead of a document, or `null`. */
@@ -60,6 +69,24 @@ export function printElementCount(parts: readonly (PrintPart | null)[]): number 
       if (x.t !== 'el') continue;
       n += 1;
       for (const c of x.c) stack.push(c);
+    }
+  }
+  return n;
+}
+
+/** The characters of text among `parts`: every text node of a tree, and a plain part's whole text (D-9503). Iterative. */
+export function printCharCount(parts: readonly (PrintPart | null)[]): number {
+  let n = 0;
+  for (const part of parts) {
+    if (part === null) continue;
+    if (part.kind === 'plain') {
+      n += part.text.length;
+      continue;
+    }
+    const stack: PrintNode[] = [...part.tree.nodes];
+    for (let x = stack.pop(); x !== undefined; x = stack.pop()) {
+      if (x.t === 'text') n += x.v.length;
+      else for (const c of x.c) stack.push(c);
     }
   }
   return n;
@@ -146,12 +173,14 @@ function commentMarks(parts: readonly string[]): readonly boolean[] {
   return marks;
 }
 
-/** Every part when the whole print is at most `PRINT_WHOLE_MAX_ELEMENTS` elements (PL3); above it, the part on screen alone (`source.at`)
+/** Every part when the whole print is at most `PRINT_WHOLE_MAX_ELEMENTS` elements and `PRINT_WHOLE_MAX_CHARS` characters (PL3; the
+ *  characters D-9503); above either, the part on screen alone (`source.at`)
  *  and the sentence that says so, decided here before anything mounts. A source with one part has no part to choose, so it is never
  *  held to the ceiling: one part, a one-part Markdown text or the part on screen printed alone, is bounded by the render gate and the
  *  HTML cap its render ran under, not by this count (review 4301 A2). */
 function withinCeiling(source: PrintSource, parts: readonly PrintPart[]): PrintPlan {
-  if ((source.kind === 'markdown-parts' || source.kind === 'text') && parts.length > 1 && printElementCount(parts) > PRINT_WHOLE_MAX_ELEMENTS) {
+  if ((source.kind === 'markdown-parts' || source.kind === 'text') && parts.length > 1
+    && (printElementCount(parts) > PRINT_WHOLE_MAX_ELEMENTS || printCharCount(parts) > PRINT_WHOLE_MAX_CHARS)) {
     const at = Math.min(Math.max(0, source.at), parts.length - 1);
     return { parts: [parts[at] as PrintPart], line: null, notice: PRINT_TOO_LONG };
   }

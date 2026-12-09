@@ -16,7 +16,8 @@ export const PRINT_PART_IN_COMMENT = 'This part begins inside a comment that an 
 
 /** The one line the print view holds when Print is asked before any part of the page is ready (spec 4.6: Ctrl+P with no tree ready). */
 export const PRINT_PREPARING_LINE = 'Docs is preparing this page for print; print again in a moment.';
-/** What Print says when the document is too long to print whole (`printPlan.ts#PRINT_WHOLE_MAX_ELEMENTS`): the view holds the part on
+/** What Print says when the document is too long to print whole (`printPlan.ts#PRINT_WHOLE_MAX_ELEMENTS`, or
+ *  `printPlan.ts#PRINT_WHOLE_MAX_CHARS`, D-9503): the view holds the part on
  *  screen only, and this sentence is below the Print row and at the top of the printed view. Never a silent short print. */
 export const PRINT_TOO_LONG = 'This document is too long to print whole: Print prints the part on screen. To print the rest, open each part and print it.';
 /** Said under a Mermaid figure that prints as its source (X2 P5.5, spec 4.6 "The deadline"): its picture did not come from the frame
