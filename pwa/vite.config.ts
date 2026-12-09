@@ -213,8 +213,9 @@ export default defineConfig({
         runtimeCaching: [
           { urlPattern: /\/(?:api|ws)\//, handler: 'NetworkOnly' },
           // A listed library's chunk, cache first: its name carries its content hash, so a cached copy is never stale.
-          // Only a real script is kept. The server answers an address it does not have with the app shell and status 200,
-          // and cache first never asks again, so without this check that HTML could stay under a chunk's address for good.
+          // Only a real script is kept. The server now answers a missing /assets address with a 404, which this check
+          // refuses; the check stays as a guard, because cache first never asks again, so anything but a script kept under
+          // a chunk's address would stay there for good.
           // The check is written into the generated worker as text, so it reads nothing outside itself.
           {
             urlPattern: new RegExp(`/assets/${LISTED_CHUNK_PREFIX}[\\w.-]+\\.js$`),

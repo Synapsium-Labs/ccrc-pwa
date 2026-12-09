@@ -1308,7 +1308,9 @@ Build 4 defines the two numbers issued to it, in the commit that needs them.
   2.3's `LedgerScanOptions` names three fields, and its scan counts every link toward `maxRefs` whatever its target's
   length, so a ledger of links whose targets are too long to be a path could reach the cap and hide the links after them.
   Instead: the options gain a required `targetMax`, and `PROGRAMME_SCAN_OPTIONS` sets it to `DOCS_PATH_MAX_BYTES` (1 024).
-  A link whose target is longer than that, in characters, is skipped by its length alone, before any of its characters is
-  read, and uses no part of `maxRefs`. Such a target is more than 1 024 bytes, so the path gate would refuse it anyway;
-  a shorter target is still put to the gate as before, and a code span is not affected. The wave's note,
+  A link whose target, as written, is longer than that, in characters, is dropped by its length alone and uses no part
+  of `maxRefs`: the earlier passes over the line still count its characters, but nothing of it is sliced, cleaned or
+  resolved. It is dropped even when it would resolve to a path the gate admits (a long fragment, escapes or dot segments
+  around a short path, for example): a deliberate cost, since such a link is not one a sane ledger holds. A shorter
+  target is still put to the gate as before, and a code span is not affected. The wave's note,
   `closeout-server-side-carries.md`, gives the cases and their measured red count.

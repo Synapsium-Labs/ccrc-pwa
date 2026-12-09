@@ -19,7 +19,8 @@ export const PWA_ASSET_CACHE = 'public, max-age=31536000, immutable';
  * system would otherwise serve `/Review.html`) and strips its leading and trailing slashes before it is compared.
  * A sibling named after the page (`review.html.br`, `review.html.gz`) is refused too, so the rule does not rest on
  * the build writing no compressed copy of the page. A refused path falls through to the plugin's not-found handler,
- * which answers the app shell, never the page. The router and the plugin's own path checks already refuse several of
+ * which never answers the page: a refused spelling under `/assets/` gets the 404 (`pwaNotFoundAnswer`), and any other
+ * gets the app shell. The router and the plugin's own path checks already refuse several of
  * today's odd spellings, so only the unit rows of `pwa-static-cache.test.ts` show the case rule red.
  */
 function servesPwaPath(pathName: string): boolean {

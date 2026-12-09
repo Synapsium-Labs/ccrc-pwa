@@ -16,7 +16,8 @@
 //   - the link pass keeps the last `[` seen since the last `]`, and at a `](` finds the target's end in one lookup in a table
 //     of the next space or `)`, built once per line from its end, so a failed link attempt reads nothing again and a
 //     counted link's target, text and clean-up are read once, because accepted links never overlap; a target longer than
-//     `targetMax` is skipped by its length alone, with no character read and no part of `maxRefs` used;
+//     `targetMax` is skipped by its length alone (the passes before still count its characters, but it is never sliced,
+//     cleaned or resolved), and no part of `maxRefs` is used;
 //   - the span test reads a span's characters in three passes (folder gate, segment test, encoding) and no more.
 //
 // Two decisions the design leaves to the build: a reference on a plain line of the key section (not in a list item)
@@ -33,9 +34,10 @@ export interface LedgerScanOptions {
   /** A link text is cleaned and then cut to this many characters, an ellipsis included. */
   titleMax: number;
   /**
-   * A link whose target, as written, is longer than this many characters is not a reference: it is skipped before it costs
-   * anything, and before it counts towards `maxRefs`. The route passes the path gate's own figure, so only a target padded
-   * past it (a long fragment, escapes, dot segments) around a path the gate would admit is lost; the design says so.
+   * A link whose target, as written, is longer than this many characters is not a reference: it is skipped before it is
+   * sliced, cleaned or resolved, and before it counts towards `maxRefs`. The route passes the path gate's own figure, so
+   * only a target padded past it (a long fragment, escapes, dot segments) around a path the gate would admit is lost, a
+   * deliberate cost.
    */
   targetMax: number;
   /** The section folders a span may start with, as repository paths without a trailing slash. */
@@ -503,7 +505,8 @@ export function ledgerScan(lines: readonly string[], opts: LedgerScanOptions): L
       if (sPos > n && lPos > n) break;
       if (lPos < sPos) {
         const textEnd = lTextEnd[li]!;
-        // An overlong target is no reference, by its length alone (no character read), and it uses up no part of `maxRefs`.
+        // An overlong target is no reference, by its length alone (never sliced, cleaned or resolved), and it uses up no part
+        // of `maxRefs`.
         if (lTargetEnd[li]! - (textEnd + 2) > targetMax) {
           li++;
           continue;
