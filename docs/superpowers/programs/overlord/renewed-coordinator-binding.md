@@ -97,8 +97,9 @@ is stricter than the carry:
 - **On the live walk:** in the step that makes a generation `active` (`probing` to `active`: its card read and a probe round
   passed), in the same transaction.
 - **On the late proof (#4573):** in the step that takes a `degraded` generation back to `active` (its conversation read its
-  current card in the stay and passed a start round opened on that read), in the same transaction, beside the settle of its
-  renewal item (`generationMachine.ts#provesConversation`). The lineage's card reads are still the proof.
+  current card in the stay and passed a start round opened on that read), in that step's transaction
+  (`generationMachine.ts#provesConversation`). The settle of its renewal item is not in that transaction: it is a planned act
+  (`settle-item`), taken after the pass. The lineage's card reads are still the proof.
 - **On every later pass** that lists the registry, for each generation whose `state` is `active` (review A5): a pass whose
   registry was unlisted, or whose move was refused, leaves nothing stuck. The policy answers nothing to do unless a binding
   is stale, so the steady state is quiet.
@@ -153,7 +154,7 @@ nothing by a door.
   one, but only for a generation that already exists: the start mints one only while the session claims an open run (its
   role reads coordinator through `roleOf`'s `claimsOpenRun`), so a run closed before the `/clear` or respawn leaves no
   generation (the first residual above). A conversation that reads its current card in the stay and passes a start round
-  opened on that read leaves `degraded` by #4573's late proof, which moves the binding and settles the item. A stale binding on another programme of the same session is reached by Hand over only.
+  opened on that read leaves `degraded` by #4573's late proof: the step moves the binding, and a planned act after the pass settles the item. A stale binding on another programme of the same session is reached by Hand over only.
 - **A read after the item does not close it.** A conversation that reads its card after its walk ended moves the binding on
   the next pass, and the item stands until the operator dismisses it.
 - **The window.** From the new start until its conversation reads its card and the next listed pass asks (one lane period

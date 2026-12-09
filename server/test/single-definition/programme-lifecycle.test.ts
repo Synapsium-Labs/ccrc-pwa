@@ -81,6 +81,21 @@ describe('the programme lifecycle has one writer (D-8983)', () => {
   it('rebindIncarnationInTx is called by incarnationRebindStore.ts#rebindSessionInTx alone, the one composition of the rebind', () => {
     expect(callersOf('rebindIncarnationInTx', SOURCES)).toEqual(['server/src/coord/incarnationRebindStore.ts#rebindSessionInTx']);
   });
+  // D-9495: the rebind's compositions are module exports of `incarnationRebindStore.ts` (cut out of `store.ts` for the growth
+  // check), and `rebindSessionInTx` takes any proof, an `operator` one built by hand included, which would skip the tick's item
+  // checks. So their callers are a closed list of functions: `CoordStore`'s three, which own the transactions, and the file's
+  // own two compositions of `rebindSessionInTx`.
+  it('the rebind\'s compositions are called from a closed list of functions: CoordStore\'s and their own file\'s', () => {
+    expect(callersOf('rebindSessionInTx', SOURCES)).toEqual([
+      'server/src/coord/incarnationRebindStore.ts#goLiveRebindInTx',
+      'server/src/coord/incarnationRebindStore.ts#tickRenewalRebindInTx',
+    ]);
+    expect(callersOf('goLiveRebindInTx', SOURCES)).toEqual([
+      'server/src/coord/store.ts#retryGoLiveRebind',
+      'server/src/coord/store.ts#stepGeneration',
+    ]);
+    expect(callersOf('tickRenewalRebindInTx', SOURCES)).toEqual(['server/src/coord/store.ts#tickWithMail']);
+  });
   it('moveBindingInTx is called by CoordStore#reclaimProgrammeInTx alone, the one mover between sessions', () => {
     expect(callersOf('moveBindingInTx', SOURCES)).toEqual(['server/src/coord/store.ts#reclaimProgrammeInTx']);
   });
