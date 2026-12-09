@@ -232,7 +232,8 @@ export function readerPrefsOf(
 
 /** The frame's start watchdog for a document of `bytes` UTF-8 bytes: the frame's boot allowance (`READER_BOOT_ALLOWANCE_MS`)
  *  plus the Docs parse budget (D-9512, wave 123). The budget scales with the bytes; the allowance is the frame's own start,
- *  a fixed cost the budget never counted. No allowance for Mermaid: `ready` waits for it neither on request (the W8a plan's
+ *  a fixed cost the budget never counted, and the page's waits before the mount keep the budget alone (`assetWaitMs` of
+ *  `readerMountPlan`). No allowance for Mermaid: `ready` waits for it neither on request (the W8a plan's
  *  refinement (c)) nor after `ready` (the library 1.1 take-up plan, refinement (c)). */
 export function readerWatchdogMs(bytes: number): number {
   return READER_BOOT_ALLOWANCE_MS + DOCS_PARSE_BUDGET_MS(bytes);
@@ -275,7 +276,12 @@ export function readerChromeFor(compactWidth: boolean): ReaderChrome {
 /** How one mount draws, waits, stores, and whose bar it has. */
 export interface ReaderMountPlan {
   readonly draw: 'auto' | 'on-request' | 'after-ready';
+  /** The frame's start watchdog, handed to the library's mount. */
   readonly watchdogMs: number;
+  /** How long the page waits, before the mount, for an asset it seeds the frame with: the Mermaid text when it is inlined, and
+   *  the reader's faces when the mount is hosted. The frame does not exist yet, so the Docs reader's is the parse budget alone,
+   *  never the frame's boot allowance (D-9512; review 5626, F2, call 4675); the reader lab's is its watchdog. */
+  readonly assetWaitMs: number;
   /** Whether the mount is handed the reader's storage port. */
   readonly store: boolean;
   readonly chrome: ReaderChrome;
@@ -312,16 +318,23 @@ export interface ReaderMountState {
   readonly reading?: ReaderReading;
 }
 
-/** The one decision: the Docs reader draws as the E17 reading says (`docsDrawFor`), waits `readerWatchdogMs(bytes)`, keeps
- *  reader state, carries the doc's history and has the bar it asked for; the reader lab's `lab-draw` draws on open in the library's `auto` mode
- *  (where `ready` waits for the figures, so the lab's gap window still times the draw: refinement (d)), waits
- *  READER_LAB_DRAW_WATCHDOG_MS, keeps nothing, carries no history and has the frame's own bar, whatever the reading and the bar asked for. */
+/** The one decision: the Docs reader draws as the E17 reading says (`docsDrawFor`), waits `readerWatchdogMs(bytes)` for the
+ *  frame and the parse budget alone for an asset before the mount, keeps reader state, carries the doc's history and has the bar
+ *  it asked for; the reader lab's `lab-draw` draws on open in the library's `auto` mode (where `ready` waits for the figures, so the
+ *  lab's gap window still times the draw: refinement (d)), waits READER_LAB_DRAW_WATCHDOG_MS for both, keeps nothing, carries no
+ *  history and has the frame's own bar, whatever the reading and the bar asked for. */
 export function readerMountPlan(
   profile: ReaderMountProfile | undefined, bytes: number, chrome: ReaderChrome, e17: ReaderE17Reading,
 ): ReaderMountPlan {
   return profile === 'lab-draw'
-    ? { draw: 'auto', watchdogMs: READER_LAB_DRAW_WATCHDOG_MS, store: false, chrome: 'frame-bar', history: false, appearance: false }
-    : { draw: docsDrawFor(e17), watchdogMs: readerWatchdogMs(bytes), store: true, chrome, history: true, appearance: true };
+    ? {
+      draw: 'auto', watchdogMs: READER_LAB_DRAW_WATCHDOG_MS, assetWaitMs: READER_LAB_DRAW_WATCHDOG_MS, store: false, chrome: 'frame-bar',
+      history: false, appearance: false,
+    }
+    : {
+      draw: docsDrawFor(e17), watchdogMs: readerWatchdogMs(bytes), assetWaitMs: DOCS_PARSE_BUDGET_MS(bytes), store: true, chrome,
+      history: true, appearance: true,
+    };
 }
 
 // The reader's words (the ID qualifiers and the addressees, X2 P5.4) live in `lib/readerVocabulary.ts` (X2 P5.5), so print mode in the

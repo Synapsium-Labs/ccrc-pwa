@@ -348,6 +348,9 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
   }
 
   const watchdogMs = plan.watchdogMs;
+  // The page's own waits below, before the frame exists: the parse budget alone for the Docs reader, never the frame's boot
+  // allowance (D-9512; review 5626, F2).
+  const assetWaitMs = plan.assetWaitMs;
   const loadMermaid = deps.mermaid ?? loadMermaidAsset;
   let document: RenderInput = plan.history && input.version !== undefined
     ? withSeed(input.document, input.version)
@@ -355,13 +358,13 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
   // Drawn after `ready`, the library asks for the text itself (`loadMermaid`, below): nothing waits here. Drawn on request
   // or on open the text is inlined, so it is loaded first.
   if (plan.draw !== 'after-ready' && document.scan !== undefined && mermaidGate(document.scan.mermaid).inline) {
-    // The wait ends at the frame's own watchdog: an import that never settles drops the scan exactly as a rejected one
+    // The wait ends at the page's asset wait: an import that never settles drops the scan exactly as a rejected one
     // does, and a chunk that arrives after that is ignored (the race has already answered). The timer's handle is a
     // local of this call, cleared the moment the wait settles either way.
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('the Mermaid asset wait passed the watchdog')), watchdogMs);
+        timer = setTimeout(() => reject(new Error('the Mermaid asset wait passed its bound')), assetWaitMs);
       });
       assets = { ...assets, mermaid: await Promise.race([loadMermaid(), deadline]) };
     } catch {
@@ -374,14 +377,14 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
   }
 
   if (faces !== undefined) {
-    // The faces wait ends at the frame's own watchdog too, as the Mermaid wait above does: the library's fallback watchdog
+    // The faces wait ends at the page's asset wait too, as the Mermaid wait above does: the library's fallback watchdog
     // starts only inside the mount, so a face load that never settled would leave the body mounting for ever. A late load
     // is ignored, and the mount goes on without faces exactly as after a failed one: the frame draws in the library's own
     // faces. The timer's handle is a local of this call, cleared the moment the wait settles either way.
     let facesTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<undefined>((resolve) => {
-        facesTimer = setTimeout(() => resolve(undefined), watchdogMs);
+        facesTimer = setTimeout(() => resolve(undefined), assetWaitMs);
       });
       const fonts = await Promise.race([faces, deadline]);
       if (fonts !== undefined) assets = { ...assets, fonts };
