@@ -416,10 +416,19 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  no longer one, because the scripts' own in-session refusal reads the session's environment (`CLAUDECODE`, and `TMUX_PANE` for
  *  a `cc-*` pane), which a remote side or a reset environment does not carry; (b) nine or more assignments, more than 32 flags or
  *  four wrappers, a fed shell given an operand (`… | bash /dev/stdin`, `bash /dev/stdin <<< '…'`), an ANSI-C escape inside the
- *  verb word (`$'\x73etup'`), `trap` and `alias`. THE LEAD'S OWN BOUNDS (review 5574, F1), so this list is complete by
- *  construction: the lead takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple
+ *  verb word (`$'\x73etup'`), `trap` and `alias`. THIS LIST NAMES THE CLASSES THE REVIEWS HAVE FOUND SO FAR AND IS NOT COMPLETE (an
+ *  accident guard); guards-fix-2 (F1) measured these as open, and each is allowed in every copy: a redirection word between a
+ *  wrapper and the program (`sudo >/dev/null <prog> setup`) or before an assignment (`>/dev/null X=1 <prog> setup`), a
+ *  here-string, `>|` or `{fd}>` before the program, a redirection glued to the program name (`<prog>>/dev/null setup`), a sourced
+ *  sizing script that takes its verb from positional parameters (`set -- apply; source <script>`), a wrapper duration that is not
+ *  read as a number (`timeout inf …`, `timeout 1e3 …`, `timeout $T …`; `5`, `1.5`, `5s`, `1m` and `1d` are read and refused), a
+ *  glob in the program name (`ccr? setup`, `/usr/bin/ccr[c] setup`) and five nested `{` groups. THE WRAPPER TRADE (guards-fix-1),
+ *  named beside `ssh -t` and `runuser`: a wrapper followed by a redirection word (`sudo >/dev/null <prog> setup`,
+ *  `nice >/dev/null …`, `timeout 5 >/dev/null …`) was refused on every session by the merge base's match-anywhere setup row and
+ *  is now allowed (for the sizing verb only this classifier's match-anywhere row refused it there). THE LEAD'S OWN BOUNDS
+ *  (review 5574, F1): the lead takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple
  *  command; three keywords, `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open.
- *  Closed in the same review, so no longer residuals: `source` and `.` of the sizing script, with or without `--` (guards-fix-2; a prefix of
+ *  Closed in the same review, so no longer residuals: `source` and `.` of the sizing script (review 5574, and since guards-fix-2 also with `--`; a prefix of
  *  `SIZING_SCRIPT_RUN` only, not of the shared `RUN_WRAP`, so sourcing the setup script and prose such as
  *  `(both copies). <prog> <verb>` stay allowed), a brace group after a keyword, `time { … }` and `function NAME { … }`. Instances: a quoted assignment value that holds whitespace before the program
  *  (`NAME='a b' <prog> setup`: `pruneNorm` unwraps the value, so the lead reads `b` as the program; a collapse before the

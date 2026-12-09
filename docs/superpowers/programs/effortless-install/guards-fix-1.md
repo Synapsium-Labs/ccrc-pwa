@@ -214,7 +214,18 @@ never a wrongly forbidden one, except M1 and M5, which refuse more than bash wou
   wrappers; a fed shell given an operand (`… | bash /dev/stdin`, `bash /dev/stdin <<< '…'`); an ANSI-C escape inside the verb word
   (`$'\x73etup'`); `trap` and `alias`; an assembled string, a script file, another interpreter, and a setup verb word held in a
   variable.
-- **The lead's own bounds (review 5574, F1), so this list is complete by construction:** the lead takes at most two keywords
+- **This list names the classes the reviews have found so far and is not complete (an accident guard).** guards-fix-2 (F1)
+  measured these as open, each allowed in every copy: a redirection word between a wrapper and the program
+  (`sudo >/dev/null <prog> setup`) or before an assignment (`>/dev/null X=1 <prog> setup`); a here-string, `>|` or `{fd}>` before
+  the program; a redirection glued to the program name (`<prog>>/dev/null setup`); a sourced sizing script that takes its verb
+  from positional parameters (`set -- apply; source <script>`); a wrapper duration that is not read as a number (`timeout inf …`,
+  `timeout 1e3 …`, `timeout $T …`; `5`, `1.5`, `5s`, `1m` and `1d` are read and refused); a glob in the program name (`ccr? setup`,
+  `/usr/bin/ccr[c] setup`); and five nested `{` groups.
+- **The wrapper trade (guards-fix-1), beside `ssh -t` and `runuser`:** a wrapper followed by a redirection word
+  (`sudo >/dev/null <prog> setup`, `nice >/dev/null …`, `timeout 5 >/dev/null …`) was refused on every session by the merge
+  base's match-anywhere setup row and is now allowed (for the sizing verb only the classifier's match-anywhere row refused it
+  there).
+- **The lead's own bounds (review 5574, F1):** the lead takes at most two keywords
   and four groups, `time` without a flag and `coproc` only before a simple command. Three keywords (`if a; then if ! <prog>
   <verb>`), `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open.
 - **Closed in fix round 1, no longer residuals:** `source` and `.` of the sizing script (`source ~/ccrc/ccd/ccrc-sizing apply`;
@@ -267,7 +278,7 @@ escalate, 99 forbidden); the round added 20 (1 escalate, 19 forbidden).
 - **F1.** Six corpus rows, a newline, a backtick and a pipe before each verb (setup, sizing apply). Each cut, removed from both
   copies, now reds its two rows.
 - **F2.** Code carries, one token each in both copies: `source` and `.` as wrappers (moved to the sizing script's rows only in
-  round 2), `time` and `function NAME` as lead words, and a group after a keyword. Rows for each. The residual list is completed by class (above), the unfixed classes named in both
+  round 2), `time` and `function NAME` as lead words, and a group after a keyword. Rows for each. The residual list names the classes found so far (above), not a complete set, the unfixed classes named in both
   copies' comments.
 - **F3.** The sizing match-anywhere rows' flag run is bounded at 32 (`FLAGSB` in the hook, `{0,32}` in the classifier), with
   two cost rows in `session-hook-atcmd-linear.test.ts`: the script recipe pins `SIZERUNANY`'s bound (about 3.0 with it, 6.2 to
