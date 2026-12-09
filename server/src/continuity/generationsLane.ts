@@ -881,7 +881,7 @@ export function reboundLine(genId: number, r: SessionRebind, when: 'went-live' |
 
 /** The item for each binding a go-live or a later pass left behind (D-9495, review G1 (b); `StrandedBinding`), raised on the
  *  programme itself in the coordinator's name, through the item writer the degraded renewal's item uses, by the server
- *  (`ccrc`). One per programme and bound conversation, ever: the server's item with its title in any state stands for it
+ *  (`ccrc`). One of each kind per programme and bound conversation, ever: the server's item with its title in any state stands for it
  *  (`renewalFeed.ts#strandedItemStands`; a look-alike the coordinator raised does not), so a later pass, a restart or a dismiss never raises it again, and a binding moved to another conversation
  *  that is left behind again raises its own. Answers a line for each item raised. */
 export function raiseStrandedItems(coord: Pick<GenerationsCoord, 'itemsTitledFrom' | 'raiseItem'>, r: SessionRebind, now: number): string[] {

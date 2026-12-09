@@ -459,9 +459,10 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
     session id reused by a re-created row is handed nothing.
 
   A compaction keeps the uuid, so there is nothing to move. A binding the rule leaves on another conversation for want of
-  proof is never moved and never silent: once the generation's walk has ended, the generations lane raises the operator
-  one server item on that programme, one per programme and bound conversation. Which item depends on what the server can
-  show about the bound conversation:
+  proof is never moved: once the generation's walk has ended, the generations lane raises the operator one server item on
+  that programme, at most one of each kind per programme and bound conversation (the two kinds have different titles, so
+  both can stand for one binding when what the server can show changes between passes). Which item depends on what the
+  server can show about the bound conversation:
   - shown to be of the row the registry holds now (an earlier conversation of the generation's own incarnation, which is
     the registry row's current one, that never read its card, or one the rule would move but the live conversation has not
     read its own card): the item says Hand over to the same session mends it;
@@ -476,6 +477,12 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
   and a later listed pass asks again. On the live walk a conversation that never reads its card ends `degraded` instead,
   and the degraded renewal's item, raised for a coordinator of any start class, asks the operator; its tick moves the
   binding only when the bound conversation is a proven one of the same row, and otherwise refuses and names the case.
+
+  Residuals: (1) a coordinator that claims no open run when it `/clear`s or respawns gets no generation: the lane's role facts read `undecided` for it, so `startVerdict` skips the start, nothing moves and no item is raised. This predates #4542, whose carry needed a live generation too, and the repair is the same-id Hand over. Paths to it: a plan put on a new slug, the operator's start door, a Hand over to an idle session, and closing wave N before opening wave N+1. (2) An open Hand over item can go stale: if the workspace is later recreated under
+  the same id, the same-id Hand over then takes the new row's conversation; the Hand over's step-up and the item's line
+  telling the operator to check that the session is the coordinator are the guard. (3) A swap or a wake that starts a new
+  generation before the move lands needs the conversation to read its card again after that start, or its binding raises
+  the Hand over item; #4542 carried it with no read.
   A migration-seeded binding with a null uuid compares the id alone until
   the registry lane stamps the uuid it measures (§13). `openRun` never binds, except the first run of a programme that does not exist yet (R11
   rule 3), and refuses a claimant that is not the coordinator: `claimed-by-another` (the code, and every skill text and

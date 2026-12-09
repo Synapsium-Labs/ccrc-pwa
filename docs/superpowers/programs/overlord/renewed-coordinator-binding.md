@@ -70,8 +70,8 @@ is stricter than the carry:
 - **The start's class is not asked.** A first review round of #4554 narrowed the rebind to a renewal (the generation it
   replaced ended `renewed`); that narrowing locked #4537's own `/clear`, crash-respawn, swap and wake cases out with no
   item, which #4542 had carried. It is gone: a same-row `/clear`, respawn, swap and wake move by the same proof as a renewal.
-- **A binding left behind is never silent.** When the registry measures the session, a binding the rule leaves on another
-  conversation for want of proof raises one server item on its programme. Its origin decides which item:
+- **A binding left behind raises an item.** When the registry measures the session, a binding the rule leaves on another
+  conversation for want of proof raises a server item on its programme. Its origin decides which item:
   - shown to be a conversation of the row the registry holds now (the generation's own incarnation, equal to the registry
     row's current one): `unproven` (it never read its card) and `own-card-unread` (the live conversation has not read its
     own). That item's fix is Hand over to the same session, which takes the session's current conversation;
@@ -87,8 +87,10 @@ is stricter than the carry:
   of another row raises nothing, and while the registry row's incarnation cannot be read nothing is raised. The item is
   raised once the generation's walk has ended on the column the pass reads (`renewalFeed.ts#strandedRaisesAt`), so a
   conversation still inside its walk has its chance to read its card first. Only the server's own item, by its title, in
-  any state, stands for it: a later pass, a restart or a dismiss never raises it again. The carry left such a binding
-  silent.
+  any state, stands for it: a later pass, a restart or a dismiss never raises it again. The two kinds have different
+  titles, so both can stand for one binding when what the server can show changes between passes (a neutral item while the
+  start had no incarnation, then the Hand over item once a later generation shows the binding on the registry's current
+  row). The carry left such a binding silent. A coordinator with no generation is not covered (Residuals).
 
 ## When it is asked
 
@@ -122,6 +124,19 @@ nothing by a door.
 
 ## Residuals
 
+- **A coordinator that claims no open run gets no generation.** When it `/clear`s or respawns, the lane's role facts read
+  `undecided` for it, so `startVerdict` skips the start: no generation is minted, nothing is asked, nothing moves and no
+  item is raised. Its calls answer `not-your-programme`. When the live generation's conversation is the bound one, later
+  passes answer nothing to do and log nothing; when the binding is on an earlier generation's conversation, they refuse
+  `registry-names-another-conversation` and log it once while it stands. This predates #4542, whose carry needed a live
+  generation too. The repair is the same-id Hand over. Paths to it: a plan put on a new slug, the operator's start door, a
+  Hand over to an idle session, and closing wave N before opening wave N+1.
+- **An open Hand over item can go stale.** If the workspace is later removed and recreated under the same id while the item
+  is open, the same-id Hand over then takes the new row's conversation. The Hand over's step-up and the item's first line
+  ("check that it is the coordinator of this programme") are the guard.
+- **A swap or a wake before the move lands needs a fresh card read.** It starts a new generation, and the live generation's
+  own conversation must read its card at or after its own start, so a read from before the swap or wake does not count.
+  Without a new read, the binding raises the Hand over item (`own-card-unread`). #4542 carried it with no read.
 - **A bound conversation that never read its card is not moved, whatever else proves it.** A coordinator bound before the
   card existed, or before its sessions were told to read it, has no read under the bound uuid: its first new conversation
   raises the item, and Hand over moves it. From then on its conversations read their cards, where the anchor slot is live.

@@ -266,8 +266,9 @@ export const RENEWAL_ITEM_SOON_LABEL = 'renewal';
  *  moves no binding. */
 export const STRANDED_ITEM_SOON_LABEL = 'hand over';
 
-/** The title of that item, which is also its key: one item per programme and bound conversation, ever
- *  (`generationsLane.ts#raiseStrandedItems`), so a later pass, a restart or a dismiss never raises it again. */
+/** The title of that item, which is also its key: one Hand over item per programme and bound conversation, ever
+ *  (`generationsLane.ts#raiseStrandedItems`), so a later pass, a restart or a dismiss never raises it again. The neutral
+ *  item has its own title, and both can stand for one binding (`uncheckedItemTitle`). */
 export function strandedItemTitle(slug: string, sessionId: string, uuid: string): string {
   return `Programme ${slug} is still bound to an earlier conversation of ${sessionId} (${uuid})`;
 }
@@ -293,8 +294,11 @@ export function strandedRaisesAt(state: GenerationState): boolean {
  *  (the security review's ruling: `STRANDED_ITEM_OF`'s `check`). Never `STRANDED_ITEM_SOON_LABEL`: it recommends no Hand over. */
 export const UNCHECKED_ITEM_SOON_LABEL = 'check first';
 
-/** The title of that neutral item, which is also its key, one per programme and bound conversation, ever, as the Hand over
- *  item's is (`strandedItemStands` reads both). */
+/** The title of that neutral item, which is also its key: one neutral item per programme and bound conversation, ever, as
+ *  there is one Hand over item (`strandedItemStands` is asked with the title being raised). The two titles differ, so both
+ *  kinds can stand for one binding when what the server can show changes between passes: a neutral item raised while the
+ *  start had no row incarnation, then the Hand over item once a later generation shows the binding on the registry's
+ *  current row (or the other way round). Each says what was shown when it was raised; neither moves anything. */
 export function uncheckedItemTitle(slug: string, sessionId: string, uuid: string): string {
   return `Check which workspace programme ${slug}'s binding to ${sessionId} (${uuid}) belongs to`;
 }

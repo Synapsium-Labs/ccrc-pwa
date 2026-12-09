@@ -58,11 +58,12 @@ below). The registry is read fresh for every move, and an unreadable registry re
 5. **The Hand over button.** The programme header has a Hand over button. Its sheet starts on the stored binding's
    session (`boundSession`, an additive field of the programmes read), even when the line reads `no-coordinator`. It
    lists only sessions of the programme's project.
-6. **A binding left behind is never silent.** When the registry measures the session but a programme stays bound to
+6. **A binding left behind raises an item.** When the registry measures the session but a programme stays bound to
    another conversation for want of proof (one of the same row that never read its card, one no generation records, a live
    conversation that has not read its own, a start with no row incarnation, or a lineage that cannot be read), the binding
-   is not moved. The lane raises one server-minted item on that programme instead, one per programme and bound
-   conversation, once the generation's walk has ended. The item that says Hand over on the programme fixes it is raised
+   is not moved. The lane raises a server-minted item on that programme instead, at most one of each kind per programme
+   and bound conversation (the two kinds have different titles, so both can stand for one binding when what the server
+   can show changes between passes), once the generation's walk has ended. The item that says Hand over on the programme fixes it is raised
    only for a binding shown to be a conversation of the row the registry holds now (the generation's own incarnation, equal
    to the registry row's current one: `unproven`, `own-card-unread`). Every other binding (`unrecorded`, `no-incarnation`,
    `lineage-unreadable`) raises a neutral item that names the programme and the session, says the server could not check
@@ -76,6 +77,12 @@ below). The registry is read fresh for every move, and an unreadable registry re
    Neither item is a degraded renewal's, so its tick moves nothing. The
    tick's `not-in-lineage` refusal names which case it met: another registry row, an unread conversation of the same
    row, or a conversation no generation records.
+
+   Not covered, so not "never silent": a coordinator that claims no open run when it `/clear`s or respawns gets no generation: the lane's role facts read `undecided` for it, so `startVerdict` skips the start, nothing moves and no item is raised. This predates #4542, whose carry needed a live generation too, and the repair is the same-id Hand over. Paths to it: a plan put on a new slug, the operator's start door, a Hand over to an idle session, and closing wave N before opening wave N+1. An open Hand over item can go stale if the workspace is
+   later recreated under the same id: the same-id Hand over then takes the new row's conversation, and the Hand over's
+   step-up and the item's check line are the guard. A swap or a wake that starts a new generation before the move lands
+   needs the conversation to read its card again after that start, or its binding raises the Hand over item, where #4542
+   carried it.
 
 ## One writer since #4542
 

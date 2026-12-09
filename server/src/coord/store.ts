@@ -863,13 +863,13 @@ export type ReclaimProgramResult =
    *  programme other than this one that it does not own. `by` names it. Nothing was written. */
   | { ok: false; kind: 'owns-another-programme'; by: string };
 
-/** What one rebind of a session's programme binding decided and wrote (D-9495): the policy's
- *  decision and, for each move it asked, the writer's answer. `session` is null only when the generation's own row could not be
- *  read, which refuses as unmeasured. */
 /** The registry's reading of one session at a generations pass, as the go-live rebind asks it (D-9495): the row's conversation
  *  uuid, and its current incarnation, which the stranding reads (`continuityStore.ts#registryRowOfSession`). */
 export interface RegistryReading { readonly uuid: RegistryUuidRead; readonly incarnation: IncarnationRead }
 
+/** What one rebind of a session's programme binding decided and wrote (D-9495): the policy's
+ *  decision and, for each move it asked, the writer's answer. `session` is null only when the generation's own row could not be
+ *  read, which refuses as unmeasured. */
 export interface SessionRebind {
   readonly session: string | null;
   readonly decision: RebindDecision;
