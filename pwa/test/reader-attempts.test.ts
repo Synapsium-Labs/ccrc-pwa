@@ -26,8 +26,12 @@ const repeatsFor = (a: ReaderAttempt, evidence: string): void => {
     verdict: 'repeat', why: expect.stringContaining(`with the frame's start unfinished (${evidence}); attempt 1: `),
   });
 };
+/** Red, and its `why` opens with `head` word for word, then the first attempt's line. A plain prefix compare: no pattern is built
+ *  from the head, so no character of it is read as anything but itself. */
 const redFor = (a: ReaderAttempt, head: string): void => {
-  expect(why(readerAttemptVerdict([a])), head).toMatch(new RegExp(`^${head.replace(/[()[\]]/g, '\\$&')}; attempt 1: `));
+  const v = readerAttemptVerdict([a]);
+  expect(v.verdict, head).toBe('red');
+  expect(why(v).slice(0, head.length + '; attempt 1: '.length), head).toBe(`${head}; attempt 1: `);
 };
 
 describe('the worst case may mount again only when the watchdog removed a frame whose start had not finished (D-9511)', () => {
