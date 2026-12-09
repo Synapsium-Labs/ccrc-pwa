@@ -337,8 +337,10 @@ for (const view of MAIN) {
 
     // Previous pressed with the focus on it asks the Previous drawn for the page it stepped to to take the focus, which is
     // what keeps a keyboard in place below 600 px. The ask lapses at the first follow to another address and at the first focus
-    // that lands anywhere but Previous or the panel (wave 122, D-9506): before, a later Previous drawn for the same step took
-    // the focus again (measured at 390 after a follow, and after a resize from 1280 to 390 with the focus on Close).
+    // that lands on another control of the page (wave 122, D-9506): before, a later Previous drawn for the same step took
+    // the focus again (measured at 390 after a follow, and after a resize from 1280 to 390 with the focus on Close). A click
+    // into the reader frame lapses nothing (the page gets no focusin); the two cases at the end of this group pin that, and the
+    // loss after a Tab away and back.
     const activeIs = (page: Page): Promise<string> => page.evaluate(() => {
       const a = document.activeElement;
       if (a === null || a === document.body) return 'body';
@@ -385,7 +387,7 @@ for (const view of MAIN) {
     // element, and the focus falls to the panel, and stays there back at 1280. The case holds Previous to that: it never takes it.
     // The panel landing is main's own behaviour, not the wanted end state: keeping Close's focus across the head's forms is the
     // ticket `close-fu-drawer-close-focus-across-head-forms` (the coordinator's call 4579).
-    it('after Previous by the keyboard and the focus moved on to Close, a resize across the phone width and back never puts it on Previous: Close from 390, the panel from 1280 (the phone head draws a new Close)', async () => {
+    it('after Previous by the keyboard and the focus moved on to Close, a resize across the phone width and back never puts it on Previous: Close from 390, the panel from 1280 (the phone head draws a new Close; today\'s landing, not the wanted end)', async () => {
       await withSession(view, async ({ page }) => {
         await twoSteps(page);
         await previousByKeyboard(page);
@@ -399,10 +401,50 @@ for (const view of MAIN) {
           await page.waitForTimeout(2_000);
           expect(await activeIs(page), compact(view)
             ? `at ${width} px the focus stays on Close (the same element), never on Previous`
-            : `at ${width} px the focus is on the panel, never on Previous: the phone head drew a new Close, as on main with no Previous`).toBe(expected);
+            : `at ${width} px the focus is on the panel, never on Previous: the phone head drew a new Close, as on main with no Previous; today's landing, not the wanted end (close-fu-drawer-close-focus-across-head-forms)`).toBe(expected);
         }
       });
     }, T);
+
+    // Two landings the ask's lapse does not reach, pinned as they are today, not as the wanted end: the ticket
+    // `close-fu-drawer-previous-focus-ask-gaps` (review 5595 F1 and F2, the coordinator's call 4614). Both start at 1280, where
+    // the head is drawn in its desktop form, so they run in the desktop view only.
+    if (!compact(view)) {
+      const toPhone = async (page: Page): Promise<void> => {
+        await page.setViewportSize({ width: 390, height: page.viewportSize()!.height });
+        await page.waitForTimeout(2_000);
+      };
+
+      // A click into the reader frame gives the page no focusin (the frame is another process: the page sees a focusout and a
+      // window blur), so the ask does not lapse there, and the phone head's Previous takes the focus out of the document. As on main.
+      it('after Previous by the keyboard at 1280, a click into the document and a resize to 390 put the focus on Previous, as on main (today\'s landing, not the wanted end)', async () => {
+        await withSession(view, async ({ page }) => {
+          await twoSteps(page);
+          await previousByKeyboard(page);
+          await (await frameOf(page)).getByText('The other document.', { exact: true }).click();
+          await expect.poll(() => page.evaluate(() => document.activeElement?.tagName.toLowerCase() ?? 'null'), {
+            timeout: 5_000, message: 'the click put the focus in the reader frame',
+          }).toBe('iframe');
+          await toPhone(page);
+          expect(await activeIs(page), 'at 390 px the phone head\'s Previous took the focus out of the document: today\'s landing, as on main, not the wanted end (close-fu-drawer-previous-focus-ask-gaps)').toBe('previous');
+        });
+      }, T);
+
+      // Tab away lapses the ask and Shift+Tab back raises nothing, so the phone head's new Previous does not take the focus and it
+      // falls to the panel. Main kept it on Previous: a loss against main, accepted for this wave (call 4614).
+      it('after Previous by the keyboard at 1280, Tab away and Shift+Tab back to Previous, then a resize to 390 put the focus on the panel, where main kept Previous (today\'s landing, not the wanted end)', async () => {
+        await withSession(view, async ({ page }) => {
+          await twoSteps(page);
+          await previousByKeyboard(page);
+          await page.keyboard.press('Tab');
+          await expect.poll(() => activeIs(page), { timeout: 5_000, message: 'Tab moved the focus off Previous' }).not.toBe('previous');
+          await page.keyboard.press('Shift+Tab');
+          await expect.poll(() => activeIs(page), { timeout: 5_000, message: 'Shift+Tab brought it back to Previous' }).toBe('previous');
+          await toPhone(page);
+          expect(await activeIs(page), 'at 390 px the focus is on the panel: the phone head drew a new Previous that does not take it, where main kept the focus on Previous; today\'s landing, not the wanted end (close-fu-drawer-previous-focus-ask-gaps)').toBe('panel');
+        });
+      }, T);
+    }
   });
 }
 
