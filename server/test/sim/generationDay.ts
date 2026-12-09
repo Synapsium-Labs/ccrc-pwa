@@ -260,13 +260,17 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
       // below, clears this), so a read is kept until then, and a seed costs about what it did before the acts.
       const runMemo = new Map<number, ReturnType<CoordStore['run']>>();
       // Wave 356: the Overlord's stand-in mints (below) run where the lane's own mints do, at step TWO's first read of the
-      // cursor, after step ONE advanced the accumulators and before the walk; the beat arms this once a pass.
+      // cursor, after step ONE advanced the accumulators and before the walk; the beat arms this once a pass. Only the
+      // generations lane's own cursor fires it (fix round 1, m5), so a pass that skipped step TWO never mints at another
+      // cursor's read after the walk; the beat's after-pass call mints then instead.
       const mintHook: { due: (() => void) | null } = { due: null };
       const traced = Object.assign(Object.create(base) as object, {
         generationsCursor: (...a: Parameters<CoordStore['generationsCursor']>) => {
-          const due = mintHook.due;
-          mintHook.due = null;
-          if (due !== null) due();
+          if (a[0] === GENERATIONS_LANE) {
+            const due = mintHook.due;
+            mintHook.due = null;
+            if (due !== null) due();
+          }
           return base.generationsCursor(...a);
         },
         run: (id: number) => {
