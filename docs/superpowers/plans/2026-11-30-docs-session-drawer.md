@@ -958,8 +958,9 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   still drawn (fix round 2, review 4866 F5), and when it leaves, the focus rests on the panel, as D-9236 measured.
   Amended 2026-12-08 (native Docs reader wave 116, review 4866 F8; the comments plan's D-9499): the first residual is closed.
   One hook, `DocsHead.tsx#useWidthProbe`, runs both probes; each passes its own predicate and state as its probe, and its own
-  watch (the give-way's: the row's children, less its own icons). Cases pinning the give-way's watch were green before the move
-  and after it.
+  watch (the give-way's: the row's children). Cases pinning the give-way's watch were green before the move and after it. Review
+  5530 F6 dropped the watch's filter of the give-way's own icons: the hook takes a probe's own records back, so those moves start
+  nothing, and an icon replaced outside a probe starts one probe and settles (a case of its own, red with the filter).
 
 One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
 of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation

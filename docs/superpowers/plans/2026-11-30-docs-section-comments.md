@@ -1263,7 +1263,11 @@ The design wave defined none. Each build wave defines the numbers issued for it.
     above still holds for a draft that was never marked. Once a send is accepted neither note stands (`draftNoteFor` takes
     `sent`). The heading path's length check has a case of its own (a stored path one heading longer than the new one, which is
     its prefix): with only that check removed, 1 of 73 is red. Red first: the accepted send 2 of 165 (words and sheet), the
-    later commit's mark 1 of 72.
+    later commit's mark 1 of 72. Review 5530 F1: the note the kept mark draws is now true of both states it is kept in (two
+    sections still reading the same, and a later commit that left one): "Kept from before: this section was a guess, because
+    more than one section read the same as the one chosen then. Check that this is the section you mean."
+    (`COMMENT_TEXT.draftTwin`; the quote in the fix round 1 bullet above is the older wording). A sheet case of three commits,
+    the third leaving one match, reads it; red first 2 of 168 (that case and the words pin).
   Pinned in `docs-comments-words.test.ts` ("a draft across versions of the document") and `docs-comments-sheet.test.tsx` (case
   (c), nine cases through `DocComments` since fix round 1). A draft under the older key, the one that named the commit, is not read. Documents
   the amendment touches: D-9264 above, SC5.4's interface lines, and two sentences of the README's section-comments paragraph
@@ -1286,12 +1290,18 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   commentable names Comment, and three cases on the real screen (a version page over the cap, a ledger page, a text file over
   the cap without Print). Red first: 12 of 94 (eleven new cases and the load-sensitive sub-pixel case, below); green 95.
   Mutations: the version page's arm dropped, 2 red; `commentable` always true, 2 red (the ledger page and the text file).
+  Review 5530 F5: `commentable` also asks the offer's own path test (`commentWords.ts#commentPathOffered`, a lowercase `.md`,
+  the one copy `commentOffer` asks too), so a loading `x.markdown` or `X.MD` is not told Comment will appear and `x.md` is (red
+  first 2 of 98, beside the load-sensitive sub-pixel case). Known limit: the offer's size, view and encoding tests cannot be known while the file loads, so a loading
+  Markdown file that fails one of them is still told Comment will appear; the sentence goes when the file opens.
 - **D-9499** (native Docs reader wave 116, `x6-f1-fu-desk-github-focus-carry`, `x6-f1-fu-desk-github-coarse-probe`,
   `x6-f1-fu-desk-listing-coarse-stage`, `x6-fu-head-probe-hook-shared`; review 4798 F5, review 4866 F8; amends D-9282 and the
   drawer plan's D-9288) — one width probe for the head, and View on GitHub's fifth stage without a mark.
   - One hook (`DocsHead.tsx#useWidthProbe`) runs both of the head's width probes, the desk row's stages and the drawer's phone
     give-way: the subpixel width compare, the late-font watch and a mutation watch each caller names (`ROW_WATCH`: the row
-    and its text, less the crumbs; `GIVE_WAY_WATCH`: the row's own children, less the give-way's own icons). Moved after cases
+    and its text, less the crumbs; `GIVE_WAY_WATCH`: the row's own children; review 5530 F6 dropped its filter of the
+    give-way's own icons, whose moves the take-back below already accounts for, and an icon replaced outside a probe now starts
+    one probe and settles, red first 1 of 41). Moved after cases
     pinning both watches were green on the old code (desk head 77 to 80 cases, drawer head 36 to 40), with no behaviour change.
   - After every probe the hook takes the observer's queued records back: the probe measured the row as it stands after its own
     renders, so they are accounted for. The stages' own moves then need no mark, and the `data-stage-move` mark is gone, so under

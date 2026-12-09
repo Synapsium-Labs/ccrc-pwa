@@ -1,6 +1,6 @@
 # Closeout E, part three: the comments and desk head carries (task note for the ledger)
 
-Run 5484, wave 116 of the native Docs reader programme (ticket `close-e3-comments-desk-carries`). Nine carries from the reviews
+Wave 116 of the native Docs reader programme (ticket `close-e3-comments-desk-carries`). Nine carries from the reviews
 of waves 87 to 93 (reviews 4775, 4798, 4805, 4822 and 4866), each read against `main` at `470d585bd1` before it was touched.
 The code on `main` won over a review's words where they differed. Each fix is its own commit, and each new guard was measured
 red without its fix. Counts are the failing cases of the one test file named, run alone.
@@ -21,7 +21,7 @@ Outcomes: **fixed** (own commit, red first), **already true** (cited), **measure
 | 8a | stale comment in `useArtifacts.ts` (4822 F7) | Yes | fixed | `c8635a459f` | The index's key holds its stay (`ArtifactList`, `ARTIFACT_INDEX_KEY`) |
 | 8b | the comments cases' titles and notes (4805) | Yes | fixed | `6497cc1869` | The read of an erased comment asserts no Read stamp; "No notice of a comment is mailed at a hand-over"; the case that reads only the page is titled so |
 | 8c | the erased comment's refusal sentence (4805) | Yes | fixed | `a5f4044bed` | "This comment has been read already, or its words were erased." and its two pins |
-| 8d | `ccd/coordinator-skill/references/doc-comments.md` (4805, 4822 F7) | Yes | fixed, page and pins in one commit, no clause of the skill | `1a61f0e821`, `5fdd5ed45a` (wrapping only) | The checkout rule said once before the first command, git's measured errors (git 2.53), a stop when the fetch does not bring the commit, "every command from this page", and `comments list` leaving erased comments out. Two new cases; the stop sentence removed: 2 of 56 |
+| 8d | `ccd/coordinator-skill/references/doc-comments.md` (4805, 4822 F7) | Yes | fixed, page and pins in one commit, no clause of the skill | `1a61f0e821`, `5fdd5ed45a` (wrapping only) | The checkout rule said once, right after the paragraph that introduces `git show`, before the page's `ls-tree` and `cat-file`; git's measured errors (git 2.53); two stops after the fetch, told apart (fix round 1, review 5530 F2: a fetch that itself failed leaves the comment open, and a fetch that worked with the commit still absent ends in an answer or a decline); "every command from this page", and `comments list` leaving erased comments out. Two new cases; the stop sentence removed: 2 of 56 |
 | 9 | the closing documents pass's task note (wave 114) | n/a | carried word for word, in a commit of its own | `aaf25772a1` | `closeout-documents-pass.md`, byte-equal to its text at `6d98b12909` (compared with `cmp`) |
 
 Documents: the comments plan gains D-9498 and D-9499 and dated clauses under D-9282 and D-9281; the drawer plan's D-9288 and the
@@ -51,6 +51,25 @@ pixel is probed again", "the crumbs tell docs.css how many are drawn", the compa
 row") fail under load with "Unable to find role button Export" or a 5 s timeout. Measured side by side on a checkout of
 `main`'s code: 4 of 4 on both at a load of about 30, and the crumbs case 2 of 3 on `main`, 3 of 3 here.
 
+## Fix round 1 (review 5530)
+
+All eight findings fixed here, by the coordinator's ruling. Counts are failing cases of the one file named, run alone.
+
+| Finding | Fix | Red first | Green |
+|---|---|---|---|
+| F2 | The comments page tells two stops apart, in both places it states them: `git fetch origin` itself failing (non-zero: no network, no sign-in, no `origin`) leaves the comment open, says which version could not be fetched and why in the closing turn text, and tries again at the next wake; a fetch that worked with the commit still absent ends in an answer or a decline. No clause of the skill and no installer entry changed; every command stays whole on one line | envelope 3 of 57 (the paragraph pin, the worked-fetch fixture, a new failed-fetch fixture) | 57; skill pins 295; installer 26. Mutants: the failed-fetch stop removed 2 of 57, the worked-fetch stop removed 2 of 57 |
+| F1 | The composer's kept-mark note reads "Kept from before: this section was a guess, because more than one section read the same as the one chosen then. Check that this is the section you mean.", true whether two sections still match or a later commit left one | 2 of 168: the sheet's new three-commit case and the words pin | sheet 95, words 73 |
+| F3 | The D-9285 dated clause and row 8d place the checkout rule right after the paragraph that introduces `git show`, before `ls-tree` and `cat-file` | documents | |
+| F4 | "For the ledger" names W91-M10 and W91-M11 as the details component's rows, the others as the decider's | documents | |
+| F5 | The loading sentence names Comment only where the path passes the offer's own path test, `commentWords.ts#commentPathOffered` (a lowercase `.md`), the one copy `commentOffer` asks too. **Known limit:** the offer's size, view and encoding tests cannot be known while the file loads, so a loading Markdown file that fails one of them is still told Comment will appear; the sentence goes when the file opens | desk head 2 of 98 (`x.markdown`, `X.MD`; `x.md` green), beside the sub-pixel load flake | 97 of 98, the one red the load flake |
+| F6 | The give-way's watch drops its own-icon filter; the take-back accounts for its moves. Case (h): an icon replaced outside a probe starts one probe, putting it back one more, then it settles. Dropping it reddened no other case | drawer 1 of 41 (case h) | 41 |
+| F7 | The two git fixtures that read git's failures set `LC_ALL: 'C'` in the child's environment | | envelope 57 |
+| F8 | Desk-head case (b) measures one probe's reads with a width change, then requires exactly that many for each change it makes | green on the code (it tightens a pin) | 98 cases in the file |
+
+Take-back removed (`changed?.takeRecords()` in `useWidthProbe`), as review 5530 measured it: the desk-head file does not finish
+within 10 minutes (the probe loops), and its two no-loop cases run alone are red. This matches row 2's figure (the two no-loop
+cases red, 62 reads against a cap of 8).
+
 ## Slips
 
 - Three implementer subagents each wrote a test file once outside the file tools (a python one-liner twice, `sed` once), and
@@ -59,8 +78,9 @@ row") fail under load with "Unable to find role button Export" or a 5 s timeout.
 
 ## For the ledger (merged rows and notes, not edited here)
 
-- The comments plan's mutation rows W91-M10 to W91-M12, W91-M33, W91-M34 and W91-M42 to W91-M44 name `deskDetailsNoteFor`
-  with its older inputs; their counts were taken before D-9498. W91-M26 names the `atOld` arm, which is gone.
+- The comments plan's mutation rows W91-M10 and W91-M11 name the details component (`DocsHead.tsx#DeskPageDetails`), and
+  W91-M12, W91-M33, W91-M34 and W91-M42 to W91-M44 name the decider (`deskDetailsNoteFor`) with its older inputs; all their
+  counts were taken before D-9498. W91-M26 names the `atOld` arm, which is gone.
 - D-9262's item 6 still states the wave 91 words and its non-UTF-8 residual; D-9498 supersedes both. It was not edited
   because the closing documents pass changed the lines beside it.
 - D-9282's fix round 1 bullet F6 pins a coarse-pointer control that no longer holds (D-9499).
@@ -77,8 +97,11 @@ row") fail under load with "Unable to find role button Export" or a 5 s timeout.
 - Page details stops saying things that are not true: a version of a large file no longer says it "did not open" beside a
   working Print; a large file shown as plain text is not told it cannot be shown whole; a PDF or text file still loading is
   not promised a Comment; the ledger's pages are never told about Comment; and a page whose listing changed says nothing.
-- A comment typed on one of two identical sections stays marked "check that this is the section you mean" across later commits
-  until a section is picked, and that note leaves once the comment is sent.
+- A comment typed on one of two identical sections stays marked across later commits until a section is picked: "Kept from
+  before: this section was a guess, because more than one section read the same as the one chosen then. Check that this is
+  the section you mean." That note leaves once the comment is sent.
 - A comment whose words were erased reads "This comment has been read already, or its words were erased." when Notify refuses.
-- A coordinator answering a comment on a version its checkout lacks fetches once, then stops and says so instead of trying
-  other commands.
+- A coordinator answering a comment on a version its checkout lacks fetches once and tries no other command. When the fetch
+  itself fails, the comment stays open for a later try; when the fetch worked and the version is still missing, the
+  coordinator says so in its answer.
+- A file named `x.markdown` or `X.MD` that is still loading is no longer promised a Comment it will never get.

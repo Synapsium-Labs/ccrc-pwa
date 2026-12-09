@@ -83,10 +83,17 @@ Each mutant was made alone with the file tools, the named test file run through 
   `server/test/doc-comments-envelope.test.ts` types both from the page's own text on a fixture whose section holds a space, a
   single and a double quote, `$(`, a backtick and an emoji in names, plus a link and a nested repository entry: every
   document's bytes come back and nothing else runs or is created.
-  Amended 2026-12-08 (native Docs reader wave 116, review 4805): the checkout rule is said once, before the page's first
-  command (`git show '<version>:<path>'`), for every command on the page. It quotes what git prints when the checkout lacks the
-  commit, and adds a stop: when the command still fails after the fetch, build no other command, and answer or decline the
-  comment saying that version could not be read. The page also says to type every command from it, filling only the three
-  values, and that `comments list` leaves out comments whose words were erased. Two cases pin it: the checkout sentence and the
-  stop, and a fixture where the page's commands fail as quoted and a commit no fetch brings still fails after `git fetch
-  origin`. With the stop sentence removed, 2 of 56 are red.
+  Amended 2026-12-08 (native Docs reader wave 116, review 4805): the checkout rule is said once, for every command on the page,
+  right after the paragraph that introduces `git show '<version>:<path>'` and before the page's `ls-tree` and `cat-file`. It
+  quotes what git prints when the checkout lacks the commit, and tells two stops apart (review 5530 F2). When `git fetch
+  origin` itself fails (it exits non-zero: no network, no sign-in, no `origin`), the session builds no other command, does not
+  answer or decline, leaves the comment open, says in its closing turn text which document's version could not be fetched and
+  why, and tries again when next woken about that comment. When the fetch worked and the command still fails, it builds no
+  other command, and answers or declines the comment saying that version could not be read. The page says the two stops again
+  where its list and read commands are. The page also says to type every command from it, filling only the three
+  values, and that `comments list` leaves out comments whose words were erased. Three cases pin it: the checkout sentence with
+  both stops, in order, and the two stops said again beside the list command; a fixture where the page's commands fail as
+  quoted and a commit no fetch brings still fails after a `git fetch origin` that worked; and a fixture where `git fetch
+  origin` itself fails (`origin` names no repository). The last two run git with `LC_ALL=C`, since the first of them compares
+  git's own error text (review 5530 F7). Red first 3 of 57. With the failed fetch's stop removed, 2 of 57 are red; with the worked fetch's stop
+  removed, 2 of 57.
