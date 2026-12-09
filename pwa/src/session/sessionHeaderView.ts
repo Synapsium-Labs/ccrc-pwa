@@ -27,6 +27,7 @@ import type { Coordination } from '../fleet/fleetTree';
 import type { Fact, SessionFactSet } from '../fleet/sessionFacts';
 import { liveStatus } from './liveStatus';
 import { sessionMenu, type SessionMenuEntry } from './sessionMenu';
+import { generationLineOf, type GenerationLine } from './generationWords';
 
 /** The effort chip's word before the pane reports an effort. The routing line says the same word on its effort door
  *  (`routingLine.ts`), so it is spelled here once. */
@@ -132,6 +133,9 @@ export interface SessionHeaderView {
   /** What the Browser tools switch reads of the row (desktop polish wave 232): its route and what its run's spawn applied,
    *  or null before the first fleet frame. The switch adds the box default (`browserMcpView`). */
   browserRow: Pick<FleetSession, 'route' | 'browserMcp'> | null;
+  /** The session's generation in words (Overlord wave 355, `generationLineOf`), which the Overview section draws beside Renew
+   *  now, or null when the row says nothing (no generation, a server that did not say, or no row yet). */
+  generation: GenerationLine | null;
   /** The interrupt: shown where no Escape key exists, enabled only while the LIVE status is busy. */
   stop: { shown: boolean; enabled: boolean };
   /** The programme whose plan the card's Programme section can read while open (desktop polish wave 233, spec §2.8).
@@ -374,6 +378,7 @@ export function sessionHeaderView({
   return {
     title, crumb, renames: workspace, coordinatorRole: facts?.coordinatorRole === true, chips, menu: sessionMenu(session),
     browserRow: session,
+    generation: generationLineOf(session),
     stop: { shown: !finePointer, enabled: busy },
     programme: programme !== null && programmeIsOpenable(programme.slug) ? programme : null,
     fault,
