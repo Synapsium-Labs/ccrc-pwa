@@ -292,6 +292,12 @@ for (const view of MAIN) {
         await clickInFrame(page, 'part 20');
         await expect.poll(async () => { const p = await place(); return p.top !== null && p.top >= 0 && p.top < p.inner; }, { timeout: 15_000, message: 'the jump put part 20 in view' }).toBe(true);
         await follow(page);
+        // The reader library keeps each document's reading position in the page's storage (`<namespace>:pos:<key>`) and restores
+        // it when a frame opens with no hash. Every stored position is removed once the first document is gone, so the place
+        // Previous opens at can only be the entry's own (review 4643 F1), never a position the library saved in time.
+        const positions = (): Promise<string[]> => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes(':pos:')));
+        await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes(':pos:')) localStorage.removeItem(k); });
+        expect(await positions(), 'no stored reading position is left').toEqual([]);
         await previousButton(page).click();
         await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the first document again' }).toBe(1);
         await drawerReady(page);
