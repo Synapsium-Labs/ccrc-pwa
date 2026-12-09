@@ -19,6 +19,7 @@ import { chromium, type Browser, type Frame, type Page } from 'playwright-core';
 import { SKINS } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, docsVariantLayout, type ReaderLayout } from '../../shared/docs';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
+import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';
 import { READER_STORE_PREFIX } from '../src/lib/readerLimits';
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { openApp, serveDist, sharedDist, type DistServer, type OpenedApp } from './app';
@@ -147,6 +148,7 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
     await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
   });
   await app.ctx.addInitScript(clearTurn);
+  hearFallbacks(app.page);
   if (o.hookPort === true) await app.ctx.addInitScript(PORT_HOOK);
   if (o.paintProbe === true) await app.ctx.addInitScript(PAINT_PROBE);
   if (o.refuseFullScreen === true) {
@@ -167,6 +169,7 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
     const [popup] = await Promise.all([app.ctx.waitForEvent('page'), app.page.evaluate((u) => { window.open(u, '_blank'); }, url)]);
     const errors: string[] = [];
     popup.on('pageerror', (e) => { errors.push(e.message); });
+    hearFallbacks(popup);
     await popup.setViewportSize(o.view);
     opened = { ...app, page: popup, errors };
   } else {
@@ -180,8 +183,19 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
     await app.page.goto(url, { waitUntil: 'domcontentloaded' });
   }
   const page = opened.page;
-  await page.waitForFunction(() => document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null,
-    undefined, { timeout: 90_000 });
+  // Ready, or the reader's fallback (wave 123). A fallback removes the iframe, so a wait for the iframe alone ran its whole 90 s
+  // and said nothing; under load 1 open in 20 fell back on the library's start watchdog (2 s for this page, from the iframe's
+  // insertion; its frame's first task alone ran 1.7 s), so a fallback now fails at once and names the library's reason.
+  const outcome = await page.waitForFunction((note) => ([...document.querySelectorAll('.doc-plain-note')].some((n) => n.textContent === note) ? 'fallback'
+    : document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null ? 'ready' : null),
+  READER_FALLBACK_NOTE, { timeout: 90_000 }).then((h) => h.jsonValue(), async (e: unknown) => {
+    const shown = await quietEval<unknown>(page, `({ frame: document.querySelector('.docs-reader iframe') !== null,
+      formatting: document.querySelector('.doc-formatting') !== null })`).catch((r: unknown) => String(r));
+    throw new Error(`the reader was neither ready nor fallen back within 90 s; the page then: ${JSON.stringify(shown)}`, { cause: e });
+  });
+  if (outcome === 'fallback') {
+    throw new Error(`the reader fell back instead of becoming ready, on ${JSON.stringify(fallbacks.get(page) ?? [])} (\`timeout\` is the library's start watchdog)`);
+  }
   // The layout the visit opens in: the address's variant, else the stored choice. Under the shipped rule (default-only) Reader mode is
   // drawn in the default layout only, so a row opened in another layout waits for the layout note instead, by the head the view draws:
   // the desk head (`header.docs-full`) has no Layout control (D-9180) and draws the note as a line under its row; the compact head (a
@@ -201,6 +215,17 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
   // The row starts from a device with no remembered turn.
   expect(await page.evaluate((k) => localStorage.getItem(k), READER_TURN_STORAGE_KEY), 'no remembered turn at the start').toBeNull();
   return opened;
+}
+
+/** Each page's reader fallbacks, by the reason in ReaderFrame's one console line (`ccrc: reader fell back (<reason>)`). */
+const fallbacks = new WeakMap<Page, string[]>();
+function hearFallbacks(page: Page): void {
+  const reasons: string[] = [];
+  fallbacks.set(page, reasons);
+  page.on('console', (m) => {
+    const r = /^ccrc: reader fell back \(([\s\S]*)\)$/.exec(m.text());
+    if (r !== null) reasons.push(r[1]!);
+  });
 }
 
 async function frameOf(page: Page): Promise<Frame> {
