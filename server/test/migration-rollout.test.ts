@@ -641,6 +641,20 @@ describe('the summary and the re-reads', () => {
     expect(L.setting().completedAt).toBe(at);
   });
 
+  it('the summary says edited by hand for a migrated team whose stored share is above 0.2 and for no team at or below it (D-9494)', async () => {
+    const L = await lane();
+    L.seedPilot(true);
+    L.seedRow({ team: 'TEAMB', project: 'project-b', startedBy: 'rollout', done: true });
+    L.seedRow({ team: 'TEAMC', project: 'project-c', startedBy: 'rollout', done: true });
+    L.seedRow({ team: 'TEAMD', project: 'project-d', ws: B, startedBy: 'rollout', done: true });
+    L.share('TEAMB', A, 10, 3);
+    L.share('TEAMC', A, 10, 2);
+    await L.drive(() => L.summaries().length === 1, 20);
+    const how = L.summaries()[0]!.how;
+    expect(how).toMatch(/TEAMB: [^"\n]*edited by hand/);
+    expect(how).not.toMatch(/TEAMC: [^"\n]*edited by hand/);
+    expect(how.split('edited by hand')).toHaveLength(2);
+  });
   it('the summary counts a team\'s moved issues from the drift events since its apply that name a move field', async () => {
     const L = await lane();
     L.seedPilot(true);

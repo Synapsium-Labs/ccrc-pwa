@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { isPlanKebab, MIGRATION_WAITING_WHY, ROLLOUT_HOLDS, ROLLOUT_WORDS, PILOT_UNPROVEN_WHY, MIGRATION_STARTERS, ROLLOUT_SHARE_WORDS } from '../../shared/plan.js';
 import {
-  putBackItemOf, pilotOf, rereadVerdict, shareRefusalVerdict, teamOutcomeOf, rolloutComplete, rolloutOrder, rolloutStep, rolloutSummaryInput, rolloutApprovalNote, rolloutDoneNote, rolloutFeed, rolloutOwnerItemInput, rolloutOwnerItemTitle,
+  putBackItemOf, pilotOf, rereadVerdict, shareRefusalVerdict, teamOutcomeOf, rolloutComplete, rolloutOrder, rolloutStep, rolloutSummaryInput, rolloutApprovalNote, rolloutDoneNote, rolloutFeed, rolloutOwnerItemInput, rolloutOwnerItemTitle, handEdited, HAND_EDITED_BOUND,
   type PilotEvidence, type RolloutFacts, type RolloutRow, type TeamOutcome, type TeamRef, type TeamShare, type TeamsRead,
 } from '../src/linear/rolloutPolicy.js';
 import type { MigrationFacts } from '../src/linear/migrationPolicy.js';
@@ -150,7 +150,7 @@ describe('rolloutOrder', () => {
     expect(o.waitingShare).toEqual([]);
   });
   it('an unmeasured share ranks last and is still picked', () => {
-    const shares = [share('TEAM-B', 'unmeasured'), share('TEAM-C', 'too-many'), share('TEAM-D', 'measured')];
+    const shares = [share('TEAM-B', 'unmeasured'), share('TEAM-C', 'too-many'), share('TEAM-D', 'measured', { unmarked: 1 })];
     let ready = [ref('TEAM-B'), ref('TEAM-C'), ref('TEAM-D')];
     const order: string[] = [];
     for (let i = 0; i < 3; i += 1) {
@@ -169,6 +169,48 @@ describe('rolloutOrder', () => {
   it('ties by key', () => {
     const shares = [share('TEAM-C', 'measured'), share('TEAM-B', 'measured')];
     expect(rolloutOrder([ref('TEAM-C'), ref('TEAM-B')], shares, 'ws-a', NOW).pick?.teamKey).toBe('TEAM-B');
+  });
+  // D-9494: a measured share above HAND_EDITED_BOUND (0.2) is edited by hand and waits for every other ready team in its workspace.
+  const drain = (ready: TeamRef[], shares: TeamShare[], pilotWs: string | null = 'ws-a'): string[] => {
+    const order: string[] = [];
+    let left = ready;
+    while (left.length > 0) {
+      const p = rolloutOrder(left, shares, pilotWs, NOW).pick!;
+      order.push(p.teamKey);
+      left = left.filter((t) => t !== p);
+    }
+    return order;
+  };
+  const at = (teamKey: string, unmarked: number, word: TeamShare['word'] = 'measured', ws = 'ws-a'): TeamShare => share(teamKey, word, { open: 10, unmarked }, ws);
+  it('exactly 0.2 is not edited by hand: it ranks with the measured teams by ratio', () => {
+    expect(HAND_EDITED_BOUND).toBe(0.2);
+    const shares = [at('TEAM-A', 2), at('TEAM-B', 1), at('TEAM-C', 3)];
+    expect(drain([ref('TEAM-A'), ref('TEAM-B'), ref('TEAM-C')], shares)).toEqual(['TEAM-B', 'TEAM-A', 'TEAM-C']);
+  });
+  it('a share above 0.2 goes after too-many and unmeasured teams', () => {
+    const shares = [at('TEAM-A', 3), at('TEAM-B', 9, 'too-many'), at('TEAM-C', 5, 'unmeasured'), at('TEAM-D', 1)];
+    expect(drain([ref('TEAM-A'), ref('TEAM-B'), ref('TEAM-C'), ref('TEAM-D')], shares)).toEqual(['TEAM-D', 'TEAM-B', 'TEAM-C', 'TEAM-A']);
+  });
+  it('two teams above 0.2 rank by ratio, then by key', () => {
+    const shares = [at('TEAM-A', 8), at('TEAM-B', 4), at('TEAM-C', 4), at('TEAM-D', 1)];
+    expect(drain([ref('TEAM-A'), ref('TEAM-B'), ref('TEAM-C'), ref('TEAM-D')], shares)).toEqual(['TEAM-D', 'TEAM-B', 'TEAM-C', 'TEAM-A']);
+  });
+  it('the pilot workspace is still first, and a hand-edited team there goes before any team in the next workspace', () => {
+    const shares = [at('TEAM-A', 9), at('TEAM-B', 0, 'measured', 'ws-b')];
+    const ready = [ref('TEAM-A', 'ws-a'), ref('TEAM-B', 'ws-b')];
+    expect(rolloutOrder(ready, shares, 'ws-a', NOW).pick?.teamKey).toBe('TEAM-A');
+    expect(rolloutOrder(ready, shares, 'ws-b', NOW).pick?.teamKey).toBe('TEAM-B');
+  });
+  it('a measure still comes first, before a hand-edited team', () => {
+    const o = rolloutOrder([ref('TEAM-A'), ref('TEAM-B')], [at('TEAM-A', 9)], 'ws-a', NOW);
+    expect(o.measure?.teamKey).toBe('TEAM-B');
+    expect(o.pick).toBeNull();
+  });
+  it('handEdited is true only for a measured share above the bound', () => {
+    expect(handEdited(at('TEAM-A', 3))).toBe(true);
+    expect(handEdited(at('TEAM-A', 2))).toBe(false);
+    expect(handEdited(at('TEAM-A', 9, 'too-many'))).toBe(false);
+    expect(handEdited(undefined)).toBe(false);
   });
 });
 
@@ -372,7 +414,7 @@ describe('words', () => {
 });
 
 const outcome = (teamKey: string, o: Partial<TeamOutcome>): TeamOutcome => ({
-  teamKey, workspaceId: 'ws-a', migrationId: 1, reportItemId: null, putBackItemId: null, outcome: 'migrated', startedBy: 'rollout', pilot: false,
+  teamKey, workspaceId: 'ws-a', migrationId: 1, reportItemId: null, putBackItemId: null, outcome: 'migrated', startedBy: 'rollout', pilot: false, handEdited: false,
   failed: [], failure: null, reopened: [], unknown: [], moved: 3, left: 1, skipped: 0, rateLimited: false, ...o,
 });
 
@@ -404,6 +446,12 @@ describe('rolloutSummaryInput', () => {
     ]);
     expect(input.how.find((l) => l.startsWith('TEAM-B:'))).toContain('Put back from item 7');
     for (const t of ['TEAM-C', 'TEAM-D']) expect(input.how.find((l) => l.startsWith(`${t}:`))).not.toContain('Put back');
+  });
+  it('a hand-edited team line says so, after the pilot part, and no other line does (D-9494)', () => {
+    const input = rolloutSummaryInput([outcome('TEAM-A', { pilot: true, handEdited: true }), outcome('TEAM-B', {})]);
+    const a = input.how.find((l) => l.startsWith('TEAM-A:'))!;
+    expect(a).toContain('the pilot; edited by hand');
+    expect(input.how.find((l) => l.startsWith('TEAM-B:'))).not.toContain('edited by hand');
   });
   it('putBackItemOf: the report item only while Put back admits the row now (review fix round 1, F5)', () => {
     const m = (o: Partial<MigrationFacts> & { id: number }): MigrationFacts => ({
