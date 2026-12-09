@@ -1,13 +1,16 @@
 // Which parts of a Markdown text in parts print as their plain text because of a comment (ticket x2-fu-plain-view-print-comments,
 // `printComments.ts#partsInComment`). The rule fails closed, and the cases hold it to its invariant end to end: cut by the real
-// cutters (the line cutter at every fourth part size from 24 to 160 bytes, or at one size; the block cutter for its case), or by
-// hand in three cases (an inline opener and its closer, `<!-->` after a false opener, and two lone carriage return shapes), every
-// part prepared by the real print render job (the shared library's render in print mode), planned by `printPlanFor`, no part the
-// plan prints as a tree shows a word that the whole text's print hides. Each hazard case is also checked to be one: at least one of
-// its parts, printed alone, shows such a word, so a case that passes is one the rule had to decide. Three cases are no hazard check:
-// the block-cutter case (it guards that the block cutter closes and reopens a comment, and that nothing leaks), the opener that no
-// closer follows (nothing is hidden), and the class 5 case (not a comment). The three pins of the line cutter's added lines assert
-// today's leak, so the cutter's fix flips them.
+// cutters (the line cutter at every fourth part size from 24 to 160 bytes in most cases; at every size from 24 to 160 in one of the
+// line cutter's added-lines cases; at one size in the first-part shapes and the other added-lines cases; the block cutter for its
+// case), or by hand in four cases (an inline opener and its closer, `<!-->` after a false opener, two lone carriage return shapes,
+// and the opener that no closer follows), every part prepared by the real print render job (the shared library's render in print
+// mode), planned by `printPlanFor`, no part the plan prints as a tree shows a word that the whole text's print hides. Each hazard
+// case is also checked to be one: at least one of its parts, printed alone, shows such a word, so a case that passes is one the rule
+// had to decide. Seven cases are no hazard check: the block-cutter case (it guards that the block cutter closes and reopens a comment,
+// and that nothing leaks), the opener that no closer follows (nothing is hidden), the class 5 case (not a comment), and four of the
+// line cutter's five added-lines cases, which hold instead the parts the cutter makes or that no cut splits a token (wave 124: the
+// cutter's added lines no longer leak, and the cases that pinned the leak flipped; each of the five was red on the cutter before the
+// cure).
 import { render } from '@synapsium-labs/pinax-lib/render';
 import { describe, expect, it } from 'vitest';
 import type { PrintNode, PrintTree } from '../src/lib/printAllow';
@@ -369,43 +372,66 @@ describe('what the rule leaves unmarked, read from the render', { timeout: 60000
   });
 });
 
-describe('today\'s behaviour, the line cutter\'s added lines and not this rule\'s (ticket x2-fu-line-cutter-added-lines-leak-comment-text)', { timeout: 600000 }, () => {
-  // Each case is a leak the line cutter makes with lines it adds to a part, which the rule never sees as a token. A cutter fix flips
-  // each on purpose. Shapes from review 5555 F1 and F2.
+describe('the line cutter\'s added lines carry no comment text and split no token (wave 124, ticket x2-fu-line-cutter-added-lines-leak-comment-text)', { timeout: 600000 }, () => {
+  // Shapes from review 5555 F1 and F2. Until wave 124 these three cases pinned a leak the line cutter made with the lines it adds to
+  // a part, which the rule never sees as a token (each measured red against the cured cutter, so they had to flip). The cure is the
+  // cutter's (`mdParts.ts`): a fence's reopen line stops its word at a lone carriage return, and a mid-line cut never lands inside
+  // `<!--` or `-->`. Each now holds that nothing the whole hides prints, with the parts the cutter makes pinned.
 
-  it('today\'s behaviour, a cutter residual: a fence-looking line in a comment whose info string has a lone carriage return is reopened in later parts, which print the comment text as code', () => {
+  it('a fence-looking line in a comment whose info string has a lone carriage return: the reopen line stops at it, so no later part prints the comment text', () => {
     const text = '<!--\n```x\rsec72\n-->\n\n' + filler(12);
     expect(wholeWords(text).has('sec72'), 'the whole hides it').toBe(false);
     const s = lineSweep(text);
-    expect(s.leaks.every((l) => l.endsWith(': sec72'))).toBe(true);
-    expect({ sizes: [...new Set(s.leaks.map((l) => l.split(',')[0]))], sightings: s.leaks.length },
-      'as measured: line-end cuts at every fourth size from 24 to 136 bytes, 97 leaking part-sightings')
-      .toEqual({ sizes: Array.from({ length: 29 }, (_, i) => `${24 + 4 * i} bytes`), sightings: 97 });
+    expect(s.cuts, 'the line cutter cuts the shape').toBeGreaterThan(0);
+    expect(s.leaks, `${s.cuts} cuts (until wave 124: 97 leaking part-sightings at every fourth size from 24 to 136 bytes, mid-line cuts at 24 and line-end cuts from 28)`).toEqual([]);
     const texts = splitMarkdownParts(text, 24).parts.map((p) => partText(text, p));
-    const leaking = judge(text, texts).leaks.map((l) => Number(/^part (\d+)/.exec(l)![1]));
-    expect(leaking.length).toBeGreaterThan(0);
-    for (const k of leaking) {
-      expect(texts[k]!.startsWith('``` x\rsec72\n'), `part ${k} begins with the reopen line the cutter added`).toBe(true);
-      expect(texts[k]!.includes('<!--') || texts[k]!.includes('-->'), `part ${k} holds no token`).toBe(false);
+    for (const t of texts.slice(2)) expect(t.startsWith('``` x\n'), `a later part reopens with the word alone: ${JSON.stringify(t)}`).toBe(true);
+  });
+
+  it('an opener cut mid-line inside a fence the cutter believes open: the cut steps back to the opener, so it stays whole', () => {
+    const text = '<!--\n```\n-->\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxx <!-- sec73 --> y\n';
+    const texts = splitMarkdownParts(text, 40).parts.map((p) => partText(text, p));
+    // Until wave 124 the third part ended `<!-` and the fourth began `- sec73`, with fence lines between the halves.
+    expect(texts).toEqual(['<!--\n', '```\n-->\n\n```\n', '```\nxxxxxxxxxxxxxxxxxxxxxxxxxxx \n```\n', '```\n<!-- sec73 --> y\n']);
+    expect(partsInComment(texts)).toEqual([true, true, false, true]);
+    expect(judge(text, texts).leaks, 'until wave 124: part 3 printed sec73').toEqual([]);
+  });
+
+  it('an opener and a closer on long lines inside a fence the cutter believes open: at every part size from 24 to 160 bytes no cut splits either, and nothing hidden prints', () => {
+    const text = '<!--\n```\n-->\n\n' + 'x'.repeat(50) + ' <!-- sec77\n' + 'y'.repeat(50) + ' sec78 --> z\n\n' + filler(4);
+    expect(['sec77', 'sec78'].some((w) => wholeWords(text).has(w)), 'the whole hides both').toBe(false);
+    /** Whether `off` falls strictly inside a `<!--` or `-->` of the text. */
+    const inToken = (off: number): boolean => [1, 2, 3].some((d) => text.startsWith('<!--', off - d)) || [1, 2].some((d) => text.startsWith('-->', off - d));
+    const split = new Set<number>();
+    for (let max = 24; max <= 160; max += 1) {
+      const { parts } = splitMarkdownParts(text, max);
+      for (const p of parts) if (inToken(p.end)) split.add(max);
+      expect(judge(text, parts.map((p) => partText(text, p))).leaks, `${max} bytes`).toEqual([]);
+    }
+    expect([...split], 'sizes whose cut splits a token (until wave 124, among them: 40)').toEqual([]);
+  });
+
+  it('review 5561\'s two shapes: a closer cut mid-line with no carriage return, and an opener cut beside a long reopen word, print nothing hidden', () => {
+    // F1: the comment's prose printed as an ordinary paragraph (every mark false, part 2 alone `<p>sec79 prose</p>`), at 25 bytes. F2:
+    // the trigger is a line that does not fit beside the fence lines the cutter adds (the reopen carries up to 64 bytes of the info
+    // word), not only a line longer than the part: at 85 bytes part 2 printed sec80.
+    const f1 = '# Doc\n\n<!--\n```\nsec79 code\n```\n\nsec79 prose\n\n```\n' + 'x'.repeat(46) + ' -->\n\nvisible\n';
+    const f2 = '<!--\n```' + 'q'.repeat(60) + '\n-->\n\nab <!-- sec80 --> y\n\n' + filler(6);
+    for (const [text, max, word] of [[f1, 25, 'sec79'], [f2, 85, 'sec80']] as const) {
+      expect(wholeWords(text).has(word), `the whole hides ${word}`).toBe(false);
+      const texts = splitMarkdownParts(text, max).parts.map((p) => partText(text, p));
+      const j = judge(text, texts);
+      expect(j.alone.length, `CONTROL ${word}: a part printed alone shows it`).toBeGreaterThan(0);
+      expect(j.leaks, `${word} at ${max} bytes`).toEqual([]);
     }
   });
 
-  it('today\'s behaviour, a cutter residual: an opener cut mid-line inside a fence the cutter believes open has fence lines put between its halves, so a later part prints the comment as code', () => {
-    const text = '<!--\n```\n-->\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxx <!-- sec73 --> y\n';
-    const texts = splitMarkdownParts(text, 40).parts.map((p) => partText(text, p));
-    expect(texts).toEqual(['<!--\n', '```\n-->\n\n```\n', '```\nxxxxxxxxxxxxxxxxxxxxxxxxxxx <!-\n```\n', '```\n- sec73 --> y\n']);
-    expect(partsInComment(texts)).toEqual([true, true, false, false]);
-    expect(judge(text, texts).leaks).toEqual(['part 3: sec73']);
-  });
-
-  it('today\'s behaviour, a cutter residual: a closer cut by fence lines the cutter adds after a lone carriage return leaves the opener unclosed to the scan, so nothing is marked and the comment prints', () => {
+  it('a closer after a lone carriage return: no fence line the cutter adds splits it, so the scan sees it and marks the comment\'s parts', () => {
     const text = '# Doc\n\n<!-- sec741\n~~~ y\rsec75\nmore -->\n\n' + filler(12);
     const texts = splitMarkdownParts(text, 24).parts.map((p) => partText(text, p));
-    expect(texts.some((t) => t.includes('-->')), 'no part holds the closer whole').toBe(false);
-    expect(partsInComment(texts).some(Boolean)).toBe(false);
-    const leaks = judge(text, texts).leaks;
-    expect(leaks.length).toBeGreaterThan(0);
-    expect(leaks.every((l) => /: sec(741|75)$/.test(l))).toBe(true);
+    expect(texts.some((t) => t.includes('-->')), 'until wave 124 no part held the closer whole').toBe(true);
+    expect(partsInComment(texts).slice(1, 4)).toEqual([true, true, true]);
+    expect(judge(text, texts).leaks, 'until wave 124: sec741 and sec75 printed').toEqual([]);
   });
 });
 

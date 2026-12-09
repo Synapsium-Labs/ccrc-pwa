@@ -27,10 +27,11 @@
 //     alone is too large is cut as a unit of its own;
 //   - a fence (the unit's block, a quote's, or the first fence of a list item): closed with a line of its own and reopened, at
 //     content line ends. The close line is the opener's own prefix (its list markers as spaces of the same width, its quote marks)
-//     and the marker; the reopen is the opener's own prefix, the marker and the first word of its info string (at most 64 bytes),
-//     and for a fence on a later line of its list item the item's marker alone on a line before it. A content line longer than what
-//     is left is cut at a code point boundary, never between a surrogate pair and never so that the tail begins with three or more
-//     backticks or tildes; a part cut mid-line reopens with the container's prefix so the tail is still content of the item or
+//     and the marker; the reopen is the opener's own prefix, the marker and the first word of its info string (at most 64 bytes,
+//     ending at a space, a tab or a lone carriage return, wave 124), and for a fence on a later line of its list item the item's
+//     marker alone on a line before it. A content line longer than what is left is cut at a code point boundary, never between a
+//     surrogate pair, never inside a comment token `<!--` or `-->` that starts after the part's start (wave 124), and never so that
+//     the tail begins with three or more backticks or tildes; a part cut mid-line reopens with the container's prefix so the tail is still content of the item or
 //     quote. What follows the fence in its list item is one part with it when that fits, else it starts a part with the item's
 //     marker alone (a blank line right after the fence goes with the fence's part: an empty item holds one at most), the item's next
 //     fence cut the same way, or P1 inside the item;
@@ -378,7 +379,9 @@ function opened(line: string, list: ListState): States {
   const info = m[3]!;
   if (mark[0] === '`' && info.includes('`')) return NONE;
   if (mark.length > REOPEN_MARKER_MAX) return { fence: null, zone: { ch: mark[0]!, len: mark.length, bq: 0, cc: 0 } };
-  const word = info.trim().split(/[ \t]/)[0] ?? '';
+  // The word stops at a lone carriage return too, which the library reads as a line end: past it the info string is the next line,
+  // and a reopen line that carried it would print that line, a comment's text included, in every later part (wave 124, review 5555 F1).
+  const word = info.trim().split(/[ \t\r]/)[0] ?? '';
   const keep = word !== '' && utf8Bytes(word) <= REOPEN_INFO_MAX ? word : '';
   const col = m[1]!.length;
   return { fence: { mark, reopen: mark + (keep === '' ? '' : ' ' + keep) + '\n', close: mark + '\n', col, list: list !== 0 && col >= Math.abs(list) }, zone: null };
@@ -413,7 +416,10 @@ export interface Probe { chars: number }
 interface Cut { off: number; bytes: number; closeWith: Fence | null; fence: Fence | null; zone: Zone | null; list: ListState }
 
 /** The largest offset in `[from, to)` whose prefix `text.slice(from, off)` is at most `budget` UTF-8 bytes, at a code
- *  point boundary, and at least one code point past `from`, so a cut always makes progress. */
+ *  point boundary, and at least one code point past `from`, so a cut always makes progress. It never lands inside a comment
+ *  token, `<!--` or `-->`, that starts after `from`: it steps back to the token's start (wave 124, review 5555 F2). A mid-line
+ *  cut can put a fence's close and reopen lines between the two halves, and the print rule, which reads the parts end to end,
+ *  would then see no token there. A token that starts at `from` and does not fit is still cut, so the cut makes progress. */
 function codePointCut(text: string, from: number, to: number, budget: number): { off: number; bytes: number } {
   let off = from;
   let bytes = 0;
@@ -424,7 +430,21 @@ function codePointCut(text: string, from: number, to: number, budget: number): {
     bytes += w;
     off += c > 0xffff ? 2 : 1;
   }
+  if (off < to) {
+    // Both tokens are ASCII, so stepping back over their characters takes one byte each. At most a few steps (`<!--->`).
+    for (let s = tokenAround(text, off); s > from; s = tokenAround(text, off)) {
+      bytes -= off - s;
+      off = s;
+    }
+  }
   return { off, bytes };
+}
+
+/** The start of a comment token, `<!--` or `-->`, that `off` falls strictly inside, or -1 for none. */
+function tokenAround(text: string, off: number): number {
+  for (let s = off - 3; s < off; s += 1) if (s >= 0 && s + 4 > off && text.startsWith('<!--', s)) return s;
+  for (let s = off - 2; s < off; s += 1) if (s >= 0 && s + 3 > off && text.startsWith('-->', s)) return s;
+  return -1;
 }
 
 /** Cuts `text` into parts of at most `maxBytes` UTF-8 bytes each (above). A text at or below `maxBytes` is one part. */
