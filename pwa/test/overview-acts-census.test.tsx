@@ -194,7 +194,7 @@ describe('the Overview section\'s closing rows (wave 232)', () => {
     fireEvent.click(within(overview()).getByRole('button', { name: 'Renew now' }));
     expect(spy).toHaveBeenCalledWith('lane-a-project-a-coord');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await screen.findByText('Renew now recorded: the session renews once its turn ends.')).toBeInTheDocument();
+    expect(await screen.findByText('Renew now recorded: the renewal starts once the session is drained.')).toBeInTheDocument();
     cleanup();
     render(<SessionHeaderHost {...props(SESSIONS[1]![1])} />);
     expect(within(overview()).queryByRole('button', { name: 'Renew now' })).toBeNull();
