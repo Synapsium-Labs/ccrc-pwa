@@ -336,18 +336,27 @@ for (const view of MAIN) {
     }, T);
 
     // Previous pressed with the focus on it asks the Previous drawn for the page it stepped to to take the focus, which is
-    // what keeps a keyboard in place below 600 px. The ask lapses at the first follow to another address and at the first focus
-    // that lands on another control of the page (wave 122, D-9506): before, a later Previous drawn for the same step took
-    // the focus again (measured at 390 after a follow, and after a resize from 1280 to 390 with the focus on Close). A click
-    // into the reader frame lapses nothing (the page gets no focusin); the two cases at the end of this group pin that, and the
-    // loss after a Tab away and back.
+    // what keeps a keyboard in place below 600 px. The ask lapses at the first follow to another address and at the first focusin
+    // on the page that lands anywhere but Previous or the panel (wave 122, D-9506): before, a later Previous drawn for the same
+    // step took the focus again (measured at 390 after a follow, and after a resize from 1280 to 390 with the focus on Close). A
+    // click into the reader frame lapses nothing (the page gets no focusin); the two cases at the end of this group pin that, and
+    // the loss after a Tab away and back.
     const activeIs = (page: Page): Promise<string> => page.evaluate(() => {
       const a = document.activeElement;
       if (a === null || a === document.body) return 'body';
       if (a.matches('[data-sheet-stops]')) return 'panel';
       if (a.closest('.docs-drawer-previous') !== null) return 'previous';
-      return a.getAttribute('aria-label') ?? a.textContent?.trim() ?? a.tagName.toLowerCase();
+      // The reader frame has no label and no text of its own: its tag names it (review 5615 F7).
+      return a.getAttribute('aria-label') ?? (a.textContent?.trim() || a.tagName.toLowerCase());
     });
+    /** How long a click in the document has for the page to hear that the reader frame took the focus. */
+    const FRAME_FOCUS_MS = 5_000;
+    /** A person's click in the document: the press gives the reader frame the focus, and the case waits until the page has heard
+     *  it (the frame is the page's active element) before it goes on. */
+    async function focusIntoDocument(page: Page): Promise<void> {
+      await (await frameOf(page)).getByText('The other document.', { exact: true }).click();
+      await expect.poll(() => activeIs(page), { timeout: FRAME_FOCUS_MS, message: 'the click put the focus in the reader frame' }).toBe('iframe');
+    }
     /** The first document, the other one, then the first again: two steps of history, so Previous stays after one step. */
     async function twoSteps(page: Page): Promise<void> {
       await prepare(page);
@@ -367,17 +376,57 @@ for (const view of MAIN) {
       await expect.poll(() => activeIs(page), { timeout: 10_000, message: 'Previous kept the focus (review 4866 F5)' }).toBe('previous');
     }
 
-    it('after Previous by the keyboard, a link followed inside the frame leaves the focus on the panel, never on the new page\'s Previous', async () => {
+    // A follow made from inside the frame, in a person's order: the click on the document gives the frame the focus at the press,
+    // and the page hears it before the link is followed (wave 122 fix round 2: a click on the link alone let the follow reach the
+    // page first on CI's runner, the other order, which the next case pins). The follow removes the frame that held the focus,
+    // and the dialog's own focus scope puts it on the panel. At 1280 that is the whole of it: Previous is the same element
+    // throughout, and the landing is the same without the lapse. At 390 the phone head draws a new Previous for the page; the
+    // follow lapses the ask (D-9506), so that Previous does not take the focus, as it did on main.
+    it('after Previous by the keyboard, a link followed from inside the frame, with the focus in the frame, leaves the focus on the panel, never on Previous', async () => {
       await withSession(view, async ({ page }) => {
         await twoSteps(page);
         await previousByKeyboard(page);
+        await focusIntoDocument(page);
         await clickInFrame(page, 'back to the first');
         await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the link was followed' }).toBe(1);
         await drawerReady(page);
         await previousButton(page).waitFor({ timeout: 15_000 });
         for (const ms of [0, 1_500]) {
           await page.waitForTimeout(ms);
-          expect(await activeIs(page), `${ms} ms after the follow: the focus is where a follow leaves it`).toBe('panel');
+          expect(await activeIs(page), compact(view)
+            ? `${ms} ms after the follow: on the panel, not on the Previous the phone head drew for the page (the ask lapsed at the follow)`
+            : `${ms} ms after the follow: on the panel, where the dialog's focus scope put it once the frame that held it was gone`).toBe('panel');
+        }
+      });
+    }, T);
+
+    // The other order, which neither a person's click nor a keyboard follow makes: the link activated with no focus move (a
+    // script's click inside the frame), so the follow reaches the page while its focus is still on Previous (measured on the
+    // builds of main and of this branch, wave 122 fix round 2). At 1280 Previous is never drawn again, so it keeps the focus it
+    // never lost, as on main: today's landing, not the wanted end (`close-fu-drawer-previous-focus-ask-gaps`). At 390 the phone
+    // head draws a new Previous for the page, and the follow lapses the ask, so it does not take the focus and the dialog's
+    // focus scope puts it on the panel. Main's new Previous took it: this arm reddens without the lapse whatever the timing.
+    it('after Previous by the keyboard, a link in the frame activated with no focus move: the panel at 390 (the ask lapsed at the follow), Previous at 1280 as on main (today\'s landing, not the wanted end)', async () => {
+      await withSession(view, async ({ page }) => {
+        await twoSteps(page);
+        await previousByKeyboard(page);
+        const frame = await frameOf(page);
+        await frame.getByRole('link', { name: 'back to the first', exact: true }).first().waitFor({ timeout: 60_000 });
+        expect(await activeIs(page), 'the focus is on Previous as the link fires').toBe('previous');
+        const fired = await frame.evaluate((name) => {
+          const a = [...document.querySelectorAll('a')].find((x) => x.textContent?.trim() === name);
+          a?.click();
+          return a !== undefined;
+        }, 'back to the first');
+        expect(fired, 'the link was clicked by a script inside the frame').toBe(true);
+        await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the link was followed' }).toBe(1);
+        await drawerReady(page);
+        await previousButton(page).waitFor({ timeout: 15_000 });
+        for (const ms of [0, 1_500]) {
+          await page.waitForTimeout(ms);
+          expect(await activeIs(page), compact(view)
+            ? `${ms} ms after the follow: on the panel, not on the Previous the phone head drew for the page (the ask lapsed at the follow; main's took it)`
+            : `${ms} ms after the follow: still on Previous, which kept the focus it never lost, as on main; today's landing, not the wanted end (close-fu-drawer-previous-focus-ask-gaps)`).toBe(compact(view) ? 'panel' : 'previous');
         }
       });
     }, T);
@@ -421,10 +470,7 @@ for (const view of MAIN) {
         await withSession(view, async ({ page }) => {
           await twoSteps(page);
           await previousByKeyboard(page);
-          await (await frameOf(page)).getByText('The other document.', { exact: true }).click();
-          await expect.poll(() => page.evaluate(() => document.activeElement?.tagName.toLowerCase() ?? 'null'), {
-            timeout: 5_000, message: 'the click put the focus in the reader frame',
-          }).toBe('iframe');
+          await focusIntoDocument(page);
           await toPhone(page);
           expect(await activeIs(page), 'at 390 px the phone head\'s Previous took the focus out of the document: today\'s landing, as on main, not the wanted end (close-fu-drawer-previous-focus-ask-gaps)').toBe('previous');
         });
