@@ -79,13 +79,14 @@ What changes against main, for a binding on an earlier conversation of a renewed
   moves it only when a renewal's generation goes live on the continuity lane's live walk (its card read and its probes
   passed), the registry names that generation's conversation, and the bound conversation read its own card on the same
   registry row (reviews A1, F1, G1). So nothing moves in shadow, before go-live, or on a forged start.
-- **A startup or a `/clear` while the generation is active is no renewal** (review A1). The carry moved both.
+- **A startup or a `/clear` while the generation is active is no renewal** (review A1). The carry moved both. Such a start
+  raises no item either: the operator's same-session Hand over moves the binding to the live conversation.
 - **A start recorded with no row incarnation is no lineage**, and a conversation another row recorded never counts (the
   round 4 security ruling). The carry let a null row incarnation through.
 - **The boot moves nothing.** It has no registry listing to prove the live conversation by; the lane's first pass asks the
   rebind again for every `active` generation (review A5).
 - **A binding the rebind cannot prove raises one server item** on its programme (G1 (b), H2). The carry left it silent.
-- **The registry must be read and agree**: unlisted, unreadable or naming another conversation refuses (A5, F3). The carry
+- **The registry must be read and agree**: unlisted, unreadable or naming another conversation refuses (A5). The carry
   read no registry.
 
 #4542's own tests are kept: those whose case this rule also accepts pass unchanged, and those that pinned a move this rule

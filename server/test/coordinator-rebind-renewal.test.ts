@@ -45,7 +45,7 @@ interface Lane {
   pass(): ReturnType<typeof generationsPass>;
   /** A pass whose registry could not be listed (`registry: null`). */
   passUnlisted(): ReturnType<typeof generationsPass>;
-  start(source: string, uuid: string, incarnation?: string): void;
+  start(source: string, uuid: string, incarnation?: string | null): void;
   /** Serve the card and record its full read by conversation `uuid`. */
   readCard(uuid: string): void;
   /** Answer the coordinator's open probe round, every question graded `grade`. */
@@ -74,7 +74,7 @@ function lane(memo?: Set<string>): Lane {
     s, t, logs, registry,
     pass: () => generationsPass(deps(), { registry, readings: new Map(), listedAt: t.ports.clock.wall() + 1 }),
     passUnlisted: () => generationsPass(deps(), { registry: null, readings: new Map(), listedAt: t.ports.clock.wall() + 1 }),
-    start: (source, uuid, incarnation = INC) => {
+    start: (source, uuid, incarnation: string | null = INC) => {
       n += 1;
       const r = s.insertStart({ sessionId: COORD, reportId: `r-${n}`, uuid, source, model: 'claude-opus-5-5', rowIncarnation: incarnation,
         reportedAt: t.ports.clock.wall(), receivedAt: t.ports.clock.wall() });
@@ -116,7 +116,7 @@ function proveGeneration(l: Lane, uuid: string): void {
 /** A renewal of the coordinator: its live generation is `clearing` (the renewal's walk, set here directly), the registry now
  *  reads its new conversation, and the new conversation's `startup` is reported, so the mint ends the old generation
  *  `renewed` (`generationStart.ts#startOutcome`). `incarnation` is the start's registry row incarnation. */
-function renew(l: Lane, uuid: string, incarnation = INC): void {
+function renew(l: Lane, uuid: string, incarnation: string | null = INC): void {
   l.t.advance(30_000);
   l.s.db.prepare("UPDATE continuity_generations SET state = 'clearing', walk = 'live', deadlineAt = NULL WHERE id = ?").run(l.gen().id);
   l.registry[0] = { ...l.registry[0]!, uuid };
@@ -545,6 +545,24 @@ describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a
     const items = strandedItems(l);
     expect(items.map((i) => i.title)).toEqual([`Programme prog-a is still bound to an earlier conversation of ${COORD} (u-foreign)`]);
     expect(items[0]!.why).toContain('no generation of its workspace records');
+  });
+
+  it('a start recorded with no row incarnation is no lineage on the live walk: nothing moves, before or after it (#4542 carried both)', () => {
+    // The bound conversation's generation recorded no row incarnation (a start reported before the field existed): proven by
+    // its own card read, but in no row's lineage, so the renewal leaves the binding and its item asks for a Hand over.
+    const before = lane();
+    before.start('startup', U1, null); proveGeneration(before, U1);
+    renew(before, U2); proveGeneration(before, U2);
+    expect(outcomeOf(before, 1)).toBe('renewed');
+    expect(before.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    expect(strandedItems(before).map((i) => i.title)).toEqual([`Programme prog-a is still bound to an earlier conversation of ${COORD} (${U1})`]);
+    // The renewed generation itself recorded none: it has no lineage at all, and the go-live says so.
+    const after = lane();
+    after.start('startup', U1); proveGeneration(after, U1);
+    renew(after, U2, null); proveGeneration(after, U2);
+    expect(outcomeOf(after, 1)).toBe('renewed');
+    expect(after.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    expect(after.logs.some((x) => x.includes(`generation ${after.gen().id} went live`) && x.includes('no-lineage'))).toBe(true);
   });
 
   it('a healthy renewed coordinator, and a binding of another row, raise no item over many passes', () => {
