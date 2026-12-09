@@ -10,7 +10,8 @@ import * as drain from '../src/continuity/renewalDrain.js';
 import * as compact from '../src/continuity/compactOwner.js';
 import * as acts from '../src/continuity/renewalActs.js';
 import {
-  answerCases, cardReadEventCases, compactCases, drainCases, feedCases, holdsMailCases, overlordFirstCases, permitCases, raiseActCases,
+  answerCases, cardReadEventCases, compactCases, drainCases, feedCases, hibernatedReadingCases, holdsMailCases, overlordFirstCases,
+  permitCases, raiseActCases, settleActCases,
 } from './sim/renewalActSets.js';
 
 const run = (cases: Record<string, () => void | Promise<void>>): void => { for (const [name, fn] of Object.entries(cases)) it(name, fn); };
@@ -25,4 +26,6 @@ describe('renewalHoldsMail: deliveries held from draining to probing, the handov
 describe('drainVerdict: the hold table, asked for a drain', () => run(drainCases(drain)));
 describe('compactRefusal: the route doors leave compact to the launch-profile lane while continuity is live', () => run(compactCases(compact)));
 describe('cardReadEventOf: a carded generation\'s card read, fed only before the deadline (m6)', () => run(cardReadEventCases(feed)));
+describe('hibernatedReadingOf (wave 356 fix round 2): the marker is measured only when its read was', () => run(hibernatedReadingCases(feed)));
 describe('raiseDegraded\'s re-check: an item that stands for the stay is not raised again', () => run(raiseActCases(acts)));
+describe('settleDegraded (wave 356): a late proof settles the stay\'s open degraded item, and nothing else', () => run(settleActCases(acts)));

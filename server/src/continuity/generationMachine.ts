@@ -25,7 +25,15 @@ export type GenEvent =
   | { readonly kind: 'probes'; readonly passed: boolean }
   | { readonly kind: 'nudge-due' }                              // carded's nudge point passed (set once on entry)
   | { readonly kind: 'deadline' }                               // the state's stored deadline passed (set once on entry)
-  | { readonly kind: 'disarmed' };                              // the row was switched off while this live walk was in flight
+  | { readonly kind: 'disarmed' }                               // the row was switched off while this live walk was in flight
+  // Wave 356: the conversation the renewal would have ended still runs in the process that ran before this `clearing` began
+  // (`ccd hibernate --roll --fresh` always replaces the process), so no try of it ended the conversation, whatever answer was
+  // lost (`renewalFeed`'s re-measure at the clearing deadline).
+  | { readonly kind: 'host-kept' }
+  // Wave 356: a `degraded` generation proved itself late: its conversation read its current card and passed a start round, both
+  // after it degraded (`probeSchedule`'s `degraded` branch decides it, after a matching card read only). The two times are the
+  // proof's, for the words the settled item carries; the machine reads neither.
+  | { readonly kind: 'late-proof'; readonly readAt: number; readonly passedAt: number };
 
 export interface GenView {
   readonly state: GenerationState;
@@ -45,7 +53,7 @@ export interface GenView {
 }
 
 export type GenAction = 'hold-deliveries' | 'release-deliveries' | 'assemble-checkpoint' | 'ask-handover' | 'renew'
-  | 'renudge-card' | 'start-probes' | 'raise-item' | 'set-hold-off' | 'mint-next' | 'end-this';
+  | 'renudge-card' | 'start-probes' | 'raise-item' | 'set-hold-off' | 'mint-next' | 'end-this' | 'settle-item';
 
 /** `changed`: the next view differs from the view stepped, in any field (a step can keep the state and change a counter:
  *  `carded`'s re-nudge, `clearing`'s receipt and retries, `probing`'s second round). The lane writes every changed step and
@@ -114,6 +122,8 @@ const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Mo
   clearing: (g, e) => {
     if (e.kind === 'disarmed') return disarm(g);
     if (e.kind === 'host-ended') return to(g, 'clearing', [], { hostEnded: true });
+    // The re-measure denies the first half (wave 356): the clearing deadline then reads a failure before it.
+    if (e.kind === 'host-kept') return to(g, 'clearing', [], { hostEnded: false });
     // ccd put the old conversation back to sleep and a retry would find no pane (review 2149 F5): degraded at once.
     if (e.kind === 'host-gave-up') return degrade({ ...g, hostEnded: true });
     if (e.kind === 'host-failed') {
@@ -145,7 +155,10 @@ const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Mo
     if (e.kind === 'started') return startedHere(g);
     return same(g);
   },
+  // A late proof (wave 356) is the one way out of `degraded` that is not a renewal: active and proven, and the lane settles the
+  // renewal item it raised for the stay, if one is still open (`itemsToSettle`).
   degraded: (g, e) => {
+    if (e.kind === 'late-proof') return to(GEN_ACTIVE, 'active', ['settle-item']);
     if (e.kind === 'due' && e.cls === 'hard') return drain(g, 'hard');
     if (e.kind === 'started') return startedHere(g);
     return same(g);
