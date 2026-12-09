@@ -1932,17 +1932,33 @@ D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
   carries were tests, comments, the authors' page and the note. Instead: the table's row stands as it was approved, and
   this entry records that wave AP also carried that product code; the wave's note, `ap-authors-page.md`, has the list, each
   finding with its commit and its measured red count.
-- **D-9496** (wave 115, the libraries and planner carries; the coordinator's ruling of 2026-12-08 on review 1 of LIB-1,
-  its F5, call 4372) — LIB.2's interface says a `listed-failed` reference is not written in, and its "wrong digest" case
-  that the build writes nothing for it, so the reference stood as the page wrote it. A reader who confirmed the CDN's host
-  through Load external, for an unlisted file the page names beside it, then let the browser fetch the failed listed
-  address unchecked. Instead: a listed file that failed, for either reason, is written as a block that nothing resolves
-  through, whatever hosts the reader confirmed. An element naming its address by `src`, classic or module, is written
-  with no `src`, `integrity` or `crossorigin` and no text, and each specifier the page writes that would resolve to the
-  address (the address itself, or the bare name the page's prefix key takes to it, `MockupRef.bare`) is mapped to null in
-  the frame's import map, which the browser answers as an error and fetches nothing for. A page map's own entry for the
-  address is dropped, as before. Each null entry is charged against the frame's cap as any entry of the build's is; a
-  block the cap cannot hold is the cut's (`skipped: 'over-budget'`), and `census.ts#loaderUnfit` reads it as a cut, so
-  that page is not framed with scripts run. The `listed-failed` sentences, the content policy and the sandbox are
-  unchanged, and Load external still offers hosts, never files. The wave's note, `closeout-pages-libraries-carries.md`,
-  gives the cases and their measured red counts.
+- **D-9496** (wave 115, the libraries and planner carries; the coordinator's rulings of 2026-12-08 on review 1 of LIB-1,
+  its F5, call 4372, and on review 5527, call 4452) — LIB.2's interface says a `listed-failed` reference is not written
+  in, and its "wrong digest" case that the build writes nothing for it, so the reference stood as the page wrote it. A
+  reader who confirmed the CDN's host through Load external, for an unlisted file the page names beside it, then let the
+  browser fetch the failed listed address, not checked by the console. Instead: once a listed file has failed on a page
+  (its digest or its load), no reference the planner reads reaches that file, in any form and as either kind, whatever
+  hosts the reader confirmed:
+  - An element naming its address by `src`, classic or module, is written with no `src`, `integrity` or `crossorigin` and
+    no text.
+  - Each specifier the page writes that would resolve to the address is mapped to null in the frame's import map, which
+    the browser answers as an error and fetches nothing for. That covers the address itself, the bare name the page's
+    prefix key takes to it (`MockupRef.bare`), and every bare spelling a prefix key of the page's map resolves to one of
+    the file's spellings, whether or not the planner read an import of it. The page's prefix entry itself stands.
+  - A page map's own entry for the address is dropped, as before.
+  - An SVG `script`'s `href` or `xlink:href` naming the address is removed, and so is a `link` that is not a stylesheet
+    (`modulepreload`, `preload`, `prefetch`) naming it. That holds too for a listed file that failed as another listed
+    file's import, which no reference row names (`MockupAssetResult.failedListed`).
+  - A reference that names the address as the other kind (a classic file imported as a module, or the reverse), which
+    stays an external reference while nothing failed, becomes `listed-failed` with the file and is blocked the same way,
+    so Load external does not offer it.
+  - The cap: each null entry is charged against the frame's cap as any entry of the build's is; a block the cap cannot
+    hold is the cut's (`skipped: 'over-budget'`), and `census.ts#loaderUnfit` reads it as a cut, so that page is not
+    framed with scripts run.
+  - The limit: what a page's own script builds at run time (a script element it creates, a `data:` worker, a computed
+    `import()` address) is not a reference the planner reads, and a host the reader confirmed is open to it, as design
+    T13 says.
+  - A known effect: a page whose own map sends the listed address to its own copy loses that import while the file has
+    failed, where before it ran that copy.
+  - Unchanged: the `listed-failed` sentences, the content policy and the sandbox; Load external still offers hosts, never
+    files. The wave's note, `closeout-pages-libraries-carries.md`, gives the cases and their measured red counts.

@@ -13,8 +13,8 @@ through the fleet test wrapper, and restoring the guard (the file then green aga
 
 | # | Finding | Holds on `main`? | Outcome | Commit | Red without it |
 |---|---|---|---|---|---|
-| 1 | LIB-1 review 1, F4: an inline module whose text holds `<!--` and imports a listed address dropped that address from the script-text census, so Load external stopped offering its host | yes | fixed: `load.ts#inlineScript` strips only the census rows still unread | `c529e54d5e` | 1 of 74 (`mockup-load`, the case "an inline module holding <!-- that imports a listed address") |
-| 1 | LIB-1 review 1, F5: a listed file that failed could still be fetched from the CDN once the reader confirmed that host for another file | yes | fixed by the coordinator's ruling (call 4372), below | `ecd44018d9` | 13 of the 15 new cases red on `main`'s code; mutants below |
+| 1 | LIB-1 review 1, F4: an inline module whose text holds `<!--` and imports a listed address dropped that address from the script-text census, so Load external stopped offering its host | yes | fixed: `load.ts#inlineScript` strips from the census only the listed addresses it read (a row whose `unread` is unset), so a demoted import keeps its address there | `c529e54d5e` | 1 of 74 (`mockup-load`, the case "an inline module holding <!-- that imports a listed address") |
+| 1 | LIB-1 review 1, F5: a listed file that failed could still be fetched from the CDN once the reader confirmed that host for another file | yes | fixed by the coordinator's rulings (calls 4372 and 4452), below | `ecd44018d9`, `b6c0d2abf7` | 13 of the first 15 cases red on `main`'s code; fix round 1's forms 14 red before their fixes; mutants below |
 | 1 | LIB-1 review 1, F10: no case for the page's own map giving a listed library's name to another file | yes | fixed: a case | `c529e54d5e` | 1 of 75 |
 | 1 | LIB-1 review 1, F11: no case for an origin without a digest API, nor for a digest written in upper-case hex | yes | fixed: two cases | `c529e54d5e` | 1 each |
 | 1 | LIB-1 review 1, F13: no case for the import map's integrity count, nor for the CDN host set | yes | fixed: a case each | `c529e54d5e`, `1ac5e9ad4a` | 1 of 55 (`mockup-loader`); 1 of 12 (`mockup-libraries`, a third host in `CDN_ADDRESS`) |
@@ -36,11 +36,15 @@ Two notes on the table:
   measured on a phone keeps its hash, `a02c6eb1c216f86f169d816b0ec8b9658df9a372479f584db54652ba5e92e7d6`.
 - **Point 6, Stop scripts.** The term was on `main` before this wave. The case that holds it already existed.
 
-## Point 1, F5: a listed file that failed is never fetched
+## Point 1, F5: no reference the planner reads reaches a listed file that failed
 
-The coordinator ruled option (b) (call 4372): a listed reference that failed, for either reason (its digest or its load),
-is not fetched, whatever hosts the reader has confirmed. Neither its script address nor its entry in the frame's map may
-reach the frame. Deviation **D-9496** records it in the plan.
+The coordinator ruled option (b) (call 4372), and sharpened it after review 5527 (call 4452): once a listed file has
+failed on a page (its digest or its load), no reference the planner reads reaches that file, in any form and as either
+kind, whatever hosts the reader has confirmed. Deviation **D-9496** records it in the plan.
+
+**The limit.** What a page's own script builds at run time (a script element it creates, a `data:` worker that imports
+the address, a cloned `<template>` script, a computed `import()` address) is not a reference the planner reads, and a
+host the reader confirmed is open to it, as design T13 says.
 
 What the build writes now, for a listed file that failed:
 
@@ -53,14 +57,32 @@ What the build writes now, for a listed file that failed:
   because an exact key wins over the page's prefix key. Another addon through the same prefix still resolves through the
   page's prefix, and so stays the reader's to confirm. The new field `MockupRef.bare` carries that name.
 - **The page map's own entry** for the address is dropped, as it was on `main`.
+- **Every other bare spelling through the page's prefix** (fix round 1, review 5527's F4 a). A prefix key of the page's
+  map that resolves to the failed file's own library and version gets a null entry for each spelling of the file below
+  it, whether or not the planner read an import of it. That covers a module script whose text holds `<!--`, whose imports
+  are left as written with no row of their own. The page's prefix entry itself stands. `load.ts#buildMockupSrcdoc`'s
+  `prefixedNames` names them, and each is charged as the other null entries are.
+- **An SVG `script`'s `href` or `xlink:href`** naming the address is removed (fix round 1, F1). The element and its text
+  stay. Removing the attribute was chosen over reading it as a script reference: it keeps the census as it was and adds
+  nothing to the frame.
+- **A `link` that is not a stylesheet** (`modulepreload`, `preload`, `prefetch`) naming the address is removed (fix round
+  1, F2). The census still lists it as an unsupported element, as before.
+- **A reference naming the address as the other kind** (fix round 1, F3): a classic file imported as a module, a
+  module `<script src>` of a classic file, or a classic `<script src>` of a module file. It stays `external` while nothing
+  failed, since Chart.js's and D3's UMD builds also run as modules. Once the loader has read that file and it did not
+  check, `startMockupLoad`'s result marks the row `listed-failed` with the file, so the build blocks it as above, and Load
+  external does not offer it for that row.
+- **A file that failed as another listed file's import** (for example three.js's core file, imported by its module
+  build) is stripped from an SVG `script` and a preload too, through the loader's record of every listed file it read that
+  did not check (`MockupAssetResult.failedListed`).
 - **The cap.** Each null entry is charged against the frame's cap like any entry the build writes. If the cap cannot
   hold it, the cut takes it, and the row reads `skipped: over-budget`. `census.ts#loaderUnfit` now reads that row as a
   cut, as it does a listed row, so the page is not framed with scripts run. Red without that term: 1 of 58
   (`mockup-census`, the case "loaderUnfit: a listed or listed-failed script or module the cut kept out answers page").
 
-The address's text can still be read in the frame: it may be a key of the map or the text at an import site. Nothing
-resolves to it. That is how this note reads the ruling's "neither its script address nor its entry in the frame's map
-reaches the frame".
+The address's text can still be read in the frame: it may be a key of the map or the text at an import site. No
+reference the planner reads resolves to it. That is how this note reads the ruling's "neither its script address nor its
+entry in the frame's map reaches the frame".
 
 What is unchanged:
 
@@ -77,28 +99,93 @@ Two existing assertions changed with the ruling:
 The "classic script written inline" case now also checks that `crossorigin` is gone. That applies to every inline
 classic write.
 
-The cases are the describe block "a listed file that failed is never fetched, though its host is confirmed (F5)" in
-`mockup-load.test.ts`. Each form runs for `load` and for `digest`: classic `src`, module `src`, a static import, a literal
-dynamic import, an addon through the prefix, a dynamic import of that addon by its bare name, the page map's entry, a
-module sibling, a classic sibling, and the cut.
+Stated, not changed (review 5527):
 
-On `main`'s code, 13 of the 15 cases were red. The two that passed are the page-map cases, since `main` already dropped
-that entry. Mutants, each measured in `mockup-load`:
+- **A page's own copy (F10).** A page whose own import map sends the listed address to its own copy (for example
+  `"https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js": "./vendor/three.module.js"`) and imports that
+  address loses the import while the listed file has failed, because the build's null entry takes that key. On `main` the
+  import fell through to the page's own copy and ran. Nothing reaches the CDN either way; it is a known effect of the
+  block, also stated in D-9496.
+- **The census word past the cut (F11).** `listedUse` asks whether the cut has come before it writes a block, so a
+  failed row past the cut reads `skipped: over-budget`, not its `listed-failed` sentence. Moving the block ahead of that
+  check is not one reorder that changes no charge: past the cut nothing more may be charged, and a failed row left
+  `listed-failed` with no block written would make `census.ts#loaderUnfit` answer null, so the page would be framed with
+  scripts run and that reference standing. It stays as it is: the row's word is the cap's, and the page is not framed
+  with scripts run.
+
+The cases are the describe block "no reference the planner reads reaches a listed file that failed, though its host is
+confirmed (F5)" (its title until fix round 1: "a listed file that failed is never fetched, …") in
+`mockup-load.test.ts`. As first built it held 17 cases. Eight forms each run for `load` and for `digest`: classic `src`,
+module `src`, a static import, a literal dynamic import, an addon through the prefix, a dynamic import of that addon by its
+bare name, the page map's entry, and a module sibling with a classic sibling. The cut is one case more, for `load` only.
+Fifteen of the 17 were run on `main`'s code before the fix, and 13 were red. The two that passed are the page-map cases,
+since `main` already dropped that entry. The two cases of the dynamic import by the bare name were written after point 5's
+fix and were not run on `main`'s code.
+
+Fix round 1 added 19 cases to the block: each new form for `load` and for `digest`, and four controls where nothing
+failed (the SVG control runs once per attribute). The reds before each fix:
+- the SVG `script` attribute: red 2 before its fix;
+- the preload links: red 2;
+- the other kind, three cases: red 6;
+- the bare spellings through the prefix: red 2;
+- the file that failed as an import: red 2.
+The module `src` case now also holds that the emptied element survives with empty text. The block now has 36 cases;
+`mockup-load` has 116.
+
+Mutants, each measured in `mockup-load` alone, out of 116:
 
 | Mutant | Cases red |
 |---|---|
-| the `src` element not emptied | 5 |
-| no null entry written | 10 |
+| the `src` element not emptied | 11 |
+| no null entry written for an import | 12 |
 | the bare name ignored (the entry keyed by the address) | 2 |
+| the SVG attribute and the preload links not removed | 6 |
+| the other-kind row left `external` | 6 |
+| the prefix spellings not written | 2 |
+| the loader's record of failed imports not read | 2 (measured as the case's red before its fix) |
+
+The bare-name row reds only the two dynamic-import cases now. The prefix spellings also null the bare name a static import
+went through, so that mutant no longer reaches the static cases.
 
 **The browser.** The browser file has two new rows. The first loads a page whose Chart.js and three.js files fail, with
-the CDN host confirmed. The unlisted plugin loads, proving the host is open, and no listed address is in the frame's own
-Resource Timing list. The second row is a control with both libraries loading.
+the CDN host confirmed. Its proof is the written page and the drawn output: the built page holds no `src` naming the failed
+address and maps the address to null, and in the frame the classic library is absent, the static import does not run and
+the dynamic import fails. As supporting evidence, the route records the late unlisted plugin's request, so the host is
+open, and neither the route's record nor the frame's own Resource Timing list names a listed address. The second row is a
+control with both libraries loading.
 
 Measured while building them: the context's request counter can miss a request the sandboxed frame makes while it loads.
-A script the page named in its markup was downloaded (5,027 bytes) and the counter did not see it. So these rows read the
-frame's own list instead. The file's header now says so about its older rows, whose proof was already their drawn output
-(point 2).
+A script the page named in its markup was downloaded (5,027 bytes) and the counter did not see it. Whether Chrome lists a
+request the route aborted is not shown, so neither record proves what was fetched. The file's header now says so about
+its older rows too, whose proof was already their drawn output (point 2).
+
+## Fix round 1 (review 5527)
+
+The review read the tip `914e38949d` and answered "can land: no". Every finding was the same on `main`; what was new is
+that this note and D-9496 worded the rule more widely than the planner delivered. The coordinator's call 4452 sharpened the
+rule as above. Each finding:
+
+| Finding | Outcome | Commit |
+|---|---|---|
+| F1: an SVG `script`'s `href` or `xlink:href` | fixed: the attribute is removed (above); red 2 | `b6c0d2abf7` |
+| F2: a `link` that is not a stylesheet | fixed: the element is removed; red 2 | `b6c0d2abf7` |
+| F3: a listed address named as the other kind | fixed: `listed-failed` once the file failed, so blocked and not offered; red 6. The comment in `plan.ts#derive` that said a browser would fail it either way is corrected | `b6c0d2abf7` |
+| F4 (a): a bare spelling through the page's prefix that the planner did not read | fixed: a null entry for every spelling of the failed file under each matching prefix key; red 2 | `b6c0d2abf7` |
+| F4 (b): a computed `import()` address | the stated limit (above, and in D-9496) | none |
+| F5: the run-time limit | stated in this note and in D-9496; the wider sentences here reworded to the rule; the authors' page makes no such claim and is unchanged | this note's fix-round commit |
+| F6: the browser row's claims | the title and header now claim what the written page and the drawn output prove; the route's record and the frame's Resource Timing list are worded as supporting evidence; the route still aborts | `b6c0d2abf7` |
+| F7: the unused number named | the note names one used number | this note's fix-round commit |
+| F8: the two counts | 17 cases, and 12 red for the null entry (above) | this note's fix-round commit |
+| F9: D-9496's "unchecked" | "not checked by the console" | this note's fix-round commit |
+| F10: a page's own copy of a listed address | stated (above, and in D-9496) | this note's fix-round commit |
+| F11: the census word past the cut | left, with the reason (above) | none |
+| F12: tests | the emptied module element is held to survive with empty text; the Mermaid digest case's title says one null entry is written; the host group is one copy that the file and the directory patterns both read, and the host guard, renamed for what it guards, holds both (red 1 of 14 with a host added) | `b6c0d2abf7` |
+| F13 (a) | the comment and this note say the census strip covers the rows that were read | `b6c0d2abf7`, this note's fix-round commit |
+| F13 (b) | this note says the cut runs for `load` only | this note's fix-round commit |
+| F13 (c) | "What a person sees" says it holds for the four listed addons, through a prefix to the listed version | this note's fix-round commit |
+| F13 (d) | the browser file's header and counter comments say what the route sees and misses | `b6c0d2abf7` |
+| F13 (e) | the notices guard reads the three holder forms it missed (`Observable, Inc.`, and `Mark Harrower` and `The Pennsylvania State University` in one holder list); red 1 of 14 with the narrower pattern | `b6c0d2abf7` |
+| F13 (f) | "What a person sees" is reworded to the rule and its limit | this note's fix-round commit |
 
 ## Point 5: the bare dynamic import through a prefix
 
@@ -129,16 +216,20 @@ makes through it is resolved as the browser resolves it") already covers it.
 
 - `lib1-libraries.md`'s "Open item for a later wave" is closed by this wave: its first paragraph by point 5, its second
   (the quickselect holder) by point 2. That merged note is not edited.
-- **D-9496** is defined in the plan's "Deviations found" (point 1, F5). **D-9497** was issued and is unused: point 5
-  needed no deviation, so it is written nowhere.
+- **D-9496** is defined in the plan's "Deviations found" (point 1, F5). It is the one number this wave used; point 5
+  needed no deviation.
 
 ## What a person sees
 
 - A page that uses three.js, Chart.js or D3 from the CDN, when the console could not load or check its own copy: the
   library does not run, and the list under the page says it could not be loaded. Choosing Load external for the CDN, to
-  get some other file, no longer pulls in the library unchecked behind their back.
-- A page that loads a three.js addon with `await import('three/addons/…')` now gets the console's copy. Before, it failed
-  unless the person chose Load external.
+  get some other file, no longer lets any place the page names the library fetch it unchecked. A script the page itself
+  builds while it runs can still reach that host, as it can reach any host the person confirmed.
+- A page that loads one of the four listed three.js addons with `await import('three/addons/…')`, through its map's
+  prefix to the listed three.js version, now gets the console's copy. Before, it failed unless the person chose Load
+  external.
+- A page whose own map sends a listed address to the page's own copy of the file loses that import while the console's
+  copy has failed. Before, it ran the page's copy.
 - An inline module that happens to contain `<!--` no longer hides its CDN host from Load external.
 - The notices file credits the code D3 borrowed from another author.
 - The authors' page tells a page author that an `https:` address with no host is refused.
