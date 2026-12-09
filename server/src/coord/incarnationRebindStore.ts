@@ -1,5 +1,5 @@
-// D-9495: the rebind's compositions over the coordination database, cut out of `CoordStore` (store.ts) so the god file does not
-// grow by them. The policy decides (`incarnationRebindPolicy.ts#decideIncarnationRebind`, L1) and the one writer moves the
+// D-9495: the rebind's compositions over the coordination database, ring L3, context C5, cut out of `CoordStore` (store.ts)
+// so the god file does not grow by them. The policy decides (`incarnationRebindPolicy.ts#decideIncarnationRebind`, L1) and the one writer moves the
 // binding (`programmeLifecycleStore.ts#rebindIncarnationInTx`); this file only composes the two, inside the caller's
 // transaction: the go-live rebind of a generation whose conversation proved itself, and the operator's tick of a degraded
 // renewal's item. It names the handle by `import type` and every function takes it as an argument (`ledgersStore.ts`' idiom).

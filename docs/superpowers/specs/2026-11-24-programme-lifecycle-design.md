@@ -476,7 +476,9 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
   incarnation says, so a binding of another row raises nothing. While that incarnation cannot be read, nothing is raised,
   and a later listed pass asks again. On the live walk a conversation that never reads its card ends `degraded` instead,
   and the degraded renewal's item, raised for a coordinator of any start class, asks the operator; its tick moves the
-  binding only when the bound conversation is a proven one of the same row, and otherwise refuses and names the case.
+  binding only when the bound conversation is a proven one of the same row, and otherwise refuses and names the case. A
+  degraded generation that proves itself late (#4573) moves the binding by the same rule in the step that takes it back to
+  `active`.
 
   Residuals: (1) a coordinator that claims no open run when it `/clear`s or respawns gets no generation: the lane's role facts read `undecided` for it, so `startVerdict` skips the start, nothing moves and no item is raised. This predates #4542, whose carry needed a live generation too, and the repair is the same-id Hand over. Paths to it: a plan put on a new slug, the operator's start door, a Hand over to an idle session, and closing wave N before opening wave N+1. (2) An open Hand over item can go stale: if the workspace is later recreated under
   the same id, the same-id Hand over then takes the new row's conversation; the Hand over's step-up and the item's line

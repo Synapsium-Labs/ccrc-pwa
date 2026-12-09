@@ -9,7 +9,9 @@ operator has a repair for any binding left behind. PR #4554 carries the change a
 (`programmeLifecycleStore.ts#rebindIncarnationInTx`, through `bindCoordinatorInTx` and the heir rung). No new verb, no new
 lane and no second writer: main landed #4542 for the same bug (#4537) while this was in review, and this change replaces
 its decision with this one and deletes its carry, so one writer moves a renewed binding (see "One writer since #4542"
-below). The registry is read fresh for every move, and an unreadable registry refuses.
+below). The registry is read fresh for every move, and an unreadable registry refuses. The two compositions of policy and
+writer (the go-live rebind and the tick's) live in `server/src/coord/incarnationRebindStore.ts`, beside `CoordStore`, which
+owns their transactions; they were cut out of `store.ts` so that file stays within the growth check's per-PR limit.
 
 ## In short
 
