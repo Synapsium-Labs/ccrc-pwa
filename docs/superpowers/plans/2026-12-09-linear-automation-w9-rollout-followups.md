@@ -69,6 +69,9 @@ every other team in its workspace is done, and the summary shows it as edited by
   after `too-many` and after `unmeasured` teams too. Two teams above 0.2 rank by ratio, then by key. The pilot's
   workspace still goes first, and a team above the bound in the first workspace does not let a team in the next
   workspace go before it. A `measure` (no share or due deferred) still comes first, as now.
+  Amended 2026-12-09 (D-9517, review fix round 1): this holds while nothing in the first workspace waits. When its
+  best-ranked team is edited by hand and a ready peer there waits for a deferred share read, the first workspace is passed
+  over, as a deferred-only workspace is, and teams in the next workspace are measured and started meanwhile.
 - [ ] Step 2: Add `export const HAND_EDITED_BOUND = 0.2;` beside `RANK`, and rank a `measured` team whose `ratio` is
   above it after every other ranked word. Keep `RANK` a `Record` over the share words; the bound is a case in the
   comparator, not a new share word or a new table on the wire.
@@ -96,6 +99,24 @@ every other team in its workspace is done, and the summary shows it as edited by
 - **D-9516** — `hand-edited-waits-for-deferred-share` (Task 3, from the final review): Step 1 lists `too-many` and
   `unmeasured` as the teams a hand-edited team ranks after. A ready team whose share read is deferred and not yet due is
   also one of "every other ready team in its workspace". So when the best-ranked team of a workspace is edited by hand and
-  a ready peer there waits for its share, `rolloutOrder` picks nothing and does not walk on to the next workspace.
-  `rolloutStep` answers its existing `waiting-share` hold. An ordinary team is still picked beside a waiting peer, as
-  before. The hold is bounded by the share retry ladder (`SHARE_READ_ATTEMPTS`).
+  a ready peer there waits for its share, that workspace yields no pick. An ordinary team is still picked beside a waiting
+  peer, as before.
+  **This departs from the parent plan's P10** (`2026-12-01-linear-automation-w9-auto-rollout.md`, "a share only ranks; it
+  never gates"). Within its own workspace, a deferred peer's share read now gates a hand-edited team, because the spec
+  (§3, "Hand-edited share") requires that team to wait until every other team in its workspace is done. With D-9517 it gates
+  no other workspace. Two P10 cases in `server/test/rollout-policy.test.ts` used the `share()` default of 5 of 10 unmarked
+  for the team they expect picked as an ordinary measured team; that default is now edited by hand. Both now use
+  `unmarked: 1` (0.1), with their assertions unchanged: "an unmeasured share ranks last and is still picked" and "a deferred
+  team not yet due is skipped and another ready team is measured and picked".
+  When nothing in any workspace can be measured or picked, `rolloutStep` rests. It shows `waiting-owner` first when a team
+  with no live owner stands, and otherwise `waiting-share`. The status names no held team; that would take a new status word,
+  and it is recorded in the task note as a possible follow-up. The wait is bounded by the share retry ladder: the fourth
+  attempt is a final `unmeasured`, so only the 5, 15 and 60 minute rungs wait. That is about 80 minutes by default, and at
+  most about 180 minutes with a Retry-After at its cap.
+- **D-9517** — `hand-edited-hold-passes-the-workspace-over` (review fix round 1, coordinator call 4622): D-9516 as first
+  built held the whole walk, so a hand-edited team waiting on a deferred peer also stopped every later workspace. Now
+  `rolloutOrder` passes such a workspace over, as it already passes over a workspace whose only ready teams are deferred and
+  not yet due. The hand-edited team still does not start before every other team in its own workspace is done (spec §3, the
+  2026-11-29 ruling). Teams in later workspaces are measured and started meanwhile (P10, the 2026-11-30 ruling). The single
+  summary at the end still waits while the hold stands, because step 7 summarises only when no share read is waiting. Task 3
+  Step 1's sentence on the next workspace carries a dated amendment naming this entry.
