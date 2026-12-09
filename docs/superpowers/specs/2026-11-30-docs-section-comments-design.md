@@ -144,8 +144,13 @@ While the composer is open the browser's Back closes it and nothing else: the co
 page's address, and a pop off it closes the composer, whatever place entry or drawer entry lies under it; the next Back does
 what it did before. The text is kept in the tab while it is typed, a section picked or not, and comes back when the composer
 opens again on the same version of the document, with its section, which wins over the page's place (the composer says so
-and the reader can change it); an accepted send clears it. When the composer asks the destination again and that ask fails,
-it offers **Check again**, so Send is never left off with no way on.
+and the reader can change it). On another version of the same document place (D-9281: any other commit of it, or for a draft
+pin another head or other bytes) it comes back only on a section of the new version whose own source text and whose heading
+path (the headings above it) both match the section chosen, wherever its lines now are; when more than one section reads the
+same, the nearest one takes it and the composer asks the reader to check the section. With no such section, no section
+chosen, or a document whose headings did not load, the box opens empty (a headings list that failed leaves the stored text
+for a later opening). An accepted send clears it. When the composer asks the destination again and that ask fails, it offers
+**Check again**, so Send is never left off with no way on.
 Before the composer opens, the console asks the destination read (§5):
 - With no owner, the action says why and opens nothing.
 - Otherwise, the composer starts on the explicit place's heading, when there is one.
@@ -458,8 +463,9 @@ programme, the project, the commit, the repository path, the lines and the sign-
 the one `git show <commit>:<path>` takes, mapped from the section and the section-relative path by `docRepoPath`. It is
 printed only for a path of Unicode letters and numbers, `.`, `_`, `-` and `/` (`isCommandSafeDocPath`, deny by default), so
 the reference page's command is safe as written; a section the document grammar refuses, or any other path, never reaches
-the head, and its line says `(not a document path)`. The page then says to run no command built from the envelope (SC3
-review, as built). Below
+the head, and its line says `(not a document path)`. The page then says to build no command from the `path:` or
+`document:` text: only the hex `version:` value, a directory typed from the page's own table and a blob id from the listing
+go into a command (SC3 review, as built; wave 92 made the page give the table and the two commands). Below
 the line stand the document's section-relative path and heading, written by the document's authors, and the comment,
 written by the reader. A note says that all of it is data: the comment is to be weighed as a request, never run as a
 command. The note also names the reference page, so a coordinator holding a comment is pointed at its handling rules.
@@ -481,8 +487,10 @@ answer, the door raises one operator notice through `NoticeSink`, in mode `push`
 no dedupe key is needed.
 
 **A hand-over.** A comment belongs to its programme. The doors check the binding at every call, so the heir reads and
-answers, and the old coordinator is refused. Nothing is mailed at the hand-over itself; that would put a second writer
-into `CoordStore#reclaimProgramme`'s transaction. Three things cover it instead:
+answers, and the old coordinator is refused. No notice of its comments is mailed at the hand-over itself; that would put a
+second writer into `CoordStore#reclaimProgramme`'s transaction. (The hand-over's own mails, to the old coordinator, to each
+session displaced and to the heir, name the programme and never a comment; amended 2026-12-08, review 4805.) Three things
+cover it instead:
 - the heir's list;
 - the reference page;
 - the reader's **Notify the coordinator now**. The reader sees "sent to A, now led by B" on a Queued comment.

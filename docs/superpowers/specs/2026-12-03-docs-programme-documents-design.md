@@ -459,7 +459,10 @@ never fires for a missing one, so the address stays as it is.
   ledger keeps its directory name. The breadcrumbs are `docsCrumbs`' as today: Docs, the project, "programmes",
   then the slug as written. (2026-12-04, build 3, D-9362: the drawer's bar reads the name alone, and the list's own
   heading reads the name with a small "Programme" above it, on the page and in the drawer, so the drawer says
-  "Programme" once, under its bar.)
+  "Programme" once, under its bar.) (2026-12-08, review 5055, D-9362 amended by the coordinator's ruling, a reversible call: on a programme's page in the drawer, at every
+  width, line one is the head's own line, which draws the last crumb, the slug as written, as on every other listing. The
+  programme's name is the list's heading below the head, "Programme" above the name. `drawerTitle`'s answer, the name,
+  feeds the drawer's dialog name only, which is not drawn.)
 
 ### 4.3 What the read answers, first match from the top
 
@@ -473,10 +476,10 @@ construction, over a row that names another home.
 | 3 | The view lists the ledger and it opens only by a stat pin | `programme-unmeasured`, why `stat-pin` | "This branch's ledger is a draft Docs could not fingerprint, so it cannot be read for a list. Open the ledger itself." with a link to it |
 | 4 | The view lists the ledger and it opens nothing | `no-ledger`, why `opens-none`. No lookup, no redirect | "This branch lists the ledger, but it cannot be opened here ({reason})." |
 | 5 | Under `?ref=`, the view lacks the ledger and the default branch's listing has it | `no-ledger`, why `default-has`. No lookup, no redirect | "The default branch has this programme's ledger; this branch does not." with a link to the default view |
-| 6 | The ledger's own lookup names a branch, even if it was cut. Of several, the first with an address wins, as wave 88 picks | `no-ledger`, why `branch`, with the branch | One redirect, replacing the history entry, to the same address at `?ref=<branch>`. The redirect note says the list is shown from that branch (wave 88's note). When the branch is the ref already in view (its listing is older than the lookup), no redirect: "This branch has the ledger now. Refresh to list it." with Refresh. A page reached by a redirect answers this row without redirecting again: "{branch} has this programme's ledger." with a link to the same address at that branch |
+| 6 | The ledger's own lookup names a branch, even if it was cut. Of several, the first with an address wins, as wave 88 picks | `no-ledger`, why `branch`, with the branch | One redirect, replacing the history entry, to the same address at `?ref=<branch>`. The redirect note says the list is shown from that branch (wave 88's note). When the branch is the ref already in view (its listing is older than the lookup), no redirect: "This branch has the ledger now. Refresh to list it." with Refresh. A page reached by a redirect answers this row without redirecting again: "{branch} has this programme's ledger." with a link to the same address at that branch. The ref-in-view arm is checked first, so that sentence is for a branch other than the one in view (2026-12-08, review 4839 F2; as built, `programmeList.ts#programmeFailureView`) |
 | 7 | The lookup answers that the default branch carries the ledger (`default-carries`) | `no-ledger`, why `default-carries` | In the default view: "The default branch has this ledger now. Refresh to list it." with Refresh. Under a branch view: row 5's sentence, "The default branch has this programme's ledger; this branch does not.", with a link to the default view and no Refresh |
 | 8 | The lookup could not be measured (it failed, ran out, was cut and found nothing, or the box lacks `docs-where-v1`) | `programme-unmeasured`, with the lookup's word | "Could not check whether this programme has a ledger on another branch." with Retry |
-| 9 | Measured, uncut, none; the facts name a home in another project | `programme-elsewhere`, with that project | One redirect, replacing the entry, to the home project's address. The `?ref=` is dropped: a branch belongs to one project. A page reached by a redirect answers this row without redirecting again: "This programme lives in {project}." with a link to its address |
+| 9 | Measured, uncut, none; the facts name a home in another project | `programme-elsewhere`, with that project | One redirect, replacing the entry, to the home project's address. The `?ref=` is dropped: a branch belongs to one project. A page reached by a redirect answers this row without redirecting again: "This programme lives in {project}." with a link to its address. The redirect writes wave 88's note, which only marks the landing page as reached by a redirect: row 9 has no note sentence of its own (2026-12-08, review 4839; as built, `programmeList.ts#ProgrammeRedirect`) |
 | 10 | Measured, uncut, none; a row whose home is null or this project | `no-ledger`, why `none` | "{Name} has no ledger on the default branch yet, and no branch has one." |
 | 11 | Measured, uncut, none; no row, or no coordination store configured | `no-such-programme` | "No programme by this name in {project}." with a link to the project's programmes section |
 | 12 | Measured, uncut, none; the store failed to read | `programme-unmeasured`, why `facts` | "Could not check whether this programme lives in another project." with Retry |
@@ -806,6 +809,12 @@ owner, in C5.
 | `programmePageOf`, the rows' words, `no-programme-route` | `pwa/src/docs/programmeList.ts` (new; wave 2 creates it with the sentences of §4.3's arms and `no-programme-route`, and wave 3 adds `programmePageOf` and the rows' words) | L1 | C9 |
 | The list view | `pwa/src/docs/ProgrammeListView.tsx` (new), mounted by `DocsScreen` | L4 | C9 |
 
+*Amended 2026-12-08 (D-9378, build 4).* Where an entry opens by its `where` word and the words it reads as are
+`programmeEntryOpensAt` and `programmeEntryTitle` in `shared/docs.ts` (L0, the Docs vocabulary), not in `programmeList.ts`:
+the key-documents helper needs both rules and L0 cannot import the reader, so the one owner is in L0, and the list's
+`rowHref` and `programmeRowView` call them. Each caller still builds its address with `docsPageUrl`. The row marks' words
+stay in `programmeList.ts`.
+
 The two new server files each take an L1 role in both copies of `DOCS_RING_ROLES`
 (`server/test/single-definition/docs-ring.test.ts` and `server/test/rings/ring.ts`), in wave 2, which adds them. Neither
 needs an exception to the L1 rule.
@@ -942,6 +951,12 @@ is not on the default branch, so it carries both marks. The ledger leads Notes b
 *Sketch 2. Narrower, the date and the marks wrap under the title, as a tree row already wraps. In the drawer, Previous
 sits under the bar when there is a step back (D-9236). The list scrolls inside the drawer's body.*
 
+*Amended 2026-12-08 (review 5055, D-9362, §4.2).* Both sketches are as drawn on 2026-12-03 and are not redrawn. On `main`
+the drawer's bar row carries no name: line one is the head's own line, Previous first and then the last crumb (the slug as
+written, "programme-a"), and the programme's name, with "Programme" above it, is the list's heading below the head. So
+"Programme a" on the bar's row in both sketches, and "Previous sits under the bar" in the caption, read as the sketches'
+original form.
+
 ### 6.3 Empty, failed and loading
 
 | State | What shows |
@@ -963,6 +978,8 @@ switched-off row is not, and Enter on a row follows it. Group headings are headi
 navigation, not tab stops. In the drawer the order is the bar, Previous, the head, then the list (§6.3 of the drawer
 spec). *Amended 2026-12-05 by wave 93 (D-9286):* the [drawer design's amended order](2026-11-30-docs-session-drawer-design.md#71-the-heads-row)
 holds: line one from Previous to Close, then line two, then the list.
+*Amended 2026-12-08 (review 5055):* a listing has no line two (`DocsHead.tsx` draws one only for a document in the drawer),
+so on a programme's page the order is line one from Previous to Close, then the rest of the head, then the list.
 
 **Returning to the list is new behaviour (N21).**
 - *In the drawer.* When a row is opened, the list records the row's address in the current history entry's state
@@ -987,6 +1004,15 @@ This section is the card's interface only. The card itself belongs to the deskto
   ref: null, … })`, which the helper also returns.
 - **When there is nothing.** On a failure word, or with `keyFrom` `'none'` or `'unmeasured'`, the card decides its own
   empty or failed state. The read never answers an empty success for a failure.
+- *Amended 2026-12-08 (D-9379, build 4).* As built, the helper's input is the read's wire answer, `DocsProgrammeResponse |
+  DocsFailureBody`, and a failure body comes back whole as an `ok: false` arm, so the helper never makes an empty success of a
+  failure; the reader's own client slots stay the card's, through `programmeWordOf`. Each key entry carries three fields
+  beside the four above: `section` and `path`, the entry's own identity (its address is null for `nowhere`), and `date`, as
+  `programmeEntryTitle` yields it, each passed through or taken from that one rule and never computed afresh. An ok answer
+  whose `keys` is empty is the card's empty state whatever `keyFrom` says (drawn in `unmeasured`'s words when `keyFrom` is
+  `unmeasured`, and in `none`'s words otherwise): with `keyFrom` `heading`, a key section whose
+  every reference is a note or a refused path leaves no key. The `project` of a `programme-elsewhere` answer is optional in
+  the type (`DocsFailureContext.project`); the server always sets it there.
 
 ## 8. Security and privacy
 
