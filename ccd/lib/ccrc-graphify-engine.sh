@@ -11,7 +11,8 @@
 #
 # THE MARKER, `~/.ccrc/graphify-venv.building`, is written BEFORE the job starts and removed by the job as its LAST act. It
 # holds `unit=<transient unit>` (Linux, systemd-run --user) or `pid=<n>` (macOS, and a Linux box with no user manager), and
-# `log=<path>`. So four states are told apart, and none is folded into another:
+# `log=<path>`, and for a unit `env=<path>`, its 0600 values file (`_ge_job_env`), which the job removes. So four states
+# are told apart, and none is folded into another:
 #   ready    the engine answers the pin and no marker stands                           -> nothing to do
 #   building the marker stands and its job is alive (unit active/activating, or pid)   -> nothing to do
 #   dead     the marker stands and its job is gone (the build failed, or its box died) -> remove the venv and the marker, start
@@ -42,7 +43,7 @@ _ge_job_alive() {
     [ "$st" = active ] || [ "$st" = activating ]
   elif [ -n "$pid" ]; then
     # A pid alone can be reused by an unrelated process after a restart: it must also be the build script.
-    kill -0 "$pid" 2>/dev/null && [[ "$(ps -o args= -p "$pid" 2>/dev/null)" == *graphify-engine-build.sh* ]]
+    kill -0 "$pid" 2>/dev/null && [[ "$(ps -ww -o args= -p "$pid" 2>/dev/null)" == *graphify-engine-build.sh* ]]
   else
     return 1
   fi
@@ -58,30 +59,36 @@ _ge_building() {
   [ -e "$1" ] && _ge_job_alive "$1"
 }
 
-# _ge_job_env: fills the array _GE_ENV with one `--setenv=NAME` argv word per SET variable of the network environment pip
-# needs (proxy, index, CA). The one list; never the whole environment. The name alone: systemd-run takes the value from its
-# own environment, so a proxy password never sits in a process's argv. The detached nohup arm inherits the caller's
-# environment already, so only the transient unit needs this.
+# _ge_job_env: prints one `NAME='value'` line per SET variable of the network environment pip needs (proxy, index, CA), in
+# systemd's EnvironmentFile= syntax. The one list; never the whole environment. The unit reads the lines from a 0600 file
+# (`-p EnvironmentFile=`, systemd 239 and later), so no value (a proxy password) sits in any process's argv, and no
+# `--setenv=NAME` is needed, which systemd before 250 refuses. Single quotes keep every byte (`%`, `#`, `"`, `\`, a space);
+# a `'` closes the quote and rides in double quotes ('"'"'), which systemd joins as a shell would. The detached nohup arm
+# inherits the caller's environment already, so only the transient unit needs this.
 _ge_job_env() {
-  local n; _GE_ENV=()
+  local n v sq="'" q="'\"'\"'"
   for n in http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY REQUESTS_CA_BUNDLE SSL_CERT_FILE \
     SSL_CERT_DIR CURL_CA_BUNDLE $(compgen -e | grep '^PIP_'); do  # rc 0 whether or not a name is set
-    [ -z "${!n+x}" ] || _GE_ENV+=("--setenv=$n")
+    [ -n "${!n+x}" ] || continue
+    v="${!n}"; printf "%s='%s'\n" "$n" "${v//$sq/$q}"
   done
 }
 
 # _ge_start <venv> <pin> <marker> <log> <script> <spec>: write the marker, start the job. rc 1 (marker removed) when it cannot
 # start. <spec> is the pip spec, which ccd/ccrc alone spells (its one home, pinned by the vocabularies census).
 _ge_start() {
-  local venv="$1" pin="$2" marker="$3" log="$4" script="$5" spec="$6" unit pid
+  local venv="$1" pin="$2" marker="$3" log="$4" script="$5" spec="$6" unit pid envf="$HOME/.ccrc/graphify-venv.env"
   unit="ccrc-graphify-engine-$(date -u +%Y%m%dT%H%M%SZ)"
-  rm -f -- "$HOME/.ccrc/graphify.pin"
+  rm -f -- "$HOME/.ccrc/graphify.pin" "$envf"   # a values file a dead start left goes too
   if [ "${CCD_OS:-}" != darwin ] && _svc_have_user_manager; then
-    printf 'unit=%s\nlog=%s\n' "$unit" "$log" > "$marker.tmp" && mv -f -- "$marker.tmp" "$marker" || return 1
+    # The values file is created 0600 (umask, and noclobber so it is a new file), named in the marker so the job removes it
+    # once systemd has read it, and removed here when the unit does not start.
+    ( umask 077; set -C; _ge_job_env > "$envf" ) || return 1
+    printf 'unit=%s\nlog=%s\nenv=%s\n' "$unit" "$log" "$envf" > "$marker.tmp" && mv -f -- "$marker.tmp" "$marker" \
+      || { rm -f -- "$envf"; return 1; }
     systemctl --user reset-failed "$unit" >/dev/null 2>&1
-    _ge_job_env
-    systemd-run --user --unit "$unit" --collect --quiet "--setenv=PATH=$PATH" ${_GE_ENV[@]+"${_GE_ENV[@]}"} bash "$script" "$venv" "$pin" "$marker" "$log" "$spec" \
-      || { rm -f -- "$marker"; return 1; }
+    systemd-run --user --unit "$unit" --collect --quiet "--setenv=PATH=$PATH" -p "EnvironmentFile=$envf" bash "$script" "$venv" "$pin" "$marker" "$log" "$spec" \
+      || { rm -f -- "$marker" "$envf"; return 1; }
     return 0
   fi
   # No user manager (macOS, a container): a detached child; the job waits until the marker names its pid.

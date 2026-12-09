@@ -429,6 +429,49 @@ const runCalls = (home: string): string[] => {
   return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
 };
 const MARKER = (home: string): string => path.join(home, '.ccrc', 'graphify-venv.building');
+const VALUES = (home: string): string => path.join(home, '.ccrc', 'graphify-venv.env');
+/** Fix round 2 (F1'): the `systemd-run` of a systemd 249 box (Ubuntu 22.04, on the install's floor). It refuses the name-only
+ *  `--setenv=NAME`, which only 250 and later understand, and reads the `-p EnvironmentFile=` it is given as the manager
+ *  would: it keeps a copy of the file and its mode. */
+const RUN_249 = [
+  '#!/bin/sh',
+  'printf \'%s\\n\' "$*" >> "$HOME/gfx-run-calls"',
+  'prev=',
+  'for a in "$@"; do',
+  '  case "$a" in --setenv=*=*) ;; --setenv=*) echo "Failed to parse environment assignment: $a" >&2; exit 1 ;; esac',
+  '  if [ "$prev" = -p ]; then case "$a" in EnvironmentFile=*) f="${a#EnvironmentFile=}"',
+  '    cp "$f" "$HOME/gfx-envfile" || exit 1; stat -c %a "$f" > "$HOME/gfx-envfile-mode" || exit 1 ;; esac; fi',
+  '  prev="$a"',
+  'done',
+  'exit 0',
+].join('\n') + '\n';
+/** How systemd reads an EnvironmentFile= (src/basic/env-file.c, `parse_env_file_internal`): a key, `=`, then single-quoted
+ *  (literal), double-quoted (`\` unescapes `"`, `\`, `` ` `` and `$`) and bare runs; a closing quote returns to the
+ *  pre-value state, so adjacent quoted runs join, and a bare run loses its trailing blanks. */
+const readEnvFile = (text: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  let s = 'preKey', key = '', val = '';
+  const push = (): void => { if (key !== '') out[key] = val; key = ''; val = ''; s = 'preKey'; };
+  for (const c of text + '\n') {
+    if (s === 'preKey') { if (c === '#' || c === ';') s = 'comment'; else if (!/\s/.test(c)) { key = c; s = 'key'; } }
+    else if (s === 'key') { if (c === '=') s = 'preValue'; else if (c === '\n') { key = ''; s = 'preKey'; } else key += c; }
+    else if (s === 'preValue') {
+      if (c === '\n') push(); else if (c === '\'') s = 'sq'; else if (c === '"') s = 'dq'; else if (c === '\\') s = 'valueEsc';
+      else if (!/[ \t]/.test(c)) { val += c; s = 'value'; }
+    } else if (s === 'value') { if (c === '\n') { val = val.replace(/[ \t]+$/, ''); push(); } else if (c === '\\') s = 'valueEsc'; else val += c; }
+    else if (s === 'valueEsc') { if (c !== '\n') val += c; s = 'value'; }
+    else if (s === 'sq') { if (c === '\'') s = 'preValue'; else val += c; }
+    else if (s === 'dq') { if (c === '"') s = 'preValue'; else if (c === '\\') s = 'dqEsc'; else val += c; }
+    else if (s === 'dqEsc') { if ('"\\`$'.includes(c)) val += c; else if (c !== '\n') val += `\\${c}`; s = 'dq'; }
+    else if (c === '\n') s = 'preKey';   // comment
+  }
+  return out;
+};
+/** Every name `_ge_job_env` lists, plus every `PIP_*` the runner itself exports, unset: a case sets only its own. */
+const NET_NAMES = ['http_proxy', 'https_proxy', 'no_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY',
+  'REQUESTS_CA_BUNDLE', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE'];
+const noNetEnv = (): NodeJS.ProcessEnv => Object.fromEntries(
+  [...NET_NAMES, ...Object.keys(process.env).filter((k) => k.startsWith('PIP_'))].map((k) => [k, undefined]));
 
 describe('ccrc install: graphify engine step', () => {
   it('a ready engine (the venv answers the pin, no marker) is stamped and starts no job, no pip', () => {
@@ -510,20 +553,36 @@ describe('ccrc install: the engine builds in the background (wave 6)', { timeout
     expect(existsSync(MARKER(home))).toBe(true);
   });
 
-  itInstalls(1)('the unit carries the caller\'s proxy, pip and CA variables and nothing else of its environment', () => {
+  itInstalls(1)('the unit reads the caller\'s proxy, pip and CA variables from a 0600 values file, byte for byte, on systemd 249, and nothing else of its environment', () => {
     const home = freshBox('ccrc-inst-gfx-bgenv-');
-    runInstall(home, ['install'], {
-      https_proxy: 'http://proxy.example.invalid:3128/?a=b', PIP_INDEX_URL: 'https://index.example.invalid/simple',
-      CCRC_TEST_UNRELATED_SECRET: 'x',
-    }, { manager: true, stubs: { 'systemd-run': RUN_RECORDER } });
+    mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+    writeFileSync(VALUES(home), 'STALE_FROM_A_DEAD_START=1\n', { mode: 0o644 });   // a dead start's file: replaced, not reused
+    const proxy = 'http://user:p%a#s"s\\w o\'rd@proxy.example.invalid:3128/';   // %, #, ", \, a space and a '
+    const index = 'https://index.example.invalid/simple';
+    const ca = '/etc/ssl/example.invalid/ca bundle.pem';
+    const r = runInstall(home, ['install'], {
+      ...noNetEnv(), https_proxy: proxy, PIP_INDEX_URL: index, SSL_CERT_FILE: ca, CCRC_TEST_UNRELATED_SECRET: 'x',
+    }, { manager: true, stubs: { 'systemd-run': RUN_249 } });
+    expect(r.stdout, r.stderr).toMatch(/install: graphify: the engine build started in the background \(ccrc-graphify-engine-/);
     const call = runCalls(home)[0]!;
-    // By name only: systemd-run takes each value from its own environment, so no value (a proxy password) sits in argv.
-    expect(call).toContain('--setenv=https_proxy');
-    expect(call).toContain('--setenv=PIP_INDEX_URL');
-    expect(call, 'a value was spelled into the argv').not.toContain('proxy.example.invalid');
-    expect(call, 'a value was spelled into the argv').not.toContain('index.example.invalid');
-    expect(call, 'an unrelated variable was imported into the unit').not.toContain('CCRC_TEST_UNRELATED_SECRET');
-    expect(call.match(/--setenv=/g)!.length, 'only PATH and the two listed variables').toBe(3);
+    expect(call).toContain(`-p EnvironmentFile=${VALUES(home)} bash `);
+    expect(call.match(/--setenv=[A-Za-z_]+/g), 'only PATH rides argv').toEqual(['--setenv=PATH']);
+    for (const v of ['proxy.example.invalid', 'index.example.invalid', 'ca bundle', 'CCRC_TEST_UNRELATED_SECRET']) {
+      expect(call, `${v} reached the argv`).not.toContain(v);
+    }
+    expect(readFileSync(path.join(home, 'gfx-envfile-mode'), 'utf8').trim(), 'the values file is not 0600').toBe('600');
+    expect(readEnvFile(readFileSync(path.join(home, 'gfx-envfile'), 'utf8')), 'the unit\'s environment, as systemd reads it')
+      .toEqual({ https_proxy: proxy, PIP_INDEX_URL: index, SSL_CERT_FILE: ca });
+    expect(readFileSync(MARKER(home), 'utf8')).toContain(`env=${VALUES(home)}\n`);   // the job removes the file it names
+  });
+
+  itInstalls(1)('a refused systemd-run leaves neither the marker nor the values file', () => {
+    const home = freshBox('ccrc-inst-gfx-bgenvno-');
+    const r = runInstall(home, ['install'], { ...noNetEnv(), https_proxy: 'http://proxy.example.invalid:3128/' },
+      { manager: true, stubs: { 'systemd-run': '#!/bin/sh\nexit 1\n' } });
+    expect(r.stderr).toContain('install: graphify: could not start the engine build');
+    expect(existsSync(MARKER(home)), 'the marker outlived a refused start').toBe(false);
+    expect(existsSync(VALUES(home)), 'the values file outlived a refused start').toBe(false);
   });
 
   itInstalls(2)('a marker whose pid is a live unrelated process is a dead job: the next install starts again', () => {
@@ -602,6 +661,22 @@ describe('ccrc install: the engine builds in the background (wave 6)', { timeout
       writeFileSync(MARKER(home), 'unit=ccrc-graphify-engine-x\nlog=x\n');
       return home;
     };
+
+    it('the job removes the values file its marker names before any step can fail', () => {
+      const home = mkTmp('ccrc-gfx-jobenv-');
+      mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+      writeFileSync(VALUES(home), 'https_proxy=\'x\'\n', { mode: 0o600 });
+      writeFileSync(MARKER(home), `unit=ccrc-graphify-engine-x\nlog=x\nenv=${VALUES(home)}\n`);
+      const bin = path.join(home, 'bin');
+      mkdirSync(bin);
+      writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });   // the venv step fails at once
+      const r = spawnSync(BASH, [SCRIPT, path.join(home, '.ccrc', 'graphify-venv'), '0.9.9', MARKER(home),
+        path.join(home, '.ccrc', 'graphify-venv.log'), 'graphifyy==0.9.9'],
+      { env: { PATH: `${bin}:${process.env['PATH'] ?? ''}`, HOME: home }, encoding: 'utf8' });
+      expect(r.status).toBe(1);
+      expect(existsSync(VALUES(home)), 'the values file outlived the job').toBe(false);
+      expect(existsSync(MARKER(home)), 'a failed build removed its marker').toBe(true);
+    });
 
     // Both cases need a python3 that can build a venv with pip (ensurepip); a box without it skips them.
     it.skipIf(!haveVenv)('the built venv runs: graphify --version reports the pin, pyvenv.cfg names the final path, the marker is gone', () => {

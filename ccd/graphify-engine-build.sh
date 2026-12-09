@@ -20,6 +20,10 @@ while [ "$i" -lt 50 ]; do
   if [ -f "$marker" ] && { grep -q '^unit=' "$marker" || grep -qx "pid=$$" "$marker"; }; then break; fi
   sleep 0.2; i=$((i + 1))
 done
+# The values file a unit's EnvironmentFile= named (the marker's env= line): systemd read it before this script started, so
+# it goes now, before any step can fail. The detached arm's marker names none.
+envf="$(sed -n 's/^env=//p' "$marker" 2>/dev/null | head -n 1)"
+[ -z "$envf" ] || rm -f -- "$envf"
 
 echo "graphify-engine-build: $(date -u +%FT%TZ) building $spec in $venv"
 if [ ! -x "$venv/bin/python" ]; then

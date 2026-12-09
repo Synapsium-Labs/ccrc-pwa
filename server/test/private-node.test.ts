@@ -158,6 +158,19 @@ describe('_pn_fetch', () => {
     expect(spawnSync(path.join(f.root, VER, 'bin', 'node'), [], { encoding: 'utf8' }).stdout.trim()).toBe('winner');
   });
 
+  it('the re-test before the refusal: a winner placed into the directory that stood in the way is placed, not refused', () => {
+    const f = fixture();
+    mkdirSync(path.join(f.root, VER), { recursive: true });   // in the way at the first check: no runnable bin/node yet
+    // The seam is the builtin `[` itself: a function of that name places the winner when the "something is there" test
+    // asks for <root>/<ver>, so only the re-test after it can find the Node (it uses `[[` and `builtin [`, never itself).
+    const seam = `[() { if [[ "$1" == -e && "$2" == "${f.root}/${VER}" ]]; then ${placeWinner(f)}; fi; builtin [ "$@"; }`;
+    const r = run(`${seam}; _pn_fetch "${f.pin}" "${f.root}"`, f.env);
+    expect(r.stderr, 'a placed Node was refused as in the way').toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe(VER);
+    expect(spawnSync(path.join(f.root, VER, 'bin', 'node'), [], { encoding: 'utf8' }).stdout.trim()).toBe('winner');
+  });
+
   it('replaces a stale partial left by a killed download', () => {
     const f = fixture();
     const stale = path.join(f.root, `${VER}.partial.${deadPid()}`);
