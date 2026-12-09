@@ -30,6 +30,7 @@
 // so each question and its choices are rendered as one untrusted block, the choices as JSON strings so that a newline in
 // one can never read as another choice.
 import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../../shared/api.js';
+import { hasSecretMaskNotice } from '../../../shared/docsTracker.js';
 import type { ReadCaller } from '../../../shared/operatorMessages.js';
 import { identityOf, type DesignationFact } from '../roleOf.js';
 import type { Read } from './hookReports.js';
@@ -73,8 +74,8 @@ export function gradableAsServed(q: ProbeQuestion): boolean {
   return new Set(folded).size === folded.length && folded.filter((c) => c === fold(q.expected)).length === 1;
 }
 
-/** The answer carries a mask placeholder: it was copied from a masked text. */
-const hasPlaceholder = (answer: string): boolean => answer.includes(SECRET_MASK) || answer.includes(SECRET_MASK_TOO_LARGE);
+/** The answer carries a mask placeholder: it was copied from a masked text. The check is the one owner's. */
+const hasPlaceholder = hasSecretMaskNotice;
 
 /** A regular expression's literal text. */
 const literal = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

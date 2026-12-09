@@ -17,7 +17,7 @@
 // only from the shared kernel. `ProgrammeScanInput` and `LedgerRefInput` are the structural shapes this file reads, and the
 // scanner's `LedgerScan` and `LedgerRawRef` are assignable to them (a case holds the two together).
 import {
-  DOCS_PROGRAMME_LEDGER_MAX_BYTES, DOCS_PROGRAMME_MAX_ENTRIES, DOCS_PROGRAMME_MAX_KEY, DOCS_PROGRAMME_MAX_LINKS,
+  DOCS_PATH_MAX_BYTES, DOCS_PROGRAMME_LEDGER_MAX_BYTES, DOCS_PROGRAMME_MAX_ENTRIES, DOCS_PROGRAMME_MAX_KEY, DOCS_PROGRAMME_MAX_LINKS,
   DOCS_PROGRAMME_MAX_LOOKUPS, DOCS_PROGRAMME_TITLE_MAX_CHARS,
   DOC_SECTIONS, DOC_SECTION_SLUGS, DOC_SECTION_WORDS, docTitle, docsBranchAddressable, docsLookupPlace, entryView,
   isListedDocument, resolveDocRef,
@@ -407,12 +407,14 @@ export function programmeLedgerPlace(slug: string): { section: 'programs'; path:
   return { section: 'programs', path: `${slug}.md` };
 }
 
-/** What the route hands the scanner (its `LedgerScanOptions`): the reference cap, the title bound, and the folders a span
- *  may start with, which are every section's folder but the programmes folder's (a span into another ledger is never
- *  counted, N15, so the scan need not read one). */
-export const PROGRAMME_SCAN_OPTIONS: { maxRefs: number; titleMax: number; folders: readonly string[] } = Object.freeze({
+/** What the route hands the scanner (its `LedgerScanOptions`): the reference cap, the title bound, the target bound (the
+ *  path gate's own figure, `DOCS_PATH_MAX_BYTES`, applied to the target as written), and the folders a span may start with,
+ *  which are every section's folder but the programmes folder's (a span into another ledger is never counted, N15, so the
+ *  scan need not read one). */
+export const PROGRAMME_SCAN_OPTIONS: { maxRefs: number; titleMax: number; targetMax: number; folders: readonly string[] } = Object.freeze({
   maxRefs: DOCS_PROGRAMME_MAX_LINKS,
   titleMax: DOCS_PROGRAMME_TITLE_MAX_CHARS,
+  targetMax: DOCS_PATH_MAX_BYTES,
   folders: Object.freeze(DOC_SECTION_SLUGS.filter((s) => s !== 'programs').map((s) => DOC_SECTIONS[s])),
 });
 
