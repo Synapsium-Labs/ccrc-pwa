@@ -139,8 +139,8 @@
 //     definition, starts there too, `renderTree.ts#detachedStart`, ticket `x2-fu-footnote-nested-definition-leak`, and carries no
 //     items, so a detached list or quote is not cut between them, review 5524 F3. Since wave 124, ticket
 //     `x2-fu-footnote-comment-doubt-and-quote-leaks`, three older shapes are closed too: a comment opened on a definition's label
-//     line, whose doubt now joins the block before it, or, with no block before it, starts at the label line of the definition that
-//     holds the opener (review 5586 F1); a nested definition in a quote, whose quote then carries no items; and
+//     line, whose doubt now joins the block before it, or, with no block before it, starts at line 0 (review 5586 F1, review 5598
+//     F1: never at a line inside a comment); a nested definition in a quote, whose quote then carries no items; and
 //     indented code drawn out of a definition, indented eight columns, which joins the block before it, review 5545 F5.) It
 //     REMAINS on P1's own paths:
 //     the console with no render job (whose own view shows a comment as text whole or cut, so the cut changes
@@ -150,11 +150,16 @@
 //     nothing, review 4131 A2.)
 //   11 (wave 124, D-9509, a loss, not a leak): a footnote definition in a part without its reference is absent from that part. On the
 //     block path wherever a definition and its reference fall in different parts; in the unread tail for a reference farther back than
-//     the safe line before a stretch's start, or after the definition, past the stretch's end (`tailSpans`).
+//     the safe line before a stretch's start, or after the definition, past the stretch's end (`tailSpans`); for a label in a list
+//     item (`- [^1]:`) under a comment line, which `labelAt` does not read (review 5598 F2); and wherever the line cutter cuts the
+//     tail outside every kept stretch, a tail with no comment included, which parts a definition from its reference as the block
+//     path does (review 5598 F2).
 //   12 (wave 124, D-9513, review 5586 F7): the block cutter's mid-line cuts can end a part inside a comment token on a line of a fence
 //     or a comment it cuts: the step that keeps a part's tail from starting with a fence run moves the cut back past white space and
-//     one character, into a `-->` right before the run, and a line that starts with a token, in a part with less than four bytes of
-//     room beside the lines it adds, is split to make progress. The print rule fails closed there in every shape measured.
+//     one character, into a `-->` right before the run, and a token on a line, in a part with less than four bytes of room beside the
+//     lines it adds, is split to make progress (the room is the part size less the reopen line, so the sizes grow with the info word,
+//     review 5598 F5). Measured, no part printed hidden text at any such split (review 5598 F4); that the print rule would fail
+//     closed there is by reading, and no case shows it is what prevents a leak.
 // The line cutter's own description follows.
 //
 // THE LINE CUTTER (P1). The cut, in this order of preference, taking the latest cut of the best kind that keeps the part within `maxBytes`:
@@ -427,8 +432,9 @@ export interface Probe { chars: number }
 interface Cut { off: number; bytes: number; closeWith: Fence | null; fence: Fence | null; zone: Zone | null; list: ListState }
 
 /** The largest offset in `[from, to)` whose prefix `text.slice(from, off)` is at most `budget` UTF-8 bytes, at a code
- *  point boundary, and at least one code point past `from`, so a cut always makes progress. It never lands inside a comment
- *  token, `<!--` or `-->` (wave 124, review 5555 F2, review 5586 F2): a mid-line cut can put a fence's close and reopen lines
+ *  point boundary, and at least one code point past `from`, so a cut always makes progress. It lands inside a comment token,
+ *  `<!--` or `-->`, only in the two cases below where progress needs it (wave 124, review 5555 F2, review 5586 F2, review 5598
+ *  M6): a mid-line cut can put a fence's close and reopen lines
  *  between the two halves, and the print rule, which reads the parts end to end, would then see no token there. A token that
  *  overlaps another (`<!-->`, `<!--->`) is read with it as one span (`tokenSpan`). The cut steps back to the span's start when
  *  that is past `from`, else goes on to its end when the span fits. When the span starts at or before `from` and does not fit,
@@ -964,8 +970,8 @@ class BlockCutter {
    *  outside every fenced block (backticks or tildes, at the top level or in a container, as the line cutter reads one: `stateAfter`)
    *  that starts in column 0 after a blank line (so no list item, footnote definition or paragraph continues over it), and is neither
    *  dashes (front matter), a definition-list line (`:`, which a term above it owns) nor a footnote definition's label line (`[^`
-   *  after up to three spaces and any quote marks, as the library reads one, `labelAt`; review 5586 F3), which a part would part from
-   *  its reference, and the library then drops it. It ends at the first blank line (spaces and tabs
+   *  in column 0 or after up to three spaces and any quote marks, `labelAt`; review 5586 F3; not one in a list item, review 5598 F2),
+   *  which a part would part from its reference, and the library then drops it. It ends at the first blank line (spaces and tabs
    *  only, the library's blank line) outside every fenced block after the line holding its last closer: the first `-->` that starts
    *  after an opener (`<!-->` closes nothing in a paragraph), where an opener after a closer on a line the stretch walks is searched
    *  too, and gets its own closer; at the tail's end when an opener has no `-->` after it. So a stretch never starts or ends inside a
@@ -998,7 +1004,8 @@ class BlockCutter {
    *  definition but not its reference, and the library drops the definition from that part. Such a start is refused: the stretch starts
    *  at the safe line before it, or, with none since the last stretch ended, joins that stretch. So a stretch only grows, and the walk
    *  stays one pass. A reference farther back than the safe line before, and one after the definition, past the stretch's end, stay
-   *  parted (the parity plan, class 11). */
+   *  parted (the parity plan, class 11), and so do a label in a list item under a comment line, which `labelAt` does not read, and a
+   *  definition the line cutter parts from its reference outside every stretch (review 5598 F2). */
   private tailSpans(from: number, to: number, safes?: number[], asBefore = false): { start: number; end: number }[] {
     const t = this.text;
     const find = (s: string, at: number): number => {
@@ -1006,9 +1013,10 @@ class BlockCutter {
       if (this.probe !== undefined) this.probe.chars += (i < 0 ? to : Math.min(i, to)) - Math.min(at, to);
       return i < 0 || i + s.length > to ? -1 : i;
     };
-    // Whether the line at `at` is a footnote definition's label line as the library reads one (review 5586 F3): after up to three
-    // spaces and any quote marks (each `>` after up to three spaces, with one space or tab after it), `[^`. One prefix strip of the
-    // line the walk is on, no grammar of its own; the label's own test is the library's `[^`.
+    // Whether the line at `at` may be a footnote definition's label line (review 5586 F3): in column 0 or after up to three spaces and
+    // any quote marks (each `>` after up to three spaces, with one space or tab after it), `[^`. A list marker is not read (a label in a
+    // list item stays parted, review 5598 F2). One prefix strip of the line the walk is on, no grammar of its own. It tests `[^` alone,
+    // not a whole `[^label]:`, so a reference at a line's start moves a start back too: a stretch can only grow (review 5598 M5).
     const labelAt = (at: number): boolean => {
       let i = at;
       for (;;) {

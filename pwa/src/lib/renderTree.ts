@@ -17,7 +17,8 @@
 // up to the definition's label line, only when the lines between are blank, indented four columns or more, and not covered by
 // another block's mark, and no comment opener before the label line is left unclosed in the text the scan may read (a comment
 // draws no mark, so a label-like line inside one would pass the other tests); in doubt the block joins the block before it, so no
-// part starts on its drawn line (wave 124, review 5524 F4), and with no block before it the span stays as the marks give it.
+// part starts on its drawn line (wave 124, review 5524 F4), and with no block before it the block starts at line 0, never at a line
+// inside a comment (review 5586 F1, review 5598 F1). A block drawn out of a definition starts the same way (`detachedStart`).
 //
 // The kinds: `h1` and `h2` are `heading` (a part may start at one), `ul` and `ol` are `list`, `blockquote` is `quote`, a fence's
 // wrapper (`div.codehilite`, `figure.mermaid-figure`) is `fence`, a bare `pre` is `code`, anything else `other`. A `list`'s
@@ -189,26 +190,16 @@ function noteScan(src: string, starts: readonly number[], from: number, floor: n
   return from;
 }
 
-/** Where a block in doubt starts when no marked block comes before it (wave 124, review 5586 F1): the label line of the definition
- *  whose text holds the opener at `open`, the nearest label line at or above the opener's line, else line 0. Every line above
- *  it is unmarked, so the block takes them in and no part starts after the opener. */
-function labelAbove(src: string, starts: readonly number[], open: number): number {
-  let lo = 0;
-  let hi = starts.length - 1;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid]! <= open) lo = mid; else hi = mid - 1; }
-  for (let k = lo; k >= 0; k -= 1) if (isLabelLine(lineOf(src, starts, k))) return k;
-  return 0;
-}
-
 /** Where a footnote definition's block starts (`noteScan`): its label line, or its first drawn line `from` when the scan finds none.
  *  In doubt (a label line the scan reached may lie inside a comment), it joins the block before it (wave 124, review 5524 F4): the
  *  answer is a line inside that block, so the merge in `renderedBlocks` makes them one and no part starts on the drawn line, which
- *  a part would read as indented code, a comment after it included. With no block before it, it starts at the label line of the
- *  definition that holds the opener (`labelAbove`, review 5586 F1). */
+ *  a part would read as indented code, a comment after it included. With no block before it, it starts at line 0 (review 5586 F1,
+ *  review 5598 F1): every line above it is unmarked, a part that starts at the text's start reads it as the whole does, and a
+ *  start is never moved to a line inside a comment (a label line above it can lie inside an earlier closed comment). */
 function noteStart(src: string, starts: readonly number[], from: number, floor: number): number {
   const at = noteScan(src, starts, from, floor);
   if (typeof at === 'number') return at;
-  return floor > 0 ? floor - 1 : labelAbove(src, starts, at.open);
+  return floor > 0 ? floor - 1 : 0;
 }
 
 /** Whether line `k` of `src`, after its quote marks when `quoted` (each `>` with one space or tab after it), is indented `cols`
@@ -236,17 +227,16 @@ function indentedLine(src: string, starts: readonly number[], k: number, cols = 
  *  starts where `noteStart` finds its definition's label line; when the scan finds none above its floor (the label line is
  *  inside the block before it, as in `[^1]: a`, `    [^2]: x`, a blank line and `    para`), it joins the block before it (the
  *  answer is a line inside that block, so the merge below makes them one), never starting a part of its own. With no block
- *  before it, it starts at the nearest label line above it, or at the label line of the definition that holds the opener when in
- *  doubt, else at line 0 (`labelAbove`, review 5586 F1). The block's items are dropped (`renderedBlocks`), so no part starts on a later item's indented
- *  line either. Indented code drawn out of a definition is such a block too when its line is indented eight columns or more (wave
+ *  before it, it starts at line 0, as `noteStart` does (review 5586 F1, review 5598 F1: never at a label line above it, which can
+ *  lie inside an earlier closed comment). The block's items are dropped (`renderedBlocks`), so no part starts on a later item's
+ *  indented line either. Indented code drawn out of a definition is such a block too when its line is indented eight columns or more (wave
  *  124, review 5545 F5: `        code` after a detached paragraph is code inside the definition's content, and a part that started
  *  on it read the indented comment after it as code too). Top-level indented code whose own content is indented four columns, in a
  *  source with footnotes, joins the block before it as well: a cost in size, never a shown comment. */
 function detachedStart(src: string, starts: readonly number[], from: number, floor: number): number {
   const at = noteScan(src, starts, from, floor);
   if (typeof at === 'number' && at !== from) return at;
-  if (floor > 0) return floor - 1;
-  return labelAbove(src, starts, typeof at === 'number' ? starts[from]! : at.open);
+  return floor > 0 ? floor - 1 : 0;
 }
 
 /** Whether a quote's items must be dropped in a source with footnotes (wave 124, review 5524 F4): one of them starts on a line

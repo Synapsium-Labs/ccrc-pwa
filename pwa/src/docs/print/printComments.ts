@@ -39,15 +39,17 @@
 // The cases in `pwa/test/print-comments.test.ts` hold it end to end, through the real cutters, the render job and the plan.
 // A marked part prints as the plain view shows it, so nothing is lost but its formatting. What the rule depends on in the line
 // cutter, since wave 124 (ticket x2-fu-line-cutter-added-lines-leak-comment-text; review 5555 F1 and F2, review 5561 F1 and F2,
-// review 5586 F2 and F6): a reopen line carries no text past its fence line's end, since its info word ends at white space or a lone
-// carriage return and is empty when the info string starts with one (the word is the opener's own, a comment's text when the
+// review 5586 F2 and F6): a reopen line carries no text past its fence line's end, since its info word, read after the info string's
+// leading spaces and tabs, ends at a space, a tab or a lone carriage return, and is empty when what is left starts with a carriage
+// return (review 5598 M3; other white space stays in the word and adds no line) (the word is the opener's own, a comment's text when the
 // fence-looking line sits inside a comment, and the library draws no fence info string); and no line it adds stands between the
 // halves of a token the rule needs. A cut in the middle of a line that it follows with a close line never lands inside `<!--`, and
 // inside `-->` only where an opener overlaps it (`<!-->`, `<!--->`: that `-->` ends nothing the opener begins); a cut it follows
 // with no line (a part with less than four bytes of room beside its reopen line) can split either token, and the halves meet when
 // the parts are read in order (`mdParts.ts#codePointCut`). The block cutter's own mid-line cuts can end a part inside a token on a
-// line of a fence or a comment it cuts (its residual class 12, D-9513); there the rule fails closed in every shape measured, since a
-// closer it does not see leaves the opener pending and more parts are marked. Before, a reopen line copied
+// line of a fence or a comment it cuts (its residual class 12, D-9513); measured, no part printed hidden text at any such split, and
+// that the rule fails closed there (a closer it does not see leaves the opener pending, so more parts are marked) is by reading: no
+// case shows it is what prevents a leak (review 5598 F4). Before, a reopen line copied
 // a comment's text past a carriage return into every later part, and a mid-line cut put a close and a reopen line between a token's
 // halves, wherever a line did not fit beside the fence lines the cutter adds; the rule then saw no token, and a part printed the
 // comment's text, as code or as an ordinary paragraph. The cases that pinned that leak now hold that nothing hidden prints.

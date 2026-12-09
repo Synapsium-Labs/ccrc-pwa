@@ -442,8 +442,8 @@ describe('the line cutter\'s added lines carry no text past a fence line and sta
   it('review 5586 F2: `<!-->` and `<!--->` where a part starts: the step-back never leaves a cut inside the opener, and nothing hidden prints', () => {
     // Until this round, with the opener at a part's start and room for four bytes (four or five for `<!--->`), the cut landed in the
     // `-->` the opener overlaps, the step-back moved it to that `-->`'s start, inside the opener, and stopped there: fence lines went
-    // between `<!` and `-->`, the rule saw no opener, and later parts printed sec81 as code (measured red at afa446fd32: at 24, 34, 54
-    // and 74 bytes for `<!-->` and 25, 35, 55 and 75 for `<!--->`, info words of 10, 20, 40 and 60 bytes).
+    // between `<!` and `-->`, the rule saw no opener, and later parts printed sec81 as code (measured red at afa446fd32, 12 cuts inside the opener: at 24,
+    // 34, 54 and 74 bytes for `<!-->`, and at 24, 25, 34, 35, 54, 55, 74 and 75 for `<!--->`, info words of 10, 20, 40 and 60 bytes).
     const opener = (text: string, off: number): boolean => [1, 2, 3].some((d) => text.startsWith('<!--', off - d));
     const leaks: string[] = [];
     const openerSplits: string[] = [];
@@ -482,9 +482,11 @@ describe('the line cutter\'s added lines carry no text past a fence line and sta
 
   it('class 12 of the cutter\'s residuals (pinned, review 5586 F7, D-9513): the block cutter\'s fence step can end a part inside `-->`, and nothing hidden prints', async () => {
     // On a line inside a fence the block cutter cuts, a `-->` right before white space and a fence run: the step that keeps a part's
-    // tail from starting with such a run moves the cut back past the white space and one character, into the `-->`. The rule then
-    // sees no closer there and fails closed: the opener stays pending and more parts are marked. Today's answer is pinned: the split
-    // at these sizes, and no leak. When the split goes, the class has closed and the plan's words change with it.
+    // tail from starting with such a run moves the cut back past the white space and one character, into the `-->`. Today's answer is
+    // pinned: the split at these sizes (among others: review 5598 M1 measured more from 6 to 400), and no leak. When the split goes, the
+    // class has closed and the plan's words change with it. No part of these texts printed alone shows hidden text at any such split,
+    // with the rule or without it, so this case does not show the rule is what prevents a leak; that the rule fails closed here (it
+    // sees no closer, the opener stays pending, more parts are marked) is by reading (review 5598 F4).
     const line = 'x'.repeat(29) + '--> ```y';
     const closer = (text: string, off: number): boolean => [1, 2].some((d) => text.startsWith('-->', off - d));
     for (const [name, text, sizes] of [
@@ -499,8 +501,9 @@ describe('the line cutter\'s added lines carry no text past a fence line and sta
         expect(judge(text, parts.map((p) => partText(text, p))).leaks, `${name} at ${max} bytes`).toEqual([]);
       }
     }
-    // The class's other shape: a line of a fence or a comment the block cutter cuts that starts with a token, in a part with less than
-    // four bytes of room beside the lines it adds, so `codePointCut` must split the token to make progress. Only at the tiniest sizes.
+    // The class's other shape: a token on a line of a fence or a comment the block cutter cuts, in a part with less than four bytes of
+    // room beside the lines it adds, so `codePointCut` must split the token to make progress. The room is the part size less the reopen
+    // line, which carries the info word, so the sizes grow with that word (review 5598 F5); these texts have none.
     const token = (text: string, off: number): boolean => closer(text, off) || [1, 2, 3].some((d) => text.startsWith('<!--', off - d));
     const tiny: [string, string, number[]][] = [
       ['a fence line that starts with `-->`', '`<!--` in code\n\n```\n-->' + 'x'.repeat(40) + '\n```\n\nz <!-- sec92 --> w\n\n' + filler(3), [6, 10, 11]],

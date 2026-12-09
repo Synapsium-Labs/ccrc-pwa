@@ -1205,10 +1205,11 @@ describe('a block the library draws out of a footnote definition (wave 117, x2-f
     await latticeHides(lead.replace(/\n/g, '\r\n') + open + body.replace(/\n/g, '\r\n'), 'CRLF', ['Public', 'after the comment']);
   });
 
-  it('md parts nested definition: with no marked block before the detached block, it starts at the label line above it (review 5586 F1)', async () => {
+  it('md parts nested definition: with no marked block before the detached block, it starts at line 0 (review 5586 F1, review 5598 F1)', async () => {
     // A lazy line stops the scan from `para` with no label line, and with nothing drawn before it the floor is 0: `detachedStart` kept
     // `para`'s indented line, and a part that started there showed all 40 hidden lines at 400 and 700 bytes (measured with that answer
-    // put back). It now starts at the nearest label line above it, as `noteStart` does in doubt (`renderTree.ts#labelAbove`).
+    // put back). Since review 5598 F1 it starts at line 0, as `noteStart` does in doubt (`renderTree.ts#detachedStart`), which is the
+    // label line in the first two shapes and the closed comment's line in the third.
     for (const [name, open, tail] of [
       ['first in the text', '[^1]: a\n    [^2]: x\nlazy\n\n    para\n    <!--', ''],
       ['a reference after it', '[^1]: a\n    [^2]: x\nlazy\n\n    para\n    <!--', '\nSee[^1].\n'],
@@ -1226,7 +1227,7 @@ describe('a block the library draws out of a footnote definition (wave 117, x2-f
 //   - a definition nested in a quote, with a reference: the quote's item started on `>     PARAW para`;
 //   - indented code drawn out of a definition, after a detached paragraph: its block started on its own line.
 // A part that started on such a line read it, and the comment after it, as code. The cures are `renderTree.ts#noteStart` (in doubt,
-// join the block before, or, with no block before, start at the label line of the definition that holds the opener: review 5586 F1),
+// join the block before, or, with no block before, start at line 0: review 5586 F1, review 5598 F1),
 // `quoteDetached` and `detachedStart` (indented code at eight columns).
 describe('older footnote shapes no longer show a comment at small part sizes (wave 124, review 5524 F4, review 5545 F5)', { timeout: 600000 }, () => {
   const after = 'AFTERW words.\n\n'.repeat(6);
@@ -1254,7 +1255,7 @@ describe('older footnote shapes no longer show a comment at small part sizes (wa
 
   // Review 5586 F1 (the coordinator's call 4584): with no marked block before the definition, the doubt kept the first drawn line,
   // `    PARAW para`, and part 1 started there and read the comment after it as code (each form below measured red at afa446fd32). The
-  // block now starts at the definition's label line, as it joins the block before it when there is one.
+  // block now starts at line 0 (review 5598 F1), as it joins the block before it when there is one.
   const firstDef = '[^1]: <!--\n[^2]: y\n    hidden -->\n    PARAW para\n    <!-- SECRETW -->\n\nSee[^1].\n\n' + after;
   it.each(([
     ['first in the text', firstDef],
@@ -1275,6 +1276,28 @@ describe('older footnote shapes no longer show a comment at small part sizes (wa
         const want = partText(text, home).includes('See[^1]') ? 1 : 0;
         expect(parts.reduce((a, p) => a + shown(partText(text, p), 'PARAW'), 0), `${name}, parts of ${max}: "PARAW" with its reference or not at all`).toBe(want);
       }
+    },
+  );
+
+  // Review 5598 F1 (fix round 2): with no marked block before it, round 1 moved a block's start to the nearest label line above it,
+  // which can lie inside an earlier CLOSED comment; a part that started there showed that comment's text as a paragraph (measured red
+  // at 41a370d889, 0 sizes at afa446fd32). A block start is never moved to a line inside a comment: with no marked block before it, it
+  // starts at line 0 (`renderTree.ts#noteStart`, `detachedStart`). The control has a marked block in front.
+  const every = Array.from({ length: 115 }, (_, i) => 6 + i);
+  it.each(([
+    ['the block path', '<!--\n[^8]: old note\n\nSECRETW draft paragraph\n-->\n\n        CODEW line\n\nAFTERW words.\n'],
+    ['a draft', '<!-- draft\n[^1]: TODO cite\n\nSECRETW the paragraph we cut\n-->\n\n        return x\n    end\n\nAFTERW tail.\n'],
+    ['the doubt arm', '<!--\n[^8]: old note\n\nSECRETW draft\n-->\n<!--\n[^2]: y\n    hidden -->\n        CODEW\n\nAFTERW words.\n'],
+    // A definition's own doubt (`noteStart`): a link reference definition draws no block, and the opener in its title puts the
+    // definition's label line in doubt with nothing drawn before it.
+    ['a definition in doubt', '<!--\n[^8]: old note\n\nSECRETW draft\n-->\n[ref]: /u "<!--"\n[^1]:\n    PARAW para\n\nSee[^1] and [ref].\n\nAFTERW words.\n'],
+  ] as const).flatMap(([name, text]): [string, string][] => [
+    [`${name}, LF`, text], [`${name}, CRLF`, text.replace(/\n/g, '\r\n')],
+    [`${name}, CONTROL with a heading in front, LF`, '# Title\n\n' + text], [`${name}, CONTROL with a heading in front, CRLF`, ('# Title\n\n' + text).replace(/\n/g, '\r\n')],
+  ]))(
+    'md parts footnote start: a label line inside an earlier closed comment is never a block\'s start, %s (review 5598 F1)',
+    async (name, text) => {
+      await holds(name, text, every, ['AFTERW']);
     },
   );
 
@@ -1528,6 +1551,9 @@ describe('the unread tail reads fences, walked openers and footnote labels as th
       'para\n\nLEADW lorem ipsum dolor sit amet.\n\nSee[^1].\n\n<!-- notes -->\n' + lead + '[^1]: DEFW ' + 'the definition goes on. '.repeat(8) + '\n\nAFTERW end.\n\n' + filler,
       ['DEFW', 'LEADW', 'AFTERW', 'filler'],
     ] as const),
+    // Review 5598 M4: a quoted label after a blank line, the opener on its own line, so the walk's start test (not the paragraph test
+    // above) is the one that refuses the start.
+    ['a quoted label after a blank line', 'para\n\nLEADW lorem ipsum dolor sit amet.\n\nSee[^1].\n\n> [^1]: DEFW ' + 'the definition goes on. '.repeat(8) + '<!-- notes -->\n\nAFTERW end.\n\n' + filler, ['DEFW', 'LEADW', 'AFTERW', 'filler']],
   ];
   for (const [name, text, visible] of P4) {
     it(`md parts tail footnotes: a start whose paragraph holds a label line moves back, ${name} (wave 124, review 5545 F2)`, () => {
