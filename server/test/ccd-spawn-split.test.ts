@@ -863,6 +863,8 @@ describe('ws-add --no-rc — the per-session rc field', () => {
     // Restart=always cycle starts from.
     fs.rmSync(path.join(h.home, 'pane-up'), { force: true });
     fs.rmSync(path.join(h.home, 'ccd-calls'));
+    // It had a turn: a claimed uuid with no transcript anywhere spawns `new` (#4536).
+    h.sh(`__c=$(_cfg_dir "\${CCRC_ACCOUNTS[0]}"); mkdir -p "$__c/projects/-x"; echo '{}' > "$__c/projects/-x/$(_reg_get demo-quiet-mesa uuid).jsonl"`);
     // CCD_IN_UNIT=1 selects the direct spawn path (the argv-surface describe's
     // idiom): the supervised branch would hand off to a unit and spawn nothing
     // in this process.

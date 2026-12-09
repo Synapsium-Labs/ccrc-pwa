@@ -531,7 +531,9 @@ describe('_supervised_start\'s fallbacks take the split form', () => {
 
   it('picks resume when the row is already claimed', () => {
     seed('claude-demo');
+    // It had a turn: a claimed uuid with no transcript anywhere spawns `new` (#4536).
     h.sh(`_reg_claim claude-demo
+          __c=$(_cfg_dir "\${CCRC_ACCOUNTS[0]}"); mkdir -p "$__c/projects/-x"; echo '{}' > "$__c/projects/-x/$(_reg_get claude-demo uuid).jsonl"
           _have_systemctl() { return 1; }
           ${HALVES}
           _supervised_start claude-demo 2>/dev/null; :`);
