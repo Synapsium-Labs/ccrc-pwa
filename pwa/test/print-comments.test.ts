@@ -1,16 +1,17 @@
 // Which parts of a Markdown text in parts print as their plain text because of a comment (ticket x2-fu-plain-view-print-comments,
 // `printComments.ts#partsInComment`). The rule fails closed, and the cases hold it to its invariant end to end: cut by the real
-// cutters (the line cutter at every fourth part size from 24 to 160 bytes in most cases; at every size from 24 to 160 in one of the
-// line cutter's added-lines cases; at one size in the first-part shapes and the other added-lines cases; the block cutter for its
-// case), or by hand in four cases (an inline opener and its closer, `<!-->` after a false opener, two lone carriage return shapes,
-// and the opener that no closer follows), every part prepared by the real print render job (the shared library's render in print
-// mode), planned by `printPlanFor`, no part the plan prints as a tree shows a word that the whole text's print hides. Each hazard
-// case is also checked to be one: at least one of its parts, printed alone, shows such a word, so a case that passes is one the rule
-// had to decide. Seven cases are no hazard check: the block-cutter case (it guards that the block cutter closes and reopens a comment,
-// and that nothing leaks), the opener that no closer follows (nothing is hidden), the class 5 case (not a comment), and four of the
-// line cutter's five added-lines cases, which hold instead the parts the cutter makes or that no cut splits a token (wave 124: the
-// cutter's added lines no longer leak, and the cases that pinned the leak flipped; each of the five was red on the cutter before the
-// cure).
+// cutters (the line cutter at every fourth part size from 24 to 160 bytes in most cases; at every size from 24 to 160 in two of the
+// added-lines cases; at one size in the first-part shapes and the other added-lines cases; the block cutter in its own case and in the
+// class 12 pin, that one at its sizes and at every size from 6 to 160), or by hand in four cases (an inline opener and its closer,
+// `<!-->` after a false opener, two lone carriage return shapes, and the opener that no closer follows), every part prepared by the
+// real print render job (the shared library's render in print mode), planned by `printPlanFor`, no part the plan prints as a tree
+// shows a word that the whole text's print hides. Each hazard case is also checked to be one: at least one of its parts, printed
+// alone, shows such a word, so a case that passes is one the rule had to decide. Eleven cases are no hazard check: the block-cutter
+// case (it guards that the block cutter closes and reopens a comment, and that nothing leaks), the opener that no closer follows
+// (nothing is hidden), the class 5 case (not a comment), and eight of the nine added-lines cases, which hold instead the parts the
+// cutter makes, that no cut splits an opener, or, in the two pins, the token-splitting cuts that are left (wave 124: the cutter's
+// added lines no longer leak, and the cases that pinned the leak flipped; each case of the group that is not a pin was red on the
+// cutter before its cure).
 import { render } from '@synapsium-labs/pinax-lib/render';
 import { describe, expect, it } from 'vitest';
 import type { PrintNode, PrintTree } from '../src/lib/printAllow';
@@ -372,11 +373,13 @@ describe('what the rule leaves unmarked, read from the render', { timeout: 60000
   });
 });
 
-describe('the line cutter\'s added lines carry no comment text and split no token (wave 124, ticket x2-fu-line-cutter-added-lines-leak-comment-text)', { timeout: 600000 }, () => {
+describe('the line cutter\'s added lines carry no text past a fence line and stand between the halves of no token the rule needs (wave 124, ticket x2-fu-line-cutter-added-lines-leak-comment-text)', { timeout: 600000 }, () => {
   // Shapes from review 5555 F1 and F2. Until wave 124 these three cases pinned a leak the line cutter made with the lines it adds to
   // a part, which the rule never sees as a token (each measured red against the cured cutter, so they had to flip). The cure is the
-  // cutter's (`mdParts.ts`): a fence's reopen line stops its word at a lone carriage return, and a mid-line cut never lands inside
-  // `<!--` or `-->`. Each now holds that nothing the whole hides prints, with the parts the cutter makes pinned.
+  // cutter's (`mdParts.ts`): a fence's reopen line stops its word at a lone carriage return, and a mid-line cut it follows with a close
+  // line never lands inside `<!--` (review 5586 F2 closed the last such cut, and pins the two token-splitting cuts that are left, which
+  // put no line between a token's halves the rule needs). Each now holds that nothing the whole hides prints, with the parts the
+  // cutter makes pinned. The class 12 pin is the block cutter's (review 5586 F7, D-9513).
 
   it('a fence-looking line in a comment whose info string has a lone carriage return: the reopen line stops at it, so no later part prints the comment text', () => {
     const text = '<!--\n```x\rsec72\n-->\n\n' + filler(12);
@@ -386,6 +389,16 @@ describe('the line cutter\'s added lines carry no comment text and split no toke
     expect(s.leaks, `${s.cuts} cuts (until wave 124: 97 leaking part-sightings at every fourth size from 24 to 136 bytes, mid-line cuts at 24 and line-end cuts from 28)`).toEqual([]);
     const texts = splitMarkdownParts(text, 24).parts.map((p) => partText(text, p));
     for (const t of texts.slice(2)) expect(t.startsWith('``` x\n'), `a later part reopens with the word alone: ${JSON.stringify(t)}`).toBe(true);
+  });
+
+  it('review 5586 F6: a fence-looking line in a comment whose info string starts with a lone carriage return: the reopen line carries no word', () => {
+    // The library ends the fence line at the carriage return, so the fence has no info string and `sec82` is the next line, inside the
+    // comment. Until this round the cutter trimmed the carriage return away and every later part reopened with ``` sec82.
+    const text = '<!--\n```\rsec82\n-->\n\n' + filler(12);
+    expect(wholeWords(text).has('sec82'), 'the whole hides it').toBe(false);
+    const texts = splitMarkdownParts(text, 24).parts.map((p) => partText(text, p));
+    for (const t of texts.slice(2)) expect(t.startsWith('```\n'), `a later part reopens with no word: ${JSON.stringify(t)}`).toBe(true);
+    expect(lineSweep(text).leaks).toEqual([]);
   });
 
   it('an opener cut mid-line inside a fence the cutter believes open: the cut steps back to the opener, so it stays whole', () => {
@@ -423,6 +436,85 @@ describe('the line cutter\'s added lines carry no comment text and split no toke
       const j = judge(text, texts);
       expect(j.alone.length, `CONTROL ${word}: a part printed alone shows it`).toBeGreaterThan(0);
       expect(j.leaks, `${word} at ${max} bytes`).toEqual([]);
+    }
+  });
+
+  it('review 5586 F2: `<!-->` and `<!--->` where a part starts: the step-back never leaves a cut inside the opener, and nothing hidden prints', () => {
+    // Until this round, with the opener at a part's start and room for four bytes (four or five for `<!--->`), the cut landed in the
+    // `-->` the opener overlaps, the step-back moved it to that `-->`'s start, inside the opener, and stopped there: fence lines went
+    // between `<!` and `-->`, the rule saw no opener, and later parts printed sec81 as code (measured red at afa446fd32: at 24, 34, 54
+    // and 74 bytes for `<!-->` and 25, 35, 55 and 75 for `<!--->`, info words of 10, 20, 40 and 60 bytes).
+    const opener = (text: string, off: number): boolean => [1, 2, 3].some((d) => text.startsWith('<!--', off - d));
+    const leaks: string[] = [];
+    const openerSplits: string[] = [];
+    for (const tok of ['<!-->', '<!--->']) {
+      for (const info of [10, 20, 40, 60]) {
+        const text = '<!--\n```' + 'w'.repeat(info) + '\n-->\n\nx ' + tok + ' sec81 --> y\n\n' + filler(3);
+        expect(wholeWords(text).has('sec81'), 'the whole hides it').toBe(false);
+        for (let max = 24; max <= 160; max += 1) {
+          const { parts } = splitMarkdownParts(text, max);
+          for (const p of parts) if (opener(text, p.end)) openerSplits.push(`${tok} ${info} at ${max}`);
+          for (const l of judge(text, parts.map((p) => partText(text, p))).leaks) leaks.push(`${tok} ${info} at ${max}: ${l}`);
+        }
+      }
+    }
+    expect(openerSplits, 'cuts inside an opener').toEqual([]);
+    expect(leaks).toEqual([]);
+  });
+
+  it('the two cuts the line cutter still makes inside a token (pinned, review 5586 F2): neither puts a line between the halves of a token the rule needs', () => {
+    // (a) `<!-->` where a part starts, with room for four bytes: the opener stays whole and the cut splits the `-->` it overlaps, which
+    // ends nothing the opener begins (the rule's overlap clause).
+    const a = '<!--\n```wwwwwwwwww\n-->\n\nx <!--> sec81 --> y\n\n' + filler(3);
+    const pa = splitMarkdownParts(a, 24).parts;
+    expect(pa.some((p) => p.end === a.indexOf('<!-->') + 4), '(a): a part ends right after the opener, inside its `-->`').toBe(true);
+    expect(judge(a, pa.map((p) => partText(a, p))).leaks).toEqual([]);
+    // (b) A token where a part starts, with less than four bytes of room beside the reopen line: the cut splits it to make progress, the
+    // part then has no close line and the next no reopen, so the halves meet when the rule reads the parts in order.
+    const b = '<!--\n```' + 'w'.repeat(20) + '\n-->\n\n<!-- sec81 --> y\n\n' + filler(3);
+    const pb = splitMarkdownParts(b, 24).parts;
+    const at = b.lastIndexOf('<!--');
+    const k = pb.findIndex((p) => p.end > at && p.end < at + 4);
+    expect(k, '(b): a part ends inside the opener').toBeGreaterThanOrEqual(0);
+    expect([pb[k]!.close, pb[k + 1]!.reopen], '(b): no line between the halves').toEqual([null, null]);
+    expect(judge(b, pb.map((p) => partText(b, p))).leaks).toEqual([]);
+  });
+
+  it('class 12 of the cutter\'s residuals (pinned, review 5586 F7, D-9513): the block cutter\'s fence step can end a part inside `-->`, and nothing hidden prints', async () => {
+    // On a line inside a fence the block cutter cuts, a `-->` right before white space and a fence run: the step that keeps a part's
+    // tail from starting with such a run moves the cut back past the white space and one character, into the `-->`. The rule then
+    // sees no closer there and fails closed: the opener stays pending and more parts are marked. Today's answer is pinned: the split
+    // at these sizes, and no leak. When the split goes, the class has closed and the plan's words change with it.
+    const line = 'x'.repeat(29) + '--> ```y';
+    const closer = (text: string, off: number): boolean => [1, 2].some((d) => text.startsWith('-->', off - d));
+    for (const [name, text, sizes] of [
+      ['a top-level fence', '`<!--` in code\n\n```\n' + line + '\n```\n\nz <!-- sec92 --> w\n\n' + filler(3), [20, 42]],
+      ['a fence in a list item', '`<!--` in code\n\n- item\n\n  ```\n  ' + line + '\n  ```\n\nz <!-- sec92 --> w\n\n' + filler(3), [20, 28, 50]],
+    ] as const) {
+      expect(wholeWords(text).has('sec92'), `${name}: the whole hides it`).toBe(false);
+      const { blocks, tailFrom } = await blocksOf(text);
+      for (const max of sizes) {
+        const parts = splitMarkdownPartsAt(text, max, blocks, tailFrom).parts;
+        expect(parts.some((p) => p.end < text.length && closer(text, p.end)), `${name} at ${max} bytes: a part ends inside \`-->\``).toBe(true);
+        expect(judge(text, parts.map((p) => partText(text, p))).leaks, `${name} at ${max} bytes`).toEqual([]);
+      }
+    }
+    // The class's other shape: a line of a fence or a comment the block cutter cuts that starts with a token, in a part with less than
+    // four bytes of room beside the lines it adds, so `codePointCut` must split the token to make progress. Only at the tiniest sizes.
+    const token = (text: string, off: number): boolean => closer(text, off) || [1, 2, 3].some((d) => text.startsWith('<!--', off - d));
+    const tiny: [string, string, number[]][] = [
+      ['a fence line that starts with `-->`', '`<!--` in code\n\n```\n-->' + 'x'.repeat(40) + '\n```\n\nz <!-- sec92 --> w\n\n' + filler(3), [6, 10, 11]],
+      ['a comment line that starts with `<!--`', '<!--\n' + 'a'.repeat(30) + '\n<!--' + 'x'.repeat(40) + '\nsec92\n-->\n\n' + filler(3), [11, 12, 13]],
+    ];
+    for (const [name, text, want] of tiny) {
+      const { blocks, tailFrom } = await blocksOf(text);
+      const got: number[] = [];
+      for (let max = 6; max <= 160; max += 1) {
+        const parts = splitMarkdownPartsAt(text, max, blocks, tailFrom).parts;
+        if (parts.some((p) => p.end < text.length && token(text, p.end))) got.push(max);
+        expect(judge(text, parts.map((p) => partText(text, p))).leaks, `${name} at ${max} bytes`).toEqual([]);
+      }
+      expect(got, `${name}: the sizes whose cut splits a token`).toEqual(want);
     }
   });
 

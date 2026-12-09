@@ -71,6 +71,10 @@ describe('Docs settings', () => {
     for (const why of [...TRACKER_RULE_WHYS, 'too-many']) expect(await shownFor(why), why).not.toBe(fallback);
     expect(await shownFor('template-href')).toContain('The URL template holds something a link cannot');
     expect(await shownFor('template-percent')).toContain('follows a percent sign');
+    // Review 5586 F11: the wave 124 refusal's sentence, whole, on its own (the case above holds only that it is not the fallback).
+    expect(await shownFor('template-percent'), 'template-percent').toContain(
+      'A placeholder in the URL template follows a percent sign, so what an item puts there would be read as an escape, and some links could not be drawn.',
+    );
   });
 
   it('adds and removes project branches, including a project missing from discovery', async () => {

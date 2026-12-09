@@ -139,7 +139,8 @@
 //     definition, starts there too, `renderTree.ts#detachedStart`, ticket `x2-fu-footnote-nested-definition-leak`, and carries no
 //     items, so a detached list or quote is not cut between them, review 5524 F3. Since wave 124, ticket
 //     `x2-fu-footnote-comment-doubt-and-quote-leaks`, three older shapes are closed too: a comment opened on a definition's label
-//     line, whose doubt now joins the block before it; a nested definition in a quote, whose quote then carries no items; and
+//     line, whose doubt now joins the block before it, or, with no block before it, starts at the label line of the definition that
+//     holds the opener (review 5586 F1); a nested definition in a quote, whose quote then carries no items; and
 //     indented code drawn out of a definition, indented eight columns, which joins the block before it, review 5545 F5.) It
 //     REMAINS on P1's own paths:
 //     the console with no render job (whose own view shows a comment as text whole or cut, so the cut changes
@@ -147,6 +148,13 @@
 //     and the whole-text fallback of a cutter that throws. (The shapes' history: X2 P6.1's fix rounds and wave 62,
 //     in the plan's class 10 notes; a `<!-->` or `<!--->` opener at the start of its line with only white space after it hides
 //     nothing, review 4131 A2.)
+//   11 (wave 124, D-9509, a loss, not a leak): a footnote definition in a part without its reference is absent from that part. On the
+//     block path wherever a definition and its reference fall in different parts; in the unread tail for a reference farther back than
+//     the safe line before a stretch's start, or after the definition, past the stretch's end (`tailSpans`).
+//   12 (wave 124, D-9513, review 5586 F7): the block cutter's mid-line cuts can end a part inside a comment token on a line of a fence
+//     or a comment it cuts: the step that keeps a part's tail from starting with a fence run moves the cut back past white space and
+//     one character, into a `-->` right before the run, and a line that starts with a token, in a part with less than four bytes of
+//     room beside the lines it adds, is split to make progress. The print rule fails closed there in every shape measured.
 // The line cutter's own description follows.
 //
 // THE LINE CUTTER (P1). The cut, in this order of preference, taking the latest cut of the best kind that keeps the part within `maxBytes`:
@@ -381,7 +389,10 @@ function opened(line: string, list: ListState): States {
   if (mark.length > REOPEN_MARKER_MAX) return { fence: null, zone: { ch: mark[0]!, len: mark.length, bq: 0, cc: 0 } };
   // The word stops at a lone carriage return too, which the library reads as a line end: past it the info string is the next line,
   // and a reopen line that carried it would print that line, a comment's text included, in every later part (wave 124, review 5555 F1).
-  const word = info.trim().split(/[ \t\r]/)[0] ?? '';
+  // Only spaces and tabs are trimmed before it, so an info string that starts with a lone carriage return has no word (review 5586 F6).
+  // The word is the opener's own, so it is a comment's text when the fence-looking line sits inside a comment; the library draws no
+  // fence info string, on screen or in print, but the console's plain view shows a reopen line as it is.
+  const word = info.replace(/^[ \t]+/, '').split(/[ \t\r]/)[0] ?? '';
   const keep = word !== '' && utf8Bytes(word) <= REOPEN_INFO_MAX ? word : '';
   const col = m[1]!.length;
   return { fence: { mark, reopen: mark + (keep === '' ? '' : ' ' + keep) + '\n', close: mark + '\n', col, list: list !== 0 && col >= Math.abs(list) }, zone: null };
@@ -417,9 +428,15 @@ interface Cut { off: number; bytes: number; closeWith: Fence | null; fence: Fenc
 
 /** The largest offset in `[from, to)` whose prefix `text.slice(from, off)` is at most `budget` UTF-8 bytes, at a code
  *  point boundary, and at least one code point past `from`, so a cut always makes progress. It never lands inside a comment
- *  token, `<!--` or `-->`, that starts after `from`: it steps back to the token's start (wave 124, review 5555 F2). A mid-line
- *  cut can put a fence's close and reopen lines between the two halves, and the print rule, which reads the parts end to end,
- *  would then see no token there. A token that starts at `from` and does not fit is still cut, so the cut makes progress. */
+ *  token, `<!--` or `-->` (wave 124, review 5555 F2, review 5586 F2): a mid-line cut can put a fence's close and reopen lines
+ *  between the two halves, and the print rule, which reads the parts end to end, would then see no token there. A token that
+ *  overlaps another (`<!-->`, `<!--->`) is read with it as one span (`tokenSpan`). The cut steps back to the span's start when
+ *  that is past `from`, else goes on to its end when the span fits. When the span starts at or before `from` and does not fit,
+ *  the cut still makes progress, inside it: it keeps the opener whole when its four bytes fit, so it splits only the `-->` the
+ *  opener overlaps, which ends nothing the opener begins (the print rule's overlap clause), and with less room than four bytes it
+ *  splits the token itself. In the line cutter that room is never below four bytes while it adds a close line (with less, the part
+ *  has no close line and the next part no reopen, so the halves meet when the parts are read in order), and the block cutter's
+ *  lines are its residual class 12 (the parity plan). `print-comments.test.ts` pins both. */
 function codePointCut(text: string, from: number, to: number, budget: number): { off: number; bytes: number } {
   let off = from;
   let bytes = 0;
@@ -430,21 +447,31 @@ function codePointCut(text: string, from: number, to: number, budget: number): {
     bytes += w;
     off += c > 0xffff ? 2 : 1;
   }
-  if (off < to) {
-    // Both tokens are ASCII, so stepping back over their characters takes one byte each. At most a few steps (`<!--->`).
-    for (let s = tokenAround(text, off); s > from; s = tokenAround(text, off)) {
-      bytes -= off - s;
-      off = s;
-    }
-  }
+  if (off >= to) return { off, bytes };
+  // Every token is ASCII, so moving over its characters takes one byte each, and a span is at most six characters.
+  const span = tokenSpan(text, off);
+  if (span === null) return { off, bytes };
+  if (span.start > from) return { off: span.start, bytes: bytes - (off - span.start) };
+  if (span.end <= to && bytes + (span.end - off) <= budget) return { off: span.end, bytes: bytes + (span.end - off) };
+  const opened = text.startsWith('<!--', span.start) ? span.start + 4 : -1;
+  if (opened > from && opened <= to && bytes + (opened - off) <= budget) return { off: opened, bytes: bytes + (opened - off) };
   return { off, bytes };
 }
 
-/** The start of a comment token, `<!--` or `-->`, that `off` falls strictly inside, or -1 for none. */
-function tokenAround(text: string, off: number): number {
-  for (let s = off - 3; s < off; s += 1) if (s >= 0 && s + 4 > off && text.startsWith('<!--', s)) return s;
-  for (let s = off - 2; s < off; s += 1) if (s >= 0 && s + 3 > off && text.startsWith('-->', s)) return s;
-  return -1;
+/** The comment tokens, `<!--` and `-->`, that hold `off` strictly inside them, as one span with every token that overlaps it
+ *  (`<!-->` and `<!--->` are one span each), or null when `off` falls inside none. */
+function tokenSpan(text: string, off: number): { start: number; end: number } | null {
+  // A span is at most six characters (`<!--->`), so one that holds `off` starts at `off - 5` or later. Tokens are read in order,
+  // and one that starts before the span so far ends begins a new span; only the last can hold `off`.
+  let start = -1;
+  let end = -1;
+  for (let s = Math.max(0, off - 5); s < off; s += 1) {
+    const len = text.startsWith('<!--', s) ? 4 : text.startsWith('-->', s) ? 3 : 0;
+    if (len === 0) continue;
+    if (s >= end) start = s;
+    end = Math.max(end, s + len);
+  }
+  return start >= 0 && end > off ? { start, end } : null;
 }
 
 /** Cuts `text` into parts of at most `maxBytes` UTF-8 bytes each (above). A text at or below `maxBytes` is one part. */
@@ -936,8 +963,9 @@ class BlockCutter {
    *  the latest line at or before the opener's line where a part reads the text as the whole render does: the tail's start, or a line
    *  outside every fenced block (backticks or tildes, at the top level or in a container, as the line cutter reads one: `stateAfter`)
    *  that starts in column 0 after a blank line (so no list item, footnote definition or paragraph continues over it), and is neither
-   *  dashes (front matter), a definition-list line (`:`, which a term above it owns) nor a footnote definition's label line (`[^`,
-   *  which a part would part from its reference, and the library then drops it). It ends at the first blank line (spaces and tabs
+   *  dashes (front matter), a definition-list line (`:`, which a term above it owns) nor a footnote definition's label line (`[^`
+   *  after up to three spaces and any quote marks, as the library reads one, `labelAt`; review 5586 F3), which a part would part from
+   *  its reference, and the library then drops it. It ends at the first blank line (spaces and tabs
    *  only, the library's blank line) outside every fenced block after the line holding its last closer: the first `-->` that starts
    *  after an opener (`<!-->` closes nothing in a paragraph), where an opener after a closer on a line the stretch walks is searched
    *  too, and gets its own closer; at the tail's end when an opener has no `-->` after it. So a stretch never starts or ends inside a
@@ -965,17 +993,32 @@ class BlockCutter {
    *  a safe start; `asBefore`, for a test only, walks as before wave 124 (reading A alone, and no label rule below).
    *
    *  A LABEL LINE MOVES A START BACK (wave 124, D-9509, ticket `x2-fu-footnote-definition-parted-from-reference`). A start that is
-   *  safe for its own line may begin a paragraph whose later line is a footnote definition's label (`[^`, column 0): the comment line
-   *  above a definition. A stretch from there holds the definition but not its reference, and the library drops the definition from that
-   *  part. Such a start is refused: the stretch starts at the safe line before it, or, with none since the last stretch ended, joins
-   *  that stretch. So a stretch only grows, and the walk stays one pass. A reference farther back than the safe line before stays
-   *  parted (the parity plan, class 10). */
+   *  safe for its own line may begin a paragraph whose later line is a footnote definition's label (`labelAt`: `[^` in column 0, and
+   *  since review 5586 F3 after up to three spaces or in a quote): the comment line above a definition. A stretch from there holds the
+   *  definition but not its reference, and the library drops the definition from that part. Such a start is refused: the stretch starts
+   *  at the safe line before it, or, with none since the last stretch ended, joins that stretch. So a stretch only grows, and the walk
+   *  stays one pass. A reference farther back than the safe line before, and one after the definition, past the stretch's end, stay
+   *  parted (the parity plan, class 11). */
   private tailSpans(from: number, to: number, safes?: number[], asBefore = false): { start: number; end: number }[] {
     const t = this.text;
     const find = (s: string, at: number): number => {
       const i = at < to ? t.indexOf(s, at) : -1;
       if (this.probe !== undefined) this.probe.chars += (i < 0 ? to : Math.min(i, to)) - Math.min(at, to);
       return i < 0 || i + s.length > to ? -1 : i;
+    };
+    // Whether the line at `at` is a footnote definition's label line as the library reads one (review 5586 F3): after up to three
+    // spaces and any quote marks (each `>` after up to three spaces, with one space or tab after it), `[^`. One prefix strip of the
+    // line the walk is on, no grammar of its own; the label's own test is the library's `[^`.
+    const labelAt = (at: number): boolean => {
+      let i = at;
+      for (;;) {
+        for (let sp = 0; sp < 3 && t.charCodeAt(i) === 32; sp += 1) i += 1;
+        if (t.charCodeAt(i) !== 62) break;
+        i += 1;
+        if (t.charCodeAt(i) === 32 || t.charCodeAt(i) === 9) i += 1;
+      }
+      if (this.probe !== undefined) this.probe.chars += i - at;
+      return t.startsWith('[^', i);
     };
     const out: { start: number; end: number }[] = [];
     let open = find('<!--', from);
@@ -1013,7 +1056,7 @@ class BlockCutter {
       // A label line in the paragraph that starts at `safe`: a stretch from there would part the definition from a reference above it,
       // and the library would drop it (D-9509). The start moves back to the safe line before, or, with none since the last stretch ended,
       // joins that stretch.
-      if (!asBefore && para && !isBlank && t.startsWith('[^', off)) {
+      if (!asBefore && para && !isBlank && labelAt(off)) {
         para = false;
         if (inside && out[out.length - 1]!.start === safe) {
           if (prior >= 0) out[out.length - 1] = { start: prior, end: to };
@@ -1025,7 +1068,7 @@ class BlockCutter {
       if (!inside) {
         if (off > from && blank && !isBlank && outside && outsideB) {
           const c = t.charCodeAt(off);
-          if (c !== 32 && c !== 9 && c !== 58 && !t.startsWith('---', off) && !t.startsWith('[^', off)) {
+          if (c !== 32 && c !== 9 && c !== 58 && !t.startsWith('---', off) && (asBefore ? !t.startsWith('[^', off) : !labelAt(off))) {
             prior = safe;
             safe = off;
             para = true;

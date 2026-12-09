@@ -1204,6 +1204,20 @@ describe('a block the library draws out of a footnote definition (wave 117, x2-f
     const open = 'See[^1].\r\n\r\n[^1]:\r\n    [^2]: x\r\n\r\n    para\r\n\r\n    <!--';
     await latticeHides(lead.replace(/\n/g, '\r\n') + open + body.replace(/\n/g, '\r\n'), 'CRLF', ['Public', 'after the comment']);
   });
+
+  it('md parts nested definition: with no marked block before the detached block, it starts at the label line above it (review 5586 F1)', async () => {
+    // A lazy line stops the scan from `para` with no label line, and with nothing drawn before it the floor is 0: `detachedStart` kept
+    // `para`'s indented line, and a part that started there showed all 40 hidden lines at 400 and 700 bytes (measured with that answer
+    // put back). It now starts at the nearest label line above it, as `noteStart` does in doubt (`renderTree.ts#labelAbove`).
+    for (const [name, open, tail] of [
+      ['first in the text', '[^1]: a\n    [^2]: x\nlazy\n\n    para\n    <!--', ''],
+      ['a reference after it', '[^1]: a\n    [^2]: x\nlazy\n\n    para\n    <!--', '\nSee[^1].\n'],
+      ['after a closed comment', '<!-- c -->\n[^1]:\n    [^2]: x\nlazy\n\n    para\n    <!--', ''],
+    ] as const) {
+      await latticeHides(open + body + tail, name, ['Public', 'after the comment']);
+      await latticeHides((open + body + tail).replace(/\n/g, '\r\n'), `${name}, CRLF`, ['Public', 'after the comment']);
+    }
+  });
 });
 
 // Wave 124, ticket `x2-fu-footnote-comment-doubt-and-quote-leaks` (review 5524 F4, review 5545 F5): three older footnote shapes
@@ -1212,7 +1226,8 @@ describe('a block the library draws out of a footnote definition (wave 117, x2-f
 //   - a definition nested in a quote, with a reference: the quote's item started on `>     PARAW para`;
 //   - indented code drawn out of a definition, after a detached paragraph: its block started on its own line.
 // A part that started on such a line read it, and the comment after it, as code. The cures are `renderTree.ts#noteStart` (in doubt,
-// join the block before), `quoteDetached` and `detachedStart` (indented code at eight columns).
+// join the block before, or, with no block before, start at the label line of the definition that holds the opener: review 5586 F1),
+// `quoteDetached` and `detachedStart` (indented code at eight columns).
 describe('older footnote shapes no longer show a comment at small part sizes (wave 124, review 5524 F4, review 5545 F5)', { timeout: 600000 }, () => {
   const after = 'AFTERW words.\n\n'.repeat(6);
   const small = Array.from({ length: 37 }, (_, i) => 20 + i * 5);
@@ -1237,6 +1252,32 @@ describe('older footnote shapes no longer show a comment at small part sizes (wa
     await holds('CRLF', text.replace(/\n/g, '\r\n'), small, ['PARAW', 'AFTERW']);
   });
 
+  // Review 5586 F1 (the coordinator's call 4584): with no marked block before the definition, the doubt kept the first drawn line,
+  // `    PARAW para`, and part 1 started there and read the comment after it as code (each form below measured red at afa446fd32). The
+  // block now starts at the definition's label line, as it joins the block before it when there is one.
+  const firstDef = '[^1]: <!--\n[^2]: y\n    hidden -->\n    PARAW para\n    <!-- SECRETW -->\n\nSee[^1].\n\n' + after;
+  it.each(([
+    ['first in the text', firstDef],
+    ['after a closed comment', '<!-- intro -->\n\n' + firstDef],
+    ['after a link reference definition', '[ref]: https://example.com/a\n\n' + firstDef],
+  ] as const).flatMap(([name, text]): [string, string][] => [[`${name}, LF`, text], [`${name}, CRLF`, text.replace(/\n/g, '\r\n')]]))(
+    'md parts footnote doubt: the same comment with no marked block before the definition, %s (review 5586 F1)',
+    async (name, text) => {
+      await holds(name, text, small, ['AFTERW']);
+      // The definition comes before its reference here, so a part that holds it without `See[^1]` draws none of it: class 11 of the
+      // parity plan (D-9509), a loss of text the whole render and the file still hold. Pinned exactly: once with its reference, else
+      // never (before the cure, part 1 drew `PARAW` as code, with the comment beside it).
+      expect(shown(text, 'PARAW'), `${name}: CONTROL, the whole shows "PARAW"`).toBe(1);
+      const { blocks, tailFrom } = await blocksOf(text);
+      for (const max of small) {
+        const parts = splitMarkdownPartsAt(text, max, blocks, tailFrom).parts;
+        const home = parts.find((p) => partText(text, p).includes('PARAW'))!;
+        const want = partText(text, home).includes('See[^1]') ? 1 : 0;
+        expect(parts.reduce((a, p) => a + shown(partText(text, p), 'PARAW'), 0), `${name}, parts of ${max}: "PARAW" with its reference or not at all`).toBe(want);
+      }
+    },
+  );
+
   it('md parts footnote quote: a definition nested in a quote, with a reference', async () => {
     const text = '> See[^1]\n>\n> [^1]:\n>     [^2]: x\n>\n>     PARAW para\n>     <!-- SECRETW -->\n\n' + after;
     await holds('LF', text, small, ['PARAW', 'AFTERW']);
@@ -1244,7 +1285,7 @@ describe('older footnote shapes no longer show a comment at small part sizes (wa
   });
 
   it('md parts footnote residual (pinned): on the block path, a definition in a part without its reference is absent from that part (review 5545 F3, D-9509)', async () => {
-    // Class 10 of the parity plan names it: a part holds no definition its reference is not beside, so the library draws none there;
+    // Class 11 of the parity plan names it: a part holds no definition its reference is not beside, so the library draws none there;
     // the whole render and the file hold it. A part that carried its references would change what a part is (the coordinator's call
     // 4550), so today's answer is pinned: when this goes red, the class has closed and the plan's words change with it.
     const text = 'See[^1].\n\n' + 'Filler paragraph text here.\n\n'.repeat(30) + '[^1]: DEFW the definition.\n';
@@ -1393,7 +1434,9 @@ describe('the unread tail reads fences, walked openers and footnote labels as th
   const tailHolds = (name: string, text: string, hidden: readonly string[], visible: readonly string[], code: readonly string[] = []): void => {
     for (const w of hidden) expect(shown(text, w), `${name}: the library hides "${w}" in the whole`).toBe(0);
     for (const w of visible) expect(shown(text, w), `${name}: CONTROL, the whole shows "${w}"`).toBeGreaterThan(0);
-    for (const [blocks, tailFrom] of [[[{ start: 0, end: 4, kind: 'other' as const }], text.indexOf('\n\n') + 2], [[], 0]] as const) {
+    // The tail after `para` and its blank line, in LF or CRLF text (review 5586 F8: `indexOf('\n\n') + 2` was 1 in CRLF text).
+    const after = text.indexOf('\n\n') >= 0 ? text.indexOf('\n\n') + 2 : text.indexOf('\r\n\r\n') + 4;
+    for (const [blocks, tailFrom] of [[[{ start: 0, end: 4, kind: 'other' as const }], after], [[], 0]] as const) {
       for (const max of SIZES) {
         const at = `${name}, tail from ${tailFrom}, parts of ${max}`;
         const parts = splitMarkdownPartsAt(text, max, blocks, tailFrom).parts;
@@ -1478,12 +1521,38 @@ describe('the unread tail reads fences, walked openers and footnote labels as th
     ['a hidden comment above a long indented definition', 'para\n\nSee[^1].\n\n<!-- SECRETW -->\n[^1]: DEFW\n' + '    VISW line\n'.repeat(30) + '\n' + filler, ['DEFW', 'VISW', 'filler']],
     // The reference sits in the stretch before (its own comment), so no safe line lies between: the stretch joins that one.
     ['a reference in the stretch before', 'para\n\nSee[^1] <!-- a -->.\n\n<!-- notes -->\n[^1]: DEFW ' + 'the definition goes on. '.repeat(8) + '\n\nAFTERW end.\n\n' + filler, ['DEFW', 'AFTERW', 'filler']],
+    // Review 5586 F3 (the coordinator's call 4584): the library reads a label after up to three spaces, and one in a quote, as a label
+    // too, and the rule read only column 0. Each was red at afa446fd32 (DEFW in no part at any size, both tail starts, LF and CRLF).
+    ...[' ', '   ', '> '].map((lead) => [
+      `a label after ${JSON.stringify(lead)}`,
+      'para\n\nLEADW lorem ipsum dolor sit amet.\n\nSee[^1].\n\n<!-- notes -->\n' + lead + '[^1]: DEFW ' + 'the definition goes on. '.repeat(8) + '\n\nAFTERW end.\n\n' + filler,
+      ['DEFW', 'LEADW', 'AFTERW', 'filler'],
+    ] as const),
   ];
   for (const [name, text, visible] of P4) {
     it(`md parts tail footnotes: a start whose paragraph holds a label line moves back, ${name} (wave 124, review 5545 F2)`, () => {
       for (const eol of ['\n', '\r\n']) tailHolds(`${name} ${JSON.stringify(eol)}`, text.replace(/\n/g, eol), ['SECRETW'], visible);
     });
   }
+
+  it('md parts tail footnotes, class 11 (pinned, review 5586 F3, D-9509): a definition before its reference is in no part', () => {
+    // A start that moves back cannot reach a reference that comes after the definition: the stretch ends at the first blank line after
+    // its last closer, and the reference lies past it, so the part that holds the definition holds no reference and the library draws
+    // none of it. The whole render and the file hold it. Today's answer is pinned: when this goes red, the class has narrowed and the
+    // plan's words change with it.
+    const text = 'para\n\nLEADW lorem ipsum dolor sit amet.\n\n<!-- notes -->\n[^1]: DEFW ' + 'the definition goes on. '.repeat(8) + '\n\nSee[^1].\n\nAFTERW end.\n\n' + filler;
+    for (const t of [text, text.replace(/\n/g, '\r\n')]) {
+      expect(shown(t, 'DEFW'), 'CONTROL: the whole draws the definition').toBe(1);
+      const after = t.indexOf('\n\n') >= 0 ? t.indexOf('\n\n') + 2 : t.indexOf('\r\n\r\n') + 4;
+      for (const [blocks, tailFrom] of [[[{ start: 0, end: 4, kind: 'other' as const }], after], [[], 0]] as const) {
+        for (const max of SIZES) {
+          const parts = splitMarkdownPartsAt(t, max, blocks, tailFrom).parts;
+          coverByRule(t, parts, max);
+          expect(parts.reduce((a, p) => a + shown(partText(t, p), 'DEFW'), 0), `tail from ${tailFrom}, parts of ${max}: the definition is in no part`).toBe(0);
+        }
+      }
+    }
+  });
 
   it('md parts tail: wave 124 only takes safe starts away, and a kept stretch only grows (the coordinator\'s calls 4549 and 4550, bound 1)', () => {
     // Over the tail fixtures of this block and the shapes above: every start the walk takes now, it took before wave 124 (the line
@@ -1534,6 +1603,8 @@ describe('the unread tail reads fences, walked openers and footnote labels as th
       ['20 000 fences, each after a comment', 'para\n\n' + 'x <!-- a -->\n```\ncode\n```\n\n'.repeat(20000)],
       ['20 000 comments, each opened on a walked line', 'para\n\n' + 'x <!-- a -->\n<!-- b\n\nz\n-->\n'.repeat(20000) + '\nend\n'],
       ['20 000 unclosed fences after one opener', 'para\n\nx <!-- a -->\n' + '```\n\n'.repeat(20000)],
+      // Review 5586 F9: the one fixture of wave 124's work table that runs reading B's item-end path (D-9508).
+      ['20 000 item fences, each after a comment', 'para\n\n' + 'x <!-- a -->\n\n- i\n  ```\n  c\n```\n\n'.repeat(20000)],
     ];
     for (const [name, text] of shapes) {
       const probe = { chars: 0 };

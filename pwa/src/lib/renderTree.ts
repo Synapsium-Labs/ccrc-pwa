@@ -162,22 +162,26 @@ function isLabelLine(line: string): boolean {
   return i > end + 2 && line.startsWith(']:', i);
 }
 
+/** Line `k` of `src`, without its line end. */
+function lineOf(src: string, starts: readonly number[], k: number): string {
+  return src.slice(starts[k]!, k + 1 < starts.length ? starts[k + 1]! : src.length).replace(/[\r\n]+$/, '');
+}
+
 /** Where a footnote definition's block starts: its label line when the scan up from the first drawn line `from` finds it, else
  *  `from`. The scan reads only lines in `[floor, from)`, over blank lines and lines indented four columns or more, and stops
- *  at any other line; a label line it reaches is in DOUBT (`'doubt'`) when the text from `floor` up to it holds a comment opener
- *  with no closer after it. */
-function noteScan(src: string, starts: readonly number[], from: number, floor: number): number | 'doubt' {
-  const lineAt = (k: number): string => src.slice(starts[k]!, k + 1 < starts.length ? starts[k + 1]! : src.length).replace(/[\r\n]+$/, '');
-  if (floor >= from || from >= starts.length || isLabelLine(lineAt(from))) return from;
+ *  at any other line; a label line it reaches is in DOUBT (`{ open }`, the offset of the opener) when the text from `floor` up to
+ *  it holds a comment opener with no closer after it. */
+function noteScan(src: string, starts: readonly number[], from: number, floor: number): number | { readonly open: number } {
+  if (floor >= from || from >= starts.length || isLabelLine(lineOf(src, starts, from))) return from;
   for (let k = from - 1; k >= floor; k -= 1) {
-    const line = lineAt(k);
+    const line = lineOf(src, starts, k);
     if (isLabelLine(line)) {
       // A comment draws no mark, so the floor does not cover one: a label-like line after an opener that the text from the floor
       // does not close before it may lie inside that comment, not start this definition. The text decides, as the cutter's
       // conservative rule does (an opener with no closer after it in the range is doubt).
       const before = src.slice(starts[floor]!, starts[k]!);
       const open = before.lastIndexOf('<!--');
-      return open >= 0 && before.indexOf('-->', open + 4) < 0 ? 'doubt' : k;
+      return open >= 0 && before.indexOf('-->', open + 4) < 0 ? { open: starts[floor]! + open } : k;
     }
     const { cols, end } = leading(line);
     if (end !== line.length && cols < 4) return from;
@@ -185,14 +189,26 @@ function noteScan(src: string, starts: readonly number[], from: number, floor: n
   return from;
 }
 
+/** Where a block in doubt starts when no marked block comes before it (wave 124, review 5586 F1): the label line of the definition
+ *  whose text holds the opener at `open`, the nearest label line at or above the opener's line, else line 0. Every line above
+ *  it is unmarked, so the block takes them in and no part starts after the opener. */
+function labelAbove(src: string, starts: readonly number[], open: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid]! <= open) lo = mid; else hi = mid - 1; }
+  for (let k = lo; k >= 0; k -= 1) if (isLabelLine(lineOf(src, starts, k))) return k;
+  return 0;
+}
+
 /** Where a footnote definition's block starts (`noteScan`): its label line, or its first drawn line `from` when the scan finds none.
  *  In doubt (a label line the scan reached may lie inside a comment), it joins the block before it (wave 124, review 5524 F4): the
  *  answer is a line inside that block, so the merge in `renderedBlocks` makes them one and no part starts on the drawn line, which
- *  a part would read as indented code, a comment after it included. With no block before it, it keeps `from`. */
+ *  a part would read as indented code, a comment after it included. With no block before it, it starts at the label line of the
+ *  definition that holds the opener (`labelAbove`, review 5586 F1). */
 function noteStart(src: string, starts: readonly number[], from: number, floor: number): number {
   const at = noteScan(src, starts, from, floor);
-  if (at !== 'doubt') return at;
-  return floor > 0 ? floor - 1 : from;
+  if (typeof at === 'number') return at;
+  return floor > 0 ? floor - 1 : labelAbove(src, starts, at.open);
 }
 
 /** Whether line `k` of `src`, after its quote marks when `quoted` (each `>` with one space or tab after it), is indented `cols`
@@ -220,15 +236,17 @@ function indentedLine(src: string, starts: readonly number[], k: number, cols = 
  *  starts where `noteStart` finds its definition's label line; when the scan finds none above its floor (the label line is
  *  inside the block before it, as in `[^1]: a`, `    [^2]: x`, a blank line and `    para`), it joins the block before it (the
  *  answer is a line inside that block, so the merge below makes them one), never starting a part of its own. With no block
- *  before it, it keeps its line. The block's items are dropped (`renderedBlocks`), so no part starts on a later item's indented
+ *  before it, it starts at the nearest label line above it, or at the label line of the definition that holds the opener when in
+ *  doubt, else at line 0 (`labelAbove`, review 5586 F1). The block's items are dropped (`renderedBlocks`), so no part starts on a later item's indented
  *  line either. Indented code drawn out of a definition is such a block too when its line is indented eight columns or more (wave
  *  124, review 5545 F5: `        code` after a detached paragraph is code inside the definition's content, and a part that started
  *  on it read the indented comment after it as code too). Top-level indented code whose own content is indented four columns, in a
  *  source with footnotes, joins the block before it as well: a cost in size, never a shown comment. */
 function detachedStart(src: string, starts: readonly number[], from: number, floor: number): number {
   const at = noteScan(src, starts, from, floor);
-  if (at !== 'doubt' && at !== from) return at;
-  return floor > 0 ? floor - 1 : from;
+  if (typeof at === 'number' && at !== from) return at;
+  if (floor > 0) return floor - 1;
+  return labelAbove(src, starts, typeof at === 'number' ? starts[from]! : at.open);
 }
 
 /** Whether a quote's items must be dropped in a source with footnotes (wave 124, review 5524 F4): one of them starts on a line
