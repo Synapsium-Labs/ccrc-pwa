@@ -151,8 +151,11 @@ to create by hand."
 
 - **Merge.** `origin/main` (f5ce44e6eb) is merged; the one conflict, `pwa/src/lib/api.ts`, kept both sides' imports. The
   branch now holds #4040, so the census row `leaf-newclass-stop` drops its `scanned: false`.
-- **F1, the venv job's environment.** The transient unit now gets one `--setenv=NAME=value` per variable that is set in the
-  caller's environment, from one list in `ccd/lib/ccrc-graphify-engine.sh` (`_ge_job_env`): the four proxy names in both
+- **F1, the venv job's environment.** The transient unit now gets one `--setenv=NAME` per variable that is set in the
+  caller's environment. The ruling's form was `--setenv=NAME=value`; the name alone makes systemd-run take the same value
+  from its own environment, so a proxy password never sits in a process's argv (an automated security review of the first
+  form flagged that). The unit's own properties still hold the values, as the ruling accepted. The list is one, in
+  `ccd/lib/ccrc-graphify-engine.sh` (`_ge_job_env`): the four proxy names in both
   cases, every `PIP_*` name, `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and `CURL_CA_BUNDLE`. The whole
   environment is never imported. The detached `nohup` arm (macOS, or no user manager) inherits the caller's environment
   already. Case: "the unit carries the caller's proxy, pip and CA variables and nothing else of its environment" (an

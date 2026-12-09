@@ -517,8 +517,11 @@ describe('ccrc install: the engine builds in the background (wave 6)', { timeout
       CCRC_TEST_UNRELATED_SECRET: 'x',
     }, { manager: true, stubs: { 'systemd-run': RUN_RECORDER } });
     const call = runCalls(home)[0]!;
-    expect(call).toContain('--setenv=https_proxy=http://proxy.example.invalid:3128/?a=b');
-    expect(call).toContain('--setenv=PIP_INDEX_URL=https://index.example.invalid/simple');
+    // By name only: systemd-run takes each value from its own environment, so no value (a proxy password) sits in argv.
+    expect(call).toContain('--setenv=https_proxy');
+    expect(call).toContain('--setenv=PIP_INDEX_URL');
+    expect(call, 'a value was spelled into the argv').not.toContain('proxy.example.invalid');
+    expect(call, 'a value was spelled into the argv').not.toContain('index.example.invalid');
     expect(call, 'an unrelated variable was imported into the unit').not.toContain('CCRC_TEST_UNRELATED_SECRET');
     expect(call.match(/--setenv=/g)!.length, 'only PATH and the two listed variables').toBe(3);
   });

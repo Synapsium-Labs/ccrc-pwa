@@ -36,10 +36,10 @@
 // `linkReal`ed (their PARSING is not what this suite is testing) and `df`
 // is a scripted stub, same convention `ccrc-doctorFixture.ts`'s own `stubDf`
 // uses.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { fixClock, fixedNow } from './fixedClock.js';
 import { plantShippedTimers, writeShippedTimer } from './shippedTimers.js';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync, type ChildProcess } from 'node:child_process';
 import {
   writeFileSync, mkdirSync, symlinkSync, rmSync, utimesSync, readFileSync, copyFileSync, chmodSync, realpathSync } from 'node:fs';
 import path, { join } from 'node:path';
@@ -494,12 +494,20 @@ describe('ccrc doctor: graphify', () => {
   // a standing marker over a live job is a build in flight: one WARN, not the FAILs of a box with no engine yet.
   const MARKER = (home: string): string => join(home, '.ccrc', 'graphify-venv.building');
   const LOG = (home: string): string => join(home, '.ccrc', 'graphify-venv.log');
+  // A live job is a live process whose argv names the build script: `_ge_job_alive` checks that identity (review 5563's F3),
+  // so neither this process's own pid nor any other live pid stands in for one. `; :` keeps bash from exec-ing `sleep`.
+  let job: ChildProcess | undefined;
+  const jobPid = (): number => job!.pid!;
+  // Its own process group, so the kill takes the `sleep` with its bash and leaves nothing running after the file.
+  beforeAll(() => { job = spawn('bash', ['-c', 'sleep 600; :', 'graphify-engine-build.sh'], { stdio: 'ignore', detached: true }); });
+  afterAll(() => { if (job?.pid) process.kill(-job.pid, 'SIGKILL'); });
   /** A fresh box mid-build: no venv, no pin, no PATH link, the rostered homes there but with no graphify skill yet, the
-   *  store install made, and the marker naming `pid` (this process's own is a live job). */
+   *  store install made, and the marker naming `pid` (`jobPid()` is a live build job). */
   function midBuild(prefix: string, pid: number): string {
     const home = healthy(prefix);
-    // The library's own marker reader (`_ge_field`) is `sed … | head -n 1`, and this fixture's PATH holds only what it links.
-    linkReal(home, 'sed'); linkReal(home, 'head');
+    // The library's marker reader (`_ge_field`) is `sed … | head -n 1` and its job check reads `ps`; this fixture's PATH
+    // holds only what it links.
+    linkReal(home, 'sed'); linkReal(home, 'head'); linkReal(home, 'ps');
     mkdirSync(join(home, '.ccrc'), { recursive: true });
     plantStore(home);
     for (const d of ['.claude', '.claude-home']) mkdirSync(join(home, d, 'skills'), { recursive: true });
@@ -507,7 +515,7 @@ describe('ccrc doctor: graphify', () => {
     return home;
   }
   it('wave 6: a fresh box mid-build (marker over a live job, no venv, no pin) is one WARN naming the log, and doctor does not fail on it', () => {
-    const home = midBuild('ccrc-doctor-gfx-building-', process.pid);
+    const home = midBuild('ccrc-doctor-gfx-building-', jobPid());
     const r = runDoctor(home);
     const lines = gfxVerdicts(r.stdout);
     expect(lines).toHaveLength(1);
@@ -517,7 +525,7 @@ describe('ccrc doctor: graphify', () => {
     expect(lineFor(r.stdout, 'graphify-path')).toContain(LOG(home).replace(home, '$HOME'));
   });
   it('wave 6: a build in flight over an old pin stamp the job removed is the same single WARN (a pin bump)', () => {
-    const home = midBuild('ccrc-doctor-gfx-building-bump-', process.pid);
+    const home = midBuild('ccrc-doctor-gfx-building-bump-', jobPid());
     graphifyHealthy(home);
     rmSync(join(home, '.ccrc', 'graphify.pin'));
     for (const d of ['.claude', '.claude-home']) writeFileSync(join(home, d, 'skills', 'graphify', '.graphify_version'), '0.9.8');
@@ -534,6 +542,10 @@ describe('ccrc doctor: graphify', () => {
     expect(remedyOf(r.stdout, line)).toMatch(/install/);
     expect(gfxVerdicts(r.stdout)).toHaveLength(1);
   });
+  it('wave 6: a marker whose pid is a live process that is not the build is a dead job too (a pid reused after a restart)', () => {
+    const home = midBuild('ccrc-doctor-gfx-building-reused-', process.pid);   // live, but this test runner, not the build
+    expect(lineFor(runDoctor(home).stdout, 'graphify')).toMatch(/^FAIL graphify: .*job is gone/);
+  });
   it('wave 6: a ready box (no marker) is unchanged: PASS, and a missing engine is still a FAIL', () => {
     const home = healthy('ccrc-doctor-gfx-building-ready-'); graphifyHealthy(home);
     expect(lineFor(runDoctor(home).stdout, 'graphify')).toMatch(/^PASS graphify:/);
@@ -545,7 +557,7 @@ describe('ccrc doctor: graphify', () => {
     censusOf(home, { started: isoAgo(100), finished: isoAgo(58), status: 'engine-building', reason: 'the engine is still building' });
     expect(lineFor(runDoctor(home).stdout, 'graphify')).toBe('PASS graphify: engine 0.9.9, skills converged, census ok, last pass engine-building in 42 s, gate on');
     // The build's job still runs, the pin is not there yet, and the pass that ran before it failed pinless: the building WARN alone.
-    const mid = midBuild('ccrc-doctor-gfx-building-failed-', process.pid);
+    const mid = midBuild('ccrc-doctor-gfx-building-failed-', jobPid());
     censusOf(mid, { started: isoAgo(100), finished: isoAgo(58), status: 'failed', pin: '' });
     const lines = gfxVerdicts(runDoctor(mid).stdout);
     expect(lines).toHaveLength(1);

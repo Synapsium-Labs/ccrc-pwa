@@ -58,14 +58,15 @@ _ge_building() {
   [ -e "$1" ] && _ge_job_alive "$1"
 }
 
-# _ge_job_env: fills the array _GE_ENV with one `--setenv=NAME=value` argv word per SET variable of the network environment
-# pip needs (proxy, index, CA). The one list; never the whole environment. The detached nohup arm inherits the caller's
+# _ge_job_env: fills the array _GE_ENV with one `--setenv=NAME` argv word per SET variable of the network environment pip
+# needs (proxy, index, CA). The one list; never the whole environment. The name alone: systemd-run takes the value from its
+# own environment, so a proxy password never sits in a process's argv. The detached nohup arm inherits the caller's
 # environment already, so only the transient unit needs this.
 _ge_job_env() {
   local n; _GE_ENV=()
   for n in http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY REQUESTS_CA_BUNDLE SSL_CERT_FILE \
     SSL_CERT_DIR CURL_CA_BUNDLE $(compgen -e | grep '^PIP_'); do  # rc 0 whether or not a name is set
-    [ -z "${!n+x}" ] || _GE_ENV+=("--setenv=$n=${!n}")
+    [ -z "${!n+x}" ] || _GE_ENV+=("--setenv=$n")
   done
 }
 
