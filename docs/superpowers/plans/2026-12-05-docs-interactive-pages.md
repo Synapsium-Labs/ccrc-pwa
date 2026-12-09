@@ -1933,32 +1933,45 @@ D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
   this entry records that wave AP also carried that product code; the wave's note, `ap-authors-page.md`, has the list, each
   finding with its commit and its measured red count.
 - **D-9496** (wave 115, the libraries and planner carries; the coordinator's rulings of 2026-12-08 on review 1 of LIB-1,
-  its F5, call 4372, and on review 5527, call 4452) — LIB.2's interface says a `listed-failed` reference is not written
-  in, and its "wrong digest" case that the build writes nothing for it, so the reference stood as the page wrote it. A
-  reader who confirmed the CDN's host through Load external, for an unlisted file the page names beside it, then let the
-  browser fetch the failed listed address, not checked by the console. Instead: once a listed file has failed on a page
-  (its digest or its load), no reference the planner reads reaches that file, in any form and as either kind, whatever
-  hosts the reader confirmed:
+  its F5, call 4372, on review 5527, call 4452, and on review 5546, call 4477) — LIB.2's interface says a `listed-failed`
+  reference is not written in, and its "wrong digest" case that the build writes nothing for it, so the reference stood as
+  the page wrote it. A reader who confirmed the CDN's host through Load external, for an unlisted file the page names
+  beside it, then let the browser fetch the failed listed address, not checked by the console. Instead: once a listed file
+  has failed on a page (its digest or its load), whatever hosts the reader confirmed, the built page holds (a) no `script`
+  element, HTML or SVG, and no `link` element of any `rel`, that names that file, and (b) for module imports, a null entry
+  for every specifier the planner read for that address and for every bare name the page's prefix keys resolve to it. A
+  `link`'s `href` and an SVG `script`'s `href` or `xlink:href` are resolved as a browser resolves them, the `#fragment`
+  dropped (`load.ts#carrierFileOf`); an HTML `script`'s `src`, an import specifier and a map value are matched by their
+  exact text. A census row reads `listed-failed` exactly when the block removed or nulled its reference; a row whose
+  element stays reads `external`, and Export answers for it as before. In detail:
   - An element naming its address by `src`, classic or module, is written with no `src`, `integrity` or `crossorigin` and
     no text.
-  - Each specifier the page writes that would resolve to the address is mapped to null in the frame's import map, which
-    the browser answers as an error and fetches nothing for. That covers the address itself, the bare name the page's
-    prefix key takes to it (`MockupRef.bare`), and every bare spelling a prefix key of the page's map resolves to one of
-    the file's spellings, whether or not the planner read an import of it. The page's prefix entry itself stands.
+  - Each specifier the planner read whose exact text is the address, or is the bare name the page's prefix key takes to
+    it (`MockupRef.bare`), is mapped to null in the frame's import map, which the browser answers as an error and fetches
+    nothing for; so is every bare spelling a prefix key of the page's map resolves to one of the file's spellings, whether
+    or not the planner read an import of it. The page's prefix entry itself stands.
   - A page map's own entry for the address is dropped, as before.
-  - An SVG `script`'s `href` or `xlink:href` naming the address is removed, and so is a `link` that is not a stylesheet
-    (`modulepreload`, `preload`, `prefetch`) naming it. That holds too for a listed file that failed as another listed
-    file's import, which no reference row names (`MockupAssetResult.failedListed`).
-  - A reference that names the address as the other kind (a classic file imported as a module, or the reverse), which
-    stays an external reference while nothing failed, becomes `listed-failed` with the file and is blocked the same way,
-    so Load external does not offer it.
+  - An SVG `script`'s `href` or `xlink:href` naming the address is removed, and so is every `link` naming it, whatever its
+    `rel` holds. That holds too for a listed file that failed as another listed file's import, which no reference row
+    names (`MockupAssetResult.failedListed`). A stylesheet link's row (`MockupRef.link`) reads `listed-failed`.
+  - A script or module reference that names the address as the other kind (a classic file imported as a module, or the
+    reverse), which stays an external reference while nothing failed, becomes `listed-failed` with the file and is blocked
+    the same way, so Load external does not offer it. Any other kind stays `external`.
   - The cap: each null entry is charged against the frame's cap as any entry of the build's is; a block the cap cannot
     hold is the cut's (`skipped: 'over-budget'`), and `census.ts#loaderUnfit` reads it as a cut, so that page is not
     framed with scripts run.
-  - The limit: what a page's own script builds at run time (a script element it creates, a `data:` worker, a computed
-    `import()` address) is not a reference the planner reads, and a host the reader confirmed is open to it, as design
-    T13 says.
+  - The limits, each outside the rule: a reference that cannot run or preload the file (an image, an SVG image, a font,
+    CSS that is not a `link`, a fetch) keeps its element, and a confirmed host gets that request; an import in a script the
+    planner does not read (the HTML comment marker, the scan limit) is left as written, like a computed form; a `script`
+    `src`, an import specifier or a map value is matched by its exact text, so another spelling of the address is an
+    ordinary external reference; what a page's own script builds at run time (a script element it creates, a `data:`
+    worker, a computed `import()` address) is not a reference the planner reads, and a host the reader confirmed is open
+    to it, as design T13 says. Every file on the list is a script, a confirmed host serves any other file anyway, and the
+    design matches the exact address.
   - A known effect: a page whose own map sends the listed address to its own copy loses that import while the file has
     failed, where before it ran that copy.
+  - A known gap: the null written for a bare name through the page's prefix is written even when the page's own map holds
+    an exact key for that name, or a longer prefix key sends it elsewhere, so that import of the page's own file fails
+    while the listed file has failed (follow-up `x5-fu-pages-libs-prefix-null-over-own-key`).
   - Unchanged: the `listed-failed` sentences, the content policy and the sandbox; Load external still offers hosts, never
     files. The wave's note, `closeout-pages-libraries-carries.md`, gives the cases and their measured red counts.
