@@ -11712,5 +11712,145 @@
     "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
     "class": "escalate",
     "why": "guards-fix-1 final fix 4 (literals): inside single quotes a here-document operator, a hash and a dollar-quote are literal"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cd x\nccrc setup" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, newline): the setup verb at the start of a second line is read by the newline cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo `ccrc setup`" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, backtick): the setup verb after a backtick is read by the backtick cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cat x | ccrc setup" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, pipe): the setup verb after a pipe into it is read by the pipe cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cd x\nccrc sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, newline): the sizing apply verb at the start of a second line is read by the newline cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo `ccrc sizing apply`" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, backtick): the sizing apply verb after a backtick is read by the backtick cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cat x | ccrc sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, pipe): the sizing apply verb after a pipe into it is read by the pipe cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "source ~/ccrc/ccd/ccrc-sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (wrapper): source of the sizing script with apply is a real run"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": ". ~/ccrc/ccd/ccrc-sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (wrapper): a dot of the sizing script with apply is a real run"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "if true; then { ccrc setup; }; fi" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): a brace group after then holds a run of the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "for i in 1; do { ccrc sizing apply; }; done" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): a brace group after do holds a run of the sizing apply verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "if false; then true; else { ccrc setup; }; fi" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): a brace group after else holds a run of the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "time { ccrc setup; }" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): a brace group after the time keyword holds a run of the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "function f { ccrc setup; }; f" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): the body of a function defined with the function keyword holds a run of the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "find . -maxdepth 0 -execdir ccrc setup {} +" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (find action): the setup verb as a find execdir action's command"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "find . -maxdepth 0 -ok ccrc sizing apply {} ;" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (find action): the sizing apply verb as a find ok action's command"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "find . -maxdepth 0 -okdir ccrc setup {} +" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (find action): the setup verb as a find okdir action's command"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "coproc ccrc setup" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (wrapper): coproc before the setup verb is a run of it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "./ccd/ccrc-sizing $MODE" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (variable): the sizing script run with a variable in the verb slot could hold apply"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo ccrc setup\n| bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 review-5564 (pipe scan): a pipe with nothing before it on its line feeds nothing, so prose naming the verb ahead of it stays allowed"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo $'a\\'' ; echo ccrc setup | bash ; echo \\'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (pipe scan): an ANSI-C quote ends only at an unescaped quote, so the pipe after it is real"
   }
 ]

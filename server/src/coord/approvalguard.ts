@@ -363,7 +363,7 @@ const runsWorktreePrune = (t: string): boolean => {
  *  separate one with a space. An assignment starts with a letter and a redirection with a digit, `<`, `>` or `&`. */
 const RUN_REDIR = String.raw`(?:\d*(?:&>>?|[<>]{1,2}&?)(?:[^\s&<>]\S*\s+|\s+[^\s&<>]\S*\s+)){0,4}`;
 /** What both copies of a run row begin with: leading `(`, backtick or `{`, up to two shell keywords, assignments, then redirections. */
-const RUN_LEAD0 = String.raw`\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|elif|if|while|until|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}` + RUN_REDIR;
+const RUN_LEAD0 = String.raw`\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|elif|if|while|until|!|time|function\s+[A-Za-z_]\w*)\s+(?:[(\x60{]\s*){0,4}){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}` + RUN_REDIR;
 const RUN_LEAD = `^${RUN_LEAD0}`;
 /** One redirection word as the flag runs read it: an optional descriptor, the operator and a target, fused or a separate word
  *  (the lead's shape, `RUN_REDIR`, less its trailing space; the final fix 2 review, B3). */
@@ -419,7 +419,6 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  direction that refuses prose. */
 const RUN_CUT = /[\n;|(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
 const SHELL_WORDS = String.raw`(?:bash|sh|dash|zsh|ksh)`;
-/** A word that runs its input as commands: a shell, `source`, or `.` as a command. */
 /** A shell word, `source` or `.` as a command, then its flags (`-x`, an output redirection word) and a feed that begins the
  *  next word: a here-string (`<<<`), a process substitution (`<(`) or an input redirected from one (`< <(`), glued to the
  *  word or after blanks. A plain `< file` or a shell version bound (`bash < 5.1`) is no feed, nor is `source <https://…>`:
@@ -435,7 +434,7 @@ const RUN_CUT_IN = /[\n;|\x60]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
 const feedsIn = (piece: string): boolean => SHELL_IN.test(piece) || SHELL_OUT.test(piece);
 /** Up to four wrapper commands before a program, each optionally path-qualified and followed by up to eight words that are
  *  a flag, an assignment or a duration (disjoint by first character; a flag takes no operand, so `sudo -u x …` is a residual). */
-const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
+const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|${SHELL_WORDS}|source|\.)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
 /** What follows a pipe, up to the next cut, when it is a shell and its flags or redirection words and nothing else (the
  *  program flag run's word shapes, disjoint by first character): its input comes from the pipe, `echo '…' | bash 2>/dev/null`.
  *  Tested on the text after a `|` or `|&` (`fedPipe`), so the text holds no `|` and each word is scanned once per segment. */
@@ -535,8 +534,8 @@ const SETUP_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?ccrc-setu
 /** What each row reads over the whole normed text after a shell fed on stdin: the word edge, the program, flags, the tail. */
 const WBA = String.raw`(?:^|[\s;&|()\x60'"=/<])`;   // WB, and `<`: `bash<<<'…'` leaves the program right after it
 const SETUP_ANY = new RegExp(`${WBA}${NAMES('ccrc')}\\s+(?:-\\S+\\s+)*setup(?![\\w-])`);
-const SIZING_ANY = new RegExp(`${WBA}${NAMES('ccrc')}\\s+(?:-\\S+\\s+)*sizing\\s+(?:-\\S+\\s+)*(?:apply(?![\\w-])|\\$)`);
-const SIZING_SCRIPT_ANY = new RegExp(`${WBA}ccrc-sizing\\s+(?:-\\S+\\s+)*(?:apply(?![\\w-])|\\$)`);
+const SIZING_ANY = new RegExp(`${WBA}${NAMES('ccrc')}\\s+(?:-\\S+\\s+){0,32}sizing\\s+(?:-\\S+\\s+){0,32}(?:apply(?![\\w-])|\\$)`);
+const SIZING_SCRIPT_ANY = new RegExp(`${WBA}ccrc-sizing\\s+(?:-\\S+\\s+){0,32}(?:apply(?![\\w-])|\\$)`);
 const SETUP_SCRIPT_ANY = new RegExp(`${WBA}ccrc-setup(?![\\w.-])`);
 const runsSetupScript = runsAtCommand('ccrc-setup', SETUP_RUN, SETUP_SCRIPT_ANY);
 /** `ccrc setup` (the verb), `ccrc sizing apply` (and its variable form `ccrc sizing $X`, which a quoted or assembled word
