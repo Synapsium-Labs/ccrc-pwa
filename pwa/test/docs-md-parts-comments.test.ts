@@ -895,8 +895,9 @@ describe('P1\'s own paths, measured against the rule (wave 64, item 2)', { timeo
     const e = a.replace(/\n/g, '\r\n');
     const pe = run(e, [{ start: 0, end: 6, kind: 'other' }], e.indexOf('<!--'), 200);
     expect(pe.some((p) => p.reopen === '<!--\n'), 'CRLF: closed and reopened').toBe(true);
-    // `<!-->` closes on its own line (the library shows what follows): a one-line unit, the rest the tail's (since wave 117 one part to
-    // the next `-->`'s paragraph: the tail's scan reads `<!-->` as an opener, as a paragraph's comment does).
+    // `<!-->` closes on its own line (the library shows what follows): a one-line comment unit, and the rest is the tail's. That rest
+    // holds a closer but no opener, so the tail's scan keeps nothing whole and the line cutter cuts it as on main (review 5545 F9: an
+    // earlier wording said one part to the next `-->`'s paragraph, which the pin below has never held).
     const f = 'Intro.\n\n<!-->\n' + 'SHOWNW line\n'.repeat(40) + '-->\n\nEnd.\n';
     const pf = splitMarkdownPartsAt(f, 200, [{ start: 0, end: 6, kind: 'other' }], 8).parts;
     expect(coverByRule(f, pf, 200), '`<!-->`: no part above the size').toEqual([]);
@@ -1179,6 +1180,10 @@ describe('a block the library draws out of a footnote definition (wave 117, x2-f
     ['a loose list', 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    - aaa\n\n    - bbb\n\n    - ccc\n\n    <!--'],
     ['a quote of two items', 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    > aaa\n    >\n    > bbb\n    <!--'],
     ['a quote of three items', 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    > aaa\n    >\n    > bbb\n    >\n    > ccc\n    <!--'],
+    // Wave 124 (review 5545 F6): the floor given to `detachedStart` (review 5524 F10). A lazy unindented line stops the scan from
+    // `para` with no label line, so only the floor says a block lies before it and `para` joins that block. With the floor at 0 it
+    // kept its indented line, and a part that started there showed the comment as code.
+    ['a lazy line stops the scan (the floor)', 'See[^1].\n\n[^1]: a\n    [^2]: x\nlazy\n\n    para\n    <!--'],
   ];
 
   it('md parts nested definition: every shape, at every window and part size, shows none of the comment and every visible word as often as the whole', async () => {

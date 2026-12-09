@@ -925,9 +925,11 @@ class BlockCutter {
    *  inside or not, wherever it opens (F2), or one in a paragraph whose lines may be indented, which a part starting on its indented
    *  line would read as code. An opener with no such line since the last stretch ended joins that stretch.
    *
-   *  The fence state is read from every line, inside comments too, as the line cutter would read the text: where a comment holds a
-   *  line that opens a fence, the walk may read a fence the library does not, and then the stretch runs on until that fence closes
-   *  and a blank line follows (longer, never shorter: the conservative rule). One forward pass: each line is read once by the walk
+   *  The fence state is read from every line, inside comments too, as the line cutter would read the text, not as the library does.
+   *  Where the two differ, the walk can take a line inside a fence for one outside it: a fence line inside a comment, a list item's
+   *  fence that the library ends with its item or closes four or five columns in. A stretch may then START inside the library's fence,
+   *  so it is shorter, not longer, and a part can show a later hidden comment as code (review 5545 F1 and F4; ticket
+   *  `x2-fu-tail-walk-fence-misread`). One forward pass: each line is read once by the walk
    *  and its fence state, and the opener and closer searches only move forward, so the scan is linear in the tail; a tail with no
    *  opener costs one search. */
   private tailSpans(from: number, to: number): { start: number; end: number }[] {
