@@ -193,7 +193,11 @@ export function renewalFeed(f: FeedFacts): readonly GenEvent[] {
     stamped.push({ at: f.now, event: { kind: 'due', cls: f.due.cls } });
   }
   if (f.state === 'draining' && f.drained) stamped.push({ at: f.now, event: { kind: 'drained' } });
-  if (f.state === 'checkpointed' && f.handoverAt !== null) stamped.push({ at: f.handoverAt, event: { kind: 'handover' } });
+  // Wave 357, fix H: the handover ask wakes the session, and it writes its note inside the turn the ask started, which undoes the
+  // drain `draining` measured. The note is taken only once the session is drained again, so the renew that `clearing` sends
+  // at once is never sent into that turn, where ccd's roll refuses `session-busy` and the walk goes back with no restart.
+  // Until then the walk waits; its deadline still clears it.
+  if (f.state === 'checkpointed' && f.handoverAt !== null && f.drained) stamped.push({ at: f.handoverAt, event: { kind: 'handover' } });
   // No nudge at or after the deadline: the card is not asked of a generation that degrades on this pass (review 2149 F15).
   if (f.state === 'carded' && !f.renudged && f.deadlineAt !== null && f.now >= nudgeAtOf(f.deadlineAt) && f.now < f.deadlineAt) {
     stamped.push({ at: nudgeAtOf(f.deadlineAt), event: { kind: 'nudge-due' } });

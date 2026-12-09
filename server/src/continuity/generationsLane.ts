@@ -1124,9 +1124,11 @@ export type CompactionsMemo = Map<string, { stamp: string; read: CompactionsRead
 /** A generation the gather reads: one judged for due, one whose walk drains (either column), or one clearing, whose deadline
  *  re-measures its process (wave 356). */
 const gathered = (g: GenRow): boolean => judgedForDue(g) || g.state === 'draining' || g.shadowState === 'draining'
-  || g.state === 'clearing' || g.shadowState === 'clearing';
-/** A generation whose drain is read: one draining, or one at rest whose soft trigger waits on the hold table. */
-const drainRead = (g: GenRow): boolean => g.state === 'draining' || g.shadowState === 'draining' || (judgedForDue(g) && g.dueClass === 'soft');
+  || g.state === 'checkpointed' || g.shadowState === 'checkpointed' || g.state === 'clearing' || g.shadowState === 'clearing';
+/** A generation whose drain is read: one draining or checkpointed, or one at rest whose soft trigger waits on the hold table. */
+// `checkpointed` too (wave 357, fix H): the feed takes the handover note only once the session is drained again.
+const drainRead = (g: GenRow): boolean => g.state === 'draining' || g.shadowState === 'draining' || g.state === 'checkpointed'
+  || g.shadowState === 'checkpointed' || (judgedForDue(g) && g.dueClass === 'soft');
 
 /** Is this generation's `clearing` deadline (either column's) at most one lane period away, or past (wave 357, fix C)? The
  *  pass that judges the deadline runs after the gather, so the margin keeps a deadline that passes during the gather inside. */

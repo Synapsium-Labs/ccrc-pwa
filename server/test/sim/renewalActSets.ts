@@ -118,10 +118,14 @@ export function feedCases(m: FeedModule): Record<string, SuiteCase> {
       expect(feed(m, { state: 'draining', deadlineAt: T0, drained: true })).toEqual([{ kind: 'deadline' }]);
     },
     'checkpointed: a handover written before the deadline is fed before it (m6); one written at or after it is not': () => {
-      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 - 5, handoverAt: T0 - 6 })).toEqual([{ kind: 'handover' }, { kind: 'deadline' }]);
-      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 - 5, handoverAt: T0 - 5 })).toEqual([{ kind: 'deadline' }]);
-      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 + 5, handoverAt: T0 - 1 })).toEqual([{ kind: 'handover' }]);
-      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 + 5 })).toEqual([]);
+      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 - 5, handoverAt: T0 - 6, drained: true })).toEqual([{ kind: 'handover' }, { kind: 'deadline' }]);
+      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 - 5, handoverAt: T0 - 5, drained: true })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 + 5, handoverAt: T0 - 1, drained: true })).toEqual([{ kind: 'handover' }]);
+      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 + 5, drained: true })).toEqual([]);
+    },
+    'checkpointed: a note written while the session is not drained (the turn the ask started) waits; the deadline still clears (wave 357, H)': () => {
+      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 + 5, handoverAt: T0 - 1, drained: false })).toEqual([]);
+      expect(feed(m, { state: 'checkpointed', deadlineAt: T0 - 5, handoverAt: T0 - 6, drained: false })).toEqual([{ kind: 'deadline' }]);
     },
     'carded: nudge-due once its nudge point (the deadline less the lane period) has passed, never twice': () => {
       const deadlineAt = T0 + RENEWAL_LANE_PERIOD_MS;

@@ -561,6 +561,52 @@ describe('the renewal act, live (Task 4)', () => {
     expect(cp?.handover ?? '').toContain('second');
   });
 
+  it('wave 357, fix H: a note written mid-turn waits for the turn to end; the renew is not sent into the turn the ask started', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    // ccd's roll refuses a working session (`session-busy`, exit 3): the host answers so while the drain reads held.
+    f.host.answers = [{ kind: 'refused', reason: 'busy' }];
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    // The handover ask wakes the session; it writes its note within the turn the ask started, which is still running.
+    f.t.advance(30_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'mid-turn' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    f.t.advance(1_000);
+    const working = await f.cycle(() => hardCap(HELD));
+    // Not fed while the turn runs: no renew is sent into it.
+    expect(f.gen().state).toBe('checkpointed');
+    expect(working.planned.filter((p) => p.act.kind === 'renew')).toEqual([]);
+    expect(f.host.renews).toEqual([]);
+    // The turn ends: the next pass takes the note, and the renew starts.
+    f.host.answers = [];
+    f.t.advance(PERIOD);
+    await f.cycle(() => hardCap());
+    expect(f.host.renews).toHaveLength(1);
+    expect(f.gen().n).toBe(1);
+    expect(f.gen().state).not.toBe('active');
+  });
+
+  it('wave 357, fix H: the gather reads the drain of a checkpointed generation', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const f = await atRest();
+    const g = f.gen();
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    const asked: string[] = [];
+    const got = await gatherGenerationReadings(f.s, {
+      usage: async () => usage(10_000, 1_000_000), eventsStamp: async () => ({ ok: false, reason: 'absent' }) as never,
+      journalStamp: async () => ({ ok: false, reason: 'absent' }) as never, compactions: async () => ({ kind: 'absent' }) as never,
+      turnMark: async () => ({ ok: false, reason: 'absent' }) as never, release: async () => ({ kind: 'none' }) as never,
+      processStartedAt: async () => null,
+      drainOf: async (id) => { asked.push(id); return HELD; },
+    }, new Map(), f.t.ports.clock.wall());
+    expect(asked).toEqual([COORD]);
+    expect(got.get(g.id)?.drain).toEqual(HELD);
+  });
+
   it('wave 357, fixes F and G: a later walk that writes no note seals none; the earlier walk\'s note stays outside the window', async () => {
     const f = await atRest();
     const g = f.gen();
