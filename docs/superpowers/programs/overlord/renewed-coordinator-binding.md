@@ -147,7 +147,9 @@ nothing by a door.
   degraded generation. There a coordinator, of any start class, gets the degraded renewal's item instead, raised on its
   newest claimed run's programme, and its tick moves that programme's binding only when the bound conversation is a proven
   one of the same row (otherwise it refuses `not-in-lineage` and names the case). A closed run counts as the newest claimed
-  one. A stale binding on another programme of the same session is reached by Hand over only.
+  one, but only for a generation that already exists: the start mints one only while the session claims an open run (its
+  role reads coordinator through `roleOf`'s `claimsOpenRun`), so a run closed before the `/clear` or respawn leaves no
+  generation (the first residual above). A stale binding on another programme of the same session is reached by Hand over only.
 - **A read after the item does not close it.** A conversation that reads its card after its walk ended moves the binding on
   the next pass, and the item stands until the operator dismisses it.
 - **The window.** From the new start until its conversation reads its card and the next listed pass asks (one lane period
