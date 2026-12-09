@@ -1,6 +1,9 @@
 export const SIZED_KEYS: readonly ['CCRC_SESSION_SLICE_MEMORY_MAX', 'CCRC_SESSION_SLICE_SWAP_MAX',
   'CCRC_PANE_SCOPE_MEMORY_HIGH', 'CCRC_PANE_SCOPE_MEMORY_MAX', 'CCRC_PANE_SCOPE_SWAP_MAX',
-  'CCRC_TEST_HEAVY_SLOTS', 'CCRC_GRAPH_MAX_WORKERS', 'CCRC_GRAPH_BUDGET', 'CCRC_SWEEP_BATCH'];
+  'CCRC_TEST_HEAVY_SLOTS', 'CCRC_TEST_SLICE_MEMORY_MAX', 'CCRC_TEST_SLICE_CPU_QUOTA',
+  'CCRC_GRAPH_MAX_WORKERS', 'CCRC_GRAPH_BUDGET', 'CCRC_SWEEP_BATCH'];
+/** The built-in defaults of the test slice's memory cap and CPU quota (a pinned copy of ccd/ccrc's); never sized below. */
+export const TEST_BUILT_INS: Readonly<{ CCRC_TEST_SLICE_MEMORY_MAX: '6G'; CCRC_TEST_SLICE_CPU_QUOTA: '400%' }>;
 /** The built-in defaults of the three pane keys (a pinned copy of ccd/ccrc's); a pane key is never sized below them. */
 export const PANE_BUILT_INS: Readonly<{ CCRC_PANE_SCOPE_MEMORY_HIGH: '8G'; CCRC_PANE_SCOPE_MEMORY_MAX: '12G';
   CCRC_PANE_SCOPE_SWAP_MAX: '2G' }>;
