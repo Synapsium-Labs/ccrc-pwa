@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LINEAR_PROJECTS_SETTINGS_PATH, type ItemAction } from '../../shared/ledgers';
 import { matchRoute } from '../src/lib/routes';
-import { linearOf } from '../src/ledgers/ItemActs';
+import { linearOf } from '../src/ledgers/linearItemPolicy';
 import type { MapCounts, MapEntry } from '../../shared/plan';
 import { MAP_CLASSES } from '../../shared/plan';
 import { api } from '../src/lib/api';

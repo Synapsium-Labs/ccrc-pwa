@@ -9,7 +9,7 @@ import { isLinearItemAction, LINEAR_PROJECTS_SETTINGS_PATH, type LinearItemAct, 
 import type { ItemView } from '../../../shared/ledgers';
 import type { MigrationState } from '../../../shared/plan';
 import { api } from '../lib/api';
-import { linearOf } from './ItemActs';
+import { linearOf } from './linearItemPolicy';
 import { inAppClick } from '../fleet/settingsText';
 import { linearItemErrorText } from '../lib/refusalWords';
 import { LINEAR_GROUP_WORDS, LINEAR_ITEM_TEXT as T, nameConsequence } from './migrationWords';
