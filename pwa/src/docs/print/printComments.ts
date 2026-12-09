@@ -132,7 +132,7 @@ export function partsInComment(parts: readonly string[]): boolean[] {
       out[k + 1] = true;
     }
   }
-  for (let k = 1; k < n; k += 1) {
+  for (let k = 0; k < n; k += 1) {
     const o = firstOpener[k]!;
     if (o !== -1 && lastCloser >= o + 2) out[k] = true;
   }
