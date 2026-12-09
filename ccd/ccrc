@@ -1855,6 +1855,14 @@ CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
 { . "$CCRC_HERE/lib/private-node.sh" && _pn_resolve; } 2>/dev/null \
   || { CCRC_NODE="${CCRC_NODE:-node}"; CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX-}"; export CCRC_NODE CCRC_NODE_PATH_PREFIX
        PN_WHY="this tree's ccd/lib/private-node.sh could not be loaded"; }
+. "$CCRC_HERE/lib/ccrc-install-defaults.sh" 2>/dev/null || :   # install's commented defaults (defaults-1); `_inst_env` asks for them by name
+# Wave 6's two libraries load as private-node.sh does: a tree without them (a fixture that copies ccrc alone) keeps the
+# behaviour from before them — line 1 of SHA256SUMS, node_modules excluded and npm ci, no link check — and an install
+# there refuses at the engine step, by name. A shipped tree has both (MANIFEST verifies every file).
+. "$CCRC_HERE/lib/ccrc-install-bundle.sh" 2>/dev/null || { _upd_pick_asset() { UPD_ASSET_PLATFORM=""; }; _upd_check_links() { :; }
+  _inst_bundle_prep() { INST_RSYNC_NM=(--exclude node_modules); }; _inst_bundle_json() { :; }; _inst_bundle_modules() { INST_BUNDLE_MODULES=no; }; _inst_kept_node() { :; }; }
+. "$CCRC_HERE/lib/ccrc-graphify-engine.sh" 2>/dev/null || { _ge_field() { :; }; _ge_job_alive() { return 1; }; _ge_here_ready() { return 1; }; _ge_kit_skip() { return 1; }
+  _inst_graphify_bg() { _ccrc_die "this tree's ccd/lib/ccrc-graphify-engine.sh could not be loaded — the code map's engine cannot be built"; }; }
 
 # ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
 # The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
@@ -2482,6 +2490,7 @@ UPD_URL_DIR=""    # _upd_resolve: the release's URL space (latest/ or download/<
 UPD_URL_DIR_SAFE=""    # _upd_resolve: same, through _upd_redact — every "fetching …"/WARN line prints THIS, never UPD_URL_DIR, so a credentialed CCRC_RELEASE_BASE_URL never reaches stdout (review 155 C17, fix round 1 item 11); the real curl calls still read UPD_URL_DIR
 UPD_TARNAME=""    # _upd_resolve: the tarball SHA256SUMS names
 UPD_TARSUM=""     # _upd_resolve: the digest on that same line, the one `_upd_fetch` compares (D-8390)
+UPD_SUMS_FILE=""; UPD_ASSET_PLATFORM=""    # _upd_resolve: the staged SHA256SUMS, named once; _upd_pick_asset: the bundle's platform, "" for line 1
 UPD_PROVENANCE=""    # _upd_fetch: verified|unsigned, once PROVENANCE settles
 UPD_LAST_PHASE=""    # _upd_last_report: the phase the PREVIOUS run's ~/.ccrc/update.json ended in, read before this run's first write (a foreground run's floor refusal names a restored update by it; a detached run's cannot — its parent's `queued` write replaced the report first)
 UPD_LAST_TARGET=""   # _upd_last_report: … and its target tag
@@ -2600,7 +2609,7 @@ INST_TREE_NAME=""
 # Bumping it is a reviewed commit; the corpus guard and graph-sweep row 13 are
 # the acceptance tests. Everything outside this file reads the STAMP
 # (~/.ccrc/graphify.pin) that _inst_graphify_engine writes — never a second copy.
-GRAPHIFY_PIN=0.9.9  # installed as graphifyy==$GRAPHIFY_PIN — the pip spec's one home until _inst_graphify_engine lands
+GRAPHIFY_PIN=0.9.9  # installed as graphifyy==$GRAPHIFY_PIN — the pip spec's one home; _inst_graphify_engine hands it to the build job
 
 # ── WHICH STEPS DEGRADED, so the closing line can say so ──────────────────
 # `cmd_install`'s steps either converge or die — with ONE exception by design,
@@ -6432,12 +6441,13 @@ cmd_passwd() {
 # (`ccrc setup` reads /dev/tty itself); `_ccrc_operator_only` is those plus the stdin test.
 _ccrc_session_refuse() {   # <the verb's words, e.g. "setup">
   local what="$1" pane=""
+  _ccrc_ask_names   # the refusal names the verb as the operator types it (review 5206 M-l)
   [ -z "${CLAUDECODE:-}" ] \
-    || _ccrc_die "'ccrc $what' is the operator's, typed in their own terminal, and it refuses inside a Claude Code session (CLAUDECODE is set). Nothing was changed."
+    || _ccrc_die "'$NAME_CCRC $what' is the operator's, typed in their own terminal, and it refuses inside a Claude Code session (CLAUDECODE is set). Nothing was changed."
   if [ -n "${TMUX_PANE:-}" ] && [[ "$TMUX_PANE" =~ ^%[0-9]+$ ]] && command -v tmux >/dev/null 2>&1; then
     pane="$(_plat_timeout 2 "${_TMX_ARGV[@]}" display-message -p -t "$TMUX_PANE" '#S' 2>/dev/null)" || pane=""
     case "$pane" in
-      cc-?*) _ccrc_die "'ccrc $what' is the operator's, and this terminal is a fleet session's pane (${pane//[![:print:]]/?}), where it refuses. Run it from your own shell. Nothing was changed." ;;
+      cc-?*) _ccrc_die "'$NAME_CCRC $what' is the operator's, and this terminal is a fleet session's pane (${pane//[![:print:]]/?}), where it refuses. Run it from your own shell. Nothing was changed." ;;
     esac
   fi
   return 0
@@ -6457,7 +6467,7 @@ _ccrc_session_refuse() {   # <the verb's words, e.g. "setup">
 _ccrc_operator_only() {   # <the verb's words, e.g. "auth on">
   _ccrc_session_refuse "$1"
   [ -t 0 ] \
-    || _ccrc_die "'ccrc $1' is the operator's, typed in their own terminal, and stdin here is not a terminal (a session's tool, a pipe or a script). Nothing was changed."
+    || _ccrc_die "'$NAME_CCRC $1' is the operator's, typed in their own terminal, and stdin here is not a terminal (a session's tool, a pipe or a script). Nothing was changed."
 }
 
 # ── cmd_auth — the console's sign-in, on or off, for a box used at localhost (desktop polish wave 181) ──
@@ -18187,7 +18197,7 @@ cmd_install() {
     local _bv; _bv="${BASH_VERSINFO[0]:-0}.${BASH_VERSINFO[1]:-0}"
     if [ "${BASH_VERSINFO[0]:-0}" -lt 5 ] \
        && { [ "${BASH_VERSINFO[0]:-0}" -lt 4 ] || [ "${BASH_VERSINFO[1]:-0}" -lt 4 ]; }; then
-      _ccrc_die "bash $_bv is too old for ccrc — ccd needs 4.4 or newer (associative arrays, \`[[ -v \]]\`, BASHPID — and empty-array expansions under set -u, fatal before 4.4) and macOS ships 3.2.57 as /bin/bash for licensing reasons. Install a current bash and put it ahead of /bin on PATH: brew install bash. Nothing on this box was written or changed."
+      _ccrc_die "bash $_bv is too old for ccrc — ccd needs 4.4 or newer (associative arrays, \`[[ -v \]]\`, BASHPID — and empty-array expansions under set -u, fatal before 4.4) and macOS ships 3.2.57 as /bin/bash for licensing reasons. Install a current bash: brew install bash, then put Homebrew's bin directory (/opt/homebrew/bin on Apple silicon, /usr/local/bin on Intel) before /bin on PATH and run this again. Nothing on this box was written or changed."
     fi
     # tmux IS THE SUBSTRATE, not an optional nicety: every ccd session is a
     # tmux session, and a box without it installs cleanly and then cannot
@@ -18253,7 +18263,7 @@ cmd_install() {
   # the steps and nothing else — which is exactly why it is not the last line.
   # The spec's requirement is that `install` ENDS WITH `ccrc doctor`, and
   # doctor's exit code becomes this verb's: a box whose doctor fails is not a
-  # finished install, and reporting exit 0 beside `FAIL linger` would be this
+  # finished install, and reporting exit 0 beside a doctor FAIL would be this
   # file's own "asserting a state that was never measured" defect with the
   # measurement printed directly above it. The house table needs no translation
   # — doctor's 1 already means "the tool ran and the answer was bad" — and the
@@ -18476,18 +18486,17 @@ _inst_env() {   # seed-once, exactly like the roster: the env file is the box's
   # file's only WRITER and `status`/`doctor` are its readers, which is exactly
   # the arrangement `BOX_ENV_FILE`'s own comment (:91-101) exists to protect —
   # "three copies of a path is how two of them end up reading a file the third
-  # does not write". The template below is a LITERAL, not a copy of
-  # `deploy/ccrc.env.example`: the example file documents every key including
-  # the ones that carry tokens, and a fresh single-box install needs four
-  # values and a pointer to that file for the rest.
-  local dest="$BOX_ENV_FILE"
+  # does not write". The live lines below are LITERALS; every other key follows
+  # them COMMENTED, rendered from `deploy/ccrc.env.example` with its default
+  # (defaults-1, ccd/lib/ccrc-install-defaults.sh), so no value, a token's included, is written.
+  local dest="$BOX_ENV_FILE" dflt=1
   if [ -e "$dest" ]; then
     echo "install: ccrc.env: kept (user-owned, never overwritten)"
     return 0
   fi
   local tmp="$dest.tmp.$$"
   {
-    printf '%s\n' "# ccrc box config — written once by ccrc install; edit freely, ccrc never rewrites it."
+    printf '%s\n' "# ccrc box config - written once by ccrc install; edit freely, ccrc never rewrites it."
     printf '%s\n' "# Keys and defaults: deploy/ccrc.env.example in the shipped tree."
     printf '%s\n' "CCRC_HOST=127.0.0.1"
     printf '%s\n' "CCRC_PORT=7788"
@@ -18499,8 +18508,10 @@ _inst_env() {   # seed-once, exactly like the roster: the env file is the box's
     # carries. Seed-once applies: an existing box keeps its file and the role
     # stays inferred-with-a-label as today.
     printf '%s\n' "CCRC_ROLE=$INST_ROLE"
+    { declare -F _inst_env_defaults >/dev/null && _inst_env_defaults "$CCRC_HERE/../deploy/ccrc.env.example"; } || dflt=0
   } > "$tmp" && mv -f "$tmp" "$dest" || { rm -f "$tmp"; _ccrc_die "writing $dest failed"; }
   echo "install: ccrc.env: written (localhost, local fleet mode)"
+  [ "$dflt" = 1 ] || echo "install: ccrc.env: its commented defaults were not added — deploy/ccrc.env.example or ccd/lib/ccrc-install-defaults.sh could not be read from this tree"
 }
 
 # ── _inst_sizing — the sized layer `~/.ccrc/sized.env` (effortless install wave 2, spec §2.6) ─
@@ -19251,10 +19262,12 @@ _inst_tree() {   # place the shipped tree at ~/ccrc-versions/<name>/ and point
       # each of them and never at the destination's top level: a version
       # directory's two kept files (`$VER_STAMP_COPY`, `$VER_RECORD_COPY`)
       # are not the rsync's to remove.
+      _inst_bundle_prep "$src"   # a bundle tree keeps its node_modules (ccd/lib/ccrc-install-bundle.sh)
       rsync -a --delete --checksum \
-        --exclude node_modules --exclude .git --exclude '*.env' --exclude ccrc-mail.token \
+        ${INST_RSYNC_NM[@]+"${INST_RSYNC_NM[@]}"} --exclude .git --exclude '*.env' --exclude ccrc-mail.token \
         "$src/server" "$src/agent" "$src/shared" "$src/deploy" "$src/ccd" "$dest/" \
         || _ccrc_die "placing the tree at $dest failed"
+      _inst_bundle_json "$src" "$dest" || _ccrc_die "could not place bundle.json at $dest"
       INST_TREE_PLACED="$name"
       if [ "$name" = "$VER_CURRENT" ]; then
         echo "install: tree: reinstalled $name in place at \$HOME/ccrc-versions/$name (the version \$HOME/ccrc points at; same name, same release)"
@@ -19294,10 +19307,13 @@ _inst_tree() {   # place the shipped tree at ~/ccrc-versions/<name>/ and point
   # the npm calls below run on (ccd/lib/private-node.sh, `_pn_inst_tree`'s header).
   _pn_inst_tree "$dest" "$kept_rc" || _ccrc_die "install: tree: the private Node: $PN_WHY — the tree is not flipped"
   [ -z "${INST_PN_TARGET:-}" ] || echo "install: tree: private Node $INST_PN_TARGET (the tree before it ran ${INST_PN_FROM:-no private Node})"
-  if [ "$kept_rc" -eq 0 ] \
+  _inst_bundle_modules "$dest" "$kept_rc"   # a bundle's modules stay when its abi matches the target Node
+  if [ "$INST_BUNDLE_MODULES" = yes ]; then :
+  elif [ "$kept_rc" -eq 0 ] \
      && { [ "$INST_ROLE" != fleet ] || [ -d "$dest/agent/node_modules" ]; }; then
     echo "install: tree: $name is kept (its install record is present and its digest re-measures equal) — no npm ci"
   else
+    _inst_kept_node "$dest" "$kept_rc"
     ( cd "$dest/server" && PATH="${CCRC_NODE_PATH_PREFIX}$PATH" npm ci --omit=dev --no-audit --no-fund >&2 ) \
       || _ccrc_die "npm ci in $shown/server failed — the service cannot start without runtime deps"
     echo "install: tree: server runtime deps in place"
@@ -19687,8 +19703,8 @@ _slice_limit_ok() {   # <MemoryMax|MemorySwapMax> <value>
 # one owner of the sentence `_slice_limit`'s WARN prints.
 _slice_limit_says() {
   case "$1" in
-    MemoryMax) printf '%s' 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G, or a whole percentage from 1% to 100%' ;;
-    *) printf '%s' 'a whole number with an optional K, M, G, T, P or E suffix, at least 1M, or 0' ;;
+    MemoryMax) printf '%s' 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G and below 8E, or a whole percentage from 1% to 100%' ;;
+    *) printf '%s' 'a whole number with an optional K, M, G, T, P or E suffix, at least 1M and below 8E, or 0' ;;
   esac
 }
 
@@ -21798,8 +21814,8 @@ _inst_codex_tiers() {
 # before it converged, over a thing one `sudo` command fixes and which nothing
 # else in this run depends on. So it prints the exact command and returns 0 —
 # the shape `cmd_install`'s own header reserved for it before it existed — and
-# doctor, four steps later, reports `FAIL linger` with the same remedy and
-# carries it into the exit code. The operator is told twice and stopped never.
+# doctor, four steps later, reports `WARN linger` (linger off is a WARN since
+# wave 10) with the same remedy. The operator is told twice and stopped never.
 #
 # loginctl's own stderr is NOT redirected: "Interactive authentication
 # required" and "Failed to enable linger: Access denied" send an operator to two
@@ -21887,17 +21903,8 @@ _inst_dirs() {
 _inst_graphify_engine() {
   [ "$INST_ROLE" = server ] && return 0
   local venv="$HOME/.ccrc/graphify-venv"
-  if [ ! -x "$venv/bin/python" ]; then
-    python3 -m venv "$venv" \
-      || _ccrc_die "python3 -m venv failed for $venv — install python3-venv (apt: python3.12-venv) and re-run; nothing else was changed"
-  fi
-  "$venv/bin/python" -m pip install --quiet "graphifyy==$GRAPHIFY_PIN" \
-    || _ccrc_die "pip install graphifyy==$GRAPHIFY_PIN failed in $venv — network/index unreachable; nothing else was changed"
-  local got
-  got="$("$venv/bin/graphify" --version 2>/dev/null | awk '{print $2}')"
-  [ "$got" = "$GRAPHIFY_PIN" ] \
-    || _ccrc_die "graphify --version reports '${got:-nothing}' but the pin is $GRAPHIFY_PIN — the venv at $venv did not converge"
-  printf '%s\n' "$GRAPHIFY_PIN" > "$HOME/.ccrc/graphify.pin"
+  # The venv half is a background job since wave 6 (ccd/lib/ccrc-graphify-engine.sh owns it): install returns before the engine exists.
+  _inst_graphify_bg "$venv" "$GRAPHIFY_PIN" "$BOX_TREE_DIR/ccd" "graphifyy==$GRAPHIFY_PIN"
   # ── R3: the engine SESSIONS run is the engine ccrc pins ────────────────
   # The write side resolves this engine by ABSOLUTE PATH everywhere. The read
   # side was never given a path at all: a session types `graphify`, PATH answers
@@ -21987,6 +21994,8 @@ _inst_graphify_engine() {
   if ! mkdir -p "$HOME/.local/bin" 2>/dev/null; then
     echo "install: graphify: cannot create \$HOME/.local/bin — bare 'graphify' still resolves to whatever is on PATH" >&2
     INST_DEGRADED+=(graphify-path)
+  elif [ "$(readlink "$gpath" 2>/dev/null)" = "$gvenv" ]; then   # one hop: converged even while the venv is still building
+    echo "install: graphify: graphify on \$PATH already points at the pinned venv"
   elif [ -L "$gpath" ] && [ ! -e "$gpath" ]; then
     echo "install: graphify: $gpath is a symlink whose target this box cannot reach — it points at $(readlink "$gpath" 2>/dev/null), and nothing there answers. Left in place. Remedy: inspect it (ls -l \"$gpath\"), and if you want ccrc's pinned engine on PATH, move it aside and re-run" >&2
     INST_DEGRADED+=(graphify-path)
@@ -22045,7 +22054,6 @@ _inst_graphify_engine() {
       INST_DEGRADED+=(graphify-path)
     fi
   fi
-  echo "install: graphify: engine graphifyy==$GRAPHIFY_PIN in \$HOME/.ccrc/graphify-venv (pin stamped)"
 }
 
 # ── _inst_hooks — run the installer, from where the BOX keeps it ──────────
@@ -22135,6 +22143,9 @@ _inst_skills() {
 _inst_graphify_skill() {
   [ "$INST_ROLE" = server ] && return 0
   _inst_atomic "$BOX_TREE_DIR/ccd/install-graphify-skill.sh" "$HOME/.cc-sessions/install-graphify-skill.sh" 755
+  # It dies without the venv's package: while the engine builds, the build runs this installer itself as its last act.
+  _ge_here_ready \
+    || { echo "install: graphify: skill waits for the engine build; the build installs it when it finishes"; return 0; }
   bash "$HOME/.cc-sessions/install-graphify-skill.sh" \
     || _ccrc_die "install-graphify-skill.sh refused — read its lines above"
   echo "install: graphify: skill assembled from the venv package into each account's skills directory"
@@ -22170,6 +22181,7 @@ _inst_kit_ccrc() {
   # A server whose command is `ccrc-node` runs the Node shim, named by its absolute path (wave 5): no PATH lookup.
   jq -S --arg shim "$HOME/.local/libexec/ccrc/ccrc-node" '{mcpServers: (.mcpServers | map_values(if .command == "ccrc-node" then .command = $shim else . end))}' "$def" > "$stage/.mcp.json" || { rm -rf -- "$stage"; _ccrc_die "could not write the ccrc package's .mcp.json"; }
   while IFS=$'\t' read -r name tree; do
+    [ -d "$HOME/.cc-sessions/$tree" ] || ! _ge_kit_skip "$name" || continue   # engine building: left out
     [ -d "$HOME/.cc-sessions/$tree" ] || { rm -rf -- "$stage"; _ccrc_die "the ccrc package names ~/.cc-sessions/$tree, which no step placed — nothing was replaced"; }
     { mkdir -p "$stage/skills/$name" && cp -a "$HOME/.cc-sessions/$tree/." "$stage/skills/$name/"; } \
       || { rm -rf -- "$stage"; _ccrc_die "could not copy ~/.cc-sessions/$tree into the ccrc package — nothing was replaced"; }
@@ -23231,7 +23243,8 @@ cmd_update() {
   local upd_pn=0
   { [ "$pn" -eq 1 ] || [ -e "$HOME/ccrc/.node" ]; } && upd_pn=1
   if [ "$upd_pn" -eq 1 ]; then
-    INST_PRIVATE_NODE=yes _pn_preflight "${CCRC_HERE%/*}" || _ccrc_die "update: the private Node: $PN_WHY — nothing on this box was changed"
+    # shellcheck disable=SC2034  # read by ccd/lib/ccrc-install-bundle.sh (`_upd_pick_asset`), sourced at run time
+    INST_PRIVATE_NODE=yes; _pn_preflight "${CCRC_HERE%/*}" || _ccrc_die "update: the private Node: $PN_WHY — nothing on this box was changed"
   fi
   for t in curl tar gzip "$CCRC_NODE" awk jq; do
     command -v "$t" >/dev/null 2>&1 \
@@ -25935,6 +25948,7 @@ _upd_resolve() {   # $1 = pinned tag, or "" for the newest release
   # The staging tree holds nothing this run does not either install or
   # refuse, so it is removed on every exit — success, die, or Ctrl-C.
   _exit_add '[ -z "$UPD_STAGE" ] || rm -rf "$UPD_STAGE"'
+  UPD_SUMS_FILE="$UPD_STAGE/SHA256SUMS"
   echo "update: fetching $UPD_URL_DIR_SAFE/SHA256SUMS …"
   # Fix round 1 item 12 / review 155 C22, AMENDED by fix round 2 F4 (review
   # 167): a CONNECT bound plus a STALL bound was the whole story here too,
@@ -25953,9 +25967,9 @@ _upd_resolve() {   # $1 = pinned tag, or "" for the newest release
   curl -g -fsSL --connect-timeout "$CCRC_RELEASE_CONNECT_TIMEOUT" \
     --max-time "$CCRC_RELEASE_SUMS_MAX_TIME" --max-filesize "$CCRC_RELEASE_SUMS_MAX_FILESIZE" \
     --speed-limit "$CCRC_RELEASE_SPEED_LIMIT" --speed-time "$CCRC_RELEASE_SPEED_TIME" \
-    -o "$UPD_STAGE/SHA256SUMS" "$UPD_URL_DIR/SHA256SUMS" \
+    -o "$UPD_SUMS_FILE" "$UPD_URL_DIR/SHA256SUMS" \
     || _ccrc_die "download failed: $UPD_URL_DIR/SHA256SUMS (is there a release, or did the connection stall — connect ${CCRC_RELEASE_CONNECT_TIMEOUT}s / under ${CCRC_RELEASE_SPEED_LIMIT}B/s for ${CCRC_RELEASE_SPEED_TIME}s — or did it time out after ${CCRC_RELEASE_SUMS_MAX_TIME}s / exceed ${CCRC_RELEASE_SUMS_MAX_FILESIZE} bytes) — nothing on this box was changed"
-  read -r _sum UPD_TARNAME < "$UPD_STAGE/SHA256SUMS" \
+  read -r _sum UPD_TARNAME < "$UPD_SUMS_FILE" \
     || _ccrc_die "SHA256SUMS is empty — refusing; nothing on this box was changed"
   UPD_TARSUM="$_sum"   # D-8390 (R50 d): the tarball's own line is the only one ever read
   # D-6751 (review 926, F2; R46): a name the release host supplies is held to 200 bytes (spec §8's report cap) of printable
@@ -25988,6 +26002,7 @@ _upd_resolve() {   # $1 = pinned tag, or "" for the newest release
   if [ -n "$to" ] && [ "$UPD_VERSION" != "$to" ]; then
     _ccrc_die "the release at $to names a $UPD_TARNAME (version $UPD_VERSION, not $to) — refusing; nothing on this box was changed"
   fi
+  _upd_pick_asset   # a bundle's line when the box runs the private Node, else line 1 (ccd/lib/ccrc-install-bundle.sh#@upd-pick-asset)
 }
 
 # `_upd_fetch <allow_unsigned>` — the tarball, its bundle, verified three
@@ -26052,7 +26067,7 @@ _upd_fetch() {
     # under this home. Its stdout (the one `verified …` line) stays inherited.
     local verr=""
     { verr="$("$CCRC_NODE" --no-warnings "$verifier" \
-        --blob "$UPD_STAGE/$UPD_TARNAME" --bundle "$bundle" --tag "$UPD_VERSION" \
+        --blob "$UPD_STAGE/$UPD_TARNAME" --bundle "$bundle" --tag "$UPD_VERSION" ${UPD_ASSET_PLATFORM:+--subject "$UPD_TARNAME"} \
         --owner "$CCRC_RELEASE_OWNER" --repo "$CCRC_RELEASE_REPO" \
         --also-owner "$CCRC_RELEASE_OWNER" --also-repo "$CCRC_RELEASE_ALSO_REPO" 2>&1 1>&3 3>&-)" \
       || vrc=$?; } 3>&1
@@ -26116,6 +26131,7 @@ _upd_fetch() {
     || _ccrc_die "the release ships no MANIFEST — refusing to install a set nothing can verify"
   ( cd "$UPD_TREE" && _plat_sha256_check MANIFEST >/dev/null 2>&1 ) \
     || _ccrc_die "MANIFEST verification FAILED after extraction — a file in the release set does not match its recorded digest; refusing to install"
+  _upd_check_links "$UPD_TREE"   # the link set equals MANIFEST.links (carry 7)
   # THE EXTRACTED VERSION IS BOUND (design §5, refusal 2): the set's own
   # build.json must say the version the release was resolved as. One parser
   # (`_box_build_fields`), pointed at the staged stamp; BOX_BUILD saved and

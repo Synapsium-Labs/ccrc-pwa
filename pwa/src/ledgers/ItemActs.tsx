@@ -20,9 +20,11 @@ import type { ReactNode } from 'react';
 import { Button, QuickConfirm, cn } from '@ccrc/ui';
 import type { FleetSession, RunSummary } from '../../../shared/api';
 import {
-  LANE_ARM_ITEM_TAP, isCloseRefusedAction, isEndRunAction, isLaneArmItemAction, isLinearItemAction, isReleaseReviewAction, type CloseRefusedAction,
-  type LaneArmItemAction, type LinearActionVerb, type ItemDoor, type ItemView, type LinearItemAction, type ReleaseReviewAction,
+  LANE_ARM_ITEM_TAP, isCloseRefusedAction, isEndRunAction, isLaneArmItemAction, isReleaseReviewAction, type CloseRefusedAction,
+  type LaneArmItemAction, type ItemDoor, type ItemView, type ReleaseReviewAction,
 } from '../../../shared/ledgers';
+import type { MigrationState } from '../../../shared/plan';
+import { linearOf, type ControlsPlace } from './linearItemPolicy';
 import { LANE_ARM_CONFIRM_EXTRA, LANE_ARM_TEXT, type LaneArmConfirmRequired } from '../../../shared/lane-arm';
 import { ApiError, api } from '../lib/api';
 import { isRecord } from '../lib/wire';
@@ -100,23 +102,6 @@ export const releaseReviewOf = (item: ItemView): ReleaseReviewAction | null => {
 export const switchItemOf = (item: ItemView): LaneArmItemAction | null => {
   const action = item.action ?? null;
   return isLaneArmItemAction(action) && item.state === 'open' ? action : null;
-};
-
-/** Where an item's controls are drawn: a row of the Waiting list, or the item's own page. */
-export type ControlsPlace = 'row' | 'item';
-/** The hierarchy actions whose controls are light enough for a row (Hand and Keep, Check again, the shared-key item's settings link).
- *  The map's Approve and the report's Put back need the body on screen and Name needs the coordinator list, so those three are the
- *  item page's alone. */
-const ROW_LINEAR_VERBS: ReadonlySet<LinearActionVerb> = new Set<LinearActionVerb>(['linear-drift', 'linear-initiatives', 'linear-team-workspace']);
-
-/** The hierarchy action an open item carries at `place`, or `null` (Linear hierarchy, D-8184). */
-export const linearOf = (item: ItemView, place: ControlsPlace = 'item'): LinearItemAction | null => {
-  const action = item.action ?? null;
-  if (!isLinearItemAction(action)) return null;
-  // A report the lane settled with Done (D-9223, P13) keeps Put back, on the item page: its migration may still be undone.
-  // A settled map, or any other settled item, has nothing left to act on.
-  if (item.state === 'done') return action.verb === 'linear-report' && place === 'item' ? action : null;
-  return item.state === 'open' && (place === 'item' || ROW_LINEAR_VERBS.has(action.verb)) ? action : null;
 };
 
 /** Does this item carry controls of its own (an end request, a refused close, a review child to release, or a light hierarchy act)? The row then
@@ -325,13 +310,16 @@ export function SwitchItemControls({ item, enabled = true, onActed, call = api.s
  *  item's acts (on a row only Hand, Keep and Check again; the item page draws all five items'), a switch item's tap, or nothing. */
 export function ItemControls({ place = 'item', ...props }: {
   item: ItemView; runs: readonly RunSummary[] | null; acts: ItemActs; enabled?: boolean; onActed?: () => void; place?: ControlsPlace;
+  /** The state of the report's migration as read (`null`: not read, or the read failed); see `linearOf`. */
+  migrationState?: MigrationState | null;
 }): ReactNode {
+  const { migrationState = null, ...rest } = props;
   return (
     <>
-      {linearOf(props.item, place) !== null && <LinearItemControls item={props.item} handWords={ITEM_DOOR_WORDS['hand-to-coordinator']} enabled={props.enabled ?? true} onActed={props.onActed} />}
-      <EndRunControls {...props} />
-      <CloseRefusedControls {...props} />
-      <ReleaseReviewControls {...props} />
+      {linearOf(props.item, place, migrationState) !== null && <LinearItemControls item={props.item} handWords={ITEM_DOOR_WORDS['hand-to-coordinator']} enabled={props.enabled ?? true} onActed={props.onActed} migrationState={migrationState} />}
+      <EndRunControls {...rest} />
+      <CloseRefusedControls {...rest} />
+      <ReleaseReviewControls {...rest} />
       <SwitchItemControls item={props.item} enabled={props.enabled ?? true} {...(props.onActed === undefined ? {} : { onActed: props.onActed })} />
     </>
   );

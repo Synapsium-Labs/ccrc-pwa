@@ -42,6 +42,19 @@ _sz_role() {
   SZ_ROLE="${SZ_ROLE:-both}"
 }
 
+# Both views read the decider's answer through jq (review 5206 M-j): without it nothing can be shown, so say so by name.
+_sz_need_jq() {
+  command -v jq >/dev/null 2>&1 && return 0
+  echo "sizing: jq is not installed on this box, and '$NAME_CCRC sizing' reads the decider's answer through it; install jq and run it again" >&2
+  return 1
+}
+
+# <from word> <value> -> the value as either view shows it (review 5206 M-d): one helper, so --json and the text view
+# redact alike. A value read from ccrc.env is the operator's own text, so it passes the redactor; a sized or built-in one is ours.
+_sz_value() {
+  case "$1" in file|empty) _upd_redact "$2" ;; *) printf '%s' "$2" ;; esac
+}
+
 # The source word a row shows, from `_ccrc_knob`'s KNOB_FROM as `_dr_sizing_reads` recorded it.
 _sz_from() {
   case "$1" in file|empty) echo ccrc.env ;; sized) echo sized.env ;; refused) echo unreadable ;; *) echo "$1" ;; esac
@@ -80,6 +93,7 @@ _sz_derived() {
 
 cmd_sizing_show() {
   local json="$1" i k shown state
+  _sz_need_jq || return 1
   _sz_role
   _dr_sizing_reads
   _sz_derive || :
@@ -87,7 +101,7 @@ cmd_sizing_show() {
   if [ "$json" = 1 ]; then
     for ((i = 0; i < ${#DRS_KEYS[@]}; i++)); do
       k="${DRS_KEYS[$i]}"; _sz_derived "$k" || :
-      printf '%s\t%s\t%s\t%s\t%s\n' "$k" "${DRS_VALS[$i]}" "$(_sz_from "${DRS_FROMS[$i]}")" "$SZ_DV" "$SZ_DT"
+      printf '%s\t%s\t%s\t%s\t%s\n' "$k" "$(_sz_value "${DRS_FROMS[$i]}" "${DRS_VALS[$i]}")" "$(_sz_from "${DRS_FROMS[$i]}")" "$SZ_DV" "$SZ_DT"
     done | jq -R -s -c --arg role "$SZ_ROLE" --arg state "$state" --arg why "$SZ_WHY" --arg machine "$SZ_MACHINE" '
       {role: $role, state: $state, unmeasured: (if $why == "" then null else $why end),
        machine: (if $machine == "" then null else $machine end),
@@ -107,14 +121,15 @@ cmd_sizing_show() {
   printf '%-30s %-8s %-11s %-8s %s\n' KEY NOW FROM DERIVED WHY
   for ((i = 0; i < ${#DRS_KEYS[@]}; i++)); do
     k="${DRS_KEYS[$i]}"; _sz_derived "$k" || :
-    shown="${DRS_VALS[$i]}"
-    case "${DRS_FROMS[$i]}" in file|empty) shown="$(_upd_redact "$shown")" ;; esac
+    shown="$(_sz_value "${DRS_FROMS[$i]}" "${DRS_VALS[$i]}")"
     printf '%-30s %-8s %-11s %-8s %s\n' "$k" "${shown:--}" "$(_sz_from "${DRS_FROMS[$i]}")" "$SZ_DV" "$SZ_DT"
   done
 }
 
+# shellcheck disable=SC2034  # SZ_RENDERED is read only by the exit command this function hands to `_exit_add` (eval'd)
 cmd_sizing_apply() {
-  local i k moved=0 text term unit tree="$CCRC_HERE/.."
+  # The units come from the INSTALLED tree, as install renders them (review 5206 M-h), never the tree this script runs from.
+  local i k moved=0 text term unit tree="$BOX_TREE_DIR" ev lrc=0
   local -a keys=() vals=() froms=()
   _ccrc_operator_only "sizing apply"
   _sz_role
@@ -122,14 +137,31 @@ cmd_sizing_apply() {
     echo "sizing: this is a server box (CCRC_ROLE=server), which reads none of the sized settings; nothing was written"
     return 0
   fi
+  # One writer of the units at a time, as `auth on` holds it (review 5206 M-i): an update renders the same drop-in.
+  _ver_lock_try || lrc=$?
+  case "$lrc" in
+    0) _exit_add '_upd_unlock' ;;
+    1) _ccrc_die "sizing apply: an update or rollback holds ~/.ccrc/update.lock, and it renders these same units; wait for it to finish, then re-run. Nothing was changed." ;;
+    2) _ccrc_die "sizing apply: ~/.ccrc/update.lock cannot be taken (flock is not on PATH), so a running update could not be ruled out; put flock on PATH and re-run. Nothing was changed." ;;
+    *) _ccrc_die "sizing apply: ~/.ccrc/update.lock could not be taken or measured, so a running update could not be ruled out. Nothing was changed." ;;
+  esac
   _dr_sizing_reads
   keys=("${DRS_KEYS[@]}"); vals=("${DRS_VALS[@]}"); froms=("${DRS_FROMS[@]}")
   _sizing_write || _ccrc_die "could not write $CCRC_SIZED_FILE ($SIZING_WHY) — this box keeps the limits it had"
+  # From here a stop leaves sized.env written and the units as they were: say so, whatever stops it (a render's die, the reload).
+  SZ_RENDERED=0
+  _exit_add '[ "$SZ_RENDERED" = 1 ] || echo "sizing: ~/.ccrc/sized.env was written, but this run stopped before every unit was rendered and read by systemd, so the units may still carry the old limits; fix the cause above and run '"'$NAME_CCRC sizing apply'"' again" >&2'
   echo "sizing: wrote ${CCRC_SIZED_FILE/#"$HOME"/\~} from this machine"
   text="$(<"$CCRC_SIZED_FILE")"
   _dr_sizing_reads
   for ((i = 0; i < ${#keys[@]}; i++)); do
     k="${keys[$i]}"
+    # The renderers read the environment before the files (review 5206 M-g): a value exported in this shell is what they render.
+    ev=""; case "$k" in CCRC_SESSION_SLICE_MEMORY_MAX|CCRC_SESSION_SLICE_SWAP_MAX|CCRC_GRAPH_BUDGET) ev="${!k:-}" ;; esac
+    if [ -n "$ev" ]; then
+      echo "sizing: $k: from $ev (environment) to $ev (environment): this shell exports it, so the re-render below uses it; the files now read ${DRS_VALS[$i]:-?}, which takes effect once it is unset"
+      moved=$((moved + 1)); continue
+    fi
     [ "${vals[$i]}" != "${DRS_VALS[$i]}" ] || [ "${froms[$i]}" != "${DRS_FROMS[$i]}" ] || continue
     term="built-in default"
     [ "${DRS_FROMS[$i]}" != sized ] || { _dr_sizing_line "$k" "$text" || :; term="${DRS_TERM:-derived from this machine}"; }
@@ -137,7 +169,7 @@ cmd_sizing_apply() {
     moved=$((moved + 1))
   done
   [ "$moved" -gt 0 ] || echo "sizing: no value moved"
-  [ "$CCD_OS" != darwin ] || { echo "sizing: nothing to reload on macOS: the counts take their new values at their next read"; return 0; }
+  [ "$CCD_OS" != darwin ] || { SZ_RENDERED=1; echo "sizing: nothing to reload on macOS: the counts take their new values at their next read"; return 0; }
   unit="$BOX_UNIT_DIR/app-claude\\x2dsession.slice.d/limits.conf"
   if [ -f "$unit" ]; then
     _inst_slice_limits "$tree/deploy/systemd/app-claude-session.slice.d/limits.conf" "$unit"
@@ -150,6 +182,7 @@ cmd_sizing_apply() {
   fi
   systemctl --user daemon-reload \
     || _ccrc_die "systemctl --user daemon-reload failed, so systemd has not read the re-rendered units; run it again when the user manager answers"
+  SZ_RENDERED=1
   echo "sizing: nothing was restarted: the session slice took its limits at the reload; pane scopes take theirs at the cap timer's next pass, for scopes it has not capped yet; the counts at their next read"
 }
 

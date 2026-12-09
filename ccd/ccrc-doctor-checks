@@ -263,7 +263,7 @@ _dr_fail() { _dr_line FAIL "$1" "$2"; printf '  remedy: %s\n' "${3//$'\n'/ }"; r
 # A NOTE is an indented line under a verdict (and under its remedy, when it has one): `  <label>: <text>`, a fact the
 # verdict's reader may want beside it, never a verdict itself. It starts with two spaces, so `cmd_doctor`'s tally, which
 # counts only lines that begin `PASS|WARN|FAIL|SKIP <name>: `, cannot read one as a check; newlines are squashed as in
-# `_dr_line`. Always rc 0: a note never changes a check's class. `_check_sizing` is its one caller.
+# `_dr_line`. Always rc 0: a note never changes a check's class. Its callers: `_check_sizing` and `_dr_pn_fail`.
 _dr_note() { printf '  %s: %s\n' "$1" "${2//$'\n'/ }"; return 0; }
 # No remedy, by contract — see "THE FOURTH OUTCOME" in this file's header.
 _dr_skip() { _dr_line SKIP "$1" "$2"; return 3; }
@@ -354,10 +354,21 @@ _dr_pkg_candidates() {
 # the same form past a floor left above the running version (D-3285), as the second-names remedy does. A stamp that names
 # no release version (an install from an untagged checkout) has no tag to name, so that box gets the bare form, whose
 # update follows the control plane or stable. One writer of the text for both of `_check_node`'s private-Node verdicts.
+# `--downgrade` lifts the VERSION floor only: the capability floor is lifted by `--below-cap` alone, and a box that
+# `rollback --below-cap` left on an older build is refused by it. Doctor cannot name that word (the refusal measures it),
+# so `_dr_pn_fail` says so under the `--to` form, in a note line, never inside the command a reader may run as printed
+# (review 5309 F1, wave 6 carry 13); the refusal itself names the word to pass.
 _dr_pn_remedy() {
   local to=""
   _box_build_fields 2>/dev/null && [[ "${BOX_BUILD[4]:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && to=" --to ${BOX_BUILD[4]} --downgrade"
   printf "place the tree's Node again: %s update%s --private-node --force" "$DR_CCRC" "$to"
+}
+# `_dr_pn_fail <why>`: the private-Node FAIL with its remedy and, under the `--to` form, the capability floor's note. rc 1.
+_dr_pn_fail() {
+  local rem; rem="$(_dr_pn_remedy)"
+  _dr_fail node "$1" "$rem"
+  case "$rem" in *' --downgrade '*) _dr_note note "if that update refuses below the capability floor, add the --below-cap it names" ;; esac
+  return 1
 }
 
 _check_node() {
@@ -367,7 +378,7 @@ _check_node() {
   # install Node. The floor is read by node below, so here `_pn_verdict` judges the file, the store and the pin's major.
   tree="$(_dr_pkg_candidates)"; tree="${tree%%$'\n'*}"; tree="${tree%/server/package.json}"
   if { [ -e "$tree/.node" ] || [ -L "$tree/.node" ]; } && declare -F _pn_verdict >/dev/null && ! _pn_verdict "$tree" "" >/dev/null; then
-    _dr_fail node "$PN_WHY" "$(_dr_pn_remedy)"
+    _dr_pn_fail "$PN_WHY"
     return 1
   fi
   p="$(command -v "$CCRC_NODE" 2>/dev/null)"
@@ -465,7 +476,7 @@ _check_node() {
   pv=system; { [ -e "$pt/.node" ] || [ -L "$pt/.node" ]; } && declare -F _pn_verdict >/dev/null \
     && pv="$(_pn_verdict "$pt" "$maj.$min.$pat" || printf 'FAIL\t%s' "$PN_WHY")"
   case "$pv" in
-    FAIL*) _dr_fail node "${pv#FAIL?}" "$(_dr_pn_remedy)"; return 1 ;;
+    FAIL*) _dr_pn_fail "${pv#FAIL?}"; return 1 ;;
     private\ *) _dr_pass node "$pv satisfies $declared (declared in $pkg), at $p"; return 0 ;;
   esac
   local running ver_re='^v?([0-9]+)\.([0-9]+)\.([0-9]+)'
@@ -5089,6 +5100,21 @@ _check_update-sync() {
 # (WARN, not FAIL) — `_dr_warn`/`_dr_fail` are not interchangeable printers.
 # (1), (3), (6) and (7) each have a remedy nothing else here shares, so each
 # keeps its own bucket.
+# The engine venv's build state (effortless install wave 6), read from the marker `~/.ccrc/graphify-venv.building` that
+# ccd/lib/ccrc-graphify-engine.sh owns. ccrc sources that library at load, so `_ge_field` and `_ge_job_alive` are the
+# library's own and the "is the job alive" answer is written once. Sets DR_GFX_BUILD to `none` (no marker), `alive` (the
+# marker stands and its job runs: a build in flight) or `dead` (the marker stands and its job is gone), and DR_GFX_LOG to
+# the log the marker names, shown as `$HOME/...`.
+_dr_gfx_build() {
+  local marker="$HOME/.ccrc/graphify-venv.building" log=""
+  DR_GFX_BUILD=none; DR_GFX_LOG=""
+  [ -e "$marker" ] || return 0
+  log="$(_ge_field "$marker" log)"
+  [ -n "$log" ] || log="$HOME/.ccrc/graphify-venv.log"
+  DR_GFX_LOG="${log/#"$HOME"/\$HOME}"
+  if _ge_job_alive "$marker"; then DR_GFX_BUILD=alive; else DR_GFX_BUILD=dead; fi
+}
+
 _check_graphify() {
   # ── (1) role: SKIP shape, same as `_check_fleet`'s and `_check_config`'s
   # own absent-subject arms — a server box has no rostered wrapper homes for
@@ -5140,13 +5166,28 @@ _check_graphify() {
   local -a gfx_install_fail=() gfx_probe_fail=() gfx_store_fail=() gfx_excludes_fail=() gfx_links_fail=()
   local -a gfx_census_fail=() gfx_census_warn=() gfx_disk_fail=() gfx_disk_warn=() gfx_disk_unread_warn=()
   local -a gfx_rows_warn=() gfx_knob_warn=() gfx_drift_warn=() gfx_repo_warn=() gfx_backoff_warn=()
-  local -a gfx_sizing_warn=() gfx_slice_warn=() gfx_migrate_warn=()
+  local -a gfx_sizing_warn=() gfx_slice_warn=() gfx_migrate_warn=() gfx_build_warn=() gfx_build_fail=()
+
+  # ── the engine's build (effortless install wave 6) ───────────────────────
+  # `ccrc install` starts the engine venv's build as a background job and returns, so a box that was just installed has
+  # no venv, no pin and no graphify skill YET, and that is a build in flight, not a defect. While the marker stands over a
+  # live job, arms (2) and (4) below, the only ones that measure what the job has not finished, say nothing, and ONE
+  # WARN names the build and its log. A marker over a dead job is ONE FAIL, naming the log and the remedy (install sees
+  # the dead build, removes its venv and starts again), and those arms stay silent then too, since the same words would
+  # be a second finding of the one condition. With no marker every arm below is what it always was.
+  _dr_gfx_build
+  case "$DR_GFX_BUILD" in
+    alive) gfx_build_warn+=("the code map's engine is building in the background (log $DR_GFX_LOG), so the pin, the venv and the graphify skill are not there yet") ;;
+    dead)  gfx_build_fail+=("the code map's engine build's job is gone and left its marker \$HOME/.ccrc/graphify-venv.building (log $DR_GFX_LOG)") ;;
+  esac
 
   # ── (2) engine: the venv's own `graphify --version` against the pin ──────
   # Parsed by parameter expansion, not awk — the same rule `_check_disk`'s own
   # header states (this file resolves no external binary it does not already
   # need for the SUBJECT it is measuring).
-  if [ ! -x "$engine" ]; then
+  if [ "$DR_GFX_BUILD" != none ]; then
+    :   # the build's own line above
+  elif [ ! -x "$engine" ]; then
     gfx_install_fail+=("no graphify engine at \$HOME/.ccrc/graphify-venv/bin/graphify")
   else
     local raw got
@@ -5272,7 +5313,7 @@ _check_graphify() {
     # shellcheck source=/dev/null
     source "$HOME/.ccrc/accounts.sh" 2>/dev/null
   fi
-  if declare -F _ccrc_cfg_dir >/dev/null 2>&1 && [ "${#CCRC_ACCOUNTS[@]}" -gt 0 ]; then
+  if [ "$DR_GFX_BUILD" = none ] && declare -F _ccrc_cfg_dir >/dev/null 2>&1 && [ "${#CCRC_ACCOUNTS[@]}" -gt 0 ]; then
     local -A gfx_seen=()
     local acct dir skills_real stamp
     for acct in "${CCRC_ACCOUNTS[@]}"; do
@@ -5334,8 +5375,11 @@ _check_graphify() {
   fi
 
   # ── (6) census: the sweep's own report on itself ──────────────────────────
-  # Six pass-status values exist (`ok`, `probed-zero`, `no-trees-configured`,
-  # `pass-locked`, `paused`, `failed` — ccd-graph-sweep's own vocabulary), and
+  # Eight pass-status values exist (`ok`, `probed-zero`, `no-trees-configured`,
+  # `pass-locked`, `paused`, `failed`, `deferred-pressure` and, since effortless
+  # install wave 6, `engine-building` — ccd-graph-sweep's own vocabulary; the
+  # last is a pass that skipped because the engine's background build stands,
+  # exit 0, and is never a finding: the `*)` arm below only checks its age), and
   # TWO of them are hard findings: `probed-zero` is the cap-scopes 13-day
   # failure shape (tree roots existed but the walk touched none of them), and
   # `failed` means the pass could not run at all (no pin, most often) — a
@@ -5402,7 +5446,9 @@ _check_graphify() {
         # (a real pin recorded, or still no pin file) stays FAIL (R-5).
         local pass_pin
         pass_pin="$(jq -r '.passes[-1].pin // empty' "$census" 2>/dev/null)"
-        if [ -z "$pass_pin" ] && [ -n "$pin" ]; then
+        if [ -z "$pass_pin" ] && [ "$DR_GFX_BUILD" = alive ]; then
+          :   # a pass that found no pin while the engine builds (wave 6: the sweep now says engine-building; an older sweep said this): the build's WARN above names it
+        elif [ -z "$pass_pin" ] && [ -n "$pin" ]; then
           gfx_census_warn+=("last sweep pass predates engine provisioning — the next timer fire converges")
         else
           gfx_census_fail+=("the last graph-sweep pass ended $status")
@@ -5647,6 +5693,10 @@ _check_graphify() {
     else _dr_warn graphify "$(_dr_join "$@")$gfx_lastpass$gfx_gate" "$fix"; [ "$rc" -eq 1 ] || rc=2
     fi
   }
+  _gfx_v FAIL "run: $DR_CCRC install — it sees the dead build, removes its half-built venv and starts the build again; the log says why it died" \
+    ${gfx_build_fail[@]+"${gfx_build_fail[@]}"}
+  _gfx_v WARN "nothing to do: install returned while the build runs on; read the log to follow it, and re-run $DR_CCRC doctor once it has finished" \
+    ${gfx_build_warn[@]+"${gfx_build_warn[@]}"}
   _gfx_v FAIL "run: $DR_CCRC install — it provisions the engine venv, stamps the pin, and converges every rostered home's skill" \
     ${gfx_install_fail[@]+"${gfx_install_fail[@]}"}
   _gfx_v FAIL "run: $DR_CCRC install — it re-provisions the pinned engine venv that graph-build checks; the reason above is the wrapper's own" \
@@ -5741,6 +5791,17 @@ _check_graphify-path() {
     done
   else
     found="$(command -v graphify 2>/dev/null)"
+  fi
+  # Effortless install wave 6: the engine venv builds in the background, so on a box just installed the pinned engine, and
+  # the link install places at it, are not there YET. While the build's marker stands over a live job, the three arms that
+  # read exactly that absence (nothing answers, nothing answers for these sessions, no engine to compare against) are one
+  # WARN naming the log; a wrong answer from a graphify that IS there stays the FAIL below, and a dead job's marker leaves
+  # all of them as they were (their remedy, install, restarts the build; `graphify` names the dead job and the log).
+  _dr_gfx_build
+  if [ "$DR_GFX_BUILD" = alive ] && { [ "$lacking" -gt 0 ] || [ -z "$found" ] || [ ! -e "$engine" ]; }; then
+    _dr_warn graphify-path "the code map's engine is building in the background (log $DR_GFX_LOG), so graphify is not on the PATH yet" \
+      "nothing to do: it is linked once the build has finished; re-run $DR_CCRC doctor then"
+    return 2
   fi
   if [ "$lacking" -gt 0 ]; then
     local dir link

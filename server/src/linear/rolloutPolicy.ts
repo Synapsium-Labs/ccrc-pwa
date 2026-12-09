@@ -83,9 +83,16 @@ export const REREAD_ATTEMPTS = 3;
 const byKey = (a: TeamRef, b: TeamRef): number => (a.teamKey < b.teamKey ? -1 : a.teamKey > b.teamKey ? 1 : 0);
 const RANK: Readonly<Record<RolloutShareWord, number>> = { measured: 0, 'too-many': 1, unmeasured: 2, deferred: 3 };
 const ratio = (s: TeamShare): number => (s.open <= 0 ? 0 : s.unmarked / s.open);
+/** Spec §3 "Hand-edited share" (D-9494): a measured unmarked share above this bound is edited by hand and waits for every other ranked team. */
+export const HAND_EDITED_BOUND = 0.2;
+export const handEdited = (s: TeamShare | undefined): boolean => s !== undefined && s.word === 'measured' && ratio(s) > HAND_EDITED_BOUND;
 
 /** The team to measure and the team to pick, in the first workspace holding one that can be either now: the pilot's workspace,
- *  then the rest by id. A workspace whose only ready teams are deferred and not due is passed over. */
+ *  then the rest by id. A workspace whose only ready teams are deferred and not due is passed over. A hand-edited team (D-9494) waits
+ *  for every other ready team in its workspace, including one whose share read is still deferred and not due (D-9517): a workspace
+ *  whose head is hand-edited while such a peer waits yields no pick and is passed over, as a deferred-only workspace is, so later
+ *  workspaces are measured and started meanwhile. When nothing anywhere can be measured or picked, the answer is
+ *  `{ measure: null, pick: null, waitingShare }`. An ordinary head beside a waiting peer is still picked. */
 export function rolloutOrder(ready: readonly TeamRef[], shares: readonly TeamShare[], pilotWorkspace: string | null, now: number):
   { measure: TeamRef | null; pick: TeamRef | null; waitingShare: TeamRef[] } {
   const shareOf = (t: TeamRef): TeamShare | undefined => shares.find((s) => sameTeam(s, t));
@@ -104,7 +111,9 @@ export function rolloutOrder(ready: readonly TeamRef[], shares: readonly TeamSha
     const measure = here.find((c) => c.kind === 'measure');
     if (measure !== undefined) return { measure: measure.t, pick: null, waitingShare };
     const ranked = here.filter((c) => c.kind === 'rank').sort((a, b) =>
-      RANK[a.share!.word] - RANK[b.share!.word] || (a.share!.word === 'measured' ? ratio(a.share!) - ratio(b.share!) : 0) || byKey(a.t, b.t));
+      Number(handEdited(a.share)) - Number(handEdited(b.share)) || RANK[a.share!.word] - RANK[b.share!.word] || (a.share!.word === 'measured' ? ratio(a.share!) - ratio(b.share!) : 0) || byKey(a.t, b.t));
+    // D-9494, D-9517: a hand-edited head waits for a peer whose share read is still deferred: this workspace is passed over.
+    if (ranked.length > 0 && handEdited(ranked[0]!.share) && here.some((c) => c.kind === 'wait')) continue;
     if (ranked.length > 0) return { measure: null, pick: ranked[0]!.t, waitingShare };
   }
   return { measure: null, pick: null, waitingShare };
@@ -233,6 +242,8 @@ export interface TeamOutcome {
   teamKey: string; workspaceId: string; migrationId: number | null; reportItemId: number | null;
   /** The report item whose Put back admits this team's row now (`putBackItemOf`), else null (review fix round 1, F5). */
   putBackItemId: number | null; outcome: TeamOutcomeWord; startedBy: MigrationStarter; pilot: boolean;
+  /** D-9494: the team's measured share is above `HAND_EDITED_BOUND` (`handEdited`). */
+  handEdited: boolean;
   failed: { identifier: string; word: string }[]; failure: { word: string; object: string } | null; reopened: string[]; unknown: string[];
   moved: number; left: number; skipped: number; rateLimited: boolean;
 }
@@ -245,6 +256,7 @@ const teamLine = (t: TeamOutcome): string => {
   if (t.migrationId !== null) parts.push(`migration ${t.migrationId}, ${t.moved} moved since by hand, ${t.left} left, ${t.skipped} skipped`);
   if (t.putBackItemId !== null) parts.push(`Put back from item ${t.putBackItemId}`);
   if (t.pilot) parts.push('the pilot');
+  if (t.handEdited) parts.push('edited by hand');   // D-9494
   if (t.failure !== null) parts.push(`${t.failure.word} on ${t.failure.object}`);
   if (t.failed.length > 0) parts.push(`issues that failed: ${t.failed.map((i) => `${i.identifier} (${i.word})`).join(', ')}`);
   if (t.reopened.length > 0) parts.push(`reopened: ${t.reopened.join(', ')}`);

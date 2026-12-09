@@ -135,6 +135,10 @@ export const TREE_FILES = [
   // with `claude-b` in it, so "generated FROM the installed roster" stays
   // provable rather than merely plausible.
   'deploy/accounts.default.json',
+  // defaults-1 (effortless install wave 6): `_inst_env` renders a fresh ccrc.env's commented defaults from the example,
+  // through the library ccd/ccrc sources from its own tree; without both it writes the live lines alone and says so.
+  'deploy/ccrc.env.example',
+  'ccd/lib/ccrc-install-defaults.sh',
   // `gen-accounts.mjs` imports the first three; `gen-wrappers.mjs` imports
   // `wrapper.mjs` and two of the same three. `generate.mjs` also imports
   // `shared/models.mjs` (routing slice 1, `SUBAGENT_CLASSES`) — so the set
@@ -206,6 +210,8 @@ export const TREE_FILES = [
   // loads it at the top for `_pn_resolve` and the install's helpers. The shim `_inst_bins` places and the pin the
   // install reads ride with it.
   'ccd/lib/private-node.sh',
+  // The update's asset picker and the install's bundle decision (effortless install wave 6): ccd/ccrc sources it at the top.
+  'ccd/lib/ccrc-install-bundle.sh',
   'ccd/ccrc-node',
   'deploy/node-pin.conf',
   // The door program (plan question 2): read with `read_regular`, pinned (`__CCD_DOOR_SHA256`) and published beside the body by the same installer.
@@ -357,6 +363,10 @@ export const TREE_FILES = [
   // `ccd/graphify-skill` tree — because its SRC is assembled from the
   // installed package at run time, never vendored (spec §B).
   'ccd/install-graphify-skill.sh',
+  // Effortless install wave 6: the engine's venv builds in the background. The library decides (sourced by ccd/ccrc),
+  // the script is the job `_inst_graphify_bg` starts from the placed tree.
+  'ccd/lib/ccrc-graphify-engine.sh',
+  'ccd/graphify-engine-build.sh',
 ];
 
 /** The three BUILD ARTIFACTS `_inst_tree` refuses to place a tree without.

@@ -132,6 +132,19 @@ function plantStubBin(home: string): string {
     '      mkdir -p node_modules/.bin',
     '      ln -s "$(cat "$HOME/escape-link")" node_modules/.bin/esc',
     '    fi',
+    '    if [ -e "$HOME/reenter-link" ]; then',
+    '      mkdir -p node_modules/.bin',
+    '      ln -s "$(cat "$HOME/reenter-link")" node_modules/.bin/re',
+    '    fi',
+    '    if [ -e "$HOME/newline-link" ]; then',
+    '      mkdir -p node_modules/.bin',
+    '      ln -s ../other "node_modules/.bin/a$(printf \'\\nb\')"',
+    '    fi',
+    '    if [ -e "$HOME/helper-mode-${PWD##*/}" ]; then',
+    '      mkdir -p node_modules/node-pty/prebuilds/darwin-arm64',
+    '      echo helper > node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
+    '      chmod "$(cat "$HOME/helper-mode-${PWD##*/}")" node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
+    '    fi',
     '    if [ -e "$HOME/escape-pair" ]; then',
     '      mkdir -p node_modules/.bin',
     '      echo secret > ../../outside',
@@ -501,6 +514,44 @@ describe('build-release.sh --bundle: node-pty spawn-helper must be executable wh
   });
 });
 
+describe('build-release.sh --bundle: the bundle arm reaches br_pty_helpers (I2)', () => {
+  /** A darwin-arm64 bundle built for real on this Linux box: a fake `uname` answers Darwin/arm64 and a `shasum` shim
+   *  stands in for the BSD digest tool the script picks on Darwin. The fake `npm ci` plants node-pty's darwin-arm64
+   *  helper in each package with the given modes (agent, server). */
+  function darwinBuild(agentMode: string, serverMode: string): { r: Result; out: string; home: string } {
+    const home = mkTmp('bundle-pty-arm-');
+    const root = fixtureRepo(home);
+    writeFileSync(join(home, 'helper-mode-agent'), agentMode);
+    writeFileSync(join(home, 'helper-mode-server'), serverMode);
+    const out = join(home, 'out');
+    const r = runRelease(root, home, ['--bundle', 'darwin-arm64', '--out', out], (bin) => {
+      writeFileSync(join(bin, 'uname'), '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac\n', { mode: 0o755 });
+      writeFileSync(join(bin, 'shasum'), `#!/bin/sh\nshift 2\nexec ${realPath('sha256sum')} "$@"\n`, { mode: 0o755 });
+    });
+    return { r, out, home };
+  }
+
+  it('the darwin bundle sets the agent helper executable in the tarball, and refuses a server helper that is not', () => {
+    const ok = darwinBuild('644', '755');
+    expect(ok.r.code, ok.r.stderr).toBe(0);
+    const dest = join(ok.home, 'x');
+    extract(join(ok.out, 'ccrc-v1.2.3-darwin-arm64.tar.gz'), dest);
+    expect(statSync(join(dest, 'agent/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper')).mode & 0o111, 'agent helper not executable').not.toBe(0);
+    const bad = darwinBuild('755', '644');
+    expect(bad.r.code).toBe(1);
+    expect(bad.r.stderr).toContain('spawn-helper is not executable: server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper');
+    expect(existsSync(join(bad.out, 'ccrc-v1.2.3-darwin-arm64.tar.gz'))).toBe(false);
+  });
+
+  it('the bundle arm calls br_pty_helpers before it writes bundle.json', () => {
+    const src = readFileSync(SCRIPT, 'utf8');
+    const call = src.indexOf('br_pty_helpers "$TOP" "$BUNDLE"');
+    const write = src.indexOf('> "$TOP/bundle.json"');
+    expect(call, 'the call is gone').toBeGreaterThan(-1);
+    expect(write).toBeGreaterThan(call);
+  });
+});
+
 describe('build-release.sh: MANIFEST covers the symlinks', () => {
   function linkBuild(prefix: string): { home: string; dest: string } {
     const home = mkTmp(prefix);
@@ -588,6 +639,50 @@ describe('build-release.sh: MANIFEST covers the symlinks', () => {
     expect(r.stderr).toContain('agent/node_modules/.bin/p -> q/../../../../outside');
     expect(r.stderr).toContain('points outside');
     expect(existsSync(join(out, `ccrc-v1.2.3-${MACHINE}.tar.gz`))).toBe(false);
+  });
+
+  it('refuses a link that climbs out of the root and back in by the root directory\'s own name (I1)', () => {
+    // The stage root is a directory named `tree`; `../../../../tree/x` from node_modules/.bin leaves it and re-enters it by
+    // name. Physically that is inside, but the target TEXT names `tree/` beside the root, which a box that unpacks the
+    // tarball under another directory name resolves to a different place or to nothing.
+    const home = mkTmp('bundle-link-reenter-');
+    const root = fixtureRepo(home);
+    writeFileSync(join(home, 'reenter-link'), '../../../../tree/x');
+    const out = join(home, 'out');
+    const r = runRelease(root, home, ['--bundle', MACHINE, '--out', out]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('agent/node_modules/.bin/re -> ../../../../tree/x');
+    expect(r.stderr).toContain('points outside');
+    expect(existsSync(join(out, `ccrc-v1.2.3-${MACHINE}.tar.gz`))).toBe(false);
+  });
+
+  it('refuses a link whose NAME holds a newline, by name (N4)', () => {
+    const home = mkTmp('bundle-link-newline-');
+    const root = fixtureRepo(home);
+    writeFileSync(join(home, 'newline-link'), '');
+    const out = join(home, 'out');
+    const r = runRelease(root, home, ['--bundle', MACHINE, '--out', out]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('newline in a path name');
+    expect(existsSync(join(out, `ccrc-v1.2.3-${MACHINE}.tar.gz`))).toBe(false);
+  });
+
+  describe('br_link_inside refuses a lexical climb out of the root', () => {
+    it('refuses a climb out and back in by the root\'s name, at any depth, and accepts a lexically inside one', () => {
+      const base = mkTmp('bundle-link-fn2-');
+      const top = join(base, 'tree');
+      mkdirSync(join(top, 'a', 'b'), { recursive: true });
+      symlinkSync('../../tree/x', join(top, 'a', 'l1'));        // out of the root from depth 1, back in by name
+      symlinkSync('../../../tree/x', join(top, 'a', 'b', 'l2')); // out from depth 2
+      symlinkSync('../x', join(top, 'a', 'l3'));                 // stays inside
+      const fn2 = /^br_link_inside\(\) \{[\s\S]*?\n\}/m.exec(readFileSync(SCRIPT, 'utf8'));
+      expect(fn2, 'build-release.sh has no br_link_inside').toBeTruthy();
+      const ask = (link: string): boolean => spawnSyncGroup(BASH,
+        ['-c', `${fn2![0]}\ncd "$1" && br_link_inside "$2" "$(readlink "$2")"`, 'x', top, link], { encoding: 'utf8', timeout: 30_000 }).status === 0;
+      expect(ask('a/l1')).toBe(false);
+      expect(ask('a/b/l2')).toBe(false);
+      expect(ask('a/l3')).toBe(true);
+    });
   });
 
   describe('br_link_inside judges a target the way the kernel resolves it', () => {

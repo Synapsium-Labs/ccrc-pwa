@@ -93,6 +93,7 @@ const NAMES_ONLY = [
   'server/test/lifecycle.test.ts',                  // pins the census row's root
   'server/test/session-hook-graph-pins.test.ts',
   'server/test/session-hook-graph-repo.test.ts',
+  'server/test/settings-defaults-census.test.ts',   // defaults-1's census row for the file (effortless install wave 6)
   'server/test/single-definition/vocabularies.test.ts',
   'shared/lifecycle.ts',
 ];

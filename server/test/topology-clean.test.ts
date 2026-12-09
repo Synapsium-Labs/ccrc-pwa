@@ -113,8 +113,7 @@ const trackedPaths: string[] = execFileSync('git', ['ls-files', '-z'], {
 const trackedFiles: string[] = trackedPaths
   .filter((f) => f !== SELF && !BINARY_EXT.has(path.extname(f)));
 
-/** `blob` is the git object id of a range blob (`rangeCorpus` sets it, and only it); the tip walks leave it out. */
-interface CorpusFile { file: string; lines: string[]; blob?: string }
+interface CorpusFile { file: string; lines: string[] }
 
 const CORPUS: CorpusFile[] = [];
 for (const file of trackedFiles) {
@@ -234,7 +233,7 @@ function rangeCorpus(cwd: string, range: string): CorpusFile[] {
     if (!Number.isFinite(size)) break;
     const body = buf.subarray(nl + 1, nl + 1 + size);
     pos = nl + 1 + size + 1;
-    out.push({ file: pathOf.get(sha) as string, lines: body.toString('utf8').split('\n'), blob: sha });
+    out.push({ file: pathOf.get(sha) as string, lines: body.toString('utf8').split('\n') });
   }
   return out;
 }
@@ -489,26 +488,6 @@ const TREE_WALK_TIMEOUT_MS = platformDeadline(60_000);
 const treeCorpusOf = (cls: ForbiddenClass): CorpusFile[] => (cls.match ? CORPUS_WITH_SELF : CORPUS);
 const branchCorpusOf = (cls: ForbiddenClass): CorpusFile[] => (cls.match ? NET_ADDED_CORPUS : HISTORY_CORPUS);
 
-/** D-9475: the range row's one exemption, argued here beside the pattern as this file's header requires, and keyed on
- *  git object ids, never on a token, a pattern or a path. Three historical blobs of `server/test/private-node.test.ts`
- *  (effortless install wave 5, #4469) carry a malformed four-part version string as a fixture: a version the semver
- *  check must refuse, not an address. They were already on the public pull request when the range row first read them,
- *  and the tip writes those fixtures in a private range, so the tree row passes them. Only the range row skips these
- *  ids, and only for the public IPv4 class. Every other blob, a new blob of that same file and every other class still
- *  reds, and the cases below pin all three. */
-const RANGE_EXEMPT_BLOBS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ['public IPv4', new Set([
-    '331279af9b1756d8af0146e1f6066e659ed7ced2',
-    '6001bc0107226560009ebf2bde7265e9efcb1ea3',
-    'fe5ca21f6f9f915e4ec9c4bba7cddf92814f9232',
-  ])],
-]);
-/** The range corpus less the blobs D-9475 exempts for `cls`: a file with no blob id (a tip walk's) is never dropped. */
-const rangeExemptFrom = (cls: ForbiddenClass, corpus: CorpusFile[]): CorpusFile[] => {
-  const ids = RANGE_EXEMPT_BLOBS.get(cls.name);
-  return ids ? corpus.filter((f) => f.blob === undefined || !ids.has(f.blob)) : corpus;
-};
-
 describe('the corpus this walks', () => {
   it('registers exactly eight forbidden classes', () => {
     // A loop-generated describe disappears with a deleted row, so this is the
@@ -615,7 +594,7 @@ describe('the corpus walks carry an explicit bound', () => {
 
   it('closes each of the three known corpus-walking cases of the class loop with that bound', () => {
     const bounded = source.match(
-      /violationsOf\(cls, (?:treeCorpusOf\(cls\)|rangeExemptFrom\(cls, branchCorpusOf\(cls\)\)|PATH_CORPUS)\)\)\.toEqual\(\[\]\);\n\s*\}, TREE_WALK_TIMEOUT_MS\);/g,
+      /violationsOf\(cls, (?:treeCorpusOf\(cls\)|branchCorpusOf\(cls\)|PATH_CORPUS)\)\)\.toEqual\(\[\]\);\n\s*\}, TREE_WALK_TIMEOUT_MS\);/g,
     ) ?? [];
     expect(bounded.length, 'expected the three known corpus-walking cases of the class loop to close with TREE_WALK_TIMEOUT_MS')
       .toBe(3);
@@ -730,8 +709,8 @@ for (const cls of FORBIDDEN) {
       // dirty. This one reads every blob `<base>..HEAD` introduces, so a token
       // added and later removed still reds the branch that would publish it.
       // The hashed class reads the branch's NET added lines instead
-      // (`netAddedCorpus` says why). D-9475's blob ids are the one exemption (`RANGE_EXEMPT_BLOBS`).
-      expect(violationsOf(cls, rangeExemptFrom(cls, branchCorpusOf(cls)))).toEqual([]);
+      // (`netAddedCorpus` says why).
+      expect(violationsOf(cls, branchCorpusOf(cls))).toEqual([]);
     }, TREE_WALK_TIMEOUT_MS);
 
     it('and no tracked path is NAMED after it', () => {
@@ -742,39 +721,6 @@ for (const cls of FORBIDDEN) {
     }, TREE_WALK_TIMEOUT_MS);
   });
 }
-
-describe('D-9475: the range row exempts three blob ids, of one class, and nothing else', () => {
-  const ipv4 = FORBIDDEN.find((c) => c.name === 'public IPv4')!;
-  const cgnat = FORBIDDEN.find((c) => c.name === 'CGNAT tailnet IP')!;
-  const EXEMPT = '331279af9b1756d8af0146e1f6066e659ed7ced2';
-  const FILE = 'server/test/private-node.test.ts';
-
-  it('holds exactly the three ids, for the public IPv4 class only', () => {
-    expect([...RANGE_EXEMPT_BLOBS.keys()]).toEqual(['public IPv4']);
-    expect([...RANGE_EXEMPT_BLOBS.get('public IPv4')!].sort()).toEqual([
-      '331279af9b1756d8af0146e1f6066e659ed7ced2',
-      '6001bc0107226560009ebf2bde7265e9efcb1ea3',
-      'fe5ca21f6f9f915e4ec9c4bba7cddf92814f9232',
-    ]);
-  });
-
-  it('a token in an exempt blob passes; the same token in a new blob of that same file, or in any other blob, reds', () => {
-    const corpus: CorpusFile[] = [
-      { file: FILE, lines: ['a fixture 1.2.3.4'], blob: EXEMPT },
-      { file: FILE, lines: ['a fixture 1.2.3.4'], blob: 'a'.repeat(40) },
-      { file: 'README.md', lines: ['an address 1.2.3.4'], blob: 'b'.repeat(40) },
-      { file: FILE, lines: ['a tip line 1.2.3.4'] },
-    ];
-    expect(violationsOf(ipv4, rangeExemptFrom(ipv4, corpus))).toEqual([
-      `${FILE}:1: 1.2.3.4`, 'README.md:1: 1.2.3.4', `${FILE}:1: 1.2.3.4`,
-    ]);
-  });
-
-  it('the exempt ids exempt no other class: a CGNAT token in an exempt blob still reds', () => {
-    const corpus: CorpusFile[] = [{ file: FILE, lines: ['an address 100.64.7.7'], blob: EXEMPT }];
-    expect(violationsOf(cgnat, rangeExemptFrom(cgnat, corpus))).toEqual([`${FILE}:1: 100.64.7.7`]);
-  });
-});
 
 describe('the hashed class: its entries, its exemptions, its branch corpus', () => {
   it('opens with the canary, then entries sorted, none repeated, each well formed', () => {

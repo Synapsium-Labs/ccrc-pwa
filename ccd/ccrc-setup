@@ -133,14 +133,28 @@ _setup_claude() {
   SETUP_CLAUDE=failed; _setup_record claude failed; echo "setup: claude: failed"
 }
 
+# _setup_gh_scope: a WARN (never a refusal, as `gh auth setup-git` failing is not one) when `gh auth status` lists the
+# token's scopes and `repo` is not among them: a private clone and a pull request need it. No scopes line (a
+# fine-grained token) is unmeasured and says nothing.
+_setup_gh_scope() {
+  local st="${1-}" sc
+  [ -n "$st" ] || st="$(gh auth status --hostname github.com 2>&1)" || return 0
+  sc="$(printf '%s\n' "$st" | grep -i 'token scopes:' | head -n1)"
+  [ -n "$sc" ] || return 0
+  # `repo` as a whole scope, quoted (newer gh) or bare (older gh); `public_repo` and `repo:status` are other scopes.
+  printf '%s\n' "$sc" | grep -Eq "(^|[^A-Za-z0-9_:.-])repo([^A-Za-z0-9_:.-]|\$)" && return 0
+  echo "setup: github: WARN the token has no 'repo' scope, so a private clone and pull requests will fail. Run: gh auth refresh --hostname github.com --scopes repo"
+}
+
 _setup_github() {
   if ! command -v gh >/dev/null 2>&1; then SETUP_GH=skipped; _setup_record github skipped; echo "setup: github: skipped (gh is not installed)"; return 0; fi
-  if gh auth status --hostname github.com >/dev/null 2>&1; then SETUP_GH=already; _setup_record github already; echo "setup: github: already"; return 0; fi
+  local st
+  if st="$(gh auth status --hostname github.com 2>&1)"; then SETUP_GH=already; _setup_record github already; echo "setup: github: already"; _setup_gh_scope "$st"; return 0; fi
   if [ "$SETUP_TTY" != 1 ]; then SETUP_GH=skipped; _setup_record github skipped; echo "setup: github: skipped"; return 0; fi
   if ! _setup_yn "Sign in to GitHub now? [Y/n]"; then SETUP_GH=skipped; _setup_record github skipped; echo "setup: github: skipped"; return 0; fi
   if gh auth login --web --hostname github.com --git-protocol https </dev/tty; then
     gh auth setup-git || echo "setup: github: 'gh auth setup-git' failed; git may ask for a password"
-    SETUP_GH=signed-in; _setup_record github signed-in; echo "setup: github: signed-in"
+    SETUP_GH=signed-in; _setup_record github signed-in; echo "setup: github: signed-in"; _setup_gh_scope
   else
     SETUP_GH=failed; _setup_record github failed; echo "setup: github: failed"
   fi

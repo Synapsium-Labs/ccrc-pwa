@@ -17,6 +17,7 @@ import { assertSpineFrontContained } from './codexLaneFixture.js';
 import { join } from 'node:path';
 import { scaled } from './timeScale.js';
 import { itLinux } from './platformFixtures.js';
+import { installBudgetMs } from './ccrc-installFixture.js';
 import { installVersionedTree, keepDigest } from './installTreeFixture.js';
 import {
   BASH, OLD_SHA, REPO, V1_SHA, V2_SHA, fileText, freshUpdateBox, fullTree, intentDoc, linkOf, localUrls, onKeptV1,
@@ -27,6 +28,23 @@ import {
   NO_DIST, PN_OLD_VERSION, PN_PIN_VERSION, ensurePnFiles, nodeRan, npmRan, plantPrivateNode, readDotNode,
   writeDotNode,
 } from './privateNodeFixture.js';
+
+/** The bounds of the cases that run a real update spine (effortless install wave 6, item 12c), taken from the install
+ *  family's one formula (`installBudgetMs`, ccrc-installFixture.ts) as the update-phases cases take theirs. Measured through
+ *  the test slice, seconds per case, medians of three runs (the middle run ran with the box at about eight times its load
+ *  and is not a measurement; the medians are of the two quiet ones and the second quiet value sits beside it):
+ *    one spine run, 12.6 to 13.3 s: F3 older spine 13.3; no node on PATH 12.9; doctor's remedy as printed 13.3; box with no
+ *      private Node 13.0.                                          -> installBudgetMs(2), 45 s on Linux
+ *    two spine runs, 23.0 to 26.1 s: the flag and a converged box 23.8 (23.0); the same major keeps the Node 26.1 (25.5).
+ *                                                                  -> installBudgetMs(5), 90 s
+ *    three spine runs, 34.4 to 36.0 s: rollback verified 36.0 (34.9), unsigned 35.2 (35.1); the health gate's restore 34.6
+ *      (34.4).                                                     -> installBudgetMs(7), 120 s
+ *  Hosted Linux runners take about 1.6 times the fleet box's figure (update-phases' note), and each bound is at least twice
+ *  that, the same rule the update-phases bound states. The cases that run no spine (`--detach`, the two prune cases) keep
+ *  their own bounds. */
+const UPDATE_ONE_RUN_MS = installBudgetMs(2);
+const UPDATE_TWO_RUNS_MS = installBudgetMs(5);
+const UPDATE_THREE_RUNS_MS = installBudgetMs(7);
 
 const ARGV_LOG = 'staged-spine-argv';
 const NEWER = '22.99.0';
@@ -113,7 +131,7 @@ describe('ccrc update --private-node: the flag and the staged spine\'s argv', ()
     const ran = npmRan(home);
     expect(ran.length, 'npm ci never ran on the private Node').toBeGreaterThan(0);
     expect(ran.every((c) => c.node === PN_PIN_VERSION)).toBe(true);
-  }, scaled(180_000));
+  }, UPDATE_TWO_RUNS_MS);
 
   it('a staged build that cannot take the flag is run without it, with one line saying so (review carry F3)', () => {
     // RED on main: the update refuses its own `--private-node` argument. (Once the flag exists the older spine, which
@@ -131,7 +149,7 @@ describe('ccrc update --private-node: the flag and the staged spine\'s argv', ()
     expect(spineArgv(home)[0]).not.toContain('--private-node');
     expect(readDotNode(join(home, 'ccrc'))).toBeNull();
     expect(npmRan(home)).toEqual([]);
-  }, scaled(120_000));
+  }, UPDATE_ONE_RUN_MS);
 
   itLinux('--detach carries the flag to the detached run', () => {
     // RED on main: `--private-node` is refused before the re-exec.
@@ -164,7 +182,7 @@ describe('ccrc update: which Node a new tree runs', () => {
     const again = runUpdate(home, [], { ...NO_DIST });
     expect(again.code, `stderr: ${again.stderr}\nstdout: ${again.stdout}`).toBe(0);
     expect(spineArgv(home), 'the derived flag implied --force').toHaveLength(1);
-  }, scaled(240_000));
+  }, UPDATE_TWO_RUNS_MS);
 
   for (const form of ['verified', 'unsigned'] as const) {
     it(`a raised floor moves the new tree to the pin; a rollback returns to the old tree's Node and its spine runs on it, whatever the caller's CCRC_NODE (${form} flip-back form, review carry F4)`, () => {
@@ -190,7 +208,7 @@ describe('ccrc update: which Node a new tree runs', () => {
       expect(ga.length, `the kept tree's spine never ran its accounts generator through a private Node\n${nodeRan(home).join('\n')}`).toBeGreaterThan(0);
       expect(ga.every((l) => l.startsWith(`${PN_OLD_VERSION} `)), `the kept spine ran on another Node:\n${ga.join('\n')}`).toBe(true);
       expect(storeVersions(home), 'a Node was fetched').toEqual([PN_OLD_VERSION, PN_PIN_VERSION]);
-    }, scaled(360_000));
+    }, UPDATE_THREE_RUNS_MS);
   }
 
   it('the health gate\'s restore returns to the old tree\'s Node with no download, and its spine runs on it', () => {
@@ -213,7 +231,7 @@ describe('ccrc update: which Node a new tree runs', () => {
     const ga = genAccounts(home);
     expect(ga.length, nodeRan(home).join('\n')).toBeGreaterThan(1);
     expect(ga[ga.length - 1], `the restore's spine did not run on the old tree's Node:\n${ga.join('\n')}`).toMatch(new RegExp(`^${PN_OLD_VERSION.replaceAll('.', '\\.')} `));
-  }, scaled(300_000));
+  }, UPDATE_THREE_RUNS_MS);
 });
 
 describe('ccrc versions --prune and the install arm of the GC keep every Node a kept tree names', () => {
@@ -314,7 +332,7 @@ describe('ccrc update --private-node on a box whose only Node is gone (review 52
     expect(readDotNode(join(home, 'ccrc'))).toBe(PN_PIN_VERSION);
     expect(nodeRan(home).length, 'the private Node never ran').toBeGreaterThan(0);
     expect(storeVersions(home)).toEqual([PN_PIN_VERSION]);
-  }, scaled(180_000));
+  }, UPDATE_ONE_RUN_MS);
 });
 
 describe('doctor\'s remedy for a private Node gone from disk, run as printed (review 5297 F1)', () => {
@@ -345,9 +363,11 @@ describe('doctor\'s remedy for a private Node gone from disk, run as printed (re
     expect(r.stderr).not.toMatch(/name one with --to/);
     expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
     expect(readDotNode(join(home, 'ccrc'))).toBe(PN_PIN_VERSION);
-    expect(existsSync(join(home, '.ccrc', 'node', PN_PIN_VERSION, 'bin', 'node')), 'the tree\'s Node is not on disk').toBe(true);
+    // (No `existsSync` of the pin's `bin/node` here: this case plants it above, so it is true before the update runs. The
+    // evidence is `.node` above, which named PN_OLD_VERSION, a Node that is on no disk, and names the pin's Node only
+    // after the update; that a fetch places a Node is the fetcher's own suite's, `private-node.test.ts`.)
     expect(args.join(' '), 'the remedy names the version this box runs').toContain('--to v1.0.0');
-  }, scaled(180_000));
+  }, UPDATE_ONE_RUN_MS);
 });
 
 describe('ccrc update: an installed box with no private Node keeps its Node (plan step 4; review 5250 F6)', () => {
@@ -377,5 +397,5 @@ describe('ccrc update: an installed box with no private Node keeps its Node (pla
     expect(which.status, which.stderr).toBe(0);
     expect(which.stdout.trim()).toBe(onPath.stdout.trim());
     expect(which.stdout).not.toContain(join(home, '.ccrc', 'node'));
-  }, scaled(180_000));
+  }, UPDATE_ONE_RUN_MS);
 });

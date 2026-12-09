@@ -30,6 +30,13 @@ function box(prefix: string): string {
 }
 
 const tree = (home: string): string => join(home, 'ccrc');
+/** The remedy line of a box whose build stamp names no release version, anchored to the `remedy:` line itself. */
+const BARE_REMEDY = /^ {2}remedy: place the tree's Node again: ccrc update --private-node --force$/m;
+/** Give the box's build stamp a `version` field. */
+const stampVersion = (home: string, version: string): void => {
+  writeFileSync(join(home, '.ccrc', 'build.json'),
+    JSON.stringify({ sha: HEALTHY_SHA, ref: 'main', builtAt: '2026-08-21T00:00:00Z', dirty: false, version }));
+};
 const mentionsNodeAbsent = (out: string): string[] => out.split('\n').filter((l) => /node.*not on PATH|not on PATH.*node/i.test(l));
 
 describe('ccrc doctor: node, with the private Node', () => {
@@ -60,7 +67,7 @@ describe('ccrc doctor: node, with the private Node', () => {
     const line = lineFor(r.stdout, 'node');
     expect(line, r.stdout).toMatch(/^FAIL node: .*not on disk/);
     // The fixture's build stamp names no release version, so the remedy is the bare form (review 5297 F1's no-tag arm).
-    expect(r.stdout).toContain('ccrc update --private-node --force');
+    expect(r.stdout).toMatch(BARE_REMEDY);
     expect(r.code).toBe(1);
   });
 
@@ -77,6 +84,23 @@ describe('ccrc doctor: node, with the private Node', () => {
     expect(r.code).toBe(1);
   });
 
+  it('under the --to form, a note line says the capability floor needs the --below-cap its refusal names; the bare form has none (review 5309 F1, wave 6 carry 13)', () => {
+    // RED before wave 6: `--downgrade` lifts the version floor only, and nothing told the reader of this remedy that a box a
+    // `rollback --below-cap` left on an older build is refused by the capability floor. The note is its own line, so the
+    // remedy stays a command that runs as printed.
+    const NOTE = /^ {2}remedy: .*--downgrade --private-node --force\n {2}note: if that update refuses below the capability floor, add the --below-cap it names$/m;
+    const tagged = box('ccrc-doctor-pn-capnote-tagged-');
+    stampVersion(tagged, 'v3.1.4');
+    writeDotNode(tree(tagged), PN_PIN_VERSION);
+    expect(runDoctor(tagged).stdout).toMatch(NOTE);
+
+    const bare = box('ccrc-doctor-pn-capnote-bare-');
+    writeDotNode(tree(bare), PN_PIN_VERSION);
+    const out = runDoctor(bare).stdout;
+    expect(out).toMatch(BARE_REMEDY);
+    expect(out).not.toMatch(/capability floor/);
+  });
+
   it('with no Node on PATH at all, a .node naming a Node not on disk FAILs by that name and its remedy, never "not on PATH" (review 5250 F2)', () => {
     // RED on febcf8f089: `_check_node` probes PATH first, so this box (the one the private Node exists for) reads
     // `FAIL node: not on PATH … install Node`, and the .node verdict and its remedy never print.
@@ -86,7 +110,7 @@ describe('ccrc doctor: node, with the private Node', () => {
     const r = runDoctor(home);
     expect(lineFor(r.stdout, 'node'), r.stdout).toMatch(/^FAIL node: .*not on disk/);
     expect(r.stdout).not.toMatch(/node: not on PATH/);
-    expect(r.stdout).toContain('ccrc update --private-node --force');
+    expect(r.stdout).toMatch(BARE_REMEDY);
     expect(r.code).toBe(1);
   });
 
@@ -109,6 +133,32 @@ describe('ccrc doctor: node, with the private Node', () => {
     const r = runDoctor(home);
     expect(lineFor(r.stdout, 'node'), r.stdout).toMatch(/^FAIL node: .*private Node 22\.20\.1.*below/);
     expect(r.code).toBe(1);
+  });
+
+  it('the floor arm prints the same remedy: the bare form on a stamp with no version, and --to that version, with --downgrade, on a tagged one (wave 6, review 5309 minor)', () => {
+    const bare = box('ccrc-doctor-pn-floor-bare-');
+    plantPrivateNode(bare, PN_OLD_VERSION);
+    writeDotNode(tree(bare), PN_OLD_VERSION);
+    writePkg(bare, '>=22.22.0');
+    expect(runDoctor(bare).stdout).toMatch(BARE_REMEDY);
+
+    const tagged = box('ccrc-doctor-pn-floor-tagged-');
+    plantPrivateNode(tagged, PN_OLD_VERSION);
+    writeDotNode(tree(tagged), PN_OLD_VERSION);
+    writePkg(tagged, '>=22.22.0');
+    stampVersion(tagged, 'v3.1.4');
+    const r = runDoctor(tagged);
+    expect(lineFor(r.stdout, 'node'), r.stdout).toMatch(/^FAIL node: .*below/);
+    expect(r.stdout).toMatch(/^ {2}remedy: place the tree's Node again: ccrc update --to v3\.1\.4 --downgrade --private-node --force$/m);
+  });
+
+  it.each(['v1.2', '1.0.0', 'v1.0.0-rc.1', 'v1.2.3.4', ''])('a stamp version of %j is no release tag the remedy may name: it prints the bare form', (version) => {
+    const home = box('ccrc-doctor-pn-stamp-');
+    stampVersion(home, version);
+    writeDotNode(tree(home), PN_PIN_VERSION);
+    const r = runDoctor(home);
+    expect(lineFor(r.stdout, 'node'), r.stdout).toMatch(/^FAIL node: .*not on disk/);
+    expect(r.stdout).toMatch(BARE_REMEDY);
   });
 
   it('PASSes a private Node of the pin\'s major at or above the floor (the control for the two cases above)', () => {
