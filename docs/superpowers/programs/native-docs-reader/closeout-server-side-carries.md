@@ -72,10 +72,13 @@ points 3b and 3c, which share one commit because they touch the same two files.
   - **The browser test harness** (`pwa/browser/app.ts`, its `serveDist`): it still answers `index.html` for any
     missing path. It is test infrastructure and was left as it is.
 
-  The comment above the listed-library rule in `pwa/vite.config.ts` now says the server answers a missing `/assets`
-  address with a 404 and that the rule's script check stays as a guard. In `pwaStatic.ts`, the review-page filter's
-  comment now says a refused spelling under `/assets/` gets the 404 and any other the shell, never the page; and the file's
-  reason line in the `fastify-l4` rings data names its not-found handler. All three are words only.
+  The comment above the listed-library rule in `pwa/vite.config.ts` still says the server answers a missing address
+  with the app shell, which is no longer true under `/assets/`. The review's F2 asked for it to be reworded. The
+  rewording is not in this pull request: that file is a rules file to the review judge, and a pull request that changes a
+  rules file may change nothing else. Ticket x5-fu-pages-vite-listed-library-comment carries it, as a rules-only pull
+  request later. In `pwaStatic.ts`, the review-page filter's comment now says a refused spelling under `/assets/` gets the
+  404 and any other the shell, never the page; and the file's reason line in the `fastify-l4` rings data names its
+  not-found handler. Both are words only.
 
   An HTML page sent for an asset was never cached long by the browser: the shell carries `no-cache`
   (`PWA_SHELL_CACHE`), and only a real asset gets the year-long `immutable` header.
