@@ -247,6 +247,7 @@ Each task is red-first. Its test goes red when the guard it pins is removed, and
   | the foreign keep-awake marker (`overlordRoutes.ts#raiseForeignMarker`) | O6 |
 
   None of them is O7 or O8. Those need a proof the server cannot write.
+  Amended 2026-12-09 (D-9493): one server item is O8, the Linear rollout summary (`linear/rolloutPolicy.ts#rolloutSummaryInput`). Its proof is a fixed citation of the operator's recorded ruling of 2026-11-30, which the server can write. No server item is O7.
 - [ ] **Mutation rows.** Change any row of `SERVER_ITEM_CLASS`: the pinned values red. Drop a class from one actionless
   builder: its raise throws, and its case reds. Add an unlisted raise call: the census reds.
 
@@ -383,6 +384,7 @@ edit (heldBy only), or the coordinator sequences me after it.
   share unclassed). Both read `unknown` for the may-act deciders, and neither is ever covered.
 - **Q2. The server items' classes.** Recommended: the verb table and the six builder classes in Task 5. No server item
   is O7 or O8. The coordinator may rule any row differently. Each row is one word, pinned by Task 5's test.
+  Amended 2026-12-09 (D-9493): the Linear rollout summary is O8, with a fixed citation of the operator's ruling of 2026-11-30 as its proof; no server item is O7.
 - **Q3. Where O7's `notInferable` and O8's `reservedBy` are kept.** The spec names one column per table. Recommended:
   one proof column beside each (`operator_items.classProof`, `asks.releaseClassProof`), written by the same writer in
   the same statement. The operator sees the proof under the label, and §4.4's guards are visible only if the proof is
