@@ -6462,7 +6462,7 @@ _ccrc_operator_only() {   # <the verb's words, e.g. "auth on">
 
 # ── cmd_auth — the console's sign-in, on or off, for a box used at localhost (desktop polish wave 181) ──
 # `ccrc expose` arms the gate for a box reached from elsewhere, together with an https address. A box used only at
-# http://localhost had the README's hand route alone: set the passphrase, edit ccrc.env, restart, and know that the
+# http://localhost had the manual's hand route alone: set the passphrase, edit ccrc.env, restart, and know that the
 # flag without a passphrase locks the console, and that Safari drops the default Secure cookie there. This verb is
 # that route, measured at every step:
 #   on   writes the four lines of deploy/ccrc.env.example's "localhost dev box" set into ccrc.env —
@@ -6687,17 +6687,17 @@ _auth_unit_cmp() {   # <unit dir> <recorded role or "">
   if [ -L "$uf" ] || { [ -e "$uf" ] && [ ! -f "$uf" ]; }; then
     _auth_install_role "${2:-}"; [ ! -L "$uf" ] || { t="a symlink"; ta=""; }
     AUO_WHY="$uf is $t, and ccrc installs the unit there as a file of its own, so this verb does not take what it names for its own"
-    AUO_FIX="${ta}ccrc install --role $AIR_ROLE writes the shipped file in its place and reloads systemd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
+    AUO_FIX="${ta}ccrc install --role $AIR_ROLE writes the shipped file in its place and reloads systemd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the manual's 'The session gate')"
     return 1
   fi
   # Wave 204 (review 4366 F2): the three arms below name a way on too.
-  AUO_FIX="set the keys by hand (the README's 'The session gate')"
+  AUO_FIX="set the keys by hand (the manual's 'The session gate')"
   if [ ! -f "$tf" ] || [ ! -r "$tf" ]; then
     AUO_WHY="$tf, the unit file ccrc installs, cannot be read, so whether $uf is that file was not measured"; return 2
   fi
   # A file it cannot read (fix round 2, A5): the install's rename replaces it.
   if [ ! -f "$uf" ] || [ ! -r "$uf" ]; then AUO_WHY="$uf cannot be read, so whether it is $tf was not measured"; _auth_install_role "${2:-}"
-    AUO_FIX="ccrc install --role $AIR_ROLE writes the shipped file in its place and reloads systemd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"; return 2; fi
+    AUO_FIX="ccrc install --role $AIR_ROLE writes the shipped file in its place and reloads systemd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the manual's 'The session gate')"; return 2; fi
   command -v cmp >/dev/null 2>&1 \
     || { AUO_WHY="cmp is not on PATH, so whether $uf is $tf was not measured"
       AUO_FIX="put cmp on PATH (it ships with diffutils) and re-run; or $AUO_FIX"; return 2; }
@@ -6707,7 +6707,7 @@ _auth_unit_cmp() {   # <unit dir> <recorded role or "">
     1) AUO_WHY="$uf is not the unit file ccrc installs ($tf), and this verb acts only on its own"
        # Wave 190 A3: an update leaves a box already on its version alone unless forced; an install always lands it.
        _auth_install_role "${2:-}"
-       AUO_FIX="ccrc install --role $AIR_ROLE puts the shipped file back and reloads systemd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
+       AUO_FIX="ccrc install --role $AIR_ROLE puts the shipped file back and reloads systemd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the manual's 'The session gate')"
        return 1 ;;
   esac
   AUO_WHY="$uf could not be compared with $tf, so whether it is that file was not measured"; return 2
@@ -6736,16 +6736,16 @@ _auth_unit_own() {   # <unit dir> <recorded role or "">
          return 1 ;;
     # Wave 193 C6: a reload cannot make a manager print a property it leaves out (fix round 2's R3, for SourcePath), so
     # these two arms say there is no way on from here and name the hand route.
-    *) AUO_FIX="this systemd does not answer NeedDaemonReload, so this verb cannot prove the unit on this box; set the keys by hand (the README's 'The session gate')"
+    *) AUO_FIX="this systemd does not answer NeedDaemonReload, so this verb cannot prove the unit on this box; set the keys by hand (the manual's 'The session gate')"
        AUO_WHY="systemctl --user show did not say whether systemd loaded $uf as it is now (NeedDaemonReload), so what the restart would apply was not measured"
        return 2 ;;
   esac
-  [ -n "$frag" ] || { AUO_FIX="this systemd names no file it loaded for ccrc.service, and a reload does not make it name one, so this verb cannot prove the unit on this box; set the keys by hand (the README's 'The session gate')"
+  [ -n "$frag" ] || { AUO_FIX="this systemd names no file it loaded for ccrc.service, and a reload does not make it name one, so this verb cannot prove the unit on this box; set the keys by hand (the manual's 'The session gate')"
     AUO_WHY="systemctl --user show did not say which file systemd loaded for ccrc.service (FragmentPath), so what the restart would apply was not measured"; return 2; }
-  AUO_FIX="take that unit away (or what puts it there), run systemctl --user daemon-reload, then re-run; or set the keys by hand (the README's 'The session gate')"
+  AUO_FIX="take that unit away (or what puts it there), run systemctl --user daemon-reload, then re-run; or set the keys by hand (the manual's 'The session gate')"
   [ "$frag" = "$uf" ] \
     || { AUO_WHY="systemd loaded ccrc.service from $(_box_said "$frag"), not from $uf, the file this verb read (a unit of the same name earlier on its search path), so the restart would apply a file this verb did not read"; return 1; }
-  [ "$srcp" != $'\n' ] || { AUO_FIX="this systemd does not answer SourcePath, so this verb cannot prove the unit on this box; set the keys by hand (the README's 'The session gate')"
+  [ "$srcp" != $'\n' ] || { AUO_FIX="this systemd does not answer SourcePath, so this verb cannot prove the unit on this box; set the keys by hand (the manual's 'The session gate')"
     AUO_WHY="systemctl --user show did not say whether systemd made ccrc.service from another source (SourcePath), so what the restart would apply was not measured"; return 2; }
   [ -z "$srcp" ] \
     || { AUO_WHY="systemd made ccrc.service from $(_box_said "$srcp") (SourcePath), not from $uf alone, so the restart would apply something other than the file this verb read"; return 1; }
@@ -6771,27 +6771,27 @@ _auth_job_cmp() {   # <unit dir> <recorded role or "">
   if [ -L "$jf" ]; then
     AUO_WHY="$jf is a symlink, and launchd loads the job from the file it names, which this verb did not read"
     # The install takes a link at this path away first (wave 204, `_inst_own_file`): see `_auth_unit_cmp`'s type arm.
-    AUO_FIX="ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
+    AUO_FIX="ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the manual's 'The session gate')"
     return 1
   fi
   # Not a regular file (a directory, a fifo): not ours, rc 1, as on Linux (wave 204, review 4366 F3); the install refuses
   # it, so it is taken away first. A regular file it cannot read is not measured, rc 2; the install's rename replaces it.
   if [ -e "$jf" ] && [ ! -f "$jf" ]; then
     AUO_WHY="$jf is not a regular file, and ccrc installs the job there as a file of its own, so this verb does not take what it names for its own"
-    AUO_FIX="take it away, then ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"; return 1
+    AUO_FIX="take it away, then ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the manual's 'The session gate')"; return 1
   fi
   if [ ! -f "$jf" ] || [ ! -r "$jf" ]; then AUO_WHY="$jf cannot be read, so whether it is the job ccrc installs was not measured"
-    AUO_FIX="ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"; return 2; fi
+    AUO_FIX="ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the manual's 'The session gate')"; return 2; fi
   exp="$(_inst_plist_server "$label" "$HOME/.ccrc/logs/$label.log" server "$AUTH_JOB_SPATH" "$AUTH_JOB_SCLASS" 2>/dev/null)" \
     || { AUO_WHY="the job ccrc installs could not be printed here, so whether $jf is that job was not measured"
-      AUO_FIX="this verb cannot prove the job on this box without that print; set the keys by hand (the README's 'The session gate')"; return 2; }
+      AUO_FIX="this verb cannot prove the job on this box without that print; set the keys by hand (the manual's 'The session gate')"; return 2; }
   mapfile -t ajc_want <<< "$exp"
   # The read stops at a NUL, so it answering 0 (a NUL found) is a difference whatever follows (fix round 3, ruling 4b:
   # the installer's bytes, a NUL, then anything compared equal); 1 is the end of the file, with no NUL in it.
   { IFS= read -r -d '' all && nul=1; } < "$jf" 2>/dev/null
   mapfile -t ajc_have <<< "${all%$'\n'}"
   AUO_WHY="$jf is not the job ccrc installs, and this verb acts only on its own"
-  AUO_FIX="ccrc install --role $AIR_ROLE puts the shipped job back and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
+  AUO_FIX="ccrc install --role $AIR_ROLE puts the shipped job back and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the manual's 'The session gate')"
   [ "$nul" -eq 0 ] && [ "${all: -1}" = $'\n' ] && [ "${#ajc_have[@]}" -eq "${#ajc_want[@]}" ] || return 1
   for i in "${!ajc_want[@]}"; do
     case "${ajc_want[$i]}" in
@@ -6815,7 +6815,7 @@ _auth_job_cmp() {   # <unit dir> <recorded role or "">
   for v in "${ajc_have[@]:i+2:3}"; do v="${v#    <string>}"; v="${v%</string>}"; AJ_ARGS+=("${v//&amp;/"&"}"); done
   [ "$pbad" -eq 0 ] && { AUO_WHY=""; AUO_FIX=""; return 0; }
   AUO_WHY="the PATH in $jf holds an entry this verb does not read as a plain absolute directory, so what that PATH could carry into the job was not proved"
-  AUO_FIX="an install puts the PATH of the shell it runs in into the job, so run ccrc install --role $AIR_ROLE from a shell whose PATH holds only absolute directories, in printable ASCII only, with no <, >, &, quote or backslash in them$AIR_NONE; or set the keys by hand (the README's 'The session gate')"
+  AUO_FIX="an install puts the PATH of the shell it runs in into the job, so run ccrc install --role $AIR_ROLE from a shell whose PATH holds only absolute directories, in printable ASCII only, with no <, >, &, quote or backslash in them$AIR_NONE; or set the keys by hand (the manual's 'The session gate')"
   return 1
 }
 # `_auth_job_loaded` is `_auth_unit_own`'s second half on a Mac: launchd reads a job file only when the job is loaded,
@@ -6847,9 +6847,9 @@ _auth_job_loaded() {   # <unit dir> <recorded role or "">
   label="$(_svc_label ccrc.service)"; jf="$1/$label.plist"
   _auth_install_role "${2:-}"
   out="$(_svc_launchctl print "$(_svc_domain)/$label" 2>/dev/null)" || rc=$?
-  AUO_FIX="ccrc install --role $AIR_ROLE loads the job file into launchd again (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
+  AUO_FIX="ccrc install --role $AIR_ROLE loads the job file into launchd again (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the manual's 'The session gate')"
   if [ "$rc" -eq 113 ]; then AUO_WHY="launchd holds no job $label (launchctl print: no such service), so the restart would start nothing this verb read"; return 1; fi
-  AUO_FIX="this verb cannot prove the job on this box without that read; set the keys by hand (the README's 'The session gate')"
+  AUO_FIX="this verb cannot prove the job on this box without that read; set the keys by hand (the manual's 'The session gate')"
   [ "$rc" -eq 0 ] && [ -n "$out" ] \
     || { AUO_WHY="launchctl print $(_svc_domain)/$label did not answer, so what launchd holds for the job was not measured"; return 2; }
   # Fix round 3 (ruling 4a, review 4154 R1): a shape the reader does not know, where it reads, refuses as not measured,
@@ -6872,7 +6872,7 @@ _auth_job_loaded() {   # <unit dir> <recorded role or "">
         case "$k" in arguments) sect='args' ;; environment) sect='env' ;; "inherited environment") sect='inh' ;;
           "default environment"|"resource coalition"|"jetsam coalition"|"resource limits") sect='other' ;;
           *) odd="a block no measured print held"; [[ "$k" =~ ^[a-z][a-z\ ]{0,47}$ ]] && odd+=", named '$k'" || odd+=", whose name this verb does not print"
-            AUO_FIX="this verb cannot prove the job on this box until a print holding that block is measured: set the keys by hand (the README's 'The session gate'), and report the block's name (never the print, which holds values) in a ccrc issue, so it can be measured"; break ;; esac
+            AUO_FIX="this verb cannot prove the job on this box until a print holding that block is measured: set the keys by hand (the manual's 'The session gate'), and report the block's name (never the print, which holds values) in a ccrc issue, so it can be measured"; break ;; esac
         [[ "$blocks" != *"|$k|"* ]] || { odd="a second $k block"; break; }; blocks+="$k|" ;;
       args:$'\t}'|env:$'\t}'|inh:$'\t}'|other:$'\t}') sect="" ;;
       inh:$'\t\t'*" => "*) k="${line#$'\t\t'}"; v="${k#* => }"; k="${k%% => *}"
@@ -6894,7 +6894,7 @@ _auth_job_loaded() {   # <unit dir> <recorded role or "">
     || { AUO_WHY="launchctl print $(_svc_domain)/$label printed $odd, a shape this verb does not read, so what launchd holds was not measured"; return 2; }
   [ -n "$path" ] && [ -n "$prog" ] && [[ "$blocks" == *"|arguments|"* && "$blocks" == *"|environment|"* ]] \
     || { AUO_WHY="launchctl print $(_svc_domain)/$label did not say all of the job's path, program, arguments and environment, so what launchd holds was not measured"; return 2; }
-  AUO_FIX="ccrc install --role $AIR_ROLE loads the job file into launchd again (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
+  AUO_FIX="ccrc install --role $AIR_ROLE loads the job file into launchd again (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the manual's 'The session gate')"
   [ "$path" = "$jf" ] \
     || { AUO_WHY="launchd holds the job $label from $(_box_said "$path"), not from $jf, the file this verb read"; return 1; }
   [ "$prog" = /bin/bash ] && [ "${#ajl_args[@]}" -eq "${#AJ_ARGS[@]}" ] \
@@ -6913,7 +6913,7 @@ _auth_job_loaded() {   # <unit dir> <recorded role or "">
   for i in "${!ajl_ik[@]}"; do
     k="${ajl_ik[$i]}"; BUE_VAL=""
     [ "$k" = BASH_ENV ] || _box_unit_env "$k" || BUE_VAL=$'\n'
-    [ "${ajl_iv[$i]}" = "$BUE_VAL" ] || { AUO_FIX="remove $k from the environment launchd gives its jobs (launchctl unsetenv, or the profile that sets it), then re-run; or set the keys by hand (the README's 'The session gate')"
+    [ "${ajl_iv[$i]}" = "$BUE_VAL" ] || { AUO_FIX="remove $k from the environment launchd gives its jobs (launchctl unsetenv, or the profile that sets it), then re-run; or set the keys by hand (the manual's 'The session gate')"
       AUO_WHY="launchd's print says the job $label inherits $k with a value this verb did not prove (it proves BASH_ENV unset, and any other key the value $BOX_ENV_FILE gives ccrc.service), so the restart could apply a value this verb did not read"; return 1; }
   done
 }
@@ -7134,7 +7134,7 @@ cmd_auth() {
   # this home's path raw into the console's job file and inside single quotes in its shell line, so a home that is not
   # in the closed form `_box_said` prints is refused here, before any read of the box, naming no byte of it (A2).
   if [ "${CCD_OS:-linux}" = darwin ] && ! _box_said "$HOME" >/dev/null; then
-    _ccrc_die "auth $sub: this home's path holds a byte other than a letter, a digit or one of ._/@:+,%=~-[], and ccrc writes it into the console's job file and its shell line, so the job cannot be proved to be what ccrc installs; set the keys by hand (the README's 'The session gate'). Nothing was changed."
+    _ccrc_die "auth $sub: this home's path holds a byte other than a letter, a digit or one of ._/@:+,%=~-[], and ccrc writes it into the console's job file and its shell line, so the job cannot be proved to be what ccrc installs; set the keys by hand (the manual's 'The session gate'). Nothing was changed."
   fi
 
   # A server box: the fleet role runs no console, and a box with no installed ccrc.service has nothing to restart.
@@ -7144,7 +7144,7 @@ cmd_auth() {
     || _ccrc_die "auth: this box runs no console ($BOX_ENV_FILE records CCRC_ROLE=fleet); sign-in belongs to the server box. Nothing was changed."
   local uf; uf="$BOX_UNIT_DIR/$(_box_unit_file ccrc.service)"
   [ -e "$uf" ] || [ -L "$uf" ] \
-    || _ccrc_die "auth: $(_box_unit_file ccrc.service) is not installed in $BOX_UNIT_DIR, so there is no console service here to restart (a dev checkout runs its server by hand: set the keys in the README's 'The session gate' yourself). Nothing was changed."
+    || _ccrc_die "auth: $(_box_unit_file ccrc.service) is not installed in $BOX_UNIT_DIR, so there is no console service here to restart (a dev checkout runs its server by hand: set the keys in the manual's 'The session gate' yourself). Nothing was changed."
   # Wave 201 item 4: on Linux a unit that is a link, not a regular file or (fix round 2, A5) not readable refuses here,
   # with the compare's words, before the readings below read through it (a Mac's job file has its own arm).
   # Every arm of the compare and of `_auth_unit_own` names a way on (wave 204, review 4366 F2 and F9).
@@ -7159,7 +7159,7 @@ cmd_auth() {
     0) _exit_add '_upd_unlock' ;;
     1) _ccrc_die "auth: an update or rollback holds ~/.ccrc/update.lock, and it restarts and measures this same service; wait for it to finish, then re-run. Nothing was changed." ;;
     2) local fway="Put flock on PATH and re-run"; [ "${CCD_OS:-linux}" != darwin ] || fway="Install it (brew install flock, as ccrc install asks on a Mac) and re-run"
-       _ccrc_die "auth: ~/.ccrc/update.lock cannot be taken (flock is not on PATH), so a running update could not be ruled out. $fway, or set the keys by hand (the README's 'The session gate'). Nothing was changed." ;;
+       _ccrc_die "auth: ~/.ccrc/update.lock cannot be taken (flock is not on PATH), so a running update could not be ruled out. $fway, or set the keys by hand (the manual's 'The session gate'). Nothing was changed." ;;
     *) _ccrc_die "auth: ~/.ccrc/update.lock could not be taken or measured, so a running update could not be ruled out. Nothing was changed." ;;
   esac
 
@@ -7184,13 +7184,13 @@ cmd_auth() {
     if [ "$BRE_HOSTOUT" -eq 1 ] && [ "${#BRE_REASONS[@]}" -eq 1 ]; then
       local bindwhy; bindwhy="CCRC_HOST=$(_box_said "$BRE_HOST") in $BRE_HOSTSRC is not a value this verb can read as this machine only (127.0.0.1 to 127.255.255.254, localhost or ::1)"
       [ "$sub" = off ] \
-        || _ccrc_die "auth on: $bindwhy, and this verb turns sign-in on only on a box that only this machine reaches. Bind it back to 127.0.0.1 (or remove the line) and re-run, or arm it by hand (the README's 'The session gate'). Nothing was changed."
-      _ccrc_die "auth off: $bindwhy, so with sign-in off whoever can reach the address it binds could drive the console, and this verb turns sign-in off only on a box that only this machine reaches. Bind it back to 127.0.0.1 (or remove the line) first, or edit the keys by hand (the README's 'The session gate'). Nothing was changed."
+        || _ccrc_die "auth on: $bindwhy, and this verb turns sign-in on only on a box that only this machine reaches. Bind it back to 127.0.0.1 (or remove the line) and re-run, or arm it by hand (the manual's 'The session gate'). Nothing was changed."
+      _ccrc_die "auth off: $bindwhy, so with sign-in off whoever can reach the address it binds could drive the console, and this verb turns sign-in off only on a box that only this machine reaches. Bind it back to 127.0.0.1 (or remove the line) first, or edit the keys by hand (the manual's 'The session gate'). Nothing was changed."
     fi
     if [ "$sub" = on ]; then
-      _ccrc_die "auth on: this box is reached from elsewhere ($(_auth_join "${BRE_REASONS[@]}")). Arm it with ccrc expose duckdns, ccrc expose byo or ccrc expose ip, each of which sets sign-in together with an https address, or, behind a proxy of your own, by the README's hand route ('The session gate'). Nothing was changed."
+      _ccrc_die "auth on: this box is reached from elsewhere ($(_auth_join "${BRE_REASONS[@]}")). Arm it with ccrc expose duckdns, ccrc expose byo or ccrc expose ip, each of which sets sign-in together with an https address, or, behind a proxy of your own, by the manual's hand route ('The session gate'). Nothing was changed."
     fi
-    _ccrc_die "auth off: this box is reached from elsewhere ($(_auth_join "${BRE_REASONS[@]}")). There the exposure arms the gate, and turning sign-in off means un-exposing the box (the README's 'Exposure' section), which is not this verb's. Nothing was changed."
+    _ccrc_die "auth off: this box is reached from elsewhere ($(_auth_join "${BRE_REASONS[@]}")). There the exposure arms the gate, and turning sign-in off means un-exposing the box (the manual's 'Exposure' section), which is not this verb's. Nothing was changed."
   fi
   case "$BRE_HOSTRC" in
     0) ;;
@@ -7201,14 +7201,14 @@ cmd_auth() {
   _auth_unit_sources "$BOX_UNIT_DIR" \
     || _ccrc_die "auth $sub: $AUS_WHY, so whether ccrc.service takes its bind or a sign-in key from somewhere this verb does not read was not measured. Nothing was changed."
   [ "${#AUS_REASONS[@]}" -eq 0 ] \
-    || _ccrc_die "auth $sub: ccrc.service can take its bind address or a sign-in key from sources which this verb does not read ($(_auth_join "${AUS_REASONS[@]}")), so this box was not proven loopback-only. Move those settings into $BOX_ENV_FILE or remove them, then re-run, or keep the README's hand route ('The session gate'). Nothing was changed."
+    || _ccrc_die "auth $sub: ccrc.service can take its bind address or a sign-in key from sources which this verb does not read ($(_auth_join "${AUS_REASONS[@]}")), so this box was not proven loopback-only. Move those settings into $BOX_ENV_FILE or remove them, then re-run, or keep the manual's hand route ('The session gate'). Nothing was changed."
   # The unit is the installer's file and the one systemd loaded, as it is now (review 3971 R1, wave 190 F1): what the
   # readings above cannot parse.
   local orc=0
   _auth_unit_own "$BOX_UNIT_DIR" "$role" || orc=$?
   [ "$orc" -eq 0 ] || _ccrc_die "auth $sub: $AUO_WHY. To go on: $AUO_FIX. Nothing was changed."
   [ ! -L "$BOX_ENV_FILE" ] \
-    || _ccrc_die "auth $sub: $BOX_ENV_FILE is a symlink, and a rename would replace the link with a file; set the keys by hand (the README's 'The session gate'). Nothing was changed."
+    || _ccrc_die "auth $sub: $BOX_ENV_FILE is a symlink, and a rename would replace the link with a file; set the keys by hand (the manual's 'The session gate'). Nothing was changed."
 
   # The port and the four keys, as the unit receives them.
   local port="" urc=0
@@ -7221,7 +7221,7 @@ cmd_auth() {
   # Review 3934 A3: on writes http://localhost:<port> as the origin and prints it; on any other loopback bind that is
   # not the server's own address.
   [ "$sub" != on ] || _auth_on_host "$BRE_HOST" \
-    || _ccrc_die "auth on: CCRC_HOST=$BRE_HOST in $BRE_HOSTSRC binds the server to a loopback address other than 127.0.0.1, so http://localhost:$port, the address this verb writes as the origin and prints, would not be the server's own. Keep the README's hand route ('The session gate') there, or remove the line (or set it to 127.0.0.1), then re-run. Nothing was changed."
+    || _ccrc_die "auth on: CCRC_HOST=$BRE_HOST in $BRE_HOSTSRC binds the server to a loopback address other than 127.0.0.1, so http://localhost:$port, the address this verb writes as the origin and prints, would not be the server's own. Keep the manual's hand route ('The session gate') there, or remove the line (or set it to 127.0.0.1), then re-run. Nothing was changed."
   local host="127.0.0.1"
   case "$BRE_HOST" in
     '') ;;
@@ -7242,7 +7242,7 @@ cmd_auth() {
 
   if [ "$sub" = on ]; then
     [ "${#foreign[@]}" -eq 0 ] \
-      || _ccrc_die "auth on: $BOX_ENV_FILE already sets ${foreign[*]} to something other than what this verb writes for http://localhost:$port, so this box is configured for another address (a proxy of your own, most likely). Keep the README's hand route there ('The session gate'), or remove those lines and re-run. Nothing was changed."
+      || _ccrc_die "auth on: $BOX_ENV_FILE already sets ${foreign[*]} to something other than what this verb writes for http://localhost:$port, so this box is configured for another address (a proxy of your own, most likely). Keep the manual's hand route there ('The session gate'), or remove those lines and re-run. Nothing was changed."
     if [ "$same" -eq "${#AUTH_KEYS[@]}" ]; then
       echo "auth: sign-in is already on for http://localhost:$port in $BOX_ENV_FILE; nothing was changed"
       _auth_read_server "$addr"
@@ -7295,10 +7295,10 @@ cmd_auth() {
       { while IFS= read -r ml || [ -n "$ml" ]; do ml="${ml%$'\r'}"; [ "${ml#"${ml%%[!$' \t']*}"}" != "$mark" ] || found=1; done < "$BOX_ENV_FILE"; } 2>/dev/null
       was="$(_box_said "$was")"
       [ "$found" -eq 0 ] \
-        || _ccrc_die "auth off: CCRC_ORIGIN holds http://localhost:$was, which ccrc auth on wrote for port $was (its marker line in $BOX_ENV_FILE says so), and CCRC_PORT is now $port, so it is not the origin this verb would write today. To go on: set CCRC_PORT back to $was, run ccrc auth off, then change the port; or remove the lines by hand (the README's 'The session gate'). Nothing was changed."
+        || _ccrc_die "auth off: CCRC_ORIGIN holds http://localhost:$was, which ccrc auth on wrote for port $was (its marker line in $BOX_ENV_FILE says so), and CCRC_PORT is now $port, so it is not the origin this verb would write today. To go on: set CCRC_PORT back to $was, run ccrc auth off, then change the port; or remove the lines by hand (the manual's 'The session gate'). Nothing was changed."
     fi
     [ "${#addr_keys[@]}" -eq 0 ] \
-      || _ccrc_die "auth off: ${addr_keys[*]} $([ "${#addr_keys[@]}" -eq 1 ] && printf 'holds a value' || printf 'hold values') this verb did not write, so this box looks armed by hand for another address (a proxy of your own, most likely), which the loopback proof cannot see. Turning sign-in off there is a hand edit of $BOX_ENV_FILE (the README's 'The session gate'). Nothing was changed."
+      || _ccrc_die "auth off: ${addr_keys[*]} $([ "${#addr_keys[@]}" -eq 1 ] && printf 'holds a value' || printf 'hold values') this verb did not write, so this box looks armed by hand for another address (a proxy of your own, most likely), which the loopback proof cannot see. Turning sign-in off there is a hand edit of $BOX_ENV_FILE (the manual's 'The session gate'). Nothing was changed."
   fi
 
   # The write. The original stays beside the file as a copy until the proof passes, 0600 by its own explicit mode, never
@@ -7373,7 +7373,7 @@ cmd_auth() {
     echo "auth: open http://localhost:$port/ — exactly that address. http://127.0.0.1:$port is a different origin: the console signs in and loads there, but every change is refused"
     echo "auth: sign in with the passphrase you set with ccrc passwd. From another machine, tunnel the port and open the same address there: ssh -L $port:$host:$port <this box>, then http://localhost:$port/"
     echo "auth: running Claude Code sessions are not processes of ccrc.service (they run in their own units and tmux scope), so the restart left them running"
-    echo "auth: if this console is reached under any other name (a proxy of your own), it signs in there but cannot act: run ccrc auth off, then use the README's hand route ('The session gate')"
+    echo "auth: if this console is reached under any other name (a proxy of your own), it signs in there but cannot act: run ccrc auth off, then use the manual's hand route ('The session gate')"
   else
     local auth_left=()
     for k in CCRC_RP_ID CCRC_ORIGIN CCRC_COOKIE_INSECURE; do
@@ -31786,7 +31786,7 @@ _usage_history_paragraph() {
     '            import --agents adds the subagent transcripts written before' \
     '            their capture began; a dry run unless --apply.' \
     '            census reports subagent parent links, read-only.' \
-    '            See README, "Session history: lossless recall"'
+    '            See the manual, "Session history: lossless recall"'
 }
 
 # `--purge --purge-history` with a LINKED `db/` (history spec §9.5): remove,
@@ -32212,7 +32212,7 @@ _usage_test_paragraph() {
     '            ahead of tests), behind the fleet-wide queue for heavy runs' \
     '            (tsc, typecheck, full or wide vitest, browser and mutation' \
     '            tests): ccrc test [--heavy|--light] -- <command>. --status' \
-    '            prints the slice and the queue. See README, "Test containment"'
+    '            prints the slice and the queue. See the manual, "Test containment"'
 }
 
 _usage_quiz_paragraph() {

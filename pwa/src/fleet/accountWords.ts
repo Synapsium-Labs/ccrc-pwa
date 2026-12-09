@@ -434,7 +434,7 @@ export const DOOR_NARROWED: { readonly [N in DoorNarrowing]: DoorNarrowed } = {
         'Reached from other devices, with https served by the box itself: then overlord expose duckdns, byo or ip, which '
           + 'gives the box an https address and turns sign-in on, and follow the steps it prints.',
         'Behind your own https proxy: then set CCRC_AUTH=on with CCRC_RP_ID and CCRC_ORIGIN (that https address) in '
-          + '~/.ccrc/ccrc.env, as the README\'s "The session gate" says, and restart the server.',
+          + '~/.ccrc/ccrc.env, as the manual\'s "The session gate" says, and restart the server.',
         `Used only at localhost on the box itself: ${LOCAL_ARMING}.`,
         OLD_COMMAND_NAMES,
       ],

@@ -13,8 +13,8 @@ and **follows a session across account/wrapper swaps**
 (the thing claude.ai's own app can't do). Weigh every feature by the loop it serves:
 spec → plan → subagent execution with per-PR review lenses + whole-branch pass → coordinated multi-wave programs.
 
-**`README.md` is the canonical system overview. This file is only the non-obvious operational rules
-— read the README for anything below in depth.** Deep design lives in `docs/superpowers/specs/` (esp.
+**The manual, `docs/manual/README.md`, is the canonical system overview (the root `README.md` is the front page).
+This file is only the non-obvious operational rules — read the manual for anything below in depth.** Deep design lives in `docs/superpowers/specs/` (esp.
 `2026-08-10-architecture-ddd-clean-solid.md`, `2026-08-07-build7-fleet-coordination-design.md`).
 
 ## Architecture: DDD, Clean Architecture, SOLID — all work follows them

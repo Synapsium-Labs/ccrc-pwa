@@ -15,6 +15,7 @@ import { SERVER_CAPS } from '../../../shared/api.js';
 import { RUNGS, RUNG_WORDS_NOT_YET_SHIPPED, rungNeeds } from '../../../shared/overlord-ladder.js';
 import { NOT_AN_ASK_CODES, OVERLORD_ACT_KIND_LIST, STATED_CLASSES, notAnAskText, overlordClassText, statedClassText } from '../../../shared/overlord.js';
 import { ALL, ccrcRoot, rel } from './helpers.js';
+import { MANUAL_PATH } from '../manualText.js';
 
 const SPEC = path.join(ccrcRoot, 'docs/superpowers/specs/2026-11-09-overlord-design.md');
 
@@ -195,6 +196,9 @@ const ASK_LIST_KNOWN_COPIES: Readonly<Record<string, readonly string[]>> = {
   'docs/superpowers/specs/2026-11-09-coordinator-autonomy-default-design.md': ['O2', 'O3', 'O4', 'O5', 'O6'],
   'docs/superpowers/specs/2026-11-09-overlord-design.md': ['O2', 'O4', 'O5'],
   'docs/superpowers/specs/2026-12-02-overlord-delegated-rulings-design.md': ['N8', 'O6'],
+  // Not a new copy: the README's "brought it to you" sentence, which the scan never read at the root, moved unchanged
+  // into the manual under docs/ (spec 2026-12-09-readme-rewrite-design.md §2.1).
+  [MANUAL_PATH]: ['O2', 'O6'],
 };
 const knownCopyText = (code: string): string =>
   fold(NOT_AN_ASK_CODES.includes(code as never) ? notAnAskText(code as never) : statedClassText(code as never));

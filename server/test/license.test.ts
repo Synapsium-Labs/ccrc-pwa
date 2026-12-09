@@ -117,7 +117,7 @@ describe('README states the notice, since no source file does', () => {
   });
 
   it('links the LICENSE file, so the full text is one click away', () => {
-    expect(readme()).toContain('(LICENSE)');
+    expect(readme()).toContain('(../../LICENSE)');
   });
 
   it('explains §13 — the clause that is the whole reason for choosing AGPL', () => {

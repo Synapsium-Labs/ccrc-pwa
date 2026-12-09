@@ -277,7 +277,7 @@ describe('ccrc: dispatch and usage', () => {
     expect(flat).toContain('for the operator alone, from a terminal outside any session; inside one it is refused');
     expect(r.stdout).not.toContain('each refuses');
     expect(flat).toContain('--repair|--migrate|--adopt|--restore|--rebuild');
-    expect(r.stdout).toContain('README,');
+    expect(r.stdout).toContain('See the manual,');
     expect(r.stdout.indexOf('  history   ')).toBeLessThan(r.stdout.indexOf('-h, --help'));
     expect(r.stdout).toMatch(/^ {2}watchdog {2}\(server\/both, Linux; run by ccrc-update-watchdog\.timer/m);
     // …and its `ip` arm (stage 5, S10) is discoverable from the same

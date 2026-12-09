@@ -431,10 +431,10 @@ onEach('ccrc auth: which box may run it', (p) => {
 
   it('refuses a non-loopback CCRC_HOST bind, and an undecidable one', async () => {
     const a = box('ccrc-auth-wild-', `CCRC_HOST=0.0.0.0\nCCRC_PORT=${PORT}\n`);
-    // Review 3971 R5 (A5): a bind and nothing else gets the README's remedy on `on` too, never the three expose arms.
+    // Review 3971 R5 (A5): a bind and nothing else gets the manual's remedy on `on` too, never the three expose arms.
     const onBind = await runTty(a.home, ['auth', 'on']);
     await expectRefused(a, onBind, bytes(envFile(a.home)), /CCRC_HOST=0\.0\.0\.0 in .* is not a value this verb can read as this machine only/);
-    expect(onBind.out).toMatch(/Bind it back to 127\.0\.0\.1 \(or remove the line\) and re-run, or arm it by hand \(the README's 'The session gate'\)/);
+    expect(onBind.out).toMatch(/Bind it back to 127\.0\.0\.1 \(or remove the line\) and re-run, or arm it by hand \(the manual's 'The session gate'\)/);
     expect(onBind.out).not.toMatch(/ccrc expose/);
     // Review 3934 A4: off names the bind, not un-exposing (there is nothing to un-expose).
     const offBind = await runTty(a.home, ['auth', 'off']);
@@ -466,7 +466,7 @@ onEach('ccrc auth: which box may run it', (p) => {
       const r = await runTty(b.home, ['auth', 'on']);
       await expectRefused(b, r, bytes(envFile(b.home)), /binds the server to a loopback address other than 127\.0\.0\.1/);
       expect(r.out).toContain(`CCRC_HOST=${host}`);
-      expect(r.out).toMatch(/the README's hand route \('The session gate'\)/);
+      expect(r.out).toMatch(/the manual's hand route \('The session gate'\)/);
     });
   }
 
@@ -661,7 +661,7 @@ onEach('ccrc auth off', () => {
     await expectRefused(b, r, armedAt(moved), /CCRC_ORIGIN holds http:\/\/localhost:\d+, which ccrc auth on wrote for port \d+ \(its marker line in .*ccrc\.env says so\)/);
     expect(r.out).toContain(`CCRC_ORIGIN holds http://localhost:${PORT}, which ccrc auth on wrote for port ${PORT}`);
     expect(r.out).toContain(`and CCRC_PORT is now ${moved}, so it is not the origin this verb would write today`);
-    expect(r.out).toContain(`To go on: set CCRC_PORT back to ${PORT}, run ccrc auth off, then change the port; or remove the lines by hand (the README's 'The session gate')`);
+    expect(r.out).toContain(`To go on: set CCRC_PORT back to ${PORT}, run ccrc auth off, then change the port; or remove the lines by hand (the manual's 'The session gate')`);
     expect(r.out).not.toMatch(/armed by hand for another address/);
     // The way on, followed: the port back, then off, which acts and proves.
     writeFileSync(envFile(b.home), armedAt(PORT));
@@ -931,7 +931,7 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
         await expectRefused(b, r, before, /ccrc\.service is not the unit file ccrc installs \(.*\/ccrc\/deploy\/ccrc\.service\), and this verb acts only on its own/);
         // Wave 190 A3: an update leaves a box already on its version alone, so it is no way on; ccrc install always
         // lands the tree's file and reloads systemd. Fix round 1 (R2): it names the role, and this box records none.
-        expect(r.out).toMatch(/To go on: ccrc install --role <role> puts the shipped file back and reloads systemd \(an update does not, on a box already on its version; this box records no role, and a bare install takes role both\); or set the keys by hand \(the README's 'The session gate'\)/);
+        expect(r.out).toMatch(/To go on: ccrc install --role <role> puts the shipped file back and reloads systemd \(an update does not, on a box already on its version; this box records no role, and a bare install takes role both\); or set the keys by hand \(the manual's 'The session gate'\)/);
         expect(r.out).not.toMatch(/or an update, puts/);
         expect(r.out).not.toMatch(/0\.0\.0\.0|RestartSec/);
       }
@@ -944,7 +944,7 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
   // printed line, so nothing of the file's content can ride along.
   const ownLine = (h: string, fix: string, sub = 'on'): string =>
     `ccrc: auth ${sub}: ${installed(h)} is not the unit file ccrc installs (${join(h, 'ccrc', 'deploy', 'ccrc.service')}), and this `
-    + `verb acts only on its own. To go on: ${fix}; or set the keys by hand (the README's 'The session gate'). Nothing was changed.`;
+    + `verb acts only on its own. To go on: ${fix}; or set the keys by hand (the manual's 'The session gate'). Nothing was changed.`;
   const printed = (out: string): string => out.replace(/\r/g, '').trim();
   // Review 4061 C1: `both` is the other word the clamp prints, so it has a row of its own (the mutant that drops it from
   // the clamp was green without one); `server` and `both`, on and off alike.
@@ -1018,7 +1018,7 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
       const r = await runTty(c.home, ['auth', sub]);
       await expectRefused(c, r, bytes(envFile(c.home)),
         /systemctl --user show did not say whether systemd loaded .*ccrc\.service as it is now \(NeedDaemonReload\), so what the restart would apply was not measured/);
-      expect(r.out).toMatch(/To go on: this systemd does not answer NeedDaemonReload, so this verb cannot prove the unit on this box; set the keys by hand \(the README's 'The session gate'\)\. Nothing was changed\./);
+      expect(r.out).toMatch(/To go on: this systemd does not answer NeedDaemonReload, so this verb cannot prove the unit on this box; set the keys by hand \(the manual's 'The session gate'\)\. Nothing was changed\./);
       expect(r.out).not.toMatch(/daemon-reload/);
     }
   });
@@ -1065,7 +1065,7 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
       await expectRefused(b, r, bytes(envFile(b.home)),
         /systemctl --user show did not say whether systemd made ccrc\.service from another source \(SourcePath\), so what the restart would apply was not measured/);
       // Fix round 2 (R3): a reload cannot make the manager print a property it left out, so the way on is the hand route.
-      expect(r.out).toMatch(/To go on: this systemd does not answer SourcePath, so this verb cannot prove the unit on this box; set the keys by hand \(the README's 'The session gate'\)\. Nothing was changed/);
+      expect(r.out).toMatch(/To go on: this systemd does not answer SourcePath, so this verb cannot prove the unit on this box; set the keys by hand \(the manual's 'The session gate'\)\. Nothing was changed/);
       expect(r.out).not.toMatch(/daemon-reload/);
     }
   });
@@ -1093,7 +1093,7 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
         await expectRefused(b, r, bytes(envFile(b.home)),
           /systemctl --user show did not say which file systemd loaded for ccrc\.service \(FragmentPath\), so what the restart would apply was not measured/);
         // Wave 193 C6: a reload does not make systemd name a file, so the way on names the hand route, never the reload.
-        expect(r.out).toMatch(/To go on: this systemd names no file it loaded for ccrc\.service, and a reload does not make it name one, so this verb cannot prove the unit on this box; set the keys by hand \(the README's 'The session gate'\)\. Nothing was changed\./);
+        expect(r.out).toMatch(/To go on: this systemd names no file it loaded for ccrc\.service, and a reload does not make it name one, so this verb cannot prove the unit on this box; set the keys by hand \(the manual's 'The session gate'\)\. Nothing was changed\./);
         expect(r.out).not.toMatch(/daemon-reload/);
       }
     }
@@ -1117,7 +1117,7 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
     await expectRefused(b, r, bytes(envFile(b.home)),
       /ccrc\/deploy\/ccrc\.service, the unit file ccrc installs, cannot be read, so whether .* is that file was not measured/);
     // Wave 204 (review 4366 F2): with a way on, the hand route, as on a Mac.
-    expect(r.out).toMatch(/To go on: set the keys by hand \(the README's 'The session gate'\)\. Nothing was changed\./);
+    expect(r.out).toMatch(/To go on: set the keys by hand \(the manual's 'The session gate'\)\. Nothing was changed\./);
   });
 
   // Wave 201 item 4: the installed unit's type is held where it is compared. The compare followed a link to an equal
@@ -1174,7 +1174,7 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
   // Wave 204 (review 4366 F2, F9): the compare's three arms that named no way on now name one, and the first check
   // prints it whatever the arm. The tree's file and the unit at mode 000 reach the first check; the unit readable and
   // the tree's file at mode 000, cmp missing and cmp failing reach the later one.
-  const HAND = /To go on: set the keys by hand \(the README's 'The session gate'\)\. Nothing was changed\./;
+  const HAND = /To go on: set the keys by hand \(the manual's 'The session gate'\)\. Nothing was changed\./;
   const treeUnit = (h: string): string => join(h, 'ccrc', 'deploy', 'ccrc.service');
   it.skipIf(process.getuid?.() === 0)('refuses at the first check with the hand route when the unit and the tree\'s unit file cannot be read', async () => {
     const b = box('ccrc-auth-own-unread-tree-', portLines());
@@ -1201,7 +1201,7 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
     const b = box('ccrc-auth-own-nocmp-', portLines());
     const r = await runTty(b.home, ['auth', 'on'], { PATH: `${join(b.home, '.local', 'bin')}:${pathWithout(b.home, 'cmp')}` });
     await expectRefused(b, r, bytes(envFile(b.home)), /cmp is not on PATH, so whether .* is .* was not measured/);
-    expect(r.out).toMatch(/To go on: put cmp on PATH \(it ships with diffutils\) and re-run; or set the keys by hand \(the README's 'The session gate'\)\. Nothing was changed\./);
+    expect(r.out).toMatch(/To go on: put cmp on PATH \(it ships with diffutils\) and re-run; or set the keys by hand \(the manual's 'The session gate'\)\. Nothing was changed\./);
     // The way on, run: the same box with cmp on PATH again.
     const again = await runTty(b.home, ['auth', 'on']);
     expect(again.code, again.out).toBe(0);
@@ -1580,7 +1580,7 @@ describe('ccrc auth: the helper that offers the verb, function by function (wave
     const r = asFunction('darwin', ['d="$HOME/jobs"; mkdir -p "$d"; printf x > "$d/$(_svc_label ccrc.service).plist"',
       '_inst_plist_server() { return 1; }', '_auth_job_cmp "$d" ""; echo "rc=$? why=$AUO_WHY fix=$AUO_FIX" >&2'].join('\n'));
     expect(r.err).toMatch(/rc=2 why=the job ccrc installs could not be printed here, so whether .*\.plist is that job was not measured fix=\S/);
-    expect(r.err).toContain("set the keys by hand (the README's 'The session gate')");
+    expect(r.err).toContain("set the keys by hand (the manual's 'The session gate')");
   });
 
   // Wave 204 (review 4366 F3): one exit code for one cause on both platforms. A link, or anything at the path that is not
@@ -1857,7 +1857,7 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
       const r = await runTty(b.home, ['auth', 'on']);
       await expectRefused(b, r, bytes(envFile(b.home)),
         /app\.ccrc\.ccrc\.plist cannot be read, so whether it is the job ccrc installs was not measured/);
-      expect(r.out).toMatch(/To go on: ccrc install --role <role> writes the shipped job in its place and loads it into launchd .*; or set the keys by hand \(the README's 'The session gate'\)/);
+      expect(r.out).toMatch(/To go on: ccrc install --role <role> writes the shipped job in its place and loads it into launchd .*; or set the keys by hand \(the manual's 'The session gate'\)/);
     } finally { chmodSync(macJobFile(b.home), 0o644); }
   });
 
@@ -1869,7 +1869,7 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
     for (const sub of ['on', 'off']) {
       const r = await runTty(b.home, ['auth', sub]);
       await expectRefused(b, r, bytes(envFile(b.home)), MAC_NOTFILE);
-      expect(r.out).toMatch(/To go on: take it away, then ccrc install --role <role> writes the shipped job in its place and loads it into launchd .*; or set the keys by hand \(the README's 'The session gate'\)/);
+      expect(r.out).toMatch(/To go on: take it away, then ccrc install --role <role> writes the shipped job in its place and loads it into launchd .*; or set the keys by hand \(the manual's 'The session gate'\)/);
     }
   });
 
@@ -2124,7 +2124,7 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
       for (const sub of ['on', 'off']) {
         const r = await runTty(b.home, ['auth', sub]);
         await expectRefused(b, r, bytes(envFile(b.home)), odd(`a block no measured print held${named}`));
-        expect(r.out).toContain("To go on: this verb cannot prove the job on this box until a print holding that block is measured: set the keys by hand (the README's 'The session gate'), and report the block's name (never the print, which holds values) in a ccrc issue, so it can be measured.");
+        expect(r.out).toContain("To go on: this verb cannot prove the job on this box until a print holding that block is measured: set the keys by hand (the manual's 'The session gate'), and report the block's name (never the print, which holds values) in a ccrc issue, so it can be measured.");
         expect(r.out).not.toMatch(/\/tmp\/evil|\x1b\[2J|Events/);
       }
     });
@@ -2579,8 +2579,8 @@ onEach('ccrc auth: every refusal before the write (review 3934 F4)', (p) => {
     await expectRefused(b, r, bytes(envFile(b.home)), /update\.lock cannot be taken \(flock is not on PATH\)/);
     // Wave 193 c: on a Mac the way on is the install's own (Homebrew's flock).
     expect(r.out).toMatch(PLAT === 'darwin'
-      ? /Install it \(brew install flock, as ccrc install asks on a Mac\) and re-run, or set the keys by hand \(the README's 'The session gate'\)/
-      : /Put flock on PATH and re-run, or set the keys by hand \(the README's 'The session gate'\)/);
+      ? /Install it \(brew install flock, as ccrc install asks on a Mac\) and re-run, or set the keys by hand \(the manual's 'The session gate'\)/
+      : /Put flock on PATH and re-run, or set the keys by hand \(the manual's 'The session gate'\)/);
   });
 
   it('refuses when the lock cannot be opened (update.lock is a directory) as not measured', async () => {

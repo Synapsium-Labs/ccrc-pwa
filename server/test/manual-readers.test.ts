@@ -11,6 +11,10 @@
 //
 // A new file that names the README fails here until its author picks one. When unsure, it follows the manual.
 //
+// The third group is D-9519: two groups left every test that writes a fixture repository's README.md (64 files when
+// the README moved) with no place but a false one, so the guard sorts them by reason instead. It also reads the test
+// roots' helpers, not only their `*.test.ts(x)` files, since a helper can read the README for the tests that use it.
+//
 // KNOWN WIDTH: a file outside the three test roots, a name built some other way (from a variable holding `README`,
 // say), and a file that imports `manualText` and ALSO reads the root README by name are not caught; the sort read each
 // file once, and a test that reads the front page for manual content goes red on a positive pin.

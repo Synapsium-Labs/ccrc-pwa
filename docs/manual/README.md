@@ -802,7 +802,7 @@ add the exposed origin to a phone's home screen — Android Chrome / iOS
 Safari — for the standalone, installable app. The full
 choreography — prerequisites, the sudo ceremony, the expected doctor
 transcript, the phone proof — is step 11 of
-[`docs/superpowers/specs/2026-08-19-stage2-vm-gate-runbook.md`](docs/superpowers/specs/2026-08-19-stage2-vm-gate-runbook.md).
+[`docs/superpowers/specs/2026-08-19-stage2-vm-gate-runbook.md`](../superpowers/specs/2026-08-19-stage2-vm-gate-runbook.md).
 
 ## Releases — install from an artifact, update, uninstall
 
@@ -1597,10 +1597,10 @@ traps it can actually hit, and that list is not a PSL and must not become one. A
 changing it makes existing passkeys fail **loudly** ("re-enrol"), which is the
 intended way for a rename to behave. Full key-by-key documentation, including
 the path overrides and the `Secure`-cookie opt-out, is in
-[`deploy/ccrc.env.example`](deploy/ccrc.env.example); the step-by-step arming
+[`deploy/ccrc.env.example`](../../deploy/ccrc.env.example); the step-by-step arming
 procedure and the operator runbooks (lost device, corrupt secret, disarming) are
 step 10 of
-[`docs/superpowers/specs/2026-08-19-stage2-vm-gate-runbook.md`](docs/superpowers/specs/2026-08-19-stage2-vm-gate-runbook.md).
+[`docs/superpowers/specs/2026-08-19-stage2-vm-gate-runbook.md`](../superpowers/specs/2026-08-19-stage2-vm-gate-runbook.md).
 
 <!-- ORDER-PINNED PASSAGE. `server/test/box-token-census.test.ts` reads the number
      words in the paragraph below and asserts them IN SEQUENCE, so this paragraph
@@ -5327,7 +5327,7 @@ promising a sweep that will never come. What changed is that the route now
 answers `409 run-open`, naming the runs, when a run still claims the workspace;
 the sheet renders that and offers **Archive anyway**, which sends `force`. The
 operator's own hands stay able to do it; they just have to mean it. See
-[`docs/superpowers/programs/TEMPLATE.md`](docs/superpowers/programs/TEMPLATE.md)
+[`docs/superpowers/programs/TEMPLATE.md`](../superpowers/programs/TEMPLATE.md)
 for the wave-handoff ledger a program keeps beside its hold.
 
 ## Fleet coordination
@@ -9608,7 +9608,7 @@ Copyright (C) 2026 Synapsium Labs.
 
 Overlord is free software: you can redistribute it and/or modify it under the terms of the
 **GNU Affero General Public License, version 3**, as published by the Free Software
-Foundation. The full text is in [`LICENSE`](LICENSE).
+Foundation. The full text is in [`LICENSE`](../../LICENSE).
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
 without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.

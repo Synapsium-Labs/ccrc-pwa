@@ -11718,7 +11718,7 @@ export const MAIL_REPLAY_MS = 600_000;
 export const STALL_LEVEL_TEXT = {
   off: {
     label: 'Off',
-    does: "The stall watch does not run: nothing is checked, recorded or sent. The mail gate stays as the fleet box's files set it. For a stop that survives a rollback or a lost setting, use the fleet box's kill switch (README: Fleet coordination, The stall watch).",
+    does: "The stall watch does not run: nothing is checked, recorded or sent. The mail gate stays as the fleet box's files set it. For a stop that survives a rollback or a lost setting, use the fleet box's kill switch (the manual: Fleet coordination, The stall watch).",
   },
   log: {
     label: 'Log only',
