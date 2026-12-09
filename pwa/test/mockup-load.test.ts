@@ -5,8 +5,10 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOCS_CLASS_CAP, contentClass, docsApi, type DocPin, type DocsEntry } from '../../shared/docs';
+import { EXPORT_MISSING_SENTENCE } from '../src/docs/docsText';
 import { createFetchQueue, DOCS_PWA_FETCH_CONCURRENCY } from '../src/docs/fetchQueue';
-import { loaderUnfit } from '../src/docs/mockup/census';
+import { loaderUnfit, originsOf } from '../src/docs/mockup/census';
+import { buildMockupSnapshot } from '../src/docs/mockup/exportMockup';
 import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
 import { LISTED_FILES, type ListedFile } from '../src/docs/mockup/libraries';
 import {
@@ -196,6 +198,18 @@ describe('extractMockupRefs: the element table, in DOM order (base 5.6.3)', () =
     const { ex } = extract("<svg><script>import('https://cdn.example/lib.js')</script></svg><script>import('https://other.example/x.js')</script>");
     expect(ex.scriptTexts).toEqual(["import('https://cdn.example/lib.js')", "import('https://other.example/x.js')"]);
     expect(ex.refs).toEqual([]);
+  });
+
+  // Closeout wave 115 (LIB-1 review 1, F4): the census strips only the listed addresses the console writes in. An inline module
+  // whose text holds `<!--` is left as written, so its listed import is demoted to `html-comment` and its address stays in the
+  // census text, where Load external still offers its host; a literal dynamic import (no site) keeps its listed row and is stripped.
+  it('an inline module holding <!-- that imports a listed address: the row is html-comment and the census text still holds the address', () => {
+    const three = 'https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js';
+    const html = `<script type="module">/* <!-- */ import * as T from '${three}';</script>`;
+    const { doc, ex } = extract(html);
+    expect(ex.refs.map((r) => [r.raw, r.unread])).toEqual([[three, 'html-comment']]);
+    expect(planMockupPage(doc, PAGE_BASE, ctxOf([])).plan.rows[0]!.verdict).toEqual({ v: 'unsupported', why: 'html-comment' });
+    expect(ex.scriptTexts).toEqual([`/* <!-- */ import * as T from '${three}';`]);
   });
 
   it('adopts nothing into the live document', () => {
@@ -736,7 +750,7 @@ describe('LIB.2: a listed library written in', () => {
   };
 
   /** A listed reader over `texts`: `wrong` files answer a digest their text does not have; `down` files' chunks do not load. */
-  function listedReader(texts: Record<string, string>, o: { wrong?: readonly string[]; down?: readonly string[] } = {}) {
+  function listedReader(texts: Record<string, string>, o: { wrong?: readonly string[]; down?: readonly string[]; upper?: boolean } = {}) {
     const asked: string[] = [];
     const reader: MockupListedReader = {
       text: async (f) => {
@@ -746,7 +760,10 @@ describe('LIB.2: a listed library written in', () => {
         if (t === undefined) throw new Error(`no text for ${f.file}`);
         return t;
       },
-      digest: async (f) => sha256(`${texts[f.file] ?? ''}${o.wrong?.includes(f.file) === true ? 'x' : ''}`),
+      digest: async (f) => {
+        const d = sha256(`${texts[f.file] ?? ''}${o.wrong?.includes(f.file) === true ? 'x' : ''}`);
+        return o.upper === true ? d.toUpperCase() : d;
+      },
     };
     return { reader, asked };
   }
@@ -754,7 +771,10 @@ describe('LIB.2: a listed library written in', () => {
   /** The page through the real pipeline, as the viewer runs it, with `files` as its siblings and `texts` as the listed files. */
   async function listedRun(
     html: string,
-    o: { texts?: Record<string, string>; wrong?: readonly string[]; down?: readonly string[]; files?: Record<string, string>; extra?: readonly HttpsOrigin[] } = {},
+    o: {
+      texts?: Record<string, string>; wrong?: readonly string[]; down?: readonly string[]; upper?: boolean;
+      files?: Record<string, string>; extra?: readonly HttpsOrigin[];
+    } = {},
   ) {
     const parsed = parseMockup(html);
     if (!parsed.ok) throw new Error('refused by the pre-scan');
@@ -781,6 +801,7 @@ describe('LIB.2: a listed library written in', () => {
     expect(scripts).toHaveLength(1);
     expect(scripts[0]!.hasAttribute('src')).toBe(false);
     expect(scripts[0]!.hasAttribute('integrity')).toBe(false);
+    expect(scripts[0]!.hasAttribute('crossorigin')).toBe(false); // meaningless on an inline script (closeout wave 115, F5)
     expect(r.asked).toEqual(['dist/chart.umd.min.js']);
   });
 
@@ -792,14 +813,386 @@ describe('LIB.2: a listed library written in', () => {
     expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why: 'digest' });
     const page = r.build.ok ? r.build.page : '';
     expect(page).not.toContain('window.Chart');
-    const el = [...r.out.querySelectorAll('script[src]')].find((s) => s.getAttribute('src') === CHART);
-    expect(el?.getAttribute('integrity')).toBe('sha384-abc');
+    // Closeout wave 115 (the coordinator's ruling on point 1, F5): the failed file's element is written empty, never kept with
+    // its src, so a confirmed host cannot make the browser fetch the address unchecked (the F5 cases below).
+    expect([...r.out.querySelectorAll('script[src]')].find((s) => s.getAttribute('src') === CHART)).toBeUndefined();
+    expect(page).not.toContain('sha384-abc');
+  });
+
+  // Closeout wave 115 (LIB-1 review 1, F11): nothing unchecked is answered where this origin cannot hash, and the compare of
+  // the digest is case-insensitive.
+  it('no crypto.subtle on this origin: a listed file reads listed-failed digest and nothing is written for it', async () => {
+    vi.stubGlobal('crypto', { subtle: undefined });
+    try {
+      const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body></body></html>`);
+      expect(r.result.plan.rows[0]!.verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why: 'digest' });
+      expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why: 'digest' });
+      expect(r.build.ok && r.build.page).not.toContain('window.Chart');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a digest in upper-case hex still checks: the file is written in', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body></body></html>`, { upper: true });
+    expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed', file: file('dist/chart.umd.min.js') });
+    expect(r.build.ok && r.build.page).toContain('window.Chart');
   });
 
   it('a chunk that does not load answers listed-failed load and writes nothing', async () => {
     const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body></body></html>`, { down: ['dist/chart.umd.min.js'] });
     expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why: 'load' });
     expect(r.build.ok && r.build.page).not.toContain('window.Chart');
+  });
+
+  // Closeout wave 115 (the coordinator's rulings on point 1, F5, calls 4372, 4452 and 4477): once a listed file has failed on a
+  // page (its copy could not be loaded or checked), whatever hosts the reader confirmed, the built page holds (a) no `script`,
+  // HTML or SVG, and no `link` of any `rel` that names it, and (b) a null import map entry (which the browser answers as
+  // blocked) for every specifier the planner read for its address and every bare name the page's prefix keys resolve to it.
+  // The state: the listed file failed, the page also names an UNLISTED file on the same CDN host (which Load external offers),
+  // and the build is given that host as a confirmed extra origin. Outside the rule, each a stated limit: an image, a font, CSS
+  // that is not a `link` and a fetch keep their elements; an import in a script the planner does not read is left as written;
+  // an HTML `script` `src`, a specifier and a map value are matched by exact text; what a page's own script builds at run time
+  // (design T13).
+  describe('a listed file that failed: no script or link names it and every import the planner read of it is nulled, though its host is confirmed (F5)', () => {
+    const HOST = ['https://cdn.jsdelivr.net' as HttpsOrigin];
+    const FONT = `${CDN}/three@0.185.1/examples/jsm/loaders/FontLoader.js`;
+    const PLUGIN = `${CDN}/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js`;
+    const ORBIT = 'examples/jsm/controls/OrbitControls.js';
+    const ORBIT_URL = `${CDN}/three@0.185.1/${ORBIT}`;
+    const DESIGN_MAP = '<script type="importmap">{ "imports": {\n'
+      + `  "three": "${THREE}",\n  "three/addons/": "${CDN}/three@0.185.1/examples/jsm/"\n} }</script>`;
+    /** Both reasons a listed file fails: its chunk does not load (`load`), its text does not match its digest (`digest`). */
+    const REASONS = [['load', 'down'], ['digest', 'wrong']] as const;
+    const failing = (why: 'load' | 'digest', files: string[]) => (why === 'load' ? { down: files, extra: HOST } : { wrong: files, extra: HOST });
+    const importsOf = (r: Awaited<ReturnType<typeof listedRun>>) => (r.map?.imports ?? {}) as Record<string, string | null>;
+    /** The specifier is blocked in the written map: present, and JSON null. */
+    const isBlocked = (r: Awaited<ReturnType<typeof listedRun>>, specifier: string): boolean => {
+      const imports = importsOf(r);
+      return Object.prototype.hasOwnProperty.call(imports, specifier) && imports[specifier] === null;
+    };
+    const srcsNaming = (r: Awaited<ReturnType<typeof listedRun>>, address: string): Element[] =>
+      [...r.out.querySelectorAll('script')].filter((s) => s.getAttribute('src') === address);
+
+    it.each(REASONS)('%s: a classic <script src> of a failed listed file is written empty: no src, no integrity, no crossorigin, no text', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head><script src="${CHART}" integrity="sha384-abc" crossorigin="anonymous"></script>`
+        + `<script src="${PLUGIN}"></script></head><body></body></html>`, failing(why, ['dist/chart.umd.min.js']));
+      expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why });
+      expect(builtRow(r, PLUGIN).verdict).toMatchObject({ v: 'external' });
+      expect(srcsNaming(r, CHART)).toEqual([]);
+      const page = r.build.ok ? r.build.page : '';
+      expect(page).not.toContain(`src="${CHART}"`);
+      expect(page).not.toContain('sha384-abc');
+      // The unlisted file's own element is as the page wrote it: its fetch is the reader's confirmed choice.
+      expect(srcsNaming(r, PLUGIN)).toHaveLength(1);
+      // The emptied element is still there (the page's script order is kept), and holds nothing.
+      const scripts = [...r.out.querySelectorAll('script')].filter((s) => !s.hasAttribute('src') && !s.hasAttribute('type'));
+      expect(scripts.filter((s) => s.textContent === '').length).toBeGreaterThanOrEqual(1);
+      expect(scripts.some((s) => s.hasAttribute('crossorigin'))).toBe(false);
+    });
+
+    it.each(REASONS)('%s: a module <script src> of a failed listed file is written empty too', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head><script type="module" src="${THREE}" integrity="sha384-c" crossorigin></script>`
+        + `<script type="module" src="${FONT}"></script></head><body></body></html>`, failing(why, ['build/three.module.min.js']));
+      expect(builtRow(r, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(srcsNaming(r, THREE)).toEqual([]);
+      expect(r.build.ok && r.build.page).not.toContain('sha384-c');
+      // The emptied element survives: a module script with no `src` and no text (the page's script order is kept).
+      expect([...r.out.querySelectorAll('script')].filter((s) => s.getAttribute('type') === 'module' && !s.hasAttribute('src') && s.textContent === '')).toHaveLength(1);
+      expect(srcsNaming(r, FONT)).toHaveLength(1);
+    });
+
+    it.each(REASONS)('%s: an inline module\'s static import of the address is mapped to null, and its text stays as written', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">import * as T from '${THREE}';\n`
+        + `import { FontLoader } from '${FONT}';</script></body></html>`, failing(why, ['build/three.module.min.js']));
+      expect(builtRow(r, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(isBlocked(r, THREE)).toBe(true);
+      expect(isBlocked(r, FONT)).toBe(false);
+      expect([...r.out.querySelectorAll('script[type=module]')].map((s) => s.textContent).join('\n')).toContain(`from '${THREE}'`);
+    });
+
+    it.each(REASONS)('%s: a literal dynamic import() of the address is mapped to null', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head></head><body><script>window.go = () => import('${THREE}');\n`
+        + `window.font = () => import('${FONT}');</script></body></html>`, failing(why, ['build/three.module.min.js']));
+      expect(builtRow(r, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(isBlocked(r, THREE)).toBe(true);
+      expect(isBlocked(r, FONT)).toBe(false);
+    });
+
+    it.each(REASONS)('%s: an addon imported through the page\'s prefix is mapped to null by the bare name the page wrote', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head>${DESIGN_MAP}</head><body><script type="module">\n`
+        + "import * as THREE from 'three';\nimport { OrbitControls } from 'three/addons/controls/OrbitControls.js';\n"
+        + "import { FontLoader } from 'three/addons/loaders/FontLoader.js';</script></body></html>", failing(why, [ORBIT]));
+      expect(builtRow(r, ORBIT_URL).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(builtRow(r, FONT).verdict).toMatchObject({ v: 'external' });
+      expect(isBlocked(r, 'three/addons/controls/OrbitControls.js')).toBe(true);
+      // The unlisted addon through the same prefix is the reader's to confirm: not blocked, resolved by the page's prefix.
+      expect(isBlocked(r, 'three/addons/loaders/FontLoader.js')).toBe(false);
+      expect(importsOf(r)['three/addons/']).toBe(`${CDN}/three@0.185.1/examples/jsm/`);
+      // three.js itself is held, so the page's own name for it stands.
+      expect(importsOf(r).three?.startsWith(JS)).toBe(true);
+    });
+
+    it.each(REASONS)('%s: a literal dynamic import() of the addon by its bare name through the prefix is mapped to null by that name', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head>${DESIGN_MAP}</head><body><script type="module">`
+        + `const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');</script></body></html>`, failing(why, [ORBIT]));
+      expect(builtRow(r, ORBIT_URL).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(isBlocked(r, 'three/addons/controls/OrbitControls.js')).toBe(true);
+    });
+
+    it.each(REASONS)('%s: the page\'s own map entry for a failed listed address is not written, so its name resolves to nothing', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}","font":"${FONT}"}}</script></head>`
+        + "<body><script type=\"module\">import * as T from 'three';</script></body></html>", failing(why, ['build/three.module.min.js']));
+      expect(builtRow(r, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      const imports = importsOf(r);
+      expect(imports.three ?? null).toBeNull();
+      expect(Object.values(imports)).not.toContain(THREE);
+      expect(imports.font).toBe(FONT);
+    });
+
+    it.each(REASONS)('%s: a sibling module\'s static import of the address is mapped to null, and a classic sibling\'s dynamic import too', async (why) => {
+      const module = await listedRun('<!doctype html><html><head><script type="module" src="./m.js"></script></head><body></body></html>', {
+        ...failing(why, ['build/three.module.min.js']), files: { 'm.js': `import * as T from '${THREE}';\nexport { T };\n` },
+      });
+      expect(builtRow(module, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(isBlocked(module, THREE)).toBe(true);
+      const classic = await listedRun(SIBLING_PAGE, { ...failing(why, ['build/three.module.min.js']), files: SIBLING });
+      expect(builtRow(classic, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(isBlocked(classic, THREE)).toBe(true);
+    });
+
+    it('a block the cap cannot hold is the cut: the row is skipped over-budget, as a listed row\'s write is', async () => {
+      // The block is charged as any build entry is (a new map, its key and `null`), so a page that fits only without it is cut.
+      const html = (pad: number): string => `<!doctype html><html><head></head><body><!--${'x'.repeat(pad)}--><script type="module">import * as T from '${THREE}';</script></body></html>`;
+      const fits = await listedRun(html(0), failing('load', ['build/three.module.min.js']));
+      expect(isBlocked(fits, THREE)).toBe(true);
+      const fitsChars = fits.build.ok ? fits.build.page.length : 0;
+      const over = await listedRun(html(MOCKUP_MAX_SRCDOC_CHARS - fitsChars + 50), failing('load', ['build/three.module.min.js']));
+      if (!over.build.ok) throw new Error('the build was refused');
+      expect(builtRow(over, THREE).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+      expect(isBlocked(over, THREE)).toBe(false);
+      // The reference then stands unblocked, so with scripts run the page is not framed at all (`loaderUnfit`).
+      expect(loaderUnfit(over.result.plan.rows, over.build.plan.rows)).toBe('page');
+      expect(over.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+    }, 120_000); // a page of the cap's own size, a few seconds a build
+
+    // Closeout wave 115 (calls 4452 and 4477): the forms the rule above covers beyond a `src` and a read import, each for both
+    // reasons with a control where nothing failed, and the forms outside it that keep their elements.
+    type Run = Awaited<ReturnType<typeof listedRun>>;
+    /** The elements of kind `tag` in the built page with an attribute (any namespace) whose value is exactly `address`. */
+    const naming = (r: Run, address: string, tag: string): Element[] =>
+      [...r.out.querySelectorAll(tag)].filter((el) => [...el.attributes].some((a) => a.value === address));
+    const rowsNaming = (r: Run, raw: string) => (r.build.ok ? r.build.plan.rows : []).filter((x) => x.ref.raw === raw);
+
+    // F1: an SVG `script`'s `href` or `xlink:href` is a reference the browser fetches once the host is confirmed.
+    const SVG_FORMS = [
+      ['href', (a: string): string => `<svg><script href="${a}"></script></svg>`],
+      ['xlink:href', (a: string): string => `<svg xmlns:xlink="http://www.w3.org/1999/xlink"><script xlink:href="${a}"></script></svg>`],
+    ] as const;
+
+    it.each(REASONS)('%s: an SVG <script> naming a failed listed address by href or by xlink:href loses that attribute', async (why) => {
+      for (const [form, svg] of SVG_FORMS) {
+        const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body>${svg(CHART)}</body></html>`,
+          failing(why, ['dist/chart.umd.min.js']));
+        expect(builtRow(r, CHART).verdict, form).toMatchObject({ v: 'listed-failed', why });
+        expect(naming(r, CHART, '*'), form).toEqual([]);
+        // Only the attribute goes: the element, and so the page's markup, stays.
+        expect(r.out.querySelectorAll('svg script'), form).toHaveLength(1);
+      }
+    });
+
+    it.each(SVG_FORMS)('control, %s: the same file not failed keeps its SVG <script> attribute as written', async (form, svg) => {
+      const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body>${svg(CHART)}</body></html>`, { extra: HOST });
+      expect(builtRow(r, CHART).verdict).toMatchObject({ v: 'listed' });
+      expect(naming(r, CHART, 'svg script'), form).toHaveLength(1);
+    });
+
+    // F2: a `link` that is not a stylesheet is kept as written (the census still lists it), so its request would leave.
+    const LINKS = `<link rel="modulepreload" href="${THREE}"><link rel="preload" as="script" href="${CHART}"><link rel="prefetch" href="${CHART}">`;
+    const LINK_PAGE = `<!doctype html><html><head><script src="${CHART}"></script><script type="module" src="${THREE}"></script>${LINKS}`
+      + `<link rel="preload" as="script" href="${PLUGIN}"></head><body></body></html>`;
+
+    it.each(REASONS)('%s: a modulepreload, a preload as script and a prefetch link naming a failed listed address are removed', async (why) => {
+      const r = await listedRun(LINK_PAGE, failing(why, ['dist/chart.umd.min.js', 'build/three.module.min.js']));
+      expect(builtRow(r, CHART).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(builtRow(r, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(naming(r, THREE, 'link')).toEqual([]);
+      expect(naming(r, CHART, 'link')).toEqual([]);
+      // An unlisted address's link is the reader's to confirm: it stays as written.
+      expect(naming(r, PLUGIN, 'link')).toHaveLength(1);
+      expect(r.out.querySelectorAll('link')).toHaveLength(1);
+    });
+
+    it.each(REASONS)('%s: a file that failed as an import of another listed file loses a link and an SVG <script> attribute naming it', async (why) => {
+      // three.js's module imports its core file; the core fails, so the module's row is listed-failed with the core's word, and the
+      // core itself, named by no row of its own, is blocked through the loader's own record.
+      const CORE = `${CDN}/three@0.185.1/build/three.core.min.js`;
+      const r = await listedRun(`<!doctype html><html><head><script type="module" src="${THREE}"></script><link rel="modulepreload" href="${CORE}">`
+        + `</head><body><svg><script href="${CORE}"></script></svg></body></html>`, failing(why, ['build/three.core.min.js']));
+      expect(builtRow(r, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(naming(r, CORE, '*')).toEqual([]);
+      expect(r.out.querySelectorAll('svg script')).toHaveLength(1);
+    });
+
+    it('control: the same links with nothing failed stay as written', async () => {
+      const r = await listedRun(LINK_PAGE, { extra: HOST });
+      expect(builtRow(r, CHART).verdict).toMatchObject({ v: 'listed' });
+      expect(naming(r, THREE, 'link')).toHaveLength(1);
+      expect(naming(r, CHART, 'link')).toHaveLength(2);
+      expect(r.out.querySelectorAll('link')).toHaveLength(4);
+    });
+
+    // Fix round 2 (call 4477), F1: every `link` naming a failed listed address goes, whatever its rel list holds. A stylesheet
+    // link keeps its census row, which reads `listed-failed`, since its element is gone.
+    const STYLE_LINKS = [
+      ['stylesheet', `<link rel="stylesheet" href="${CHART}">`],
+      ['stylesheet modulepreload', `<link rel="stylesheet modulepreload" href="${CHART}">`],
+      [' Stylesheet preload', `<link rel=" Stylesheet preload" as="script" href="${CHART}">`],
+    ] as const;
+    const styleRows = (r: Run, raw: string) => rowsNaming(r, raw).filter((x) => x.ref.kind === 'css');
+    const stylePage = (link: string): string =>
+      `<!doctype html><html><head><script src="${CHART}"></script>${link}<script src="${PLUGIN}"></script></head><body></body></html>`;
+
+    it.each(REASONS)('%s: a link whose rel list holds stylesheet, alone or with a preload, naming a failed listed address is removed, its row listed-failed', async (why) => {
+      for (const [rel, link] of STYLE_LINKS) {
+        const r = await listedRun(stylePage(link), failing(why, ['dist/chart.umd.min.js']));
+        expect(naming(r, CHART, 'link'), rel).toEqual([]);
+        expect(styleRows(r, CHART).map((x) => x.verdict.v), rel).toEqual(['listed-failed']);
+      }
+    });
+
+    it('control: the same stylesheet links with nothing failed stay as written, their rows external', async () => {
+      for (const [rel, link] of STYLE_LINKS) {
+        const r = await listedRun(stylePage(link), { extra: HOST });
+        expect(naming(r, CHART, 'link'), rel).toHaveLength(1);
+        expect(styleRows(r, CHART).map((x) => x.verdict.v), rel).toEqual(['external']);
+      }
+    });
+
+    // F2: a `link` and an SVG `script` are resolved as a browser resolves them, and a browser drops the `#fragment` before it
+    // requests the file, so the fragment is dropped before the address is recognised.
+    const FRAGMENT_LINK = `<!doctype html><html><head><script type="module" src="${THREE}"></script><link rel="modulepreload" href="${THREE}#x"></head>`
+      + '<body></body></html>';
+    const FRAGMENT_SVG = `<!doctype html><html><head><script src="${CHART}"></script></head><body><svg><script href="${CHART}#x"></script></svg>`
+      + `<svg xmlns:xlink="http://www.w3.org/1999/xlink"><script xlink:href="${CHART}#x"></script></svg></body></html>`;
+
+    it.each(REASONS)('%s: a modulepreload link naming a failed listed address with #x is removed', async (why) => {
+      const r = await listedRun(FRAGMENT_LINK, failing(why, ['build/three.module.min.js']));
+      expect(builtRow(r, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(naming(r, `${THREE}#x`, 'link')).toEqual([]);
+    });
+
+    it.each(REASONS)('%s: an SVG <script> naming a failed listed address with #x by href or xlink:href loses that attribute', async (why) => {
+      const r = await listedRun(FRAGMENT_SVG, failing(why, ['dist/chart.umd.min.js']));
+      expect(builtRow(r, CHART).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(naming(r, `${CHART}#x`, '*')).toEqual([]);
+      expect(r.out.querySelectorAll('svg script')).toHaveLength(2);
+    });
+
+    it('control: the same link and SVG <script>s with #x and nothing failed stay as written', async () => {
+      const link = await listedRun(FRAGMENT_LINK, { extra: HOST });
+      expect(naming(link, `${THREE}#x`, 'link')).toHaveLength(1);
+      const svg = await listedRun(FRAGMENT_SVG, { extra: HOST });
+      expect(naming(svg, `${CHART}#x`, 'svg script')).toHaveLength(2);
+    });
+
+    // F3 of fix round 2: a reference that cannot run or preload the file (an image, an SVG image) keeps its element, so its row
+    // stays `external` and Export answers for it as main does.
+    const IMAGE_PAGE = `<!doctype html><html><head><script src="${CHART}"></script></head><body><img src="${CHART}">`
+      + `<svg><image href="${CHART}"></image></svg></body></html>`;
+    const exportAlt = (html: string, r: Run): string | null => {
+      const parsed = parseMockup(html);
+      if (!parsed.ok) throw new Error('refused by the pre-scan');
+      const snap = buildMockupSnapshot(parsed.doc, r.result);
+      return new DOMParser().parseFromString(snap.html, 'text/html').querySelector('img')?.getAttribute('alt') ?? null;
+    };
+
+    it.each(REASONS)('%s: an <img> and an SVG <image> naming a failed listed address keep their elements and rows external; Export answers external', async (why) => {
+      const r = await listedRun(IMAGE_PAGE, failing(why, ['dist/chart.umd.min.js']));
+      expect(builtRow(r, CHART).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(rowsNaming(r, CHART).filter((x) => x.ref.kind === 'image').map((x) => x.verdict.v)).toEqual(['external', 'external']);
+      expect(r.result.plan.rows.filter((x) => x.ref.kind === 'image').map((x) => x.verdict.v)).toEqual(['external', 'external']);
+      expect(naming(r, CHART, 'img')).toHaveLength(1);
+      expect(naming(r, CHART, 'image')).toHaveLength(1);
+      expect(exportAlt(IMAGE_PAGE, r)).toBe(EXPORT_MISSING_SENTENCE.external);
+    });
+
+    it('control: the same image page with nothing failed: rows external, elements kept, Export answers external', async () => {
+      const r = await listedRun(IMAGE_PAGE, { extra: HOST });
+      expect(rowsNaming(r, CHART).filter((x) => x.ref.kind === 'image').map((x) => x.verdict.v)).toEqual(['external', 'external']);
+      expect(naming(r, CHART, 'img')).toHaveLength(1);
+      expect(exportAlt(IMAGE_PAGE, r)).toBe(EXPORT_MISSING_SENTENCE.external);
+    });
+
+    // F3: a listed address named as the other kind is `external` while nothing failed (Chart.js's and D3's UMD builds also run as
+    // modules, so a browser may run it), and once the same file has failed the loader makes it `listed-failed` too.
+    const offeredJsdelivr = (r: Run) => originsOf(r.result.plan.rows, [], 'console.example').offered.filter((o) => o.origin === 'https://cdn.jsdelivr.net');
+
+    it.each(REASONS)('%s: a classic file imported as a module, after the same file failed as a classic script, is mapped to null and not offered', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body><script type="module">import '${CHART}';</script></body></html>`,
+        failing(why, ['dist/chart.umd.min.js']));
+      expect(r.result.plan.rows.map((x) => x.verdict.v)).toEqual(['listed-failed', 'listed-failed']);
+      expect(rowsNaming(r, CHART).map((x) => x.verdict.v)).toEqual(['listed-failed', 'listed-failed']);
+      expect(isBlocked(r, CHART)).toBe(true);
+      expect(offeredJsdelivr(r)).toEqual([]);
+    });
+
+    it.each(REASONS)('%s: a module file named by a classic <script src>, after the same file failed as a module, is written empty and not offered', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">import * as T from '${THREE}';</script>`
+        + `<script src="${THREE}" integrity="sha384-k"></script></body></html>`, failing(why, ['build/three.module.min.js']));
+      expect(r.result.plan.rows.map((x) => x.verdict.v)).toEqual(['listed-failed', 'listed-failed']);
+      expect(rowsNaming(r, THREE).map((x) => x.verdict.v)).toEqual(['listed-failed', 'listed-failed']);
+      expect(srcsNaming(r, THREE)).toEqual([]);
+      expect(r.build.ok && r.build.page).not.toContain('sha384-k');
+      // The element survives, written empty, and the import is blocked.
+      expect([...r.out.querySelectorAll('script')].filter((s) => !s.hasAttribute('src') && !s.hasAttribute('type') && s.textContent === '')).toHaveLength(1);
+      expect(isBlocked(r, THREE)).toBe(true);
+      expect(offeredJsdelivr(r)).toEqual([]);
+    });
+
+    it.each(REASONS)('%s: a module <script src> of a classic file, after the same file failed as a classic script, is written empty', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script><script type="module" src="${CHART}"></script></head><body></body></html>`,
+        failing(why, ['dist/chart.umd.min.js']));
+      expect(rowsNaming(r, CHART).map((x) => x.verdict.v)).toEqual(['listed-failed', 'listed-failed']);
+      expect(srcsNaming(r, CHART)).toEqual([]);
+      expect(offeredJsdelivr(r)).toEqual([]);
+    });
+
+    it('control: the same pages with nothing failed keep the mismatch row external, and offer the host', async () => {
+      const chart = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body><script type="module">import '${CHART}';</script></body></html>`,
+        { extra: HOST });
+      expect(chart.result.plan.rows.map((x) => x.verdict.v)).toEqual(['listed', 'external']);
+      expect(isBlocked(chart, CHART)).toBe(false);
+      expect(offeredJsdelivr(chart)).toHaveLength(1);
+      const three = await listedRun(`<!doctype html><html><head></head><body><script type="module">import * as T from '${THREE}';</script><script src="${THREE}"></script></body></html>`,
+        { extra: HOST });
+      expect(three.result.plan.rows.map((x) => x.verdict.v)).toEqual(['listed', 'external']);
+      expect(srcsNaming(three, THREE)).toHaveLength(1);
+      expect(offeredJsdelivr(three)).toHaveLength(1);
+    });
+
+    // F4(a): a module script whose text holds `<!--` has its static imports left as written and given no row of their own, so a
+    // bare name that the page's prefix key resolves to a failed file would still resolve to the CDN. The block is written under the
+    // bare name too. The file fails here through another reference, which names the address in full.
+    const COMMENTED = "<script type=\"module\">/* <!-- */ import 'three/addons/controls/OrbitControls.js';</script>";
+
+    it.each(REASONS)('%s: a bare name through the page\'s prefix that a commented module imports is mapped to null once the file failed, the prefix stays', async (why) => {
+      const r = await listedRun(`<!doctype html><html><head>${DESIGN_MAP}</head><body><script type="module">import '${ORBIT_URL}';</script>`
+        + `${COMMENTED}</body></html>`, failing(why, [ORBIT]));
+      expect(builtRow(r, ORBIT_URL).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(isBlocked(r, 'three/addons/controls/OrbitControls.js')).toBe(true);
+      expect(importsOf(r)['three/addons/']).toBe(`${CDN}/three@0.185.1/examples/jsm/`);
+      // A name through the prefix that no failed file resolves to is not blocked.
+      expect(isBlocked(r, 'three/addons/loaders/FontLoader.js')).toBe(false);
+    });
+
+    it('control: the same page with nothing failed writes no null entry', async () => {
+      const r = await listedRun(`<!doctype html><html><head>${DESIGN_MAP}</head><body><script type="module">import '${ORBIT_URL}';</script>`
+        + `${COMMENTED}</body></html>`, { extra: HOST });
+      expect(builtRow(r, ORBIT_URL).verdict).toMatchObject({ v: 'listed' });
+      expect(Object.values(importsOf(r)).includes(null)).toBe(false);
+      expect(isBlocked(r, 'three/addons/controls/OrbitControls.js')).toBe(false);
+    });
   });
 
   it('integrity removed: no integrity on a substituted reference, none in the map for a replaced address, one for another stays', async () => {
@@ -835,6 +1228,46 @@ describe('LIB.2: a listed library written in', () => {
     expect(r.map!.imports['three/addons/']).toBe(`${CDN}/three@0.185.1/examples/jsm/`);
     expect(decodeJs(r.map!.imports['three/addons/controls/OrbitControls.js'])).toBe(TEXTS['examples/jsm/controls/OrbitControls.js']);
   });
+
+  // Closeout wave 115 (the open item of LIB-1's note): a literal dynamic import of a bare name through the page's prefix key. Its
+  // argument is never rewritten, so the frame's import map gets an entry keyed by that bare name (an exact key beats the page's
+  // prefix key), whose value is the console's copy, and no CDN origin is needed.
+  const ORBIT = 'three/addons/controls/OrbitControls.js';
+  const ORBIT_URL = `${CDN}/three@0.185.1/examples/jsm/controls/OrbitControls.js`;
+  const PREFIX_MAP = `<script type="importmap">{"imports":{"three":"${THREE}","three/addons/":"${CDN}/three@0.185.1/examples/jsm/"}}</script>`;
+
+  it('a literal dynamic import of a bare name through the prefix: the map gets an entry keyed by the name, the import stays as written', async () => {
+    const r = await listedRun(`<!doctype html><html><head>${PREFIX_MAP}</head><body><script type="module">`
+      + `const { OrbitControls } = await import('${ORBIT}');</script></body></html>`);
+    expect(builtRow(r, ORBIT_URL).verdict).toEqual({ v: 'listed', file: file('examples/jsm/controls/OrbitControls.js') });
+    expect(decodeJs(r.map!.imports[ORBIT])).toBe(TEXTS['examples/jsm/controls/OrbitControls.js']);
+    // The page's own names stand beside it, and no entry is keyed by the address: the name is what the page wrote.
+    expect(r.map!.imports['three/addons/']).toBe(`${CDN}/three@0.185.1/examples/jsm/`);
+    expect(r.map!.imports.three?.startsWith(JS)).toBe(true);
+    expect(r.map!.imports[ORBIT_URL]).toBeUndefined();
+    expect([...r.out.querySelectorAll('script[type=module]')].map((s) => s.textContent).join('\n')).toContain(`import('${ORBIT}')`);
+    expect(r.asked).toContain('examples/jsm/controls/OrbitControls.js');
+  });
+
+  it('a classic sibling script\'s dynamic import of the same bare name works too: the entry is keyed by the name, the sibling is unchanged', async () => {
+    const app = `window.go = () => import('${ORBIT}');\n`;
+    const r = await listedRun(`<!doctype html><html><head>${PREFIX_MAP}<script src="./app.js"></script></head><body></body></html>`, { files: { 'app.js': app } });
+    expect(builtRow(r, ORBIT_URL).verdict).toEqual({ v: 'listed', file: file('examples/jsm/controls/OrbitControls.js') });
+    expect(decodeJs(r.map!.imports[ORBIT])).toBe(TEXTS['examples/jsm/controls/OrbitControls.js']);
+    expect(decodeJs([...r.out.querySelectorAll('script[src]')].map((s) => s.getAttribute('src') ?? undefined).find((s) => s?.startsWith(JS)))).toBe(app);
+    expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBeNull();
+  });
+
+  it('a dynamic bare import the cap cannot hold is the cut: skipped over-budget, never module-depth, and the page fits', async () => {
+    const big = `export class OrbitControls {}\n/*${'a'.repeat(MOCKUP_MAX_SRCDOC_CHARS)}*/\n`;
+    const r = await listedRun(`<!doctype html><html><head>${PREFIX_MAP}</head><body><script type="module">`
+      + `const { OrbitControls } = await import('${ORBIT}');</script></body></html>`, { texts: { ...TEXTS, 'examples/jsm/controls/OrbitControls.js': big } });
+    expect(r.result.plan.rows.find((x) => x.ref.raw === ORBIT_URL)!.verdict).toMatchObject({ v: 'listed' });
+    expect(builtRow(r, ORBIT_URL).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBe('page');
+    expect(r.map!.imports[ORBIT]).toBeUndefined();
+    expect(r.build.ok && r.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+  }, 120_000); // a page of the cap's own size, a few seconds a build
 
   it('a module whose import did not check is not written, and says the import\'s word', async () => {
     const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}"}}</script></head><body></body></html>`, {
@@ -908,6 +1341,8 @@ describe('LIB.2: a listed library written in', () => {
     expect(r.result.plan.rows.find((x) => x.ref.raw === THREE)!.verdict).toMatchObject({ v: 'listed' });
     expect(builtRow(r, CHART).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
     expect(builtRow(r, THREE).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    // The sibling's own row: refused with the cut's word too (closeout wave 115, LIB-1 review 3, F1).
+    expect(builtRow(r, './app.js').verdict).toEqual({ v: 'skipped', why: 'over-budget' });
     expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBe('page');
   });
 
@@ -925,6 +1360,19 @@ describe('LIB.2: a listed library written in', () => {
     expect(over.map?.imports.three).toBeUndefined();
   });
 
+  it('a page whose own map gives the library\'s name to something else: the import keeps the address, the map names it, the page\'s entry stands', async () => {
+    // Closeout wave 115 (LIB-1 review 1, F10): the branch of `listedUse` for a name the page's map already holds for another file.
+    const other = 'https://cdn.example/not-listed/three.js';
+    const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"three":"${other}"}}</script></head>`
+      + `<body><script type="module">import * as T from '${THREE}';</script></body></html>`);
+    expect(builtRow(r, THREE).verdict).toEqual({ v: 'listed', file: file('build/three.module.min.js') });
+    const script = [...r.out.querySelectorAll('script[type=module]')].map((s) => s.textContent).join('\n');
+    expect(script).toContain(`import * as T from '${THREE}'`);
+    expect(script).not.toContain("from 'three'");
+    expect(r.map!.imports[THREE]?.startsWith(JS)).toBe(true);
+    expect(r.map!.imports.three).toBe(other);
+  });
+
   // The Mermaid front module (the coordinator's ruling of 2026-12-05 on Mermaid's defaults).
   it('Mermaid: the page\'s address names the front module and the checked build sits under the second key: both entries', async () => {
     const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">import mermaid from '${MERMAID_UNPKG}';</script></body></html>`);
@@ -937,12 +1385,13 @@ describe('LIB.2: a listed library written in', () => {
     expect(script).toContain(`import mermaid from '${MERMAID_NAME}'`);
   });
 
-  it('Mermaid: when the build\'s digest does not check, neither entry is written and the reference is listed-failed', async () => {
+  it('Mermaid: when the build\'s digest does not check, exactly one entry is written, the null block of the address, and the reference is listed-failed', async () => {
     const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">import mermaid from '${MERMAID_UNPKG}';</script></body></html>`, {
       wrong: ['mermaid/mermaid.mjs'],
     });
     expect(builtRow(r, MERMAID_UNPKG).verdict).toEqual({ v: 'listed-failed', file: file('mermaid/mermaid.mjs'), why: 'digest' });
-    expect(r.map).toBeNull();
+    // The only entry is the block of the address the page wrote (F5): null, so nothing resolves to it.
+    expect(r.map).toEqual({ imports: { [MERMAID_UNPKG]: null } });
     expect(r.build.ok && r.build.page).not.toContain(MOCKUP_MERMAID_BUILD_KEY);
     expect([...r.out.querySelectorAll('script[type=module]')].map((s) => s.textContent).join('\n')).toContain(MERMAID_UNPKG);
   });

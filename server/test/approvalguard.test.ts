@@ -187,6 +187,32 @@ describe('bounded cost (D-5299)', () => {
       }
     }
   });
+
+  // guards-fix-1 (final review C1): the setup and sizing rows exit at a literal test, so a unit that names none of the four
+  // literals never reaches their regexes. These lines name all four, so each row runs past its gate: the lead shapes
+  // (`sudo `, `>a `, `a=b `, the program and its flags, `sizing` and its flags) repeated to 256 KB, then the verb tails, and
+  // a run of quote pairs behind the literals.
+  it('the setup and sizing rows are linear past their literal gate: 256 KB lines naming all four literals are matched in under 250 ms', () => {
+    const big = (unit: string): string => unit.repeat(Math.floor((256 * 1024) / unit.length));
+    const lits = 'setup sizing ccrc-setup ccrc-sizing';
+    const lines: string[] = [];
+    for (const u of ['sudo ', '>a ', 'a=b ', 'ccrc -a ', 'ccrc sizing -a ', 'ccrc-sizing -a ', 'bash -x ', '2>&1 ', 'eval ', '> ', 'ccrc >/x ', 'ccrc sizing >/x ', 'bash 2>/x ', 'bash < ', 'source <(', '. ', 'sh ']) {
+      for (const tail of ['', ' ccrc setup', ' ccrc sizing apply', ' ccrc-sizing apply', ' ccrc-setup']) lines.push(`${lits} ${big(u)}${tail}`);
+    }
+    lines.push(`${lits} ${big('\'"')}`, `${lits} ${big('\\x')}`, `${lits} ${big('bash <<< ')}`, `${lits} ${big('bash -x ')}`, `${lits} ${big('echo x | ')}bash`);
+    // final fix 2: the pipe-fed arm reads each segment after a `|` once (a run with no blank between pipes is one long word per
+    // segment), and the glued and separate-word redirection forms and `<<<` glued to a shell word are bounded runs too.
+    lines.push(...['|a', '| bash ', '|& ', '|a ', 'bash<<<', 'bash> x ', 'ccrc > ', 'echo x | bash > ', 'x |\n', '| bash\n'].flatMap((u) => [`${lits} ${big(u)}`, `${lits} ${big(u)} ccrc setup`]));
+    const rows = FORBIDDEN_PATTERNS.filter((p) => /setup|sizing/.test(p.why));
+    expect(rows.length, 'the four rows of the command-position reading').toBe(4);
+    for (const p of rows) {
+      for (const line of lines) {
+        const t0 = performance.now();
+        p.test(line);
+        expect(performance.now() - t0, `${p.why} on ${JSON.stringify(line.slice(0, 80))}`).toBeLessThan(250);
+      }
+    }
+  });
 });
 
 // D-5360: a user variable is a name bash gives no meaning to. The list is generated from bash, not written from memory:
@@ -346,6 +372,20 @@ describe('the sizing verb: apply is the operator\'s, the read is anyone\'s (effo
       'grep apply ccd/ccrc-sizing', 'ccrc settings --json']) {
       expect(bash(c), c).not.toBe('forbidden');
     }
+  });
+});
+
+// guards-fix-1 (final review M4): the account script's row cuts the text where the hook's `SEG` does, never at the `&` of
+// `>&` or `&>`, so a descriptor duplication before the runtime does not hide the script from the classifier while the
+// hook's `AOPRUN` refuses it.
+describe('the account script row reads a redirection before the runtime (guards-fix-1)', () => {
+  it('approval guard: a descriptor duplication or a redirection before the account script is forbidden', () => {
+    for (const c of ['2>&1 node deploy/account-op.mjs', '&>/dev/null node deploy/account-op.mjs', '>&2 node deploy/account-op.mjs']) {
+      expect(bash(c), c).toBe('forbidden');
+    }
+  });
+  it('approval guard: a read of the account script is not forbidden', () => {
+    for (const c of ['2>&1 cat deploy/account-op.mjs', 'grep x deploy/account-op.mjs']) expect(bash(c), c).not.toBe('forbidden');
   });
 });
 

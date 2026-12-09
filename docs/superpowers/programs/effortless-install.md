@@ -39,16 +39,16 @@ Definition of done (spec §5, copied verbatim in meaning):
 |---|---|---|---|---|
 | 1 | Implementation plan: split the spec into build waves, with interfaces, files and tests per wave; no code (run 5110, ticket `plan-1`) | #4409 | done: merged 2026-12-06 at 501a2078f7 after three review rounds (runs 5115, 5118, 5119) and two fix rounds | plan |
 | 2 | The sizing decider, `sized.env`, the `sized` layer, the pane-scope keys, doctor's view (run 5120, ticket `sizing-1`) | #4430 | done: merged 2026-12-06 at 3da719edab | sizing |
-| 3 | `overlord sizing` and `sizing apply`; installed boxes unchanged until apply (ticket `sizing-2`) | #4468, #4529 | done: merged 2026-12-07 at c242965dd0; follow-up `guards-fix-1` (run 5327: the session hook and the guard corpus learn the two operator-only verbs this programme added) in review, review run 5564 | sizing |
+| 3 | `overlord sizing` and `sizing apply`; installed boxes unchanged until apply (ticket `sizing-2`) | #4468, #4529 | done: merged 2026-12-07 at c242965dd0; follow-up `guards-fix-1` (run 5327: the session hook and the guard corpus learn the two operator-only verbs this programme added) merged 2026-12-09 at 0da16ca9ba (head 8bc92a7cd3) after review runs 5564, 5574 and 5587; its carry is follow-up `guards-fix-2` (below) | sizing |
 | 4 | The release builds, checksums and attests the three bundles; the Node pin (run 5121, ticket `bundles-1`) | #4424 | done: merged 2026-12-06 at b0be3c89df | bundles |
 | 5 | The private Node: fetcher, resolver, shim, every call site, `update --private-node` (ticket `bootstrap-3`) | #4469 | done: merged 2026-12-07 at 97f1deb57d | bootstrap |
-| 6 | The updater picks its own bundle; the code-map venv off the install path (ticket `bundles-2`) | #4522 | in review (run 5320, review run 5563); ticket `defaults-1` rides it | bundles |
+| 6 | The updater picks its own bundle; the code-map venv off the install path (ticket `bundles-2`) | #4522 | in review round 3, the last (run 5596, at 423a73fc37), after review runs 5563 and 5580 and two fix rounds (run 5320); ticket `defaults-1` rides it | bundles |
 | 7 | The pipe-safe bootstrap, the survey, the one plan, the one consent, `--yes`; the bash 3.2 scan (run 5122, ticket `bootstrap-1`) | #4426 | done: merged 2026-12-06 at 83dc5c50fc | bootstrap |
 | 8 | Packages, linger, profile line, Node and bundle fetch, Claude Code, the hand-off and the final doctor (ticket `bootstrap-2`) | | planned, after 5, 6, 7, 9 and 10 | bootstrap |
 | 9 | `overlord setup`: Claude, GitHub, git identity, the first project, the first session, the address (run 5123, ticket `finish-1`) | #4429 | done: merged 2026-12-06 at 92eb934af1 | finish |
 | 10 | The first-run screen and its server read; doctor's first-session WARNs and linger (ticket `finish-2`) | #4473 | done: merged 2026-12-07 at 4a35fe6f48 | finish |
 | 11 | The end-to-end install jobs and the timed runs recorded with the release (ticket `proof-1`) | | planned, after 3, 8 and 10 | proof |
-| 12 | Rightsizing derives the test slice's memory cap and CPU quota, `CCRC_TEST_SLICE_MEMORY_MAX` and `CCRC_TEST_SLICE_CPU_QUOTA` (ticket `sizing-3`, plan `2026-12-08-effortless-install-w12-test-slice-sizing.md`) | | planned | sizing |
+| 12 | Rightsizing derives the test slice's memory cap and CPU quota, `CCRC_TEST_SLICE_MEMORY_MAX` and `CCRC_TEST_SLICE_CPU_QUOTA` (ticket `sizing-3`, plan `2026-12-08-effortless-install-w12-test-slice-sizing.md`) | | planned (run 5566), dispatched once #4522 merges | sizing |
 
 ## Decisions & deviations
 
@@ -113,6 +113,32 @@ Definition of done (spec §5, copied verbatim in meaning):
 - 2026-12-08 to 2026-12-09, the programme's coordinator binding still named this session's identity from before its
   renewal, so every write on the programme was refused. #4537 was filed and fixed by #4542 (released v0.0.1729);
   writes resumed on v0.0.1731 on 2026-12-09, and the two review runs opened then.
+- 2026-12-09, the wave 3 follow-up, review round 2 (run 5574): sent back for a second fix round; round 3 is the last
+  (call 4555). Its first round's ruling was call 4527: the setup and sizing-apply refusals anchor to command position,
+  with no match-anywhere fallback and no split.
+- 2026-12-09, wave 12 waits for #4522, which changes `ccd/ccrc`, `ccd/ccrc-sizing` and the sizing-layer and
+  slice-limits tests that wave 12 also changes; it is dispatched onto that base once wave 6 merges (call 4556).
+- 2026-12-09, the operator approved the settings-file spec (`docs/superpowers/specs/2026-12-08-settings-file-design.md`,
+  #4618, merged 2026-12-09): the console may write a fixed list of box settings, and the work is a programme of its own,
+  not part of this one (item 1067); the spec landed on its own PR, not this ledger's (call 4563). Its fifth wave, the bootstrap's `--settings <file>`, touches `install.sh` after
+  wave 8, so the two coordinate when it starts.
+- 2026-12-09, wave 6: Horkos's `rules-mixed` on `deploy/build-release.sh` (the I1 and I2 carry, with its test) is not
+  split out; #4472 drew the same reason on the same builder and landed (call 4564).
+- 2026-12-09, wave 6, review round 2 (run 5580): one blocker, F1'. `systemd-run --setenv=NAME` with no value exists only
+  from systemd 250, and Ubuntu 22.04 (systemd 249) is on the install's floor. The job's proxy, CA and `PIP_*` variables
+  reach the unit through a 0600 EnvironmentFile instead, one path on every systemd and never in argv; it amends
+  D-9473. F2' to F5' ride the same round; F6', F7' and the minors are carried (call 4578).
+- 2026-12-09, wave 6, fix round 2 came back at 423a73fc37: the job's variables reach the unit through a 0600
+  EnvironmentFile, a census row covers that file, D-9473 is amended and the engine waiver's `maxDelta` moved from 86 to
+  88. F6' and F7' stand in its task note's left-over list. Review round 3 (run 5596) is the last under the cap.
+- 2026-12-09, the wave 3 follow-up, review round 3 (run 5587, the last): it can land. F1 is documentation only (the note
+  and both guard comments call the residual list "complete by construction", and it is not), and F2 is narrow (`source --`
+  and `. --` before the sizing script became allowed in round 2), both behind the verbs' own refusal inside a session.
+  Landed at 8bc92a7cd3 and carried as `guards-fix-2` rather than lifting the cap for a fourth review (call 4604).
+- 2026-12-09, #4529 left the merge queue twice on pwa tests its files cannot reach (a 5000 ms timeout in
+  `pwa/test/instrument-shell.test.tsx`, then an animation-timing assertion in
+  `pwa/browser/sheet-stack-hide.browser.test.ts`); re-queued at the same head each time (calls 4609 and 4613), and it
+  merged on the third group. A third ejection on pwa would have meant reading the base, not re-queuing.
 
 ## Carried constraints
 
@@ -122,6 +148,20 @@ Definition of done (spec §5, copied verbatim in meaning):
 - The `feat/go-core` and `feat/windows-port` branches touch `deploy/build-release.sh`, the release workflows,
   `install-session-hooks.sh` and `deploy/deploy.sh`. A wave that edits those files says so in its PR body, so the merge
   with the Go core is visible.
+
+- Follow-up `guards-fix-2` (epic `sizing`), owned by this programme's coordinator, who opens it as its own run once
+  this ledger lands; it touches `ccd/session-hook.sh`, `server/src/coord/approvalguard.ts`, the guard corpus and their
+  tests, which no planned wave changes. It carries review 5587's points on #4529 (call 4604):
+  - F1: drop "complete by construction" from the task note and both copies' comment blocks (the hook's and the
+    classifier's), and name the open classes alike in all three (a redirection word between a wrapper and the program
+    or before an assignment, a here-string, `>|`, `{fd}>` or one glued to the program name, a sourced sizing script
+    taking its verb from positional parameters, a non-numeric duration, a glob in the program name, five `{` groups);
+  - F2: accept an optional `--` after `source` and `.` in the sizing script's rows (`SIZERUN` in the hook,
+    `SIZING_SCRIPT_RUN` in the classifier), with a corpus row for each and a mutant that reds it;
+  - M1 to M5: wording in the task note and in two test comments (account mode answers nothing for the sizing rows,
+    six callers not two, the kit-find cost comment, CPU time not wall time, the 64 KB account ratio);
+  - the trade that a wrapper followed by a redirection now reads differently from `main`, named in the residual list
+    beside `ssh -t` and `runuser`.
 
 ## Next-wave brief
 

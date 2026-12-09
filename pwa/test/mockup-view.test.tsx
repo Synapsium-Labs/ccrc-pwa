@@ -2039,6 +2039,22 @@ describe('memory in the walls view (M2b.3)', () => {
       expect(mem.reads).toHaveLength(0);
     });
 
+    // Closeout wave 115 (C6): a view mounted full has no Run scripts, so `decided` never becomes true there and the case above
+    // cannot tell the bar's own `!full` term from its absence. In the app the parent keys the view by its frame, so a view never
+    // goes from inline to full; this case pins the term the view itself holds, by changing the frame of ONE mounted view whose
+    // scripts already run and whose bar already shows (the same key, so the view's state is kept: no remount).
+    it('absent once the same view, scripts run and the bar shown, is re-rendered in full screen', async () => {
+      const memory = held();
+      const m = mount({ html: SCRIPTED, memory });
+      await runScripts(m);
+      expect(barText()).toBe(true);
+      m.again({ html: SCRIPTED, memory, page: { ...PAGE, frame: 'full' } });
+      await flush();
+      expect(m.frame()).not.toBeNull();
+      expect(screen.queryByRole('button', { name: MOCKUP_TEXT.stopScripts })).toBeNull(); // the toolbar is gone too: it is full
+      expect(barText()).toBe(false);
+    });
+
     it('absent under the over-budget note', async () => {
       const html = "<script>fetch('a.json');fetch('b.json');fetch('c.json');</script>";
       const sized = (path: string, blob: string, size: number): DocsEntry => entry('specs', path, { committed: { kind: 'file', blob, size } });

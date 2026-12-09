@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { docsApi, type DocPin, type DocSectionSlug } from '../../shared/docs';
 import {
-  capRows, censusCounts, censusOf, censusRefText, draftPinsOf, hasConservativeAdmission, linksOf, originsOf, pageHasScripts,
+  capRows, censusCounts, censusOf, censusRefText, draftPinsOf, hasConservativeAdmission, linksOf, loaderUnfit, originsOf, pageHasScripts,
 } from '../src/docs/mockup/census';
 import { MOCKUP_CENSUS_REF_UNITS, MOCKUP_CENSUS_ROW_CAP } from '../src/docs/mockup/policy';
 import type { MockupAssetRow, MockupRef, MockupRefVerdict, MockupSize } from '../src/docs/mockup/ports';
@@ -257,6 +257,23 @@ describe('censusOf (base 5.6.7: one row per reference, in this order, with the v
       row('k1', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js', { v: 'listed-failed', file: chart, why: 'load' }),
     ];
     expect(census(rows).map((r) => r.state)).toEqual(['loaded', 'not-loaded']);
+  });
+
+  // Closeout wave 115 (the coordinator's ruling on point 1, F5): a listed file that failed is written as a block that nothing
+  // resolves through. A block the cut kept out leaves its reference as written, so that page must not frame with scripts run,
+  // as one whose listed write the cut kept out does not.
+  it('loaderUnfit: a listed or listed-failed script or module the cut kept out answers page; an image the cut kept out does not', () => {
+    const chart = LISTED_FILES.find((f) => f.library === 'chart.js')!;
+    const as = (r: MockupAssetRow, kind: MockupRef['kind']): MockupAssetRow => ({ ...r, ref: { ...r.ref, kind } });
+    const address = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js';
+    const cut: MockupRefVerdict = { v: 'skipped', why: 'over-budget' };
+    for (const [loaded, kind] of [
+      [{ v: 'listed', file: chart }, 'script'], [{ v: 'listed-failed', file: chart, why: 'load' }, 'script'],
+      [{ v: 'listed-failed', file: chart, why: 'digest' }, 'module'],
+    ] as const) {
+      expect(loaderUnfit([as(row('k0', address, loaded), kind)], [as(row('k0', address, cut), kind)]), `${loaded.v} ${kind}`).toBe('page');
+    }
+    expect(loaderUnfit([row('k0', 'a.png', inline('a.png'))], [row('k0', 'a.png', cut)])).toBeNull();
   });
 });
 

@@ -4,8 +4,11 @@
 // helper's, which `memoryHelper.ts` writes with `modules.ts#scriptJson`, and `modules.ts` imports `policy.ts`) without an
 // import cycle: this file imports them, and none of them imports this file.
 //
-// Each term is what the build (`load.ts#buildMockupSrcdoc`) charges, derived from the writers it charges with, never a second
-// formula: the "cap terms" case in `pwa/test/mockup-policy.test.ts` recomputes each one from the real builder's output.
+// Each term is derived from the writers the build (`load.ts#buildMockupSrcdoc`) writes with, never a second formula. The "cap
+// terms" case in `pwa/test/mockup-policy.test.ts` measures the helper as WRITTEN into a page (the page built with each seedless
+// opening, less the page built with none) and recomputes the meta term from the two policy builders; it reads the page part as
+// `policy.ts`'s own constant. It does not measure what the build CHARGES against the cap: a charge that drifted from the written
+// length is caught by the too-large and exact-fit helper cases in `pwa/test/mockup-load.test.ts`.
 //
 // The listed files' term and a full seed's are not here. LIB-2 added both, LIB.8 measured the heaviest page they admit over
 // its 2.0 s budget, and the wave took them out again (D-9485; the figures are in
@@ -15,8 +18,9 @@ import { MEMORY_HELPER_CHARS } from './memoryHelper';
 import { MOCKUP_CSP, MOCKUP_PAGE_SRCDOC_CHARS, metaFor, mockupCspWithThree } from './policy';
 
 /** The tags of the helper's own script element, which the build charges beside its text (`load.ts#buildMockupSrcdoc`'s
- *  helper charge). The build exports no such length, so it is named here, and the "cap terms" case reds when the build's
- *  charge for the helper differs from the helper's length plus this. */
+ *  helper charge, which reads this constant). The build exports no such length, so it is named here. The "cap terms" case reds
+ *  when the helper as written into a page differs from `MEMORY_HELPER_CHARS` plus this; the build's own charge (the helper's
+ *  text plus this) is held to the written length by the too-large and exact-fit helper cases in `mockup-load.test.ts`. */
 export const MEMORY_HELPER_TAG_CHARS = '<script></script>'.length;
 
 /** The helper as the build charges it: its seedless text and its own script element's tags (design §4.1: from wave M2b every

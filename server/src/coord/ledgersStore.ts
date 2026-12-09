@@ -195,6 +195,20 @@ export function raiseItemWithMail<T>(
   return tx(db, () => { const id = raiseItemInTx(db, input, now, actor, reach); return { id, mail: queue(id) }; });
 }
 
+/** Who raised an item: the actor of its `raise` event (`coordinator` for a coordinator's own item, `ccrc` for one the server
+ *  wrote), the item's origin, which no caller of a coordinator door can forge. Null when the item has no raise event. */
+export function raiseOriginOf(db: DatabaseSync, id: number): ItemActor | null {
+  const r = db.prepare("SELECT actor FROM operator_item_events WHERE itemId = ? AND act = 'raise' ORDER BY id LIMIT 1").get(id) as
+    { actor: unknown } | undefined;
+  return r === undefined ? null : raiseOriginWord(r.actor);
+}
+
+/** A raise event's stored actor as an origin: one of the three raisers, or null for anything else. The one reading of it,
+ *  shared by `raiseOriginOf` and `itemsTitledFrom`. */
+function raiseOriginWord(actor: unknown): ItemActor | null {
+  return actor === 'operator' || actor === 'coordinator' || actor === 'ccrc' ? actor : null;
+}
+
 export function itemById(db: DatabaseSync, id: number): ItemRow | null {
   const r = db.prepare(`SELECT ${ITEM_COLS} FROM operator_items WHERE id = ?`).get(id) as ItemRowRaw | undefined;
   return r === undefined ? null : itemRowOf(r);
@@ -349,14 +363,19 @@ export function itemRaisedWithTitle(db: DatabaseSync, program: string, raisedBy:
 }
 
 /** Every item this raiser raised on this programme whose title starts with `prefix`, in ANY state and held or not, oldest first:
- *  its title, state, raise time and close time. The renewal lane (overlord wave 352) reads a generation's renewal items with it,
- *  so an item the operator answered stands for its stay (`continuity/renewalFeed.ts#renewalItemStanding` decides; this only
- *  reads). It is not `itemRaisedWithTitle`: a renewal item's title carries its reason after the prefix, which differs between
- *  stays, and whether an item stands turns on when it was raised and closed, not only on whether it exists. */
+ *  its id, title, state, raise time, close time and origin (the actor of its `raise` event, read as `raiseOriginOf` reads it). The
+ *  renewal lane (overlord wave 352) reads a generation's renewal items with it, so an item the operator answered stands for its
+ *  stay (`continuity/renewalFeed.ts#renewalItemStanding` decides; this only reads), and the item for a binding a renewal left
+ *  behind stands only when the server raised it (`renewalFeed.ts#strandedItemStands`, D-9495 review H2). It is not
+ *  `itemRaisedWithTitle`: a renewal item's title carries its reason after the prefix, which differs between stays, and whether
+ *  an item stands turns on when it was raised and closed, not only on whether it exists. */
 export function itemsTitledFrom(db: DatabaseSync, program: string, raisedBy: string, prefix: string):
-  { id: number; title: string; state: ItemState; raisedAt: number; closedAt: number | null }[] {
-  return db.prepare('SELECT id, title, state, raisedAt, closedAt FROM operator_items WHERE program = ? AND raisedBy = ? AND substr(title, 1, ?) = ? ORDER BY raisedAt, id')
-    .all(program, raisedBy, prefix.length, prefix) as { id: number; title: string; state: ItemState; raisedAt: number; closedAt: number | null }[];
+  { id: number; title: string; state: ItemState; raisedAt: number; closedAt: number | null; origin: ItemActor | null }[] {
+  const rows = db.prepare('SELECT i.id AS id, i.title AS title, i.state AS state, i.raisedAt AS raisedAt, i.closedAt AS closedAt, '
+    + "(SELECT e.actor FROM operator_item_events e WHERE e.itemId = i.id AND e.act = 'raise' ORDER BY e.id LIMIT 1) AS actor "
+    + 'FROM operator_items i WHERE i.program = ? AND i.raisedBy = ? AND substr(i.title, 1, ?) = ? ORDER BY i.raisedAt, i.id')
+    .all(program, raisedBy, prefix.length, prefix) as { id: number; title: string; state: ItemState; raisedAt: number; closedAt: number | null; actor: unknown }[];
+  return rows.map(({ actor, ...r }) => ({ ...r, origin: raiseOriginWord(actor) }));
 }
 
 /** D-8293: has the operator released this review run's report? True only for a release-review item of it that the operator's

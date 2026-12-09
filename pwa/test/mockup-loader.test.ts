@@ -524,6 +524,17 @@ describe('X2 P6.2 the scan\'s bounds', () => {
     expect(readImportMap(map(MOCKUP_IMPORT_MAP_MAX_ENTRIES + 1))).toEqual({ ok: false });
   });
 
+  // Closeout wave 115 (LIB-1 review 1, F13): the bound holds for the `integrity` object too, which the case above never builds.
+  it('readImportMap reads MOCKUP_IMPORT_MAP_MAX_ENTRIES integrity entries, and refuses the whole map for one more', () => {
+    const map = (n: number): string => JSON.stringify({
+      imports: {}, integrity: Object.fromEntries(Array.from({ length: n }, (_, i) => [`https://cdn.example/m${i}.js`, `sha384-${i}`])),
+    });
+    const at = readImportMap(map(MOCKUP_IMPORT_MAP_MAX_ENTRIES));
+    expect(at.ok).toBe(true);
+    expect(at.ok && at.integrity).toHaveLength(MOCKUP_IMPORT_MAP_MAX_ENTRIES);
+    expect(readImportMap(map(MOCKUP_IMPORT_MAP_MAX_ENTRIES + 1))).toEqual({ ok: false });
+  });
+
   it('an empty import map is read, kept in the page, and refuses nothing (review 4066, A12)', async () => {
     expect(readImportMap('{"imports":{}}')).toEqual({ ok: true, entries: [], integrity: [] });
     const r = await run(`<!doctype html><html><head><script type="importmap">{"imports":{}}</script>

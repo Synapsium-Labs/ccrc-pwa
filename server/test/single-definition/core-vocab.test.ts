@@ -896,6 +896,10 @@ describe('Build 7 nouns', () => {
       // The programme lifecycle (W1, D-8983): `programmeLifecycleStore.ts` is the decision's, the binding's and the events' one
       // writer, inside its caller's transaction; it names the handle by `import type`, and every function takes it as an argument.
       'programmeLifecycleStore.ts',
+      // D-9495: `incarnationRebindStore.ts` composes the rebind (the policy's decision and the one writer's moves) inside
+      // `CoordStore`'s transactions, cut out of `store.ts` for the growth check; it names the handle by `import type`, and every
+      // function takes it as an argument.
+      'incarnationRebindStore.ts',
       // Programme lifecycle W2: `programmeLifecycleActs.ts` composes the doors' acts (an item and its programme event, an end and
       // its item) inside `CoordStore`'s transactions, through the two writers' in-transaction functions; `import type` alone.
       'programmeLifecycleActs.ts',

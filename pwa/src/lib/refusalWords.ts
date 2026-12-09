@@ -672,7 +672,7 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   | 'not-a-secret-item' | 'bad-slot' | 'stored-not-ticked' | 'secret-not-one-line' | 'slot-busy' | 'secret-not-stored'
   | 'secrets-unreadable' | 'remove-failed' | 'secret-name-collides' | 'outside-doc-link' | 'bad-request' | 'too-large' | 'unknown-item' | 'not-big' | 'rank-changed' | 'goals-changed' | 'not-markable' | 'unknown-ask'
   | 'ask-unreadable' | 'not-configured' | 'pair-changed' | 'pair-not-rulable' | 'pair-unreadable'
-  | 'lane-already' | 'switch-item-open' | 'actor-not-entrusted', string
+  | 'lane-already' | 'switch-item-open' | 'actor-not-entrusted' | 'rebind-refused' | 'rebind-placeholder', string
 >> = {
   'programme-ended': 'This programme has no open run, so no coordinator is waiting for this. Dismiss the item instead.',
   'programme-unclaimed': 'This programme has an open run, but no coordinator holds it, so nobody would see your tick. Abandon that run from the Runs screen first, or wait for a coordinator to take it.',
@@ -719,6 +719,13 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   'lane-already': 'That Shadow lanes row already reads what the item asked for, so no switch item was raised.',
   'switch-item-open': 'Another open item already asks to switch that Shadow lanes row, so a second one was not raised.',
   'actor-not-entrusted': 'Only the operator, signed in to this console, can switch a Shadow lanes row from an item, so nothing was changed.',
+  // The tick of a degraded renewal's item (D-9495, review A4): its programme could not follow the renewed session to its new
+  // conversation, so the tick was refused and the item stays open.
+  'rebind-refused': 'The renewed session\'s programme could not be moved to its new conversation, so this item was not marked done. Check that the session is running and is the same one that was renewed, then try again, or hand the programme over from its page.',
+  // ...and when that programme is still a placeholder (review F2): a placeholder is not moved, and Hand over refuses it too.
+  // No operator door files a programme (review G2), so the sentence names the one way to close the item: Dismiss, which the
+  // item model admits only while the programme has no open run (`programme-live`).
+  'rebind-placeholder': 'This item\'s programme is not filed yet, so it cannot be moved to the renewed session\'s new conversation, and this item was not marked done. Dismiss closes the item once the programme has no open run.',
 };
 
 /** The account gate's three refusals of a switch item's tap (`POST /api/items/:id/act`, overlord wave 311, review 4828 C), in

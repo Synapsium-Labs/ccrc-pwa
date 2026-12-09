@@ -585,6 +585,9 @@ const GATE_FILES = [
   // coord/requestShortlist.ts (Overlord W2, request record B1): each session a history `touched` answer names is vetted by the
   // predicate before the shortlist maps it to a programme (an answer from another box is data); it composes no argv.
   'coord/requestShortlist.ts',
+  // coord/attribution.ts (D-9495): `registryIncarnationOf` vets the id with the predicate before it reads the row's incarnation
+  // file for the tick's rebind; it composes no argv.
+  'coord/attribution.ts',
 ] as const;
 
 const IMPORTS_PREDICATE = /import\s*\{[^}]*\bisRegistryId\b[^}]*\}\s*from\s*'(?:\.\.\/)+shared\/api\.js'/;

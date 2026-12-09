@@ -25,6 +25,10 @@ import type { CoordinatorAdvisorSetting } from '../../../shared/coordinatorAdvis
 import type { CallRow, NewCall } from './coordCalls.js';
 import * as planStore from './planStore.js';
 import * as lifecycle from './programmeLifecycleStore.js';
+import { identityPathUuid } from './incarnationRebindPolicy.js';
+import * as rebind from './incarnationRebindStore.js';
+import type { RegistryReading, SessionRebind } from './incarnationRebindStore.js';
+export type { RegistryReading, SessionRebind } from './incarnationRebindStore.js';
 import * as acts from './programmeLifecycleActs.js';
 import { endRecorded, isEnded, lifecycleOf } from '../../../shared/programmeLifecycle.js';
 import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
@@ -73,7 +77,6 @@ import {
   type CheckpointInsert, type CheckpointRead, type RenewCallKey, type RenewCallsRead, type RenewEpisodeRead, type RulingsRead, type StepResult,
 } from '../continuity/continuityStore.js';
 import * as timers from '../continuity/continuityStore.js';
-import { generationsOfSession } from '../continuity/continuityStore.js';
 import * as probes from '../continuity/continuityStore.js';
 import * as holds from '../continuity/accountHolds.js';
 import { modelSwitchesSinceStart, readerEventsSinceStart, type HookStoreRead, type ModelSwitchRow, type ReaderEvent } from '../continuity/hookReportStore.js';
@@ -112,7 +115,7 @@ import { lifecycleLaneRowsSince, type LifecycleLaneRow } from './lifecycleLaneRo
 import { heldDeliveryIdsOf, renderEnvelope } from './envelope.js';
 import { decideClaim, heldWithin, lapseWindowStart, ownLapsesUnder, rechainTargets, type ClaimRow, type LivenessVerdict } from './claims.js';
 import { OVERLORD_IDENTITY } from '../roleOf.js';
-import type { OverlordRefusal } from '../../../shared/refusal.js';
+import { LEDGER_ROUTE_REFUSALS, type OverlordRefusal } from '../../../shared/refusal.js';
 import { runsPage as runsPageQuery, type RunsPage } from './runsPage.js';
 import { runFind as runFindQuery, runsReviewing, type RunFindParsed } from './runFind.js';
 import { readProgrammes as readProgrammesQuery } from './programmesRead.js';
@@ -870,6 +873,10 @@ export interface ReclaimMoveOpts {
   readonly onMoved?: (moved: { readonly holding: readonly string[] }) => void;
   /** Programme lifecycle W3 (spec §13): the hand-over door's, so a conflict's party may be given a programme whose runs it holds. */
   readonly party?: boolean;
+  /** The operator's hand-over door alone (D-9495, B2): handed to the SAME session id, the
+   *  binding takes `toUuid`, the heir's measured registry uuid, when it differs from the bound one (a renewed coordinator).
+   *  Absent, the identity path keeps the binding's own uuid (W1 review S3; `incarnationRebindPolicy.ts#identityPathUuid`). */
+  readonly rebindIncarnation?: boolean;
 }
 
 /** The three terminal members, ONCE (spec §3.2). The SQL literal in
@@ -2564,9 +2571,13 @@ export class CoordStore {
   ): ReclaimProgramResult {
     const run = { program, claimedBy: from };
     // Re-naming the programme's current coordinator never changes its incarnation (D-1136's identity path, W1 review S3): a
-    // new incarnation under a reused id that names itself the heir is handed nothing; the binding keeps its own uuid.
+    // new incarnation under a reused id that names itself the heir is handed nothing; the binding keeps its own uuid. The one
+    // exception is the operator's hand-over door (`rebindIncarnation`, D-9495): the operator
+    // names the session, so its current conversation, measured by the ladder, takes the binding.
     const current = lifecycle.programmeRowOf(this.db, program);
-    const toUuid = to !== null && current !== null && current.coordinator === to ? current.coordinatorUuid : opts.toUuid ?? null;
+    const toUuid = to !== null && current !== null && current.coordinator === to
+      ? identityPathUuid(current.coordinatorUuid, opts.toUuid ?? null, opts.rebindIncarnation === true)
+      : opts.toUuid ?? null;
     {
       // Programme lifecycle W1 (R11 rule 4, D-8993): an heir that owns another live real programme, or claims an open run
       // in a programme other than this one that it does not own, is refused before anything is written. Its unfiled
@@ -5851,19 +5862,7 @@ export class CoordStore {
   programmeOpenRunIds(slug: string): number[] { return acts.openRunIdsOf(this.db, slug); }
   programmeLifecycleRows(): ReturnType<typeof acts.lifecycleRowsOf> { return acts.lifecycleRowsOf(this.db); }
   coordinatorsWithoutProgramme(): ReturnType<typeof acts.coordinatorsWithoutProgrammeOf> { return acts.coordinatorsWithoutProgrammeOf(this.db); }
-  remeasureProgrammesAtBoot(now: number): lifecycle.RemeasureReport {
-    return tx(this.db, () => lifecycle.remeasureAtBootInTx(this.db, now, (s) => this.sessionGenerations(s)));
-  }
-  /** #4537: a renewed coordinator's binding moves to its live incarnation when the continuity record proves the renewal
-   *  (`renewedBinding.ts` decides, `programmeLifecycleStore.ts#carryRenewedBindingsInTx` writes). The generations lane's pass
-   *  calls it; the boot re-measure runs the same carry. */
-  carryRenewedBindings(now: number): lifecycle.RenewalCarryReport {
-    return tx(this.db, () => lifecycle.carryRenewedBindingsInTx(this.db, (s) => this.sessionGenerations(s), now));
-  }
-  private sessionGenerations(sessionId: string): ReturnType<lifecycle.SessionGenerationsRead> {
-    const r = generationsOfSession(this.db, sessionId);
-    return r.ok ? r.rows : 'unread';
-  }
+  remeasureProgrammesAtBoot(now: number): lifecycle.RemeasureReport { return tx(this.db, () => lifecycle.remeasureAtBootInTx(this.db, now)); }
 
   // Overlord W2 overlaps (plan w2-overlaps.md Task 3): one-line delegates over `claimCollisions.ts` and `programmePairsStore.ts`.
   collisionsSince(since: number): collisions.CollisionsRead { return collisions.collisionsSince(this.db, since); }
@@ -6034,7 +6033,37 @@ export class CoordStore {
   /** Overlord §3.3.11, H12: the generations, written only by the generations lane through `continuityStore.ts`. */
   liveGenerations(): GenerationsRead { return liveGenerations(this.db); }
   mintGeneration(i: MintInput, e: GenExpect | null, live: boolean, c: CursorAdvance | null = null): MintResult { return mintGeneration(this.db, i, e, live, c); }
-  stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null): StepResult { return stepGeneration(this.db, id, e, next, live, now, card); }
+  /** One step of a generation's walk (`continuityStore.ts#stepGeneration`). `registryOf`, given by the generations lane, is the
+   *  registry's reading of a session at this pass: with it, a live step that proves the generation's conversation (`probing` to
+   *  `active`, or the late proof out of `degraded`) carries the session's programme binding to that conversation in the step's own transaction
+   *  (D-9495, proof `proven-generation`), and `rebound` says what it decided and wrote. */
+  stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null,
+    registryOf?: (sessionId: string) => RegistryReading): StepResult & { readonly rebound?: SessionRebind } {
+    let rebound: SessionRebind | undefined;
+    const onProven = registryOf === undefined ? null : (): void => {
+      rebound = rebind.goLiveRebindInTx(this.db, id, registryOf, now, (n) => `went live (generation ${n} read its card and passed its probes)`);
+    };
+    const r = stepGeneration(this.db, id, e, next, live, now, card, onProven);
+    return r.changed && rebound !== undefined ? { ...r, rebound } : r;
+  }
+
+  /** The go-live rebind again, for a generation that is `active` (review A5): a pass whose registry read was unmeasured, or
+   *  whose rebind was refused, at the step that made it active left its programme on an earlier conversation; each later pass
+   *  asks again, in its own transaction. In shadow, where no walk goes live, it is the only ask (the proof is the
+   *  conversation's own card read, not the walk mode). Idempotent: a binding already on the registry's conversation reads `none`, and
+   *  every move is a compare-and-set on the uuid the policy read. A throw rolls the pass back and answers `null` (logged). */
+  retryGoLiveRebind(id: number, registryOf: (sessionId: string) => RegistryReading, now: number): SessionRebind | null {
+    try {
+      return tx(this.db, () => rebind.goLiveRebindInTx(this.db, id, registryOf, now, (n) => `is live (generation ${n}, asked on a later pass)`));
+    } catch (e) {
+      console.warn(`ccrc-server: continuity: generation ${id}'s go-live rebind was rolled back: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  }
+
+  /** The sessions among `sessions` that hold a live programme binding (D-9495): the generations lane reads the registry row's
+   *  current incarnation for these only, which the go-live rebind's stranding reads (`RegistryReading`). */
+  boundSessionsOf(sessions: readonly string[]): string[] { return sessions.filter((s) => lifecycle.liveBindingsOfSession(this.db, s).length > 0); }
   clearShadowWalk(id: number, e: GenExpect, now: number): { changed: boolean } { return clearShadowWalk(this.db, id, e, now); }
   setGenerationDue(id: number, e: GenExpect, due: DueWrite, blind: readonly RenewalTrigger[], c: CursorAdvance | null = null): { changed: boolean } { return setGenerationDue(this.db, id, e, due, blind, c); }
   advanceObserved(id: number, e: GenExpect, o: Observed): { changed: boolean } { return advanceObserved(this.db, id, e, o); }
@@ -12335,7 +12364,31 @@ export class CoordStore {
   /** One move of one item, atomic with its event; the decider is `nextItemState`. */
   moveItem(id: number, act: ItemAct, actor: ItemActor, fields: { answer?: string | null; note?: string | null }, now: number, ctx: { programmeHasOpenRun: boolean }): ItemMoveResult { return ledgers.moveItem(this.db, id, act, actor, fields, now, ctx); }
   /** The operator's tick and its mail in ONE transaction (the pattern of `correctWithMail`): a throw from `queue` rolls the move back, and `queue` must open no transaction (`tx` does not nest). */
-  tickWithMail<T>(id: number, answer: string | null, now: number, queue: (item: ItemRow) => T) { return ledgers.tickWithMail(this.db, id, answer, now, queue); }
+  /** The operator's tick with its mail (`ledgersStore.ts#tickWithMail`). `renewal`, given by the tick door after it read the
+   *  registry for a degraded renewal's item: when the ticked item IS the server-minted item of a degraded renewal
+   *  (`isDegradedRenewalItem` over its raise origin, re-read in this transaction), the renewed session's programme binding moves
+   *  to the conversation the registry read (proof `operator`), in the tick's transaction, its event naming the item and the
+   *  operator who ticked (`actor`, review A6). Only the item's own programme moves (A2), only while the registry row is the
+   *  incarnation of the generation the item is about (A3: its `n`, read back from the server's title), and only from a
+   *  conversation of that same row (R1). An item whose programme is an unfiled placeholder bound to the session refuses (F2). Any refusal, by the
+   *  policy or by the writer, refuses the whole tick (`tickRebindVerdict`, A4): nothing is written and the item stays open. */
+  tickWithMail<T>(id: number, answer: string | null, now: number, queue: (item: ItemRow) => T,
+    renewal?: rebind.TickRenewal) {
+    let rebound: SessionRebind | undefined;
+    let r: ReturnType<typeof ledgers.tickWithMail<T>>;
+    try {
+      r = ledgers.tickWithMail(this.db, id, answer, now, (item) => {
+        if (renewal !== undefined) rebound = rebind.tickRenewalRebindInTx(this.db, item, renewal, now) ?? undefined;
+        return queue(item);
+      });
+    } catch (e) {
+      if (e instanceof rebind.TickRebindRefused) return { ok: false as const, why: e.verdict.code, rebound: e.rebound, verdict: e.verdict };
+      throw e;
+    }
+    return r.ok && rebound !== undefined ? { ...r, rebound } : r;
+  }
+  /** The actor of an item's `raise` event, its origin (`ledgersStore.ts#raiseOriginOf`). */
+  raiseOriginOf(id: number): ReturnType<typeof ledgers.raiseOriginOf> { return ledgers.raiseOriginOf(this.db, id); }
   /** A raise and its mail in ONE transaction; `queue` gets the new id and inserts the system mail (it opens no transaction). Returns the id. */
   raiseItemWithMail<T>(input: RaiseItemInput, now: number, actor: 'coordinator' | 'ccrc', queue: (id: number) => T, bound?: outbox.BoundOf): number {
     return ledgers.raiseItemWithMail(this.db, input, now, actor, queue, bound && ((itemId) => { outbox.reachInTx(this.db, 'item', itemId, bound(itemId), now); })).id;

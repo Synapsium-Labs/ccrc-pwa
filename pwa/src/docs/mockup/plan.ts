@@ -116,7 +116,9 @@ function derive(ctx: MockupContext, basis: MockupPlanBasis, ref: MockupRef): Der
   // Interactive pages plan, LIB.2 (design §3.2): the exact address of a listed file, named as what it is (a classic file by a
   // classic script's `src`, a module by a module script's `src`, an import or an import map entry), is written in from the
   // console's own copy: no pin is admitted, so the asset budget is not asked, and Load external does not offer it. A listed
-  // address named as the other kind keeps today's path, as a browser would fail it either way.
+  // address named as the other kind stays `external` while nothing failed (Chart.js's and D3's UMD builds also run as modules,
+  // since they fall back to `globalThis`). Once the same file has failed on the page, the loader makes the row `listed-failed`
+  // and the build blocks it (closeout wave 115, the coordinator's call 4452).
   if (r.kind === 'external' && r.scheme === 'https') {
     const file = listedFileOf(ref.raw);
     if (file !== null && (file.kind === 'module' ? ref.kind === 'module' : ref.kind === 'script')) return { final: { v: 'listed', file } };

@@ -42,7 +42,7 @@ export const WORST_CASE_CLASSIC_ADDRESSES = [
 ];
 
 /** The worst-case seed: 1 000 keys whose keys and values' JSON texts total exactly 256 KiB, each value a string of `<`, which
- *  `scriptJson` writes as six characters (`<`). Key `k000` to `k999` (4 bytes each); the first 144 values are 257
+ *  `scriptJson` writes as six characters (the escape `\u003c`). Key `k000` to `k999` (4 bytes each); the first 144 values are 257
  *  characters (JSON 259 bytes) and the rest 256 (JSON 258), so 4 000 + 144 x 259 + 856 x 258 = 262 144. */
 export const WORST_CASE_SEED_KEYS = 1000;
 const LONG_VALUES = 144;

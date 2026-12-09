@@ -109,10 +109,10 @@ A join (§7) whose ladder refuses after `joinDecision` answered `join-picked` dr
    programme. An ended programme is owned by nobody. There are no members: a session either owns the programme or has
    nothing to do with it.
 2. Owning is the binding (`programs.coordinator` with `coordinatorUuid`), and nothing else. A run's `claimedBy` follows
-   the binding; a session id reused by a new incarnation (another uuid) owns nothing, unless the continuity record proves
-   that incarnation continues the bound one on the same registry row (a renewal or a `/clear`, #4537): then the binding
-   moves to it (§9). A re-created row under the same session id is not a continuation where both rows' incarnations are
-   recorded; where a start recorded none, the line of generations alone decides (§9).
+   the binding; a session id reused by a new incarnation (another uuid) owns nothing, unless the server's own record proves
+   that conversation continues the bound one on the same registry row (a renewal, a `/clear`, a crash respawn, a swap or a
+   wake, #4537 and D-9495): then the binding moves to it (§9). A re-created row under the same session id never continues
+   the old one, and a start that recorded no row incarnation proves nothing (§9).
 3. A session becomes a programme's coordinator in exactly these ways: it is started with that programme picked, and the
    programme has no live coordinator (§7); it is given a placeholder at spawn (§7); it files its placeholder into a
    programme with no live coordinator, or as a new programme (§7); it opens the first run of a programme that does not
@@ -186,8 +186,8 @@ stuck rows read correctly the moment their stored state is a decision again (§1
 the registry with the bound uuid, or with any uuid while a migration-seeded binding's uuid is still null, and is not
 archived), `no-coordinator` (no binding; the session id is absent from the
 registry; its row carries another uuid, which is a new incarnation; or it is archived, so it cannot take mail until
-restored; a renewal the continuity record proves is carried to the binding by the next generations pass, §9, so it
-reads `led` again from then), or `unmeasured` (the registry or the row's uuid could not be read, or the row is mid-swap or mid-roll in the
+restored; a new conversation the record proves is moved to the binding by the next generations pass that lists the
+registry, §9, so it reads `led` again from then), or `unmeasured` (the registry or the row's uuid could not be read, or the row is mid-swap or mid-roll in the
 registry lane's existing carry reading). `unmeasured` is never folded into `no-coordinator`. Hibernated and held rows
 are present: they take mail when idle, as today.
 
@@ -345,7 +345,7 @@ Keying on "this incarnation has never been joined", not on what it owns now, is 
 incarnation (R9's one-time semantics): a coordinator that handed its programme over, whose programme ended, or whose
 placeholder was withdrawn is never minted a new one; it owns nothing and is listed as a coordinator with no programme
 (§6) for the operator or the Overlord. A reused session id with a new uuid is a new incarnation and is joined, unless
-it continues a bound one by §9's renewal carry (#4537): that incarnation's binding is carried, not joined, and the sweep
+it continues a bound one by §9's rebind (#4537, D-9495): that conversation's binding is moved, not joined, and the sweep
 mints nothing for it.
 
 **The act** is L4 and has one site, the join sweep. The create routes only record a pick:
@@ -444,17 +444,49 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
   and the same binding is the coordinator's one programme: `programmeOf(session, uuid)` reads it from the other side
   (at most one live row, by the partial unique index). `claimsProgramme(session, slug)` reads the binding and compares
   the caller's attributed uuid as the attribution gate compares `claimedByUuid` today (D-5298), so a reused session id
-  owns nothing. A renewal or a `/clear` keeps the session id and changes the uuid; the binding is not left on the old
-  uuid (#4537): the renewal carry moves it to the new one when the server's own record proves the new incarnation continues
-  the bound one, which is when the stored uuid is the start uuid of an earlier generation of the bound session's identity
-  (`continuity_generations` joined to `continuity_starts`; a resume keeps the uuid and mints again, so the newest such
-  generation), the new uuid is that identity's live generation, and every generation under the stored uuid, the live one and
-  every generation between them were minted on one registry row incarnation (`continuity_generations.rowIncarnation`, which ccd mints when the row is created and keeps
-  across every respawn, swap and wake). A name match alone moves nothing, and neither does a session id reused by a
-  re-created row. A null row incarnation (a start that reported none) never blocks a carry, so where it is not recorded the
-  line alone decides: that is the rule's residual. A compaction keeps the uuid, so there is nothing to carry. `server/src/coord/renewedBinding.ts`
-  decides; the carry writes a `coordinator` event whose why says it is a renewal. A migration-seeded binding with a null
-  uuid compares the id alone until the registry lane stamps the uuid it measures (§13). `openRun` never binds, except the first run of a programme that does not exist yet (R11
+  owns nothing. A renewal, a `/clear` and a crash respawn keep the session id and change the uuid (a swap and a wake keep
+  both); the binding is not left on the old uuid (#4537). One rule moves it, whatever start began the conversation
+  (D-9495, `server/src/coord/incarnationRebindPolicy.ts#decideIncarnationRebind` decides): to the uuid the registry reads
+  for the session now, never one a caller names, and only when
+  - the live generation recorded a registry row incarnation (`continuity_generations.rowIncarnation`, which ccd mints when
+    the row is created and keeps across every respawn, swap and wake); a start that recorded none is no lineage;
+  - the live generation's own conversation read its card at or after its own start (`continuity_card_reads`, recorded by
+    the card door whatever the continuity row's mode), so a start report, which is stored as sent, proves nothing alone;
+  - the registry names that conversation, and its listing could be read (unlisted, unreadable or another conversation
+    refuses, and nothing moves); and
+  - the bound uuid is the conversation of an earlier generation of the same session and the SAME row incarnation that
+    proved itself the same way. A conversation any generation of another row incarnation ever recorded never counts, so a
+    session id reused by a re-created row is handed nothing.
+
+  A compaction keeps the uuid, so there is nothing to move. A binding the rule leaves on another conversation for want of
+  proof is never moved: once the generation's walk has ended, the generations lane raises the operator one server item on
+  that programme, at most one of each kind per programme and bound conversation (the two kinds have different titles, so
+  both can stand for one binding when what the server can show changes between passes). Which item depends on what the
+  server can show about the bound conversation:
+  - shown to be of the row the registry holds now (an earlier conversation of the generation's own incarnation, which is
+    the registry row's current one, that never read its card, or one the rule would move but the live conversation has not
+    read its own card): the item says Hand over to the same session mends it;
+  - anything else (one no generation records, a start with no row incarnation, a lineage that cannot be read, a row that
+    changed incarnation): a neutral item that names the programme and the session, says the server could not check which
+    workspace the binding belongs to, and asks the operator to check before changing the coordinator. It recommends no
+    Hand over, because the bound conversation may be another workspace's that reused the id.
+
+  Before either, every conversation that a generation of another incarnation than the registry row's CURRENT one
+  (`$REG/<id>.generation`, read for each bound session at each pass) recorded is excluded, whatever the generation's own
+  incarnation says, so a binding of another row raises nothing. While that incarnation cannot be read, nothing is raised,
+  and a later listed pass asks again. On the live walk a conversation that never reads its card ends `degraded` instead,
+  and the degraded renewal's item, raised for a coordinator of any start class, asks the operator; its tick moves the
+  binding only when the bound conversation is a proven one of the same row, and otherwise refuses and names the case. A
+  degraded generation that proves itself late (#4573) moves the binding by the same rule in the step that takes it back to
+  `active`.
+
+  Residuals: (1) a coordinator that claims no open run when it `/clear`s or respawns gets no generation: the lane's role facts read `undecided` for it, so `startVerdict` skips the start, nothing moves and no item is raised. This predates #4542, whose carry needed a live generation too, and the repair is the same-id Hand over. Paths to it: a plan put on a new slug, the operator's start door, a Hand over to an idle session, and closing wave N before opening wave N+1. (2) An open Hand over item can go stale: if the workspace is later recreated under
+  the same id, the same-id Hand over then takes the new row's conversation; the Hand over's step-up and the item's line
+  telling the operator to check that the session is the coordinator are the guard. (3) A swap or a wake that starts a new
+  generation before the move lands needs the conversation to read its card again after that start, or its binding raises
+  the Hand over item; #4542 carried it with no read.
+  A migration-seeded binding with a null uuid compares the id alone until
+  the registry lane stamps the uuid it measures (§13). `openRun` never binds, except the first run of a programme that does not exist yet (R11
   rule 3), and refuses a claimant that is not the coordinator: `claimed-by-another` (the code, and every skill text and
   `nestFleet.ts` word that names it, stay) when the binding names another, `not-your-programme` when there is none.
 - **Moves.** Only `CoordStore#reclaimProgram` moves it between sessions (§3), from the hand-over door, the reclaim
@@ -465,11 +497,15 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
   (the spawn mint, the first run and a filing as a new programme), `fileInTx` (clearing a filed or withdrawn
   placeholder's binding: every withdraw path calls it, the re-file door's withdraw, the led-programme refusal, the heir
   and start paths that take a session off its placeholder, and the child found late), `decideInTx`'s end release, the
-  registry lane's uuid stamp and seeded-binding release (§13), the boot re-measure (§15), and the renewal carry
-  (`carryRenewedBindingsInTx`, #4537), which moves a binding to the live incarnation of its own session only, never
-  between sessions, from the generations lane's every pass and from the boot re-measure, so a restart clears a binding a
-  renewal left stuck. The hand-over door's same-heir rule stays: naming the bound session as its own heir keeps the
-  stored uuid, so a new incarnation reusing the name is handed nothing by a door; only the record moves it. A release (`moveClaims`'s release choice) clears the binding with the claims, and an end clears
+  registry lane's uuid stamp and seeded-binding release (§13), the boot re-measure (§15), and the rebind
+  (`rebindIncarnationInTx`, D-9495: a compare-and-set on the bound uuid, the heir rung, then this writer), which moves a
+  binding to the current conversation of its own session only, never between sessions. Two paths reach it: the
+  generations lane, in the step that makes a generation `active` on a live walk and on every later pass that lists the
+  registry (in shadow too, where that pass is the only ask), and the operator's tick of a degraded renewal's item. The
+  hand-over door naming the bound session as its own heir (the move above) now takes that session's current conversation,
+  as the registry reads it, so the operator's Hand over is the repair for any binding left behind. The boot re-measure moves no
+  binding (it has no registry listing to prove the conversation by); the lane's first pass after a restart that lists the
+  registry asks again, so a restart still clears a binding the record proves. A release (`moveClaims`'s release choice) clears the binding with the claims, and an end clears
   the binding (§4); the next coordinator then takes the programme by a pick, a filing or a hand-over, never by opening a
   run. Every move and release that leaves a live session owning nothing tells it by one system mail ("You own no
   programme now", §7), and it is listed as a coordinator with no programme (§6).

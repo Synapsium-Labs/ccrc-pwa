@@ -101,6 +101,7 @@ describe('a raise of each actionless builder stores its class', () => {
  *  new one is red until it is listed here. */
 const RAISE_SITES: Record<string, { readonly n: number; readonly classFrom: string }> = {
   'src/buildCaptureLane.ts': { n: 1, classFrom: 'untrusted-build (untrustedBuildItemsToRaise)' },
+  'src/continuity/generationsLane.ts': { n: 1, classFrom: 'the item for a binding a renewal left behind (raiseStrandedItems) names O5' },
   'src/continuity/quizStore.ts': { n: 1, classFrom: 'the quiz lane port; quizLane.ts#runQuizLane names O5' },
   'src/continuity/renewalActs.ts': { n: 1, classFrom: 'the renewal-degraded item names O5' },
   'src/coord/endRequest.ts': { n: 1, classFrom: 'end-run' },
