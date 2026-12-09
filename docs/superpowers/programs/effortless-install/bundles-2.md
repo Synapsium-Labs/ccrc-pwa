@@ -142,10 +142,49 @@ to create by hand."
   writes its own commented `ccclip.env` on the Mac and tells an all-commented file from a typo.
 - **Names.** The new libraries are `ccd/lib/ccrc-*.sh`: the shellcheck ratchet and growth censuses read any other
   `ccd/lib/*.sh` as part of `ccd`'s program. Both load as `private-node.sh` does: a tree without them keeps the behaviour
-  from before them (line 1, `npm ci`), and an install there refuses at the engine step by name. `ccd/ccrc` grew 15 lines
-  net (cap +40); `ccd/ccrc-doctor-checks` grew by its graphify and remedy arms.
+  from before them (line 1, `npm ci`), and an install there refuses at the engine step by name. `ccd/ccrc` grew 11 lines
+  net by the growth check's counting rule (cap +40; an earlier figure of 15 here counted raw lines); `ccd/ccrc-doctor-checks` grew by its graphify and remedy arms.
 - **Fixtures.** The install and update fixtures' boxes now carry a ready engine venv, so a suite that is not about the
   engine starts no build job; `ccrc-install-graphify.test.ts` covers the build itself.
+
+## Fix round 1 (review 5563, the coordinator's ruling of 2026-12-09)
+
+- **Merge.** `origin/main` (f5ce44e6eb) is merged; the one conflict, `pwa/src/lib/api.ts`, kept both sides' imports. The
+  branch now holds #4040, so the census row `leaf-newclass-stop` drops its `scanned: false`.
+- **F1, the venv job's environment.** The transient unit now gets one `--setenv=NAME=value` per variable that is set in the
+  caller's environment, from one list in `ccd/lib/ccrc-graphify-engine.sh` (`_ge_job_env`): the four proxy names in both
+  cases, every `PIP_*` name, `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and `CURL_CA_BUNDLE`. The whole
+  environment is never imported. The detached `nohup` arm (macOS, or no user manager) inherits the caller's environment
+  already. Case: "the unit carries the caller's proxy, pip and CA variables and nothing else of its environment" (an
+  `https_proxy`, a `PIP_INDEX_URL` and an unrelated variable, which must not be passed). Red with the array dropped from
+  the `systemd-run` line.
+- **F2, the census and the switchboard.** Every census row whose file is a `SWITCHES` entry is built by `swn(name, …)`,
+  which takes its absence text and writer from that entry (`shared/switches.ts`); install's own first-install write is
+  appended where the switchboard does not carry it. Twelve rows, among them `testbox-remote-live` and `delegation-adopt`,
+  which now read as the switchboard says. Case B pins that every switchboard-named row is built that way and agrees with
+  its entry. Measured red: with the old hand-written `delegation-adopt` row planted, "B: a row named by the switchboard
+  carries the switchboard's own absence and writer, and no other row claims a board" fails.
+- **F3.** `_ge_job_alive` takes a `pid=` marker as alive only when the process's `ps -o args=` names
+  `graphify-engine-build.sh`. Case: "a marker whose pid is a live unrelated process is a dead job: the next install starts
+  again". Red with bare `kill -0`.
+- **F4.** One case per race guard in `_pn_fetch`: a stubbed `tar` places the winner and a failing `mv` leaves only the
+  "already placed, so return" guard to save the run; a stubbed `mv` places the winner and then nests the copy, which only
+  the "take the nested copy out" guard undoes. Each guard deleted alone turns its own case red (91 of 92 pass each time).
+- **F5.** The refusal "exists but holds no runnable bin/node" re-tests the runnable Node first, so a concurrent fetch that
+  placed it in between is taken, not refused. No case: there is no cheap seam between the two checks.
+- **F6.** Case: "an engine that answers another version than the pin fails the build, leaves the marker and stamps no pin"
+  runs `ccd/graphify-engine-build.sh` with a wheel answering 0.9.8 under pin 0.9.9. Red with the version check removed. Like
+  the other two job cases it runs only where Python has `venv`/`ensurepip` (`skipIf(!haveVenv)`): the test box's Python
+  has neither, so it ran under `ccrc test --local`.
+- **F8.** `_setup_gh_scope` matches `repo` as a whole scope, quoted or bare, and not `public_repo` or `repo:status`. Cases
+  for the bare form (no WARN) and a bare list without `repo` (WARN). Red under the old quoted-only match.
+- **F9.** Two cases reach the `ccclip.env` overwrite guard: an unreadable file is left with its bytes and mode, and a
+  dangling symlink stays a symlink to the same target. Both red with the guard removed. The unreadable case is skipped
+  as root.
+- **Minors.** The `ccd/ccrc` figure is +11 by the growth check's rule (it said +15); the two departures are recorded
+  under D-9473 in the wave file; the two stale test comments are fixed; the `ccd/ccrc-sizing` SC2034 note is scoped to
+  `cmd_sizing_apply`. The sweep's own marker read is left as is (optional).
+- **F7** is carried to wave 8: see Left over.
 
 ## Deviation
 
@@ -155,7 +194,7 @@ to create by hand."
   job places the skill tree when it finishes, and the next install (or update) adds it to the package. Until then a launch's
   kit has no graphify skill. The build job does not rebuild the kit package.
 - **D-9473** (issued by the coordinator, answer 55845; defined in the wave file's `## Deviations found`). The two new
-  ccrc-only libraries are over the growth check's limit for a new `ccd/lib/*.sh` (+85 and +78); each carries its own
+  ccrc-only libraries are over the growth check's limit for a new `ccd/lib/*.sh` (+85 and +86 after fix round 1; +78 before it); each carries its own
   waiver at its measured delta.
 
 ## Corrections to other notes (never edited here)
@@ -173,6 +212,11 @@ to create by hand."
 - Carry 14's naming minor: the update a remedy starts prints `ccrc`, not `overlord`, because `--downgrade` skips the name ask
   on purpose (a run that moves a box down may land on a build that predates the names; `cmd_update`'s comment). Left as is.
 - Carry 24 (note only): the setup record over the agent link in remote fleet mode stays a residual (call 3822).
+- Carry 8, the box half (review 5563's F7), goes to wave 8, where the box unpacks a real bundle end to end. The builder side
+  is proven (`build-release-bundle.test.ts` unpacks the tarball and refuses a non-executable helper), but the only box-side
+  case plants the darwin `spawn-helper` in a checkout fixture and places it through `rsync -a`; the update's `tar -xzf` of a
+  bundle is never run with a helper. No box-side code changes modes, and `tar` keeps the bit for a non-root user, so this
+  is a thin proof, not a failure today.
 - The shellcheck ratchet could not run in the test slice this wave: every run was killed by the slice's memory cap. CI
   is its arbiter for this push.
 - Slips against the file-tools rule, all in subagents and reported by them: one `sed -i` on three PWA files (carry E), a

@@ -224,6 +224,37 @@ describe('the shipped ccclip.env.example teaches the reader that exists', () => 
     expect(fs.readFileSync(path.join(home, '.ccrc', 'ccclip.env'), 'utf8')).toBe(mine);
   });
 
+  // root reads any file, so the unreadable branch is unreachable there
+  it.skipIf(process.getuid?.() === 0)('defaults-1: an existing but unreadable file is left untouched, bytes and mode', () => {
+    const mine = '# mine, locked\nBOX=\n';
+    writeCcclipEnv(mine);
+    const file = path.join(home, '.ccrc', 'ccclip.env');
+    fs.chmodSync(file, 0o000);
+    try {
+      const r = runCcclip();
+      expect(r.code).toBe(1);
+      expect(r.stderr).not.toContain('wrote a commented template');
+      expect(fs.statSync(file).mode & 0o777).toBe(0o000);
+      fs.chmodSync(file, 0o600);
+      expect(fs.readFileSync(file, 'utf8')).toBe(mine);
+      expect(fs.readdirSync(path.join(home, '.ccrc'))).toEqual(['ccclip.env']);
+    } finally { fs.chmodSync(file, 0o600); }
+  });
+
+  it('defaults-1: a dangling symlink at the path stays a symlink with its target', () => {
+    fs.mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+    const file = path.join(home, '.ccrc', 'ccclip.env');
+    const target = path.join(home, 'nowhere', 'ccclip.env');
+    fs.symlinkSync(target, file);
+    const r = runCcclip();
+    expect(r.code).toBe(1);
+    expect(r.stderr).not.toContain('wrote a commented template');
+    expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(fs.readlinkSync(file)).toBe(target);
+    expect(fs.existsSync(target)).toBe(false);
+    expect(fs.readdirSync(path.join(home, '.ccrc'))).toEqual(['ccclip.env']);
+  });
+
   it('its own worked values parse through the real reader', () => {
     // Not "looks plausible" — the example is fed to ccclip and must drive a
     // complete run. An example that the reader rejects is worse than none.

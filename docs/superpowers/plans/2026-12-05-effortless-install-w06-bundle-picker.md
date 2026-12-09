@@ -105,7 +105,18 @@ request body names `ccd/ccrc` as a Go core and Windows port collision.
   (the asset picker, the symlink check against `MANIFEST.links`, and the decision about a bundle's `node_modules`) and
   `ccd/lib/ccrc-graphify-engine.sh` (the engine venv's background build: ready, building, dead, start). The growth check
   holds a new `ccd/lib/*.sh` to the limit of 40, as it did `private-node.sh` (D-9474). Measured against the merge base by
-  the check's own function: +85 and +78 net code lines. Each carries its own waiver,
+  the check's own function: +85 and +78 net code lines, and +85 and +86 after review 5563's fix round (the engine job's
+  network variables and its identity check). Each carries its own waiver,
   `server/test/growth-waivers/D-9473-ccd-lib-ccrc-install-bundle-sh.json` (`maxDelta` 85) and
-  `server/test/growth-waivers/D-9473-ccd-lib-ccrc-graphify-engine-sh.json` (`maxDelta` 78); no other file is waived.
-  `ccd/ccrc` itself is +15 net. The coordinator issued the number (call 3793's block, answer 55845).
+  `server/test/growth-waivers/D-9473-ccd-lib-ccrc-graphify-engine-sh.json` (`maxDelta` 86); no other file is waived.
+  `ccd/ccrc` itself is +11 net, by the growth check's counting rule (an earlier figure of +15 here counted raw lines). The
+  coordinator issued the number (call 3793's block, answer 55845).
+
+  Two departures from the steps are recorded under this entry too (review 5563), beside D-9469 in the task note
+  `docs/superpowers/programs/effortless-install/bundles-2.md`. First, `_ver_kept` and `server/test/ccrc-update-kept.test.ts`
+  are listed under Modify but did not change: a placed bundle version is kept by the code that already keeps a version, and
+  the kept-bundle case went into `server/test/ccrc-install-versioned.test.ts`, beside the other cases on a placed version
+  tree. Second, step 3's premise that "the sweep already skips while the engine is missing" was false: the graph sweep
+  failed every pass that had no pin. The wave added the sweep's `engine-building` pass status (`ccd/ccd-graph-sweep`),
+  which ends such a pass with exit 0 while the build marker stands, and doctor's list of the sweep's status words grew to
+  eight with it.

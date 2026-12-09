@@ -501,6 +501,25 @@ describeLinux('ccrc setup: GitHub', () => {
     }
   }, scaled(180_000));
 
+  it('an older gh prints its scopes unquoted: a bare repo scope draws no WARN', async () => {
+    const home = box('ccrc-setup-gh-bare-repo-', { claude: 'in', gh: 'in' });
+    writeFileSync(join(home, 'gh-scopes'), 'gist, read:org, repo, workflow');
+    const r = await setupPty(home, [], EMPTY_PROJECT);
+    expect(r.unmatched, r.out).toEqual([]);
+    expect(r.out).toContain('setup: github: already');
+    expect(r.out).not.toContain('WARN the token has no');
+  }, scaled(90_000));
+
+  it('an unquoted list with only public_repo or repo:status still draws the WARN', async () => {
+    for (const scopes of ['gist, public_repo, read:org', 'gist, repo:status, workflow']) {
+      const home = box('ccrc-setup-gh-bare-norepo-', { claude: 'in', gh: 'in' });
+      writeFileSync(join(home, 'gh-scopes'), scopes);
+      const r = await setupPty(home, [], EMPTY_PROJECT);
+      expect(r.unmatched, r.out).toEqual([]);
+      expect(r.out, scopes).toContain("setup: github: WARN the token has no 'repo' scope");
+    }
+  }, scaled(180_000));
+
   it('Enter answers yes: `gh auth login --web …` then `gh auth setup-git`, recorded signed-in', async () => {
     const home = box('ccrc-setup-gh-yes-', { claude: 'in', gh: 'out' });
     const r = await setupPty(home, [], [{ expect: /Sign in to GitHub now\? \[Y\/n\]/, send: '' }, ...EMPTY_PROJECT]);

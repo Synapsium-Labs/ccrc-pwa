@@ -141,7 +141,8 @@ _setup_gh_scope() {
   [ -n "$st" ] || st="$(gh auth status --hostname github.com 2>&1)" || return 0
   sc="$(printf '%s\n' "$st" | grep -i 'token scopes:' | head -n1)"
   [ -n "$sc" ] || return 0
-  case "$sc" in *"'repo'"*) return 0 ;; esac
+  # `repo` as a whole scope, quoted (newer gh) or bare (older gh); `public_repo` and `repo:status` are other scopes.
+  printf '%s\n' "$sc" | grep -Eq "(^|[^A-Za-z0-9_:.-])repo([^A-Za-z0-9_:.-]|\$)" && return 0
   echo "setup: github: WARN the token has no 'repo' scope, so a private clone and pull requests will fail. Run: gh auth refresh --hostname github.com --scopes repo"
 }
 

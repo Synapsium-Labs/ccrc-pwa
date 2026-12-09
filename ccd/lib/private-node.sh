@@ -112,6 +112,8 @@ _pn_fetch() {
   if [ -x "$root/$v/bin/node" ]; then printf '%s\n' "$v"; return 0; fi
   # Something else at <root>/<ver> (no runnable bin/node): a rename would move the new Node INSIDE it, so refuse by name.
   if [ -e "$root/$v" ] || [ -L "$root/$v" ]; then
+    # A concurrent fetch may have renamed its Node into place since the check above: that one is placed, not in the way.
+    if [ -x "$root/$v/bin/node" ]; then printf '%s\n' "$v"; return 0; fi
     echo "private node: refused: $root/$v exists but holds no runnable bin/node; move it aside and run again" >&2
     return 1
   fi

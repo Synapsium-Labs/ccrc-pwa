@@ -132,6 +132,32 @@ describe('_pn_fetch', () => {
     expect(spawnSync(path.join(f.root, VER, 'bin', 'node'), [], { encoding: 'utf8' }).stdout.trim()).toBe('winner');
   });
 
+  // The two race guards, each pinned alone (the case above places the winner during `tar`, before both).
+  const placeWinner = (f: { root: string }): string =>
+    `mkdir -p "${f.root}/${VER}/bin"; printf '#!/bin/sh\\necho winner\\n' > "${f.root}/${VER}/bin/node"; chmod 755 "${f.root}/${VER}/bin/node"`;
+
+  it('guard "already placed, so return": a winner placed just before it saves a run whose rename would fail', () => {
+    const f = fixture();
+    // `tar` places the winner and `mv` cannot place anything: only the guard before the rename can succeed here.
+    const r = run(`tar() { command tar "$@"; local rc=$?; ${placeWinner(f)}; return $rc; }; mv() { return 1; }; _pn_fetch "${f.pin}" "${f.root}"`, f.env);
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe(VER);
+    expect(readdirSync(f.root)).toEqual([VER]);
+  });
+
+  it('guard "take the nested copy out": a winner landing between the check and the rename leaves no nested copy in its directory', () => {
+    const f = fixture();
+    // The winner is placed at the moment of the rename, so the real `mv` nests this fetch's tree inside it.
+    const r = run(`mv() { ${placeWinner(f)}; command mv "$@"; }; _pn_fetch "${f.pin}" "${f.root}"`, f.env);
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe(VER);
+    expect(readdirSync(f.root)).toEqual([VER]);
+    expect(readdirSync(path.join(f.root, VER))).toEqual(['bin']);
+    expect(spawnSync(path.join(f.root, VER, 'bin', 'node'), [], { encoding: 'utf8' }).stdout.trim()).toBe('winner');
+  });
+
   it('replaces a stale partial left by a killed download', () => {
     const f = fixture();
     const stale = path.join(f.root, `${VER}.partial.${deadPid()}`);

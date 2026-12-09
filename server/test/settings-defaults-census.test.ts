@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { freshBox, runInstall, dotCcrc, read, installBudgetMs, type Result } from './ccrc-installFixture.js';
 import { ccrcSettingsNames } from './ccrcSettingsLine.js';
 import { itLinux } from './platformFixtures.js';
+import { SWITCHES, type SwitchName } from '../../shared/switches.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 type Cls = 'template' | 'opt-in' | 'switch' | 'state' | 'secret' | 'operator-machine';
@@ -54,12 +55,20 @@ interface Row {
   owed?: string;
   /** false: added by hand, the scan cannot see its spelling (the header's list). */
   scanned?: false;
+  /** switch only: the `SWITCHES` row that owns `absent` and `writer` (built by `swn`). */
+  board?: SwitchName;
 }
 
 const st = (readers: string, writer: string, installs: Role[] = [], absent = 'nothing yet recorded; its reader starts empty'): Row =>
   ({ cls: 'state', readers, absent, writer, installs });
 const sw = (readers: string, absent = 'off (the default)', writer = 'nobody in the tree; the operator, by hand', installs: Role[] = []): Row =>
   ({ cls: 'switch', readers, absent, writer, installs });
+/** A switch the switchboard (`SWITCHES`, shared/switches.ts) owns: its absence text and its writer are DERIVED from that row,
+ *  never restated here. `also` adds a fact the switchboard does not carry (install's own write), after the switchboard's writer. */
+const swn = (name: SwitchName, readers: string, also?: string, installs: Role[] = []): Row => {
+  const s = SWITCHES[name];
+  return { cls: 'switch', readers, absent: s.default, writer: also === undefined ? s.writer : `${s.writer}; ${also}`, installs, board: name };
+};
 const secret = (readers: string, writer: string, absent: string): Row => ({ cls: 'secret', readers, absent, writer, installs: [] });
 
 /** `~/.ccrc/<name>`. */
@@ -94,15 +103,15 @@ const CCRC: Record<string, Row> = {
   'box-token-generation': st('ccrc, doctor, ccrc-token-sync', 'ccrc-token-sync'),
   'build.json': st('agent, ccd, ccrc, server', 'install `_inst_stamp`'),
   'ccrc-caps': st('ccrc, doctor', 'install `_inst_caps`', ['both', 'server']),
-  'ccrc-card-off': sw('the session hook'),
+  'ccrc-card-off': swn('ccrc-card-off', 'the session hook'),
   'codex': st('ccgpt-runtime, ccgpt-usage.py, ccrc, ccrc-codex', '`ccrc account add --provider openai`'),
   'collect-lane-generation.log': st('ccrc', 'the server'),
-  'compact-card-off': sw('the session hook'),
+  'compact-card-off': swn('compact-card-off', 'the session hook'),
   'coord.db': st('ccrc, doctor, deploy.sh, the server', 'the server'),
   'coordination-restore.foreign': st('the server', 'the server'),
   'coordination-restore.stage': st('the server', 'the server'),
   'floor': st('ccrc', 'install, update'),
-  'graph-gate-off': sw('doctor, the session hook'),
+  'graph-gate-off': swn('graph-gate-off', 'doctor, the session hook'),
   'graph-noise': st('ccd-graph-sweep, ccrc, doctor, deploy.sh', 'install `_inst_graph_noise` (`_default.list`)', ['both']),
   'graph-sweep-paused': sw('ccd-graph-sweep'),
   'graph-sweep.json': st('ccd-graph-sweep, doctor, the session hook', 'ccd-graph-sweep'),
@@ -204,9 +213,9 @@ const REG: Record<string, Row> = {
   'child-deny.digests': st('the session hook, the server', 'install', ['both']),
   'child-deny.settings.json': st('ccd, the session hook', 'install', ['both']),
   'codex-lane-workflows': sw('ccd (a codex lane\'s spawn)'),
-  'coordinator-paused': sw('ccd, the server', 'off', '`ccd coord-pause` (POST /api/coord/pause)'),
+  'coordinator-paused': swn('coordinator-paused', 'ccd, the server'),
   'delegation': st('ccd, ccd/lib/delegation-lease.sh, the session hook', 'ccd'),
-  'delegation-adopt': sw('ccd', 'off', '`ccd delegation-adopt` (the server\'s door)'),
+  'delegation-adopt': swn('delegation-adopt', 'ccd'),
   // A row ccd both reads and writes says "ccd itself": the plain pair is the ccd script's path spelling, which only
   // ccdWsHelpers.ts may hold (core-vocab's single-definition census).
   'docs': st('ccd', 'ccd itself'),
@@ -217,27 +226,25 @@ const REG: Record<string, Row> = {
   'kit': st('ccd, ccrc-api', 'install / the server (the ccrc package)', ['both']),
   'land-probe-paused': sw('ccd-land-probe'),
   'landing': st('ccd-land-probe', 'ccd-land-probe / the server'),
-  // On main since #4040 (the temp-root stop's box half); this branch has not absorbed it, so the scan here cannot find
-  // it, and a pull request's merge ref can. `scanned: false` keeps both green; drop it once the branch holds #4040.
-  'leaf-newclass-stop': { ...st('ccd `_ws_leaf_newclass_check`', 'ccd `_ws_leaf_newclass_check`, its one writer', [], 'the relaxed checkout rule runs (classes D and E)'), scanned: false },
-  'mail-disabled': sw('the session hook, the server'),
+  'leaf-newclass-stop': st('ccd `_ws_leaf_newclass_check`', 'ccd `_ws_leaf_newclass_check`, its one writer', [], 'the relaxed checkout rule runs (classes D and E)'),
+  'mail-disabled': swn('mail-disabled', 'the session hook, the server'),
   'mailhold-notice-live': sw('the session hook', 'shadow'),
   'mailhold-refuse-live': sw('the session hook', 'shadow'),
-  'nested-rescue-live': sw('ccd/lib/disk-retention.sh', 'shadow', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
+  'nested-rescue-live': swn('nested-rescue-live', 'ccd/lib/disk-retention.sh', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
   'notify.sh': st('ccd', 'install', ['both']),
   'origins': st('ccd (`_project_origins_dir`)', 'ccd'),
-  'pane-scope-stop-live': sw('ccd', 'shadow', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
+  'pane-scope-stop-live': swn('pane-scope-stop-live', 'ccd', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
   'pool-epoch': st('ccd, ccd/lib/pool-set.sh', 'ccd-pool-sync'),
   'pools': { cls: 'opt-in', readers: 'ccd `_project_pool_state`', absent: 'untagged: unconstrained', writer: 'ccd (the server\'s pool doors)', installs: [] },
   'pr-landing': st('ccd', 'ccd itself'),
-  'reclaim-paused': sw('ccd, ccd/lib/disk-retention.sh', 'off', '`ccd` (POST /api/coord/reclaim-pause)'),
-  'scope-sweep-busy-live': sw('ccd, ccd-scope-sweep', 'shadow', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
-  'scope-sweep-live': sw('ccd-scope-sweep', 'shadow', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
+  'reclaim-paused': swn('reclaim-paused', 'ccd, ccd/lib/disk-retention.sh'),
+  'scope-sweep-busy-live': swn('scope-sweep-busy-live', 'ccd, ccd-scope-sweep', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
+  'scope-sweep-live': swn('scope-sweep-live', 'ccd-scope-sweep', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
   'scope-sweep-paused': sw('ccd-scope-sweep'),
   'swap-pin-expiry-off': sw('ccd'),
   'swap-stagger-off': sw('ccd'),
   'swap.log': st('ccd, ccd/lib/long-lived.sh, ccd/lib/model-aliases.sh', 'ccd'),
-  'testbox-remote-live': sw('ccd, ccrc-test', 'off: `ccrc test` runs locally'),
+  'testbox-remote-live': swn('testbox-remote-live', 'ccd, ccrc-test'),
   'testbox-runs': st('ccrc-test', 'ccrc-test'),
   'tmpquarantine': st('ccd', 'ccd itself'),
   'tmpquarantine-loose': st('ccd/lib/disk-retention.sh', 'ccd'),
@@ -283,6 +290,21 @@ describe('defaults-1: the settings-defaults census', () => {
     expect(scanned(CCRC).filter((n) => !s.ccrc.has(n)), 'rows the scan no longer finds (mark scanned: false with a reason, or drop)').toEqual([]);
     expect([...s.reg].filter((n) => !(n in REG)).sort(), '$REG names a reader reads that no row classes').toEqual([]);
     expect(scanned(REG).filter((n) => !s.reg.has(n)), '$REG rows the scan no longer finds').toEqual([]);
+  });
+
+  it('B: a row named by the switchboard carries the switchboard\'s own absence and writer, and no other row claims a board', () => {
+    const faults: string[] = [];
+    for (const [fam, rows] of [['ccrc', CCRC], ['reg', REG]] as const) {
+      for (const [k, r] of Object.entries(rows)) {
+        const board = (SWITCHES as Record<string, { default: string; writer: string }>)[k];
+        const isFile = board !== undefined && (fam === 'reg' ? 'marker' in (SWITCHES as Record<string, { storage: object }>)[k]!.storage : 'ccrcFile' in (SWITCHES as Record<string, { storage: object }>)[k]!.storage);
+        if (isFile) {
+          if (r.board !== k) faults.push(`${fam}/${k}: a SWITCHES row, so its row is built by swn('${k}', …)`);
+          else if (r.absent !== board.default || !r.writer.startsWith(board.writer)) faults.push(`${fam}/${k}: absence or writer disagrees with its SWITCHES row`);
+        } else if (r.board !== undefined) faults.push(`${fam}/${k}: names the switchboard row ${r.board}, which is not its file`);
+      }
+    }
+    expect(faults).toEqual([]);
   });
 
   it('T: the rows are well formed, and the owed templates are the pinned list', () => {

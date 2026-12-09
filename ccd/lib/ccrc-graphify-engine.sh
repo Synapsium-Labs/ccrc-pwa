@@ -41,7 +41,8 @@ _ge_job_alive() {
     st="$(systemctl --user is-active "$unit" 2>/dev/null)"
     [ "$st" = active ] || [ "$st" = activating ]
   elif [ -n "$pid" ]; then
-    kill -0 "$pid" 2>/dev/null
+    # A pid alone can be reused by an unrelated process after a restart: it must also be the build script.
+    kill -0 "$pid" 2>/dev/null && [[ "$(ps -o args= -p "$pid" 2>/dev/null)" == *graphify-engine-build.sh* ]]
   else
     return 1
   fi
@@ -57,6 +58,17 @@ _ge_building() {
   [ -e "$1" ] && _ge_job_alive "$1"
 }
 
+# _ge_job_env: fills the array _GE_ENV with one `--setenv=NAME=value` argv word per SET variable of the network environment
+# pip needs (proxy, index, CA). The one list; never the whole environment. The detached nohup arm inherits the caller's
+# environment already, so only the transient unit needs this.
+_ge_job_env() {
+  local n; _GE_ENV=()
+  for n in http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY REQUESTS_CA_BUNDLE SSL_CERT_FILE \
+    SSL_CERT_DIR CURL_CA_BUNDLE $(compgen -e | grep '^PIP_'); do  # rc 0 whether or not a name is set
+    [ -z "${!n+x}" ] || _GE_ENV+=("--setenv=$n=${!n}")
+  done
+}
+
 # _ge_start <venv> <pin> <marker> <log> <script> <spec>: write the marker, start the job. rc 1 (marker removed) when it cannot
 # start. <spec> is the pip spec, which ccd/ccrc alone spells (its one home, pinned by the vocabularies census).
 _ge_start() {
@@ -66,7 +78,8 @@ _ge_start() {
   if [ "${CCD_OS:-}" != darwin ] && _svc_have_user_manager; then
     printf 'unit=%s\nlog=%s\n' "$unit" "$log" > "$marker.tmp" && mv -f -- "$marker.tmp" "$marker" || return 1
     systemctl --user reset-failed "$unit" >/dev/null 2>&1
-    systemd-run --user --unit "$unit" --collect --quiet "--setenv=PATH=$PATH" bash "$script" "$venv" "$pin" "$marker" "$log" "$spec" \
+    _ge_job_env
+    systemd-run --user --unit "$unit" --collect --quiet "--setenv=PATH=$PATH" ${_GE_ENV[@]+"${_GE_ENV[@]}"} bash "$script" "$venv" "$pin" "$marker" "$log" "$spec" \
       || { rm -f -- "$marker"; return 1; }
     return 0
   fi

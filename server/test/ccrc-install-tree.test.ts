@@ -1911,7 +1911,8 @@ describe('ccrc install --private-node: a bundle tree keeps its modules only when
   });
 
   itB(1)('a box that does not opt in keeps today\'s path: a bundle tree takes `npm ci` on the system Node, whatever its abi says', () => {
-    // A characterization (green on main for the npm call; red for the removed modules): no private Node, no target to match.
+    // A characterization (green on main for the npm call and the absent modules, which main's rsync excludes; red there
+    // only for the MISMATCH line): no private Node, no target to match.
     const home = bundleBox('ccrc-install-bundle-plain-');
     const r = runInstall(home, ['install'], { ...NO_DIST });
     expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);

@@ -510,6 +510,34 @@ describe('ccrc install: the engine builds in the background (wave 6)', { timeout
     expect(existsSync(MARKER(home))).toBe(true);
   });
 
+  itInstalls(1)('the unit carries the caller\'s proxy, pip and CA variables and nothing else of its environment', () => {
+    const home = freshBox('ccrc-inst-gfx-bgenv-');
+    runInstall(home, ['install'], {
+      https_proxy: 'http://proxy.example.invalid:3128/?a=b', PIP_INDEX_URL: 'https://index.example.invalid/simple',
+      CCRC_TEST_UNRELATED_SECRET: 'x',
+    }, { manager: true, stubs: { 'systemd-run': RUN_RECORDER } });
+    const call = runCalls(home)[0]!;
+    expect(call).toContain('--setenv=https_proxy=http://proxy.example.invalid:3128/?a=b');
+    expect(call).toContain('--setenv=PIP_INDEX_URL=https://index.example.invalid/simple');
+    expect(call, 'an unrelated variable was imported into the unit').not.toContain('CCRC_TEST_UNRELATED_SECRET');
+    expect(call.match(/--setenv=/g)!.length, 'only PATH and the two listed variables').toBe(3);
+  });
+
+  itInstalls(2)('a marker whose pid is a live unrelated process is a dead job: the next install starts again', () => {
+    const home = freshBox('ccrc-inst-gfx-bgpid-');
+    install(home);
+    const other = spawnSync(BASH, ['-c', 'sleep 30 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' });
+    const pid = other.stdout.trim();
+    try {
+      writeFileSync(MARKER(home), `pid=${pid}\nlog=x\n`);
+      const r2 = install(home);
+      expect(r2.stdout).toMatch(/the engine build's job is gone/);
+      expect(runCalls(home), 'a fresh job after the unrelated pid').toHaveLength(2);
+    } finally {
+      try { process.kill(Number(pid)); } catch { /* already gone */ }
+    }
+  });
+
   itInstalls(1)('the graphify skill step waits for the engine instead of dying, and still places the installer the job runs', () => {
     const home = freshBox('ccrc-inst-gfx-bgskill-');
     const r = install(home);
@@ -558,8 +586,8 @@ describe('ccrc install: the engine builds in the background (wave 6)', { timeout
       ].join('\n');
       execFileSync(PY, ['-I', '-c', prog, dir, pin]);
     };
-    const runJob = (home: string, links: string, pin = '0.9.9'): Result => {
-      const r = spawnSync(BASH, [SCRIPT, path.join(home, '.ccrc', 'graphify-venv'), pin, MARKER(home), path.join(home, '.ccrc', 'graphify-venv.log'), `graphifyy==${pin}`], {
+    const runJob = (home: string, links: string, pin = '0.9.9', spec = `graphifyy==${pin}`): Result => {
+      const r = spawnSync(BASH, [SCRIPT, path.join(home, '.ccrc', 'graphify-venv'), pin, MARKER(home), path.join(home, '.ccrc', 'graphify-venv.log'), spec], {
         env: { PATH: process.env['PATH'] ?? '', HOME: home, PIP_NO_INDEX: '1', PIP_FIND_LINKS: links, PIP_DISABLE_PIP_VERSION_CHECK: '1' },
         encoding: 'utf8',
       });
@@ -587,6 +615,17 @@ describe('ccrc install: the engine builds in the background (wave 6)', { timeout
       expect(readFileSync(path.join(venv, 'pyvenv.cfg'), 'utf8')).toContain(venv);
       expect(existsSync(MARKER(home)), 'the marker outlived a finished build').toBe(false);
       expect(readFileSync(path.join(home, '.ccrc', 'graphify.pin'), 'utf8')).toBe('0.9.9\n');
+    });
+
+    it.skipIf(!haveVenv)('an engine that answers another version than the pin fails the build, leaves the marker and stamps no pin', () => {
+      const home = jobHome('ccrc-gfx-jobwrongver-');
+      const links = path.join(home, 'wheels');
+      writeWheel(links, '0.9.8');
+      const r = runJob(home, links, '0.9.9', 'graphifyy==0.9.8');
+      expect(r.code).toBe(1);
+      expect(readFileSync(path.join(home, '.ccrc', 'graphify-venv.log'), 'utf8')).toMatch(/FAILED: graphify --version reports '0\.9\.8' but the pin is 0\.9\.9/);
+      expect(existsSync(MARKER(home)), 'a wrong-version build removed its marker').toBe(true);
+      expect(existsSync(path.join(home, '.ccrc', 'graphify.pin'))).toBe(false);
     });
 
     it.skipIf(!haveVenv)('a failed build names the failure in its log, exits 1 and LEAVES the marker', () => {

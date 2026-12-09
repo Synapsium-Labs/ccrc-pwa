@@ -23,7 +23,6 @@
 #
 # WHERE IT LIVES. `ccd/ccrc` is growth-listed, so the verb is one dispatch line there to this file, as `ccrc setup` is.
 # This file sources ccd/ccrc (sourced, it runs no verb) and ccd/ccrc-doctor-checks (only definitions).
-# shellcheck disable=SC2034  # SZ_RENDERED is read only by the exit command `cmd_sizing_apply` hands to `_exit_add` (eval'd)
 set -uo pipefail
 SZ_HERE="${BASH_SOURCE[0]}"
 [[ "$SZ_HERE" == */* ]] || SZ_HERE="./$SZ_HERE"
@@ -127,6 +126,7 @@ cmd_sizing_show() {
   done
 }
 
+# shellcheck disable=SC2034  # SZ_RENDERED is read only by the exit command this function hands to `_exit_add` (eval'd)
 cmd_sizing_apply() {
   # The units come from the INSTALLED tree, as install renders them (review 5206 M-h), never the tree this script runs from.
   local i k moved=0 text term unit tree="$BOX_TREE_DIR" ev lrc=0
