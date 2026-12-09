@@ -17,6 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
+import { scaled } from './timeScale.js';
 
 const HOOK = path.resolve(__dirname, '../../ccd/session-hook.sh');
 /** The one MUST-ALLOW corpus, iterated, never respelled (`account-deny.test.ts` and the plan's Step 4b read it too). */
@@ -148,6 +149,15 @@ describe('the account arm denies on every session (D-6202)', () => {
     ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
   });
 
+  it.each(CALLERS)('%s: the refusal of the setup verb names the file workaround for text that only names it (guards-fix-1, review 5574 M3)', (_c, id, extra) => {
+    for (const command of ['ccrc setup', 'overlord setup --yes', 'bash ccd/ccrc-setup']) {
+      const why = fire(id, 'Bash', { command }, extra);
+      expect(why, command).not.toBeNull();
+      expect(why, command).toContain('`git commit -F <file>`');
+      expect(why, command).toContain('`gh pr create --body-file <file>`');
+    }
+  });
+
   it.each(CALLERS)('%s: a direct run of the setup script by any path is refused, a read of it is not (effortless install wave 9, D-9454)', (_c, id, extra) => {
     for (const command of [
       'bash ccd/ccrc-setup', './ccd/ccrc-setup --claude', 'bash ./ccd/ccrc-setup', 'bash /srv/home/ccrc/ccd/ccrc-setup --github',
@@ -253,6 +263,17 @@ describe('the account arm denies on every session (D-6202)', () => {
       ['Read', { file_path: '~/.ccrc/accounts.json' }], ['Grep', { pattern: 'x', path: '~/.ccrc/accounts.sh' }], ['Read', { file_path: `${CWD}/deploy/account-op.mjs` }],
       ['Edit', { file_path: `${CWD}/deploy/account-op.mjs`, old_string: 'a', new_string: 'b' }],
     ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).toBeNull();
+  });
+
+  // guards-fix-1 (review 5564 F5): `AOPRUN` starts with the shared lead, so a redirection, a descriptor duplication or an
+  // assignment before the runtime does not hide the script. Class mode never runs this row, so the corpus parity case cannot
+  // see it; the classifier's twin is held by the M4 case in approvalguard.test.ts.
+  it.each(CALLERS)('%s: a redirection or a descriptor duplication before the account script does not hide it; a read of it stays open (AOPRUN)', (_c, id, extra) => {
+    for (const command of [
+      '2>&1 node deploy/account-op.mjs roster --file f', '&>/dev/null node deploy/account-op.mjs roster --file f', '>&2 node deploy/account-op.mjs roster --file f',
+      '>/tmp/log deploy/account-op.mjs roster', 'FOO=1 2>&1 node deploy/account-op.mjs set-facts',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
+    for (const command of ['2>&1 cat deploy/account-op.mjs', 'grep x deploy/account-op.mjs']) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
   });
 
   it.each(CALLERS)('%s: the operator private store, its journal, quarantine, backup copy and restore leftovers are refused; the rest of ~/.ccrc stays open (Overlord W1 private store A, spec §9.4)', (_c, id, extra) => {
@@ -471,6 +492,7 @@ describe('the account arm denies on every session (D-6202)', () => {
   // Kit W2 PR B review 4464, F4 and A3: the registry directory itself, and the kit package store (`~/.ccrc/kit`), as a DESTINATION. A pin
   // and the ccrc package live directly under `~/.cc-sessions`, so a copy, a move, an archive extraction or a `find` that names the directory
   // reaches them without naming one. Each row below is refused for all six callers and stays red with its hook row deleted.
+  // Same cause as the kit-find case below: many hook calls per caller, measured 19.7-20.8 s alone on this branch against the 20 s default, so it takes the same 60 s budget.
   it.each(CALLERS)('%s: a copy, move, extraction or find that names ~/.cc-sessions or the kit package store itself as its destination is refused (Kit W2 PR B review, F4 and A3)', (_c, id, extra) => {
     for (const command of [
       // the nine the review measured as allowed
@@ -504,12 +526,13 @@ describe('the account arm denies on every session (D-6202)', () => {
     ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
     for (const [tool, input] of [['Edit', { file_path: '~/.ccrc/kit/pkg-a/x', old_string: 'a', new_string: 'b' }], ['Write', { file_path: '~/.ccrc/kit/pkg-a/hooks/h.sh', content: 'y' }],
       ['MultiEdit', { file_path: '/srv/home/.ccrc/kit/x', edits: [] }]] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).not.toBeNull();
-  });
+  }, scaled(60_000));
 
   // Kit W2 PR B review 4491, F1: a `find` rooted ABOVE the registry (`~`, `$HOME`, `/`, `.`, `~/.ccrc`) with `-delete`, `-fprint*`, a writing
   // `-exec`/`-execdir`/`-ok`/`-okdir` or a pipe into an `xargs` writer removes or replaces every pin and route together, so it is refused
   // WHATEVER its root when a `-name`, `-iname`, `-path`, `-ipath`, `-regex` or `-iregex` predicate names `kit`, `.kit` or `.kitpin` (a word, a
   // suffix or a glob, any case). Each row stays red with the F1 row of `dmatch` deleted.
+  // About 100 hook calls per caller: measured 18.6-19.3 s alone on origin/main and 19.6-20.3 s on this branch against the 20 s default; the hook's added setup and sizing rows cost about 10 ms a call.
   it.each(CALLERS)('%s: a find with a writer, whatever its root, whose predicate names kit, .kit or .kitpin is refused, and one that does not name them stays open (Kit W2 PR B review 4491, F1)', (_c, id, extra) => {
     for (const command of [
       // the review's seven measured forms
@@ -564,7 +587,7 @@ describe('the account arm denies on every session (D-6202)', () => {
       "find ~ -name '*.kitpin' -exec cat {} \\; | xargs cat",
       "find ~ -name '*.kitpin' -exec echo {} \\; -exec cat {} \\;", "find ~ -name '*.kitpin' -exec echo 'a;b' \\; -exec cat {} \\;",
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
-  });
+  }, scaled(60_000));
 
   // Review 4491, F4: a directory-destination option of `wget` and `curl`, and an `xargs` writer after a one-step `cd` into the registry
   // directory or the store (the absolute row applied `xargsw`; the `cd` row did not). Refused here; the same word to another directory is open.

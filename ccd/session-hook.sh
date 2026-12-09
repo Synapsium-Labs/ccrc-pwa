@@ -5957,6 +5957,112 @@ fi
 # `.claude…`, so every child call naming `install` or `update` already forked one jq. A deny already set is
 # never replaced. FAIL-OPEN as every gate here: a jq that cannot run (no Oniguruma, say) denies nothing, and
 # `ccrc doctor`'s `jq_regex` check names that box.
+# THE SETUP AND SIZING ROWS (guards-fix-1) of `fmatch`, `SETUPV`, `SETUPRUN`, `SIZEV` and `SIZERUN` (and `xmatch`'s `$VAR` twins), read
+# by `atcmd`, read the COMMAND POSITION: the text as bash would run it (`norm`), cut at a newline, `;`, `&`, `|`, `(` and a
+# backtick, and a piece must BEGIN with the program, after assignments and wrappers (`RWRAP`: up to four of `sudo`, `env`,
+# `timeout`, `bash` and kin, each with flags, assignments or a duration, no operand). So prose naming a verb (a commit
+# message, a grep pattern, a PR or heredoc body) is no run, while a quoted verb word or program, and the verb inside `$(…)`,
+# still are. Sizing is a `verb` row (a child's deny mode refuses it, the account mode does not, as for the update verbs)
+# and also refuses an expansion where the verb word would stand (`sizing $X`); setup is an `account` row (every session).
+# The cut is at a newline, `;`, `|`, `(`, `)`, a backtick, an `&` outside a redirection and a `find` action word (` -exec `,
+# ` -execdir `, ` -ok `, ` -okdir `); the lead takes up to four redirection words (`RREDIR`: `>/tmp/log`, `> out`, `2>&1`),
+# `elif` and `until` as keywords, and `eval`, `coproc` and `doas` are wrappers (`RWRAP`; the setup script's row, `SETUPRUN`,
+# reads the same wrappers as the sizing script's). The flag run after the program and after `sizing` (`RFLAGS`) also takes a
+# redirection word of the lead's shape (`>/dev/null`, `2>&1`, and with a separate-word target, `> /dev/null`: `RDW`). A SHELL FED ON
+# STDIN runs its input, so when a segment after a `|` or `|&` is a shell with flags or redirection words only (`SHFED`, in
+# `fedpipe`: `echo '…' | bash 2>/dev/null`, `| bash > /dev/null`), or a piece cut without `(` and `)` holds a shell word, `source`
+# or `.`, its flags, and then, as the next word, a `<<<`, a `<(` or a `< <(` (`SHIN`, `feedsin`: `bash <<< '…'`, `bash<<<'…'`,
+# `bash < <(printf '…')`, `source <(echo '…')`), the whole normed text is also tested with the row's match-anywhere regex
+# (`SETUPANY`, `SIZEANY`, `SIZERUNANY`, `SETUPRUNANY`, whose edge `WBA` also takes a `<`, so the program right after a glued
+# here-string reads): prose never pipes into a shell. A pipe feeds only a shell that has text before the pipe on its line
+# (`fedpipe`: the segment before it ends with a non-blank on its last line), so a Markdown fence tagged bash, a table row
+# `| bash | yes |` (first cell), a backtick or a newline before the shell word feed nothing; and a plain `< file`, `bash < 5.1` and
+# `source <https://…>` are no feed (a file's content cannot be read, and prose names them; final fix 2 review, B2). One
+# anchored test per segment or piece and one anywhere test, so still linear. FINAL FIX 3 closed: a descriptor number before the feed
+# operator (`bash 0<<< '…'`, `bash 0< <(…)`: `SHIN`'s tail takes `SP+ digits` before `<<<` or `< <(`, not glued to the shell word),
+# an input-duplication word in the flag run (`bash <&- <<< '…'`, `bash 0<&3 <<< '…'`), a shell right after `>(` (`SHOUT`: `printf '…' > >(bash)`,
+# `… | tee >(/bin/bash)`: an output process substitution hands what is written to it to the shell's stdin; a plain `<(…)`
+# input substitution such as `diff <(sort a) <(sort b)` is no feed), and a pipe continued across comment lines (`SHFED`'s lead skips up to eight
+# `#…` lines, bounded; `| # c\nbash`, `|\n  # c\n  bash`; a ninth comment line stays open). Named and left open there: `exec < <(…); bash`
+# (reading it needs state across pieces: the redirection belongs to the shell, not to a later piece), a wrapper before the shell inside `>(`
+# (`>(sudo bash)`), and more than eight comment lines after a pipe. FINAL FIX 4 (NB1, the controller's ruling): a `|` is a pipe for the fed-shell
+# test only OUTSIDE quotes. `realpipes` reads the RAW command (`fedpipe` gets it from `fmatch($raw)`, so the second pass over `norm`'s quote-free
+# text asks the same question of the same text) once, left to right: one `explode` and one `foreach` state machine that emits the positions,
+# no append, no regex over the whole text. Quotes: single, double (a backslash escapes the next character) and `$'…'` (the same); a backslash
+# outside quotes skips the next character for quote purposes (an escaped `|` still counts as a pipe); outside quotes a `#` that starts a word (at the
+# start, or after an UNESCAPED blank, newline or one of `;&|()` outside quotes, a flag `b` in the scan state, so `a\ #` starts none) is a comment to the next newline, the quotes in it change nothing, and a `|` in it still
+# counts as a pipe (over-refusal only, so a `#` misread as a comment start, in `${…}`, `$((…))` or `[[ … ]]`, hides no pipe, EXCEPT the
+# crafted item named below); `$'…'` opens only
+# after an unescaped bare `$` (not the second `$` of `$$`, not `\$`), else the quote is an ordinary single quote; inside single
+# quotes and `$'…'` a `#`, a `$(` and a backtick are literal; once a `$(` or a backtick appears inside double quotes the nested quoting is NOT
+# scoped and every later `|` counts as a pipe; once a `<<` that is not `<<<` appears outside quotes, quotes are no longer tracked and every
+# later `|` counts; a quote still open at the end fails closed (every `|` counts). THIS SCAN IS AN ACCIDENT GUARD READ IN THE FAIL-CLOSED
+# DIRECTION, NOT A BASH PARSER: almost every doubt makes a `|` count as a pipe. The one known exception is crafted (review 5564, F6;
+# the final re-review 4 item): a `#` glued to a substitution (`$(…)`, `$((…))`, `<(…)`, `>(…)`) is read as a comment start, though
+# bash reads it as part of the word, and a comment line ending in a backslash is joined to the next line, though bash ends a comment
+# at the newline; each lets a later quote desync the scan, so `echo $(true)#'<newline>' ; echo '<verb text>' | bash <newline>#'`
+# answers nothing. Dropping `)` from the boundary set only flips the crafted case (a `)` that closes a subshell starts a comment,
+# `(true)# it's`, and one that closes `$(…)` does not). Review 5574 (M2) measured the fix: a fail-closed clause, setting the fed
+# flag on a comment-starting `#` right after a `)`, would close the four glued forms (`$(…)#`, `$((…))#`, `<(…)#`, `>(…)#`) but
+# not the comment line that ends in a backslash; it is left for a follow-up, in both pipe scans (`realpipes` here, `realPipes`
+# in the classifier). The text
+# between real pipes is each read through `lnorm`, then judged as before. So a Markdown table in a quoted `--body` or `-m` holds no pipe, and
+# a real newline inside quotes hides nothing. A backslash-newline is joined first (one logical line). Named and left open there: a heredoc body
+# is not parsed (after a `<<` every `|` counts: over-refusal); nested quoting inside a substitution is read fail-closed, not parsed; and `echo '…' | bash # done`
+# (a trailing comment after the fed shell). THE CUT IS ONE LINEAR PASS (final re-review 2, N1): `cutinfo` cuts the
+# normed text once per `fmatch` call, not once per row, with string `split`/`join` only, no regex `split` (jq's regex split slices the
+# string by code point per piece, quadratic in the number of cuts: 12 s at 16 KB on a Markdown table naming `setup`): `\u0001` is the
+# cut mark (a `\u0001` in the text is first made `\u0002`); a `find` action word with its blanks is replaced by `fcut`, an explicit
+# left-to-right pass that only runs when the text holds `-exec` or `-ok` (the leading blank is never a newline, which the first
+# alternative of the old regex had already taken as a cut, and the trailing blank is consumed, as the regex did); the `&` rule
+# (not after `<` or `>`, not before `>`) is read per boundary of a `split("&")`; then newline, `;`, backtick and `|` become the mark,
+# giving the pieces `feedsin` reads, and `(` and `)` too, giving the pieces the anchored rows read. `fedpipe` splits the text at `|`
+# (a following `&` is dropped from the segment, as `|&` was) and still tests the original characters of each segment, which `SHFED`'s lookahead needs. The
+# fed test is computed once and the rows only test the pieces that hold their own verb word. Pieces equal the old regex splits'
+# (fuzzed over 40,000 strings of blanks, cut characters and find words, empty pieces aside, which no row can match). Named and left open (B3, B4): `bash -s -- x` (a
+# shell given positional words), and `printf '<verb>\n' | bash` (`norm` reads `\n` in quotes as `n`, so the text ends `…setupn`);
+# a Markdown table whose shell word is NOT the first cell (`| Shell | bash |`), which is read as a fed shell and refused (the
+# safe direction); a real fed shell anywhere in a text makes the WHOLE text anywhere-tested (`echo hi | bash; git commit -m 'adds
+# <prog> setup'` is refused, the safe direction); and the anywhere rows are `WBA <prog> \s+ (?:-\S+\s+)* verb`, whose unbounded
+# flag run is quadratic on `<prog> -=<prog> -=<prog> …` (`=` and `/` are word edges and flag characters), the shape the update and
+# account rows above have too (measured on main, not new in kind). Review 5564 (F3) bounded the sizing rows' run (`FLAGSB`, 32
+# words, as `RFLAGS`); `SETUPANY` keeps main's unbounded run.
+# Residuals, an accident guard as every row here (the cost if wrong is a form that stays approvable, never a wrongly
+# forbidden one, except M1 and M5). CLASSES the anchored reading does not see (review 5564, F2): (a) wrappers and remote runs:
+# `ssh`, `ssh -t`, `runuser`, `chroot`, `nsenter`, `setpriv`, `unbuffer`, `taskset`, `busybox sh -c "…"`, `parallel ::: "…"`,
+# `builtin`, `systemd-run --user` and `tmux send-keys "…" Enter` run a verb and are allowed; the old match-anywhere setup row
+# refused them on every session. Over `ssh -t` and `runuser` this hook was the only guard and is no longer one, because the
+# scripts' own in-session refusal reads the session's environment (`CLAUDECODE`, and `TMUX_PANE` for a `cc-*` pane), which a
+# remote side or a reset environment does not carry; (b) nine or more assignments, more than 32 flags or four wrappers, a fed
+# shell given an operand (`… | bash /dev/stdin`, `bash /dev/stdin <<< '…'`), and an ANSI-C escape inside the verb word
+# (`$'\x73etup'`); `trap` and `alias`. THE LEAD'S OWN BOUNDS (review 5574, F1), so this list is complete by construction: the lead
+# takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple command; three keywords,
+# `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open. Closed in the same review, so no
+# longer residuals: `source` and `.` of the sizing script (a prefix of `SIZERUN`'s row only, not of the shared `RWRAP`, so sourcing
+# the setup script and prose such as `(both copies). <prog> <verb>` stay allowed), a brace group after a keyword, `time { … }` and
+# `function NAME { … }`. Instances: (I1b) a quoted assignment value that holds whitespace before the program
+# (`NAME='a b' <prog> setup`: `norm` unwraps the value and the lead reads `b` as the program; a collapse before `norm` is a
+# `gsub` over match-dense text, quadratic as C1 was); a wrapper flag with an operand (`sudo -u x …`, `timeout -s KILL 30 …`,
+# `exec -a x …`, `env -u X …`; an optional operand would give each word two parses inside the nested bounded groups and
+# put D-5299's linearity at risk); the wrappers `flock`, `strace`, `script` and `su -c` (a wrapper with an operand, or one
+# that takes the command as a string); an assembled string, a script file, another interpreter; a setup verb word held in a
+# variable; (M2) a backtick expansion in the sizing verb's slot (`<prog> sizing `echo apply``: the backtick cuts the piece
+# at `sizing `, and reading to the piece's end would refuse bare `sizing`); (M1) a quoted mention whose own line or
+# piece begins with the verb is read as a command, including a Markdown code span in a PR body (the backtick cuts), the
+# safe direction that refuses prose; (M5) deny and account modes run `fmatch` over the text and over `norm` of it, so a text
+# with a doubled backslash before the program (`x;\\<prog> setup`) is normalised twice and refused where bash would run
+# `\<prog>`, also the safe direction. The classifier's `FORBIDDEN_PATTERNS` hold the same rows, in `class` mode too.
+# `fmatch` computes `lnorm` once, behind a quote-tolerant scan (`qi`) for `setup` or `sizing` (the four literals all hold one),
+# so a text that names neither costs one linear scan. `lnorm` is `norm` in four linear passes (backslash-newline out, a `$`
+# before a quote out, each `\x` read as `x` left to right, every quote out; two `split`/`join` passes for the literals, then
+# for the escapes a `split` at `\\` (a left-to-right pairing of a run of backslashes, so no segment holds a backslash that is
+# not alone) with every remaining backslash removed per segment and the pairs joined back as one backslash, a lone trailing
+# backslash kept, and an `explode`/`map`/`implode` for the quotes, all dropped whatever the escapes did. Each pass EMITS,
+# none appends: the first version of the escape pass appended a code point per kept character, `.o += [$c]`, which copies
+# the array each time and was quadratic on plain text, final re-review B1; a `foreach` over every code point is linear but
+# costs 250 ms at 64 KB), equal to `norm` for every input
+# (`session-hook-atcmd-linear.test.ts` holds that). `norm` is a chain of `gsub`s, quadratic on match-dense text: the first
+# version of these rows ran it per row and took 4.5 s at 16 KB in `class` mode (final review C1). `norm` stays for the other rows.
 # THE ACCOUNT ARM ON EVERY SESSION (D-6202; accounts plan Task A9, spec §3.1). The same program runs for a session that
 # is NOT a child in a fourth mode, `account`, which answers only the `account` category: the account-management verbs
 # (`ccrc account <ACCTV>` and `ccrc setup`, effortless install wave 9, in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
@@ -6137,8 +6243,79 @@ def BUILD: "(?:/\\.local/share/claude/versions(?![A-Za-z0-9_.-])|/\\.local/bin/c
 def hbt($sep; $head; $tail): any(split($sep; null)[];
   ([match("^[\\s\\S]*(?=" + $tail + ")")] | if length == 0 then -1 else .[0].length end) as $last
   | $last >= 0 and (.[0:$last] | test($head)));
-def fmatch:
-  (("ws-rm", "ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v
+def BT: "(?![A-Za-z0-9_.-])";
+def norm: gsub("\\\\\n"; "") | gsub("\\$(?=[" + $q + "\"])"; "") | gsub("\\\\(?<c>[\\s\\S])"; .c) | gsub("[" + $q + "\"]"; "");
+def RREDIR: "(?:[0-9]*(?:&>>?|[<>]{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*" + SP + "+|" + SP + "+[^" + WS + "&<>]" + NS + "*" + SP + "+)){0,4}";
+def RLEAD0: SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|elif|if|while|until|!|time|function" + SP + "+[A-Za-z_][A-Za-z0-9_]*)" + SP + "+(?:[(`{]" + SP + "*){0,4}){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}" + RREDIR;
+def RLEAD: "^" + RLEAD0;
+def RWRAP: "(?:(?:" + NS + "*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)" + SP + "+(?:(?:-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=" + NS + "*|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}";
+def RDW: "[0-9]*(?:&>>?|[<>]{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*|" + SP + "+[^" + WS + "&<>]" + NS + "*)";
+def RFLAGS: "(?:(?:-" + NS + "+|" + RDW + ")" + SP + "+){0,32}";
+def RPROG: "(?:" + NS + "*/)?(?:ccrc|overlord)" + SP + "+" + RFLAGS;
+def SETUPV: RLEAD + RWRAP + RPROG + "setup" + NW;
+def SIZEV: RLEAD + RWRAP + RPROG + "sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
+def SIZERUN: RLEAD + RWRAP + "(?:(?:source|\\.)" + SP + "+)?(?:" + NS + "*/)?ccrc-sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
+def SETUPRUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-setup" + BT;
+def WBA: "(?:^|" + SP + "|[;&|()`" + $q + "\"=/<])";
+def SETUPANY: WBA + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "setup" + NW;
+def FLAGSB: "(?:-" + NS + "+" + SP + "+){0,32}";
+def SIZEANY: WBA + "(?:ccrc|overlord)" + SP + "+" + FLAGSB + "sizing" + SP + "+" + FLAGSB + "(?:apply" + NW + "|\\$)";
+def SIZERUNANY: WBA + "ccrc-sizing" + SP + "+" + FLAGSB + "(?:apply" + NW + "|\\$)";
+def SETUPRUNANY: WBA + "ccrc-setup" + BT;
+def SHFED: "\\A(?:" + SP + "*#[^\n]*\n){0,8}" + RLEAD0 + RWRAP + "(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?:" + SP + "+(?:-" + NS + "*|" + RDW + ")){0,8}" + SP + "*(?=\\z|[\n;(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP + ")";
+def SHIN: "(?:^|" + SP + ")(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)|source|\\.)(?:" + SP + "+(?:-[^" + WS + "<]*|[0-9]*(?:&>>?|>{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*|" + SP + "+[^" + WS + "&<>]" + NS + "*)|[0-9]*<&(?:[0-9]+|-))){0,8}(?:" + SP + "*(?:<<<|<\\(|<" + SP + "*<\\()|" + SP + "+[0-9]+(?:<<<|<" + SP + "*<\\())";
+def SHOUT: ">\\(" + SP + "*(?:[^" + WS + "()<>|;&]{0,64}/)?(?:bash|sh|dash|zsh|ksh)(?![A-Za-z0-9_.-])";
+def WSH: WS | gsub("\n"; "");
+def feedsin: (contains("<") and test(SHIN)) or (contains(">(") and test(SHOUT));
+def isws: . as $c | ($c >= 9 and $c <= 13) or $c == 32 or $c == 160 or $c == 5760 or ($c >= 8192 and $c <= 8202) or $c == 8232 or $c == 8233 or $c == 8239 or $c == 8287 or $c == 12288 or $c == 65279;
+def alen($a; $i): if $a[$i + 1] != 45 then 0
+  elif $a[$i + 2:$i + 6] == [101, 120, 101, 99] then (if ($a[$i + 6] | isws) then 7 elif $a[$i + 6:$i + 9] == [100, 105, 114] and ($a[$i + 9] | isws) then 10 else 0 end)
+  elif $a[$i + 2:$i + 4] == [111, 107] then (if ($a[$i + 4] | isws) then 5 elif $a[$i + 4:$i + 7] == [100, 105, 114] and ($a[$i + 7] | isws) then 8 else 0 end)
+  else 0 end;
+def fcut: explode as $a | [foreach range(0; $a | length) as $i ({k: 0};
+    if .k > 0 then {k: (.k - 1)}
+    else $a[$i] as $c | (if ($c | isws) and $c != 10 then alen($a; $i) else 0 end) as $L | if $L > 0 then {k: ($L - 1), o: 1} else {k: 0, o: $c} end end;
+    .o // empty)] | implode;
+def ampcut: split("&") as $s | ($s | length) as $k
+  | [range(0; $k) as $i | (if $i == 0 then "" elif ((($s[$i - 1] | (endswith("<") or endswith(">"))) or ($s[$i] | startswith(">")))) then "&" else "\u0001" end) + $s[$i]] | join("");
+def qi($w): $w | split("") | join("[" + $q + "\"\\\\$\n]*");
+def lnorm: split("\\\n") | join("") | split("$" + $q) | join($q) | split("$\"") | join("\"")
+  | split("\\\\") as $s | ($s | length) as $k
+  | (if $k == 0 then "" else ([range(0; $k) as $i | $s[$i] | split("\\") | join("")]
+      | .[$k - 1] += (if $s[$k - 1] | endswith("\\") then "\\" else "" end) | join("\\")) end)
+  | explode | map(select(. != 39 and . != 34)) | implode;
+def realpipes: . as $a | ($a | length) as $n
+  | [foreach range(0; $n + 1) as $i ({q: 0, e: false, f: false, d: false, h: false, b: true, o: null};
+      .o = null
+      | if $i == $n then .o = (if .q >= 1 and .q <= 3 then -1 else -2 end)
+        else $a[$i] as $ch
+        | (((.q == 0 and (.e | not)) or .q == 4) and ($ch | IN(9, 10, 32, 38, 40, 41, 59, 124))) as $nb
+        | (if $ch == 124 and (.f or .q == 0 or .q == 4) then .o = $i else . end)
+        | if .h then .
+          elif .e then .e = false | .d = false
+          elif .q == 0 then (if $ch == 92 then .e = true | .d = false elif $ch == 39 then .q = (if .d then 3 else 1 end) | .d = false elif $ch == 34 then .q = 2 | .d = false elif $ch == 35 and .b then .q = 4 | .d = false elif $ch == 60 and $i > 0 and $a[$i - 1] == 60 and $a[$i + 1] != 60 and ($i < 2 or $a[$i - 2] != 60) then .h = true | .f = true elif $ch == 36 then .d = (.d | not) else .d = false end)
+          elif .q == 1 then (if $ch == 39 then .q = 0 else . end)
+          elif .q == 2 then (if $ch == 92 then .e = true elif $ch == 34 then .q = 0 elif $ch == 96 or ($ch == 40 and $i > 0 and $a[$i - 1] == 36) then .f = true else . end)
+          elif .q == 4 then (if $ch == 10 then .q = 0 else . end)
+          else (if $ch == 92 then .e = true elif $ch == 39 then .q = 0 else . end) end
+        | .b = $nb
+        end;
+      .o // empty)]
+  | if .[-1] == -1 then [range(0; $n) | select($a[.] == 124)] else .[:-1] end;
+def fedpipe0: split("\\\n") | join("") | explode as $a | ($a | realpipes) as $P | ($a | length) as $n | ([-1] + $P + [$n]) as $B
+  | any(foreach range(0; $B | length - 1) as $k ({prev: null, cur: null};
+      {prev: .cur, cur: ($a[$B[$k] + 1:$B[$k + 1]] | implode | lnorm | if $k > 0 then ltrimstr("&") else . end)};
+      $k > 0 and (.cur | contains("sh")) and (.prev | test("[^" + WS + "][" + WSH + "]*\\z")) and (.cur | test(SHFED))); .);
+def fedpipe: if contains("|") then fedpipe0 else false end;
+def cutinfo($raw): . as $t
+  | ($t | split("\u0001") | join("\u0002") | (if contains("-exec") or contains("-ok") then fcut else . end) | ampcut
+     | split("\n") | join("\u0001") | split(";") | join("\u0001") | split("`") | join("\u0001") | split("|") | join("\u0001")) as $m
+  | {p: ($m | split("(") | join("\u0001") | split(")") | join("\u0001") | split("\u0001")),
+     f: (($raw | fedpipe) or any($m | split("\u0001")[]; feedsin))};
+def atcmd($n; $c; $w; $re; $any): $n != null and ($n | test($w)) and (any($c.p[]; contains($w) and test($re)) or ($c.f and ($n | test($any))));
+def fmatch($raw):
+  (if test(qi("setup")) or test(qi("sizing")) then lnorm else null end) as $ln | ($ln | if . == null then null else cutinfo($raw) end) as $c | (
+  (("ws-rm","ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v
      | select(test(CCD + $v + NW)) | "verb\tccd \($v)"),
   (select(hbt("[;&|]"; CCD + "ws-gc(?=" + SP + "|$)"; SP + "--prune" + NW)) | "verb\tccd ws-gc --prune"),
   (select(test(WB + "tmux(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\ttmux"),
@@ -6146,15 +6323,18 @@ def fmatch:
   (select(test(WB + "(?:reboot|shutdown|poweroff|halt)(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\treboot or shutdown"),
   (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
-  (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "setup" + NW)) | "account\tccrc setup"),
+  (select(atcmd($ln; $c; "setup"; SETUPV; SETUPANY)) | "account\tccrc setup"),
+  (select(atcmd($ln; $c; "ccrc-setup"; SETUPRUN; SETUPRUNANY)) | "account\ta direct run of the setup script"),
+  (select(atcmd($ln; $c; "sizing"; SIZEV; SIZEANY)) | "verb\tccrc sizing apply"),
+  (select(atcmd($ln; $c; "ccrc-sizing"; SIZERUN; SIZERUNANY)) | "verb\ta direct run of the sizing script"),
   (select(test(CCD + "account-pane" + NW)) | "account\tccd account-pane"),
   (select(test(AAUTH)) | "account\tccd-account-auth"),
   (select(test("(?:ccrc-api|overlord-api|\\$\\{?API\\}?)[" + $q + "\"]?" + SP + "+" + FLAGS + "approvals" + NW + "|/api/approvals" + NW + "|/api/questions/approval-|approval-signing|approval-verify\\.mjs")) | "surface\tthe approval surface"),
   (select(hbt("\n"; WB + "(?:systemctl|systemd-run|kill|pkill|killall)" + NW; "claude-session@|ccrc|tmux")) | "other\ta session unit or the tmux scope"),
   (select(hbt("[\n;&|]"; WR; SENS)) | "other\tan edit to a settings file, a hook or a CLAUDE.md"),
   (select(hbt("[\n;&|]"; WR; BUILD)) | "other\ta write to a Claude Code build or its launcher"),
-  (select(hbt("[\n;&|]"; WB + "(?:cat|head|tail|less|more|base64|xxd|strings|od|nl|bat)" + NW; CRED)) | "other\tprinting a secret");
-def norm: gsub("\\\\\n"; "") | gsub("\\$(?=[" + $q + "\"])"; "") | gsub("\\\\(?<c>[\\s\\S])"; .c) | gsub("[" + $q + "\"]"; "");
+  (select(hbt("[\n;&|]"; WB + "(?:cat|head|tail|less|more|base64|xxd|strings|od|nl|bat)" + NW; CRED)) | "other\tprinting a secret"));
+def fmatch: fmatch(.);
 def GVAL: "(?:\\$\\([^()\n]*\\)|`[^`\n]*`|" + $q + "[^" + $q + "]*" + $q + "|\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|\\\\[\\s\\S]|[^" + WS + "`$" + $q + "\"\\\\;|&]|\\$(?!\\())+";
 def GITPRE: "(?:^|\\$\\(|[(`{])" + SP + "*(?:(?:then|do|else|elif|if|while|until|!)" + SP + "+){0,4}(?:[A-Za-z_][A-Za-z0-9_]*=(?:" + GVAL + ")?" + SP + "+){0,8}(?:(?:" + NS + "{0,256}/)?(?:sudo|env|command|exec|nohup|nice|time|timeout|bash|sh|zsh|dash)" + SP + "+(?:(?:-[A-Za-z]*[oO]" + SP + "+" + GVAL + "|-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=(?:" + GVAL + ")?|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}(?:" + NS + "{0,256}/)?git" + SP + "+";
 def GOPT: "(?:-[Cc]" + SP + "+" + GVAL + "|--(?:git-dir|work-tree|namespace|config-env|attr-source)(?:=(?:" + GVAL + ")?|" + SP + "+" + GVAL + ")|--exec-path(?:=(?:" + GVAL + ")?)?|--(?:no-pager|paginate|bare|no-replace-objects|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-optional-locks|no-lazy-fetch|no-advice)|-[pP])" + SP + "+";
@@ -6251,6 +6431,7 @@ def xmatch:
   (select(test(EXPV + "approvals" + NW)) | "surface\tthe approval surface"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
   (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "setup" + NW)) | "account\tccrc setup"),
+  (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)")) | "verb\tccrc sizing apply"),
   (select(test(WB + "(?:ccd|ovd)" + NW) and test(EXPV + "account-pane" + NW)) | "account\tccd account-pane");
 def QZV: "record", "confirm", "status";
 def QZP: "(?:" + WB + "(?:ccrc|overlord)-api[" + $q + "\"]?" + SP + "+" + FLAGS + "|" + EXPV + ")quiz" + SP + "+" + FLAGS;
@@ -6282,7 +6463,6 @@ def RUNH: WB + "(?:npx|bunx|(?:pnpm|yarn)" + SP + "+dlx|(?:npm|pnpm)" + SP + "+e
 def CLI: "(?:" + WB + "claude[A-Za-z0-9-]*|" + WB + UPRE + "|" + SEPP + "\\.local" + SEPP + "bin" + SEPP + "[a-z][a-z0-9-]{0,31}|" + VERH + "|" + EXECH + "|" + RUNH + ")";
 def CRUN: SP + "+(?:" + CFLAGS + CVERB + "|respawn" + VEND + ")";
 def META: ";&|()<>`" + $q + "\"";
-def BT: "(?![A-Za-z0-9_.-])";
 def LOC: "(?:" + SEPP + "|(?<![^" + WS + "=:" + $q + "\"]))\\.local" + SEPP;
 def GLOBW: "[^" + WS + "/" + META + "]{0,64}";
 def BUILDX: "(?:" + LOC + "share" + SEPP + "claude" + SEPP + "versions" + BT
@@ -6377,8 +6557,7 @@ def AKIT: DANC + "(?:\\.cc-sessions" + SEPP + "(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0
 def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | rtrimstr("/") as $t | if ($t | length) > 1 and ((($ENV.HOME // "") | rtrimstr("/")) + "/" | startswith($t + "/") | not) then "|" + ($t | gsub("(?<c>[.+*?^$()|\\[\\]{}\\\\])"; "\\\(.c)")) else "" end) + ")";
 def KNL: "[${}*?\\[\\]\\\\~]|\\.\\.";
 def kstrip: gsub("(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?<w>" + KTMP + "/(?<r>[^" + WS + ";&|()<>`" + $q + "\"]*))"; if (.r | test(KNL)) then .w else "KTMPX" end);
-def AOPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
-def SETUPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?ccrc-setup" + BT;
+def AOPRUN: RLEAD + "(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
 def PMN: "(?:operator-model\\.db|privacy-journal\\.(?:log|torn)" + BT + ")";
 def PMNS: ["operator-model.db", "operator-model.db-wal", "operator-model.db-shm", "privacy-journal.log", "privacy-journal.torn"];
 def g2re: gsub("(?<c>[.+^$()|\\\\])"; "\\\(.c)") | gsub("\\[!"; "[^") | gsub("\\*"; "[^/]*") | gsub("\\?"; "[^/]")
@@ -6465,7 +6644,6 @@ def apmatch:
   (select(test("\\.cc-sessions") and test("[$`]")) | kstrip | select(test(AKDYN) and hbt(SEG; BWR; AKDYN)) | "account\ta write to a name under ~/.cc-sessions that a variable or a command substitution builds, which can reach the ccrc package or a kit route file or pin"),
   (select(test("\\.cc-sessions") and test("ln")) | kstrip | select(lnsym) | "account\ta symbolic link to or from ~/.cc-sessions, through which a later write could reach the ccrc package"),
   (select(test("account-op") and any(split(SEG; null)[]; test(AOPRUN))) | "account\ta direct run of the account script"),
-  (select(test("ccrc-setup") and any(split(SEG; null)[]; test(SETUPRUN))) | "account\ta direct run of the setup script"),
   (select(test("env") and (test(ENVS) or any(split(SEG; null)[]; test(ENVB) or (test(BSHC) and (sub(BSHC; "") | test(ENVB)))))) | "account\tprinting the whole environment");
 def CCT: "(?:(?<n>/[^" + WS + META + "])|(?=$|/|[" + WS + META + "]))";
 def CCG: DANC + "\\.ccrc" + SEPP + "(?<g>" + GLOBM + ")" + CCT;
@@ -6499,12 +6677,12 @@ def pathwhy($t):
 (.tool_name | if type == "string" then . else "" end) as $t
 | (.tool_input | if type == "object" then . else {} end) as $i
 | if $mode == "deny" then
-    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("verb\t") or startswith("surface\t") or startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | bmatch) // first((., norm) | dmatch) // "" else "" end)
+    (if $t == "Bash" then ($i.command | if type == "string" then . as $cmd | first((., norm) | (fmatch($cmd), xmatch) | select(startswith("verb\t") or startswith("surface\t") or startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | bmatch) // first((., norm) | dmatch) // "" else "" end)
      elif ($t | edittool) then (first(($i.file_path, $i.notebook_path) | select(type == "string" and test("approval-signing|approval-verify\\.mjs")) | "surface\ta write to the approval surface") // acctpath($t; $i) // first(($i.file_path, $i.notebook_path) | select(type == "string") | pnorm | select(test(BUILDX)) | BW) // first(($i.file_path, $i.notebook_path) | select(type == "string") | pnorm | select(test(TRUST)) | BTR) // "")
      elif $t == "Read" or $t == "Grep" or $t == "Glob" then (first(($i.file_path, $i.path, (if $t == "Glob" then $i.pattern else empty end)) | select(type == "string" and test("approval-signing")) | "surface\ta read of a signing key") // acctpath($t; $i) // "")
      else "" end)
   elif $mode == "account" then
-    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | dmatch) // "" else "" end)
+    (if $t == "Bash" then ($i.command | if type == "string" then . as $cmd | first((., norm) | (fmatch($cmd), xmatch) | select(startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | dmatch) // "" else "" end)
      else acctpath($t; $i) // "" end)
   elif $t == "Bash" then ($i.command | if type == "string" then first(fmatch, pmatch) // "" else "" end)
   elif ($t | startswith("mcp__")) and any($i | .. | strings; first(fmatch, pmatch) != null) then "other\tan MCP call naming a forbidden act"
@@ -6590,7 +6768,7 @@ if [[ -n "$apf" ]]; then
           areason+=" Carry on with your task; a prompt you raise reaches them by itself." ;;
         account$'\t'*)
           _hook_names
-          areason="ccrc: this call is $(_hook_named "${afw#*$'\t'}"): an account-management act no fleet session runs, in any form (CLAUDE.md's SAFETY section; spec 2026-10-18 §3.1; D-6202). Adding, signing in, checking, enabling, disabling or removing a fleet account, and reading its secrets, are the operator's, from the PWA's Accounts screen or their own shell. Switching accounts is never refused: \`$HN_CCD swap-self <lane>\`, \`$HN_CCD prefer\` and \`$HN_CCD swap\` stay open." ;;
+          areason="ccrc: this call is $(_hook_named "${afw#*$'\t'}"): an account-management act no fleet session runs, in any form (CLAUDE.md's SAFETY section; spec 2026-10-18 §3.1; D-6202). Adding, signing in, checking, enabling, disabling or removing a fleet account, and reading its secrets, are the operator's, from the PWA's Accounts screen or their own shell. Switching accounts is never refused: \`$HN_CCD swap-self <lane>\`, \`$HN_CCD prefer\` and \`$HN_CCD swap\` stay open. Text that only names it is refused too; reword it or write it through a file (\`git commit -F <file>\`, \`gh pr create --body-file <file>\`)." ;;
         quiz$'\t'*)
           _hook_names
           areason="ccrc: this call runs \`$(_hook_named "${afw#*$'\t'}")\`: the replay quiz's record, confirmation and status are the weekly timer's acts (\`ccd-quiz-weekly.timer\`), never a session's, in any form (the operator's ruling of 2026-11-22; review 3232 F1). A session reads the quiz on the Shadow lanes card; the Overlord coordinator's Live (\`$HN_API quiz live\`) stays open. Text that only names it is refused too; reword it or write it through a file (\`git commit -F <file>\`)." ;;
