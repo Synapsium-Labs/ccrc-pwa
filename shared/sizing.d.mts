@@ -11,7 +11,7 @@ export const PANE_BUILT_INS: Readonly<{ CCRC_PANE_SCOPE_MEMORY_HIGH: '8G'; CCRC_
 export const SLICE_BUILT_INS: Readonly<{ CCRC_SESSION_SLICE_SWAP_MAX: '6G' }>;
 export type SizedKey = (typeof SIZED_KEYS)[number];
 export interface SizingMachine { memTotalBytes: number; cores: number; swapTotalBytes: number; os: 'linux' | 'darwin' }
-/** value is a systemd size ("14G", "512M", "0") or a count ("2"); null = not written, so the built-in default stays
+/** value is a systemd size ("14G", "512M", "0"), a count ("2") or a CPU quota percentage ("1400%"); null = not written, so the built-in default stays
  *  (not applicable on this OS, or the formula gives less than the floor). term says why. */
 export interface SizedValue { value: string | null; term: string }
 export type Sizing =

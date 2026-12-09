@@ -24,8 +24,9 @@
 // The three pane keys are never sized below the built-in defaults (`PANE_BUILT_INS`: 8G, 12G, 2G): where the formula
 // gives less, the key is null, there is no line in sized.env and the built-in applies. Pane high stays below pane max
 // by the formulas, comparing effective values. A machine under 3 GiB derives no memory key (R1): no derived memory
-// value is ever at or above `mem`. On macOS there are no cgroups, so the memory keys and the CPU quota are null too. The counts
-// (test slots, graph workers and budget, sweep batch) come from cores (and memory, for slots) on both systems.
+// value is ever at or above `mem`. On macOS there are no cgroups, so the memory keys and the CPU quota are null too.
+// The counts (test slots, graph workers and budget, sweep batch) come from cores (and memory, for slots) on both
+// systems.
 //
 // A reading that is not a finite positive memory size, a finite positive integer core count, or a finite
 // non-negative swap size, and any other `os`, is `unmeasured`: the caller writes nothing rather than a guess.
@@ -109,8 +110,8 @@ export function deriveSizing(m) {
     const reserve = Math.max(2, Math.ceil(mem / 8));
     const avail = mem - reserve;
     // The test slice sits beside the session slice, so the two caps are derived together: the test cap takes a fifth of
-    // `avail` (its built-in 6 GiB when the formula gives less), and the session slice gives up what it takes. Where that
-    // would leave the slice under 3 GiB (5-10 GiB machines; ruled), the slice keeps `avail` and nothing is taken.
+    // `avail` (its built-in 6 GiB when the formula gives less), and the session slice gives up what it takes.
+    // Where that would leave the slice under 3 GiB (5-10 GiB machines; ruled), the slice keeps `avail` and nothing is taken.
     const testFormula = Math.floor(avail / 5);
     const testSized = mem >= 3 && testFormula >= TEST_MEMORY_BUILT_IN_GIB;
     const testTake = testSized ? testFormula : TEST_MEMORY_BUILT_IN_GIB;
@@ -137,13 +138,14 @@ export function deriveSizing(m) {
     memory = {
       CCRC_SESSION_SLICE_MEMORY_MAX: sliceOk ? sized(`${sliceMax}G`, sliceTerm) : sized(null, sliceWhy),
       CCRC_TEST_SLICE_MEMORY_MAX: testSized
-        ? sized(`${testFormula}G`, `a fifth of the ${avail} GiB past the ${reserve} GiB reserve, taken from the session slice`)
+        ? sized(`${testFormula}G`,
+          `a fifth of the ${avail} GiB past the ${reserve} GiB reserve, taken from the session slice`)
         : sized(null, mem < 3 ? small
           : below(`${testFormula}G (a fifth of the ${avail} GiB past the ${reserve} GiB reserve)`,
             TEST_BUILT_INS.CCRC_TEST_SLICE_MEMORY_MAX)),
       CCRC_TEST_SLICE_CPU_QUOTA: quotaOk
-        ? sized(`${quota}%`, `${cores} cores less a ${coreReserve}-core reserve (an eighth of the cores, at least one), `
-          + 'at 100% per core')
+        ? sized(`${quota}%`,
+          `${cores} cores less a ${coreReserve}-core reserve (an eighth of the cores, at least one), at 100% per core`)
         : sized(null, below(`${quota}% (${cores} cores less a ${coreReserve}-core reserve, at 100% per core)`,
           TEST_BUILT_INS.CCRC_TEST_SLICE_CPU_QUOTA)),
       CCRC_SESSION_SLICE_SWAP_MAX: !sliceOk

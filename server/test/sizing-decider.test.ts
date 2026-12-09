@@ -41,13 +41,13 @@ const ROWS: [string, number, number, number, 'linux' | 'darwin', (string | null)
   ['7.75 GiB reported', 7.75, 4, 2, 'linux', ['6G', null, null, null, null, '1', null, null, '1', '1', '1']],
   ['15.6 GiB reported', 15.6, 8, 4, 'linux', ['8G', null, null, null, null, '1', null, '700%', '2', '2', '2']],
   ['31.3 GiB reported', 31.3, 16, 8, 'linux', ['21G', null, null, null, null, '1', null, '1400%', '4', '4', '5']],
-  ['NEW 8 GiB, 8 cores', 8, 8, 0, 'linux', ['6G', null, null, null, null, '1', null, '700%', '2', '2', '2']],
+  ['8 GiB, 8 cores', 8, 8, 0, 'linux', ['6G', null, null, null, null, '1', null, '700%', '2', '2', '2']],
   // The test runs' 6 GiB built-in comes off the slice only where 3 GiB is left: 10 GiB leaves 8 - 6 = 2, so the slice
   // keeps its 8G; 11 GiB leaves 9 - 6 = 3, so the joint rule applies and the slice steps down to 3G.
-  ['NEW 10 GiB (last kept slice)', 10, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
-  ['NEW 11 GiB (first joint slice)', 11, 4, 0, 'linux', ['3G', null, null, null, null, '1', null, null, '1', '1', '1']],
-  ['NEW 32 GiB, 32 cores', 32, 32, 4, 'linux', ['22G', null, null, null, null, '2', null, '2800%', '8', '8', '10']],
-  ['NEW 35 GiB (first test cap)', 35, 4, 64, 'linux', ['24G', '6G', null, null, null, '1', '6G', null, '1', '1', '1']],
+  ['10 GiB (last kept slice)', 10, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['11 GiB (first joint slice)', 11, 4, 0, 'linux', ['3G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['32 GiB, 32 cores', 32, 32, 4, 'linux', ['22G', null, null, null, null, '2', null, '2800%', '8', '8', '10']],
+  ['35 GiB (first test cap)', 35, 4, 64, 'linux', ['24G', '6G', null, null, null, '1', '6G', null, '1', '1', '1']],
 ];
 
 const MEMORY_KEYS = [
@@ -192,7 +192,7 @@ describe('the boundaries', () => {
       if (session === null) continue;
       if (avail - 6 >= 3) {
         const sum = toGiB(session) + toGiB(test ?? '6G');
-        expect(sum, `sum at ${mem} GiB`).toBeLessThanOrEqual(avail);
+        // Exact equality implies the bound (the sum stays within what is left past the reserve).
         expect(sum, `sum at ${mem} GiB`).toBe(avail);
       } else {
         expect(test, `test cap at ${mem} GiB`).toBeNull();
