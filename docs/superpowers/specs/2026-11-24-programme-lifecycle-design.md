@@ -459,12 +459,24 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
     session id reused by a re-created row is handed nothing.
 
   A compaction keeps the uuid, so there is nothing to move. A binding the rule leaves on another conversation for want of
-  proof (one that never read its card, one no generation records, a live conversation that has not read its own, a start
-  with no row incarnation, or a lineage that cannot be read) is never moved and never silent: the generations lane raises
-  the operator one server item on that programme, once the generation's walk has ended, whose fix is Hand over to the same
-  session. A binding of another row raises nothing. On the live walk a conversation that never reads its card ends
-  `degraded` instead, and the degraded renewal's item, raised for a coordinator of any start class, asks the operator; its
-  tick moves the binding. A migration-seeded binding with a null uuid compares the id alone until
+  proof is never moved and never silent: once the generation's walk has ended, the generations lane raises the operator
+  one server item on that programme, one per programme and bound conversation. Which item depends on what the server can
+  show about the bound conversation:
+  - shown to be of the row the registry holds now (an earlier conversation of the generation's own incarnation, which is
+    the registry row's current one, that never read its card, or one the rule would move but the live conversation has not
+    read its own card): the item says Hand over to the same session mends it;
+  - anything else (one no generation records, a start with no row incarnation, a lineage that cannot be read, a row that
+    changed incarnation): a neutral item that names the programme and the session, says the server could not check which
+    workspace the binding belongs to, and asks the operator to check before changing the coordinator. It recommends no
+    Hand over, because the bound conversation may be another workspace's that reused the id.
+
+  Before either, every conversation that a generation of another incarnation than the registry row's CURRENT one
+  (`$REG/<id>.generation`, read for each bound session at each pass) recorded is excluded, whatever the generation's own
+  incarnation says, so a binding of another row raises nothing. While that incarnation cannot be read, nothing is raised,
+  and a later listed pass asks again. On the live walk a conversation that never reads its card ends `degraded` instead,
+  and the degraded renewal's item, raised for a coordinator of any start class, asks the operator; its tick moves the
+  binding only when the bound conversation is a proven one of the same row, and otherwise refuses and names the case.
+  A migration-seeded binding with a null uuid compares the id alone until
   the registry lane stamps the uuid it measures (§13). `openRun` never binds, except the first run of a programme that does not exist yet (R11
   rule 3), and refuses a claimant that is not the coordinator: `claimed-by-another` (the code, and every skill text and
   `nestFleet.ts` word that names it, stay) when the binding names another, `not-your-programme` when there is none.

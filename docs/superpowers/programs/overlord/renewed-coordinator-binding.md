@@ -71,10 +71,20 @@ is stricter than the carry:
   replaced ended `renewed`); that narrowing locked #4537's own `/clear`, crash-respawn, swap and wake cases out with no
   item, which #4542 had carried. It is gone: a same-row `/clear`, respawn, swap and wake move by the same proof as a renewal.
 - **A binding left behind is never silent.** When the registry measures the session, a binding the rule leaves on another
-  conversation for want of proof raises one server item on its programme, whose fix is Hand over to the same session (which
-  takes the session's current conversation): `unproven` (bound to a same-row conversation that never read its card),
-  `unrecorded` (no generation records it), `own-card-unread` (the live conversation has not read its own card),
-  `no-incarnation` (the start recorded none) and `lineage-unreadable`. A binding of another row raises nothing. The item is
+  conversation for want of proof raises one server item on its programme. Its origin decides which item:
+  - shown to be a conversation of the row the registry holds now (the generation's own incarnation, equal to the registry
+    row's current one): `unproven` (it never read its card) and `own-card-unread` (the live conversation has not read its
+    own). That item's fix is Hand over to the same session, which takes the session's current conversation;
+  - anything else: `unrecorded` (no generation records it), `no-incarnation` (the start recorded none) and
+    `lineage-unreadable`. That item is neutral: it names the programme and the session, says the server could not check which
+    workspace the binding belongs to, and asks the operator to check before changing the coordinator. It never recommends
+    Hand over, because the bound conversation may be another workspace's that reused the id (the coordinator's ruling,
+    after an automated security review found the previous round recommended it there).
+
+  Before either, every conversation that a generation of another incarnation than the registry row's CURRENT one recorded
+  is excluded, read by that current incarnation (`$REG/<id>.generation`, read by the watcher for each bound session with
+  a live generation; `continuityStore.ts#registryRowOfSession`), whatever the generation's own incarnation says. A binding
+  of another row raises nothing, and while the registry row's incarnation cannot be read nothing is raised. The item is
   raised once the generation's walk has ended on the column the pass reads (`renewalFeed.ts#strandedRaisesAt`), so a
   conversation still inside its walk has its chance to read its card first. Only the server's own item, by its title, in
   any state, stands for it: a later pass, a restart or a dismiss never raises it again. The carry left such a binding
@@ -115,13 +125,14 @@ nothing by a door.
 - **A bound conversation that never read its card is not moved, whatever else proves it.** A coordinator bound before the
   card existed, or before its sessions were told to read it, has no read under the bound uuid: its first new conversation
   raises the item, and Hand over moves it. From then on its conversations read their cards, where the anchor slot is live.
-- **Without a row incarnation, another row cannot be told apart.** A binding left behind by a start with no row incarnation,
-  or by a lineage that cannot be read, raises the item even when the bound conversation was another row's (a reused id).
-  The operator's check before Hand over is the guard there; nothing moves on its own.
+- **What the registry row's incarnation cannot exclude.** A conversation no generation with an incarnation recorded is in
+  no row, so a binding on it raises the neutral item even when it was another workspace's. The operator's check is the guard
+  there; the item recommends no Hand over, and nothing moves on its own.
 - **On the live walk a conversation that never reads its card ends `degraded`,** and the later-pass ask does not reach a
   degraded generation. There a coordinator, of any start class, gets the degraded renewal's item instead, raised on its
-  newest claimed run's programme, and its tick moves that programme's binding. A stale binding on another programme of the
-  same session is reached by Hand over only.
+  newest claimed run's programme, and its tick moves that programme's binding only when the bound conversation is a proven
+  one of the same row (otherwise it refuses `not-in-lineage` and names the case). A closed run counts as the newest claimed
+  one. A stale binding on another programme of the same session is reached by Hand over only.
 - **A read after the item does not close it.** A conversation that reads its card after its walk ended moves the binding on
   the next pass, and the item stands until the operator dismisses it.
 - **The window.** From the new start until its conversation reads its card and the next listed pass asks (one lane period
@@ -144,11 +155,16 @@ nothing by a door.
   first listed pass after a restart (a new store over the same database, fresh memos), not by the boot or an unlisted pass;
   one the record cannot prove raises its item. (c) and (d) are the controls. (e) a `/clear`, (f) a resume then a renewal and
   (g) a crash respawn on the same row move; a re-created row does not and raises nothing; a start with no row incarnation, on
-  either side, stays and raises its item. (h) a pass that mints nothing moves. (i) a move the writer refuses is logged once
+  either side, stays and raises the neutral item. (h) a pass that mints nothing moves. (i) a move the writer refuses is logged once
   while it stands, again when it stands again, and a new generation's refusal is its own line.
 - `server/test/coordinator-rebind-renewal.test.ts`: the live walk, the retry, the go-live transaction, a `/clear` and a
   crash respawn that move, an `active` generation whose own conversation read no card (a cleared shadow walk) that moves
   only after its read, a `/clear` and a crash respawn on the live walk that end `degraded` unread (their degraded item is
-  planned, and its tick moves the binding), the shadow rule, an unreadable lineage, and every item case.
-- `server/test/incarnation-rebind-policy.test.ts`: every verdict of the policy, and `strandedRaisesAt`.
+  planned, and its tick moves the binding), the shadow rule, an unreadable lineage, every item case, which item each origin
+  raises, and the exclusion by the registry row's current incarnation (a start with no incarnation and an unreadable lineage
+  raise nothing for another row's conversation; nothing while that incarnation is unread).
+- `server/test/incarnation-rebind-policy.test.ts`: every verdict of the policy, which item each origin raises and that the
+  neutral one recommends no Hand over, and `strandedRaisesAt`.
+- `server/test/session-generation-watcher.test.ts`: the watcher reads the registry row's incarnation for a bound session
+  and hands it to the lane, and reads none for an unbound one.
 - Mutants of the consolidation are listed in #4554's body, each red.

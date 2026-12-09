@@ -25,7 +25,8 @@ below). The registry is read fresh for every move, and an unreadable registry re
   same proof.
 - Three paths move a binding: the continuity lane (when a generation goes live, and on later passes, in shadow too), the
   operator's tick of a degraded renewal's item, and the operator's Hand over to the same session. A binding left behind
-  for want of proof raises one server item.
+  for want of proof raises one server item: the Hand over one only when the binding is shown to be of the row the registry
+  holds now, a neutral one otherwise.
 
 ## What was built
 
@@ -61,9 +62,18 @@ below). The registry is read fresh for every move, and an unreadable registry re
    another conversation for want of proof (one of the same row that never read its card, one no generation records, a live
    conversation that has not read its own, a start with no row incarnation, or a lineage that cannot be read), the binding
    is not moved. The lane raises one server-minted item on that programme instead, one per programme and bound
-   conversation, once the generation's walk has ended, saying that Hand over on the programme fixes it. Only the server's
-   own item stands for it, so a look-alike raised by the coordinator never quiets it. A binding of another row incarnation
-   raises nothing. The item is no degraded renewal's, so its tick moves nothing. The
+   conversation, once the generation's walk has ended. The item that says Hand over on the programme fixes it is raised
+   only for a binding shown to be a conversation of the row the registry holds now (the generation's own incarnation, equal
+   to the registry row's current one: `unproven`, `own-card-unread`). Every other binding (`unrecorded`, `no-incarnation`,
+   `lineage-unreadable`) raises a neutral item that names the programme and the session, says the server could not check
+   which workspace the binding belongs to, and asks the operator to check before changing the coordinator; it recommends no
+   Hand over, because the bound conversation may be another workspace's that reused the id (the coordinator's ruling,
+   after an automated security review of the previous round). Before either, every conversation that a generation of
+   another incarnation than the registry row's CURRENT one recorded is excluded, read by that current incarnation
+   (`$REG/<id>.generation`, which the watcher reads for each bound session with a live generation), whatever the
+   generation's own incarnation says, and while it cannot be read nothing is raised. Only the server's own item stands for
+   either, so a look-alike raised by the coordinator never quiets it. A binding of another row incarnation raises nothing.
+   Neither item is a degraded renewal's, so its tick moves nothing. The
    tick's `not-in-lineage` refusal names which case it met: another registry row, an unread conversation of the same
    row, or a conversation no generation records.
 
@@ -99,9 +109,12 @@ What changes against main (#4542's carry), for a binding on an earlier conversat
   restart that lists the registry asks again for every `active` generation (review A5), so a restart still clears a
   binding the record proves, one lane period later.
 - **A binding left without proof raises one server item** on its programme, in every start class, once the walk has ended
-  (G1 (b), H2). The carry left it silent. A binding of another row raises nothing. On the live walk, a conversation that
-  never reads its card ends `degraded` instead, which the later-pass ask does not reach: the degraded renewal's item, which
-  the lane plans for a coordinator of any start class, asks the operator, and its tick moves the binding.
+  (G1 (b), H2). The carry left it silent. The Hand over item is raised only for a binding shown to be of the row the
+  registry holds now; any other binding raises a neutral item that recommends no Hand over, and a binding of another row,
+  read by the registry row's current incarnation, raises nothing. On the live walk, a conversation that never reads its
+  card ends `degraded` instead, which the later-pass ask does not reach: the degraded renewal's item, which the lane plans
+  for a coordinator of any start class, asks the operator, and its tick moves the binding only when the bound conversation
+  is a proven one of the same row (otherwise it refuses `not-in-lineage` and names the case).
 
 #4542's own tests are kept, with the card reads its rule never asked for, so each case it carried moves again; each case
 without the reads pins that the binding stays and, once the walk ends, raises its item. The boot case is now a restart
