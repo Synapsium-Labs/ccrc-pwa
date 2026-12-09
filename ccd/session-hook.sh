@@ -6038,7 +6038,7 @@ fi
 # (`$'\x73etup'`); `trap` and `alias`. THE LEAD'S OWN BOUNDS (review 5574, F1), so this list is complete by construction: the lead
 # takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple command; three keywords,
 # `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open. Closed in the same review, so no
-# longer residuals: `source` and `.` of the sizing script (a prefix of `SIZERUN`'s row only, not of the shared `RWRAP`, so sourcing
+# longer residuals: `source` and `.` of the sizing script, with or without `--` (guards-fix-2; a prefix of `SIZERUN`'s row only, not of the shared `RWRAP`, so sourcing
 # the setup script and prose such as `(both copies). <prog> <verb>` stay allowed), a brace group after a keyword, `time { … }` and
 # `function NAME { … }`. Instances: (I1b) a quoted assignment value that holds whitespace before the program
 # (`NAME='a b' <prog> setup`: `norm` unwraps the value and the lead reads `b` as the program; a collapse before `norm` is a
@@ -6254,7 +6254,7 @@ def RFLAGS: "(?:(?:-" + NS + "+|" + RDW + ")" + SP + "+){0,32}";
 def RPROG: "(?:" + NS + "*/)?(?:ccrc|overlord)" + SP + "+" + RFLAGS;
 def SETUPV: RLEAD + RWRAP + RPROG + "setup" + NW;
 def SIZEV: RLEAD + RWRAP + RPROG + "sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
-def SIZERUN: RLEAD + RWRAP + "(?:(?:source|\\.)" + SP + "+)?(?:" + NS + "*/)?ccrc-sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
+def SIZERUN: RLEAD + RWRAP + "(?:(?:source|\\.)" + SP + "+(?:--" + SP + "+)?)?(?:" + NS + "*/)?ccrc-sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
 def SETUPRUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-setup" + BT;
 def WBA: "(?:^|" + SP + "|[;&|()`" + $q + "\"=/<])";
 def SETUPANY: WBA + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "setup" + NW;

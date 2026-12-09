@@ -419,7 +419,7 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  verb word (`$'\x73etup'`), `trap` and `alias`. THE LEAD'S OWN BOUNDS (review 5574, F1), so this list is complete by
  *  construction: the lead takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple
  *  command; three keywords, `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open.
- *  Closed in the same review, so no longer residuals: `source` and `.` of the sizing script (a prefix of
+ *  Closed in the same review, so no longer residuals: `source` and `.` of the sizing script, with or without `--` (guards-fix-2; a prefix of
  *  `SIZING_SCRIPT_RUN` only, not of the shared `RUN_WRAP`, so sourcing the setup script and prose such as
  *  `(both copies). <prog> <verb>` stay allowed), a brace group after a keyword, `time { … }` and `function NAME { … }`. Instances: a quoted assignment value that holds whitespace before the program
  *  (`NAME='a b' <prog> setup`: `pruneNorm` unwraps the value, so the lead reads `b` as the program; a collapse before the
@@ -567,7 +567,7 @@ const runsSetupScript = runsAtCommand('ccrc-setup', SETUP_RUN, SETUP_SCRIPT_ANY)
  *  `SETUPV`, `SIZEV` and `SIZERUN` are the twins. */
 const SETUP_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`setup(?![\w-])`);
 const SIZING_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
-const SIZING_SCRIPT_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:(?:source|\.)\s+)?(?:\S*/)?ccrc-sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
+const SIZING_SCRIPT_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:(?:source|\.)\s+(?:--\s+)?)?(?:\S*/)?ccrc-sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
 
 /** Every forbidden shape, matched anywhere in a Bash command's text (spec §6.5 "forbidden"). Each test is linear in
  *  the text's length (D-5299). */
