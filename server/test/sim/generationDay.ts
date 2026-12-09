@@ -91,6 +91,9 @@ const MIN = 60_000;
 const COORD = 'lane-a-coordinator';
 const WHO: ReadonlyArray<readonly [string, FleetRole]> = [['overlord', 'overlord'], [COORD, 'coordinator']];
 const TRANSIENT = new Set(['draining', 'checkpointed', 'clearing', 'carded', 'probing']);
+/** The host's longest hang: a pass's acts hang at most once, for 30 to this many seconds. G6 credits an act-held span up to it
+ *  and no further (wave 357, call 4573), so the widening never absorbs an act the scenario cannot make. */
+const HANG_MAX_S = 40;
 /** No acts start in the day's last ten minutes, so no call is left hanging at its end. */
 const ACTS_END = START + DAY_MS - 10 * MIN;
 
@@ -438,7 +441,7 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
         async renew(who, n): Promise<RenewResult> {
           // Every draw first, in a fixed order, whichever branch is taken.
           const u = entropy.below(1000);
-          const latency = between(1, 4) * SEC; const hang = between(30, 40) * SEC; const landAfter = between(2, 8) * SEC;
+          const latency = between(1, 4) * SEC; const hang = between(30, HANG_MAX_S) * SEC; const landAfter = between(2, 8) * SEC;
           const lateAfter = between(31, 45) * SEC;
           const crashHere = chance(entropy, 0.05); const reaches = chance(entropy, 0.5); const downFor = between(1, 10) * MIN;
           if (crashHere) {
@@ -539,7 +542,9 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
         actRun += 1;
         const mine = actRun;
         acting = true;
-        const done = (): void => { if (actRun === mine) acting = false; };
+        // The act-held span G6 reads (wave 357, call 4573): measured from the acts' own start and end, never a flat allowance.
+        line('acts', 'server', 'start', 'lane');
+        const done = (): void => { if (actRun === mine) { acting = false; line('acts', 'server', 'end', 'lane'); } };
         return (mods.acts ?? runRenewalActs)(deps, planned).then(done, (e: unknown) => { done(); throw e; });
       };
 
@@ -884,24 +889,45 @@ export const GEN_DAY_INVARIANTS: readonly Invariant[] = [
       }
       return null;
     } },
-  { name: 'G6', says: 'each transient state ends within its deadline plus one lane period, and a renewal that lands (a later generation active) spends at most RENEWAL_BUDGET_S from checkpointed or clearing, plus one lane period per state, unless the server was down or frozen meanwhile',
+  { name: 'G6', says: 'each transient state ends within its deadline plus one lane period plus the act-held span (the time the lane spent inside acts that reached past that deadline, each span counted up to the host\'s longest hang), and a renewal that lands (a later generation active) spends at most RENEWAL_BUDGET_S from checkpointed or clearing, plus one lane period per state, unless the server was down or frozen meanwhile',
     check(lines) {
       // The lane sees a deadline at its next pass, so each state may run one period past it (review 1912, F10).
       const slack = RENEWAL_LANE_PERIOD_MS;
       const budget = RENEWAL_BUDGET_S * 1_000 + BUDGET_STATES.length * slack;
       const cur = new Map<string, { state: string; at: number; n: number; waived: boolean }>();
       const began = new Map<string, { at: number; n: number; waived: boolean }>();
+      // The lane runs one pass at a time, so a beat that falls inside acts is skipped and a deadline is judged after them (wave
+      // 357, call 4573). Each act-held span, from the acts' own start and end lines, that reaches past a state's deadline widens
+      // that state's bound by its length, up to HANG_MAX_S: a longer span widens it no further.
+      const spans: Array<{ from: number; to: number }> = [];
+      let open: number | null = null;
+      const heldPast = (deadline: number, end: number): number => {
+        let held = 0;
+        const all = open === null ? spans : [...spans, { from: open, to: end }];
+        for (const s of all) {
+          const to = Math.min(s.to, end);
+          if (s.from < end && to > deadline) held += Math.min(to - s.from, HANG_MAX_S * 1_000);
+        }
+        return held;
+      };
       for (const l of lines) {
         if (l.kind === 'server' && (l.state === 'down' || l.state.startsWith('frozen'))) {
           for (const c of cur.values()) c.waived = true;
           for (const b of began.values()) b.waived = true;
+          open = null;
+        }
+        if (l.kind === 'acts') {
+          if (l.state === 'start') open = l.at;
+          else if (open !== null) { spans.push({ from: open, to: l.at }); open = null; }
+          continue;
         }
         if (l.kind !== 'gen') continue;
         const who = l.id.slice(0, l.id.lastIndexOf('#')); const n = Number(l.id.slice(l.id.lastIndexOf('#') + 1));
         const c = cur.get(who);
         const deadlineS = c === undefined ? undefined : STATE_DEADLINE_S[c.state as keyof typeof STATE_DEADLINE_S];
-        if (c !== undefined && c.n === n && deadlineS !== undefined && !c.waived && l.at - c.at > deadlineS * 1_000 + slack) {
-          return violation('G6', l, `${l.id}: ${c.state} lasted ${l.at - c.at} ms, past its ${deadlineS} s and one lane period`);
+        if (c !== undefined && c.n === n && deadlineS !== undefined && !c.waived
+          && l.at - c.at > deadlineS * 1_000 + slack + heldPast(c.at + deadlineS * 1_000, l.at)) {
+          return violation('G6', l, `${l.id}: ${c.state} lasted ${l.at - c.at} ms, past its ${deadlineS} s, one lane period and the act-held span`);
         }
         cur.set(who, { state: l.state, at: l.at, n, waived: false });
         if ((l.state === 'checkpointed' || l.state === 'clearing') && !began.has(who)) began.set(who, { at: l.at, n, waived: false });

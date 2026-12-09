@@ -131,6 +131,27 @@ describe('the generation day\'s invariants go red on a hand-made sequence', () =
     expect(byName('G6').check(timed([['gen', 'o#1', 'checkpointed', 'lane', 0], ['gen', 'o#1', 'clearing', 'lane', 60_000],
       ['gen', 'o#1', 'active', 'lane', 100_000]]))).toBeNull();
   });
+  it('CONTROL: G6 widens a state\'s bound by the act-held span past its deadline, measured from the acts\' own lines, and no further than the longest hang (wave 357, call 4573)', () => {
+    // carded: 45 s and one lane period, 75 s; the host's longest hang is 40 s.
+    const carded = (end: number, ...acts: Array<[from: number, to: number]>): SequenceLine[] => timed([
+      ['gen', 'o#2', 'carded', 'mint', 0],
+      ...acts.flatMap(([from, to]): TRow[] => [['acts', 'server', 'start', 'lane', from], ['acts', 'server', 'end', 'lane', to]]),
+      ['gen', 'o#2', 'degraded', 'lane', end]].sort((a, b) => (a[4] as number) - (b[4] as number)) as TRow[]);
+    // The control the ruling keeps red: a beat skipped with no act running.
+    expect(byName('G6').check(carded(90_000))?.invariant).toBe('G6');
+    // An act that ended before the deadline holds nothing past it.
+    expect(byName('G6').check(carded(90_000, [10_000, 44_000]))?.invariant).toBe('G6');
+    // The seed-114 shape: acts from 30 s to 70 s hold the beat after the deadline; the state's bound is 75 s and 40 s.
+    expect(byName('G6').check(carded(90_000, [30_000, 70_000]))).toBeNull();
+    expect(byName('G6').check(carded(115_000, [30_000, 70_000]))).toBeNull();
+    expect(byName('G6').check(carded(115_001, [30_000, 70_000]))?.invariant).toBe('G6');
+    // The other control the ruling keeps red: a span longer than the longest hang widens the bound by that hang only.
+    expect(byName('G6').check(carded(115_000, [30_000, 130_000]))).toBeNull();
+    expect(byName('G6').check(carded(160_000, [30_000, 130_000]))?.invariant).toBe('G6');
+    // An act still running when the state ends counts up to that end; a crash drops it with everything else (waived).
+    expect(byName('G6').check(timed([['gen', 'o#2', 'carded', 'mint', 0], ['acts', 'server', 'start', 'lane', 30_000],
+      ['gen', 'o#2', 'degraded', 'lane', 90_000]]))).toBeNull();
+  });
   it('CONTROL: G7 is red on a soft renewal from degraded, and on one inside the hold-off (review 1912, F9)', () => {
     const soft = (age: number, from = 'active'): Row => ['soft-renewal', 'o', `obs=1;age=${age};n=1;from=${from}`, 'lane'];
     expect(byName('G7').check(seqOf([soft(H, 'degraded')]))?.invariant).toBe('G7');

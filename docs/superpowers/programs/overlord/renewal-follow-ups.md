@@ -2,7 +2,7 @@
 
 Nine small fixes to the renewal lane and its panel, each built red first, in one pull request. A to E were the wave's
 brief. F to I and the bound on A were added by the coordinator during the wave. This note records each fix, the
-mutants measured against it, the two departures the coordinator ruled, and what the ledger and the spec should learn.
+mutants measured against it, the departures from the brief's words, and what the ledger and the spec should learn.
 
 ## 1. The fixes
 
@@ -52,7 +52,8 @@ These paths were read and ruled out:
 
 ## 3. Departures
 
-These are recorded under call 4546.
+The first two are recorded under call 4546. The third is this wave's own, reported in its wave-done for the coordinator
+to rule.
 
 1. **The bound (A2), instead of a store count.** The coordinator asked how many live generations A would make due at
    once. No read door answers that from this session, so no count was taken. The bound keeps a deploy from renewing many
@@ -84,6 +85,9 @@ Each mutant was applied by hand with the file tools, run against the named test,
 | F2 | the door passes `since: 0` | `continuity-notes-route`: a later walk stores its own note |
 | H1 | the feed takes the note without the drain | the feed set's undrained case; `continuity-renewal-acts`: the note written mid-turn |
 | H2 | no drain read for `checkpointed` | `continuity-renewal-acts`: the gather reads the drain of a checkpointed generation |
+| G6a | G6 credits no act-held span (the widening deleted) | `sim/generation-day`: seed 114 (`carded lasted 90000 ms`) |
+| G6b | the credit not capped at the longest hang | `sim/generation-day`: the act-held span control, a 100 s span |
+| G6c | a flat allowance of the longest hang, with or without an act | `sim/generation-day`: both G6 controls (a beat skipped with no act) |
 
 G changes a value, so it has no mutant. The pins in section 5 are its tests.
 
@@ -101,6 +105,7 @@ G changes a value, so it has no mutant. The pins in section 5 are its tests.
 - M23's target "a renewal inside six minutes" follows it.
 - Table 3.3.11a's `checkpointed` row: 60 becomes 180. Since fix H, a note is taken only once the session is drained again.
 - Table 3.3.11a's `clearing` row: fix C's second read is written into it in this pull request.
+- G6's text in the spec names the act-held span (call 4573), on the coordinator's next ledger pull request.
 
 ## 7. Found on the way
 
@@ -108,8 +113,15 @@ G changes a value, so it has no mutant. The pins in section 5 are its tests.
   90 000 ms, past its 45 s and one lane period"). The simulation's rows carry `model: null`, so `resumed-long` never fired
   there on main. With A it fires, and the day changes. A hung Overlord renew (a hang, then a retry) kept one act round
   running across the beat that would judge a `carded` deadline, and the simulation skips a beat while acts run, as the
-  lane serialises them. With A2 and G the full run is green, seed 140 included. The window is older than this wave, and
-  main's seeds never reached it. G6 was not changed.
+  lane serialises them. With A2 and G the full run was green, seed 140 included. Fix H shifted the day again, and seed
+  114 reached the same window. The window is older than this wave, and main's seeds never reached it.
+- **G6 widened (call 4573, option a).** The simulation now writes a line when the acts start and one when they end. G6
+  widens a state's bound by each act-held span that reaches past its deadline, and counts each span only up to the host's
+  longest hang (`HANG_MAX_S`, 40 s, the bound the scenario draws its hang from). Two controls stay red: a beat skipped with
+  no act running, and a span longer than the longest hang. There are no known-failing seeds, and the full sweep is green.
+  The renewal budget's half of G6 is unchanged. The live lane has the same property: a hung host act delays every deadline
+  judged after it. That is the coordinator's follow-up, which measures the live renew call's bound and decides whether
+  deadline judgement needs separating from the acts.
 - **A slip.** The `putHandover` signature in `server/src/coord/store.ts` was edited with a stream editor, not the file
   tools. The edit is one parameter and is in the diff.
 - **An environmental failure.** The mutation-floors baseline fails for `pwa/src/face/mood.ts` with
