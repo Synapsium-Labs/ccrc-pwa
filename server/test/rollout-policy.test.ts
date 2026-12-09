@@ -133,7 +133,7 @@ describe('rolloutOrder', () => {
     expect(o.pick?.teamKey).toBe('TEAM-C');
   });
   it('a deferred team not yet due is skipped and another ready team is measured and picked', () => {
-    const shares = [share('TEAM-B', 'deferred', { retryAt: NOW + 50 }), share('TEAM-C', 'measured')];
+    const shares = [share('TEAM-B', 'deferred', { retryAt: NOW + 50 }), share('TEAM-C', 'measured', { unmarked: 1 })];   // an ordinary share: 0.5 would be edited by hand and hold (D-9494)
     const o = rolloutOrder([ref('TEAM-B'), ref('TEAM-C')], shares, 'ws-a', NOW);
     expect(o.measure).toBeNull();
     expect(o.pick?.teamKey).toBe('TEAM-C');
@@ -184,8 +184,24 @@ describe('rolloutOrder', () => {
   const at = (teamKey: string, unmarked: number, word: TeamShare['word'] = 'measured', ws = 'ws-a'): TeamShare => share(teamKey, word, { open: 10, unmarked }, ws);
   it('exactly 0.2 is not edited by hand: it ranks with the measured teams by ratio', () => {
     expect(HAND_EDITED_BOUND).toBe(0.2);
-    const shares = [at('TEAM-A', 2), at('TEAM-B', 1), at('TEAM-C', 3)];
-    expect(drain([ref('TEAM-A'), ref('TEAM-B'), ref('TEAM-C')], shares)).toEqual(['TEAM-B', 'TEAM-A', 'TEAM-C']);
+    const shares = [at('TEAM-A', 2), at('TEAM-B', 1), at('TEAM-C', 3), at('TEAM-D', 9, 'too-many')];
+    expect(drain([ref('TEAM-A'), ref('TEAM-B'), ref('TEAM-C'), ref('TEAM-D')], shares)).toEqual(['TEAM-B', 'TEAM-A', 'TEAM-D', 'TEAM-C']);
+  });
+  it('a hand-edited team waits for a peer whose share read is deferred, and the walk holds (D-9494)', () => {
+    const shares = [at('TEAM-A', 9), share('TEAM-B', 'deferred', { retryAt: NOW + 10 })];
+    const o = rolloutOrder([ref('TEAM-A'), ref('TEAM-B')], shares, 'ws-a', NOW);
+    expect(o.pick).toBeNull();
+    expect(o.measure).toBeNull();
+    expect(o.waitingShare.map((t) => t.teamKey)).toEqual(['TEAM-B']);
+  });
+  it('the hold does not let the next workspace go first', () => {
+    const shares = [at('TEAM-A', 9), share('TEAM-B', 'deferred', { retryAt: NOW + 10 }), at('TEAM-C', 0, 'measured', 'ws-b')];
+    const o = rolloutOrder([ref('TEAM-A', 'ws-a'), ref('TEAM-B', 'ws-a'), ref('TEAM-C', 'ws-b')], shares, 'ws-a', NOW);
+    expect(o.pick).toBeNull();
+  });
+  it('an ordinary team is not held by a waiting peer', () => {
+    const shares = [at('TEAM-A', 1), share('TEAM-B', 'deferred', { retryAt: NOW + 10 })];
+    expect(rolloutOrder([ref('TEAM-A'), ref('TEAM-B')], shares, 'ws-a', NOW).pick?.teamKey).toBe('TEAM-A');
   });
   it('a share above 0.2 goes after too-many and unmeasured teams', () => {
     const shares = [at('TEAM-A', 3), at('TEAM-B', 9, 'too-many'), at('TEAM-C', 5, 'unmeasured'), at('TEAM-D', 1)];
@@ -341,6 +357,12 @@ describe('rolloutStep', () => {
   });
   it('a deferred team waits and the summary waits with it', () => {
     const s = rolloutStep(facts({ teams: teams({ ready: [ref('TEAM-A'), ref('TEAM-B')] }), shares: [share('TEAM-B', 'deferred', { retryAt: NOW + 5 })] }));
+    expect(s.step.kind).toBe('hold');
+    expect(s.status.word).toBe('waiting-share');
+    expect(s.status.waitingShare).toEqual(['TEAM-B']);
+  });
+  it('a hand-edited team held by a deferred peer is the waiting-share hold, not a start (D-9494)', () => {
+    const s = rolloutStep(facts({ teams: teams({ ready: [ref('TEAM-A'), ref('TEAM-B')] }), shares: [share('TEAM-A', 'measured', { open: 10, unmarked: 9 }), share('TEAM-B', 'deferred', { retryAt: NOW + 5 })] }));
     expect(s.step.kind).toBe('hold');
     expect(s.status.word).toBe('waiting-share');
     expect(s.status.waitingShare).toEqual(['TEAM-B']);

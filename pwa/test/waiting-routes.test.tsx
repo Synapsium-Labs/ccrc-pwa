@@ -395,6 +395,7 @@ describe('the routes\' own paths', () => {
 
   it('a settled report whose migration read is still pending draws no Put back', async () => {
     await showReport(settledReport(34), new Promise<MigrationView>(() => undefined), async () => { await Promise.resolve(); });
+    expect(screen.getAllByText('Switch the setting on').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
   });
 

@@ -74,7 +74,7 @@ describe('the hierarchy items\' controls', () => {
   it('a settled report draws nothing unless its migration reads applied (D-9492, P13)', () => {
     for (const migrationState of [undefined, null, 'put-back', 'failed', 'proposed'] as const) {
       const { container, unmount } = render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' })} handWords="x"
-                                                                {...(migrationState === undefined ? {} : { migrationState: migrationState as never })} />);
+                                                                {...(migrationState === undefined ? {} : { migrationState })} />);
       expect(container.innerHTML).toBe('');
       unmount();
     }
@@ -83,7 +83,7 @@ describe('the hierarchy items\' controls', () => {
   it('an open report keeps Put back and Done whatever the migration state', () => {
     for (const migrationState of [undefined, 'failed', 'put-back'] as const) {
       const { unmount } = render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 })} handWords="x"
-                                                     {...(migrationState === undefined ? {} : { migrationState: migrationState as never })} />);
+                                                     {...(migrationState === undefined ? {} : { migrationState })} />);
       expect(screen.getByRole('button', { name: 'Put back' })).toBeTruthy();
       expect(screen.getByRole('button', { name: LINEAR_ITEM_TEXT.done })).toBeTruthy();
       unmount();
@@ -95,9 +95,9 @@ describe('the hierarchy items\' controls', () => {
     expect(linearOf(report, 'item', 'applied')).toEqual({ verb: 'linear-report', migrationId: 3 });
     expect(linearOf(report, 'item')).toBeNull();
     expect(linearOf(report, 'item', null)).toBeNull();
-    expect(linearOf(report, 'item', 'put-back' as never)).toBeNull();
-    expect(linearOf(report, 'item', 'failed' as never)).toBeNull();
-    expect(linearOf(act({ verb: 'linear-report', migrationId: 3 }), 'item', 'failed' as never)).toEqual({ verb: 'linear-report', migrationId: 3 });
+    expect(linearOf(report, 'item', 'put-back')).toBeNull();
+    expect(linearOf(report, 'item', 'failed')).toBeNull();
+    expect(linearOf(act({ verb: 'linear-report', migrationId: 3 }), 'item', 'failed')).toEqual({ verb: 'linear-report', migrationId: 3 });
     expect(linearOf(report, 'row', 'applied')).toBeNull();
     expect(linearOf(act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' }), 'item', 'applied')).toBeNull();
     expect(linearOf(act({ verb: 'linear-drift', teamKey: 'AAA' } as never, { state: 'done' }), 'item', 'applied')).toBeNull();

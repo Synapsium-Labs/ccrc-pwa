@@ -655,6 +655,7 @@ describe('the summary and the re-reads', () => {
     expect(how).not.toMatch(/TEAMC: [^"\n]*edited by hand/);
     expect(how.split('edited by hand')).toHaveLength(2);
   });
+
   it('the summary counts a team\'s moved issues from the drift events since its apply that name a move field', async () => {
     const L = await lane();
     L.seedPilot(true);
