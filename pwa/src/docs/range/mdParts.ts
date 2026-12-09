@@ -136,9 +136,10 @@
 //     lands there too. (Since wave 74 the render's tree starts a definition's block at its label line, `renderTree.ts#noteStart`;
 //     since wave 117 a block the library draws out of a definition at the top level, such as the paragraph after a nested
 //     definition, starts there too, `renderTree.ts#detachedStart`, ticket `x2-fu-footnote-nested-definition-leak`, and carries no
-//     items, so a detached list or quote is not cut between them, review 5524 F3. Two shapes stay open, older than wave 117 and
-//     ticketed as `x2-fu-footnote-comment-doubt-and-quote-leaks`: a comment opened on a definition's label line, whose doubt
-//     keeps the drawn line as the block's start, and a nested definition in a quote, with a reference.) It
+//     items, so a detached list or quote is not cut between them, review 5524 F3. Since wave 124, ticket
+//     `x2-fu-footnote-comment-doubt-and-quote-leaks`, three older shapes are closed too: a comment opened on a definition's label
+//     line, whose doubt now joins the block before it; a nested definition in a quote, whose quote then carries no items; and
+//     indented code drawn out of a definition, indented eight columns, which joins the block before it, review 5545 F5.) It
 //     REMAINS on P1's own paths:
 //     the console with no render job (whose own view shows a comment as text whole or cut, so the cut changes
 //     nothing on screen; its Print renders P1's parts through the library, so there a part may print what the whole would hide),

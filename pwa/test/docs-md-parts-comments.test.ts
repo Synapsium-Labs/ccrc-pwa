@@ -1206,6 +1206,55 @@ describe('a block the library draws out of a footnote definition (wave 117, x2-f
   });
 });
 
+// Wave 124, ticket `x2-fu-footnote-comment-doubt-and-quote-leaks` (review 5524 F4, review 5545 F5): three older footnote shapes
+// whose parts showed a comment the whole hides, at small part sizes, on main before this wave (each measured red there):
+//   - a comment opened on a definition's label line: the doubt kept the first drawn line, `    PARAW para`, as the block's start;
+//   - a definition nested in a quote, with a reference: the quote's item started on `>     PARAW para`;
+//   - indented code drawn out of a definition, after a detached paragraph: its block started on its own line.
+// A part that started on such a line read it, and the comment after it, as code. The cures are `renderTree.ts#noteStart` (in doubt,
+// join the block before), `quoteDetached` and `detachedStart` (indented code at eight columns).
+describe('older footnote shapes no longer show a comment at small part sizes (wave 124, review 5524 F4, review 5545 F5)', { timeout: 600000 }, () => {
+  const after = 'AFTERW words.\n\n'.repeat(6);
+  const small = Array.from({ length: 37 }, (_, i) => 20 + i * 5);
+  /** Every part size of `sizes`: the whole hides `SECRETW`, no part shows it, and each visible word shows as often as in the whole. */
+  const holds = async (name: string, text: string, sizes: readonly number[], visible: readonly string[]): Promise<void> => {
+    expect(shown(text, 'SECRETW'), `${name}: the library hides it in the whole`).toBe(0);
+    for (const w of visible) expect(shown(text, w), `${name}: CONTROL, the whole shows "${w}"`).toBeGreaterThan(0);
+    const { blocks, tailFrom } = await blocksOf(text);
+    expect(tailFrom, `${name}: the library read the whole text`).toBeNull();
+    for (const max of sizes) {
+      const parts = splitMarkdownPartsAt(text, max, blocks, tailFrom).parts;
+      coverByRule(text, parts, max);
+      const per = parts.map((p) => shown(partText(text, p), 'SECRETW'));
+      expect(per.reduce((a, b) => a + b, 0), `${name}, parts of ${max}: no part shows hidden text (per part: ${per.join(',')})`).toBe(0);
+      for (const w of visible) expect(parts.reduce((a, p) => a + shown(partText(text, p), w), 0), `${name}, parts of ${max}: "${w}" shows as often as in the whole`).toBe(shown(text, w));
+    }
+  };
+
+  it('md parts footnote doubt: a comment opened on the label line', async () => {
+    const text = 'See[^1].\n\n[^1]: <!--\n[^2]: y\n    hidden -->\n    PARAW para\n    <!-- SECRETW -->\n\n' + after;
+    await holds('LF', text, small, ['PARAW', 'AFTERW']);
+    await holds('CRLF', text.replace(/\n/g, '\r\n'), small, ['PARAW', 'AFTERW']);
+  });
+
+  it('md parts footnote quote: a definition nested in a quote, with a reference', async () => {
+    const text = '> See[^1]\n>\n> [^1]:\n>     [^2]: x\n>\n>     PARAW para\n>     <!-- SECRETW -->\n\n' + after;
+    await holds('LF', text, small, ['PARAW', 'AFTERW']);
+    await holds('CRLF', text.replace(/\n/g, '\r\n'), small, ['PARAW', 'AFTERW']);
+  });
+
+  it('md parts footnote code: indented code drawn out of a definition, after a detached paragraph (review 5545 F5)', async () => {
+    const lead = 'lorem ipsum dolor sit amet\n\n'.repeat(20);
+    const hid = Array.from({ length: 40 }, (_, i) => `    SECRETW section ${i}\n`).join('\n');
+    const block = lead + 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    PARAW para\n\n        CODEW line\n    <!--\n' + hid + '-->\n\n' + after;
+    const line = lead + 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    PARAW para\n\n        CODEW line\n    <!-- SECRETW -->\n\n' + after;
+    for (const [name, text] of [['a block comment', block], ['a one-line comment', line]] as const) {
+      await holds(name, text, [30, 70, 140, 400, 700], ['AFTERW', 'lorem']);
+      await holds(`${name}, CRLF`, text.replace(/\n/g, '\r\n'), [30, 70, 140, 400, 700], ['AFTERW', 'lorem']);
+    }
+  });
+});
+
 // Wave 117, ticket `x2-fu-comment-paragraph-shapes` (review 4126 F2, the parity plan's class 10 notes of 2026-11-27 and 2026-11-28):
 // a top-level comment the library draws inside a paragraph, the shapes its block rule refuses, and a closer followed by white space
 // the library's strip and the cutter's weigh differently. Measured on main before this wave: wave 64's conservative rule keeps each
