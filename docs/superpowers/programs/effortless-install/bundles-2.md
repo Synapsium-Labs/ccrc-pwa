@@ -214,6 +214,9 @@ to create by hand."
     dropped, with a value moved back into argv, and with the file created 0644.
   - "a refused systemd-run leaves neither the marker nor the values file".
   - "the job removes the values file its marker names before any step can fail".
+- **The census row.** `~/.ccrc/graphify-venv.env` is a new `~/.ccrc` name, so the defaults census
+  (`settings-defaults-census.test.ts`) gains its row beside the other engine files; without it the census's scan case
+  is red.
 - **F2'.** `_ge_job_alive` reads `ps -ww -o args=`, so an exported narrow `COLUMNS` cannot cut the script's name off.
 - **F4' and F5'** ride the F1' case above: the runner's own network variables are unset, the names and values are asserted
   as a set, and a CA name is exercised.

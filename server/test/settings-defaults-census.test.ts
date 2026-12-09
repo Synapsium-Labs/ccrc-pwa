@@ -122,6 +122,8 @@ const CCRC: Record<string, Row> = {
   // the job's, and the pin is written through a temporary file; a fresh fixture box has a ready engine, so none is left.
   'graphify-venv.building': st('ccd-graph-sweep, ccrc, doctor', 'install `_inst_graphify_bg`, removed by the build job'),
   'graphify-venv.log': st('doctor', 'the engine build job (ccd/graphify-engine-build.sh)'),
+  // Fix round 2: the job unit's network values (0600, its EnvironmentFile), removed by the job as it starts.
+  'graphify-venv.env': st('systemd, as the job unit\'s EnvironmentFile', 'install `_ge_start`, removed by the build job'),
   'graphify.pin': st('ccd-graph-sweep, ccrc, doctor', 'install `_inst_graphify_engine`', ['both']),
   'graphify.pin.tmp': st('ccrc', 'the engine build job, renamed onto graphify.pin'),
   'graphs': st('ccrc, doctor', 'install (the graph store, CCRC_GRAPH_STORE)', ['both']),
