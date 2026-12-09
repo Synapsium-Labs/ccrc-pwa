@@ -826,6 +826,31 @@ async function settle(page: Page, ms = 90_000, want: Outcome | null = null): Pro
   }
 }
 
+/** Records each change of the reader's outcome in the page, with its time: `none`, `formatting` (a frame, the "formatting" line
+ *  still up), `ready` (as `settle` reads it) and `fallback`. For a red that must say what the wait saw on its way (wave 123). */
+async function watchOutcomes(page: Page): Promise<void> {
+  await page.evaluate((note) => {
+    const w = window as unknown as { __outcomes: string[]; __outcomeNow: () => string };
+    w.__outcomeNow = () => ([...document.querySelectorAll('.doc-plain-note')].some((n) => n.textContent === note) ? 'fallback'
+      : document.querySelector('.docs-reader iframe') === null ? 'none'
+        : document.querySelector('.doc-formatting') === null ? 'ready' : 'formatting');
+    w.__outcomes = [];
+    let last = '';
+    const look = (): void => {
+      const now = w.__outcomeNow();
+      if (now === last) return;
+      last = now;
+      w.__outcomes.push(`${now} at ${Math.round(performance.now())} ms`);
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, READER_FALLBACK_NOTE);
+}
+const outcomesSeen = async (page: Page): Promise<string> =>
+  (await page.evaluate(() => (window as unknown as { __outcomes?: string[] }).__outcomes ?? ['not watched'])).join(', ');
+const outcomeNow = (page: Page): Promise<string> =>
+  page.evaluate(() => (window as unknown as { __outcomeNow?: () => string }).__outcomeNow?.() ?? 'not watched');
+
 async function readerFrame(page: Page): Promise<Frame> {
   const h = await page.locator('.docs-reader iframe').elementHandle({ timeout: 30_000 });
   const f = await h?.contentFrame();
@@ -2140,14 +2165,25 @@ describe('W8a reader frame in Chrome', () => {
       expect(meta, 'the weakened meta differs from the library\'s').not.toBe(frameCsp());
       const s = await openSession({ hook: { skipCspAttr: true, srcdocMeta: meta } });
       await s.goto(leafUrl('small.md'));
+      await watchOutcomes(s.page);
+      // The frame refuses the meta at its boot and then posts its ready and its error back to back, as the bridge has it (an error
+      // is terminal by itself), so the console is up for one render before it falls back: 11 ms, measured once in 80 runs of these
+      // cases (2026-12-09, wave 123), and a wait that took the first `ready` then found no frame. So the wait is for the fallback,
+      // the outcome that is final; a frame that holds past it is what the red then says.
+      const outcome = await settle(s.page, 30_000, 'fallback');
       let reach = '';
-      const outcome = await settle(s.page, 30_000);
-      if (outcome === 'ready') {
+      const left = outcome === 'fallback' ? null : await s.page.$('.docs-reader iframe');
+      const frame = left === null ? null : await left.contentFrame();
+      if (frame !== null) {
         const from = origins.hits.length;
-        await runBattery(await readerFrame(s.page));
-        reach = ` (it booted, and the battery then reached ${reached(from).length} of ${CHANNELS.length}: ${reached(from).join(',')})`;
+        reach = await runBattery(frame).then(
+          () => `, and it booted: the battery then reached ${reached(from).length} of ${CHANNELS.length} (${reached(from).join(',')})`,
+          (e: unknown) => `, and the battery could not run in it (${String(e).split('\n')[0]})`,
+        );
       }
-      expect(outcome, `the boot gate refuses a policy with a network source${reach}`).toBe('fallback');
+      expect(outcome, `the boot gate refuses a policy with a network source; after the wait the reader is ${await outcomeNow(s.page)}, `
+        + `${left === null ? 'no frame' : 'a frame'} in place, fallback reasons ${JSON.stringify(fellBackFor(s.logs))}, `
+        + `its outcomes on the way ${await outcomesSeen(s.page)}${reach}`).toBe('fallback');
       expect((await summariseSrcdoc(s.page, 0)).head[0]?.content, 'the frame was parsed under the weakened meta (the rewrite took)').toBe(meta);
       expect((await framesSeen(s.page))[0]?.attrs['csp'], 'and no csp attribute').toBeUndefined();
       expect(fellBackFor(s.logs), 'the reader fell back on the frame\'s error').toEqual(['error']);
