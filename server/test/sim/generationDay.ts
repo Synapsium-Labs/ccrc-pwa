@@ -259,7 +259,16 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
       // coordinator's two newest runs for their kind, state and programme only. Only the day writes `runs` (a wave's end,
       // below, clears this), so a read is kept until then, and a seed costs about what it did before the acts.
       const runMemo = new Map<number, ReturnType<CoordStore['run']>>();
+      // Wave 356: the Overlord's stand-in mints (below) run where the lane's own mints do, at step TWO's first read of the
+      // cursor, after step ONE advanced the accumulators and before the walk; the beat arms this once a pass.
+      const mintHook: { due: (() => void) | null } = { due: null };
       const traced = Object.assign(Object.create(base) as object, {
+        generationsCursor: (...a: Parameters<CoordStore['generationsCursor']>) => {
+          const due = mintHook.due;
+          mintHook.due = null;
+          if (due !== null) due();
+          return base.generationsCursor(...a);
+        },
         run: (id: number) => {
           let r = runMemo.get(id);
           if (r === undefined) { r = base.run(id); runMemo.set(id, r); }
@@ -690,27 +699,35 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
         const decide = { renewalDue: mods.renewal.renewalDue, softRenewalMay: mods.soft.softRenewalMay, generationStep: mods.machine.generationStep,
           ...(mods.feed === undefined ? {} : { renewalFeed: mods.feed.renewalFeed }),
           ...(mods.permit === undefined ? {} : { renewalPermit: mods.permit.renewalPermit }) };
+        // W1's designation, stood in for: the Overlord's starts mint through the same store function, in order, at step TWO
+        // (`mintHook`, wave 356: minted after the pass, a start that came while the server was down ended the generation the
+        // walk had just put in `clearing`, and its renew then went to the host for an ended generation, which the lane never
+        // does). A pass that never reads the cursor mints them after it, as before.
+        const mintOverlordStarts = (): void => {
+          liveNow = null;
+          while (overlordStarts.length > 0) {
+            const id = overlordStarts[0]!;
+            const s = (store.startsSince(id - 1, 1) as { rows: { reportedAt: number; source: string }[] }).rows[0]!;
+            const held = row('overlord');
+            const renewed = genViewOf(held, live).state === 'clearing';
+            const w = wrote(store.mintGeneration({ identity: 'overlord', sessionId: 'overlord', role: 'overlord', term: 1, rowIncarnation: 'inc',
+              startId: id, startReportedAt: s.reportedAt, resumed: s.source === 'resume', model: null, lane: 'lane-a', host: null,
+              outcome: renewed ? 'renewed' : 'woken', mono: server.clock.mono(), proc, now: wall() },
+            genExpectOf(held), live));
+            if (!w.ok && w.kind === 'write-failed') break;
+            overlordStarts.shift();
+            if (w.ok) {
+              traceMint('overlord', w.n);
+              // A renewed Overlord's first turn is the door process's first call (W1): it sends the session to its card.
+              if (renewed) sessionReadsCard('overlord');
+            }
+          }
+        };
+        mintHook.due = mintOverlordStarts;
         const passed = wrote(generationsPass({ coord: lane, clock: server.clock, entropy, proc, log: () => {}, observe: mods.observed.observeTime, retried, emptyTries, gate: () => null, decide },
           { registry: WHO.map(([who]) => ({ id: who, uuid: uuids.get(who)!, lane: 'lane-a', child: { kind: 'none' as const } })),
             listedAt: wall() + 1, readings, canRenew: true }));
-        // W1's designation, stood in for: the Overlord's starts mint through the same store function, in order.
-        while (overlordStarts.length > 0) {
-          const id = overlordStarts[0]!;
-          const s = (store.startsSince(id - 1, 1) as { rows: { reportedAt: number; source: string }[] }).rows[0]!;
-          const held = row('overlord');
-          const renewed = genViewOf(held, live).state === 'clearing';
-          const w = wrote(store.mintGeneration({ identity: 'overlord', sessionId: 'overlord', role: 'overlord', term: 1, rowIncarnation: 'inc',
-            startId: id, startReportedAt: s.reportedAt, resumed: s.source === 'resume', model: null, lane: 'lane-a', host: null,
-            outcome: renewed ? 'renewed' : 'woken', mono: server.clock.mono(), proc, now: wall() },
-          genExpectOf(held), live));
-          if (!w.ok && w.kind === 'write-failed') break;
-          overlordStarts.shift();
-          if (w.ok) {
-            traceMint('overlord', w.n);
-            // A renewed Overlord's first turn is the door process's first call (W1): it sends the session to its card.
-            if (renewed) sessionReadsCard('overlord');
-          }
-        }
+        if (mintHook.due !== null) { mintHook.due = null; mintOverlordStarts(); }
         for (const [who] of WHO) passLines(who, before.get(who)!, passed.gaps);
         // G5 and G8 read the live generations after a pass that ran to its end; a pass an abort cut short is judged by the
         // next. The edge is covered only when an abort landed (review 2003 F8), not when one was drawn.
