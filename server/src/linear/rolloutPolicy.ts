@@ -89,8 +89,10 @@ export const handEdited = (s: TeamShare | undefined): boolean => s !== undefined
 
 /** The team to measure and the team to pick, in the first workspace holding one that can be either now: the pilot's workspace,
  *  then the rest by id. A workspace whose only ready teams are deferred and not due is passed over. A hand-edited team (D-9494) waits
- *  for every other ready team in its workspace, including one whose share read is still deferred: while one waits, the walk holds
- *  (no pick, no measure) and does not go on to the next workspace. */
+ *  for every other ready team in its workspace, including one whose share read is still deferred and not due (D-9517): a workspace
+ *  whose head is hand-edited while such a peer waits yields no pick and is passed over, as a deferred-only workspace is, so later
+ *  workspaces are measured and started meanwhile. When nothing anywhere can be measured or picked, the answer is
+ *  `{ measure: null, pick: null, waitingShare }`. An ordinary head beside a waiting peer is still picked. */
 export function rolloutOrder(ready: readonly TeamRef[], shares: readonly TeamShare[], pilotWorkspace: string | null, now: number):
   { measure: TeamRef | null; pick: TeamRef | null; waitingShare: TeamRef[] } {
   const shareOf = (t: TeamRef): TeamShare | undefined => shares.find((s) => sameTeam(s, t));
@@ -110,8 +112,8 @@ export function rolloutOrder(ready: readonly TeamRef[], shares: readonly TeamSha
     if (measure !== undefined) return { measure: measure.t, pick: null, waitingShare };
     const ranked = here.filter((c) => c.kind === 'rank').sort((a, b) =>
       Number(handEdited(a.share)) - Number(handEdited(b.share)) || RANK[a.share!.word] - RANK[b.share!.word] || (a.share!.word === 'measured' ? ratio(a.share!) - ratio(b.share!) : 0) || byKey(a.t, b.t));
-    // D-9494: a hand-edited head waits for a peer whose share read is still deferred, and the walk holds (no later workspace goes first).
-    if (ranked.length > 0 && handEdited(ranked[0]!.share) && here.some((c) => c.kind === 'wait')) return { measure: null, pick: null, waitingShare };
+    // D-9494, D-9517: a hand-edited head waits for a peer whose share read is still deferred: this workspace is passed over.
+    if (ranked.length > 0 && handEdited(ranked[0]!.share) && here.some((c) => c.kind === 'wait')) continue;
     if (ranked.length > 0) return { measure: null, pick: ranked[0]!.t, waitingShare };
   }
   return { measure: null, pick: null, waitingShare };
