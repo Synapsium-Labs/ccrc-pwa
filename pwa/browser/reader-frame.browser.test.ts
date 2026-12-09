@@ -612,17 +612,37 @@ const FRAME_CLOCK = `(() => {
     const keys = Object.keys(d).sort();
     if (keys.length === 2 && keys[0] === 't' && keys[1] === 'v' && d.t === 'hello' && Number.isInteger(d.v) && d.v >= 1) say('hello', performance.now());
   }, true);
-  // The library's font wait: its bootstrap asks for the reader's faces after its enhance and waits for them (at most 1.5 s)
-  // before it settles. The first ask, and the moment every face asked so far has loaded or failed.
+  // The library's font wait (pinax-lib 1.2.0): after its enhance, the bootstrap asks for the reader's four faces, two of them
+  // italic, in one run of asks, and waits for them, at most 1.5 s, before it settles. The enhance step asks for two faces of its
+  // own earlier (its relayout, no italic face), so the first ask is not where the wait starts (review 5626, F1). Logged: the first
+  // ask by any caller; the bootstrap's, the run of asks that names an italic face; and when every face of that run has settled.
   const fontLoad = FontFaceSet.prototype.load;
-  let asked = 0;
-  let settled = 0;
+  const later = queueMicrotask;
+  const allSettled = Promise.allSettled.bind(Promise);
+  let first = true;
+  let run = null;
+  let boot = false;
   FontFaceSet.prototype.load = function (...args) {
-    if (asked === 0) say('fonts asked', performance.now());
-    asked += 1;
+    const now = performance.now();
+    if (first) say('fonts asked', now);
+    first = false;
     const p = fontLoad.apply(this, args);
-    const done = () => { settled += 1; if (settled === asked) say('fonts settled', performance.now()); };
-    p.then(done, done);
+    if (!boot) {
+      if (run === null) {
+        const r = { at: now, italic: false, asks: [] };
+        run = r;
+        // The run ends where the asking code yields: every ask before that is the same run.
+        later(() => {
+          run = null;
+          if (boot || !r.italic) return;
+          boot = true;
+          say('boot fonts asked', r.at);
+          allSettled(r.asks).then(() => say('boot fonts settled', performance.now()));
+        });
+      }
+      run.asks.push(p);
+      if (/\\bitalic\\b/.test(String(args[0]))) run.italic = true;
+    }
     return p;
   };
   const why = (x) => String(x).replace(/\\s+/g, ' ').slice(0, 160);
@@ -707,7 +727,8 @@ function attemptClock(logs: readonly string[], watchdogMs: number): ReaderAttemp
   return {
     watchdogMs, removedAt, frameStartAt: first('start'), frameLoadAt: first('load'),
     beats: lines.filter((l) => l.what === 'beat' && (removedAt === null || l.at < removedAt)).map((l) => l.at),
-    pageLoadAt: first('page load event'), helloAt: first('hello'), fontsAskedAt: first('fonts asked'), fontsSettledAt: first('fonts settled'),
+    pageLoadAt: first('page load event'), helloAt: first('hello'), fontsAskedAt: first('fonts asked'),
+    bootFontsAskedAt: first('boot fonts asked'), bootFontsSettledAt: first('boot fonts settled'),
     readyPostedAt: first('ready posted'), hostReadyAt: first('ready received'),
     taskEnds: lines.flatMap((l) => {
       const t = /^task of (\d+) ms$/.exec(l.what);
@@ -1856,11 +1877,14 @@ describe('W8a reader frame in Chrome', () => {
       imgs: document.querySelectorAll('img').length, decoded: [...document.querySelectorAll('img')].filter((i) => i.naturalWidth === 1).length,
       elements: document.querySelectorAll('*').length,
     }));
-    // The passing attempt's start, in ms after the insertion: the frame's load, its port, its font wait (asked and settled) and
-    // its ready post. A healthy frame may hold its port idle while its faces load (D-9511): these say for how long.
+    // The passing attempt's start, in ms after the insertion: the frame's load, its port, its first font ask (the enhance step's),
+    // the bootstrap's font wait (asked and settled) and its ready post. A healthy frame may hold its port idle while its faces load
+    // (D-9511): these say for how long.
     const c = tried.at(-1)?.clock ?? null;
-    const start = c === null ? null
-      : { load: c.frameLoadAt, port: c.helloAt, fontsAsked: c.fontsAskedAt, fontsSettled: c.fontsSettledAt, ready: c.readyPostedAt };
+    const start = c === null ? null : {
+      load: c.frameLoadAt, port: c.helloAt, fontsAsked: c.fontsAskedAt, bootFontsAsked: c.bootFontsAskedAt,
+      bootFontsSettled: c.bootFontsSettledAt, ready: c.readyPostedAt,
+    };
     console.log(`T10-FIGURES worst ${skin} ${JSON.stringify({ ...m, wallMs: wall, attempt: tried.length, earlier, start, budget: READER_IMAGE_BUDGET_BYTES, seedImages: imageCount, painted })}`);
     expect(summary.head.filter((h) => h.sha256 === FRAME_MANIFEST.mermaid.sha256).length,
       DRAW === 'after-ready' ? 'no head script is the Mermaid text (it loads after ready)' : 'the Mermaid text is inlined once (the gate passed)')

@@ -16,6 +16,11 @@
 // never begun, with no ready (the ready lost; call 4583). A repeat needs the start unfinished: no load yet, a task of the
 // frame's running past the watchdog, its main thread busy at the watchdog, its font wait still running, the hand-over not yet
 // made, or a shorter idle tail.
+//
+// The font wait is the bootstrap's own, and it starts at the bootstrap's ask, not at the frame's first ask (review 5626, F1). In
+// pinax-lib 1.2.0 the enhance step's relayout asks for two faces first, early in the long task that builds the page; the
+// bootstrap asks for its four (two of them italic) only after enhance returns, in one run, and starts its 1.5 s bound there. The
+// frame's clock (`reader-frame.browser.test.ts`) tells the two apart by the italic face, which only the bootstrap asks for.
 
 /** An attempt's clock, in ms after the library inserted the iframe (the moment it starts the watchdog). */
 export interface ReaderAttemptClock {
@@ -33,10 +38,13 @@ export interface ReaderAttemptClock {
   readonly pageLoadAt: number | null;
   /** The frame received a hello it accepts, the one that hands it its port (null: never seen). */
   readonly helloAt: number | null;
-  /** The frame first asked for a font face (its font wait began; null: never seen). */
+  /** The frame's first font ask, by any caller (null: never seen). In pinax-lib 1.2.0 that is the enhance step's, not the start
+   *  of the font wait; the rule does not read it, and the red prints it. */
   readonly fontsAskedAt: number | null;
-  /** Every face the frame asked for had loaded or failed (null: never seen). */
-  readonly fontsSettledAt: number | null;
+  /** The bootstrap asked for its faces: its font wait began (null: never seen). */
+  readonly bootFontsAskedAt: number | null;
+  /** Every face of the bootstrap's ask had loaded or failed (null: never seen). */
+  readonly bootFontsSettledAt: number | null;
   /** The frame posted `ready` on its port (null: never seen). */
   readonly readyPostedAt: number | null;
   /** The page's end of the port received the frame's `ready` (null: never seen). On the page's own clock, as the removal is. */
@@ -79,7 +87,7 @@ const BUSY_MS = 3 * READER_BEAT_MS;
 export const READER_PORT_WAIT_MS = 1_000;
 
 /** The library's font wait: its frame waits at most this for the reader's four faces before it settles (pinax-lib 1.2.0's
- *  bootstrap). A frame inside it is idle on its main thread and still owes its ready. */
+ *  bootstrap), from the bootstrap's own ask. A frame inside it is idle on its main thread and still owes its ready. */
 export const READER_FONT_WAIT_MS = 1_500;
 
 const ms = (n: number | null): string => (n === null ? 'not seen' : `${Math.round(n)} ms`);
@@ -92,7 +100,8 @@ function said(a: ReaderAttempt, k: number): string {
   const c = a.clock;
   if (c === null) return `${head}, no insertion seen`;
   return `${head}, frame start ${ms(c.frameStartAt)}, load ${ms(c.frameLoadAt)}, beats ${beatsText(c.beats)}, page load event `
-    + `${ms(c.pageLoadAt)}, port ${ms(c.helloAt)}, fonts asked ${ms(c.fontsAskedAt)} and settled ${ms(c.fontsSettledAt)}, `
+    + `${ms(c.pageLoadAt)}, port ${ms(c.helloAt)}, fonts first asked ${ms(c.fontsAskedAt)}, the bootstrap's faces asked `
+    + `${ms(c.bootFontsAskedAt)} and settled ${ms(c.bootFontsSettledAt)}, `
     + `ready posted ${ms(c.readyPostedAt)}, ready received ${ms(c.hostReadyAt)}, `
     + `long tasks ending ${JSON.stringify(c.taskEnds.map((e) => Math.round(e)))}, removed ${ms(c.removedAt)} (bound ${ms(c.watchdogMs)})`
     + `${c.frameErrors.length === 0 ? '' : `, script errors ${JSON.stringify(c.frameErrors)}`}`;
@@ -110,8 +119,9 @@ function unreadable(c: ReaderAttemptClock | null): string[] {
     ...(c.beats.every((b) => Number.isFinite(b)) ? [] : ["the frame's beats"]),
     ...(fine(c.pageLoadAt) ? [] : ["the page's load event"]),
     ...(fine(c.helloAt) ? [] : ["the frame's port"]),
-    ...(fine(c.fontsAskedAt) ? [] : ['the font ask']),
-    ...(fine(c.fontsSettledAt) ? [] : ['the fonts settled']),
+    ...(fine(c.fontsAskedAt) ? [] : ['the first font ask']),
+    ...(fine(c.bootFontsAskedAt) ? [] : ["the bootstrap's font ask"]),
+    ...(fine(c.bootFontsSettledAt) ? [] : ["the bootstrap's faces settled"]),
     ...(fine(c.readyPostedAt) ? [] : ['the ready post']),
     ...(fine(c.hostReadyAt) ? [] : ['the ready received']),
     ...(c.taskEnds.every((e) => Number.isFinite(e)) ? [] : ['a task end']),
@@ -168,17 +178,17 @@ export function readerAttemptVerdict(attempts: readonly ReaderAttempt[]): Reader
       + `had not received it by the watchdog at ${ms(removed)}: the hand-over was lost`);
   }
   const lateTask = c.taskEnds.find((e) => e >= removed);
-  // The frame's free run up to the watchdog (from its load: no beat comes before it), and where its font wait stood.
+  // The frame's free run up to the watchdog (from its load: no beat comes before it), and where the bootstrap's font wait stood.
   const free = loaded === null ? removed : idleFrom(loaded, beats, removed);
   const busy = loaded !== null && free === removed;
-  const asked = before(c.fontsAskedAt);
-  const fontsEnd = asked === null ? null : Math.min(before(c.fontsSettledAt) ?? Number.POSITIVE_INFINITY, asked + READER_FONT_WAIT_MS);
+  const asked = before(c.bootFontsAskedAt);
+  const fontsEnd = asked === null ? null : Math.min(before(c.bootFontsSettledAt) ?? Number.POSITIVE_INFINITY, asked + READER_FONT_WAIT_MS);
   const fontsRunning = fontsEnd !== null && fontsEnd >= removed;
   // Holding its port, free, and with nothing left to wait on: from the latest of these to the watchdog.
   const owed = port === null || busy || lateTask !== undefined || fontsRunning ? null : Math.max(port, free, fontsEnd ?? port);
   if (owed !== null && removed - owed >= READER_PORT_WAIT_MS) {
     return red(`the frame held its port from ${ms(port)} and sat idle from ${ms(owed)} to the watchdog at ${ms(removed)} `
-      + `(${fontsEnd === null ? 'its fonts never asked' : `its font wait over at ${ms(fontsEnd)}`}), and posted no ready: the ready was lost`);
+      + `(${fontsEnd === null ? 'its font wait never begun' : `its font wait over at ${ms(fontsEnd)}`}), and posted no ready: the ready was lost`);
   }
   const lastFree = loaded === null ? null : Math.max(loaded, lastBeat ?? loaded);
   const evidence = [

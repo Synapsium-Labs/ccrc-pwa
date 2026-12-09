@@ -10,11 +10,14 @@ import {
 /** A frame the watchdog removed at 10 s before its load, one task of its reported (the loaded box's shape, measured). */
 const RENDERING: ReaderAttemptClock = {
   watchdogMs: 10_000, removedAt: 10_000, frameStartAt: 700, frameLoadAt: null, beats: [], pageLoadAt: null, helloAt: null,
-  fontsAskedAt: null, fontsSettledAt: null, readyPostedAt: null, hostReadyAt: null, taskEnds: [9_408], frameErrors: [],
+  fontsAskedAt: null, bootFontsAskedAt: null, bootFontsSettledAt: null, readyPostedAt: null, hostReadyAt: null, taskEnds: [9_408],
+  frameErrors: [],
 };
 const timedOut = (clock: Partial<ReaderAttemptClock> = {}): ReaderAttempt => ({ outcome: 'fallback', reasons: ['timeout'], clock: { ...RENDERING, ...clock } });
+/** The clock's font words when no face was asked. */
+const NO_FONTS = "fonts first asked not seen, the bootstrap's faces asked not seen and settled not seen";
 const RENDERING_TEXT = 'attempt 1: fallback on ["timeout"], frame start 700 ms, load not seen, beats none, page load event not seen, '
-  + 'port not seen, fonts asked not seen and settled not seen, ready posted not seen, ready received not seen, long tasks ending [9408], '
+  + `port not seen, ${NO_FONTS}, ready posted not seen, ready received not seen, long tasks ending [9408], `
   + 'removed 10000 ms (bound 10000 ms)';
 /** A beat every `READER_BEAT_MS` from `a` to `b`, both included. */
 const beats = (a: number, b: number): number[] => Array.from({ length: Math.floor((b - a) / READER_BEAT_MS) + 1 }, (_, i) => a + i * READER_BEAT_MS);
@@ -65,45 +68,67 @@ describe('the worst case may mount again only when the watchdog removed a frame 
 
   it('a frame holding its port repeats only while its start is unfinished: busy, a task running past the watchdog, its font wait, or a short idle tail', () => {
     expect(READER_FONT_WAIT_MS).toBe(1_500);
-    // The shape measured alone on 2026-12-09 (loaded at 8424 ms, its port at 8585 ms, no ready by 10001 ms), with its fonts asked
-    // at 8600 ms: the library's font wait runs to 10100 ms, idle on the main thread, and the frame still owes its ready.
-    repeatsFor(timedOut({ frameLoadAt: 8_424, beats: beats(8_474, 9_974), helloAt: 8_585, fontsAskedAt: 8_600, taskEnds: [5_381, 8_415], removedAt: 10_001 }),
+    // The shape measured alone on 2026-12-09 (loaded at 8424 ms, its port at 8585 ms, no ready by 10001 ms), with the bootstrap's
+    // faces asked at 8600 ms: the library's font wait runs to 10100 ms, idle on the main thread, and the frame still owes its ready.
+    repeatsFor(timedOut({ frameLoadAt: 8_424, beats: beats(8_474, 9_974), helloAt: 8_585, bootFontsAskedAt: 8_600, taskEnds: [5_381, 8_415], removedAt: 10_001 }),
       'its port at 8585 ms, its font wait running since 8600 ms');
     repeatsFor(timedOut({ ...IDLE, helloAt: 8_600, beats: beats(8_550, 9_500) }), 'its main thread busy from 9500 ms to the watchdog');
     repeatsFor(timedOut({ ...IDLE, helloAt: 8_600, taskEnds: [10_200] }), 'a task of its ending at 10200 ms');
-    // Fonts asked at 8000 ms and never settled: the wait ended at its bound, 9500 ms, half a second before the watchdog.
-    repeatsFor(timedOut({ ...IDLE, helloAt: 8_600, fontsAskedAt: 8_000 }), 'its port at 8600 ms, idle 500 ms before the watchdog');
+    // The bootstrap's faces asked at 8000 ms and never settled: the wait ended at its bound, 9500 ms, half a second before the watchdog.
+    repeatsFor(timedOut({ ...IDLE, helloAt: 8_600, bootFontsAskedAt: 8_000 }), 'its port at 8600 ms, idle 500 ms before the watchdog');
     repeatsFor(timedOut({ ...IDLE, helloAt: 9_001 }), 'its port at 9001 ms, idle 999 ms before the watchdog');
     // A ready posted, or received, at the removal itself, not before it.
     repeatsFor(timedOut({ frameLoadAt: 9_900, beats: [9_950], helloAt: 9_901, readyPostedAt: 10_000, hostReadyAt: 10_000 }),
       'its port at 9901 ms, idle 99 ms before the watchdog, its ready posted at 10000 ms');
   });
 
+  it('the font wait starts at the bootstrap\'s own ask, not the frame\'s first: a frame inside it repeats (review 5626, F1)', () => {
+    // The enhance step asks for two faces early in the long task that builds the page (6000 ms here); the bootstrap asks for its
+    // four, and starts its 1.5 s wait, only after enhance returns, at the task's end (8640 ms). Loaded at 8700 ms, its port at
+    // 8800 ms, free to the watchdog at 10000 ms with no face settled: the bootstrap's wait runs to 10140 ms, so the frame still
+    // owes its ready. Counted from the first ask, the wait would be over at 7500 ms and the frame read as idle 1200 ms.
+    const LONG_TASK = { frameLoadAt: 8_700, pageLoadAt: 8_701, beats: beats(8_750, 9_950), taskEnds: [8_650], helloAt: 8_800 } as const;
+    repeatsFor(timedOut({ ...LONG_TASK, fontsAskedAt: 6_000, bootFontsAskedAt: 8_640 }), 'its port at 8800 ms, its font wait running since 8640 ms');
+    // The same frame with the bootstrap's wait truly over (its faces settled at 8750 ms) is red, as before, and the figure is the
+    // bootstrap's wait, not the first ask's.
+    redFor(timedOut({ ...LONG_TASK, fontsAskedAt: 6_000, bootFontsAskedAt: 8_640, bootFontsSettledAt: 8_750 }),
+      'the frame held its port from 8800 ms and sat idle from 8800 ms to the watchdog at 10000 ms (its font wait over at 8750 ms), and posted no ready: the ready was lost');
+    // The first ask alone starts no wait: in pinax-lib 1.2.0 enhance runs into the bootstrap's ask in one task (the Docs reader
+    // draws Mermaid on request, so nothing between them waits), and a frame free with its port and no bootstrap ask gets no allowance.
+    redFor(timedOut({ ...LONG_TASK, fontsAskedAt: 8_640 }),
+      'the frame held its port from 8800 ms and sat idle from 8800 ms to the watchdog at 10000 ms (its font wait never begun), and posted no ready: the ready was lost');
+  });
+
   it('a frame holding its port, idle a second before the watchdog with nothing left to wait on, is red at once: the ready was lost', () => {
     expect(READER_PORT_WAIT_MS).toBe(1_000);
     expect(readerAttemptVerdict([timedOut({ ...IDLE, helloAt: 8_600 })])).toEqual({
-      verdict: 'red', why: 'the frame held its port from 8600 ms and sat idle from 8600 ms to the watchdog at 10000 ms (its fonts never asked), and '
+      verdict: 'red', why: 'the frame held its port from 8600 ms and sat idle from 8600 ms to the watchdog at 10000 ms (its font wait never begun), and '
         + 'posted no ready: the ready was lost; attempt 1: fallback on ["timeout"], frame start 700 ms, load 8500 ms, beats 29, 8550 ms to 9950 ms, '
-        + 'page load event 8501 ms, port 8600 ms, fonts asked not seen and settled not seen, ready posted not seen, ready received not seen, '
+        + `page load event 8501 ms, port 8600 ms, ${NO_FONTS}, ready posted not seen, ready received not seen, `
         + 'long tasks ending [8400], removed 10000 ms (bound 10000 ms)',
     });
-    redFor(timedOut({ ...IDLE, helloAt: 8_600, fontsAskedAt: 8_650, fontsSettledAt: 8_700 }),
+    redFor(timedOut({ ...IDLE, helloAt: 8_600, bootFontsAskedAt: 8_650, bootFontsSettledAt: 8_700 }),
       'the frame held its port from 8600 ms and sat idle from 8700 ms to the watchdog at 10000 ms (its font wait over at 8700 ms), and posted no ready: the ready was lost');
-    redFor(timedOut({ ...IDLE, helloAt: 8_600, fontsAskedAt: 7_000 }),
-      'the frame held its port from 8600 ms and sat idle from 8600 ms to the watchdog at 10000 ms (its font wait over at 8500 ms), and posted no ready: the ready was lost');
+    // The bootstrap's faces asked at 7000 ms and never settled, the first ask before them.
+    expect(why(readerAttemptVerdict([timedOut({ ...IDLE, helloAt: 8_600, fontsAskedAt: 6_000, bootFontsAskedAt: 7_000 })]))).toBe(
+      'the frame held its port from 8600 ms and sat idle from 8600 ms to the watchdog at 10000 ms (its font wait over at 8500 ms), and posted no '
+        + 'ready: the ready was lost; attempt 1: fallback on ["timeout"], frame start 700 ms, load 8500 ms, beats 29, 8550 ms to 9950 ms, page load '
+        + "event 8501 ms, port 8600 ms, fonts first asked 6000 ms, the bootstrap's faces asked 7000 ms and settled not seen, ready posted not "
+        + 'seen, ready received not seen, long tasks ending [8400], removed 10000 ms (bound 10000 ms)',
+    );
     // A second to the millisecond.
     redFor(timedOut({ ...IDLE, helloAt: 9_000 }),
-      'the frame held its port from 9000 ms and sat idle from 9000 ms to the watchdog at 10000 ms (its fonts never asked), and posted no ready: the ready was lost');
+      'the frame held its port from 9000 ms and sat idle from 9000 ms to the watchdog at 10000 ms (its font wait never begun), and posted no ready: the ready was lost');
     // Busy in the middle, then idle for over a second.
     redFor(timedOut({ ...IDLE, helloAt: 8_600, beats: [...beats(8_550, 8_700), ...beats(8_900, 9_950)] }),
-      'the frame held its port from 8600 ms and sat idle from 8900 ms to the watchdog at 10000 ms (its fonts never asked), and posted no ready: the ready was lost');
+      'the frame held its port from 8600 ms and sat idle from 8900 ms to the watchdog at 10000 ms (its font wait never begun), and posted no ready: the ready was lost');
   });
 
   it('a frame free a second after the page handed it its port, still without it, is red at once: the hand-over was lost', () => {
     expect(readerAttemptVerdict([timedOut(IDLE)])).toEqual({
       verdict: 'red', why: 'the page handed the frame its port at 8501 ms (the iframe\'s load), and the frame, free at 9950 ms (a beat), had not '
         + 'received it by the watchdog at 10000 ms: the hand-over was lost; attempt 1: fallback on ["timeout"], frame start 700 ms, load 8500 ms, '
-        + 'beats 29, 8550 ms to 9950 ms, page load event 8501 ms, port not seen, fonts asked not seen and settled not seen, ready posted not seen, '
+        + `beats 29, 8550 ms to 9950 ms, page load event 8501 ms, port not seen, ${NO_FONTS}, ready posted not seen, `
         + 'ready received not seen, long tasks ending [8400], removed 10000 ms (bound 10000 ms)',
     });
     // A second to the millisecond.
@@ -152,7 +177,8 @@ describe('the worst case may mount again only when the watchdog removed a frame 
       timedOut({ pageLoadAt: Number.NaN }),
       timedOut({ frameLoadAt: Number.NaN }),
       timedOut({ fontsAskedAt: Number.NaN }),
-      timedOut({ fontsSettledAt: Number.NaN }),
+      timedOut({ bootFontsAskedAt: Number.NaN }),
+      timedOut({ bootFontsSettledAt: Number.NaN }),
       timedOut({ readyPostedAt: Number.NaN }),
       timedOut({ hostReadyAt: Number.NaN }),
     ] as const satisfies readonly ReaderAttempt[];
@@ -182,7 +208,7 @@ describe('the worst case may mount again only when the watchdog removed a frame 
     expect(why(third)).toContain(RENDERING_TEXT);
     expect(why(third)).toContain('attempt 2: fallback on ["timeout"], frame start 700 ms, load 10100 ms,');
     expect(why(third)).toContain('attempt 3: fallback on ["timeout"], frame start 700 ms, load not seen, beats none, page load event not seen, '
-      + 'port not seen, fonts asked not seen and settled not seen, ready posted not seen, ready received not seen, long tasks ending [10400],');
+      + `port not seen, ${NO_FONTS}, ready posted not seen, ready received not seen, long tasks ending [10400],`);
     expect(readerAttemptVerdict([timedOut(), timedOut()])).toMatchObject({ verdict: 'repeat' });
   });
 });
