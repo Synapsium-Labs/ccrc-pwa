@@ -10,11 +10,11 @@
 //                                 chart: canvas pixels), D3 (an SVG axis: its ticks), Mermaid (a flowchart by its documented
 //                                 module address: an SVG); and the design's own example page, its addon imported through the
 //                                 import map's prefix; and a classic script file whose `import()` names the three.js address
-//                                 (fix round 1, F1). The context counts the CDN requests that got past the frame's policy,
-//                                 and no row has one; a request the policy refuses never reaches that count (the frame
-//                                 lists no CDN origin), and the count can miss one the frame makes while it loads (measured
-//                                 in the F5 rows below, which read the frame's own Resource Timing list instead), so the proof
-//                                 that a row used the console's copy is its drawn output.
+//                                 (fix round 1, F1). The proof that a row used the console's copy is its drawn output. The
+//                                 context's route records the CDN requests it sees, and records none for these rows; that is
+//                                 supporting evidence only, since a request the policy refuses never reaches it (the frame
+//                                 lists no CDN origin) and it can miss one the frame makes while it loads (measured in the F5
+//                                 rows below).
 //   Mermaid's defaults            (the coordinator's ruling of 2026-12-05 on the front module) the import alone draws;
 //                                 `initialize({startOnLoad: true})` draws; with `false` nothing is drawn until the page calls
 //                                 `run`, then it draws; the page's theme is kept; a page naming `elk` gets the build's own
@@ -60,11 +60,13 @@ let dist: string;
 let server: DistServer;
 let SHELL: string;
 const contexts: BrowserContext[] = [];
-/** Every request any page of any context sent toward a CDN host, which a listed address must never cause. */
+/** The requests toward a CDN host that the route below saw, from any page of any context: a lower bound, not every request
+ *  sent (see the header), so a row reads it as supporting evidence beside its drawn output. */
 const cdnRequests: string[] = [];
 const CDN = /^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com)\//;
-/** Watches `ctx` for CDN requests by routing them: a request the frame's policy refuses never reaches the route, so only one
- *  that would have left the box is counted, and it is cut there. (Chrome may report a refused request to a `request`
+/** Watches `ctx` for CDN requests by routing them: a request the frame's policy refuses never reaches the route, and one the
+ *  frame makes while it loads may not reach it either (measured in the F5 rows), so what it counts would have left the box, but
+ *  not everything that would have is counted; each it sees is cut there. (Chrome may report a refused request to a `request`
  *  listener as well, which counted the unlisted-version control's refused import on one runner and not on another.) */
 const watchCdn = async (ctx: BrowserContext): Promise<void> => {
   await ctx.route((u) => CDN.test(u.href), async (route) => { cdnRequests.push(route.request().url()); await route.abort('blockedbyclient'); });
@@ -97,7 +99,7 @@ afterAll(async () => {
 
 afterEach(async () => {
   for (const c of contexts.splice(0)) await c.close();
-  expect(cdnRequests.splice(0)).toEqual([]); // emptied, so a row's request fails that row and no later one
+  expect(cdnRequests.splice(0)).toEqual([]); // emptied, so a request the route saw fails its own row and no later one
 });
 
 let seq = 0;
@@ -306,16 +308,18 @@ window.__out = { revision: THREE.REVISION, centre: [...px] };
   });
 });
 
-// Closeout wave 115 (the coordinator's ruling on point 1, F5): a listed address whose copy failed to load is never fetched, though
-// the host of an UNLISTED file beside it is confirmed. The reader here is the console's own with one file's text rejecting (a chunk
-// that did not load), the build is given the CDN host as a confirmed extra origin, and two things count what the frame fetched:
-// the context's route (as in the rows above) and the frame's own Resource Timing list, which the page reports. MEASURED: the
-// route (and a `request` listener) is blind to a request a sandboxed frame makes while it loads, in most runs (a script the page
-// named in its markup was downloaded, 5027 bytes, and neither saw it), so the route alone cannot prove a listed address was not
-// fetched; the frame's own list sees every request it made. The unlisted file is therefore loaded late, by the page, after the
-// frame has settled, where the route does see it: its request is the proof the host is open, so the row is not vacuous. A listed
-// address's request is in neither.
-describe('a listed file that failed is never fetched, though its host is confirmed (F5)', () => {
+// Closeout wave 115 (the coordinator's ruling on point 1, F5): the page the console writes for a listed file whose copy failed to
+// load, with the host of an UNLISTED file beside it confirmed, names that file nowhere it could be fetched from, and runs without
+// it. The reader here is the console's own with one file's text rejecting (a chunk that did not load), and the build is given the
+// CDN host as a confirmed extra origin. The proof is the written page and the drawn output: the built page holds no `src` naming
+// the failed address and its map maps the address to null, and in the frame the classic library is absent, the static import
+// does not run and the dynamic import fails. The rest is supporting evidence, not proof of what was fetched:
+//   - The context's route records the late unlisted file's request, so the host is open in the row.
+//   - The frame's own Resource Timing list, which the page reports, names no listed address. Whether Chrome lists a request the
+//     route aborted is not shown here. MEASURED: the route (and a `request` listener) missed, in most runs, a request a
+//     sandboxed frame made while it loaded (a script the page named in its markup was downloaded, 5,027 bytes, and neither saw
+//     it); the unlisted file is therefore loaded late, after the frame has settled, where the route does see it.
+describe('a listed file that failed is written so that the frame names it nowhere and runs without it, though its host is confirmed (F5)', () => {
   const PLUGIN = `${JSD}/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js`;
   const DOWN = new Set(['dist/chart.umd.min.js', 'build/three.module.min.js']);
   const failing: MockupListedReader = {
@@ -324,7 +328,8 @@ describe('a listed file that failed is never fetched, though its host is confirm
   };
   const HOST = ['https://cdn.jsdelivr.net' as HttpsOrigin];
   /** What the page reports once the late unlisted script has settled (loaded, or refused by the route): the page's own state and
-   *  the names of every resource the frame requested (Resource Timing lists a request the frame sent, never one its policy refused). */
+   *  the names in the frame's Resource Timing list (supporting evidence: it lists no request the policy refused, and whether it
+   *  lists one the route aborted is not shown here). */
   interface Report { readonly chart: string; readonly static: string; readonly dynamic: string; readonly resources: readonly string[] }
   const REPORT = `<script>addEventListener('load', () => setTimeout(() => {
   const s = document.createElement('script');
@@ -335,7 +340,7 @@ describe('a listed file that failed is never fetched, though its host is confirm
 }, 800));</script>`;
   const LISTED_ADDRESS = /\/(three|chart\.js)@/;
 
-  it('a classic src, a static module import and a dynamic import of the failed addresses fetch nothing, and the imports fail', async () => {
+  it('a classic src, a static module import and a dynamic import of the failed addresses: the page names neither address where it loads, the library is absent and the imports fail', async () => {
     const { frame, built } = await open(doc(
       `<script src="${CHART}" integrity="sha384-abc" crossorigin="anonymous"></script>`,
       `<script type="module">import * as T from '${THREE}'; window.__static = 'loaded';</script>
@@ -349,14 +354,15 @@ window.__dynamic = dynamic;</script>${REPORT}`,
     expect(JSON.parse(/<script type="importmap">([^<]*)<\/script>/.exec(built.page)![1]!)).toEqual({ imports: { [THREE]: null } });
     const out = await outOf<Report>(frame, 'the failed libraries\' page');
     expect(out).toMatchObject({ chart: 'undefined', static: 'not-run', dynamic: 'failed' });
-    // The unlisted file's request left the frame (the host is open); no listed address did, in either record.
+    // Supporting evidence (the header says what it does not show): the route saw the unlisted file's request, so the host is
+    // open; neither record names a listed address.
     expect(cdnRequests).toContain(PLUGIN);
     expect(cdnRequests.filter((u) => LISTED_ADDRESS.test(u))).toEqual([]);
     expect(out.resources.filter((u) => LISTED_ADDRESS.test(u))).toEqual([]);
     cdnRequests.splice(0);
   });
 
-  it('CONTROL: the same page with the files loading checks out its copies; the unlisted file is the only request, and the frame lists none for a listed address', async () => {
+  it('CONTROL: the same page with the files loading runs the console\'s copies; the route records only the unlisted file, and the frame\'s list names no listed address', async () => {
     const { frame } = await open(doc(
       `<script src="${CHART}"></script>`,
       `<script type="module">import * as T from '${THREE}';

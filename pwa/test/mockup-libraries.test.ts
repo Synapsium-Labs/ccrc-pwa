@@ -10,7 +10,7 @@ import { PAGE_MEMORY_NOT_HELD } from '../../shared/refusal';
 import { PAGE_MEMORY_WHY } from '../../shared/pageMemory';
 import { MOCKUP_TEXT, fillSentence } from '../src/docs/docsText';
 import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
-import { LISTED_FILES, listedFileOf, type ListedFile, type ListedLibrary } from '../src/docs/mockup/libraries';
+import { LISTED_FILES, listedDirectoryOf, listedFileOf, type ListedFile, type ListedLibrary } from '../src/docs/mockup/libraries';
 import { listedDigest, loadListedFile } from '../src/docs/mockup/libraryAssets';
 import { readImportMap } from '../src/docs/mockup/modules';
 import { refusedSentence } from '../src/docs/mockup/memoryWords';
@@ -106,7 +106,14 @@ describe('LIB.1: the list and its digests', () => {
 
   // Closeout wave 115 (C1): the only wrong-host case above is the suffix trap, so a third host added to the matcher's host group
   // left every case green. A real CDN host that is not jsDelivr or unpkg answers null for the same listed paths.
-  it('addresses: the same listed path at another real CDN host answers null', () => {
+  // The host set (closeout wave 115; review 5527's F12): it goes red when a host joins the matcher, for each of the hosts it
+  // names; a host it does not name is not tried. The file and the directory patterns read one host group, so both are held.
+  it('host set: a listed path or directory at any of seven other CDN hosts answers null, at unpkg a row', () => {
+    for (const host of ['https://esm.sh/', 'https://cdnjs.cloudflare.com/ajax/libs/', 'https://cdn.skypack.dev/', 'https://esm.run/',
+      'https://cdn.jsdelivr.net/gh/', 'https://fastly.jsdelivr.net/npm/', 'https://unpkg.com.example.org/']) {
+      expect(listedDirectoryOf(`${host}three@0.185.1/examples/jsm/`), host).toBeNull();
+    }
+    expect(listedDirectoryOf('https://unpkg.com/three@0.185.1/examples/jsm/')).not.toBeNull();
     const tails = [
       'three@0.185.1/build/three.module.js',
       'three@0.185.1/build/three.module.min.js',
@@ -266,11 +273,20 @@ describe('LIB.5: the notices', () => {
       const at = line.indexOf('Copyright');
       if (at < 0) continue;
       // A line names one or more `<years> <holder>` pairs after the word, joined by commas or semicolons (`2010-2026 Mike Bostock,
-      // 2001 Robert Penner`); a holder is its run of capitalised words, which stops before `,`, `;`, `.` and lower-case words.
-      for (const m of line.slice(at).matchAll(/(\d{4}(?:-\d{4})?) ([A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)*)/g)) pairs.add(`${m[1]} ${m[2]}`);
+      // 2001 Robert Penner`). A holder is a run of capitalised words, which may join by `, `, ` and ` or `, and ` and end in a
+      // word with a full stop (`Observable, Inc.`, `Cynthia Brewer, Mark Harrower, and The Pennsylvania State University`,
+      // `Vladimir Agafonkin.`). It stops before a year, a `;`, a lower-case word and an upper-case run such as a licence's
+      // `HOLDERS BE LIABLE` (review 5527's F13 e: the narrower pattern cut the first and missed the second's last two holders).
+      const word = String.raw`[A-Z][a-z][A-Za-z]*\.?`;
+      const holder = new RegExp(String.raw`(\d{4}(?:-\d{4})?) (${word}(?:(?:,? and |, | )${word})*)`, 'g');
+      for (const m of line.slice(at).matchAll(holder)) pairs.add(`${m[1]} ${m[2]}`);
     }
     // A measured floor: the comments name Mike Bostock's years, the other holders of the adapted modules and quickselect's author.
     expect(pairs.size).toBeGreaterThanOrEqual(10);
+    // The three holder forms the narrower pattern missed are read (each names a holder the notices carry).
+    expect([...pairs]).toEqual(expect.arrayContaining([
+      '2018-2026 Observable, Inc.', '2002 Cynthia Brewer, Mark Harrower, and The Pennsylvania State University',
+    ]));
     for (const pair of pairs) expect(text, `Copyright ${pair}`).toContain(`Copyright ${pair}`);
   });
 });

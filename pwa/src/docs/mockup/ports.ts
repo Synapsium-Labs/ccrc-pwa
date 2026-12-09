@@ -163,6 +163,10 @@ export interface MockupAssetResult {
   /** LIB.2: each listed file whose text matched its digest, by its `file`: those the page names, and the listed files they
    *  import. Absent (or without a file) means nothing is written in for it. */
   readonly listed?: ReadonlyMap<string, string>;
+  /** Closeout wave 115 (the coordinator's call 4452): the `file` of each listed file the loader read that did not check, or
+   *  was still being read when the result was taken: a page's own reference's file, or a listed file one of them imports.
+   *  The build strips every element attribute and preload naming one of them. Absent on a result built by hand. */
+  readonly failedListed?: ReadonlySet<string>;
 }
 
 /** The port the loader reads a listed library's text through (LIB.2): the console's own lazy chunk of the file, and the

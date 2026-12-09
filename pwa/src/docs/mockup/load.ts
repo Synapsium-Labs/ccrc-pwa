@@ -24,7 +24,7 @@ import { showBytes } from '../objectUrls';
 import { readRange, type RangeReadFailure } from '../range/readRange';
 import { refsFromTokens, rewriteCss, rewriteCssBytes, scanCss, scanCssBytesRefs } from './css';
 import { MEMORY_HELPER_TAG_CHARS, MOCKUP_MAX_SRCDOC_CHARS } from './frameCap';
-import { listedFileOf, listedImportOf, type ListedFile } from './libraries';
+import { listedDirectoryOf, listedFileOf, listedImportOf, type ListedFile } from './libraries';
 import { listedDigest, loadListedFile } from './libraryAssets';
 import { memoryHelperScript } from './memoryHelper';
 import type { MemoryOpening } from './memoryWire';
@@ -91,6 +91,11 @@ export interface MockupLoaderWrite {
   /** LIB.2: the keys of the `<script src>` references the build replaced with a listed module's `data:` URL: each element
    *  loses its `integrity`, which named the address's bytes, not the URL written in its place. */
   readonly unpinned?: ReadonlySet<string>;
+  /** Closeout wave 115 (the coordinator's call 4452): the `file` (`ListedFile.file`) of each listed file the build treats as
+   *  failed on the page. `apply` removes every SVG `script` `href` or `xlink:href` attribute, and every `link` that is not a
+   *  stylesheet, whose address names one of them, so no element keeps a reference that reaches such a file once its host is
+   *  confirmed. A removal adds nothing to the frame, so it is charged nothing. */
+  readonly blocked?: ReadonlySet<string>;
 }
 
 /** A script type the scan reads as JavaScript (X2 P6.2): no type, `module`, or a JavaScript MIME. */
@@ -176,6 +181,22 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
   let importMap: MockupExtract['importMap'] = null;
   /** LIB.2: each `<script src>` element by its reference's key, for the build's listed writes. */
   const scriptEls = new Map<string, Element>();
+  /** The listed file an element's address names, or null: the value resolved as a browser resolves it (`new URL` strips the
+   *  tab, newline and edge-space a browser strips, and resolves a dot segment), `https` only, then `listedFileOf`. */
+  const listedAddress = (value: string): ListedFile | null => {
+    try {
+      const url = new URL(value, 'https://page.invalid/');
+      return url.protocol === 'https:' ? listedFileOf(url.href) : null;
+    } catch {
+      return null;
+    }
+  };
+  /** Closeout wave 115 (call 4452): the elements the build may need to strip a reference from, by the listed file their address
+   *  names. An SVG `script`'s `href` or `xlink:href` (the attribute), and a `link` that is not a stylesheet (the element, which
+   *  the census still lists as unsupported). Neither is a reference row: they are removed at `apply` only when the build treats
+   *  that file as failed (`MockupLoaderWrite.blocked`). */
+  const listedAttrs: { readonly attr: Attr; readonly file: ListedFile }[] = [];
+  const listedLinks: { readonly el: Element; readonly file: ListedFile }[] = [];
   /** An inline script's text, scanned: its imports (a module's) are rewritten at their sites, its fetch names are rows. It
    *  answers the text the script-text census reads: the script's own, less each listed address it imports (LIB.2), which the
    *  console writes in, so Load external does not offer that address's site for it. */
@@ -193,9 +214,10 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
       ? scanned.refs.map((r, i) => (scanned.sites[i] === null ? r : { ...r, unread: 'html-comment' as const }))
       : scanned.refs;
     const sites = escaping ? scanned.sites.map(() => null) : scanned.sites;
-    // The census drops only the listed addresses the console will write in: a `found` row still unread is one, and a static
-    // import demoted to `html-comment` stays as written, so its address stays in the text and Load external still offers its
-    // host (closeout wave 115, LIB-1 review 1, F4). A literal dynamic import in such a script has no site and keeps its row.
+    // The census drops only the listed addresses the console will write in: a `found` row whose `unread` is undefined (a row
+    // that WAS read) is one, and a static import demoted to `html-comment` stays as written, so its address stays in the text
+    // and Load external still offers its host (closeout wave 115, LIB-1 review 1, F4). A literal dynamic import in such a script
+    // has no site and keeps its row.
     let census = text;
     for (const r of found) if (r.unread === undefined && listedFileOf(r.raw) !== null) census = census.split(r.raw).join('');
     refs.push(...found);
@@ -275,6 +297,10 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
         cssText(el.textContent ?? '', (v) => { el.textContent = v; });
       } else if (name === 'script') {
         scriptTexts.push(el.textContent ?? '');
+        for (const attr of [el.getAttributeNode('href'), el.getAttributeNodeNS(XLINK_NS, 'href')]) {
+          const file = attr === null ? null : listedAddress(attr.value);
+          if (attr !== null && file !== null) listedAttrs.push({ attr, file });
+        }
       }
     } else if (el.namespaceURI === HTML_NS) {
       const attr = (n: string): Attr | null => el.getAttributeNode(n);
@@ -300,8 +326,14 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
           break;
         case 'link': {
           const rel = (attr('rel')?.value ?? '').toLowerCase().split(/[\t\n\f\r ]+/);
-          if (rel.includes('stylesheet')) attrRef(attr('href'), 'css');
-          else refuse('link');
+          if (rel.includes('stylesheet')) {
+            attrRef(attr('href'), 'css');
+          } else {
+            refuse('link');
+            const href = attr('href');
+            const file = href === null ? null : listedAddress(href.value);
+            if (file !== null) listedLinks.push({ el, file });
+          }
           break;
         }
         case 'script': {
@@ -362,6 +394,12 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
         el.textContent = text;
       }
       for (const key of loader.unpinned ?? []) scriptEls.get(key)?.removeAttribute('integrity');
+      // A listed file that failed is never fetched (call 4452): no element's own attribute may name it either.
+      const blocked = loader.blocked;
+      if (blocked !== undefined && blocked.size > 0) {
+        for (const { attr, file } of listedAttrs) if (blocked.has(file.file)) attr.ownerElement?.removeAttributeNode(attr);
+        for (const { el, file } of listedLinks) if (blocked.has(file.file)) el.remove();
+      }
       for (const m of refusedMaps) m.remove();
       const head = doc.head ?? doc.documentElement;
       // The page's own map is moved to the head's start, ahead of every module script: a map after a module script, or in
@@ -644,14 +682,31 @@ export function startMockupLoad(
         if (outcome === 'ok') return row;
         return { ...row, verdict: { v: 'listed-failed', file: row.verdict.file, why: outcome === 'pending' ? 'load' : outcome } };
       }
+      // Closeout wave 115 (call 4452): a listed address named as the other kind (`external` while nothing failed) is a reference
+      // to a file that failed on this page once the loader has read that file and it did not check: it is blocked like any
+      // `listed-failed` row, and Load external does not offer it. A file the loader never read (no row names it as its own
+      // kind), or one that checked, leaves the row `external` as the planner decided it.
+      if (row.verdict.v === 'external') {
+        const file = listedFileOf(row.ref.raw);
+        if (file === null || !listed.has(file.file)) return row;
+        const outcome = listedOutcome(file);
+        if (outcome === 'ok') return row;
+        return { ...row, verdict: { v: 'listed-failed', file, why: outcome === 'pending' ? 'load' : outcome } };
+      }
       if (row.verdict.v !== 'inline' || row.size === null) return row;
       const unit = byKey.get(unitKeyOf(row.ref));
       const word = unit === undefined || !unit.done ? failure : failed.get(unit.key);
       return word === undefined ? row : { ...row, verdict: { v: 'failed', failure: word } };
     });
     const texts = new Map<string, string>();
-    for (const [file, answer] of listed) if (answer?.ok === true) texts.set(file, answer.text);
-    return { plan: { ...current, rows }, actualBytes, assets: new Map(assets), listed: texts };
+    // Closeout wave 115 (call 4452): every listed file read here that did not check, or is still being read, a file a page's
+    // reference imports included, so the build strips an attribute or a preload naming it as it does one of a failed row's file.
+    const failedListed = new Set<string>();
+    for (const [file, answer] of listed) {
+      if (answer?.ok === true) texts.set(file, answer.text);
+      else failedListed.add(file);
+    }
+    return { plan: { ...current, rows }, actualBytes, assets: new Map(assets), listed: texts, failedListed };
   };
   if (signal.aborted) return { result: Promise.reject(signal.reason), now };
 
@@ -1132,6 +1187,21 @@ export function buildMockupSrcdoc(
     const url = listedUrl(dep);
     return url !== null && listedEntry(name, url) ? name : null;
   };
+  /** Every bare name a prefix key of the page's own map resolves to one of `file`'s spellings: the key, then the spelling's
+   *  path below the directory the key's value names (`"three/addons/"` over `.../examples/jsm/` gives `three/addons/` plus
+   *  `controls/OrbitControls.js`). Only a directory of the file's own library and version answers (`listedDirectoryOf`). */
+  const prefixedNames = (file: ListedFile): string[] => {
+    const names: string[] = [];
+    const mark = `${file.library}@${file.version}/`;
+    for (const e of pageMap?.entries ?? []) {
+      const release = e.name.endsWith('/') ? listedDirectoryOf(e.value) : null;
+      if (release === null || release.library !== file.library || release.version !== file.version) continue;
+      // `listedDirectoryOf` accepted the form `https://<host>/…/<name>@<version>/<directory>`, so the directory follows the mark.
+      const dir = e.value.slice(e.value.indexOf(mark) + mark.length);
+      for (const s of file.spellings) if (s.startsWith(dir)) names.push(e.name + s.slice(dir.length));
+    }
+    return names;
+  };
   /** A row of a listed file, whose copy the build writes (`listed`) or whose copy the result does not hold (`listed-failed`). */
   type ListedAnyRow = MockupAssetRow & { readonly verdict: Extract<MockupAssetRow['verdict'], { v: 'listed' | 'listed-failed' }> };
   /** One use of a listed row, replacing `refLen` characters: what is written at the reference's site (a map name, or a
@@ -1164,7 +1234,11 @@ export function buildMockupSrcdoc(
       // map's write-out below. Every other use is an import: its specifier as the page wrote it (the bare name when the page's
       // prefix key resolved it to the address, else the address) is mapped to null, charged as any entry of the build's is.
       if (ref.spec === undefined) emptied.add(key);
-      else if (ref.spec === 'import') return listedEntry(ref.bare ?? ref.raw, null) ? null : fail();
+      else if (ref.spec === 'import' && !listedEntry(ref.bare ?? ref.raw, null)) return fail();
+      // Closeout wave 115 (call 4452): a bare name the page's prefix key resolves to one of the file's spellings is blocked too,
+      // whichever reference failed the file: a module script whose text holds `<!--` has its imports left as written with no
+      // entry of their own, and would otherwise resolve through the prefix to the address. The prefix entry itself stays.
+      for (const bare of prefixedNames(file)) if (!listedEntry(bare, null)) return fail();
       return null;
     }
     const charge = (cost: number, out: string | null): string | null => {
@@ -1411,8 +1485,15 @@ export function buildMockupSrcdoc(
     }
     mapText = scriptJson(pinned === 0 ? { imports } : { imports, integrity });
   }
+  // The listed files this build treats as failed, once, from the rows: a `listed-failed` row's file, and the file of a `listed`
+  // row whose text (or an import's) the result does not hold, which `listedUse` blocks as it does a failed one.
+  // A file the loader read that did not check is one too, though no row names it (a listed file a reference's file imports).
+  const blocked = new Set<string>(assets.failedListed ?? []);
+  for (const row of plan.rows) {
+    if (row.verdict.v === 'listed-failed' || (row.verdict.v === 'listed' && !listedHeld(row.verdict.file))) blocked.add(row.verdict.file.file);
+  }
   extract.apply(replacements, {
-    mapText, shimText: shimFiles.length === 0 ? null : mockupFetchShim(shimFiles, shimNames), helperText,
+    mapText, blocked, shimText: shimFiles.length === 0 ? null : mockupFetchShim(shimFiles, shimNames), helperText,
     // A failed listed file's element is written empty (F5): the empty text rides the classic write.
     classic: new Map([...[...classic].filter(([k]) => listedWritten.has(k)), ...[...emptied].map((k): [string, string] => [k, ''])]),
     unpinned: new Set([...unpinned].filter((k) => listedWritten.has(k))),
