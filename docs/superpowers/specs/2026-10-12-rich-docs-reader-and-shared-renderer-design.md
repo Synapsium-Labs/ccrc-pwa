@@ -401,7 +401,7 @@ sequenceDiagram
 |---|---|
 | The size gate or pre-scan refuses (base §4.10) | Never mounts the frame. The plain pipeline's own gate and notes apply. |
 | The library's `render()` exceeds `DOCS_PARSE_BUDGET_MS` in the worker | The worker is terminated and respawned (base §4.10). The page shows base §4.10's timeout outcome. The frame never mounts. |
-| No `ready` within the budget, or a `ready` with a wrong or missing nonce | Unmounts the frame and renders the plain pipeline, with the note "The rich view did not start; shown in the plain view." No remount loop. |
+| No `ready` within the budget, or a `ready` with a wrong or missing nonce (since D-9512 the budget in this row reads as the budget plus the frame's boot allowance of 3 s, which the watchdog adds for the frame's own start; the page's waits before the mount keep the budget alone; amended 2026-12-09; wave 123) | Unmounts the frame and renders the plain pipeline, with the note "The rich view did not start; shown in the plain view." No remount loop. |
 | An `error` message, or an unsupported protocol version | Same. The note is the fixed text above; `why` is never shown. |
 | 16 refused messages in one mount | Closes the port, then the same |
 | No library assets (for example a build without them) | Plain pipeline |

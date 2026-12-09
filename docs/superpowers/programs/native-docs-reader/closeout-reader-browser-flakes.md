@@ -7,19 +7,25 @@ assertion. Read at `main` `d49bd2bf20` (this branch's base); point 5 is measured
 bounds of #4581. Two deviation numbers are used, D-9511 and D-9512, both defined in the W8a plan
 (`docs/superpowers/plans/2026-10-31-native-docs-reader-w8a-reader-frame-core.md`). One of them, D-9512, changes the product: the
 reader's start watchdog gains a fixed allowance for the frame's own start. The coordinator ruled on the way (calls 4567, 4570, 4583,
-4592, 4611, 4612, 4617, 4618 and 4642, all 2026-12-09); each ruling is named where it applies.
+4592, 4611, 4612, 4617, 4618, 4642, 4674 and 4675, all 2026-12-09); each ruling is named where it applies. Review run 5626 read the
+hand-off at `c23d540e6a`; its fix round 1 has a section of its own ("Fix round 1"), and each point says what it changed.
 
 ## Read first: the product change, and the font-wait arm
 
 - **The product change (D-9512, point 1).** The reader's start watchdog is the parse budget plus a fixed 3 s for the frame's own
-  start (`READER_BOOT_ALLOWANCE_MS`): 5 s for a document under 64 KiB where it was 2 s, 13 s at 512 KiB where it was 10 s.
+  start (`READER_BOOT_ALLOWANCE_MS`): 5 s for a document under 64 KiB where it was 2 s, 13 s at 512 KiB where it was 10 s. The
+  page's two waits before the mount (the Mermaid text, the faces) keep the parse budget alone, as before (fix round 1, F2).
 - **The font-wait arm (D-9511, point 4, call 4611).** The worst case mounts again only when the watchdog removed a frame whose own
   start was unfinished, and a healthy frame can hold its port, idle, while the library's bootstrap waits up to 1.5 s for its faces.
   Three pinned cases in `reader-attempts.test.ts` hold the arm: a frame inside its font wait at the watchdog mounts again; a font
-  wait that is over (the faces settled, or 1.5 s after the first ask) counts the idle from its end, so a frame idle a second after it
-  is red ("the ready was lost"); and a frame that never asked for a face gets no allowance, its idle counting from its port.
-- **The worst case is not yet proven in a quiet slice** (call 4642): 0 of 8 in the busy test slice of the hand-off runs and red in
-  both skins in the reader-frame file's whole run, every attempt removed at the watchdog with the frame's start unfinished (point 4).
+  wait that is over (the bootstrap's faces settled, or 1.5 s after the bootstrap asked for them) counts the idle from its end, so a
+  frame idle a second after it is red ("the ready was lost"); and a frame whose bootstrap never asked gets no allowance, its idle
+  counting from its port. The wait starts at the bootstrap's own ask, not at the frame's first ask, which is the enhance step's
+  (fix round 1, F1).
+- **The worst case passed 20 of 20 in a quiet slice** at `c23d540e6a` (both skins, every run on its first mount, ready at most 8.4 s
+  after the mount's start against the 13 s watchdog), and the coordinator counted it. The 0 of 8 of the hand-off's busy slice stands
+  beside it as the starved reading (point 4). Fix round 1 changed the rule and the page's waits, so the tip has its own reading
+  (point 4, "In a quiet slice").
 
 ## The approach, written first
 
@@ -33,10 +39,10 @@ coordinator. A red keeps its assertion and says more: every changed case's messa
 
 | Point | The case | The finding | Outcome |
 |---|---|---|---|
-| 1 | `reader-mode.browser.test.ts`, the reader's first wait (`open()`, 90 s) | the reader's start watchdog, 2 s for a page under 64 KiB, fired under load and removed the frame, so a wait for "the frame in, Formatting gone" could never pass | **fixed**, `5380bccb51` (the wait ends at the fallback and names the library's reason) and `999414b8d7` (D-9512: the watchdog gains a 3 s boot allowance). Guard: `reader-policy.test.ts`'s watchdog case red against the old function (1 failed) and red with the allowance at 0 (1 failed); beside busy loops, 1 open in 20 fell back at 2 s, 0 in 40 at 5 s |
+| 1 | `reader-mode.browser.test.ts`, the reader's first wait (`open()`, 90 s) | the reader's start watchdog, 2 s for a page under 64 KiB, fired under load and removed the frame, so a wait for "the frame in, Formatting gone" could never pass | **fixed**, `5380bccb51` (the wait ends at the fallback and names the library's reason) and `999414b8d7` (D-9512: the watchdog gains a 3 s boot allowance), with `027b5c246e` keeping the page's waits before the mount on the parse budget (fix round 1, F2). Guard: `reader-policy.test.ts`'s watchdog case red against the old function (1 failed) and red with the allowance at 0 (1 failed); beside busy loops, 1 open in 20 fell back at 2 s, 0 in 40 at 5 s |
 | 2 | `reader-mode.browser.test.ts`, the Tab wrap out of the frame's last control | the helper read the focus straight after the press; the console's document takes the focus 3 to 101 ms after the frame's blurs | **fixed**, `27b95258d4`: each press waits until the focus has settled. Guard: the read straight after the press saw the iframe in 2 of 30 runs; with the wait, 40 of 40 (20 alone, 20 beside eight busy loops), each in three presses |
 | 3 | `reader-mode.browser.test.ts`, the own-tab row's second entry | the second tap left no click in the page's trail, once in about 100 runs under load | **left**: the cause is not found (the stale input route into the frame was measured and ruled out). `5145c526dd` makes the next red say where the tap went and what the frame heard |
-| 4 | `reader-frame.browser.test.ts`, "the worst case renders inside the watchdog" | the frame's own start (one main-thread task of 4.9 to 9.3 s on a shared box) can pass the watchdog on a loaded runner; CI's trend is runner load (call 4583) | **fixed**, `ff7701d976` (D-9511): at most three fresh mounts, another only after a watchdog `timeout` whose frame's own clock shows its start unfinished, and every other end red at once. Guard: the rule's 13 cases (`reader-attempts.test.ts`) red 13 of 13 against an always-repeat stub. `f38af1f4f8` put the frame's clock in the red. **Not yet proven in a quiet slice** (call 4642): 0 of 8 in the hand-off runs' busy test slice and red in both skins in the file's whole run, every attempt removed at the watchdog with the frame's start unfinished |
+| 4 | `reader-frame.browser.test.ts`, "the worst case renders inside the watchdog" | the frame's own start (one main-thread task of 4.9 to 9.3 s on a shared box) can pass the watchdog on a loaded runner; CI's trend is runner load (call 4583) | **fixed**, `ff7701d976` (D-9511): at most three fresh mounts, another only after a watchdog `timeout` whose frame's own clock shows its start unfinished, and every other end red at once. Guard: the rule's 14 cases (`reader-attempts.test.ts`). Against a stub that repeats any attempt that is not ready below the third (one line after the ready check: `if (attempts.length < READER_ATTEMPTS_MAX) return { verdict: 'repeat', why: 'stub' }`), 11 of 14 are red: the 8 that expect a red on a first attempt, and the 3 that expect a repeat, on its words; the pass, the empty list and the third attempt cannot go red against it (fix round 1, F4). `f38af1f4f8` put the frame's clock in the red. **20 of 20 in a quiet slice** at `c23d540e6a`, every run on its first mount; 0 of 8 in the hand-off runs' busy test slice and red in both skins in the file's whole run there, every attempt removed at the watchdog with the frame's start unfinished (the starved reading). Fix round 1: the font wait starts at the bootstrap's own ask (F1) |
 | 5 | `docs-print.browser.test.ts`, "print: over the ceiling, a chosen middle part prints by Ctrl+P and by the row" | a CI run's row tap returned and nothing printed in 120 s, the second of the two 120 s waits. This source asks no figures and every part was prepared, so a press prints inside the tap: the tap reached no press. The likely way: Page details shuts when the head changes, and the head changes at part 2's reader's outcome | **left**: not reproduced on `main` (10 of 10 alone; under load, the 2 runs that reached the tap printed), so no guard. `a8aa57ee1b` opens Page details only once part 2's reader has its outcome, bounds the three waits after the turn by six times measured figures, and makes a red say where the tap went |
 | 6 | `use-heard.test.tsx`, the heard-gate scan | it parsed all 839 files under `pwa/src` and walked each tree, where 19 name either flag | **fixed**, `4051ae5291`: a text pre-filter skips a file that names neither flag and holds no `\u` sequence, and the parse reads no JSDoc; 32 to 38 s became 6 to 9 s under the same load. Guard: two escape spellings join the census cases, and without the pre-filter's `\u` arm the case fails (1 failed) |
 | 7 | `reader-frame.browser.test.ts`, "a meta with %s does not boot" | the frame refuses the weakened meta and posts its `ready` and its error back to back, so the console is up for one render (11 ms) before it falls back; a wait that took the first `ready` then found no frame | **fixed**, `efccef7913`: the case waits for the fallback, the outcome that is final, within the same 30 s. Guard, under a stimulus that delays the frame's error at the page's port by 300 ms: `main`'s wait red 12 of 12, the new wait green 12 of 12 (call 4592) |
@@ -83,16 +89,19 @@ insertion. The bound at each end:
 | 512 KiB (the largest the gate admits) | 10 s | 13 s |
 
 The 512 KiB figures, insertion side, are point 4's: before, on a shared box, 12 of 18 rows fell back on the watchdog and the passing
-ones were ready 5.1 to 10.8 s after the mount's start. After, at 13 s, it is not yet proven in a quiet slice: in the busy slice of
-the hand-off runs none of 30 attempts finished its start inside the 13 s (point 4). The only passes are 3 runs alone at 14:56Z on
-2026-12-09, both skins green in each, with D-9512 in the tree but before this wave's commits and with no figures recorded, so they
-prove nothing about the tip.
+ones were ready 5.1 to 10.8 s after the mount's start. After, at 13 s, in a quiet slice at `c23d540e6a`: 20 of 20, both skins, every
+run on its first mount, ready 4.6 to 8.4 s after the mount's start (point 4, "In a quiet slice"). In the busy slice of the hand-off
+runs none of 30 attempts finished its start inside the 13 s: the starved reading (point 4). Before those, 3 runs alone at 14:56Z on
+2026-12-09 passed in both skins, with D-9512 in the working tree before it was committed and with no figures recorded.
 
-Every reader of the value takes the sum whole: the mount's `watchdogMs`, the Mermaid asset's wait (D-7706) and the faces' wait, each
-in `pwa/src/docs/reader/bridge.ts`, and `reader-bridge.test.ts` and `reader-faces-deadline.test.ts` derive from `readerWatchdogMs`.
-The browser cases that wait for a fallback by time wait 20 to 90 s for reasons that come at once, and M8.B6, the one that waits for a
-`timeout` on a small document, waits 30 s against the new 5 s. No words shown to a reader name the seconds (`READER_FALLBACK_NOTE`,
-`DOC_FORMATTING`). The library is untouched.
+Only the frame's watchdog takes the sum (fix round 1, F2; call 4675). The mount's `watchdogMs` is `readerWatchdogMs`; the page's two
+waits before the mount, the Mermaid asset's (D-7706) and the faces', come before the iframe exists, so they keep the parse budget
+alone, as before. The mount plan (`readerMountPlan`) carries both values, each defined once: `watchdogMs` and `assetWaitMs` (the
+reader lab's mounts wait their own 60 s watchdog for both, as before). `reader-faces-deadline.test.ts` and `reader-bridge.test.ts`'s
+Mermaid wait case pin the page's wait by value at 2 s for a small document, and `reader-policy.test.ts` pins both values at 0, 64 KiB
+and 512 KiB. The browser cases that wait for a fallback by time wait 20 to 90 s for reasons that come at once, and M8.B6, the one that
+waits for a `timeout` on a small document, waits 30 s against the new 5 s. No words shown to a reader name the seconds
+(`READER_FALLBACK_NOTE`, `DOC_FORMATTING`). The library is untouched.
 
 ### What a red means
 
@@ -186,14 +195,31 @@ The second's idle span is the same for both arms (`READER_PORT_WAIT_MS`), about 
 four faces and waits for them, at most 1.5 s, off the main thread, then one zero timeout, and only then posts `ready`. A frame inside
 that wait holds its port, is idle on its main thread, and still owes its `ready`. The measured row that showed it (its port at
 8 585 ms, beating to 9 974 ms, no `ready` by the watchdog at 10 001 ms) sat idle 1.4 s, inside the 1.5 s. So the port arm counts its
-idle from the end of that wait (the faces settled, or 1.5 s after the first was asked), which the frame's clock reads where the
-bootstrap asks (`FontFaceSet.prototype.load`); a frame inside it is repeated, not red. This one case was mailed to the coordinator,
-who accepted the rule as written (call 4611, 2026-12-09). The wait counts once per mount, and only from a font ask the frame was
-seen to make: a frame that held its port and never asked for a face gets no font allowance, and its idle counts from its port (a
-pinned case). The watch on the frame's font loads is the browser test's own; nothing in `pwa/src` or the library reads it.
-In the 30 attempts of the busy slice (below), the frame asked for its faces 1.4 to 4.5 s after its insertion and none settled
-within the 13 s, while its document's `load` came in 2 (11.1 and 13.2 s) and the port was never handed over: there the font wait
-ran inside a start starved of CPU, and each attempt was the case's honest red, not a lost ready.
+idle from the end of that wait (the bootstrap's faces settled, or 1.5 s after the bootstrap asked for them); a frame inside it is
+repeated, not red. This one case was mailed to the coordinator, who accepted the rule as written (call 4611, 2026-12-09). The wait
+counts once per mount, and only from the bootstrap's ask the frame was seen to make: a frame that held its port and whose bootstrap
+never asked gets no font allowance, and its idle counts from its port (a pinned case). The watch on the frame's font loads is the
+browser test's own; nothing in `pwa/src` or the library reads it.
+
+**Which ask starts the wait (fix round 1, F1).** The frame's clock wraps `FontFaceSet.prototype.load`, and two callers in the frame
+ask through it. In pinax-lib 1.2.0 the first is the enhance step's relayout (`env.fonts`, two faces, `1em "Docreader Serif"` and
+`1em "Docreader Sans"`, no style): it asks early in the long task that builds the page, while enhance runs, and asks again after the
+font set's events. The bootstrap's own wait (its list of four faces, normal and italic 400 of the same two families, and a 1.5 s
+timer) asks only after `enhance()` returns, all four in one run, then starts its timer there. Before fix round 1 the rule took the
+first ask as the wait's start, so a frame still inside the bootstrap's wait, after an enhance whose tail ran over a second, could read
+as idle past a wait already over and go red as "the ready was lost", with a wrong "font wait over at" figure. The clock now logs the
+first ask, the bootstrap's ask, and when every face of the bootstrap's ask had settled, and the rule reads the bootstrap's only. The
+bootstrap's ask is told apart by its italic face: in 1.2.0 the word `italic` is in the frame's bundles only in the bootstrap's list,
+and a run of asks (the asks made before the asking code yields) that names one is the bootstrap's. The italic face marks it, rather
+than "the last ask before the wait", because the relayout asks again later and a last ask cannot be known when it is made. The
+enhance step is synchronous, and the Docs reader draws Mermaid on request, so in 1.2.0 nothing waits between the two asks: a frame
+free with its port and no bootstrap ask has no font wait to be inside.
+
+The figures "asked its faces 1.4 to 4.5 s after its insertion" (the busy slice's 30 attempts, below) and "1.9 to 4.5 s" (the starved
+box's 24, below) are the frame's first ask, the enhance step's: that is what the clock logged before fix round 1. They do not say when
+the bootstrap's wait began. In those 30 attempts no face the frame asked for had settled within the 13 s, while its document's `load`
+came in 2 (11.1 and 13.2 s) and the port was never handed over: there the start was starved of CPU, the port arm never applied (no
+port), and each attempt was the case's honest red, not a lost ready.
 
 The case's timeout is 360 s, six times the slowest whole case measured (59.3 s).
 
@@ -211,10 +237,30 @@ fallback, and the message names it. The reader-frame file's one whole run showed
 passed). The case's twenty in a quiet slice did not run: the slice was not quiet for 10 minutes (fewer scopes than its CPUs, or
 throttled in under a fifth of its periods) before 18:00Z, so its figures went to the coordinator instead (call 4618).
 
-So the case is handed over **not yet proven in a quiet slice** (call 4642), and neither the case, its bound nor its attempts were
-changed to pass in this slice. Its quiet evidence comes after the push, whichever is first: its twenty on the pushed tip, run when
-the slice is quiet by the measure above at one of the coordinator's mails; or the full CI run on the accepted tip, whose browser
-shard holding this file runs five times. A red there for the frame's start sends the wave back.
+So the case was handed over not yet proven in a quiet slice (call 4642), and neither the case, its bound nor its attempts were
+changed to pass in this slice. These eight stay in this note as the starved reading beside the quiet one below.
+
+### In a quiet slice
+
+At the coordinator's first mail after the push the slice was quiet by call 4618's measure (19:51:41 to 19:52:11Z: 2, then 1 test
+scopes, throttled in 5% of 267 periods, "full" pressure 0.49% over 60 s), so the case's twenty ran on the pushed tip, `c23d540e6a`,
+with a clean tree and nothing committed, from 19:52:26 to 20:00:40Z: **20 of 20**, 40 of 40 skins, every run green on its first
+mount, no earlier attempt. The coordinator counted it as the case's quiet evidence.
+
+| Skin | `readyMs`, fastest | median | slowest | the frame's `load`, fastest | median | slowest | the case, median | slowest |
+|---|---|---|---|---|---|---|---|---|
+| `refined` | 4 629 ms | 4 841 ms | 8 379 ms | 3 234 ms | 3 386 ms | 6 416 ms | 8.8 s | 13.5 s |
+| `instrument` | 4 604 ms | 4 824 ms | 6 146 ms | 3 152 ms | 3 374 ms | 4 907 ms | 8.7 s | 11.7 s |
+
+`readyMs` is from the mount's start, against the 13 s watchdog from the insertion; the frame's `load` is from the insertion. The
+slice, read before each run: 0 to 3 test scopes (median 1), fewer than its 4 CPUs every time; throttled in 3 to 52% of its periods
+during a run (median 9%), the first four runs at 52, 31, 44 and 36% with 2 or 3 scopes, and 14 of the last 16 under 20%; "full"
+pressure 0.3 to 5.3% over 60 s. The slowest `refined` run (8 379 ms) was the first, at 52%.
+
+Fix round 1 changed the rule (F1) and the page's waits before the mount (F2), so the twenty above no longer covers the tip. The
+tip's own reading is in the round's wave-done mail, by the coordinator's ruling: after the round's last commit the slice is read
+once, and if it is quiet by call 4618's measure the case runs its twenty on the tip; if it is not, CI decides, with the reader-frame
+shard run five times on the accepted tip.
 
 ### What a red means
 
@@ -326,7 +372,8 @@ it held 2 to 9 test scopes (median 6), was throttled in a median 99% of its peri
 |---|---|---|---|---|---|
 | `reader-mode.browser.test.ts` | every case: each opens through `open()`, so each reads its changed wait (25 pass, 1 expected failure and 5 skipped a run) | 20 of 20 each | 2.6 to 8.2 s | 6.3 to 24.5 s | 2 to 8 scopes (median 5), throttled in a median 99% of periods |
 | `reader-frame.browser.test.ts` | "a meta with %s does not boot", 4 rows | 20 of 20 each | 3.9 to 4.2 s | 6.0 to 7.0 s | 7 to 9 scopes, throttled in 98 to 100% |
-| `reader-frame.browser.test.ts` | "%s: the worst case renders inside the watchdog", 2 skins | 0 of 8 in the busy slice (point 4): **not yet proven in a quiet slice**, which did not come by 18:00Z (call 4642) | | | 8 scopes at 16:23Z, "full" pressure 60% |
+| `reader-frame.browser.test.ts` | "%s: the worst case renders inside the watchdog", 2 skins | 0 of 8 in the busy slice (point 4), the starved reading; the quiet slice did not come by 18:00Z (call 4642) | | | 8 scopes at 16:23Z, "full" pressure 60% |
+| `reader-frame.browser.test.ts` | the same, its twenty after the push, at `c23d540e6a` | **20 of 20** (point 4, "In a quiet slice") | 8.8 and 8.7 s | 13.5 and 11.7 s | 0 to 3 scopes (median 1), throttled in a median 9% of periods |
 | `docs-print.browser.test.ts` | the chosen middle part | 16 of 20, the 4 reds at Print's own preparation (point 5) | 83.5 s (green) | 124.1 s (green) | before the sampler: the box at a load average near 10, 8 scopes at 16:23Z |
 
 The whole files, once each: `docs-print.browser.test.ts` 15 passed and 10 skipped (357 s); `reader-frame.browser.test.ts` 59
@@ -334,6 +381,28 @@ passed and 2 red, the worst case in both skins with point 4's busy-slice red (on
 13 s), with 5 to 7 scopes in the slice (415 s); `reader-mode.browser.test.ts` is its twenty above; `docs-compact-head.browser.test.ts`
 166 passed and 1 skipped (476 s). The unit files this wave touched or that derive from the watchdog: `reader-attempts.test.ts` 13,
 `reader-policy.test.ts` 80, `use-heard.test.tsx` 5, `reader-bridge.test.ts` 105 and `reader-faces-deadline.test.ts` 2, all green.
+
+## Fix round 1 (review run 5626)
+
+Review run 5626 read the hand-off at `c23d540e6a`: it could not land yet, with three Important findings and two Minor, none
+Critical. The coordinator ruled the round on 2026-12-09, with the code scan's alert as its first line (call 4674). Nothing in it
+changes the worst case's bound or its attempts, the reader library or its pin, a retry setting or a skipped case.
+
+| Item | The finding | The cure | Red first |
+|---|---|---|---|
+| Code scan | the attempt test's helper built a pattern from each red's expected head and escaped only parentheses and brackets (one high alert, "Incomplete string escaping") | `aa96949da3`: the helper checks the verdict is red and compares the head and the first attempt's opening word for word | a head one digit off fails the case (1 failed); the four heads held no other special character, so no assertion was weaker |
+| F1 | the rule took the frame's first font ask as the start of the bootstrap's font wait, and the first is the enhance step's | `52e6138c1b`: the frame's clock logs the bootstrap's own ask (the run of asks that names an italic face) and when its faces settled, and the rule reads those (point 4, "Which ask starts the wait") | a first ask at 6 000 ms before a long task, the bootstrap's at 8 640 ms, the port at 8 800 ms and the watchdog at 10 000 ms: red under the old rule, "the ready was lost (its font wait over at 7500 ms)"; now a repeat, "its font wait running since 8640 ms". The same frame with its bootstrap's faces settled stays red, with the bootstrap's figure |
+| F2 | the page's two waits before the mount took the frame's boot allowance too, so the plain view could come up to three allowances later | `027b5c246e`: those waits keep the parse budget alone, carried by the mount plan as `assetWaitMs` beside `watchdogMs`; the reader lab waits its own watchdog for both, as before (point 1, call 4675) | the faces wait pinned by value at 2 s for a small document held the mount past it (expected 1 call, got 0), and the plan had no asset wait; with the Mermaid wait put back on the watchdog, the bridge's Mermaid wait case fails (1 failed). `reader-bridge.test.ts`'s two cases changed by the coordinator's leave |
+| F3 | the design's fallback row reads "within the budget", which the watchdog now passes by 3 s | a dated clause beside that row in the design, and one sentence in D-9512 (For the ledger) | words only |
+| F4 | "13 of 13 against an always-repeat stub" could not be reproduced | the stub is stated and measured: 11 of 14 (point 4's row in the table) | words only |
+| F5 | "with D-9512 in the tree but before this wave's commits" | "in the working tree before it was committed" (point 1) | words only |
+
+The unit files after the round, alone through the fleet test wrapper: `reader-attempts.test.ts` 14, `reader-policy.test.ts` 81,
+`reader-bridge.test.ts` 105 and `reader-faces-deadline.test.ts` 2, all green; the console's compile check is clean. One run of the
+worst case on `027b5c246e`, from a fresh build, was green in both skins on the first mount, and its clock found the bootstrap's ask
+(ms after the insertion, `refined` then `instrument`): the first ask at 851 and 756, the bootstrap's at 2 135 and 2 036, its faces
+settled at 4 821 and 4 553, the port at 4 822 and 4 553, and the ready posted at 4 822 and 4 554. The first ask came 1.3 s before the
+bootstrap's, the gap F1 is about.
 
 ## What I found and left
 
@@ -350,20 +419,31 @@ passed and 2 red, the worst case in both skins with point 4's busy-slice red (on
 - A bump of the reader library's pin rechecks `READER_FONT_WAIT_MS` (`pwa/browser/reader-attempts.ts`, 1 500 ms) against the
   library's own font wait. The constant mirrors pinax-lib 1.2.0's bootstrap, its comment names that version, and nothing fails when
   a later pin changes the figure (call 4611: no guard in this wave).
+- The same bump rechecks how the frame's clock finds the bootstrap's font ask (fix round 1, F1; point 4): that the bootstrap's
+  wait still asks for an italic face, that no other caller in the frame's bundles asks for one, that the wait's asks are still made
+  in one run before its timer starts, and that nothing between `enhance()` and that wait yields on the Docs reader's path. If any of
+  these moves, the clock may miss the bootstrap's ask, and the rule then gives a frame idle with its port no font allowance.
+  Nothing fails on its own when that happens: a frame that posts `ready` passes either way.
 
 ## For the ledger
 
 - D-9511 and D-9512 are defined in the W8a plan's "Deviations found", with dated clauses at Task 5's Decision (6), its watchdog case
   and Task 10's row 12, and one at the plan's E14 measurement, whose "2 s watchdog" is 5 s for that document since D-9512
   (2026-12-09). The W8a results' measurement of the worst case (ready 1.41 to 1.46 s) is left as measured then.
+- The rich reader and shared renderer design (`docs/superpowers/specs/2026-10-12-rich-docs-reader-and-shared-renderer-design.md`)
+  carries one dated clause beside §4.6's fallback row ("No `ready` within the budget"): since D-9512 the budget there reads as the
+  budget plus the frame's boot allowance, and the page's waits before the mount keep the budget alone. No approved sentence is
+  rewritten (fix round 1, F3). D-9512 says the same.
+- The review's "points weighed that are not findings" (review run 5626) go to the ledger as written there.
 - No merged note is edited.
 
 ## What a person sees
 
-The reader takes a moment longer to give up on a frame that hangs: "Formatting…" stays up to 3 s longer before the plain view takes
-its place (5 s for an ordinary document, up to 13 s for the largest). A frame that fails outright still falls back at once, and a
-reader on a slow device whose frame was only slow to start now gets the formatted page where it used to get the plain view. The
-largest documents can still fall back to the plain view on a slow device, by design: that bound is the product's. On this wave's
-busy test machine the largest document fell back in every run (its frame never finished starting inside 13 s), and whether it
-formats inside 13 s on a machine that is not starved is not yet proven (call 4642). Everything else in
-this wave is in the tests: they wait for what they mean, and when they fail, they say what the page held.
+The reader takes a moment longer to give up on a frame that never starts: the plain view comes at most 3 s later than before, and
+only for such a frame (5 s for an ordinary document, up to 13 s for the largest). The waits before the frame is put on the page, for
+the diagrams' code and the reader's faces, are as before. A frame that fails outright still falls back at once, and a reader on a
+slow device whose frame was only slow to start now gets the formatted page where it used to get the plain view. The largest
+documents can still fall back to the plain view on a slow device, by design: that bound is the product's. On this wave's test
+machine, when it was not starved, the largest document formatted inside 13 s in 20 of 20 runs (ready 4.6 to 8.4 s); when it was
+starved, it fell back in every run. Everything else in this wave is in the tests: they wait for what they mean, and when they fail,
+they say what the page held.
