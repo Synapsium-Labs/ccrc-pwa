@@ -101,15 +101,29 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
   (class mode, review 5574: 3.1x, 4.6x, 6.3x, 6.6x and 7.3x at 16, 32, 64, 128 and 256 KB), growing linearly, from the added
   linear passes. Cost rows in `session-hook-atcmd-linear.test.ts` pin it (64 KB against 16 KB, bound 4.5): the script recipe
   above pins `SIZERUNANY`'s bound and reads about 3.0 (at most 4), and the verb recipe (review 5574, M1: `echo x | bash; `, the
-  program name, then `-<program> ` units, so `SIZEANY`'s flag run is what grows) pins `SIZEANY`'s bound, at 3.35 with the bound
-  and 8.92 without it (details in the round 2 section below). The classifier's two `{0,32}` bounds need no row, because
+  program name, then `-<program> ` units, so `SIZEANY`'s flag run is what grows) pins `SIZEANY`'s bound, at 3.53 with the bound
+  and 8.81 without it (CPU time; details in the round 2 section below). The classifier's two `{0,32}` bounds need no row, because
   its 16 KB input cap answers first. The setup rows' `SETUPANY`/`SETUP_ANY` keep main's unbounded flag run, the class B4 names,
-  and stay quadratic there. These figures are class mode. In `deny` and `account` mode the same recipe stays super-linear through
-  older rows, at 16, 32 and 64 KB times the merge base: `deny` 1.73 / 1.39-1.53 / 1.21-1.35 and `account` 1.98 / 1.39-1.68
-  (review 5574; the review gave the `account` pair for the same three sizes).
-- **Two timeouts.** The kit-find case and the copy-move-extraction case of `session-hook-account-deny.test.ts` run about a hundred
-  hook calls per caller; they measured 18.6-19.3 s alone on `main` and up to 21 s here, against the 20 s default, so each has its
-  own 60 s budget.
+  and stay quadratic there. The figures above are class mode. In `deny` and `account` mode the same recipe stays super-linear
+  through older rows, in the merge base too (the base's own cost from 16 to 64 KB grows about 10x in both modes, 362 to 3893 ms
+  in `deny` and 279 to 2845 in `account`). Measured by guards-fix-2 (M5) at this branch against `4a35fe6f48`: the script recipe
+  as one jq run of the hook's program, CPU time, the faster of two, two independent runs; this branch's cost over the base's at
+  16, 32 and 64 KB (ms, first run):
+
+  | mode | 16 KB | 32 KB | 64 KB |
+  |---|---|---|---|
+  | `class` | 177 / 54 = 3.28 (second run 3.22) | 349 / 78 = 4.47 (4.04) | 585 / 102 = 5.74 (5.41) |
+  | `deny` | 608 / 362 = 1.68 (1.87) | 1566 / 1113 = 1.41 (1.34) | 4906 / 3893 = 1.26 (1.28) |
+  | `account` | 539 / 279 = 1.93 (1.96) | 1278 / 820 = 1.56 (1.57) | 3824 / 2845 = 1.34 (1.32) |
+
+  The earlier figures (review 5574: class 3.1 / 4.6 / 6.3, `deny` 1.73 / 1.39-1.53 / 1.21-1.35, `account` 1.98 / 1.39-1.68 at the
+  three sizes) agree within that spread; the class figures are about 6x at 64 KB, not more.
+- **Two timeouts.** The kit-find case and the copy-move-extraction case of `session-hook-account-deny.test.ts` have
+  their own 60 s budget: they measured 18.6-19.3 s alone on `main` and up to 21 s here, against the 20 s default. The kit-find case
+  makes 86 hook calls per caller (guards-fix-2 counted it; the copy-move-extraction case was not re-counted), 19.8-20.5 s a caller
+  at guards-fix-2's tip (the test box, wall time, once through the slice). The whole hook costs 17.6 ms more CPU a call than at
+  `4a35fe6f48` on that case's 86 commands (135.6 against 118.0 ms, median of 7 interleaved runs, one caller: a top-level
+  session, main thread), about 1.5 s a caller, not the 10 ms the test's comment once said.
 - **Review.** A per-task review, a fix round and a re-review, then a whole-branch review on Opus whose findings took four narrow
   fix rounds, each re-reviewed, and five automated security reviews folded into them. The last re-review found two crafted forms
   (below) and was ruled done: these rows are an accident guard, and the next shape would be one more.
@@ -187,8 +201,9 @@ text and of kept escapes behind the four literals.
   nested quoting inside a substitution is read fail-closed, not parsed.
 - **Named and left open (observations):** `echo '…' | bash # done` (a trailing comment after the fed shell) answers escalate, and a
   `|` inside the comment that follows a pipe (`echo '…' | # a | b`, then the shell on the next line) does too; bash runs both.
-- The kit-find case of `session-hook-account-deny.test.ts` has its own 60 s timeout (about 100 hook calls per caller, 18.6-19.3 s
-  alone on main and 19.6-20.3 s here, against the 20 s default).
+- The kit-find case of `session-hook-account-deny.test.ts` has its own 60 s timeout (86 hook calls per caller, 18.6-19.3 s
+  alone on main and 19.6-20.3 s here, 19.8-20.5 s at guards-fix-2's tip, against the 20 s default; the whole hook costs 17.6 ms
+  more CPU a call than at the merge base, 135.6 against 118.0 ms, median of 7, one caller).
 
 What stays open, named in the comments of both copies (an accident guard: the cost of each is a form that stays approvable,
 never a wrongly forbidden one, except M1 and M5, which refuse more than bash would run):
@@ -285,13 +300,13 @@ escalate, 99 forbidden); the round added 20 (1 escalate, 19 forbidden).
   copies' comments.
 - **F3.** The sizing match-anywhere rows' flag run is bounded at 32 (`FLAGSB` in the hook, `{0,32}` in the classifier), with
   two cost rows in `session-hook-atcmd-linear.test.ts`: the script recipe pins `SIZERUNANY`'s bound (about 3.0 with it, 6.2 to
-  7.2 without it), and the verb recipe added in fix round 2 pins `SIZEANY`'s (3.35 with it, 8.92 without it). The note's "no super-linear input" sentence is corrected (above).
+  7.2 without it), and the verb recipe added in fix round 2 pins `SIZEANY`'s (3.53 with it, 8.81 without it, CPU time). The note's "no super-linear input" sentence is corrected (above).
 - **F4.** The account refusal text names the file workaround; the M-b wording is corrected (above); quote-aware cutting of pieces
   is carried to a later wave.
 - **F5.** The deny and account case now filters on `startsWith('guards-fix-1')`, so the final-fix rows are held in all three
   modes, with no loosening. Rows added for `-execdir`, `-ok`, `-okdir`, `coproc`, the sizing script's `$` arm, the pipe scan's
   text-before-the-pipe rule and its `$'…'` state; a hook test for the account script row (`AOPRUN`) with five refused forms for
-  both callers and two read controls. Mutants measured, class mode over the whole corpus, hook by a jq probe and classifier by
+  all six callers (`CALLERS`: a top-level session, a coordinator and a child, each on the main thread and as a subagent) and two read controls. Mutants measured, class mode over the whole corpus, hook by a jq probe and classifier by
   a tsx probe, each restored: each cut removed reds its own two rows; `source`, `.`, the keyword-group arm, `time` and
   `function NAME` each red their rows (the keyword-group arm five); each find-action word, `coproc`, the `$` arm, the
   pipe scan's previous-text rule and its `$'…'` state each red their own row; removing `AOPRUN`'s lead leaves all five hook-test
@@ -320,22 +335,27 @@ escalate rows.
   Measured: sourcing the setup script is allowed again (a row, review-5574 source); a commit message, `gh pr create --body` or
   `echo` whose quoted text holds `(both copies). <prog> <setup verb> now refuses` is allowed in all three modes and by the
   classifier (a row, review-5574 prose); `source` and `.` of the sizing script with `apply`, also after `sudo`, are still
-  refused, in every mode. The `; time { <verb> }` quoted-text over-refusal still holds (it needs the lead's `time`, not
+  refused in class and deny mode and allowed in account mode (measured at this tip: the sizing rows are category `verb`, which
+  account mode never answers, as the deny-and-account describe in `session-hook-approval-deny.test.ts` pins; the classifier
+  answers forbidden). The `; time { <verb> }` quoted-text over-refusal still holds (it needs the lead's `time`, not
   `source`), so it stays the one side effect named above. Mutants, on scratch copies, each over the whole corpus: removing
   `source` from the hook's `SIZERUN` prefix reds the `source` sizing row, removing `.` reds the dot row, removing the prefix reds
   both; the classifier's three twins the same; putting `source` and `.` back into the shared list (either copy) reds both new
-  rows (the hook refuses them in deny and account mode, the classifier answers forbidden).
+  rows (measured on a scratch copy of the hook with `source|\.` added to `RWRAP`: both rows are refused in class, deny and
+  account mode, the setup-script source row by an `account` row; the sizing `source` and `.` rows are unchanged; the classifier
+  answers forbidden).
 - **M1.** A second cost recipe in `session-hook-atcmd-linear.test.ts` pins `SIZEANY`'s bound; the round-1 recipe pins
   `SIZERUNANY`'s. The verb recipe is `echo x | bash; ccrc ` then `-<ccrc ` repeated, then `sizing`: the unit starts after a `<`
   because the match-anywhere rows' word edge takes it and the older rows' edge does not (a plain `-=ccrc ` unit is quadratic in
   those older rows, with or without the bound, 10 to 15x from 4 to 16 KB, so it cannot pin `SIZEANY`), and the text names no
-  `setup`, so the unbounded setup row never runs. Measured at 64 KB against 16 KB (wall time, class mode, the faster of two
-  samples, a loaded box): 3.35 with the bound, 8.92 with `SIZEANY`'s bound dropped on a scratch copy (390 and 3481 ms against
-  247 and 825); with `SIZEANY` removed altogether 3.38. The row's bound is 4.5, and the row itself read 3.00 in CPU time (333 and 1000 ms). The script recipe reads 3.06 with the bound
-  (about 3.0, at most 4) and 6.83 without it. The classifier's `{0,32}` bounds need no row, because its 16 KB input cap answers first.
+  `setup`, so the unbounded setup row never runs. Measured at 64 KB against 16 KB (CPU time, as the row reads it, class mode, the faster of two
+  samples, a loaded box; guards-fix-2 M4 re-measured these, the figures first written here, 3.35 and 8.92, were wall time): 3.53
+  with the bound (212 and 749 ms), 8.81 with `SIZEANY`'s bound dropped on a scratch copy (364 and 3208 ms). The row's bound is
+  4.5. The script recipe reads 3.28 with the bound (173 and 567 ms; about 3.0, at most 4 in the row) and 6.82 without it (256
+  and 1746 ms). The classifier's `{0,32}` bounds need no row, because its 16 KB input cap answers first.
 - **M2, reword.** The glued-`#` residual stays named, now with what review 5574 measured (above, in the residual list).
 - **M3.** `session-hook-account-deny.test.ts` pins the account refusal's file hint (`git commit -F <file>` and `gh pr create
-  --body-file <file>`) for both callers, as the quiz, prune and merge tests pin theirs.
+  --body-file <file>`) for all six callers (`CALLERS`), as the quiz, prune and merge tests pin theirs.
 - **M4 and M5, reword.** The per-call cost and the ratios by size are corrected in the Cost bullet; the cost row's comment reads
   about 3.0, at most 4, against a bound of 4.5; the classifier's `RUN_LEAD0` comment names `time` and `function NAME` beside the
   keywords.

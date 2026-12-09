@@ -205,8 +205,8 @@ describe('the match-anywhere sizing rows bound their flag run (guards-fix-1, rev
   // The verb recipe (review 5574, M1) pins `SIZEANY`'s bound. The verb's own text is `ccrc`, which older rows with an unbounded
   // flag run also read, so the unit starts after a `<` (`-<ccrc `): the word edge `WBA` takes a `<` and those rows' edge does not,
   // and the text names no `setup`, so the unbounded setup row never runs. `sizing` stands last, so the prefilter fires and no
-  // start finds the verb after its flags. Measured at 64 KB against 16 KB (wall time, the faster of two): 3.35 with the bound
-  // and 8.92 with `SIZEANY`'s bound dropped on a scratch copy; against the bound 4.5 below. Dropping the bound on `SIZERUNANY`
+  // start finds the verb after its flags. Measured at 64 KB against 16 KB (CPU time, the faster of two): 3.53 with the bound
+  // (212 and 749 ms) and 8.81 with `SIZEANY`'s bound dropped on a scratch copy (364 and 3208 ms); against the bound 4.5 below. Dropping the bound on `SIZERUNANY`
   // alone leaves it green (that is the script recipe above).
   const verbPayload = (kb: number): string => {
     const unit = '-<ccrc ';
