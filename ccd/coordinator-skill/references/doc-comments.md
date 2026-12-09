@@ -33,7 +33,8 @@ checkout does not hold the commit, `git show` answers `fatal: path '<path>' does
 (measured on git 2.53). Then run `git fetch origin` in that checkout and the same command again, and nothing else. When
 `git fetch origin` itself fails (it exits non-zero: no network, no sign-in, or no `origin`), stop: build no other
 command, do not answer or decline the comment, leave it open, and say in your closing turn text which document's version
-could not be fetched and why; try again when you are next woken about that comment. When the fetch worked and the
+could not be fetched and why; at your next wake, whatever woke you, run `comments list` and try again each comment you
+read and left open. When the fetch worked and the
 command still fails, stop: build no other command, and answer or decline the comment saying that version of the document
 could not be read.
 
