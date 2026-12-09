@@ -148,6 +148,7 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
     await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
   });
   await app.ctx.addInitScript(clearTurn);
+  await app.ctx.addInitScript(FRAME_INPUT);
   hearFallbacks(app.page);
   if (o.hookPort === true) await app.ctx.addInitScript(PORT_HOOK);
   if (o.paintProbe === true) await app.ctx.addInitScript(PAINT_PROBE);
@@ -290,20 +291,48 @@ const READER_TRAIL = `(() => {
   document.addEventListener('fullscreenerror', () => note('fullscreenerror'), true);
   window.addEventListener('popstate', () => note('popstate'), true);
   window.addEventListener('click', (e) => note('click ' + (e.target?.getAttribute?.('aria-label') ?? e.target?.className ?? '')), true);
+  // The press and the release too (wave 123): a tap whose press reached the page but whose click never came reads apart from one
+  // that never reached the page at all.
+  for (const t of ['pointerdown', 'pointerup']) {
+    window.addEventListener(t, (e) => note(t + ' ' + (e.target?.getAttribute?.('aria-label') ?? e.target?.className ?? '')), true);
+  }
+})()`;
+/** In every child frame (the reader's), the presses and clicks it receives, at their wall-clock time (wave 123): a tap the console
+ *  never heard says whether the frame heard it instead. Installed before the frame's first script; it keeps the last 20. */
+const FRAME_INPUT = `(() => {
+  if (window.top === window) return;
+  const heard = window.__frameInput = [];
+  for (const t of ['pointerdown', 'click']) {
+    window.addEventListener(t, () => { heard.push(t + ' at ' + Math.round(performance.timeOrigin + performance.now())); if (heard.length > 20) heard.shift(); }, true);
+  }
 })()`;
 /** The pages whose trail is installed: one install a page, so no later entry waits on an extra round trip before its tap. */
 const trailed = new WeakSet<Page>();
+/** Each page's last tap on Reader mode: when it was sent and when the click call came back, at wall-clock time. */
+const taps = new WeakMap<Page, { readonly sent: number; readonly back: number }>();
 
 /** Waits for `wait`, and when it runs out throws what the page shows then and its trail (`READER_TRAIL`), with the timeout as
- *  the cause: reader mode's attribute tells a tap that entered nothing (`null`) from full screen never granted (`fill`). */
+ *  the cause: reader mode's attribute tells a tap that entered nothing (`null`) from full screen never granted (`fill`). Since
+ *  wave 123 it also says when the last tap was sent and came back, and what the reader's frame heard (`FRAME_INPUT`), each in the
+ *  trail's own milliseconds: the own-tab row's second entry once ran out with no click in the trail at all (measured, 1 in about
+ *  100 loaded runs), and 45 taps sent 7 to 490 ms after an Exit all reached the console, so where that tap went is still open. */
 async function waitOrSay(page: Page, what: string, wait: () => Promise<unknown>): Promise<void> {
   try {
     await wait();
   } catch (e) {
-    const seen = await quietEval<unknown>(page, `({ mode: document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') ?? null,
+    const seen = await quietEval<{ origin: number } & Record<string, unknown>>(page, `({ mode: document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') ?? null,
       full: document.fullscreenElement?.className ?? null, active: navigator.userActivation?.isActive ?? null,
-      entry: navigation.currentEntry?.index ?? null, length: history.length, trail: window.__readerTrail ?? [] })`).catch((r: unknown) => String(r));
-    throw new Error(`${what}: not so within the wait; the page then: ${JSON.stringify(seen)}`, { cause: e });
+      entry: navigation.currentEntry?.index ?? null, length: history.length, trail: window.__readerTrail ?? [], origin: performance.timeOrigin })`)
+      .catch((r: unknown) => ({ origin: NaN, unread: String(r) }));
+    const at = (wall: number): string => `${Math.round(wall - seen.origin)}ms`;
+    const tap = taps.get(page);
+    const frameHeard = await frameOf(page)
+      .then((f) => f.evaluate(() => (window as unknown as { __frameInput?: string[] }).__frameInput ?? null))
+      .then((heard) => heard?.map((h) => h.replace(/at (\d+)$/, (_, w: string) => `at ${at(Number(w))}`)) ?? 'nothing recorded')
+      .catch((r: unknown) => `unread (${String(r).split('\n')[0]})`);
+    const { origin: _origin, ...shown } = seen;
+    throw new Error(`${what}: not so within the wait; the page then: ${JSON.stringify(shown)}; the last tap sent at `
+      + `${tap === undefined ? 'none' : `${at(tap.sent)}, back at ${at(tap.back)}`}; the frame heard: ${JSON.stringify(frameHeard)}`, { cause: e });
   }
 }
 
@@ -313,7 +342,9 @@ async function enter(page: Page, how: 'full-screen' | 'fill' = 'full-screen'): P
     await quietEval(page, READER_TRAIL);
     trailed.add(page);
   }
+  const sent = Date.now();
   await page.getByRole('button', { name: READER_MODE_TEXT.enter, exact: true }).first().click();
+  taps.set(page, { sent, back: Date.now() });
   await waitOrSay(page, `reader mode is ${how}`, () => page.waitForFunction(
     (h) => document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') === h, how, { timeout: 15_000 }));
   if (how === 'full-screen') {
