@@ -19,6 +19,7 @@ import { STATE_DEADLINE_S } from '../../../shared/continuity.js';
 import type { LaneArmLane, LaneArmRowView } from '../../../shared/lane-arm.js';
 import type { LaneFacts } from '../../../shared/serviceability.js';
 import { launchDigestOf } from '../continuity/launchProfile.js';
+import type { SessionHost } from '../continuity/sessionHost.js';
 import type { ActorFlags } from '../ccdargv.js';
 import { laneFactsOf } from '../limits.js';
 import type { SharesRead } from '../shares.js';
@@ -36,6 +37,27 @@ export type StartStepsDeps = Pick<OverlordRouteDeps, 'coord' | 'body' | 'clock' 
 /** The pending attempt's deadline, set once at the create (plan question 5, slug `pending-deadline-covers-the-first-turn`):
  *  derived from the continuity states a healthy first start passes through, never a new literal. */
 export const PENDING_DEADLINE_MS = (STATE_DEADLINE_S.clearing + STATE_DEADLINE_S.carded + STATE_DEADLINE_S.probing) * 1000;
+
+/** THE DESIGNATION'S OWN FIRST PROMPTS (wave 357, fix B). Create and Restart type the Overlord's first prompt themselves (X4), and
+ *  the generations lane's mint of the generation that start begins plans one too. `recordFirstPrompts` wraps the doors' host: a sent
+ *  `overlord-first-prompt` is remembered by session id, and `prompted(id)` answers whether one was sent within `PENDING_DEADLINE_MS`,
+ *  the window the designation's own first turn is given, so the renewal act types no second one. A process memo, never a decision's
+ *  durable state: a restart forgets it, which can type the line once more, never leave it untyped. A mint whose act ran before
+ *  the door's line was sent is not covered (the lane's line is then the first, and the door's the second). */
+export function recordFirstPrompts(host: Pick<SessionHost, 'deliver'>, wall: () => number):
+  { readonly host: Pick<SessionHost, 'deliver'>; readonly prompted: (sessionId: string) => boolean } {
+  const sentAt = new Map<string, number>();
+  return {
+    host: {
+      deliver: async (id, prompt) => {
+        const d = await host.deliver(id, prompt);
+        if (d.kind === 'sent' && prompt === 'overlord-first-prompt') sentAt.set(id, wall());
+        return d;
+      },
+    },
+    prompted: (id) => { const at = sentAt.get(id); return at !== undefined && wall() - at <= PENDING_DEADLINE_MS; },
+  };
+}
 
 // ── the drain ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 

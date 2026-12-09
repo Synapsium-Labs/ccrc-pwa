@@ -820,7 +820,9 @@ describe('the first line by role (Overlord W1 door process A2, Task 5: FIRST_PRO
     const target = (sessionId: string, role: 'overlord' | 'coordinator') =>
       ({ genId: 1, identity: sessionId, sessionId, role, n: 2, startId: 3, cls: null, episode: 0 }) as never;
     const logs: string[] = [];
-    const r = await runRenewalActs({ coord: {} as never, host, mail: () => true, now: () => 0, log: (l) => logs.push(l) }, [
+    // The first prompt re-reads its generation (wave 357, fix B): generation 1 is the live carded one here.
+    const coord = { liveGenerations: () => ({ ok: true, rows: [{ id: 1, state: 'carded' }] }) } as never;
+    const r = await runRenewalActs({ coord, host, mail: () => true, now: () => 0, log: (l) => logs.push(l) }, [
       { target: target('lane-a-overlord', 'overlord'), act: { kind: 'first-prompt' } },
       { target: target('lane-a-overlord', 'overlord'), act: { kind: 'renudge-card' } },
       { target: target(COORD, 'coordinator'), act: { kind: 'first-prompt' } },
@@ -1094,6 +1096,84 @@ describe('wave 356, cause A: every live mint has its first prompt, not only a re
   });
 });
 
+describe('wave 357, fix B: the first prompt is typed once', () => {
+  const firstPrompts = (planned: readonly PlannedAct[]): PlannedAct[] => planned.filter((p) => p.act.kind === 'first-prompt');
+
+  it('two starts of one session in one batch: one first prompt is planned, for the newer generation only', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    f.start('startup', U3);
+    const r = f.pass();
+    expect(f.gen()).toMatchObject({ n: 3, state: 'carded' });
+    expect(firstPrompts(r.planned).map((p) => p.target.n)).toEqual([3]);
+    await f.act(r.planned);
+    expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`]);
+  });
+
+  it('the act re-reads: a first prompt planned for a generation a later mint ended is not typed', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const first = f.pass();
+    expect(firstPrompts(first.planned).map((p) => p.target.n)).toEqual([2]);
+    f.t.advance(PERIOD);
+    f.start('startup', U3);
+    const second = f.pass();
+    await f.act(firstPrompts(first.planned));
+    expect(f.host.delivered).toEqual([]);
+    expect(f.logs.some((l) => l.includes('n=2') && l.includes('no longer the live carded one'))).toBe(true);
+    await f.act(second.planned);
+    expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`]);
+  });
+
+  it('the act re-reads: a generation that left carded before the act gets no first prompt', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const r = f.pass();
+    const g = f.gen();
+    expect(f.s.stepGeneration(g.id, genExpectOf(g), GEN_ACTIVE, true, f.t.ports.clock.wall()).changed).toBe(true);
+    await f.act(r.planned);
+    expect(f.host.delivered).toEqual([]);
+  });
+
+  it('the Overlord: a session the designation\'s own start already prompted is not prompted again by the mint', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const r = f.pass();
+    const asked: string[] = [];
+    const run = (prompted: boolean) => runRenewalActs({
+      coord: f.s, host: f.host, now: () => f.t.ports.clock.wall(), log: (l) => f.logs.push(l), memo: new Set(),
+      mail: () => true, designationPrompted: (id) => { asked.push(id); return prompted; },
+    }, firstPrompts(r.planned).map((p) => ({ ...p, target: { ...p.target, role: 'overlord' as const } })));
+    await run(true);
+    expect(asked).toEqual([COORD]);
+    expect(f.host.delivered).toEqual([]);
+    expect(f.logs.some((l) => l.includes('the designation\'s own start sent it'))).toBe(true);
+    // Not prompted by the designation (a swap's resume of the Overlord): the mint's first prompt is typed.
+    await run(false);
+    expect(f.host.delivered).toEqual([`${COORD}: overlord-first-prompt`]);
+  });
+
+  it('the designation\'s record: a sent Overlord first prompt is remembered for the pending window, a refused one is not', async () => {
+    const { recordFirstPrompts, PENDING_DEADLINE_MS } = await import('../src/coord/overlordStartSteps.js');
+    let now = 1_000;
+    let answer: DeliverResult = { kind: 'sent' };
+    const typed: string[] = [];
+    const rec = recordFirstPrompts({ deliver: async (id, p) => { typed.push(`${id}: ${p}`); return answer; } }, () => now);
+    expect(rec.prompted('body-a')).toBe(false);
+    expect(await rec.host.deliver('body-a', 'overlord-first-prompt')).toEqual({ kind: 'sent' });
+    expect(typed).toEqual(['body-a: overlord-first-prompt']);
+    expect(rec.prompted('body-a')).toBe(true);
+    expect(rec.prompted('body-b')).toBe(false);
+    now += PENDING_DEADLINE_MS;
+    expect(rec.prompted('body-a')).toBe(true);
+    now += 1;
+    expect(rec.prompted('body-a')).toBe(false);
+    answer = { kind: 'refused', reason: 'a dialog' };
+    await rec.host.deliver('body-b', 'overlord-first-prompt');
+    expect(rec.prompted('body-b')).toBe(false);
+  });
+});
+
 describe('wave 356, cause B: a lost answer re-measured at the clearing deadline (1046)', () => {
   /** The recorded order: a soft renewal, its handover not fresh (checkpointed's full 60 s), then every try's answer lost. */
   async function softClearingLost(): Promise<{ f: Fx; episode: number }> {
@@ -1181,6 +1261,54 @@ describe('wave 356, cause B: a lost answer re-measured at the clearing deadline 
     f.t.advance(g.deadlineAt! - f.t.ports.clock.wall());
     await f.cycle(() => withProcess(g.enteredAt - 3_600_000));
     expect(f.gen()).toMatchObject({ state: 'active', proven: true });
+  });
+
+  /** The gather's ports for the hard-cap coordinator in `clearing`, its process started an hour before the episode; `listed` is
+   *  the marker as the tick's one listing read it, `again` the one row read after the process start, `order` what was asked. */
+  const clearingPorts = (episode: number, listed: GenReadings['hibernatedAt'], again: GenReadings['hibernatedAt'], order: string[]) => ({
+    usage: async () => usage(260_000, 1_000_000), eventsStamp: async () => ({ ok: false, reason: 'absent' }) as never,
+    journalStamp: async () => ({ ok: false, reason: 'absent' }) as never, compactions: async () => ({ kind: 'absent' }) as never,
+    turnMark: async () => ({ ok: false, reason: 'absent' }) as never, release: async () => ({ kind: 'none' }) as never, drainOf: async () => HELD,
+    processStartedAt: async () => { order.push('process'); return episode - 3_600_000; },
+    hibernatedAt: async () => { order.push('listing'); return listed!; },
+    hibernatedAtAgain: async () => { order.push('again'); return again!; },
+  });
+
+  it('wave 357, fix C: a marker ccd writes between the listing and the process read is seen at the clearing deadline: degraded, not kept', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const { f, episode } = await softClearingLost();
+    const g = f.gen();
+    f.t.advance(g.deadlineAt! - f.t.ports.clock.wall());
+    const order: string[] = [];
+    // The tick's listing was made before ccd wrote the marker; the row read after the process start finds it, from the episode.
+    const ports = clearingPorts(episode, { kind: 'measured', value: null }, { kind: 'measured', value: episode + 10_000 }, order);
+    const got = await gatherGenerationReadings(f.s, ports, new Map(), f.t.ports.clock.wall());
+    expect(order.indexOf('again')).toBeGreaterThan(order.indexOf('process'));
+    expect(got.get(g.id)?.hibernatedAt).toEqual({ kind: 'measured', value: episode + 10_000 });
+    await f.cycle((x) => got.get(x.id));
+    expect(f.gen()).toMatchObject({ n: 1, state: 'degraded', proven: false });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+  });
+
+  it('wave 357, fix C, control: the second read finds no marker either: the kept process is back to active', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const { f, episode } = await softClearingLost();
+    const g = f.gen();
+    f.t.advance(g.deadlineAt! - f.t.ports.clock.wall());
+    const got = await gatherGenerationReadings(f.s, clearingPorts(episode, { kind: 'measured', value: null }, { kind: 'measured', value: null }, []),
+      new Map(), f.t.ports.clock.wall());
+    await f.cycle((x) => got.get(x.id));
+    expect(f.gen()).toMatchObject({ n: 1, state: 'active', proven: true });
+  });
+
+  it('wave 357, fix C: the row is read again only near the clearing deadline, never earlier in the episode', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const { f, episode } = await softClearingLost();
+    const order: string[] = [];
+    const got = await gatherGenerationReadings(f.s, clearingPorts(episode, { kind: 'measured', value: null }, { kind: 'measured', value: 1 }, order),
+      new Map(), f.t.ports.clock.wall());
+    expect(order).toEqual(['process', 'listing']);
+    expect(got.get(f.gen().id)?.hibernatedAt).toEqual({ kind: 'measured', value: null });
   });
 
   it('the gather reads the process start and the hibernated marker of a clearing generation', async () => {

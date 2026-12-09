@@ -6459,7 +6459,8 @@ export class FleetWatcher {
       const reads = turnReadDeps(this.deps, this);
       const rec = (id: string): SessionRecord | undefined => records.find((r) => r.id === id);
       const lane = this.overlordLane;   // designation B: the write-set before each Overlord renewal, and the deadline sweep's facts
-      const acts = renewalActsOf(this.deps, coord, records, reads, (r) => this.rowAtAct(r), this.stopDoneSerial, this.renewalMemo, lane && ((t) => lane.beforeRenew(t.sessionId)));
+      const acts = renewalActsOf(this.deps, coord, records, reads, (r) => this.rowAtAct(r), this.stopDoneSerial, this.renewalMemo, lane && ((t) => lane.beforeRenew(t.sessionId)),
+        lane?.designationPrompted);
       const attempt = await lane?.facts().catch((e: unknown) => { console.warn(`ccrc-server: overlord attempt: facts unread: ${String(e)}`); return undefined; });
       // W1's renewal readings, one wiring (and its memo) per pass; `notLocal` asks the watcher's one memoized resolver (PR B).
       const w1 = renewalReadingsOf({ ...this.deps, transcript: (o) => this.transcripts.resolve(o) }, coord, records);
@@ -6473,9 +6474,15 @@ export class FleetWatcher {
         // Wave 356 fix rounds 1 and 2 (F1): the row's hibernated marker, decided by `hibernatedReadingOf` (L1), which lists
         // the conditions it answers unmeasured, never as "no marker".
         hibernatedAt: async (id) => hibernatedReadingOf(rec(id)),
+        // Wave 357, fix C: near the clearing deadline the one row is read again, after the process start, and judged the same
+        // way; a row that cannot be read now is unmeasured, never "no marker".
+        hibernatedAtAgain: async (id) => {
+          const r = await readSessionRecord(io, cfg, id);
+          return r.kind === 'found' ? hibernatedReadingOf(r.record) : { kind: 'unmeasured', why: `registry row re-read: ${r.kind}` };
+        },
         release: () => this.nodeRelease(),
         drainOf: acts.drainOf, w1: w1.w1,
-      }, this.generationsCompactions);
+      }, this.generationsCompactions, this.deps.time.clock.wall());
       this.generationsProc ??= this.deps.time.entropy.uuid();
       const pass = generationsPass({ coord, clock: this.deps.time.clock, entropy: this.deps.time.entropy, proc: this.generationsProc,
         log: (line) => console.warn(line), retried: this.generationsRetried, emptyTries: this.generationsEmptyTries,

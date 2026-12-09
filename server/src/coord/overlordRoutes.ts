@@ -284,6 +284,8 @@ export interface OverlordLaneDeps extends Pick<OverlordRouteDeps, 'serial' | 'bo
   /** The start lane's shadow pass's own reach (auto-start PR 2, Task 9; `overlordStartPass.ts#StartPassDeps` less the serialiser
    *  and the clock, which are this port's). Absent: the port has no `startPass`. */
   readonly start?: Omit<StartPassDeps, 'serial' | 'clock'>;
+  /** The doors' record of their own first prompts (`overlordStartSteps.ts#recordFirstPrompts`, wave 357 fix B). Absent: none. */
+  readonly prompted?: (sessionId: string) => boolean;
 }
 
 /** The watcher's port into the designation (designation B): the deadline sweep's facts and its three acts
@@ -316,6 +318,7 @@ export function overlordLanePortOf(d: OverlordLaneDeps): OverlordLanePort {
       return d.body.writeClass(id, v.model);
     }),
     ...(d.start === undefined ? {} : { startPass: startPassOf({ ...d.start, serial: d.serial, clock: d.clock }) }),
+    ...(d.prompted === undefined ? {} : { designationPrompted: d.prompted }),
   };
 }
 

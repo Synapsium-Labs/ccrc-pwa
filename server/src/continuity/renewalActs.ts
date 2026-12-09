@@ -16,7 +16,8 @@
 // machine as one event; a `renew` that step asks for is NOT made here: it is owed on the next pass, after its receipt read.
 //
 // Every other act is single-shot: the first prompt and the card re-nudge are one `deliver` each (a refusal is logged, and
-// `carded`'s nudge point gives a second chance), the handover ask and the spot-probe notice are system mail that the mail
+// `carded`'s nudge point gives a second chance; the first prompt re-reads its generation first and is typed only while that
+// generation is still the live `carded` one, and not after the designation's own start typed it, wave 357), the handover ask and the spot-probe notice are system mail that the mail
 // store keeps from being queued twice while one is outstanding (the start round's notice too, which is also sent once a round
 // in this process, its memo), and the degraded item is raised once per stay: the
 // lane plans it on every pass while the generation stays degraded and no item stands for this stay (review 2149 F3), and it
@@ -65,6 +66,10 @@ export interface RenewalActsDeps {
    *  ordered list written again from the designation. Asked before the call is claimed; `ok: false` fails this try and claims
    *  nothing, so the next pass asks again. Never asked for another role. Absent: no step (a test, a box with no designation). */
   readonly beforeRenew?: (t: ActTarget) => Promise<{ readonly ok: true } | { readonly ok: false; readonly detail: string }>;
+  /** Did the designation's own Create or Restart type the Overlord's first prompt into this session within its pending window
+   *  (wave 357, fix B; `overlordStartSteps.ts#recordFirstPrompts`)? Then the mint's first prompt is not typed again. Absent:
+   *  never (a test, a box with no designation). */
+  readonly designationPrompted?: (sessionId: string) => boolean;
 }
 
 /** The deadline sweep's port (designation B, plan Task 7), declared by its consumer: the composition root builds it from the
@@ -87,6 +92,8 @@ export type OverlordLanePort = OverlordAttemptPort & {
    *  records the pass and starts, rebinds, restarts or arms under the start consent. `itemReach` is the watcher's item reach, so the
    *  item its stop raises pushes once. Absent: no pass (a test port, a server with no consent store wired). */
   readonly startPass?: (itemReach?: ItemReachOf) => Promise<unknown>;
+  /** The designation's own first prompts (wave 357, fix B), as `RenewalActsDeps.designationPrompted` reads them. Absent: none. */
+  readonly designationPrompted?: (sessionId: string) => boolean;
 };
 
 /** Run the start lane's pass once a generations sweep, after the attempt action, with the watcher's item reach. A pass that throws
@@ -165,6 +172,14 @@ async function act(deps: RenewalActsDeps, t: ActTarget, a: RenewalAct, r: Counts
   switch (a.kind) {
     case 'renew': return renew(deps, t, a.try, r, say);
     case 'first-prompt': case 'renudge-card': {
+      // Wave 357, fix B: the first prompt is typed only into the generation that is still the identity's live carded one
+      // (a later start may have ended it since the pass planned it), and never after the designation's own Create or Restart
+      // typed it into the same session (X4).
+      if (a.kind === 'first-prompt') {
+        const g = reread(deps, t.genId);
+        if (g === null || g.state !== 'carded') { r.skipped += 1; say('the first prompt was not typed: the generation is no longer the live carded one'); return; }
+        if (deps.designationPrompted?.(t.sessionId) === true) { r.skipped += 1; say('the first prompt was not typed: the designation\'s own start sent it'); return; }
+      }
       const d = await deps.host.deliver(t.sessionId, FIRST_PROMPT_OF_ROLE[t.role]);
       if (d.kind === 'sent') r.delivered += 1;
       else { r.failed += 1; say(`the ${a.kind} was not delivered (${d.kind === 'refused' ? d.reason : d.detail})`); }

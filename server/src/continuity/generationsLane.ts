@@ -465,6 +465,9 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
         for (const id of plan.heldForRead) heldNow.add(id);
         const advance = plan.advanceTo === null ? null : { lane: GENERATIONS_LANE, from: cursor.lastStartId, to: plan.advanceTo };
         let cursorDone = false;
+        // Each session's first prompt, for its newest start this batch minted only (wave 357, fix B): a later mint of the same
+        // session ends the generation an earlier one minted at once, so only the last is planned, after the batch.
+        const firstPrompts = new Map<string, PlannedAct>();
         for (const [i, { start: s, newest }] of plan.judged.entries()) {
           const last = i === plan.judged.length - 1;
           const liveGen = gens.rows.find((g) => g.identity === identityFor(s.sessionId)) ?? null;
@@ -482,7 +485,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
             // first-prompt-by-deliver), whoever started it. Wave 356: a start nobody renewed (a swap's resume) had only the
             // re-nudge at `carded`'s nudge point, a lane period before the deadline, and degraded with its read half done.
             if (live) {
-              planned.push({ target: { genId: w.id, identity: s.sessionId, sessionId: s.sessionId, role: verdict.role, n: w.n,
+              firstPrompts.set(s.sessionId, { target: { genId: w.id, identity: s.sessionId, sessionId: s.sessionId, role: verdict.role, n: w.n,
                 startId: s.id, cls: null, episode: now }, act: { kind: 'first-prompt' } });
             }
           } else if (w.kind === 'superseded') superseded += 1;
@@ -491,6 +494,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
           if (!again.ok) { fail('generations', again.detail, 'the batch stopped after a mint and the cursor stays'); stopped = true; break; }
           gens = again;
         }
+        planned.push(...firstPrompts.values());
         // The cursor moves past what was judged only when every start in it was judged; a mint that could not be written
         // leaves it, so the next pass judges the batch again (a start already minted answers superseded).
         if (!stopped && !cursorDone && advance !== null) coord.advanceCursor(advance);
@@ -1085,6 +1089,10 @@ export interface GatherPorts {
   /** The registry row's hibernated marker time (wave 356 fix round 1, F1). Absent: the marker is not read, which holds as
    *  unmeasured. */
   hibernatedAt?(id: string): Promise<Reading<number | null>>;
+  /** The same marker from the session's one registry row read again, now (wave 357, fix C): asked after the process start, and
+   *  only near the clearing deadline (`nearClearingDeadline`), so a marker ccd wrote after the tick's listing is seen. Absent:
+   *  the listing's read stands. */
+  hibernatedAtAgain?(id: string): Promise<Reading<number | null>>;
   release(): Promise<ReleaseRead>;
   /** The hold table's drain for a session (`drainVerdict` over its row and live reads). Absent: no drain is read, which
    *  holds as unmeasured. */
@@ -1104,12 +1112,19 @@ const gathered = (g: GenRow): boolean => judgedForDue(g) || g.state === 'drainin
 /** A generation whose drain is read: one draining, or one at rest whose soft trigger waits on the hold table. */
 const drainRead = (g: GenRow): boolean => g.state === 'draining' || g.shadowState === 'draining' || (judgedForDue(g) && g.dueClass === 'soft');
 
+/** Is this generation's `clearing` deadline (either column's) at most one lane period away, or past (wave 357, fix C)? The
+ *  pass that judges the deadline runs after the gather, so the margin keeps a deadline that passes during the gather inside. */
+export function nearClearingDeadline(g: GenRow, now: number): boolean {
+  const near = (deadline: number | null): boolean => deadline !== null && now + RENEWAL_LANE_PERIOD_MS >= deadline;
+  return (g.state === 'clearing' && near(g.deadlineAt)) || (g.shadowState === 'clearing' && near(g.shadowDeadlineAt));
+}
+
 /** The fleet reads for every live generation the pass will judge (`judgedForDue`) or drain. The
  *  compactions are re-read only when the PreCompact events file changed (every compaction writes it, the pre line or the
  *  rotation; review 1927 N2) or the journal did (a settled compaction's `post` line, review 2103 F2), and every time when
  *  the events file is absent (an older hook) or either stamp could not be read. An absent journal is part of the key. */
 export async function gatherGenerationReadings(coord: Pick<GenerationsCoord, 'liveGenerations'>,
-  ports: GatherPorts, memo: CompactionsMemo): Promise<Map<number, GenReadings>> {
+  ports: GatherPorts, memo: CompactionsMemo, now?: number): Promise<Map<number, GenReadings>> {
   const out = new Map<number, GenReadings>();
   const gens = coord.liveGenerations();
   if (!gens.ok) return out;
@@ -1136,7 +1151,12 @@ export async function gatherGenerationReadings(coord: Pick<GenerationsCoord, 'li
     const behind: Reading<boolean> = release.kind === 'none' ? { kind: 'measured', value: false }
       : release.kind === 'unreadable' ? later('install record unreadable')
       : started === null ? later('process start unmeasured') : { kind: 'measured', value: startedBeforeRelease(started, release.at) };
-    const asleep: Reading<number | null> = ports.hibernatedAt === undefined ? later('hibernated marker not read') : await ports.hibernatedAt(id);
+    // Wave 357, fix C: ccd writes the hibernated marker before it stops the unit, so a marker written after the tick's listing
+    // and before the process read above reads "no marker" beside the old process. Near the clearing deadline the row is read
+    // again, after the process start, and the deadline is judged from that second read.
+    const again = now !== undefined && ports.hibernatedAtAgain !== undefined && nearClearingDeadline(g, now);
+    const asleep: Reading<number | null> = again ? await ports.hibernatedAtAgain!(id)
+      : ports.hibernatedAt === undefined ? later('hibernated marker not read') : await ports.hibernatedAt(id);
     const drain = ports.drainOf !== undefined && drainRead(g) ? await ports.drainOf(id) : undefined;
     const base: GenReadings = drain === undefined ? { usage, compactions, turn, behind, processStartedAt: started, hibernatedAt: asleep }
       : { usage, compactions, turn, behind, processStartedAt: started, hibernatedAt: asleep, drain };
