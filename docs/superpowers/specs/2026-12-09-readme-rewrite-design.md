@@ -1,6 +1,6 @@
 # A short README, and the manual moved beside it
 
-**Spec** · 2026-12-09 · Status: Draft · Owner: the project owner · Linear: none · Related: `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`
+**Spec** · 2026-12-09 · Status: Approved 2026-12-09 · Owner: the project owner · Linear: none · Related: `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`
 
 ## In short
 
@@ -9,8 +9,8 @@ install detail and internals. This spec splits the two. First, the current READM
 `docs/manual/README.md`, and every test, guide and user-visible string that cites it follows it there. That PR is
 mechanical, and a green full suite proves nothing was lost. Second, a new root README of about a hundred lines replaces
 it. It is written for someone deciding whether to try Overlord: short and plain, and it leads with what sets Overlord
-apart. It also fixes the clone address, which still names the repository's old name. **Check §3's draft README**: the
-tone and the claims are the owner's to approve.
+apart. It also fixes the clone address, which still names the repository's old name. The owner approved this spec and
+§3's draft README on 2026-12-09.
 
 ## 1. Context
 
@@ -104,8 +104,8 @@ then is the front page rewritten.*
 
 ## 3. The draft README
 
-This section is the copy itself, kept to about a hundred lines. The tone and the claims are what the owner approves
-here. The builder may tighten the wording but not add claims.
+This section is the copy itself, kept to about a hundred lines. The owner approved its tone and claims on 2026-12-09
+("looks good"). The builder may tighten the wording but not add claims.
 
 ````markdown
 <div align="center">
@@ -227,17 +227,17 @@ Each claim's footing, so a reviewer can check it:
 
 ## 4. Decisions
 
-The owner ruled D1, D2 and D8 on 2026-12-09. The others are the coordinator's calls, which the owner may overturn.
+The owner ruled D1, D2 and D8 on 2026-12-09 and approved the spec with D3 to D7 as written the same day.
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
 | D1 | Rewrite the README | Keep it and add an intro; rewrite it short | A short rewrite. Owner: "much shorter, punchier, human-sounding" | Ruled |
 | D2 | What the README leads with | Account moves; long-horizon work and review | Long-horizon work, review, the Overlord, mail, memory, pools | Ruled |
-| D3 | Where the manual goes | Split into many pages now; one file moved whole | One file, moved unchanged, so the suite proves nothing was lost | Proposed |
-| D4 | Order of the work | One PR; move first, then rewrite | Two PRs, the move first, so each is easy to review | Proposed |
-| D5 | Third-party notices | Keep in README; manual; `NOTICE.md` | Manual or `NOTICE.md`, whichever the licence tests accept | Proposed |
-| D6 | Naming other products in the README | Name them; the dated "we found no other tool" form | The dated form only, with no product named. The README is a front page for the code, not a comparison | Proposed |
-| D7 | The old address in code | Fix it here; a separate change | Separate: it changes every box's update path, and the redirect holds today | Proposed |
+| D3 | Where the manual goes | Split into many pages now; one file moved whole | One file, moved unchanged, so the suite proves nothing was lost | Agreed |
+| D4 | Order of the work | One PR; move first, then rewrite | Two PRs, the move first, so each is easy to review | Agreed |
+| D5 | Third-party notices | Keep in README; manual; `NOTICE.md` | Manual or `NOTICE.md`, whichever the licence tests accept | Agreed |
+| D6 | Naming other products in the README | Name them; the dated "we found no other tool" form | The dated form only, with no product named. The README is a front page for the code, not a comparison | Agreed |
+| D7 | The old address in code | Fix it here; a separate change | Separate: it changes every box's update path, and the redirect holds today | Agreed |
 | D8 | How a move between accounts is told | Leave it out; tell it as accounts; tell it as lanes | As a swap to another lane, chosen by the person. The automatic switch at a limit stays out. The manual and `CLAUDE.md` keep their engineering description | Ruled |
 
 ## 5. Where things stand
@@ -248,10 +248,10 @@ The owner ruled D1, D2 and D8 on 2026-12-09. The others are the coordinator's ca
 - A move between accounts is told only as swapping a session to another lane; the automatic switch at a limit stays
   out (owner, 2026-12-08 and 2026-12-09). The manual and `CLAUDE.md` keep describing what the code does.
 - "Overlord ADE" only as the H1, and the clone address fixed.
+- The draft README in §3, and D3 to D7 (owner, 2026-12-09).
 
 ### Waiting on you
 
-- **The draft README in §3.** Approve its tone and claims, or mark what to change.
 - **The new repository description.** Proposed: "Overlord: built for agentic work that takes days, weeks or months.
   Self-hosted, and you drive Claude Code from your phone." (It does not spell out ADE, which the naming rule
   forbids.) Changing it is a repository setting, so it waits
