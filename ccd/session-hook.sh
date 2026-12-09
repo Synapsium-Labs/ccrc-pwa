@@ -6044,7 +6044,10 @@ fi
 # `/usr/bin/ccr[c] setup`) and five nested `{` groups. THE WRAPPER TRADE (guards-fix-1), named beside `ssh -t` and `runuser`: a wrapper
 # followed by a redirection word (`sudo >/dev/null <prog> setup`, `nice >/dev/null …`, `timeout 5 >/dev/null …`) was refused on every
 # session by the merge base's match-anywhere setup row and is now allowed (for the sizing verb only the classifier's match-anywhere
-# row refused it there). THE LEAD'S OWN BOUNDS (review 5574, F1): the lead
+# row refused it there). For the setup verb the other listed classes split: a redirection before an
+# assignment, a here-string, `>|`, `{fd}>`, `timeout inf|1e3|$T` and five groups were refused on every session by that row and
+# are open now, while the glued redirection, the sourced script with positional parameters and the program-name globs were open
+# there too; for the sizing verb the merge base's hook had no row at all. THE LEAD'S OWN BOUNDS (review 5574, F1): the lead
 # takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple command; three keywords,
 # `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open. Closed in the same review, so no
 # longer residuals: `source` and `.` of the sizing script (review 5574, and since guards-fix-2 also with `--`; a prefix of `SIZERUN`'s row only, not of the shared `RWRAP`, so sourcing
