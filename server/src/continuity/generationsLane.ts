@@ -101,7 +101,7 @@ import {
   START_SKIPS, firstMintOf, judgedForDue, planStartBatch, startVerdict, waveBoundaryOf, type HoldClock, type StartFacts, type StartSkip,
   type StartVerdict,
 } from './generationStart.js';
-import { renewalDue, type Reading, type RenewalInputs } from './renewalDue.js';
+import { renewalDue, renewalRowVerdict, type Reading, type RenewalInputs } from './renewalDue.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import type { GenAction, GenStep } from './generationMachine.js';
 import { softRenewalMay, type SoftInputs, type SoftReading } from './softRenewal.js';
@@ -678,6 +678,10 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   const lastReq = reqs !== null && reqs.ok ? reqs.rows.at(-1) : undefined;
   const reqAdvance = reqCursor.ok && lastReq !== undefined ? { lane: RENEW_REQUESTS_CURSOR, from: reqCursor.lastStartId, to: lastReq.id } : null;
   const readers = gens.rows.filter((g) => judgedForDue(g) && requested.has(g.sessionId));
+  // Wave 357, fix A's report: the judged generations whose start reads resumed while their model class cannot be read (a
+  // first generation has no predecessor's model), and how many of them stand past `resumed-long`'s threshold.
+  let resumedClassUnread = 0;
+  let resumedClassUnreadPast = 0;
   for (const g of gens.rows) {
     if (!judgedForDue(g)) continue;
     const wave: Reading<boolean> = g.role !== 'coordinator' ? { kind: 'unmeasured', why: 'not a coordinator' } : (() => {
@@ -685,8 +689,13 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       return runs.ok ? { kind: 'measured', value: waveBoundaryOf(runs.runs) } : { kind: 'unmeasured', why: runs.detail };
     })();
     const renewNow = renewNowStands(requested.has(g.sessionId), g.dueWhy, live);
-    const d = D.renewalDue(renewalInputsOf(g, input.readings.get(g.id), wave, now, probeFailed.get(g.id) ?? later('probes unread this pass'),
-      input.orgOf, renewNow));
+    const inputs = renewalInputsOf(g, input.readings.get(g.id), wave, now, probeFailed.get(g.id) ?? later('probes unread this pass'),
+      input.orgOf, renewNow);
+    if (inputs.startResumed.kind === 'measured' && inputs.startResumed.value && inputs.startOtherClass.kind === 'unmeasured') {
+      resumedClassUnread += 1;
+      if (renewalRowVerdict(inputs, 'resumed-long') === true) resumedClassUnreadPast += 1;
+    }
+    const d = D.renewalDue(inputs);
     if (d.due) due += 1;
     if (d.blind.length > 0) blind += 1;
     coord.setGenerationDue(g.id, genExpectOf(g), d.due
@@ -694,6 +703,10 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       g === readers.at(-1) ? reqAdvance : null);
   }
   if (reqAdvance !== null && readers.length === 0) coord.advanceCursor(reqAdvance);
+  if (resumedClassUnread > 0) {
+    deps.log(`ccrc-server: generations: resumed-long: ${resumedClassUnread} judged generation(s) read resumed with the model class unread, `
+      + `${resumedClassUnreadPast} past the resumed-long threshold`);
+  }
 
   // ---- FOUR: the renewal walk (the header): each live generation's ordered events, then a `clearing` one's owed `renew`.
   const walk = coord.liveGenerations();
@@ -703,6 +716,8 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   // The marks as they stand after step ONE aged them, read once and only for a pass with a soft due to permit.
   let marksNow: readonly PlaceMarkReading[] | 'unmeasured' | null = null;
   const marks = (): readonly PlaceMarkReading[] | 'unmeasured' => (marksNow ??= marksOf(coord.operatorMarks()));
+  // The generations `resumed-long` newly fed this pass, which the permit bounds (`RESUMED_LONG_FEEDS_PER_PASS`, wave 357).
+  let resumedLongFed = 0;
   for (const g0 of walk.rows) {
     let g = g0;
     const eff = effectiveGeneration(g, live);
@@ -711,7 +726,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
     if ((eff.state === 'active' || eff.state === 'degraded') && g.dueClass !== null && g.dueSince !== null) {
       const roleNow = roleFor(g.sessionId);
       const permit = D.renewalPermit({
-        isCoordinator: g.role === 'coordinator', cls: g.dueClass, canRenew: input.canRenew === true, overlord,
+        isCoordinator: g.role === 'coordinator', cls: g.dueClass, why: g.dueWhy, resumedLongFed, canRenew: input.canRenew === true, overlord,
         roleChanged: g.role === 'coordinator' && !(roleNow.kind === 'role' && roleNow.role === 'coordinator'),
         holdOff: holdOffStands(softTimesOf(g)),
         soft: g.dueClass === 'soft' ? D.softRenewalMay(softInputsOf(coord, g, r, overlord, softMode, marks(), now)) : { start: true },
@@ -741,6 +756,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       const step = D.generationStep(genViewOf(g, live), e);
       if (!step.changed) continue;
       if (!stepper.stepGeneration(g.id, genExpectOf(g), step.next, live, now).changed) break;
+      if (e.kind === 'due' && g.dueWhy === 'resumed-long') resumedLongFed += 1;
       const again = coord.liveGenerations();
       const next = again.ok ? again.rows.find((x) => x.id === g.id) : undefined;
       // Feeding a soft due spends one of the soft budget's renewals, stamped on the accumulator (ruling R4): live only, since

@@ -166,6 +166,12 @@ const PREDICATES: Readonly<Record<RenewalTrigger, (i: RenewalInputs) => Verdict>
   'wave-boundary': (i) => all(flag(i.waveBoundary), contextPast(i, WAVE_BOUNDARY_FLOOR_FRACTION, false)),
 };
 
+/** One row's verdict alone, whatever the role takes (wave 357, fix A's report: how many generations stand past `resumed-long`'s
+ *  threshold); `renewalDue` decides the due, this reports. */
+export function renewalRowVerdict(i: RenewalInputs, t: RenewalTrigger): boolean | 'blind' {
+  return PREDICATES[t](i);
+}
+
 /** The first firing row of `RENEWAL_ROWS[role]`, hard rows before soft ones; `blind` names every row of the role that
  *  could not be decided because an input it needs was unmeasured (such a row never fires). */
 export function renewalDue(i: RenewalInputs): RenewalDue {

@@ -42,7 +42,9 @@ const SOFT_START = { start: true } as const;
 const SOFT_WAIT = { start: false, waitFor: 'no-break' } as const;
 
 export function permitCases(m: FeedModule): Record<string, SuiteCase> {
-  const base = { isCoordinator: true, cls: 'hard' as const, canRenew: true, roleChanged: false, holdOff: false, overlord: 'none' as const, soft: SOFT_WAIT };
+  // `why` and `resumedLongFed` (wave 357): a hard-cap due, with nothing fed this pass, which the resumed-long bound never holds.
+  const base = { isCoordinator: true, cls: 'hard' as const, why: 'hard-cap' as const, resumedLongFed: 0, canRenew: true, roleChanged: false,
+    holdOff: false, overlord: 'none' as const, soft: SOFT_WAIT };
   return {
     'a hard trigger starts whatever the soft answer, and keeps its class': () => {
       expect(m.renewalPermit(base)).toEqual({ feed: true, cls: 'hard' });

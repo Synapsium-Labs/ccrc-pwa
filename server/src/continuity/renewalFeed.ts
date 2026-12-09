@@ -19,7 +19,7 @@
 //   releasing deliveries need no act (the mail gate reads `state`); the probe schedule opens rounds itself; a mint ends and
 //   mints; and `renew` is owed by `renewOwed`, never run straight off a step, so a retry waits for the next pass and its
 //   receipt read.
-import { RENEWAL_LANE_PERIOD_MS, STATE_DEADLINE_S, type GenerationState, type TriggerClass } from '../../../shared/continuity.js';
+import { RENEWAL_LANE_PERIOD_MS, STATE_DEADLINE_S, type GenerationState, type RenewalTrigger, type TriggerClass } from '../../../shared/continuity.js';
 import type { GenAction, GenEvent } from './generationMachine.js';
 import { overlordFirst, type OverlordGenerationReading } from './renewalOrder.js';
 import type { SoftAnswer, SoftWait } from './softRenewal.js';
@@ -36,14 +36,25 @@ export const FIRST_PROMPT_OF_ROLE: Readonly<Record<FleetRole, RenewalPrompt>> = 
   researcher: 'renewal-first-prompt', worker: 'renewal-first-prompt', reviewer: 'renewal-first-prompt', coordinator: 'renewal-first-prompt', plain: 'renewal-first-prompt',
 };
 
+/** At most this many generations are newly fed by `resumed-long` in one lane pass (wave 357, fix A's bound). Fix A lets the row
+ *  fire on a first generation started by a resume, and how many live generations stood past its threshold at the release could
+ *  not be read (no read door exposes the generations), so the first passes are safe by construction: a further `resumed-long`
+ *  due waits (`resumed-long-bound`) and feeds on a later pass. No other row is bounded: a hard due renews at its session's own
+ *  drain, as before. Beside the lane's per-pass batch constants in spirit (`GENERATIONS_START_BATCH`), decided here. */
+export const RESUMED_LONG_FEEDS_PER_PASS = 1;
+
 /** Why a due generation's renewal does not start this pass. */
-export type PermitWait = 'capability-missing' | 'role-changed' | 'overlord-first' | SoftWait;
+export type PermitWait = 'capability-missing' | 'role-changed' | 'overlord-first' | 'resumed-long-bound' | SoftWait;
 export type Permit = { readonly feed: true; readonly cls: TriggerClass } | { readonly feed: false; readonly waitFor: PermitWait };
 
 export interface PermitInputs {
   readonly isCoordinator: boolean;
   /** The trigger's class, as the due record stored it. */
   readonly cls: TriggerClass;
+  /** The trigger itself, as the due record stored it (null: a record from before the column; never bounded). */
+  readonly why: RenewalTrigger | null;
+  /** How many generations `resumed-long` newly fed earlier in this pass (wave 357, fix A's bound). */
+  readonly resumedLongFed: number;
   /** `capSupported(…, 'hibernate-fresh')` for the box (Table 11.1d: without it the renewal lane does not run). */
   readonly canRenew: boolean;
   /** The generation is a coordinator's and its role, re-read this pass, no longer reads as one (or could not be read). */
@@ -56,13 +67,14 @@ export interface PermitInputs {
 }
 
 /** May the renewal start? The host first, the role, the hold-off, then the Overlord for a coordinator (hard included),
- *  then, for a soft trigger only, the soft answer. */
+ *  then, for a soft trigger only, the soft answer, and last the per-pass bound on `resumed-long` (wave 357). */
 export function renewalPermit(i: PermitInputs): Permit {
   if (!i.canRenew) return { feed: false, waitFor: 'capability-missing' };
   if (i.roleChanged) return { feed: false, waitFor: 'role-changed' };
   if (i.holdOff) return { feed: false, waitFor: 'hold-off' };
   if (i.isCoordinator && !overlordFirst(i.overlord)) return { feed: false, waitFor: 'overlord-first' };
   if (i.cls === 'soft' && !i.soft.start) return { feed: false, waitFor: i.soft.waitFor };
+  if (i.why === 'resumed-long' && i.resumedLongFed >= RESUMED_LONG_FEEDS_PER_PASS) return { feed: false, waitFor: 'resumed-long-bound' };
   return { feed: true, cls: i.cls };
 }
 
