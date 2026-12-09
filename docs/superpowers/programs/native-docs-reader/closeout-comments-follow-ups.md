@@ -28,9 +28,28 @@ plan's D-9498 gains a dated clause that references D-9514. No spec changed, and 
 ## Hand-off runs
 
 Each file alone, foreground, `--maxWorkers=2`, in local mode (the remote test box held the first run for 37 minutes with no
-answer, so it was stopped and the three packages' dependencies were installed in the workspace):
+answer, so it was stopped and the server, ui, pwa and agent dependencies were installed in the workspace):
 
-HANDOFF_RUNS
+| Package | File | Count |
+|---|---|---|
+| server | `doc-comments-envelope` | 57 of 57 |
+| server | `coordinator-skill` (the page's skill pins) | 295 of 295 |
+| server | `install-coordinator-skill` | 26 of 26 |
+| server | `ci-ledger-guard`, `deviation-refs`, `dtbd`, `citations` | 32, 35, 1, 4, all green |
+| server | `ownership`, `oss-metadata`, `ccd-contexts`, `growth-caps` | 15, 30, 15, 12, all green |
+| server | `single-definition` (the folder) | 63 files, 1981 of 1981 |
+| server | `rings` (the folder) | 12 files green; `watcher-store-port` 23 of 23 only with `CCRC_TIME_SCALE=4` (see below) |
+| pwa | `docs-desk-head` | 108 of 108 (98 on `main`; +10: five sizes, the failed and too-large pair, the decider, three name rows) |
+| pwa | `docs-comments-words`, `docs-comments-sheet`, `docs-head-drawer` | 73, 95, 41, all green |
+| pwa | `tsc --noEmit` | clean |
+| server | `tsc --noEmit -p test/tsconfig.tests.json` (the one server test file this wave changed) | clean. The `typecheck-tests` suite itself was not measured here: the shared test slice's memory cap killed it twice (a shared box at load 17), so its verdict is CI's |
+| ledger guard | `.github/ci/ledger-guard.mjs` against `origin/main` | passed by the head commit's `Ledger-Edit` trailer for the two plan edits; layout ok |
+| merge | `git merge-tree --write-tree` against `origin/HEAD` | exit 0, clean |
+
+Load reds, each green alone with a longer bound and none in a file this wave touched: `anchors` failed once at a load of about 16
+and passed on its own (9 of 9); `growth-check`'s two end-to-end cases timed out at the suite's 20 s and passed with
+`--testTimeout=120000` (63, 3 skipped); `topology-clean`'s tree walk timed out at its 60 s once and passed on its own (68 of
+68); `rings/watcher-store-port`'s one hook builds a whole TypeScript program and passed with `CCRC_TIME_SCALE=4`.
 
 ## For the ledger (merged rows and notes, not edited here)
 
