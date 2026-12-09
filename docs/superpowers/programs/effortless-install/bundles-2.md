@@ -169,7 +169,9 @@ to create by hand."
   carries the switchboard's own absence and writer, and no other row claims a board" fails.
 - **F3.** `_ge_job_alive` takes a `pid=` marker as alive only when the process's `ps -o args=` names
   `graphify-engine-build.sh`. Case: "a marker whose pid is a live unrelated process is a dead job: the next install starts
-  again". Red with bare `kill -0`.
+  again". Red with bare `kill -0`. Doctor's mid-build cases used the test runner's own pid as the live job, which is now a
+  dead one: they plant a real process whose argv names the build script (its own process group, killed after the file),
+  and a new doctor case pins that the runner's own live pid reads as "job is gone".
 - **F4.** One case per race guard in `_pn_fetch`: a stubbed `tar` places the winner and a failing `mv` leaves only the
   "already placed, so return" guard to save the run; a stubbed `mv` places the winner and then nests the copy, which only
   the "take the nested copy out" guard undoes. Each guard deleted alone turns its own case red (91 of 92 pass each time).
