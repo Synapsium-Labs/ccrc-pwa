@@ -390,11 +390,27 @@ BR_SHA256=sha256sum
 #     cannot be shown to stay inside and is refused.
 # Runs with the tree root as the working directory; the link path is below it.
 br_link_inside() {   # <link path below the tree root> <target> -> 0 iff the target stays inside the tree
-  local target="$2" ldir=. root phys base dirpart hops=0 next
+  local target="$2" ldir=. root phys base dirpart hops=0 next rel depth c
+  local -a parts
   case "$target" in /*) return 1 ;; esac
   if [[ "$1" == */* ]]; then ldir="${1%/*}"; fi   # the link's own directory
   root="$(CDPATH='' cd -P . 2>/dev/null && pwd -P)" || return 1
   while :; do
+    # LEXICAL rule, in addition to the physical one below: the target's own text must never
+    # leave the root, at any point of its walk. A target that climbs out and re-enters by the
+    # root directory's name (`../../tree/x`) stays inside physically here, but names a place
+    # that a box unpacking the tarball under another directory name resolves elsewhere.
+    rel="$ldir"; case "$ldir" in /*) rel="${ldir#"$root"}"; rel="${rel#/}" ;; esac
+    depth=0; IFS=/ read -ra parts <<< "$rel"
+    for c in "${parts[@]}"; do case "$c" in ''|.) ;; *) depth=$((depth + 1)) ;; esac; done
+    IFS=/ read -ra parts <<< "$target"
+    for c in "${parts[@]}"; do
+      case "$c" in
+        ''|.) ;;
+        ..) depth=$((depth - 1)); [ "$depth" -ge 0 ] || return 1 ;;
+        *) depth=$((depth + 1)) ;;
+      esac
+    done
     # A trailing run of slashes names the directory itself.
     while [[ "$target" == */ && "$target" != / ]]; do target="${target%/}"; done
     [ -n "$target" ] || return 1
@@ -412,6 +428,12 @@ br_link_inside() {   # <link path below the tree root> <target> -> 0 iff the tar
     ldir="$phys"; target="$next"
   done
 }
+# A newline in a link's own name (or any directory of it) would split its line in the
+# `.link-names` list and in MANIFEST.links, which are read line by line: refused by name,
+# as the version digest refuses a newline in a name.
+BR_NL="$(printf '\n_')"; BR_NL="${BR_NL%_}"
+BR_NLNAME="$( cd "$TOP" && find . -type l -path "*${BR_NL}*" -print -quit | tr '\n' '?' )"
+[ -z "$BR_NLNAME" ] || die "newline in a path name: the release tree holds a symlink whose name holds a newline ($BR_NLNAME) — MANIFEST.links is read line by line and would split it"
 ( cd "$TOP" && find . -type l | sed 's|^\./||' | LC_ALL=C sort > "$STAGE/.link-names"
   if [ -s "$STAGE/.link-names" ]; then
     while IFS= read -r lnk; do

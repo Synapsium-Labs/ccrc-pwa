@@ -21,25 +21,28 @@ export interface FirstRunWire {
   project: FirstRunStep;
   /** Decided by `everRan`; `unmeasured` when either the fleet or the start rows could not be read and no measured count shows a session ran. */
   session: FirstRunStep;
-  /** The command that finishes step 1. */
-  claudeCommand: typeof FIRST_RUN_CLAUDE_COMMAND;
+  /** The command that finishes step 1. The server always sends `FIRST_RUN_CLAUDE_COMMAND`; the reader takes any non-empty
+   *  string, as a newer server may name a newer command (wave 6, review 5312 m1). */
+  claudeCommand: string;
   /** Whether the console's sign-in is armed on this server. */
   signInArmed: boolean;
 }
 
-const isStep = (v: unknown): v is FirstRunStep => typeof v === 'string' && Object.hasOwn(FIRST_RUN_STEP_MAP, v);
+/** A step word outside the three is a newer server's: `unmeasured`, as the server's own decider reads a newer writer's
+ *  word. Anything that is not a string is not a wire (`null`). */
+const stepOf = (v: unknown): FirstRunStep | null =>
+  typeof v !== 'string' ? null : Object.hasOwn(FIRST_RUN_STEP_MAP, v) ? (v as FirstRunStep) : 'unmeasured';
 
-/** The console's one reader of the answer: the wire, or `null` for a body that is not one (a missing field, a step word
- *  outside the three, another command). A field a newer server adds is left out, so the reader stays additive-only. The
- *  caller reads `null` as an answer it cannot use, never as a box where nothing has run. */
+/** The console's one reader of the answer: the wire, or `null` for a body that is not one (not an object, a missing or
+ *  mistyped field). A field a newer server adds is left out, a step word or command it adds is read as unmeasured or
+ *  as said, so the reader stays additive-only. The caller reads `null` as an answer it cannot use, never as a box where
+ *  nothing has run. */
 export function readFirstRunWire(body: unknown): FirstRunWire | null {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>;
   if (typeof b['everRan'] !== 'boolean' || typeof b['signInArmed'] !== 'boolean') return null;
-  if (!isStep(b['claude']) || !isStep(b['project']) || !isStep(b['session'])) return null;
-  if (b['claudeCommand'] !== FIRST_RUN_CLAUDE_COMMAND) return null;
-  return {
-    everRan: b['everRan'], claude: b['claude'], project: b['project'], session: b['session'],
-    claudeCommand: FIRST_RUN_CLAUDE_COMMAND, signInArmed: b['signInArmed'],
-  };
+  const claude = stepOf(b['claude']), project = stepOf(b['project']), session = stepOf(b['session']);
+  if (claude === null || project === null || session === null) return null;
+  if (typeof b['claudeCommand'] !== 'string' || b['claudeCommand'] === '') return null;
+  return { everRan: b['everRan'], claude, project, session, claudeCommand: b['claudeCommand'], signInArmed: b['signInArmed'] };
 }

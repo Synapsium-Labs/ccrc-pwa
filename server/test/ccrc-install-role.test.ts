@@ -468,7 +468,8 @@ describe('ccrc install --role: the refusals and the default', () => {
 
   it('an unknown role is a usage error at exit 2, refused before the first step', () => {
     const home = freshBox('ccrc-install-role-bogus-');
-    const r = runInstall(home, ['install', '--role', 'bogus']);
+    // No planted engine (the fixture plants a ready one under ~/.ccrc by default), so `~/.ccrc` is absent unless ccrc made it.
+    const r = runInstall(home, ['install', '--role', 'bogus'], {}, { omit: ['graphify-venv'] });
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/--role/);
     expect(r.stderr).toMatch(/usage: ccrc/);
@@ -477,7 +478,7 @@ describe('ccrc install --role: the refusals and the default', () => {
 
   it('--role with no value is the same usage error', () => {
     const home = freshBox('ccrc-install-role-empty-');
-    const r = runInstall(home, ['install', '--role']);
+    const r = runInstall(home, ['install', '--role'], {}, { omit: ['graphify-venv'] });
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/--role/);
     expect(existsSync(join(home, '.ccrc'))).toBe(false);

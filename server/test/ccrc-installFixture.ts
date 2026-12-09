@@ -777,6 +777,16 @@ export function ccrcEnv(home: string, omit: string[] = []): NodeJS.ProcessEnv {
     `[ "$1" = -IS ] && [ "$2" = "$HOME/.local/bin/ccgpt-auth.py" ] && exec '${PYTHON3}' "$@"`,
     'echo "fixture python3: unexpected argv: $*" >&2; exit 90',
   ].join('\n'));
+  // Wave 6: the engine's venv is built by a BACKGROUND job, never on the install path, so a fixture that is not about the
+  // engine plants the READY venv (what the job leaves: the pin answered, no marker) and the install starts no job. The same
+  // fake the `-m venv` arm above writes; `ccrc-install-graphify.test.ts` exercises the build itself.
+  const gvbin = join(home, '.ccrc', 'graphify-venv', 'bin');
+  // `omit: ['graphify-venv']` plants none (a refusal-before-the-first-write case asserts `~/.ccrc` is never created).
+  if (!omit.includes('graphify-venv') && !existsSync(gvbin)) {
+    mkdirSync(gvbin, { recursive: true });
+    writeFileSync(join(gvbin, 'python'), '#!/bin/sh\necho "$@" >> "$HOME/venv-python-calls"\nexit 0\n', { mode: 0o755 });
+    writeFileSync(join(gvbin, 'graphify'), '#!/bin/sh\n[ "$1" = --version ] && { echo "graphify 0.9.9"; exit 0; }\nexit 0\n', { mode: 0o755 });
+  }
   for (const k of ['CCRC_ADDR', 'CCRC_HEALTH_TIMEOUT', 'CCRC_DOCTOR_GH_TIMEOUT', 'CCRC_DOCTOR_DOCS_TIMEOUT', 'CCRC_VERSIONS_KEEP', 'CCRC_BACKUP_KEEP', 'CCRC_BACKUP_DATA_KEEP', 'CCRC_UPDATE_HEALTH_S', 'CCRC_UPDATE_DEADLINE_MS', 'CCRC_RELEASE_BASE_URL', 'CCRC_MODELS_ADVANCE_BUDGET_S', 'CCRC_SESSION_SLICE_MEMORY_MAX', 'CCRC_SESSION_SLICE_SWAP_MAX', 'CCRC_CODEX_PROBE_S', 'CCRC_CODEX_READY_S',
     'CCRC_KEEPALIVE_MODEL', 'CCRC_KEEPALIVE_PROMPT', 'CCRC_KEEPALIVE_FRESH', 'CCRC_USAGE_SWEEP_DAYS']) delete env[k];
   // `verify-service.sh`'s own knobs, at the values its header says a test uses:

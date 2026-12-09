@@ -310,8 +310,8 @@ describe('_tshape and _tshape_says live in ccd/ccrc (D-7906)', () => {
 // ── W2: the session slice's words, by direct calls (D-7906) ────────────────────────────────────────────────────────────
 describe('_slice_limit_says prints the slice limit words, with no newline', () => {
   it.each([
-    ['MemoryMax', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G, or a whole percentage from 1% to 100%'],
-    ['MemorySwapMax', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1M, or 0'],
+    ['MemoryMax', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G and below 8E, or a whole percentage from 1% to 100%'],
+    ['MemorySwapMax', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1M and below 8E, or 0'],
   ])('%s', (dir, words) => {
     expect(sourced(boxWith('ccrc-carve-sls-', null), '_slice_limit_says "$SL_DIR"', { SL_DIR: dir }).stdout).toBe(words);
   });

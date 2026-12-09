@@ -7,8 +7,8 @@
 // the cases hold on any machine the op can measure.
 // Tests run through the fleet test slice (`ccrc test -- ./node_modules/.bin/vitest run … test/ccrc-sizing.test.ts`).
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as pty from 'node-pty';
 import { removeTmpFixturesEachTest } from './tmpHelpers.js';
@@ -180,8 +180,8 @@ describeLinux('ccrc sizing apply', () => {
     const calls = systemctlCalls(home).map((c) => c.argv);
     expect(calls.filter((a) => a === '--user daemon-reload')).toHaveLength(1);
     expect(calls.filter((a) => /\b(try-)?restart\b/.test(a))).toEqual([]);
-    // ccrc.env is the operator's: sizing never writes it.
-    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/CCRC_TEST_HEAVY_SLOTS|CCRC_SESSION_SLICE/);
+    // ccrc.env is the operator's: sizing never writes it (defaults-1: its template names both, commented, setting nothing).
+    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/^\s*(CCRC_TEST_HEAVY_SLOTS|CCRC_SESSION_SLICE)/m);
   }, installBudgetMs(1) + scaled(30_000));
 
   it('a key pinned in ccrc.env keeps its value and its source', async () => {
@@ -200,10 +200,12 @@ describeLinux('ccrc sizing apply', () => {
     rmSync(join(home, 'systemctl-calls'), { force: true });
     const inSession = await runTty(home, ['apply'], { CLAUDECODE: '1' });
     expect(inSession.code).not.toBe(0);
-    expect(inSession.out).toMatch(/'ccrc sizing apply' is the operator's.*CLAUDECODE is set/);
+    // The refusal names the verb as the operator types it (review 5206 M-l): this installed box has `overlord` placed beside
+    // `ccrc`, so the name is the new one.
+    expect(inSession.out).toMatch(/'overlord sizing apply' is the operator's.*CLAUDECODE is set/);
     const piped = runPiped(home, ['apply']);
     expect(piped.code).not.toBe(0);
-    expect(piped.out).toMatch(/'ccrc sizing apply' is the operator's.*stdin here is not a terminal/);
+    expect(piped.out).toMatch(/'overlord sizing apply' is the operator's.*stdin here is not a terminal/);
     expect(existsSync(dotCcrc(home, 'sized.env'))).toBe(false);
     expect(systemctlCalls(home)).toEqual([]);
   }, installBudgetMs(1) + scaled(30_000));
@@ -257,4 +259,131 @@ describeLinux('a fresh install renders from what it sized', () => {
     const unit = readFileSync(join(home, '.config', 'systemd', 'user', 'ccd-graph-sweep.service'), 'utf8');
     expect(unit).toMatch(new RegExp(`^TimeoutStartSec=${Number(val('CCRC_GRAPH_BUDGET')) * 1200 + 600}$`, 'm'));
   });
+});
+
+// Wave 6: the minors of review 5206 (M-c to M-l; M-c is in sizing-layer.test.ts, M-f in the slice-limit pins, M-k in the
+// shellcheck baseline).
+const unitFile = (home: string, name: string): string => join(home, '.config', 'systemd', 'user', name);
+/** A directory of links to every command on `home`'s PATH except `jq`: a box that has no jq. */
+function pathWithoutJq(home: string): string {
+  const dir = join(home, 'nojq-bin');
+  mkdirSync(dir);
+  const seen = new Set<string>();
+  for (const d of (envOf(home).PATH ?? '').split(':')) {
+    let names: string[] = [];
+    try { names = readdirSync(d); } catch { continue; }
+    for (const n of names) {
+      if (n === 'jq' || seen.has(n)) continue;
+      seen.add(n);
+      try { symlinkSync(join(d, n), join(dir, n)); } catch { /* a name another link took */ }
+    }
+  }
+  return dir;
+}
+
+describeLinux('ccrc sizing: review 5206 minors, the rows', () => {
+  // M-d: both views redact a ccrc.env value the same way.
+  itInstalls(1)('--json redacts a ccrc.env value exactly as the text view does (M-d)', () => {
+    const home = installedNeverSized('ccrc-sizing-redact-');
+    appendFileSync(dotCcrc(home, 'ccrc.env'), 'CCRC_SWEEP_BATCH=https://user:hunter2secret@example.com/x\n');
+    const row = rowOf(shown(home), 'CCRC_SWEEP_BATCH');
+    const text = /^CCRC_SWEEP_BATCH +(\S+)/m.exec(runPiped(home, []).out)?.[1];
+    expect(text).toBeDefined();
+    expect(text).not.toContain('hunter2secret');
+    expect(row?.value).toBe(text);
+  });
+
+  // M-j: no jq is a refusal that names jq, in both views.
+  itInstalls(1)('a box with no jq refuses by name in the text view and in --json, never a silent empty (M-j)', () => {
+    const home = installedNeverSized('ccrc-sizing-nojq-');
+    const PATH = pathWithoutJq(home);
+    for (const args of [[], ['--json']]) {
+      const r = runPiped(home, args, { PATH });
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toMatch(/^sizing: jq is not installed/m);
+      expect(r.out).not.toMatch(/answered in a shape this verb does not read/);
+    }
+  });
+});
+
+describeLinux('ccrc sizing apply: review 5206 minors', () => {
+  // M-e: the graph sweep's unit is re-rendered by apply.
+  it('apply re-renders the graph sweep\'s unit from the sized budget (M-e)', async () => {
+    const home = installedNeverSized('ccrc-sizing-apply-graph-');
+    const unit = unitFile(home, 'ccd-graph-sweep.service');
+    writeFileSync(unit, read(unit).replace(/^TimeoutStartSec=.*$/m, 'TimeoutStartSec=1'));
+    const r = await runTty(home, ['apply']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/^sizing: re-rendered the graph sweep's unit$/m);
+    expect(read(unit)).toMatch(new RegExp(`^TimeoutStartSec=${Number(sizedValue('CCRC_GRAPH_BUDGET')) * 1200 + 600}$`, 'm'));
+  }, installBudgetMs(1) + scaled(30_000));
+
+  // M-g: the report says what the renderer renders.
+  it('a limit exported in the operator\'s shell is named as the source, and is what the drop-in carries (M-g)', async () => {
+    const home = installedNeverSized('ccrc-sizing-apply-env-');
+    const r = await runTty(home, ['apply'], { CCRC_SESSION_SLICE_MEMORY_MAX: '17G' });
+    expect(r.code, r.out).toBe(0);
+    expect(sliceValue(home, 'MemoryMax')).toBe('17G');
+    const line = r.out.split('\n').find((l) => l.startsWith('sizing: CCRC_SESSION_SLICE_MEMORY_MAX:'));
+    expect(line, r.out).toBeDefined();
+    expect(line).toMatch(/17G \(environment\)/);
+    expect(line).not.toMatch(/\(sized\.env\)/);
+  }, installBudgetMs(1) + scaled(30_000));
+
+  // M-h: the units come from the installed tree, not the tree the script runs from.
+  it('renders from the installed tree, not from the checkout it runs in (M-h)', async () => {
+    const home = installedNeverSized('ccrc-sizing-apply-tree-');
+    const tpl = join(treeRoot(home), 'deploy', 'systemd', 'app-claude-session.slice.d', 'limits.conf');
+    appendFileSync(tpl, '# only-in-the-checkout\n');
+    const r = await runTty(home, ['apply']);
+    expect(r.code, r.out).toBe(0);
+    expect(read(join(unitFile(home, 'app-claude\\x2dsession.slice.d'), 'limits.conf'))).not.toContain('only-in-the-checkout');
+  }, installBudgetMs(1) + scaled(30_000));
+
+  // M-i: the update lock.
+  it('refuses by name while an update holds ~/.ccrc/update.lock, and writes nothing (M-i)', async () => {
+    const home = installedNeverSized('ccrc-sizing-apply-lock-');
+    const holder = spawn(BASH, ['-c', 'exec 9>>"$1"; flock -n 9 || exit 7; echo held; sleep 120', 'holder', dotCcrc(home, 'update.lock')],
+      { env: envOf(home), stdio: ['ignore', 'pipe', 'ignore'] });
+    try {
+      await new Promise<void>((res, rej) => {
+        holder.stdout.once('data', () => res());
+        holder.once('exit', (c) => rej(new Error(`the lock holder exited ${c}`)));
+      });
+      const r = await runTty(home, ['apply']);
+      expect(r.code, r.out).not.toBe(0);
+      expect(r.out).toMatch(/sizing apply: an update or rollback holds ~\/\.ccrc\/update\.lock/);
+      expect(existsSync(dotCcrc(home, 'sized.env'))).toBe(false);
+    } finally { holder.kill(); }
+  }, installBudgetMs(1) + scaled(30_000));
+
+  it('a failure after the write says sized.env was written and the units were not all rendered, with the remedy (M-i)', async () => {
+    const home = installedNeverSized('ccrc-sizing-apply-reload-');
+    const bin = join(home, 'failing-systemctl');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'systemctl'), '#!/usr/bin/env bash\nexit 1\n', { mode: 0o755 });
+    const r = await runTty(home, ['apply'], { PATH: `${bin}:${envOf(home).PATH ?? ''}` });
+    expect(r.code, r.out).not.toBe(0);
+    expect(existsSync(dotCcrc(home, 'sized.env'))).toBe(true);
+    expect(r.out).toMatch(/sized\.env was written, but this run stopped before every unit was rendered.*run '(ccrc|overlord) sizing apply' again/);
+  }, installBudgetMs(1) + scaled(30_000));
+});
+
+// M-l: a refusal names the verb as typed, under the second name once it is proved on the box.
+describeLinux('the operator-only refusals name the verb as typed (M-l)', () => {
+  it('under overlord, sizing apply, setup and auth are refused under that name', () => {
+    const home = installedNeverSized('ccrc-sizing-names-');
+    const bin = join(home, '.local', 'bin');
+    mkdirSync(bin, { recursive: true });
+    for (const n of ['ccrc', 'overlord']) { try { rmSync(join(bin, n), { force: true }); } catch { /* absent */ } }
+    symlinkSync(ccrcIn(treeRoot(home)), join(bin, 'ccrc'));
+    symlinkSync('ccrc', join(bin, 'overlord'));
+    for (const [args, words] of [[['sizing', 'apply'], 'sizing apply'], [['setup'], 'setup'], [['auth', 'on'], 'auth on']] as const) {
+      const r = spawnSync(BASH, [CCRC(home), ...args], { env: envOf(home, { CLAUDECODE: '1' }), encoding: 'utf8', input: '' });
+      const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+      expect(r.status, out).not.toBe(0);
+      expect(out, words).toContain(`'overlord ${words}' is the operator's`);
+      expect(out, words).not.toContain(`'ccrc ${words}'`);
+    }
+  }, installBudgetMs(1) + scaled(30_000));
 });
