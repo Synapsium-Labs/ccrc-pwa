@@ -10,7 +10,7 @@ import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import { parseMarkdown } from '../src/lib/markdownParse';
 import { READER_BLOCKS_MAX_BYTES } from '../src/lib/readerLimits';
 import { answerRenderJob, type ReaderRenderOutcome, type ReaderRenderReply } from '../src/lib/readerRenderJob';
-import { collectMdBlocks, cutMarkdownText, MarkdownCutter, partText, splitMarkdownParts, splitMarkdownPartsAt, tailSafeStarts, type BlocksJob, type MdPart, type TextBlock } from '../src/docs/range/mdParts';
+import { collectMdBlocks, cutMarkdownText, MarkdownCutter, partText, splitMarkdownParts, splitMarkdownPartsAt, tailWalk, type BlocksJob, type MdPart, type TextBlock } from '../src/docs/range/mdParts';
 import { askLibrary, blocksOf } from './mdPartsJudge';
 
 /** The parts cover the text in order, and each part's text (its reopen and close counted) is at most `max` bytes. */
@@ -1243,6 +1243,21 @@ describe('older footnote shapes no longer show a comment at small part sizes (wa
     await holds('CRLF', text.replace(/\n/g, '\r\n'), small, ['PARAW', 'AFTERW']);
   });
 
+  it('md parts footnote residual (pinned): on the block path, a definition in a part without its reference is absent from that part (review 5545 F3, D-9509)', async () => {
+    // Class 10 of the parity plan names it: a part holds no definition its reference is not beside, so the library draws none there;
+    // the whole render and the file hold it. A part that carried its references would change what a part is (the coordinator's call
+    // 4550), so today's answer is pinned: when this goes red, the class has closed and the plan's words change with it.
+    const text = 'See[^1].\n\n' + 'Filler paragraph text here.\n\n'.repeat(30) + '[^1]: DEFW the definition.\n';
+    expect(shown(text, 'DEFW'), 'CONTROL: the whole draws the definition').toBe(1);
+    const { blocks, tailFrom } = await blocksOf(text);
+    expect(tailFrom).toBeNull();
+    for (const max of [60, 200, 400]) {
+      const parts = splitMarkdownPartsAt(text, max, blocks, tailFrom).parts;
+      coverByRule(text, parts, max);
+      expect(parts.reduce((a, p) => a + shown(partText(text, p), 'DEFW'), 0), `parts of ${max}: the definition is in no part`).toBe(0);
+    }
+  });
+
   it('md parts footnote code: indented code drawn out of a definition, after a detached paragraph (review 5545 F5)', async () => {
     const lead = 'lorem ipsum dolor sit amet\n\n'.repeat(20);
     const hid = Array.from({ length: 40 }, (_, i) => `    SECRETW section ${i}\n`).join('\n');
@@ -1455,9 +1470,25 @@ describe('the unread tail reads fences, walked openers and footnote labels as th
     });
   }
 
-  it('md parts tail fences: the second reading only takes safe starts away (the coordinator\'s call 4549, bound 1)', () => {
-    // Over the tail fixtures of this block and the three shapes above: every start the walk takes with both readings, it took with the
-    // line cutter's reading alone, so a part may show less than before wave 124, never more.
+  // Wave 124, ticket `x2-fu-footnote-definition-parted-from-reference` (review 5545 F2, the coordinator's call 4550, D-9509): a stretch
+  // that started at a comment line above a footnote definition held the definition without its reference, and the library dropped the
+  // definition from that part. Each was red on main b4cab22d44. The start now moves back to the safe line before it.
+  const P4: readonly (readonly [string, string, readonly string[]])[] = [
+    ['a one-line comment above the label line', 'para\n\nLEADW lorem ipsum dolor sit amet.\n\nSee[^1].\n\n<!-- notes -->\n[^1]: DEFW ' + 'the definition goes on. '.repeat(8) + '\n\nAFTERW end.\n\n' + filler, ['DEFW', 'LEADW', 'AFTERW', 'filler']],
+    ['a hidden comment above a long indented definition', 'para\n\nSee[^1].\n\n<!-- SECRETW -->\n[^1]: DEFW\n' + '    VISW line\n'.repeat(30) + '\n' + filler, ['DEFW', 'VISW', 'filler']],
+    // The reference sits in the stretch before (its own comment), so no safe line lies between: the stretch joins that one.
+    ['a reference in the stretch before', 'para\n\nSee[^1] <!-- a -->.\n\n<!-- notes -->\n[^1]: DEFW ' + 'the definition goes on. '.repeat(8) + '\n\nAFTERW end.\n\n' + filler, ['DEFW', 'AFTERW', 'filler']],
+  ];
+  for (const [name, text, visible] of P4) {
+    it(`md parts tail footnotes: a start whose paragraph holds a label line moves back, ${name} (wave 124, review 5545 F2)`, () => {
+      for (const eol of ['\n', '\r\n']) tailHolds(`${name} ${JSON.stringify(eol)}`, text.replace(/\n/g, eol), ['SECRETW'], visible);
+    });
+  }
+
+  it('md parts tail: wave 124 only takes safe starts away, and a kept stretch only grows (the coordinator\'s calls 4549 and 4550, bound 1)', () => {
+    // Over the tail fixtures of this block and the shapes above: every start the walk takes now, it took before wave 124 (the line
+    // cutter's fence reading alone, no label rule), and every stretch kept before lies inside one kept now, so the line cutter cuts at
+    // fewer places, and a part may show less than before, never more.
     const H = 'SECRETW line\n'.repeat(30);
     const fixtures: readonly string[] = [
       ...['```', '~~~'].flatMap((m) => [
@@ -1473,20 +1504,29 @@ describe('the unread tail reads fences, walked openers and footnote labels as th
       'para\n\n' + 'x <!-- a -->\n<!-- b\n\nz\n-->\n'.repeat(200) + '\nend\n',
       'para\n\nx <!-- a -->\n' + '```\n\n'.repeat(200),
       ...P3.map(([, t]) => t),
+      ...P4.map(([, t]) => t),
     ];
     let taken = 0;
+    let grown = 0;
     for (const base of fixtures) {
       for (const text of [base, base.replace(/\n/g, '\r\n')]) {
         for (const from of [0, text.indexOf('\n\n') < 0 ? text.indexOf('\r\n\r\n') + 4 : text.indexOf('\n\n') + 2]) {
-          const before = new Set(tailSafeStarts(text, from, text.length, true));
-          const after = tailSafeStarts(text, from, text.length, false);
-          for (const s of after) expect(before.has(s), `start ${s} of ${JSON.stringify(text.slice(0, 40))}, from ${from}: taken by both readings, not by one`).toBe(true);
-          taken += before.size - after.length;
+          const at = `${JSON.stringify(text.slice(0, 40))}, from ${from}`;
+          const before = tailWalk(text, from, text.length, true);
+          const after = tailWalk(text, from, text.length, false);
+          const was = new Set(before.safes);
+          for (const s of after.safes) expect(was.has(s), `start ${s} of ${at}: taken now, not before`).toBe(true);
+          taken += was.size - after.safes.length;
+          for (const b of before.spans) {
+            expect(after.spans.some((a) => a.start <= b.start && b.end <= a.end), `${at}: the stretch [${b.start}, ${b.end}) kept before lies in one kept now`).toBe(true);
+          }
+          if (JSON.stringify(before.spans) !== JSON.stringify(after.spans)) grown += 1;
         }
       }
     }
-    // CONTROL: the second reading takes some start away (the three shapes), so the comparison is not vacuous.
+    // CONTROLS: the second reading takes some start away, and some stretch grows (the shapes above), so neither check is vacuous.
     expect(taken, 'starts the second reading took away').toBeGreaterThan(0);
+    expect(grown, 'cuts whose stretches grew').toBeGreaterThan(0);
   });
 
   it('md parts tail: the walk stays linear with fences and openers on walked lines', () => {

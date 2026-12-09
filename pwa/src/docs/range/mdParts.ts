@@ -942,8 +942,15 @@ class BlockCutter {
    *
    *  One forward pass: each line is read once by the walk and by each reading, and the opener and closer searches only move forward, so
    *  the scan is linear in the tail; a tail with no opener costs one search. `safes`, for a test, receives every line the walk takes as
-   *  a safe start; `oneReading`, for a test only, reads A alone, as before wave 124. */
-  private tailSpans(from: number, to: number, safes?: number[], oneReading = false): { start: number; end: number }[] {
+   *  a safe start; `asBefore`, for a test only, walks as before wave 124 (reading A alone, and no label rule below).
+   *
+   *  A LABEL LINE MOVES A START BACK (wave 124, D-9509, ticket `x2-fu-footnote-definition-parted-from-reference`). A start that is
+   *  safe for its own line may begin a paragraph whose later line is a footnote definition's label (`[^`, column 0): the comment line
+   *  above a definition. A stretch from there holds the definition but not its reference, and the library drops the definition from that
+   *  part. Such a start is refused: the stretch starts at the safe line before it, or, with none since the last stretch ended, joins
+   *  that stretch. So a stretch only grows, and the walk stays one pass. A reference farther back than the safe line before stays
+   *  parted (the parity plan, class 10). */
+  private tailSpans(from: number, to: number, safes?: number[], asBefore = false): { start: number; end: number }[] {
     const t = this.text;
     const find = (s: string, at: number): number => {
       const i = at < to ? t.indexOf(s, at) : -1;
@@ -954,6 +961,8 @@ class BlockCutter {
     let open = find('<!--', from);
     if (open < 0) return out;
     let safe = from; // the latest line a kept stretch may start at, -1 for none since the last stretch ended
+    let prior = -1; // the safe line before `safe`, -1 for none since the last stretch ended
+    let para = false; // whether the walk is in the paragraph that starts at `safe` (no blank line since it)
     let blank = false; // whether the line before `off` is blank
     let inside = false; // whether a stretch is open
     let closed = 0; // in a stretch: the offset after its last closer, or past `to` while an opener has none
@@ -971,19 +980,35 @@ class BlockCutter {
       const lineTo = Math.min(next, to);
       const isBlank = BLANK_RE.test(content);
       const outside = fence === null && zone === null;
-      const outsideB = oneReading || (fenceB === null && zoneB === null);
+      const outsideB = asBefore || (fenceB === null && zoneB === null);
       const commented = inside && closed > off; // a comment the walk keeps is open where this line starts
       if (this.probe !== undefined) this.probe.chars += content.length;
+      if (isBlank) para = false;
       if (inside && isBlank && outside && off >= closed) {
         out[out.length - 1] = { start: out[out.length - 1]!.start, end: off };
         inside = false;
         safe = -1;
+        prior = -1;
+      }
+      // A label line in the paragraph that starts at `safe`: a stretch from there would part the definition from a reference above it,
+      // and the library would drop it (D-9509). The start moves back to the safe line before, or, with none since the last stretch ended,
+      // joins that stretch.
+      if (!asBefore && para && !isBlank && t.startsWith('[^', off)) {
+        para = false;
+        if (inside && out[out.length - 1]!.start === safe) {
+          if (prior >= 0) out[out.length - 1] = { start: prior, end: to };
+          else { out.pop(); out[out.length - 1] = { start: out[out.length - 1]!.start, end: to }; }
+        }
+        safe = prior;
+        prior = -1;
       }
       if (!inside) {
         if (off > from && blank && !isBlank && outside && outsideB) {
           const c = t.charCodeAt(off);
           if (c !== 32 && c !== 9 && c !== 58 && !t.startsWith('---', off) && !t.startsWith('[^', off)) {
+            prior = safe;
             safe = off;
+            para = true;
             safes?.push(off);
           }
         }
@@ -1004,7 +1029,7 @@ class BlockCutter {
       const before = fence === null && zone === null;
       ({ fence, zone } = stateAfter(fence, zone, content, list));
       list = listNext(list, before, { fence, zone }, content);
-      if (!oneReading && !commented) {
+      if (!asBefore && !commented) {
         if (this.probe !== undefined) this.probe.chars += content.length;
         // An item's fence ends with its item: a line left of the item's content column ends both, and is then read again.
         if (fenceB !== null && fenceB.list && !isBlank && indentOf(content) < itemColB) { fenceB = null; listB = 0; }
@@ -1020,11 +1045,11 @@ class BlockCutter {
     return out;
   }
 
-  /** Test hook (wave 124): every line the unread tail's walk takes as a safe start, with both readings or with reading A alone. */
-  safeStarts(from: number, to: number, oneReading: boolean): number[] {
+  /** Test hook (wave 124): every line the unread tail's walk takes as a safe start, and the stretches it keeps, now or as before. */
+  tailWalk(from: number, to: number, asBefore: boolean): { safes: number[]; spans: { start: number; end: number }[] } {
     const safes: number[] = [];
-    this.tailSpans(from, to, safes, oneReading);
-    return safes;
+    const spans = this.tailSpans(from, to, safes, asBefore);
+    return { safes, spans };
   }
 
   /** Whether `text.slice(a, b)` holds a comment opener, `<!--` (the conservative rule, wave 64). It reads the text, not the parse: an
@@ -1650,10 +1675,11 @@ export class MarkdownCutter {
   }
 }
 
-/** Test hook (wave 124, D-9508): every line the unread tail `[from, to)`'s walk takes as a safe start for a kept stretch, with both
- *  fence readings, or with the line cutter's reading alone (`oneReading`, the walk before wave 124). It cuts nothing. */
-export function tailSafeStarts(text: string, from: number, to: number, oneReading: boolean): number[] {
-  return new BlockCutter(text, 1, undefined).safeStarts(from, to, oneReading);
+/** Test hook (wave 124, D-9508, D-9509): every line the unread tail `[from, to)`'s walk takes as a safe start for a kept stretch, and
+ *  the stretches it keeps, as the walk is now or as it was before wave 124 (`asBefore`: the line cutter's fence reading alone, and
+ *  no label rule). It cuts nothing. */
+export function tailWalk(text: string, from: number, to: number, asBefore: boolean): { safes: number[]; spans: { start: number; end: number }[] } {
+  return new BlockCutter(text, 1, undefined).tailWalk(from, to, asBefore);
 }
 
 /** The Markdown parts of `text`, cut at the block boundaries of the shared library's own parse (`collectMdBlocks`), in parts of at
