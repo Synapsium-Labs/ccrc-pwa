@@ -82,6 +82,11 @@ then is the front page rewritten.*
 - **Left out on purpose:** the automatic switch at a limit, any link between a swap and a limit, and anything that
   reads as a way round a provider's usage limits. Overlord is described as running the real Claude Code under the
   user's own sign-in, never as a way to "use your subscription" somewhere else.
+- **The sign-in story names login lanes only** (owner, 2026-12-09: keep "the real", tell only login lanes as the
+  sign-in story, leave token lanes unmentioned). The README keeps "drives the real Claude Code, under your own
+  sign-in", and says nothing of lanes that run on a minted token. Lanes on an API key (OpenRouter, a compatible
+  endpoint) are not part of the sign-in story and stay in "Also in the box". The manual keeps its engineering
+  description, as D8 says.
 - **Comparisons** use one form only: "as of <month year> we found no other tool that …". The README names no other
   product.
 - The clone address is `https://github.com/Synapsium-Labs/overlord.git`, in the new README and in the manual's own
@@ -248,6 +253,8 @@ The owner ruled D1, D2 and D8 on 2026-12-09 and approved the spec with D3 to D7 
 - A move between accounts is told only as swapping a session to another lane; the automatic switch at a limit stays
   out (owner, 2026-12-08 and 2026-12-09). The manual and `CLAUDE.md` keep describing what the code does.
 - "Overlord ADE" only as the H1, and the clone address fixed.
+- The sign-in line keeps "the real", and the sign-in story names login lanes only; token lanes go unmentioned
+  (owner, 2026-12-09).
 - The draft README in §3, and D3 to D7 (owner, 2026-12-09).
 
 ### Waiting on you
