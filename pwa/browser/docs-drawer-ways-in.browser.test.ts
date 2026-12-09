@@ -1196,6 +1196,21 @@ it('the reader clears the pin after a height-only resize while at rest', async (
   }, { height: 568 });
 }, T);
 
+// The reader's lower floor (D-9286): below 8rem of room the frame keeps 8rem, the overlap at the end its stated residual. At
+// 844×240 the drawer opens expanded (no rest stop) on a body of about 172 px, so the room is under 128 px (review 5038 A1).
+it('below 128 px of room the reader keeps its 8rem floor: 844×240 expanded', async () => {
+  await withSession({ width: 844, skin: INSTRUMENT, theme: 'light' }, async ({ page }) => {
+    await openDrawer(page, refLink(page));
+    await waitStop(page, 'expanded');
+    const room = await page.locator(`${PANEL} .sheet-body`).evaluate((el) => parseFloat(el.style.getPropertyValue('--docs-drawer-reader-room')));
+    const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    expect(room, 'the measured room is under 8rem').toBeLessThan(8 * rem);
+    expect(room, 'the room was measured').toBeGreaterThan(0);
+    const frame = page.locator(`${PANEL} .docs-reader iframe`);
+    expect((await frame.boundingBox())?.height, 'the frame keeps its 8rem floor').toBeCloseTo(8 * rem, 0);
+  }, { height: 240 });
+}, T);
+
 it('forward Tab into the short reader reveals its top row under the pin at 320×568 rest', async () => {
   await withSession(LINE_VIEWS[0]!, async ({ page }) => {
     await openDrawer(page, refLink(page));
