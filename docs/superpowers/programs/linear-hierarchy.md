@@ -73,7 +73,8 @@ They decide every question the plan leaves open.
 | 8 | team and workspace mapping (spec §3.1): the project row's workspace, the pass over workspace and key pairs, attached issues as evidence (built, off), a coordinator's suggestion, the Overlord's link as a call made for the operator, the console | D-8808, D-8809 | #3123 | **merged** 2026-11-21 as `6c3ea2c55` (head `dbc6483eb`, by the merge queue; run 2862 closed done): three review rounds (2971, 2997, 3020); accepted at the cap, migration **116**; six follow-up tickets, one dropped as built |
 | 9 design | automatic ticket creation and team rollout | — | #3887 | **merged** 2026-11-30 as `7c57c57584`; rollout records problems without pausing |
 | 9 tickets | `w9-auto-ticket`: switch, unticketed pull requests and review notes | D-9205 to D-9208 | #3917 | **merged** 2026-12-01 as `8169ea24d3` at reviewed head `5045b3b715`; run 4388 closed done, `auto-ticket-landed` met; migration slot **146**, after Flows at **145** |
-| 9 rollout | `w9-auto-rollout`: automate the other teams after the pilot report | — | #3952 | **merged** 2026-12-08 as `25877693ad` (head `17a34661b4`; run 4498 closed done 2026-12-09); `auto-rollout-landed` stays open until a team migrates live (call 4543). History: review 4530 returned five findings; review 4544 accepted the fix with a reporting limit (call 2563). Review 4557 accepted the merge resolution at `d656242351` (call 2595). The first queue run failed `test (pwa)`; the one guarded retry (call 2599) passed PWA and failed `test (server)`. Server investigation found the identical assertion on an earlier queue run without rollout code. #3961 and #3970 landed first, taking schema slots 148 and 149. The unchanged draft still has six measured conflicts with main. Item 825 authorized one scoped repair and an independent review. The repair landed at `17a34661b4` (migration slot 168, the summary raised as O8, three test fixtures; green on CI run 48096166179). Review 5444 accepted it with D-9492 to D-9494 (call 4326). Follow-ups D-9492 to D-9494: run 5575 (`w9-rollout-followups`) |
+| 9 rollout | `w9-auto-rollout`: automate the other teams after the pilot report | — | #3952 | **merged** 2026-12-08 as `25877693ad` (head `17a34661b4`; run 4498 closed done 2026-12-09); `auto-rollout-landed` stays open until a team migrates live (call 4543). History: review 4530 returned five findings; review 4544 accepted the fix with a reporting limit (call 2563). Review 4557 accepted the merge resolution at `d656242351` (call 2595). The first queue run failed `test (pwa)`; the one guarded retry (call 2599) passed PWA and failed `test (server)`. Server investigation found the identical assertion on an earlier queue run without rollout code. #3961 and #3970 landed first, taking schema slots 148 and 149. The unchanged draft still has six measured conflicts with main. Item 825 authorized one scoped repair and an independent review. The repair landed at `17a34661b4` (migration slot 168, the summary raised as O8, three test fixtures; green on CI run 48096166179). Review 5444 accepted it with D-9492 to D-9494 (call 4326). Follow-ups D-9492 to D-9494: run 5575 (`w9-rollout-followups`), merged as #4633 (row below) |
+| 9 rollout follow-ups | `w9-rollout-followups`: Put back only on an applied or failed migration (D-9492, D-9518), the O8 note (D-9493), the 0.2 edited-by-hand bound (D-9494) | D-9515 to D-9518 | #4633 | **merged** 2026-12-09 as `13e5d40fba` (head `15a10289b9`, by the merge queue after one flake ejection; run 5575 closed done): reviews 5599, 5611 and 5618; landed at the cap with five minors, four carried as follow-ups. [Task note](linear-hierarchy/w9-rollout-followups.md) |
 
 ## Decisions & deviations
 
@@ -206,6 +207,30 @@ They decide every question the plan leaves open.
   "after a clean report", wording from before the 2026-11-30 ruling (call 4595). A first retitle of 88 characters
   failed the Linear sync with `linear-invalid`; it now reads "The first team after the pilot migrates by itself"
   (plan put; no other plan object changed).
+- **2026-12-09 — the rollout follow-ups landed (calls 4622, 4640, 4651, 4654 and 4663).** Run 5575 built D-9492 to
+  D-9494 on #4633. The [task note](linear-hierarchy/w9-rollout-followups.md) records what changed and what was measured,
+  and the plan `docs/superpowers/plans/2026-12-09-linear-automation-w9-rollout-followups.md` defines D-9515 to D-9518.
+  - Review 5599 (round 1) found that the hand-edited hold stopped every later workspace while it waited for a deferred
+    peer's share read. Call 4622 sent it back: the held workspace is passed over, as a deferred-only workspace is, and
+    later workspaces go on (D-9517). The one summary at the end still waits while the hold stands.
+  - **A correction to this coordinator's reading.** The hold was first read as lasting about seven hours, the sum of the
+    share retry ladder with its 6-hour rung. The ladder bounds attempts, not clock time: the fourth attempt is a final
+    `unmeasured`, so only the 5, 15 and 60 minute rungs wait. That is about 80 minutes by default, and at most about 180
+    minutes when each refusal carries a Retry-After at its cap. The held team can wait longer while later workspaces'
+    migrations run, or when a peer that becomes ready later starts a fresh ladder. No code changed for this.
+  - Review 5611 (round 2) found F1: a settled report on a `failed` migration lost Put back in the console, though the
+    server admits it and the summary links it. Call 4640 ruled that the console follow the server (D-9518; the parent
+    plan's P13 carries a dated amendment). F6 was ruled a known limit: the console reads only the report's own
+    migration, and the server's `migration-in-flight` refusal is the authority. Call 4651 opened round 3, scoped to the
+    fixes.
+  - Review 5618 (round 3 of 3) found five minors and nothing blocking. Call 4654 landed #4633 with them as known limits.
+    F1 (three comments and one test sentence still say Put back draws only at `applied`), F2 (no item-page route case
+    with a `failed` migration, and the "draws nothing" loop omits `proposing`, `approved` and `applying`), F4 (the task
+    note's D-9492 "Pinned by" cell) and F5 (the note and D-9516 still say two order cases changed) are follow-ups. F3
+    (three older `rolloutStep` cases use the default share, above the bound) is left as it is: every assertion holds.
+  - The merge queue ejected #4633 once: its queue run failed one browser timing test of the Docs reader frame, which the
+    PR does not touch, while every server test passed. Call 4663 re-enqueued it at the same head, and the next queue run
+    passed. #4633 merged as `13e5d40fba` at `15a10289b9`; run 5575 closed done after the PR read MERGED at that head.
 - **2026-12-02 — keep Linear write attribution at the Kit gateway boundary (call 2780).** The shared proxy entry is
   the right seam, but the packet moved attribution outside the existing HTTP deadline. Asked for a revised packet
   that preserves that deadline and the route contract. Keep the write policy and journal unchanged; recommend verified
@@ -599,15 +624,15 @@ Reviewers of every wave get these.
 
 ## Next-wave brief
 
-Run 5575 (`w9-rollout-followups`) was dispatched on 2026-12-09 to worker `ccrc-pwa-linear-w9-followups`. Its plan is
-`docs/superpowers/plans/2026-12-09-linear-automation-w9-rollout-followups.md`, written by this coordinator as commit
-`ad055f45be` on branch `plan/linear-hierarchy-w9-followups`. The worker cherry-picks it into its own PR, so the plan does
-not ride this ledger PR. Tasks: Put back only on an applied migration (D-9492), the O8 note (D-9493) and the 0.2
-edited-by-hand bound (D-9494). Block D-9515 to D-9518. Route: Opus at high effort, Sonnet subagents at high effort,
-workflow off. **Call 4598** ranks a team above the bound after every other ready team in its workspace, `unmeasured`
-included, as spec §3 says ("waits until every other team in its workspace is done"). Call 2497's "an unmeasured share
-ranks last" was written before the bound existed: it keeps an unmeasured team eligible. It does not place that team
-after a hand-edited one. The reviewer should read the two together.
+No run is open. Run 5575 (`w9-rollout-followups`) landed as #4633 on 2026-12-09 and closed done. Waves left: 2 to 4
+(the pilot and the rollout, each with its review rounds), and both wait on the operator's go in the console.
+
+The next run in the rollout epic also takes review 5618's four carried minors: F1 (reword the three comments and one test
+sentence that still say Put back draws only at `applied`), F2 (an item-page route case with a `failed` migration, and a
+"draws nothing" loop over every migration state other than `applied` and `failed`), F4 (the task note's D-9492 "Pinned
+by" cell) and F5 (the note's and D-9516's "two order cases"). They are words and tests, with no behaviour change. F3 is
+ruled left as it is. Call 4598 and call 2497 are to be read together, as before: an unmeasured share keeps a team
+eligible; it does not place that team after a hand-edited one.
 
 The rollout itself is merged but has not migrated a team live. No other team starts until the pilot report reaches the
 operator and is marked done, and the pilot waits on the operator's go in the console. After that, the server's
