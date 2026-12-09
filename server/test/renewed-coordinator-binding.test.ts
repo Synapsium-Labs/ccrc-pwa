@@ -15,7 +15,7 @@ import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { generationsPass, type EmptyTries, type GenerationsDeps, type RegistryFacts } from '../src/continuity/generationsLane.js';
 import { genExpectOf, type MintInput } from '../src/continuity/continuityStore.js';
-import { STRANDED_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
+import { STRANDED_ITEM_SOON_LABEL, UNCHECKED_ITEM_SOON_LABEL, uncheckedItemTitle } from '../src/continuity/renewalFeed.js';
 import { snapshotFactsJson } from '../src/continuity/card.js';
 import type { CardFacts } from '../../shared/continuity-card.js';
 import { fakeTime, FAKE_T0, type FakeTime } from './fakeTime.js';
@@ -48,6 +48,8 @@ interface Fixture {
   /** The row incarnation the coordinator's next start reports (R1; null for a start recorded before the field existed). */
   row: string | null;
   pass(): ReturnType<typeof generationsPass>;
+  /** The titles of the server's neutral items (`UNCHECKED_ITEM_SOON_LABEL`), oldest first. */
+  unchecked(): string[];
   /** A pass whose registry could not be listed (`registry: null`). */
   passUnlisted(): ReturnType<typeof generationsPass>;
   start(source: string, uuid: string, sessionId?: string): number;
@@ -70,7 +72,7 @@ function fixture(): Fixture {
   const t = fakeTime({ wallMs: FAKE_T0, monoMs: 1_000 });
   const logs: string[] = [];
   const registry: RegistryFacts[] = [
-    { id: COORD, uuid: U1, lane: 'lane-a', child: { kind: 'none' } },
+    { id: COORD, uuid: U1, lane: 'lane-a', child: { kind: 'none' }, incarnation: { kind: 'measured', incarnation: R1 } },
     { id: OTHER, uuid: U3, lane: 'lane-b', child: { kind: 'none' } },
   ];
   let retried = new Set<number>();
@@ -118,6 +120,8 @@ function fixture(): Fixture {
       "SELECT why, session, sessionUuid, detail FROM programme_events WHERE program = ? AND edge = 'coordinator' ORDER BY id",
     ).all(program) as { why: string; session: string | null; sessionUuid: string | null; detail: string | null }[],
     stranded: () => (f.s.db.prepare('SELECT title FROM operator_items WHERE soonLabel = ? ORDER BY id').all(STRANDED_ITEM_SOON_LABEL) as
+      { title: string }[]).map((i) => i.title),
+    unchecked: () => (f.s.db.prepare('SELECT title FROM operator_items WHERE soonLabel = ? ORDER BY id').all(UNCHECKED_ITEM_SOON_LABEL) as
       { title: string }[]).map((i) => i.title),
   };
   const first = f.open(1, U1);
@@ -337,6 +341,7 @@ describe('(g) the registry row: a seat moves, a re-created row under the same se
     const f = fixture();
     firstGeneration(f);
     f.row = R2;
+    f.registry[0] = { ...f.registry[0]!, incarnation: { kind: 'measured', incarnation: R2 } };
     f.renew(U2);
     f.pass();
     f.read(U2);
@@ -348,6 +353,7 @@ describe('(g) the registry row: a seat moves, a re-created row under the same se
     expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
     expect(rebinds(f)).toHaveLength(0);
     expect(f.stranded()).toEqual([]);
+    expect(f.unchecked()).toEqual([]);
   });
 
   it('a crash respawn on the same row starts under a new uuid and, once it reads its card, the binding follows', () => {
@@ -364,7 +370,7 @@ describe('(g) the registry row: a seat moves, a re-created row under the same se
   });
 
   for (const which of ['the bound conversation\'s', 'the new conversation\'s'] as const) {
-    it(`a start recorded with no row incarnation (${which}) is no lineage: the binding stays, and once the walk ends its item is raised`, () => {
+    it(`a start recorded with no row incarnation (${which}) is no lineage: the binding stays, and once the walk ends the neutral item asks the operator to check`, () => {
       const f = fixture();
       if (which === 'the bound conversation\'s') f.row = null;
       firstGeneration(f);
@@ -376,7 +382,9 @@ describe('(g) the registry row: a seat moves, a re-created row under the same se
       expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
       expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
       expect(rebinds(f)).toHaveLength(0);
-      expect(f.stranded()).toEqual([`Programme ${PROG} is still bound to an earlier conversation of ${COORD} (${U1})`]);
+      // The server cannot show the bound conversation is this workspace's: the item recommends no Hand over.
+      expect(f.stranded()).toEqual([]);
+      expect(f.unchecked()).toEqual([uncheckedItemTitle(PROG, COORD, U1)]);
     });
   }
 });
