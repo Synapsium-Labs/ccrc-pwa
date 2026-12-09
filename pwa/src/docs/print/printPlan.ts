@@ -9,7 +9,9 @@
 // The plan is `{ parts, line, notice }`: the print view's inputs. `null`: nothing is published, so there is no print view and the
 // browser prints the page as it is. With nothing prepared at all the plan is the one line "Docs is preparing this page for
 // print; print again in a moment."; a part not yet prepared, beside a prepared one, prints as its plain text under
-// `PRINT_NOT_READY`.
+// `PRINT_NOT_READY`. A part of a Markdown text in parts that begins inside a comment an earlier part opens (the line cutter can cut
+// there) prints as its plain text under `PRINT_PART_IN_COMMENT`, prepared or not: rendered alone it would show what the whole document
+// hides (ticket x2-fu-plain-view-print-comments, `printComments.ts`).
 //
 // THE WHOLE-PRINT CEILING (D-9163). A document in parts prints every part (PL3) only while the prepared trees hold at most
 // `PRINT_WHOLE_MAX_ELEMENTS` elements; above it the plan holds the part on screen alone, with `notice` saying so and how to print the
@@ -25,7 +27,8 @@ import type { DocsVisit } from '../useDocsVisit';
 import type { PrintPart } from './preparePrint';
 import type { PrintSource } from './printSource';
 import { leafPrintTree } from './printTree';
-import { PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_TOO_LONG } from './printWords';
+import { partsInComment } from './printComments';
+import { PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PART_IN_COMMENT, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_TOO_LONG } from './printWords';
 
 /** One slot a part; `null` while the part is not prepared. */
 export type Prepared = readonly (PrintPart | null)[];
@@ -126,7 +129,21 @@ export function printPlanFor(source: PrintSource | null, prepared: Prepared): Pr
   if (leaf !== null) return withinCeiling(source, leaf);
   const texts = source.kind === 'markdown' ? [source.text] : source.kind === 'markdown-parts' ? source.parts : [];
   if (!texts.some((_, k) => (prepared[k] ?? null) !== null)) return { parts: [], line: PRINT_PREPARING_LINE, notice: null };
-  return withinCeiling(source, texts.map((text, k): PrintPart => prepared[k] ?? { kind: 'plain', text, why: PRINT_NOT_READY }));
+  const inComment = source.kind === 'markdown-parts' ? commentMarks(source.parts) : [];
+  return withinCeiling(source, texts.map((text, k): PrintPart => (inComment[k] === true
+    ? { kind: 'plain', text, why: PRINT_PART_IN_COMMENT }
+    : prepared[k] ?? { kind: 'plain', text, why: PRINT_NOT_READY })));
+}
+
+/** `partsInComment` once per cut: a cut's parts are one array for its life (a new cut is a new array), and the plan is asked on every render. */
+const commentMarksOf = new WeakMap<readonly string[], readonly boolean[]>();
+function commentMarks(parts: readonly string[]): readonly boolean[] {
+  let marks = commentMarksOf.get(parts);
+  if (marks === undefined) {
+    marks = partsInComment(parts);
+    commentMarksOf.set(parts, marks);
+  }
+  return marks;
 }
 
 /** Every part when the whole print is at most `PRINT_WHOLE_MAX_ELEMENTS` elements (PL3); above it, the part on screen alone (`source.at`)

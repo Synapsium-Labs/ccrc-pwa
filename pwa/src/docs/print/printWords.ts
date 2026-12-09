@@ -10,6 +10,10 @@ import type { ReaderRenderOutcome } from '../../lib/readerRenderJob';
 /** The sentence of a part that was not ready within `PRINT_WAIT_MS` (spec 4.6: Print waits at most 10 s a part). */
 export const PRINT_NOT_READY = 'This part was not ready in time to print.';
 
+/** The sentence of a part that begins inside a comment an earlier part opens, so it prints as its plain text, never rendered alone,
+ *  where it would show text the whole document hides (ticket x2-fu-plain-view-print-comments, `printComments.ts`). */
+export const PRINT_PART_IN_COMMENT = 'This part begins inside a comment that an earlier part opens, so it prints as plain text.';
+
 /** The one line the print view holds when Print is asked before any part of the page is ready (spec 4.6: Ctrl+P with no tree ready). */
 export const PRINT_PREPARING_LINE = 'Docs is preparing this page for print; print again in a moment.';
 /** What Print says when the document is too long to print whole (`printPlan.ts#PRINT_WHOLE_MAX_ELEMENTS`): the view holds the part on
