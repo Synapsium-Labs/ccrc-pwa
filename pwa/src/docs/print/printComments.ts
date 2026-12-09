@@ -15,22 +15,32 @@
 //     nothing: a cutter's fence reopen line copies the first word of the opener's info string, which may hold `-->`.
 //   - The cut between two parts is OPEN when an opener is pending there and a closer that may end it comes later in the text. Both
 //     parts beside an open cut are marked. An opener that no closer follows marks nothing: the library shows it as text in the whole
-//     render too.
+//     render too, as each part alone does.
 //   - A part after the first that holds an opener with a closer after it is marked too, even when the comment closes inside it: alone,
-//     a part's start can be read in another context than in the whole (a fence the cutter reopens that the library never opened, a
-//     list item's indented line read as indented code, a code span whose first backtick the cut took away), and in that context the
-//     comment's text shows. The first part starts where the whole text does, so a comment closed inside it hides there too.
-// What it guarantees: no part the rule leaves unmarked shows, rendered alone, a word of a comment the whole text's render hides. The
+//     a part's start can be read in another context than in the whole, and in that context the comment's text shows. The first part
+//     starts where the whole text does, so a comment closed inside it hides there too.
+// Why each clause, by the shapes that leak without it (each is a case in the test file). Open cuts alone leak in the four F3 shapes
+// of review 5542 (a fence under a list item, a list item's fence closed four or five columns in, an unclosed fence that ends with
+// its item, front matter holding a fence-looking line) and in four where a part alone has another context (a fence the cutter
+// reopens after a comment that held its opener line, a list item's comment indented four columns, which alone is indented code, a
+// code span whose first backtick the cut took away, a fence a lone carriage return closed): the clause for a later part holding a
+// whole comment closes all eight. Without the fence-run clause two shapes leak: a reopened fence whose info string holds `-->`, after
+// a lone carriage return closed it for the library, and one whose opener line a comment held. Without the overlap rule, `<!-->`
+// after a false opener leaks the inline comment it opens.
+// What it costs, measured: a part is marked whenever a comment, or text that only looks like one, may be involved. Review 5542's F5
+// document (an opener in inline code, then about 4.4 MiB of prose) marks 0 of its 9 parts; the same with one closed comment at its
+// end marks 9 of 9, because the false opener stays pending until that closer.
+// What it guarantees: no part the rule leaves unmarked shows, rendered alone, text of a comment the whole text's render hides. The
 // library hides a block comment from its opener to the first `-->` at or after it, an inline one from its opener to the first `-->`
 // after the opener's four characters (`blockComment` and `safeInlineHtml` in its `allowlist.js`), so a hidden span never runs past
 // the first closer after its opener's four characters: a cut inside such a span is open, and every other span lies in a part the
 // rule marks or in the first part. The cases in `pwa/test/print-comments.test.ts` hold it end to end, through the real cutters, the
 // render job and the plan.
-// What it costs: a part is marked whenever a comment, or text that only looks like one (`<!--` in code, a `-->` on a fence line),
-// may be involved; the plain view shows the same text as plain text, so nothing is lost but the formatting of those parts.
-// Residuals: none known for comments. Text the whole render hides that is not a comment is not this rule's: a link reference
-// definition at the start of a part cut inside a list item prints as indented code, as the parts view shows it (the line cutter's
-// residual class 5, `mdParts.ts`).
+// A marked part prints as the plain view shows it, so nothing is lost but its formatting. Residuals: none known for comments. Beside
+// it, one that is not a comment and not this rule's: a link reference definition prints as indented code when a part the line cutter
+// cut inside a list item starts with it (alone, the part has lost its item), as the parts view shows it. Measured on one shape (a
+// list item, ten paragraphs indented two columns, a definition indented four, ten more paragraphs) at every part size from 24 to
+// 160 bytes: 30 of 35 cuts. It is the line cutter's residual class 5 (`mdParts.ts`), pinned as today's behaviour by a case.
 // Why a reader beside `pwa/src/docs/range/` (legitimately different, not a second parser): the cutters decide where a part ends;
 // this decides how a part prints, and reads no grammar of its own, only the two tokens. What it depends on in the cutters as they are: a `-->` a cutter adds at a part's end is
 // followed by `<!--` at the next part's start (the comment cutter's close and reopen lines). The end-to-end cases guard that.

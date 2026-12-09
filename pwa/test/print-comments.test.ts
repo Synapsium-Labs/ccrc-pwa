@@ -314,6 +314,29 @@ describe('end to end: no part the plan prints as a tree shows what the whole tex
   });
 });
 
+describe('what the rule leaves unmarked, read from the render', { timeout: 600000 }, () => {
+  it('an opener that no closer follows marks nothing: the whole text\'s render shows its text too, as each part alone does', () => {
+    const texts = ['a\n\n<!-- sec80 opened\n\n', 'sec81 after it\n\n', 'end sec82\n'];
+    const text = texts.join('');
+    expect(partsInComment(texts)).toEqual([false, false, false]);
+    expect(wholeWords(text), 'the whole shows the opener\'s line and what follows').toEqual(new Set(['sec80', 'sec81', 'sec82']));
+    expect(texts.map((t) => [...treeWords(printOf(t))]), 'each part alone shows the same words').toEqual([['sec80'], ['sec81'], ['sec82']]);
+    expect(judge(text, texts)).toEqual({ leaks: [], alone: [] });
+  });
+
+  it('today\'s behaviour, the line cutter\'s residual class 5 and not this rule\'s: a link reference definition that starts a part cut inside a list item prints as indented code', () => {
+    // The shape measured in fix round 1: alone, the part has lost its list item, so the definition's line, indented four columns, is
+    // indented code. A cutter that keeps the item's context flips this case on purpose.
+    const text = '- item\n\n' + Array.from({ length: 10 }, (_, i) => `  para ${i}\n\n`).join('') + '    [sec90]: http://example.com/x\n\n'
+      + Array.from({ length: 10 }, (_, i) => `  more ${i}\n\n`).join('');
+    expect(wholeWords(text).has('sec90'), 'the whole hides the definition').toBe(false);
+    const s = lineSweep(text);
+    const leakingCuts = new Set(s.leaks.map((l) => l.split(',')[0])).size;
+    expect(s.leaks.every((l) => l.endsWith(': sec90'))).toBe(true);
+    expect({ cuts: s.cuts, leakingCuts }, 'as measured: 30 of the 35 cuts print the definition').toEqual({ cuts: 35, leakingCuts: 30 });
+  });
+});
+
 describe('the cost of failing closed', () => {
   it('an opener in inline code, then about 4.4 MiB of prose and no closer: nothing is marked (the review\'s F5 document)', () => {
     const para = 'Prose with no comment at all, a line of ordinary words to fill the document.\n\n';

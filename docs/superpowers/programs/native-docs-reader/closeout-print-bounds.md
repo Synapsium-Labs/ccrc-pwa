@@ -147,15 +147,20 @@ starts after its four characters ends it; a cut is open when an opener is pendin
 and both parts beside it are marked; a part after the first that holds an opener with a closer after it is marked too; and a `-->`
 after a run of three backticks or tildes on its line ends nothing. The library hides a comment from its opener up to the first
 `-->` after it at the latest (`blockComment` and `safeInlineHtml`), so no hidden span crosses an unmarked cut, and every other span
-lies in a marked part or in the first part, which starts where the whole text does. Known residuals for comments: none.
+lies in a marked part or in the first part, which starts where the whole text does. The invariant: no part the plan leaves unmarked
+shows, rendered alone, text of a comment the whole render hides. Known residuals for comments: none. Beside it, one that is not a
+comment and not this rule's (below, "Not a comment").
 
 **Why not the narrower rule the fix round recommended** (mark a part when a comment is open at its start or at its end). Measured
 end to end, it still leaks in every F3 shape and in four more where a part alone is read in another context than in the whole: a
 fence the cutter reopens after a comment that held its opener line, a list item's comment indented four columns (alone, indented
 code), a code span whose first backtick the cut took away, and a fence a lone carriage return closed. In each the comment closes
-inside the part, so no cut is open; alone, its text shows. Hence the clause that marks a later part holding a whole comment. The
-fence-run clause closes one more leak, a cutter's reopen line that copies `-->` from the opener's info string. And an opener that
-no closer follows marks nothing, because the whole render shows it as text too.
+inside the part, so no cut is open; alone, its text shows. Hence the clause that marks a later part holding a whole comment, which
+closes those eight. Without the fence-run clause two shapes leak, both a cutter's reopen line that copies `-->` from the opener's
+info string: a fence a lone carriage return closed for the library, and a fence whose opener line a comment held. Without the
+overlap rule, `<!-->` after a false opener leaks the inline comment it opens. The coordinator accepted this wider rule (call 4474).
+And an opener that no closer follows marks nothing, because the whole render shows its text too, as each part alone does; a case
+renders the whole and each part for that shape.
 
 **Tests**, `pwa/test/print-comments.test.ts`, 37 cases. The end-to-end cases cut each shape with the real line cutter at every part
 size from 24 to 160 bytes (the block cutter for its own case, and the real part size for the 2.2 MiB fixture), prepare every part
@@ -176,9 +181,13 @@ closer. That over-marking stays.
 run on the fleet box (load 13 to 20): a 30 MiB single line behind `~~~ `, the first round's rule 3.2 to 4.0 s and +524 to 529 MiB
 of heap, the new one 0.88 to 0.92 s and 0 MiB; 30 MiB of plain text or prose, about 1 s each, either rule.
 
-**Not a comment.** Text the whole render hides that is not a comment is not this rule's: a link reference definition at the start
-of a part cut inside a list item prints as indented code (measured: 30 of 35 line cuts of one such shape), as the parts view shows
-it (the line cutter's residual class 5, `mdParts.ts`).
+**Not a comment.** One residual is left beside the invariant, and it is not this rule's: a link reference definition prints as
+indented code when a part the line cutter cut inside a list item starts with it (alone, the part has lost its item), as the parts
+view shows it. Measured on one shape (a list item, ten paragraphs indented two columns, a definition indented four columns, ten
+more paragraphs) at every part size from 24 to 160 bytes: 30 of the 35 cuts print the definition. It is the line cutter's residual
+class 5 (`mdParts.ts`, and the parity plan's "The cutter's residuals"); a case pins it as today's behaviour, so a cutter fix flips
+it on purpose. The coordinator carries it under class 5; a rule that read list context would be the second grammar this round
+removed.
 
 **A reader beside `pwa/src/docs/range/`.** It is legitimately different, not a second parser: the cutters decide where a part
 ends, this decides how a part prints, and it reads no grammar. It depends on one thing in the cutters as they are: a `-->` a cutter
