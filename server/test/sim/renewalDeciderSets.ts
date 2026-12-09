@@ -650,7 +650,7 @@ export const GEN_RULES: readonly Rule[] = [
   { why: 'draining, drained: the checkpoint is assembled and the note asked for', st: ['draining'], ev: (e) => e.kind === 'drained',
     then: () => ({ state: 'checkpointed', actions: ['assemble-checkpoint', 'ask-handover'] }) },
   { why: 'draining "120": a failure before the first half (active if proven, else degraded with an item)', st: ['draining'], ev: (e) => e.kind === 'deadline', then: BACK },
-  { why: 'checkpointed: the note, or "60, then clearing without the note"', st: ['checkpointed'],
+  { why: 'checkpointed: the note, or "180 (60 before wave 357), then clearing without the note"', st: ['checkpointed'],
     ev: (e) => e.kind === 'handover' || e.kind === 'deadline', then: () => ({ state: 'clearing', over: { tries: 1, hostEnded: false }, actions: ['renew'] }) },
   { why: 'the coordinator\'s ruling F13 on review 2149: a live walk whose row is switched off ends at once, degraded after the first half',
     st: ['draining', 'checkpointed', 'clearing', 'carded', 'probing'], ev: (e) => e.kind === 'disarmed', when: (g) => g.hostEnded, then: DEGRADE },

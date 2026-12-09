@@ -561,6 +561,37 @@ describe('the renewal act, live (Task 4)', () => {
     expect(cp?.handover ?? '').toContain('second');
   });
 
+  it('wave 357, fixes F and G: a later walk that writes no note seals none; the earlier walk\'s note stays outside the window', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    const soft = (): void => { f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall()); };
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
+    soft();
+    await f.cycle(() => hardCap());
+    f.t.advance(5_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'first walk' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    await f.cycle(() => hardCap());
+    expect(f.gen()).toMatchObject({ state: 'active' });
+    // The hold-off runs out (as it does in observed time: at least HOLD_OFF_MS after the failure), and the second walk waits
+    // out checkpointed's whole deadline with no note.
+    f.t.advance(HOLD_OFF_MS);
+    f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(g.id);
+    soft();
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(STATE_DEADLINE_S.checkpointed * 1000 - 1_000);
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.host.answers = [];
+    f.t.advance(1_000);
+    await f.cycle(() => hardCap());
+    expect(f.host.renews).toHaveLength(2);
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
+    expect(cp).toBeDefined();
+    expect(cp!.handover ?? '').not.toContain('first walk');
+  });
+
   it('a restarted Overlord\'s notes (keyed by its session id) reach its seal (review 2349 F2)', async () => {
     const f = await atRest();
     const g = f.gen();
@@ -1219,7 +1250,7 @@ describe('wave 357, fix B: the first prompt is typed once', () => {
 });
 
 describe('wave 356, cause B: a lost answer re-measured at the clearing deadline (1046)', () => {
-  /** The recorded order: a soft renewal, its handover not fresh (checkpointed's full 60 s), then every try's answer lost. */
+  /** The recorded order: a soft renewal, its handover not fresh (checkpointed's full deadline), then every try's answer lost. */
   async function softClearingLost(): Promise<{ f: Fx; episode: number }> {
     const f = await atRest();
     const g = f.gen();
