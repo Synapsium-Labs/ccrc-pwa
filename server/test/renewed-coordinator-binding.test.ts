@@ -1,13 +1,12 @@
-// #4537: a renewed coordinator keeps its programme. A renewal (or a `/clear`) keeps the session id and changes the uuid, and
-// the binding (`programs.coordinatorUuid`) kept the old one, so the live incarnation was refused on its own programme:
-// `claimed-by-another` naming itself on a run open, `not-your-programme` on items, calls and returns. The binding now moves
-// to the live incarnation when the continuity record proves it continues the bound one (`coord/renewedBinding.ts` decides,
-// `carryRenewedBindingsInTx` writes): from the generations lane's pass, and from the boot re-measure for a binding already
-// stuck. A name match alone moves nothing. A real coord.db, the fake time ports and a fake registry; neutral names only.
-// This file imports nothing the fix adds, so it runs against `main` too: (a), (b) and the `/clear` case are red there, and
-// (c), (d) and the compaction case are the controls, green on both. Review 5445's fix round adds (f) a resume before the
-// renewal, (g) the registry row (a re-created row is not carried, a respawn on the same row is), (h) a pass that mints
-// nothing and (i) a refused carry logged once. The decider's own cases are in `renewed-binding-decider.test.ts`.
+// #4537: a renewed coordinator keeps its programme. A renewal keeps the session id and changes the uuid, and the binding
+// (`programs.coordinatorUuid`) kept the old one, so the live incarnation was refused on its own programme. #4542 carried the
+// binding on the recorded generations alone; D-9495 (`coord/incarnationRebindPolicy.ts` decides, `rebindIncarnationInTx`
+// writes) replaced that carry with the one go-live rebind, which moves a binding only when a renewal's generation goes live
+// on the continuity lane's live walk, the registry names its conversation, and the bound conversation proved itself by its
+// own card read on the same registry row. This fixture runs the lane in shadow and reads no card, so nothing here is ever
+// moved: the cases below that #4542 carried now pin that they are not (each says which rule), and the controls are
+// unchanged. The proven path, with its run open and call door, is `coordinator-rebind-renewal.test.ts`'s.
+// A real coord.db, the fake time ports and a fake registry; neutral names only.
 import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
@@ -94,10 +93,10 @@ function firstGeneration(f: Fixture): void {
 }
 
 const accepted = (r: ReturnType<CoordStore['openRun']>): void => { expect(r).toHaveProperty('id'); };
-/** The carry's events: a `coordinator` event whose why says it is a renewal (`RENEWAL_CARRY_WHY`, spelled here so the file
- *  loads on `main`). */
-const RENEWAL_WHY = 'renewed: the continuity record shows this incarnation continues the bound one';
-const renewals = (f: Fixture): ReturnType<Fixture['coordinatorEvents']> => f.coordinatorEvents().filter((e) => e.why === RENEWAL_WHY);
+/** Every move of the binding to another conversation of the bound session: a `coordinator` event that names `COORD` on a uuid
+ *  other than U1, whichever path wrote it (#4542's carry wrote one whose why said renewal; D-9495's rebind writes its own). */
+const rebinds = (f: Fixture, program = PROG): ReturnType<Fixture['coordinatorEvents']> =>
+  f.coordinatorEvents(program).filter((e) => e.session === COORD && e.sessionUuid !== null && e.sessionUuid !== U1);
 
 /** A generation written straight through the store, as the lane would have minted it, with no pass: so no carry runs. */
 function mintDirect(f: Fixture, sessionId: string, identity: string, uuid: string): void {
@@ -113,8 +112,8 @@ function mintDirect(f: Fixture, sessionId: string, identity: string, uuid: strin
   if (!w.ok) throw new Error(`mint: ${w.kind}`);
 }
 
-describe('(a) a renewal is carried by the generations lane, with no restart', () => {
-  it('the renewed incarnation opens a run and passes the call door; one coordinator event says renewal', () => {
+describe('(a) a start that the lane did not prove is not carried (D-9495: live walk, a renewal, an own card read)', () => {
+  it('a startup while the generation is active, in shadow, with no card read: the binding stays, and the new uuid is refused', () => {
     const f = fixture();
     // Another session's compaction is recorded first and mints nothing, so no generation's id equals its start's id: a
     // read that joined a generation to the start of the same id would hand the decider the wrong uuid.
@@ -124,35 +123,28 @@ describe('(a) a renewal is carried by the generations lane, with no restart', ()
     expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
     f.renew(U2);
     f.pass();
-    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U2 });
-    accepted(f.open(2, U2));
-    expect(f.s.claimsProgramme(COORD, PROG, U2)).toBe(true);
-    f.s.insertCall(PROG, COORD, { class: 'routine', runId: null, question: null, options: null, chosen: 'review wave 1', why: 'w',
-      reversible: true, wakeOn: null }, null, f.t.ports.clock.wall());
-    const carried = renewals(f);
-    expect(carried).toHaveLength(1);
-    expect(carried[0]).toMatchObject({ session: COORD, sessionUuid: U2 });
-    expect(JSON.parse(carried[0]!.detail!)).toMatchObject({ from: COORD, to: COORD, renewal: { fromUuid: U1, toUuid: U2, fromN: 1, toN: 2 } });
-    // The old incarnation owns nothing now, and a second pass writes nothing.
-    expect(f.s.claimsProgramme(COORD, PROG, U1)).toBe(false);
+    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
+    expect(f.s.claimsProgramme(COORD, PROG, U2)).toBe(false);
+    expect(f.s.claimsProgramme(COORD, PROG, U1)).toBe(true);
     f.pass();
-    expect(renewals(f)).toHaveLength(1);
+    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(rebinds(f)).toHaveLength(0);
   });
 });
 
-describe('(b) a binding already stuck is carried by the boot re-measure', () => {
-  it('the generations are recorded with no carry; the boot pass rebinds, and a second boot writes nothing', () => {
+describe('(b) the boot re-measure moves no binding to a renewed conversation (D-9495: it has no registry to prove it by)', () => {
+  it('the generations are recorded with no pass; the boot leaves the binding, and only a live, proven generation would move it', () => {
     const f = fixture();
     firstGeneration(f);
     mintDirect(f, COORD, COORD, U2);
     expect(f.binding().coordinatorUuid).toBe(U1);
     expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
     const boot = f.s.remeasureProgrammesAtBoot(f.t.ports.clock.wall());
-    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U2 });
-    expect(boot).toMatchObject({ renewed: 1 });
-    accepted(f.open(2, U2));
-    expect(renewals(f)).toHaveLength(1);
-    expect(f.s.remeasureProgrammesAtBoot(f.t.ports.clock.wall())).toMatchObject({ renewed: 0 });
+    expect(boot).toEqual({ started: 0, states: 0, released: 0, bound: 0 });
+    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
+    expect(rebinds(f)).toHaveLength(0);
   });
 });
 
@@ -167,7 +159,7 @@ describe('(c) a reused session id with no recorded link to the bound uuid is han
     f.s.remeasureProgrammesAtBoot(f.t.ports.clock.wall());
     expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
     expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
-    expect(renewals(f)).toHaveLength(0);
+    expect(rebinds(f)).toHaveLength(0);
   });
 });
 
@@ -187,7 +179,7 @@ describe('(d) a bound uuid that is another identity\'s generation is not carried
     f.s.remeasureProgrammesAtBoot(f.t.ports.clock.wall());
     expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U3 });
     expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
-    expect(renewals(f)).toHaveLength(0);
+    expect(rebinds(f)).toHaveLength(0);
   });
 });
 
@@ -201,22 +193,23 @@ describe('(e) a compaction keeps the uuid; a /clear rotates it', () => {
     expect(f.s.liveGenerations()).toMatchObject({ ok: true, rows: [{ identity: COORD, n: 1 }] });
     expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
     accepted(f.open(2, U1));
-    expect(renewals(f)).toHaveLength(0);
+    expect(rebinds(f)).toHaveLength(0);
   });
 
-  it('a /clear mints the next generation under the new uuid, and the binding follows it', () => {
+  it('a /clear mints the next generation under the new uuid, and the binding stays (D-9495 review A1: a /clear is no renewal)', () => {
     const f = fixture();
     firstGeneration(f);
     f.renew(U2, 'clear');
     f.pass();
-    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U2 });
-    accepted(f.open(2, U2));
-    expect(renewals(f)).toHaveLength(1);
+    expect(f.s.liveGenerations()).toMatchObject({ ok: true, rows: [{ identity: COORD, n: 2 }] });
+    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
+    expect(rebinds(f)).toHaveLength(0);
   });
 });
 
-describe('(f) a resume keeps the uuid and mints a generation; the next renewal is still carried (F2)', () => {
-  it('an account swap or a wake on the same row, then a renewal: the binding follows, and the renewed incarnation opens a run', () => {
+describe('(f) a resume keeps the uuid and mints a generation; an unproven start after it is not carried (D-9495)', () => {
+  it('an account swap or a wake on the same row, then a startup with no card read, in shadow: the binding stays', () => {
     const f = fixture();
     firstGeneration(f);
     f.t.advance(30_000);
@@ -227,11 +220,9 @@ describe('(f) a resume keeps the uuid and mints a generation; the next renewal i
     f.pass();
     const line = f.s.db.prepare('SELECT g.n, g.state, s.uuid FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId WHERE g.sessionId = ? ORDER BY g.id').all(COORD) as { n: number; state: string; uuid: string }[];
     expect(line.map((r) => [r.n, r.uuid, r.state === 'ended'])).toEqual([[1, U1, true], [2, U1, true], [3, U2, false]]);
-    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U2 });
-    accepted(f.open(2, U2));
-    const carried = renewals(f);
-    expect(carried).toHaveLength(1);
-    expect(JSON.parse(carried[0]!.detail!)).toMatchObject({ renewal: { fromUuid: U1, toUuid: U2, fromN: 2, toN: 3 } });
+    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
+    expect(rebinds(f)).toHaveLength(0);
   });
 });
 
@@ -246,39 +237,39 @@ describe('(g) the registry row: a seat carries, a re-created row under the same 
     f.s.remeasureProgrammesAtBoot(f.t.ports.clock.wall());
     expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
     expect(f.open(2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
-    expect(renewals(f)).toHaveLength(0);
+    expect(rebinds(f)).toHaveLength(0);
   });
 
-  it('a crash respawn on the same row starts under a new uuid and is carried; so is a line recorded before row incarnations', () => {
+  it('a crash respawn is no renewal, and a line recorded before row incarnations is no lineage: neither is carried (D-9495)', () => {
     const f = fixture();
     f.row = null;
     firstGeneration(f);
     f.row = R1;
     f.renew(U2);
     f.pass();
-    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U2 });
+    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
     f.renew(U3);
     f.pass();
-    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U3 });
-    accepted(f.open(2, U3));
-    expect(renewals(f)).toHaveLength(2);
+    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(f.open(2, U3)).toEqual({ refused: 'claimed-by-another', by: COORD });
+    expect(rebinds(f)).toHaveLength(0);
   });
 });
 
-describe('(h) a pass that mints nothing still carries (F6)', () => {
-  it('the generations are already recorded; the next pass mints none and moves the binding', () => {
+describe('(h) a pass that mints nothing carries nothing the lane has not proven (D-9495)', () => {
+  it('the generations are already recorded; the next pass mints none, and the unproven generation moves nothing', () => {
     const f = fixture();
     firstGeneration(f);
     mintDirect(f, COORD, COORD, U2);
     expect(f.binding().coordinatorUuid).toBe(U1);
     expect(f.pass()).toMatchObject({ minted: 0 });
-    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U2 });
-    expect(renewals(f)).toHaveLength(1);
+    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(rebinds(f)).toHaveLength(0);
   });
 });
 
-describe('(i) a carry the binding\'s writer refuses is logged once per programme and target uuid (F5)', () => {
-  it('the renewed incarnation started a second programme before the carry: refused, one line over passes', () => {
+describe('(i) an unproven renewal whose new uuid owns another programme asks no writer and logs nothing (D-9495)', () => {
+  it('the renewed incarnation started a second programme: nothing is decided over passes and a boot, and the binding stays', () => {
     const f = fixture();
     firstGeneration(f);
     mintDirect(f, COORD, COORD, U2);
@@ -289,51 +280,9 @@ describe('(i) a carry the binding\'s writer refuses is logged once per programme
     f.pass();
     f.s.remeasureProgrammesAtBoot(f.t.ports.clock.wall());
     f.pass();
-    const lines = f.logs.slice(before).filter((l) => l.includes('renewal carry'));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(PROG);
-    expect(lines[0]).toContain(U2);
-    // The first programme stays bound to the old incarnation until the operator acts.
+    expect(f.logs.slice(before).filter((l) => l.includes(PROG) || l.includes('rebound'))).toEqual([]);
+    // The first programme stays bound to the old incarnation until the operator acts (Hand over).
     expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
-  });
-
-  it('a refusal that stops standing and stands again logs again; a new target uuid logs its own line (R2-F2)', () => {
-    const f = fixture();
-    firstGeneration(f);
-    mintDirect(f, COORD, COORD, U2);
-    accepted(f.open(1, U2, 'programme-b'));
-    const linesSince = (mark: number): string[] => f.logs.slice(mark).filter((l) => l.includes('renewal carry'));
-    const progLines = (ls: string[]): string[] => ls.filter((l) => l.includes(`${PROG} stays bound`));
-    // The binding as an operator's hand-over would leave it (a plain write, so the file runs on main too).
-    const bindTo = (session: string, uuid: string): void => {
-      f.s.db.prepare('UPDATE programs SET coordinator = ?, coordinatorUuid = ? WHERE slug = ?').run(session, uuid, PROG);
-    };
-    let mark = f.logs.length;
-    f.pass();
-    expect(progLines(linesSince(mark))).toHaveLength(1);
-    // Handed to another session, the programme is not the bound session's to carry: the refusal no longer stands.
-    bindTo(OTHER, U3);
-    mark = f.logs.length;
-    f.pass();
-    expect(linesSince(mark)).toEqual([]);
-    // Handed back, the same refusal stands again, and is logged again, once.
-    bindTo(COORD, U1);
-    mark = f.logs.length;
-    f.pass();
-    f.pass();
-    const again = progLines(linesSince(mark));
-    expect(again).toHaveLength(1);
-    expect(again[0]).toContain(U2);
-    // The bound session renews again, and that incarnation owns a third programme before any pass: the refusal now targets
-    // the new uuid, which is its own line, though the programme is the same.
-    mintDirect(f, COORD, COORD, U4);
-    accepted(f.open(1, U4, 'programme-c'));
-    mark = f.logs.length;
-    f.pass();
-    f.pass();
-    const next = progLines(linesSince(mark));
-    expect(next).toHaveLength(1);
-    expect(next[0]).toContain(U4);
-    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(rebinds(f)).toHaveLength(0);
   });
 });
