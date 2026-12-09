@@ -383,7 +383,9 @@ for (const view of MAIN) {
     // Where a resize leaves the focus with no Previous pressed at all (measured on main, wave 122): from a phone width up to 800 and
     // back, Close is the same element and keeps it; from 1280 down to 390 the head is drawn in its phone form, Close is a new
     // element, and the focus falls to the panel, and stays there back at 1280. The case holds Previous to that: it never takes it.
-    it('after Previous by the keyboard and the focus moved on to Close, a resize across the phone width and back leaves it where it would be with no Previous', async () => {
+    // The panel landing is main's own behaviour, not the wanted end state: keeping Close's focus across the head's forms is the
+    // ticket `close-fu-drawer-close-focus-across-head-forms` (the coordinator's call 4579).
+    it('after Previous by the keyboard and the focus moved on to Close, a resize across the phone width and back never puts it on Previous: Close from 390, the panel from 1280 (the phone head draws a new Close)', async () => {
       await withSession(view, async ({ page }) => {
         await twoSteps(page);
         await previousByKeyboard(page);
@@ -395,7 +397,9 @@ for (const view of MAIN) {
         for (const width of [compact(view) ? 800 : 390, size.width]) {
           await page.setViewportSize({ width, height: size.height });
           await page.waitForTimeout(2_000);
-          expect(await activeIs(page), `at ${width} px the focus is where the resize leaves it, never on Previous`).toBe(expected);
+          expect(await activeIs(page), compact(view)
+            ? `at ${width} px the focus stays on Close (the same element), never on Previous`
+            : `at ${width} px the focus is on the panel, never on Previous: the phone head drew a new Close, as on main with no Previous`).toBe(expected);
         }
       });
     }, T);

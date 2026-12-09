@@ -57,8 +57,8 @@ moved for it (the coordinator's call 4547).
 After the change: the follow leaves the focus on the panel at both widths, checked at once and 1.5 s later. The resize leaves it
 where it lands with no Previous at all: on Close from 390, on the panel from 1280. The coordinator's bound asked for Close after
 the 1280 → 390 → 1280 resize; the control shows Close is replaced by the head's phone form even with no Previous, so keeping it
-there needs another owner of the focus, beyond the lapse. The case pins the measured landing ("where it would be with no
-Previous", never Previous) and the coordinator was told.
+there needs another owner of the focus, beyond the lapse. The case pins the measured landing (never Previous: Close from 390,
+the panel from 1280), and the coordinator accepted it as pinned and ticketed the rest (call 4579, below).
 
 Cases, real browser, `main`'s build then the change's: the follow case red at 390 (`expected 'previous' to be 'panel'`) and
 green; the resize case red at 1280 (`at 390 px … expected 'previous' to be 'panel'`) and green. The six cases of the group, the
@@ -111,8 +111,10 @@ cap now shrinks with the rest stop.
 - `pwa/src/screens/DocsScreen.tsx`, the comment on the place a left document gets back, and `explicitPlace.ts`'s header (4643 m1,
   closeout item 8): Previous is a return that takes the entry's fragment, so "a document that was left never gets its place back
   on a later visit" needs that exception.
-- Keeping Close's focus across a resize from a desk width to a phone width: the head's phone form draws a new Close. A focus
-  owner for the head's forms, if wanted, is a ticket.
+- Keeping Close's focus across a resize from a desk width to a phone width: ticket `close-fu-drawer-close-focus-across-head-forms`
+  (the coordinator's call 4579). The control on `main`, with no Previous pressed: focus on Close, a resize from 1280 to 390, and
+  the focus falls to the panel, because the head's phone form draws a new Close; from 390 to 800 and back Close is the same
+  element and keeps it. The resize case pins the panel landing as `main`'s behaviour, not as the wanted end state.
 
 ## For the ledger: merged notes, not edited here
 
