@@ -6054,7 +6054,7 @@ export class CoordStore {
   liveGenerations(): GenerationsRead { return liveGenerations(this.db); }
   mintGeneration(i: MintInput, e: GenExpect | null, live: boolean, c: CursorAdvance | null = null): MintResult { return mintGeneration(this.db, i, e, live, c); }
   /** One step of a generation's walk (`continuityStore.ts#stepGeneration`). `registryOf`, given by the generations lane, is the
-   *  registry's reading of a session at this pass: with it, a live step that proves a renewed conversation (`probing` to
+   *  registry's reading of a session at this pass: with it, a live step that proves the generation's conversation (`probing` to
    *  `active`) carries the session's programme binding to that conversation in the step's own transaction
    *  (D-9495, proof `proven-generation`), and `rebound` says what it decided and wrote. */
   stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null,
@@ -6068,12 +6068,13 @@ export class CoordStore {
   }
 
   /** The go-live rebind again, for a generation that is `active` (review A5): a pass whose registry read was unmeasured, or
-   *  whose rebind was refused, at the step that made it active left its programme on an earlier conversation; each later live
-   *  pass asks again, in its own transaction. Idempotent: a binding already on the registry's conversation reads `none`, and
+   *  whose rebind was refused, at the step that made it active left its programme on an earlier conversation; each later pass
+   *  asks again, in its own transaction. In shadow, where no walk goes live, it is the only ask (the proof is the
+   *  conversation's own card read, not the walk mode). Idempotent: a binding already on the registry's conversation reads `none`, and
    *  every move is a compare-and-set on the uuid the policy read. A throw rolls the pass back and answers `null` (logged). */
   retryGoLiveRebind(id: number, registryOf: (sessionId: string) => RegistryUuidRead, now: number): SessionRebind | null {
     try {
-      return tx(this.db, () => this.goLiveRebindInTx(id, registryOf, now, (n) => `is live (generation ${n}, asked again on a later pass)`));
+      return tx(this.db, () => this.goLiveRebindInTx(id, registryOf, now, (n) => `is live (generation ${n}, asked on a later pass)`));
     } catch (e) {
       console.warn(`ccrc-server: continuity: generation ${id}'s go-live rebind was rolled back: ${e instanceof Error ? e.message : String(e)}`);
       return null;
@@ -6082,16 +6083,17 @@ export class CoordStore {
 
   /** The go-live rebind's one composition (D-9495, review A1): the generation's lineage (`continuityStore.ts#generationLineageOf`),
    *  the registry's reading, the policy's decision under `proven-generation`, and each move through the one writer. A row that
-   *  cannot be read refuses `lineage-unreadable` with a null session. */
+   *  cannot be read refuses `lineage-unreadable` with a null session; a lineage that cannot be read under a known session is
+   *  the policy's to refuse, so a binding it leaves behind is stranded. */
   private goLiveRebindInTx(id: number, registryOf: (sessionId: string) => RegistryUuidRead, now: number,
     what: (n: number | null) => string): SessionRebind {
     const l = timers.generationLineageOf(this.db, id);
-    if (l.sessionId === null || l.lineage.kind === 'unreadable') {
+    if (l.sessionId === null) {
       const detail = l.lineage.kind === 'unreadable' ? l.lineage.detail : `generation ${id}'s lineage cannot be read`;
-      return { session: l.sessionId, decision: { kind: 'refuse', why: 'lineage-unreadable', detail }, results: [] };
+      return { session: null, decision: { kind: 'refuse', why: 'lineage-unreadable', detail }, results: [] };
     }
     return this.rebindSessionInTx(l.sessionId, registryOf(l.sessionId), { kind: 'proven-generation', lineage: l.lineage }, RENEWAL_ACTOR,
-      `its renewed conversation ${what(l.n)}`, { generation: id }, now);
+      `its new conversation ${what(l.n)}`, { generation: id }, now);
   }
 
   /** The rebind's one composition (D-9495), inside the caller's transaction: the session's live

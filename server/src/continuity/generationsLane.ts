@@ -114,7 +114,7 @@ import { pendingDeadlineOf } from '../coord/overlordDesignation.js';
 import type { LadderLatchCause } from '../../../shared/overlord-ladder.js';
 import {
   actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalItemStanding, renewalPermit,
-  renewOwed, standingActs, STRANDED_ITEM_SOON_LABEL, strandedItemStands, strandedItemTitle, strandedItemWords, type ItemAbout, type ItemStanding, type PermitWait,
+  renewOwed, standingActs, STRANDED_ITEM_SOON_LABEL, strandedItemStands, strandedItemTitle, strandedItemWords, strandedRaisesAt, type ItemAbout, type ItemStanding, type PermitWait,
   type RenewalAct,
 } from './renewalFeed.js';
 
@@ -139,7 +139,7 @@ export type GenerationsCoord = Pick<CoordStore, 'startsSince' | 'startsOf' | 'li
   | 'holdAccount' | 'startLoadsOfNewestStart'
   // D-9495, review A5: the go-live rebind asked again for an active generation whose programme is still stale
   | 'retryGoLiveRebind'
-  // D-9495, review G1 (b): the item for a binding a renewal's go-live leaves behind
+  // D-9495, review G1 (b): the item for a binding the rebind leaves behind (every start class)
   | 'raiseItem'>;
 
 /** What the registry says of one row at the pass: its current conversation (null: unreadable), its account and its child
@@ -337,7 +337,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   };
   // A step whose line the sequence refused is not written, told apart from a compare-and-set miss: one line each (Overlord
   // §10.4; sequence plan review F11). Every step of this pass goes through it.
-  // A step that proves a renewed conversation carries the session's programme binding to it (D-9495), against the registry
+  // A step that proves a generation's conversation carries the session's programme binding to it (D-9495), against the registry
   // this pass listed: a row the listing could not read, or no listing, is unmeasured, never a
   // uuid to bind. What the rebind did, short of nothing to do, is logged.
   // The registry this pass listed, by row id: the rebind's reading below and the mints' and the role's further down.
@@ -348,8 +348,8 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
     if (reg === undefined) return { kind: 'absent' };
     return reg.uuid === null || reg.uuid === '' ? { kind: 'unmeasured', detail: `${sessionId}'s uuid could not be read this pass` } : { kind: 'measured', uuid: reg.uuid };
   };
-  // A binding a confirmed renewal leaves behind (review G1 (b)) is never a silent lockout: its item is raised after the step's
-  // or the retry's transaction, and a throw is logged, so the next pass's retry raises it.
+  // A binding left behind for want of proof (review G1 (b); every start class) is never a silent lockout: its item is
+  // raised after the step's or the retry's transaction, and a throw is logged, so the next pass's retry raises it.
   const raiseStrandedLogged = (r: SessionRebind): void => {
     try {
       for (const l of raiseStrandedItems(coord, r, now)) deps.log(l);
@@ -408,11 +408,14 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       const step = (deps.observe ?? observeTime)(g.observed, clock.mono(), deps.proc, cap);
       if (step.gap !== null) gaps.push({ identity: g.identity, ...step.gap });
       coord.advanceObserved(g.id, genExpectOf(g), step.at);
-      // D-9495, review A5: a live generation that is `active` asks its go-live rebind again on every pass the registry was
-      // listed, so a pass that went live with the registry unread, or a refused rebind, does not leave its coordinator wedged.
-      // The store's compare-and-set makes it idempotent, and the policy answers nothing to do unless a binding is stuck.
-      // Only a renewal moves anything, and a renewal needs a live walk, so a shadow-minted `active` row never moves one here.
-      if (live && input.registry !== null && g.state === 'active') {
+      // D-9495, review A5: a generation that is `active` asks its go-live rebind again on every pass the registry was listed,
+      // so a pass that went live with the registry unread, or a refused rebind, does not leave its coordinator wedged. The
+      // store's compare-and-set makes it idempotent, and the policy answers nothing to do unless a binding is stuck. In shadow
+      // this is the only ask, and `state` stays `active` there, so every live generation is asked: the proof is the
+      // conversation's own card read, which the card door records whatever the lane's mode, never the walk. A binding left
+      // behind raises its item only once the walk the pass reads has ended (`strandedRaisesAt`), so a shadow mint still
+      // `carded` has its chance to read its card first.
+      if (input.registry !== null && g.state === 'active') {
         try {
           const r = coord.retryGoLiveRebind(g.id, registryUuidAt, now);
           const line = r === null ? null : reboundLine(g.id, r, 'retry');
@@ -420,14 +423,14 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
             retryLines.add(line);
             if (deps.renewalRefusals?.has(line) !== true) { deps.renewalRefusals?.add(line); deps.log(line); }
           }
-          if (r !== null) raiseStrandedLogged(r);
+          if (r !== null && strandedRaisesAt(effectiveGeneration(g, live).state)) raiseStrandedLogged(r);
         } catch (e) {
           deps.log(`ccrc-server: generations: generation ${g.id}'s go-live rebind could not be asked again: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
     }
   }
-  if (before.ok && live && input.registry !== null) {
+  if (before.ok && input.registry !== null) {
     for (const line of [...(deps.renewalRefusals ?? [])]) if (!retryLines.has(line)) deps.renewalRefusals?.delete(line);
   }
   // Each operator mark's `quiet` advances by the same cap (ruling R4, slug operator-mark-observed): a compare-and-set on the
@@ -870,14 +873,13 @@ export function reboundLine(genId: number, r: SessionRebind, when: 'went-live' |
   return `ccrc-server: generations: generation ${genId} ${at}: ${who}'s ${parts.join(', ')} to its new conversation`;
 }
 
-/** The item for each binding a renewal's go-live left behind (D-9495, review G1 (b); `StrandedBinding`), raised on the
+/** The item for each binding a go-live or a later pass left behind (D-9495, review G1 (b); `StrandedBinding`), raised on the
  *  programme itself in the coordinator's name, through the item writer the degraded renewal's item uses, by the server
  *  (`ccrc`). One per programme and bound conversation, ever: the server's item with its title in any state stands for it
  *  (`renewalFeed.ts#strandedItemStands`; a look-alike the coordinator raised does not), so a later pass, a restart or a dismiss never raises it again, and a binding moved to another conversation
  *  that is left behind again raises its own. Answers a line for each item raised. */
 export function raiseStrandedItems(coord: Pick<GenerationsCoord, 'itemsTitledFrom' | 'raiseItem'>, r: SessionRebind, now: number): string[] {
-  const d = r.decision;
-  const stranded = d.kind === 'refuse' ? undefined : d.stranded;
+  const stranded = r.decision.stranded;
   const session = r.session;
   if (stranded === undefined || session === null) return [];
   const lines: string[] = [];

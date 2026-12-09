@@ -798,8 +798,8 @@ const NOTHING_DETAIL: Readonly<Record<Extract<SessionRebind['decision'], { kind:
   'current': 'the programme is already bound to its current conversation',
   'not-bound': 'the programme is not bound to this session, so there was no binding to move',
   'not-in-lineage': 'no programme of this session is bound to an earlier conversation of the same registry row',
-  'not-a-renewal': 'its conversation started without a renewal, so no programme follows it',
-  'no-lineage': 'its renewal recorded no registry row incarnation, so no programme follows it',
+  'own-card-unread': 'its current conversation has not read its card, so no programme follows it',
+  'no-lineage': 'its start recorded no registry row incarnation, so no programme follows it',
 };
 
 /** The words of a tick that stood: its decision was `none`, or a `rebind` whose every write the verdict saw succeed. */

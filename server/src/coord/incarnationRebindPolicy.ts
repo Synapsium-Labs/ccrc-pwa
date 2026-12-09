@@ -10,11 +10,12 @@
 // caller), never to a uuid it does not name, and never when that read is unmeasured or finds no row: those refuse, and nothing
 // moves. A ROW INCARNATION IS THE LINEAGE: a removed and recreated workspace under the same id is a new incarnation, and it is
 // never handed the old one's programme. Which bindings move depends on what proves the new conversation is the same coordinator:
-//   - `proven-generation` (the continuity lane, at the step that makes a generation `active`, and on every later pass while it
-//     stays active and its binding is still stale): only a RENEWAL moves anything (the generation it replaced ended `renewed`;
-//     a wake, crash, swap, /clear or unmeasured start moves nothing), only when the generation recorded a row incarnation (a
-//     null incarnation is no lineage), only when the registry names exactly that generation's conversation, and only a binding
-//     whose uuid is the conversation of an EARLIER generation of the same session AND the same row incarnation;
+//   - `proven-generation` (the continuity lane, at the step that makes a generation `active` on a live walk, and on later
+//     passes for a generation that is `active`): whatever start began the generation (a renewal, a /clear, a crash respawn, a
+//     swap or a wake: the start's class is not asked), only when the generation recorded a row incarnation (a null incarnation
+//     is no lineage), only when its OWN conversation read its card at or after its own start (`ownRead`), only when the
+//     registry names exactly that generation's conversation, and only a binding whose uuid is a proven conversation of an
+//     EARLIER generation of the same session AND the same row incarnation;
 //   - `operator` (the operator ticked the server-minted item of a degraded renewal): only the item's own programme's binding,
 //     only when the registry row's incarnation now is the incarnation of the generation the item is about, so an old item
 //     ticked after the id was reused binds nothing, and only a binding whose uuid is the conversation of a generation of that
@@ -23,8 +24,10 @@
 // A conversation counts in a lineage only when a card read by that conversation's own uuid stands at or after its start (review
 // F1): a start report is stored as sent, so a minted generation alone proves nothing about its conversation. The generation's
 // `proven` flag is not asked (review G1): a degrade clears it on a generation that read its card, and a cleared shadow walk sets
-// it with no read. A binding go-live leaves on a conversation of the same row that it cannot prove (`StrandedBinding`) is never
-// moved: the lane raises the operator an item for it, whose fix is Hand over on the programme (G1 (b)).
+// it with no read. So the generation that went live is proven the same way, by its own read, never by its walk or its mode.
+// A binding left unmoved for want of proof while the registry confirms the session's conversation (`StrandedBinding`) is never
+// moved: the lane raises the operator an item for it, whose fix is Hand over on the programme (G1 (b); every start class since
+// #4542's consolidation). A binding of another row raises nothing.
 // A placeholder is never moved here (review F2): a placeholder's rebinding waits for the join sweep's rule, and the operator's
 // tick of an item whose programme is a placeholder bound to the session refuses `programme-placeholder`.
 // A binding with a null uuid (seeded by the migration) already matches by the session id alone, so it is never moved here.
@@ -54,11 +57,12 @@ export interface RowConversations {
   readonly proven: readonly string[]; readonly unproven: readonly string[]; readonly otherRows: readonly string[];
 }
 
-/** The lineage of the generation that went live, as the store read it: its conversation, whether the generation it replaced
- *  ended `renewed`, its row incarnation, and the conversations of the earlier generations of the same session: `earlier`, the
- *  proven ones of the same incarnation, then `unproven` and `otherRows` (`RowConversations`). */
+/** The lineage of the generation that went live, as the store read it: its conversation, whether that conversation read its
+ *  card by its own uuid at or after its own start (`ownRead`, the same match as `RowConversations`' `proven`), its row
+ *  incarnation, and the conversations of the earlier generations of the same session: `earlier`, the proven ones of the same
+ *  incarnation, then `unproven` and `otherRows` (`RowConversations`). */
 export type GenerationLineage =
-  | { readonly kind: 'read'; readonly conversation: string; readonly renewal: boolean; readonly incarnation: string | null;
+  | { readonly kind: 'read'; readonly conversation: string; readonly ownRead: boolean; readonly incarnation: string | null;
       readonly earlier: readonly string[]; readonly unproven: readonly string[]; readonly otherRows: readonly string[] }
   | { readonly kind: 'unreadable'; readonly detail: string };
 
@@ -89,7 +93,7 @@ export const REBIND_REFUSALS = [
 export type RebindRefusal = (typeof REBIND_REFUSALS)[number];
 
 /** Why nothing moved, when nothing needed to or the proof covers nothing. */
-export const REBIND_NONE_WHYS = ['current', 'not-in-lineage', 'not-a-renewal', 'no-lineage', 'not-bound'] as const;
+export const REBIND_NONE_WHYS = ['current', 'not-in-lineage', 'own-card-unread', 'no-lineage', 'not-bound'] as const;
 export type RebindNoneWhy = (typeof REBIND_NONE_WHYS)[number];
 
 /** Every proof kind, keyed by the type so a new kind is a compile error until it is placed here. */
@@ -100,38 +104,50 @@ const REBIND_PROOF_KINDS: Record<RebindProof['kind'], true> = { 'proven-generati
 export function isIncarnationRebindWord(tok: string): boolean {
   return Object.prototype.hasOwnProperty.call(REBIND_PROOF_KINDS, tok)
     || (REBIND_REFUSALS as readonly string[]).includes(tok) || (REBIND_NONE_WHYS as readonly string[]).includes(tok)
-    || (REBIND_WRITE_REFUSALS as readonly string[]).includes(tok);
+    || (REBIND_WRITE_REFUSALS as readonly string[]).includes(tok) || (STRANDED_ORIGINS as readonly string[]).includes(tok);
 }
 
-/** A binding a renewal's go-live leaves behind (review G1 (b)): the renewal is confirmed (the registry names the conversation
- *  that went live), but the programme is bound to an earlier conversation the lineage cannot prove, so it is not moved and its
- *  coordinator would be refused every call. `unproven`: a conversation of the same row that never read its card by its own
- *  uuid; `unrecorded`: one no generation with an incarnation records. A conversation of another row is never stranded: the
- *  session id was reused, and that programme is not this coordinator's. */
-export interface StrandedBinding { readonly slug: string; readonly uuid: string; readonly origin: 'unproven' | 'unrecorded' }
+/** Why a binding was left behind for want of proof (review G1 (b); every start class since #4542's consolidation):
+ *  `unproven`, bound to a conversation of the same row that never read its card by its own uuid; `unrecorded`, bound to one no
+ *  generation with an incarnation records; `own-card-unread`, the conversation now live never read its own card, so nothing moves
+ *  to it; `no-incarnation`, its start recorded no row incarnation, so there is no lineage; `lineage-unreadable`, the
+ *  generation's lineage could not be read. */
+export const STRANDED_ORIGINS = ['unproven', 'unrecorded', 'own-card-unread', 'no-incarnation', 'lineage-unreadable'] as const;
+export type StrandedOrigin = (typeof STRANDED_ORIGINS)[number];
+
+/** A binding a go-live or a later pass leaves behind: the registry measures the session (and, but for an unreadable lineage,
+ *  names the conversation that went live), but the programme is bound to another conversation that cannot be proven the same
+ *  coordinator, so it is not moved and its coordinator would be refused every call. A conversation another row recorded is
+ *  never stranded: the session id was reused, and that programme is not this coordinator's. With no incarnation, or no
+ *  readable lineage, another row cannot be told apart, so such a binding is stranded too. */
+export interface StrandedBinding { readonly slug: string; readonly uuid: string; readonly origin: StrandedOrigin }
 
 export type RebindDecision =
   /** `stranded`, under `proven-generation` only and only when there are any: the bindings this go-live leaves behind. */
   | { readonly kind: 'rebind'; readonly toUuid: string; readonly moves: readonly { readonly slug: string; readonly fromUuid: string }[];
       readonly stranded?: readonly StrandedBinding[] }
   /** Nothing to move: every covered binding is on the registry's conversation (`current`), none the generation's lineage
-   *  covers (`not-in-lineage`, with `stranded` when the renewal is confirmed and a binding is left behind), the generation is no
-   *  renewal (`not-a-renewal`) or recorded no incarnation (`no-lineage`), or the item's programme is not bound to the session at
-   *  all (`not-bound`). */
+   *  covers (`not-in-lineage`), the conversation that went live never read its own card (`own-card-unread`) or its start recorded
+   *  no incarnation (`no-lineage`), or the item's programme is not bound to the session at all (`not-bound`). Each but the
+   *  last carries `stranded` when the registry confirms the conversation and a binding is left behind. */
   | { readonly kind: 'none'; readonly why: RebindNoneWhy; readonly stranded?: readonly StrandedBinding[] }
-  | { readonly kind: 'refuse'; readonly why: RebindRefusal; readonly detail: string };
+  /** `stranded` only on `lineage-unreadable`, when the registry is measured and a binding is off its conversation. */
+  | { readonly kind: 'refuse'; readonly why: RebindRefusal; readonly detail: string; readonly stranded?: readonly StrandedBinding[] };
 
 /** Decide which of `bound` (the session's live bindings) move to the registry's uuid, under `proof`. */
 export function decideIncarnationRebind(input: {
   readonly session: string; readonly registry: RegistryUuidRead; readonly bound: readonly SessionBinding[]; readonly proof: RebindProof;
 }): RebindDecision {
   const { session, registry, bound, proof } = input;
-  // The lineage first: a start that is no renewal, or carries no incarnation, moves nothing whatever the registry says.
   if (proof.kind === 'proven-generation') {
     const l = proof.lineage;
-    if (l.kind === 'unreadable') return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail };
-    if (!l.renewal) return { kind: 'none', why: 'not-a-renewal' };
-    if (l.incarnation === null) return { kind: 'none', why: 'no-lineage' };
+    // An unreadable lineage proves nothing, and still leaves no binding silently behind: every binding off the measured
+    // registry's conversation is stranded. Another row cannot be told apart here.
+    if (l.kind === 'unreadable') {
+      const off = registry.kind === 'measured'
+        ? bound.filter((b): b is { slug: string; uuid: string } => b.uuid !== null && b.uuid !== registry.uuid) : [];
+      return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail, ...strandedOf(off, () => 'lineage-unreadable') };
+    }
     // No binding on an earlier conversation, other than one of another row or one already on the registry's conversation:
     // nothing to move or leave behind, before any refusal (so a pass that asks again, review A5, is quiet for every generation
     // whose programme is not stuck). A binding on the registry's conversation is `current` even when the generation that went
@@ -190,13 +206,21 @@ export function decideIncarnationRebind(input: {
   }
   const l = proof.lineage;
   if (l.kind !== 'read') return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail };
+  // The registry confirms the conversation that went live: from here every stale binding left unmoved for want of proof is
+  // stranded, whatever start began the generation, and only one of another row is not.
+  if (l.incarnation === null) return { kind: 'none', why: 'no-lineage', ...strandedOf(stale, () => 'no-incarnation') };
+  const ownRow = stale.filter((b) => !l.otherRows.includes(b.uuid));
+  if (!l.ownRead) return { kind: 'none', why: 'own-card-unread', ...strandedOf(ownRow, () => 'own-card-unread') };
   const covered = stale.filter((b) => l.earlier.includes(b.uuid));
-  // What this confirmed renewal leaves behind (review G1 (b)): every other stale binding but one of another row.
-  const stranded: StrandedBinding[] = stale.filter((b) => !l.earlier.includes(b.uuid) && !l.otherRows.includes(b.uuid))
-    .map((b) => ({ slug: b.slug, uuid: b.uuid, origin: l.unproven.includes(b.uuid) ? 'unproven' : 'unrecorded' }));
-  const left = stranded.length === 0 ? {} : { stranded };
+  const left = strandedOf(ownRow.filter((b) => !l.earlier.includes(b.uuid)), (b) => (l.unproven.includes(b.uuid) ? 'unproven' : 'unrecorded'));
   if (covered.length === 0) return { kind: 'none', why: 'not-in-lineage', ...left };
   return { kind: 'rebind', toUuid, moves: covered.map((b) => ({ slug: b.slug, fromUuid: b.uuid })), ...left };
+}
+
+/** The `stranded` field of a decision: the bindings left behind with their origin, or nothing when there are none. */
+function strandedOf(left: readonly { slug: string; uuid: string }[], origin: (b: { slug: string; uuid: string }) => StrandedOrigin):
+  { stranded?: readonly StrandedBinding[] } {
+  return left.length === 0 ? {} : { stranded: left.map((b) => ({ slug: b.slug, uuid: b.uuid, origin: origin(b) })) };
 }
 
 /** Why the writer (`programmeLifecycleStore.ts#rebindIncarnationInTx`) wrote nothing for one move. `binding-moved`: the

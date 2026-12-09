@@ -467,34 +467,39 @@ export function generationsOf(db: DatabaseSync, identity: string): { ok: true; r
 }
 
 /** The lineage the go-live rebind asks (`incarnationRebindPolicy.ts`, proof `proven-generation`; D-9495, review A1): the
- *  generation's conversation (its start's uuid); whether the generation it replaced (same identity and term, `n - 1`) ended
- *  `renewed`; its row incarnation; and the conversations of the EARLIER generations of the same identity, session id AND row
- *  incarnation, so a recreated workspace under a reused id (another incarnation) has no lineage here. A null incarnation reads
- *  an empty `earlier` (it is no lineage). Read inside the caller's transaction. A row or start that cannot be read is
- *  `unreadable`, never an empty lineage; `sessionId` is null only when the row itself cannot be read. */
+ *  generation's conversation (its start's uuid); whether that conversation read its card by its own uuid at or after its own
+ *  start (`ownRead`, `READ_OWN_CARD_SQL`, the same match that makes an earlier conversation proven); its row incarnation; and
+ *  the conversations of the EARLIER generations of the same identity, session id AND row incarnation, so a recreated workspace
+ *  under a reused id (another incarnation) has no lineage here. Which start began the generation is not asked (#4542's
+ *  consolidation): a renewal, a /clear, a crash respawn, a swap and a wake are proven alike. A null incarnation reads an empty
+ *  `earlier` (it is no lineage). Read inside the caller's transaction. A row or start that cannot be read is `unreadable`,
+ *  never an empty lineage; `sessionId` is null only when the row itself cannot be read. */
 export function generationLineageOf(db: DatabaseSync, id: number):
   { readonly sessionId: string | null; readonly n: number | null; readonly lineage: GenerationLineage } {
   const g = stmt(db, 'SELECT g.identity AS identity, g.sessionId AS sessionId, g.term AS term, g.n AS n, g.rowIncarnation AS inc, '
-    + 's.uuid AS uuid FROM continuity_generations g LEFT JOIN continuity_starts s ON s.id = g.startId WHERE g.id = ?')
+    + `s.uuid AS uuid, ${READ_OWN_CARD_SQL} AS readOwn FROM continuity_generations g LEFT JOIN continuity_starts s ON s.id = g.startId WHERE g.id = ?`)
     .get(id) as Record<string, unknown> | undefined;
   if (g === undefined) return { sessionId: null, n: null, lineage: { kind: 'unreadable', detail: `no generation ${id}` } };
-  const { identity, sessionId, term, n, inc, uuid } = g;
+  const { identity, sessionId, term, n, inc, uuid, readOwn } = g;
   const session = typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : null;
   if (typeof identity !== 'string' || session === null || typeof term !== 'number' || typeof n !== 'number'
     || typeof uuid !== 'string' || uuid === '' || (inc !== null && typeof inc !== 'string')) {
     return { sessionId: session, n: typeof n === 'number' ? n : null,
       lineage: { kind: 'unreadable', detail: `continuity_generations row ${id}: its session, conversation or incarnation cannot be read` } };
   }
-  const prev = stmt(db, 'SELECT outcome FROM continuity_generations WHERE identity = ? AND term = ? AND n = ?')
-    .get(identity, term, n - 1) as { outcome: unknown } | undefined;
   const incarnation = typeof inc === 'string' && inc !== '' ? inc : null;
   const rows: RowConversations = incarnation === null ? { proven: [], unproven: [], otherRows: [] }
     : conversationsByRow(db, identity, session, incarnation, id);
   const notThis = (u: string): boolean => u !== uuid;
   return { sessionId: session, n,
-    lineage: { kind: 'read', conversation: uuid, renewal: prev?.outcome === 'renewed', incarnation, earlier: rows.proven.filter(notThis),
+    lineage: { kind: 'read', conversation: uuid, ownRead: readOwn === 1, incarnation, earlier: rows.proven.filter(notThis),
       unproven: rows.unproven.filter(notThis), otherRows: rows.otherRows.filter(notThis) } };
 }
+
+/** THE proof of a conversation (D-9495, reviews F1 and G1), over a start row aliased `s`: a card read by the start's own uuid,
+ *  in its session, at or after the start was received. One text, so the generation that went live and its earlier
+ *  conversations are proven by the same match (1 or 0; 0 for a start that cannot be joined). */
+const READ_OWN_CARD_SQL = 'EXISTS (SELECT 1 FROM continuity_card_reads r WHERE r.sessionId = s.sessionId AND r.uuid = s.uuid AND r.at >= s.receivedAt)';
 
 /** THE same-incarnation filter of the rebind (D-9495): the conversations of one session's generations, minted before generation
  *  `beforeId` when it is given, sorted by what they prove. Go-live's lineage and the tick's both read it, so a conversation of
@@ -514,8 +519,7 @@ export function generationLineageOf(db: DatabaseSync, id: number):
  *    start, never make it this row's.
  *  A conversation of a generation that recorded no incarnation is in none of the three. */
 function conversationsByRow(db: DatabaseSync, identity: string, session: string, incarnation: string, beforeId: number | null): RowConversations {
-  const rows = stmt(db, 'SELECT g.id AS id, s.uuid AS uuid, g.rowIncarnation AS inc, EXISTS (SELECT 1 FROM continuity_card_reads r '
-    + 'WHERE r.sessionId = s.sessionId AND r.uuid = s.uuid AND r.at >= s.receivedAt) AS readOwn '
+  const rows = stmt(db, `SELECT g.id AS id, s.uuid AS uuid, g.rowIncarnation AS inc, ${READ_OWN_CARD_SQL} AS readOwn `
     + 'FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId WHERE g.identity = ? AND g.sessionId = ? ORDER BY g.id')
     .all(identity, session) as { id: unknown; uuid: unknown; inc: unknown; readOwn: unknown }[];
   const before = beforeId ?? Number.MAX_SAFE_INTEGER;

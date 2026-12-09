@@ -26,6 +26,7 @@ import type { SoftAnswer, SoftWait } from './softRenewal.js';
 import type { RenewalPrompt, RenewResult } from './sessionHost.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
+import type { StrandedOrigin } from '../coord/incarnationRebindPolicy.js';
 
 /** THE FIRST LINE OF A RENEWED GENERATION, BY ROLE (Overlord W1 door process A2, Task 5): the `INJECTED_PROMPTS` row the
  *  renewal act delivers at `first-prompt` and at `renudge-card`. The Overlord has no shell, so its line names its doors
@@ -260,7 +261,7 @@ export function renewalItemGenerationOf(sessionId: string, title: string): numbe
 /** The `soonLabel` the server writes on a degraded renewal's item (`renewalActs.ts#raiseDegraded`), the one spelling. */
 export const RENEWAL_ITEM_SOON_LABEL = 'renewal';
 
-/** The `soonLabel` of the item a renewal's go-live raises for a binding it leaves behind (D-9495, review G1 (b)). Never
+/** The `soonLabel` of the item the rebind raises for a binding it leaves behind (D-9495, review G1 (b)). Never
  *  `RENEWAL_ITEM_SOON_LABEL`: that item is no degraded renewal's (`isDegradedRenewalItem`), so its tick is a plain tick and
  *  moves no binding. */
 export const STRANDED_ITEM_SOON_LABEL = 'hand over';
@@ -279,14 +280,31 @@ export function strandedItemStands(items: readonly { readonly title: string; rea
   return items.some((i) => i.origin === 'ccrc' && i.title === title);
 }
 
+/** Whether a binding a rebind left behind raises its item on this pass: only once the generation's walk, as the pass reads
+ *  it (`effectiveGeneration`), has ended, `active` or `degraded`. Live, the rebind is asked only at go-live and for an `active`
+ *  generation, so it holds there; in shadow every live generation is asked on every pass, and a shadow walk still in flight (a
+ *  mint is `carded` on the shadow column) gives its conversation the walk's seconds to read its card before the operator is
+ *  asked. */
+export function strandedRaisesAt(state: GenerationState): boolean {
+  return state === 'active' || state === 'degraded';
+}
+
+/** Why a binding was left behind, per the policy's origin (`StrandedOrigin`), as the item says it. Keyed by the type, so a new
+ *  origin is a compile error until it has its words. */
+const STRANDED_BECAUSE: Readonly<Record<StrandedOrigin, (slug: string) => string>> = {
+  'unproven': (slug) => `${slug} is still bound to an earlier conversation of the same workspace that never read its card`,
+  'unrecorded': (slug) => `${slug} is still bound to an earlier conversation that no generation of its workspace records`,
+  'own-card-unread': (slug) => `its current conversation has not read its card, and ${slug} is still bound to an earlier conversation`,
+  'no-incarnation': (slug) => `its start recorded no workspace incarnation, and ${slug} is still bound to an earlier conversation`,
+  'lineage-unreadable': (slug) => `the record of its conversations could not be read, and ${slug} is still bound to another conversation`,
+};
+
 /** The words of that item: why the binding was left behind and how the operator moves it (Hand over to the same session takes
- *  its current conversation, `incarnationRebindPolicy.ts#identityPathUuid`). `origin` is the policy's (`StrandedBinding`). */
-export function strandedItemWords(slug: string, sessionId: string, origin: 'unproven' | 'unrecorded'): { why: string; how: string[] } {
-  const which = origin === 'unproven'
-    ? 'an earlier conversation of the same workspace that never read its card'
-    : 'an earlier conversation that no generation of its workspace records';
+ *  its current conversation, `incarnationRebindPolicy.ts#identityPathUuid`). `origin` is the policy's (`StrandedBinding`). Any
+ *  start can leave one (a renewal, a /clear, a crash respawn, a swap or a wake), so the words name none. */
+export function strandedItemWords(slug: string, sessionId: string, origin: StrandedOrigin): { why: string; how: string[] } {
   return {
-    why: `${sessionId} was renewed and its new conversation passed its probes, but ${slug} is still bound to ${which}, so it `
+    why: `${sessionId} is in a new conversation, but ${STRANDED_BECAUSE[origin](slug)}, so it `
       + `cannot be proven to be the same coordinator and was not moved. Until it is moved, every call ${sessionId} makes for ${slug} is refused.`,
     how: ['Open the session and check that it is the coordinator of this programme.',
       `Then use Hand over on the programme's page and hand ${slug} to ${sessionId}: its current conversation keeps the programme.`],
