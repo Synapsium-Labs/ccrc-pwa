@@ -269,6 +269,17 @@ function pageFallback(): { table: Map<string, string>; list: string; read: strin
   return { table, list: list[1]!, read: read[1]!, fetch: fetch[1]! };
 }
 
+/** The page's two stops when a command still fails (review 5530 F2): a fetch that itself failed leaves the comment open; a fetch
+ *  that worked, with the commit still absent, ends in an answer or a decline. */
+const PAGE_STOP_UNFETCHED = 'When `git fetch origin` itself fails (it exits non-zero: no network, no sign-in, or no `origin`), '
+  + 'stop: build no other command, do not answer or decline the comment, leave it open, and say in your closing turn text which '
+  + 'document\'s version could not be fetched and why; try again when you are next woken about that comment.';
+const PAGE_STOP_FETCHED = 'When the fetch worked and the command still fails, stop: build no other command, and answer or decline '
+  + 'the comment saying that version of the document could not be read.';
+/** The same two stops, said again where the page's list and read commands are. */
+const PAGE_STOP_AGAIN = 'a fetch that failed leaves the comment open, and a fetch that worked ends in an answer or a decline '
+  + 'saying that version could not be read.';
+
 const HEX_ID = /^[0-9a-f]{40}$/;
 
 describe('the page\'s fallback read, typed literally on a fixture repository with hostile names (wave 92)', () => {
@@ -401,6 +412,91 @@ describe('the page\'s fallback read, typed literally on a fixture repository wit
     expect(readdirSync(checkout).sort()).toEqual(entriesBefore);
     expect(existsSync(path.join(checkout, 'INJECTED'))).toBe(false);
   });
+
+  // The page's own failure sentences, read from it: what `git show` and `git ls-tree` answer in a checkout without the commit, and
+  // what a fetch that cannot bring the commit leaves, which is the state the page's stop sentence covers.
+  it('a checkout without the commit: the page\'s commands fail as the page quotes, and a commit the fetch cannot bring still fails '
+    + 'after it', () => {
+    const page = readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8').replace(/\s+/g, ' ');
+    const quoted = (re: RegExp): string => {
+      const m = re.exec(page);
+      if (m === null) throw new Error(`the page no longer quotes ${re}`);
+      return m[1]!;
+    };
+    const notIn = quoted(/`(fatal: path '<path>' does not exist in '<version>')`/);
+    const onDisk = quoted(/`(fatal: path '<path>' exists on disk, but not in '<version>')`/);
+    const notTree = quoted(/`(fatal: not a tree object)`/);
+    const { table, list, fetch } = pageFallback();
+    const root = mkTmp('ccrc-doc-comments-stop-');
+    const upstream = path.join(root, 'upstream');
+    const checkout = path.join(root, 'checkout');
+    mkdirSync(upstream);
+    mkdirSync(checkout);
+    // `LC_ALL: 'C'`: git's own error text is compared below, and a box with git's translations and another locale would
+    // print it translated while the page is right (review 5530 F7).
+    const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'lane-a',
+      GIT_AUTHOR_EMAIL: 'lane-a@example.invalid', GIT_COMMITTER_NAME: 'lane-a', GIT_COMMITTER_EMAIL: 'lane-a@example.invalid' };
+    const git = (cwd: string, ...args: string[]): string => {
+      const r = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`fixture: git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout;
+    };
+    const section = 'docs/superpowers/specs';
+    git(upstream, 'init', '-q');
+    mkdirSync(path.join(upstream, section), { recursive: true });
+    writeFileSync(path.join(upstream, section, 'x.md'), '# x\n');
+    git(upstream, 'add', '-A');
+    git(upstream, 'commit', '-q', '-m', 'fixture');
+    // A commit on no branch and no tag: a plain fetch does not bring it.
+    const dangling = git(upstream, 'commit-tree', '-p', 'HEAD', '-m', 'on no branch', 'HEAD^{tree}').trim();
+    git(checkout, 'init', '-q');
+    git(checkout, 'remote', 'add', 'origin', upstream);
+
+    const envelope = renderDocCommentEnvelope({ ...base, commit: dangling, section: 'specs', path: 'x.md' });
+    const typed = (cmd: string) => spawnSync('bash', ['-c', cmd], { cwd: checkout, env, encoding: 'utf8' });
+    const head = readBack(envelope).header;
+    const value = (key: string): string => head.find((l) => l.startsWith(`${key}: `))!.slice(key.length + 2);
+    const fill = (s: string): string => s.replace('<path>', value('path')).replace('<version>', value('version'));
+    const show = spawnSync('bash', ['-c', pageCommand().replace('<version>', value('version')).replace('<path>', value('path'))],
+      { cwd: checkout, env, encoding: 'utf8' });
+    expect(show.stderr.trim(), 'the file is not on disk').toBe(fill(notIn));
+    mkdirSync(path.join(checkout, section), { recursive: true });
+    writeFileSync(path.join(checkout, section, 'x.md'), '# on disk\n');
+    const showOnDisk = spawnSync('bash', ['-c', pageCommand().replace('<version>', value('version')).replace('<path>', value('path'))],
+      { cwd: checkout, env, encoding: 'utf8' });
+    expect(showOnDisk.stderr.trim(), 'the file is on disk, not in the commit').toBe(fill(onDisk));
+    const listCmd = list.replace('<version>', value('version')).replace('<directory>', table.get('specs')!);
+    expect(typed(listCmd).stderr.trim()).toBe(notTree);
+
+    // The fetch the page says to run works but does not bring a commit on no branch: the same commands still fail, and the page
+    // says to stop and answer or decline.
+    expect(typed(fetch).status).toBe(0);
+    expect(typed(listCmd).status, 'still no commit after the fetch').not.toBe(0);
+    expect(typed(listCmd).stderr.trim()).toBe(notTree);
+    expect(page).toContain(PAGE_STOP_FETCHED);
+  });
+
+  // The other stop (review 5530 F2): `git fetch origin` itself fails, here because `origin` names no repository. The page tells
+  // this apart from a fetch that worked: the comment is left open, never answered or declined on a failure that may pass.
+  it('a fetch that itself fails: the page\'s fetch exits non-zero, and the page leaves the comment open', () => {
+    const page = readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8').replace(/\s+/g, ' ');
+    const { fetch } = pageFallback();
+    const root = mkTmp('ccrc-doc-comments-nofetch-');
+    const checkout = path.join(root, 'checkout');
+    mkdirSync(checkout);
+    const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', HOME: root, GIT_CONFIG_NOSYSTEM: '1' };
+    const git = (...args: string[]): void => {
+      const r = spawnSync('git', args, { cwd: checkout, env, encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`fixture: git ${args.join(' ')}: ${r.stderr}`);
+    };
+    git('init', '-q');
+    git('remote', 'add', 'origin', path.join(root, 'no-such-repository'));
+    const fetched = spawnSync('bash', ['-c', fetch], { cwd: checkout, env, encoding: 'utf8' });
+    expect(fetched.status, 'the fetch itself failed').not.toBe(0);
+    expect(page).toContain(PAGE_STOP_UNFETCHED);
+    // The failed fetch's stop is not the one that answers.
+    expect(PAGE_STOP_UNFETCHED).toContain('do not answer or decline the comment, leave it open');
+  });
 });
 
 describe('the data note points at the handling rules (review 4591 F3)', () => {
@@ -410,7 +506,7 @@ describe('the data note points at the handling rules (review 4591 F3)', () => {
   });
 
   it('the hand-over runbook sends a coordinator who takes a programme over to that page and its list (review 4644 R2)', () => {
-    // Nothing is mailed at a hand-over (spec §7), so the heir learns of waiting comments only from its own reading: the
+    // No notice of a comment is mailed at a hand-over (spec §7), so the heir learns of waiting comments only from its own reading: the
     // resume runbook is the page a coordinator who takes a programme over reads, and it must point at the page and the verb.
     const flat = (s: string): string => s.replace(/\s+/g, ' ');
     const resume = flat(readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'resume.md'), 'utf8'));
@@ -418,9 +514,28 @@ describe('the data note points at the handling rules (review 4591 F3)', () => {
     expect(resume).toContain('No notice of its comments is mailed when a programme is handed over');
   });
 
-  it('the page and the runbook say the same sentence of the hand-over (review 4781 R2)', () => {
+  it('the page says the runbook\'s sentence of the hand-over (review 4781 R2; the runbook\'s own is pinned above)', () => {
     const flat = (s: string): string => s.replace(/\s+/g, ' ');
     const page = flat(readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8'));
     expect(page).toContain('No notice of its comments is mailed when a programme is handed over');
+  });
+
+  it('the page says where every command runs and when to stop, right after the paragraph that introduces `git show`', () => {
+    const raw = readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8');
+    const paras = raw.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, ' '));
+    const intro = paras.findIndex((p) => p.includes("`git show '<version>:<path>'`"));
+    expect(intro).toBeGreaterThanOrEqual(0);
+    const next = paras[intro + 1]!;
+    // The checkout sentence: every command, the `project:` line, ahead of any other command the page types.
+    const checkout = 'Every command on this page runs in the checkout of the repository the envelope\'s `project:` line names.';
+    expect(next).toContain(checkout);
+    const lsTree = paras.findIndex((p) => p.includes('`git -c core.quotePath=false ls-tree'));
+    expect(lsTree, 'the list command comes after the checkout sentence').toBeGreaterThan(intro + 1);
+    // The two stops (review 5530 F2): a failed fetch leaves the comment open; a fetch that worked ends in an answer or a decline.
+    expect(next).toContain(PAGE_STOP_UNFETCHED);
+    expect(next).toContain(PAGE_STOP_FETCHED);
+    expect(next.indexOf(PAGE_STOP_UNFETCHED), 'the failed fetch is told apart first').toBeLessThan(next.indexOf(PAGE_STOP_FETCHED));
+    // And again where the list and read commands are.
+    expect(paras[lsTree]).toContain(PAGE_STOP_AGAIN);
   });
 });

@@ -159,6 +159,123 @@ it('a late font moves an icon out of the drawer title’s way without resizing t
   }
 });
 
+// The give-way's watch, pinned before one hook serves both width probes (x6-fu-head-probe-hook-shared, review 4866 F8). Its
+// ResizeObserver compares the row's contentRect width; its MutationObserver watches the row's own children only (childList, no subtree).
+// The give-way's own icon moves start nothing because the hook takes its probe's own records back, not by a filter (review 5530 F6).
+// A probe is counted by its reads of the title's box, `fits`' one read.
+describe("the drawer's give-way watch, pinned before one hook serves both probes (x6-fu-head-probe-hook-shared)", () => {
+  type Resized = (entries: { readonly contentRect: { readonly width: number } }[]) => void;
+  let resized: Resized | null = null;
+  class FakeResizeObserver {
+    constructor(cb: Resized) { resized = cb; }
+    observe(): void {}
+    disconnect(): void {}
+  }
+  const tick = (): Promise<unknown> => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const resize = (width: number): void => { act(() => { resized!([{ contentRect: { width } }]); }); };
+  const icons = (): NodeListOf<Element> => head().querySelectorAll('.docs-compact-bar > .docs-tool');
+  /** `reads()`: reads of the title's box. `roomWith`: when set, the title is too narrow while more than that many icons stay in the row. */
+  function measure(): { readonly reads: () => number; roomWith: number | null } {
+    const state = { reads: () => reads, roomWith: null as number | null };
+    let reads = 0;
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (!this.matches('.docs-compact-bar > .docs-title')) return rect.call(this);
+      reads += 1;
+      return new DOMRect(0, 0, state.roomWith !== null && icons().length > state.roomWith ? 30 : 60, 44);
+    });
+    return state;
+  }
+  const mount = (over: Partial<DrawerBar> = {}): ReturnType<typeof render> => {
+    atWidth(390);
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const view = render(<DrawerBarContext value={bar({ compact: true, ...over })}>{FORMS[6]!.node()}</DrawerBarContext>);
+    return view;
+  };
+
+  it('(d) a width change probes again, the same width again does not (the contentRect compare)', () => {
+    const m = measure();
+    mount();
+    const before = m.reads();
+    resize(300);
+    expect(m.reads(), 'a new width probes').toBe(before + 1);
+    resize(300);
+    expect(m.reads(), 'the same width does not').toBe(before + 1);
+    resize(300.5);
+    expect(m.reads(), 'a half pixel does').toBe(before + 2);
+  });
+
+  it('(e) a part that is not one of the give-way\'s icons joining the row starts a probe: Previous', async () => {
+    const m = measure();
+    const view = mount({ previous: null });
+    resize(300);
+    await tick();
+    const before = m.reads();
+    expect(head().querySelector('.docs-drawer-previous'), 'CONTROL: no Previous yet').toBeNull();
+    view.rerender(<DrawerBarContext value={bar({ compact: true, previous: vi.fn() })}>{FORMS[6]!.node()}</DrawerBarContext>);
+    await tick();
+    expect(head().querySelector('.docs-drawer-previous'), 'CONTROL: Previous joined the row').not.toBeNull();
+    expect(m.reads()).toBe(before + 1);
+    view.rerender(<DrawerBarContext value={bar({ compact: true, previous: null })}>{FORMS[6]!.node()}</DrawerBarContext>);
+    await tick();
+    expect(head().querySelector('.docs-drawer-previous'), 'CONTROL: Previous left the row').toBeNull();
+    expect(m.reads(), 'leaving probes too').toBe(before + 2);
+  });
+
+  it('(f) the give-way\'s own icon moves start no other probe (no loop)', async () => {
+    const m = measure();
+    mount();
+    const all = icons().length;
+    expect(all).toBeGreaterThan(0);
+    m.roomWith = all - 1;
+    resize(300);
+    await tick();
+    expect(icons(), 'CONTROL: an icon left the row for Page details').toHaveLength(all - 1);
+    const settled = m.reads();
+    await tick();
+    await tick();
+    expect(m.reads(), 'no read after the probe settled').toBe(settled);
+    expect(settled, 'one probe: a read for each count it tried').toBeLessThanOrEqual(all + 3);
+  });
+
+  // Review 5530 F6: the give-way's own moves are taken back by the shared hook after its probe, so the watch needs no filter of its
+  // own icons; and an icon replaced outside a probe is a real change of the row, which starts one probe, and then it settles.
+  it('(h) an icon replaced outside a probe starts one probe, and the row settles', async () => {
+    const m = measure();
+    mount();
+    resize(300);
+    await tick();
+    const original = icons()[0]!;
+    const clone = original.cloneNode(true) as Element;
+    const before = m.reads();
+    act(() => { original.replaceWith(clone); });
+    await tick();
+    expect(m.reads(), 'one probe for the replaced icon').toBe(before + 1);
+    // Put React's own node back: a second change of the row, a second probe.
+    act(() => { clone.replaceWith(original); });
+    await tick();
+    expect(m.reads(), 'one probe for putting it back').toBe(before + 2);
+    await tick();
+    await tick();
+    expect(m.reads(), 'settled: no read after the probes').toBe(before + 2);
+  });
+
+  it('(g) a change below the row\'s children starts none: the title\'s own content', async () => {
+    const m = measure();
+    mount();
+    resize(300);
+    await tick();
+    const before = m.reads();
+    const title = head().querySelector<HTMLElement>('.docs-compact-bar > .docs-title')!;
+    act(() => {
+      title.append(document.createElement('span'));
+      title.firstChild!.textContent = 'renamed';
+    });
+    await tick();
+    expect(m.reads()).toBe(before);
+  });
+});
+
 describe('in the drawer: Previous first, Expand and Close last, in the first row of every form', () => {
   for (const f of FORMS) {
     for (const compact of [false, true]) {

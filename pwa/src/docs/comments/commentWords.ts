@@ -51,7 +51,8 @@ export const COMMENT_TEXT = {
   maybeSecond: 'The earlier send may have arrived, so this may be a second comment.',
   checkAgain: 'Check again',
   draftSection: 'Kept from before: this comment goes to the section chosen then. You can change it.',
-  draftTwin: 'Kept from before: more than one section of this version reads the same as the one chosen then. Check that this is the section you mean.',
+  // True of both states the mark is kept in (review 5530 F1): two sections still reading the same, and a later commit that left one.
+  draftTwin: 'Kept from before: this section was a guess, because more than one section read the same as the one chosen then. Check that this is the section you mean.',
   unkept: 'This tab cannot keep your text, so it is lost if the composer closes.',
 } as const;
 
@@ -70,6 +71,10 @@ export interface CommentOfferInput {
   readonly sectionTakesComments: boolean;
 }
 
+/** The offer's own path test: a path ending in lowercase `.md`. `x.markdown` and `X.MD` are Markdown by class and never offered.
+ *  The one copy of this rule: the desk head's loading sentence asks it too (review 5530 F5). */
+export const commentPathOffered = (path: string): boolean => path.endsWith('.md');
+
 /** Is the Comment action offered? Only on a project's Markdown file the reader renders whole, in a section that takes section
  *  comments: not a docs-folder page (an outside folder has no git version), not a programme ledger or task note (N16), not a
  *  file that did not open, not another type (HTML, PDF, an image), not a text above the render gate (the reader then reads
@@ -77,7 +82,7 @@ export interface CommentOfferInput {
  *  reaches the head that asks. */
 export function commentOffer(d: CommentOfferInput): { readonly offered: boolean } {
   return {
-    offered: d.place === 'project' && d.sectionTakesComments && d.fileOk && d.path.endsWith('.md')
+    offered: d.place === 'project' && d.sectionTakesComments && d.fileOk && commentPathOffered(d.path)
       && d.bytes <= DOCS_RENDER_GATE_BYTES && d.body === 'reader',
   };
 }
@@ -109,7 +114,7 @@ const SENTENCES: Readonly<Record<DocCommentRefusal | GenericWord, string>> = {
   'empty': 'The comment is empty.',
   'comment-not-yours': 'This comment is not available.',
   'already-answered': 'This comment has been answered already.',
-  'not-queued': 'This comment has been read already.',
+  'not-queued': 'This comment has been read already, or its words were erased.',
   'no-coordinator': 'The programme that owns this document has no coordinator right now.',
   'programme-ended': 'The programme that owns this document has ended.',
   'programme-unknown': 'The programme that owns this document is not known.',
@@ -305,7 +310,10 @@ export function sectionDigest(source: string, headings: readonly RenderedHeading
  *    one match elsewhere takes the text, at its new lines. No match (a change inside the section, or a draft with no section, digest
  *    or path): the text does not come back. More than one match left and none at the old lines: the text comes back on the nearest.
  *    Whenever more than one section matches, the old lines' included, `twin` is true (review 4798 F3), so the composer says more
- *    than one section reads the same and asks the person to check the section, never that it is the one chosen then.
+ *    than one section reads the same and asks the person to check the section, never that it is the one chosen then. A draft that
+ *    arrives already marked (`Draft.twin`: its text stands on a section that was guessed on an earlier commit and the person has
+ *    not picked one since) stays marked across this commit even when one match is left, until the person picks a section (review
+ *    4822 F6).
  *  - The attempt never comes back: its request id was for the other version's pin, and is never sent with this one.
  *  - Every unknown-outcome send comes back as `earlier`, without its id: the warning says the earlier send may have arrived, and a
  *    send here takes a new id. */
@@ -319,22 +327,23 @@ export function draftAcrossVersions(
   const path = saved.path;
   const same = headings.filter((h) => sectionDigest(source, headings, h.line) === saved.digest && samePath(headingPath(headings, h.line), path));
   if (same.length === 0) return none;
-  const atOld = same.find((h) => h.line === old);
-  const pick = atOld ?? same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
-  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, twin: same.length > 1, unknown };
+  // The nearest match to the old lines: one at the old lines is at distance 0 (heading lines are unique), so it wins as the nearest.
+  const pick = same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
+  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, twin: same.length > 1 || saved.twin, unknown };
 }
 
 /** Which note the composer says over a kept draft's section (review 4798 F2, F10): the one choice, made here, and the component only
- *  draws it. None unless the kept section still stands (the select names it and the headings are ready). Then `twin` when more than
+ *  draws it. None once a send was accepted (`sent`: the select is off and the section is no longer a guess to check; review 4822
+ *  F5), and none unless the kept section still stands (the select names it and the headings are ready). Then `twin` when more than
  *  one section of this version read the same as the one chosen before and the person has not picked a section since (the mark is
  *  kept with the stored draft until a pick), so the composer asks them to check it and never says it is the one chosen then; else
  *  `chosen-then` when it is not the page's own section; else none. */
 export type DraftNote = 'twin' | 'chosen-then';
 export function draftNoteFor(o: {
   readonly savedKey: string | null; readonly key: string; readonly ready: boolean; readonly twin: boolean;
-  readonly explicitKey: string | null;
+  readonly explicitKey: string | null; readonly sent: boolean;
 }): DraftNote | null {
-  if (o.savedKey === null || o.key !== o.savedKey || !o.ready) return null;
+  if (o.sent || o.savedKey === null || o.key !== o.savedKey || !o.ready) return null;
   if (o.twin) return 'twin';
   return o.explicitKey !== o.savedKey ? 'chosen-then' : null;
 }
