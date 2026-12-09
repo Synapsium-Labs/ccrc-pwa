@@ -88,4 +88,14 @@ every other team in its workspace is done, and the summary shows it as edited by
 
 ## Deviations found
 
-(none yet)
+- **D-9515** — `linear-item-policy-module` (Task 1): the plan named `LinearItemControls.tsx` and `ItemActs.tsx` as the
+  files to gate. Gating both with one decider made each import the other, so `linearOf`, `ROW_LINEAR_VERBS` and
+  `ControlsPlace` moved to a new L1 module, `pwa/src/ledgers/linearItemPolicy.ts`, which imports shared vocabulary only.
+  Both files import it, and nothing re-exports it. `linearOf` takes the migration's state as its third argument and admits a
+  settled report only on `applied`.
+- **D-9516** — `hand-edited-waits-for-deferred-share` (Task 3, from the final review): Step 1 lists `too-many` and
+  `unmeasured` as the teams a hand-edited team ranks after. A ready team whose share read is deferred and not yet due is
+  also one of "every other ready team in its workspace". So when the best-ranked team of a workspace is edited by hand and
+  a ready peer there waits for its share, `rolloutOrder` picks nothing and does not walk on to the next workspace.
+  `rolloutStep` answers its existing `waiting-share` hold. An ordinary team is still picked beside a waiting peer, as
+  before. The hold is bounded by the share retry ladder (`SHARE_READ_ATTEMPTS`).
