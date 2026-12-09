@@ -37,13 +37,13 @@ export function githubSignIn(readings: ReadonlyArray<ProjectLinkingWire['measure
 
 /** The card's words. `ago` is the elapsed span as the page's clock words say it ("3h"). */
 export const GITHUB_TEXT = {
-  uses: 'ccrc holds no GitHub key. It reaches GitHub through the GitHub CLI signed in on the fleet box. '
+  uses: 'Overlord holds no GitHub key. It reaches GitHub through the GitHub CLI signed in on the fleet box. '
     + 'That sign-in reads pull requests, their checks and repository visibility, opens pull requests and merges them, '
     + 'so it has to be able to write to the repositories. Every session on the fleet box uses the same one.',
   answered: (ago: string): string => `GitHub answered the fleet box ${ago} ago, so its sign-in worked then.`,
   refused: (ago: string): string =>
-    `GitHub refused the fleet box's sign-in ${ago} ago. Run gh auth login on the fleet box, then ccrc doctor to check it.`,
-  unknown: 'No reading yet says whether the fleet box is signed in to GitHub. Run ccrc doctor on the fleet box to check it.',
+    `GitHub refused the fleet box's sign-in ${ago} ago. Run gh auth login on the fleet box, then overlord doctor to check it.`,
+  unknown: 'No reading yet says whether the fleet box is signed in to GitHub. Run overlord doctor on the fleet box to check it.',
   loading: 'Reading…',
   unread: 'The project list could not be read, so this page cannot say whether GitHub answers the fleet box.',
   coming: 'A GitHub key stored here, like the Linear keys, is coming. Until then nothing on this card can be changed.',

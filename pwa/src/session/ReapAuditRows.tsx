@@ -15,7 +15,7 @@
 // The classes stay `reap-*`: chat.css grounds them. The shape moves, the
 // ground stays.
 import type { ReactNode } from 'react';
-import { Button, MONO_PATH } from '@ccrc/ui';
+import { Button, MONO_PATH } from '@overlord/ui';
 import type { ReapResult, WsAudit } from '../../../shared/api';
 import { NOT_SCANNED, clipsSizeText, days, sizeText } from './reapWords';
 import './chat.css';
@@ -295,9 +295,9 @@ export function ReapAuditRows({
             <dt>kept</dt>
             <dd>
               {result?.attic !== undefined
-                ? `transcript, and ${result.attic} commits pinned in the attic (ccd ws-attic)`
+                ? `transcript, and ${result.attic} commits pinned in the attic (ovd ws-attic)`
                 : 'transcript, and the branch tip plus up to 200 more commits from its reflog,'
-                  + ' pinned in the attic (ccd ws-attic)'}
+                  + ' pinned in the attic (ovd ws-attic)'}
             </dd>
           </dl>
   );

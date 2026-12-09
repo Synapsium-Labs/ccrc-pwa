@@ -467,38 +467,38 @@ describe('child-spent (reclaimChild): rejections, gone, the act, effects, argv a
 
   // "On no other outcome" (plan C4h, the side-effect rows): the mail is cancelled on the record step's `gone` arm and
   // after a `reclaimed` act, and on nothing else. Every step row, every judged read and every refusal is driven here.
-  it('child-spent: the mail is cancelled on no other outcome (every step row, every judged read, every refusal and failure)', async () => {
-    const cancels = (): string[] => spy.log.filter((l) => l.startsWith('cancel:'));
-    for (const s of CHILD_STEPS) {
-      spy.log.length = 0;
-      const k = await childRig(s.opts);
-      s.set(k);
-      expect(await reclaimChild(k.deps, k.req), s.step).toEqual(s.want(k));
-      expect(cancels(), s.step).toEqual([]);
-    }
-    for (const [name, opts, set, want] of JUDGED) {
-      spy.log.length = 0;
-      const k = await childRig(opts);
-      set(k);
-      expect(await reclaimChild(k.deps, k.req), name).toEqual(want(k));
-      expect(cancels(), name).toEqual([]);
-    }
-    const others: ReadonlyArray<readonly [string, (k: ChildRig) => void, string]> = [
-      ['an audit refusal', (k) => { k.answers.audit = () => k.auditDoc({ verdict: 'not-a-child', detail: 'x' }); }, 'refused'],
-      ['an audit refusal answering gone', (k) => { k.answers.audit = () => k.auditDoc({ verdict: 'no-such-session', detail: '' }); }, 'gone'],
-      ['an act refusal', (k) => { k.answers.act = () => k.actDoc({ refused: 'not-a-child', detail: 'x' }); }, 'refused'],
-      ['an act refusal answering gone', (k) => { k.answers.act = () => k.actDoc({ refused: 'no-such-session', detail: '' }); }, 'gone'],
-      ['an act refusal answering a retry', (k) => { k.answers.act = () => k.actDoc({ refused: 'paused', detail: 'x' }); }, 'deferred'],
-      ['a failed act', (k) => { k.answers.act = () => k.actDoc({ failed: 'tree-busy', detail: 'x', crumb: true }); }, 'failed'],
-      ['an act that printed no document', (k) => { k.answers.act = () => ok('not json'); }, 'failed'],
-    ];
-    for (const [name, set, kind] of others) {
-      spy.log.length = 0;
-      const k = await childRig();
-      set(k);
-      expect((await reclaimChild(k.deps, k.req)).kind, name).toBe(kind);
-      expect(cancels(), name).toEqual([]);
-    }
+  // One case per row (wave 305): the three loops this case used to run in one body took 6.3 s alone and ran past the
+  // suite's 20 s default on a loaded shard, so each row is its own case under its own bound.
+  const cancels = (): string[] => spy.log.filter((l) => l.startsWith('cancel:'));
+  it.each(CHILD_STEPS.map((s) => [s.step, s] as const))('child-spent: the mail is cancelled on no other outcome — step row %s', async (_n, s) => {
+    spy.log.length = 0;
+    const k = await childRig(s.opts);
+    s.set(k);
+    expect(await reclaimChild(k.deps, k.req), s.step).toEqual(s.want(k));
+    expect(cancels(), s.step).toEqual([]);
+  });
+  it.each(JUDGED)('child-spent: the mail is cancelled on no other outcome — judged read %s', async (name, opts, set, want) => {
+    spy.log.length = 0;
+    const k = await childRig(opts);
+    set(k);
+    expect(await reclaimChild(k.deps, k.req), name).toEqual(want(k));
+    expect(cancels(), name).toEqual([]);
+  });
+  const OTHER_OUTCOMES: ReadonlyArray<readonly [string, (k: ChildRig) => void, string]> = [
+    ['an audit refusal', (k) => { k.answers.audit = () => k.auditDoc({ verdict: 'not-a-child', detail: 'x' }); }, 'refused'],
+    ['an audit refusal answering gone', (k) => { k.answers.audit = () => k.auditDoc({ verdict: 'no-such-session', detail: '' }); }, 'gone'],
+    ['an act refusal', (k) => { k.answers.act = () => k.actDoc({ refused: 'not-a-child', detail: 'x' }); }, 'refused'],
+    ['an act refusal answering gone', (k) => { k.answers.act = () => k.actDoc({ refused: 'no-such-session', detail: '' }); }, 'gone'],
+    ['an act refusal answering a retry', (k) => { k.answers.act = () => k.actDoc({ refused: 'paused', detail: 'x' }); }, 'deferred'],
+    ['a failed act', (k) => { k.answers.act = () => k.actDoc({ failed: 'tree-busy', detail: 'x', crumb: true }); }, 'failed'],
+    ['an act that printed no document', (k) => { k.answers.act = () => ok('not json'); }, 'failed'],
+  ];
+  it.each(OTHER_OUTCOMES)('child-spent: the mail is cancelled on no other outcome — %s', async (name, set, kind) => {
+    spy.log.length = 0;
+    const k = await childRig();
+    set(k);
+    expect((await reclaimChild(k.deps, k.req)).kind, name).toBe(kind);
+    expect(cancels(), name).toEqual([]);
   });
 
   it('child-spent: no mail is cancelled on a marker-unreadable re-listing (unlistable, or a row that lists and cannot be built)', async () => {
@@ -713,7 +713,7 @@ describe('child-spent (reclaimChild): rejections, gone, the act, effects, argv a
       ['deferred', {}, (k) => { k.see(true); }, 'child reclaim deferred',
         (k) => `${KID}, child of run #${k.runId}: reclaim deferred (presence) — someone is viewing this session. Deferred for 90 minutes so far.`],
       ['refused', {}, (k) => { k.answers.act = () => k.actDoc({ refused: 'not-a-child', detail: 'a detail' }); }, 'child reclaim refused',
-        (k) => `${KID}, child of run #${k.runId}: ccrc did not create this workspace for a run, or its record of which run did is missing or disagrees `
+        (k) => `${KID}, child of run #${k.runId}: Overlord did not create this workspace for a run, or its record of which run did is missing or disagrees `
           + '— so it is never reclaimed automatically. Nothing was removed. (a detail)'],
       ['failed', {}, (k) => { k.answers.act = () => k.actDoc({ failed: 'tree-busy', detail: 'the tree is busy', crumb: true }); },
         'child reclaim failed',
@@ -1105,14 +1105,16 @@ describe('archive-expired (expireArchived): rejections, effects and notices (C4h
     expect(shadowSpy).toHaveBeenCalledTimes(0);
   });
 
-  it('archive-expired: the executor calls notify zero times, on every outcome (the lane writes its row)', async () => {
-    for (const s of EXPIRY_STEPS) {
-      notifySpy.mockClear();
-      const x = await expiryRig(s.opts);
-      s.set(x);
-      await expireArchived(x.deps, x.req);
-      expect(notifySpy, s.step).toHaveBeenCalledTimes(0);
-    }
+  // One case per step row (wave 305): the loop took 3.2 s alone, so a loaded shard could outrun the 20 s default.
+  it.each(EXPIRY_STEPS.map((s) => [s.step, s] as const))('archive-expired: the executor calls notify zero times — step row %s (the lane writes its row)', async (_n, s) => {
+    notifySpy.mockClear();
+    const x = await expiryRig(s.opts);
+    s.set(x);
+    await expireArchived(x.deps, x.req);
+    expect(notifySpy, s.step).toHaveBeenCalledTimes(0);
+  });
+
+  it('archive-expired: the executor calls notify zero times when it acts (the lane writes its row)', async () => {
     const x = await expiryRig();
     expect(await expireArchived(x.deps, x.req)).toMatchObject({ kind: 'expired' });
     expect(notifySpy).toHaveBeenCalledTimes(0);
@@ -1375,13 +1377,16 @@ describe('temp-orphan (collectTempRoot): the tail, the order, effects, argv, rej
     }
   });
 
-  it('temp-orphan: every other outcome clears nothing', async () => {
-    for (const s of COLLECT_STEPS.filter((x) => x.clears.length === 0)) {
-      const r = collectRigOf(s.opts);
-      s.set(r);
-      await collectTempRoot(r.deps, jobOf(r, s.step));
-      expect(r.lane.clears, s.step).toEqual([]);
-    }
+  // One case per step row (wave 305), here and in the notify case below: each loop took 2.6 s and 4.1 s alone, and the
+  // notify one ran past the suite's 20 s default on a loaded shard.
+  it.each(COLLECT_STEPS.filter((x) => x.clears.length === 0).map((s) => [s.step, s] as const))('temp-orphan: every other outcome clears nothing — step row %s', async (_n, s) => {
+    const r = collectRigOf(s.opts);
+    s.set(r);
+    await collectTempRoot(r.deps, jobOf(r, s.step));
+    expect(r.lane.clears, s.step).toEqual([]);
+  });
+
+  it('temp-orphan: the acted outcome clears nothing', async () => {
     const acted = collectRigOf();
     expect(await collectTempRoot(acted.deps, acted.job())).toMatchObject({ kind: 'acted' });
     expect(acted.lane.clears).toEqual([]);
@@ -1492,14 +1497,15 @@ describe('temp-orphan (collectTempRoot): the tail, the order, effects, argv, rej
       hold: { why: 'store-unreadable', detail: 'the coordination database could not be read (locked)' } });
   });
 
-  it('temp-orphan: the executor calls notify zero times, on every outcome (the lane folds the report)', async () => {
-    for (const s of COLLECT_STEPS) {
-      notifySpy.mockClear();
-      const r = collectRigOf(s.opts);
-      s.set(r);
-      await collectTempRoot(r.deps, jobOf(r, s.step));
-      expect(notifySpy, s.step).toHaveBeenCalledTimes(0);
-    }
+  it.each(COLLECT_STEPS.map((s) => [s.step, s] as const))('temp-orphan: the executor calls notify zero times — step row %s (the lane folds the report)', async (_n, s) => {
+    notifySpy.mockClear();
+    const r = collectRigOf(s.opts);
+    s.set(r);
+    await collectTempRoot(r.deps, jobOf(r, s.step));
+    expect(notifySpy, s.step).toHaveBeenCalledTimes(0);
+  });
+
+  it('temp-orphan: the executor calls notify zero times when it acts (the lane folds the report)', async () => {
     const r = collectRigOf();
     expect(await collectTempRoot(r.deps, r.job())).toMatchObject({ kind: 'acted' });
     expect(notifySpy).toHaveBeenCalledTimes(0);
@@ -1947,13 +1953,12 @@ describe('decideRetire: child-spent over C4h\'s matrix (C4i; D-7166)', () => {
     expect(t.outcome).toEqual(s.want(t.b));
   });
 
-  it('child-spent: every pair standing together answers the earlier step', async () => {
-    const pairs: ReadonlyArray<readonly [number, number]> = [[1, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [14, 15]];
-    for (const [i, j] of pairs) {
-      const first = CHILD_STEPS[i]!; const second = CHILD_STEPS[j]!;
-      const t = await childRow({ ...second.opts, ...first.opts }, (k) => { second.set(k); first.set(k); });
-      expect(t.outcome, `${first.step} beside ${second.step}`).toEqual(first.want(t.b));
-    }
+  // One case per pair (wave 305): the ten pairs took 4.0 s together alone, so a loaded shard could outrun the 20 s default.
+  const CHILD_PAIRS: ReadonlyArray<readonly [number, number]> = [[1, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [14, 15]];
+  it.each(CHILD_PAIRS.map(([i, j]) => [`${CHILD_STEPS[i]!.step} beside ${CHILD_STEPS[j]!.step}`, i, j] as const))('child-spent: a pair standing together answers the earlier step — %s', async (name, i, j) => {
+    const first = CHILD_STEPS[i]!; const second = CHILD_STEPS[j]!;
+    const t = await childRow({ ...second.opts, ...first.opts }, (k) => { second.set(k); first.set(k); });
+    expect(t.outcome, name).toEqual(first.want(t.b));
   });
 
   it('child-spent: presence defers only until its ceiling (decider suite)', async () => {
@@ -2302,23 +2307,25 @@ describe('decideRetire: temp-orphan over C4h\'s matrix (C4i; D-7166)', () => {
     expect(t.outcome).toMatchObject(s.want);
   });
 
-  it('temp-orphan: every pair standing together answers the earlier step', async () => {
-    const pairs: ReadonlyArray<readonly [number, number]> = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [7, 8], [9, 10], [15, 16], [16, 17]];
-    for (const [i, j] of pairs) {
-      const first = COLLECT_STEPS[i]!; const second = COLLECT_STEPS[j]!;
-      const make = (): CollectRig => {
-        const r = collectRigOf({ ...second.opts, ...first.opts });
-        second.set(r);
-        const [l2, a2] = [r.hooks.listing, r.hooks.audit];
-        first.set(r);
-        const [l1, a1] = [r.hooks.listing, r.hooks.audit];
-        if (l1 !== l2 && l2 !== undefined) r.hooks.listing = (n) => { l2(n); return l1?.(n); };
-        if (a1 !== a2 && a2 !== undefined) r.hooks.audit = () => { a2(); a1?.(); };
-        return r;
-      };
-      const t = await collectRow(make, (r) => (i === 1 || j === 1 ? r.job('-not-a-tmproot') : r.job()));
-      expect(t.outcome, `${first.step} beside ${second.step}`).toMatchObject(first.want);
-    }
+  // One case per pair (wave 305): the nine pairs took 3.8 s together alone, so a loaded shard could outrun the 20 s default.
+  const COLLECT_PAIRS: ReadonlyArray<readonly [number, number]> = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [7, 8], [9, 10], [15, 16], [16, 17]];
+  it.each(COLLECT_PAIRS.map(([i, j]) => [`${COLLECT_STEPS[i]!.step} beside ${COLLECT_STEPS[j]!.step}`, i, j] as const))('temp-orphan: a pair standing together answers the earlier step — %s', async (name, i, j) => {
+    const first = COLLECT_STEPS[i]!; const second = COLLECT_STEPS[j]!;
+    const make = (): CollectRig => {
+      const r = collectRigOf({ ...second.opts, ...first.opts });
+      second.set(r);
+      const [l2, a2] = [r.hooks.listing, r.hooks.audit];
+      first.set(r);
+      const [l1, a1] = [r.hooks.listing, r.hooks.audit];
+      if (l1 !== l2 && l2 !== undefined) r.hooks.listing = (n) => { l2(n); return l1?.(n); };
+      if (a1 !== a2 && a2 !== undefined) r.hooks.audit = () => { a2(); a1?.(); };
+      return r;
+    };
+    const t = await collectRow(make, (r) => (i === 1 || j === 1 ? r.job('-not-a-tmproot') : r.job()));
+    expect(t.outcome, name).toMatchObject(first.want);
+  });
+
+  it('temp-orphan: a raised stop with a flip, and a hold with a refused licence, answer the earlier step', async () => {
     // A raised stop and a flip together answer the stop: the flip is judged only after the lane's stop arms.
     const r = collectRigOf();
     const facts = (await drive(TEMP_ORPHAN_RETIRE, r.job(), collectReaders(r.deps, r.job()))).facts;

@@ -23,7 +23,7 @@
 // browser/reader-history.browser.test.ts )`, through `ccrc test`.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Frame, type Page } from 'playwright-core';
-import { REFINED, SKIN_STORAGE_KEY, THEME_STORAGE_KEY } from '@ccrc/ui';
+import { REFINED, SKIN_STORAGE_KEY, THEME_STORAGE_KEY } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, docsApi } from '../../shared/docs';
 import { EMPTY_DOCS_SETTINGS } from '../../shared/docsTracker';
 import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';

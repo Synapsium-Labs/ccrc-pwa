@@ -87,6 +87,7 @@ import { LinearRefresher } from './linear/refresher.js';
 import { planSyncFor } from './linear/planSync.js';
 import { driftPassFor } from './linear/driftPass.js';
 import { linearMigrationFor } from './linear/migration.js';
+import { noticeSink } from './notice.js';
 import { readLinearStore } from './linear/store.js';
 import { measuredTeamRoutes } from './linear/route.js';
 import { fleetTicketLaneFor } from './coord/fleetTicketLane.js';
@@ -178,8 +179,8 @@ if (!landingReplay.ok) {
 // the rows as they are, saying so, rather than refusing every boot until a rollback.
 try {
   const rm = coord.remeasureProgrammesAtBoot(time.clock.wall());
-  if (rm.started + rm.states + rm.released + rm.bound > 0) {
-    console.warn(`ccrc-server: programme lifecycle re-measure: ${rm.started} started, ${rm.states} states, ${rm.released} released, ${rm.bound} bound`);
+  if (rm.started + rm.states + rm.released + rm.bound + rm.renewed > 0) {
+    console.warn(`ccrc-server: programme lifecycle re-measure: ${rm.started} started, ${rm.states} states, ${rm.released} released, ${rm.bound} bound, ${rm.renewed} renewed`);
   }
 } catch (err) {
   console.warn(`ccrc-server: programme lifecycle re-measure failed and wrote nothing (${err instanceof Error ? err.message : String(err)}); the rows are served as they are`);
@@ -205,6 +206,10 @@ bootPushOutbox(coord, time.clock);
 // response row this process writes carries this boot's epoch (or `unmeasured` when the row could not be written).
 const responseBoot = coord.recordResponseBoot(build?.sha ?? null, time.clock.wall());
 if (!responseBoot.ok) console.warn(`ccrc-server: response record: ${responseBoot.detail}; this process's response rows are stamped unmeasured`);
+// The Overlord's start lane records its boot (spec §3.2.1, C84; auto-start PR 1, Task 9): right after this process's own
+// `response_boots` row and before the responses lane's first retention pass, so a boot of a build without the lane since the
+// lane last recorded one is still a row here, and holds the consent's `on` record (it reads `unconfirmed` until a new confirm).
+for (const line of coord.recordLaneBoot(responseBoot.ok ? responseBoot.epoch : 'unwritten', time.clock.wall())) console.warn(`ccrc-server: ${line}`);
 // The Overlord authority journal (Overlord W1, `coord/overlordAuthorityJournal.ts`, spec §7.6): built once, its guard
 // passed to the writer as its port, and its boot coherence (Table 7.6a, after the torn-tail heal) run before the fleet link,
 // the HTTP server, the watchers and every timer. A detected rollback fences the doors, never the boot: the server starts
@@ -540,6 +545,8 @@ deps.linearMigration = linearMigrationFor({
   coord, plan: deps.plan, planSync: deps.planSync, ccrcDir: cfg.ccrcDir, rate: linearRate, journal: linearJournal, policy: allowAll,
   readLinearStore: () => readLinearStore(cfg.ccrcDir), directory: linearRefresher.directory,
   presenceOf: (id) => coordinatorPresenceIn(watcher.currentFleet(), watcher.currentRegistryIds(), id), privateTrackerKeys: cfg.privateTrackerKeys,
+  // The automatic rollout (D-9221): the journal's `viaFleet` for a share, the feed sink for its lines, the release source for its pilot.
+  rollout: { viaFleet: (ids) => linearJournal.viaFleet(ids), notice: (e, mode, opts) => noticeSink(deps)(e, mode, opts), releaseSource: cfg.releaseSource },
 });
 // The fleet-ticket lane (D-9206): files and settles a ticket for a pull request with no run; ticked by the watcher's `fleetTickets` lane.
 const linearMigration = deps.linearMigration;
@@ -580,9 +587,11 @@ if (fleetClient !== null) fleetClient.identity.onKnown(reconcileRosterDivergence
 // egress of session-derived text passes it. It follows the holder's current value, keeps every previous generation
 // whose rows it holds in memory across a rotation, and asks for the re-keying `roster` sub, whose answer it ingests,
 // retrying with backoff until it lands (D-5995); A12's `reloadRoster` ingests every other answer's fingerprints.
+let operatorFingerprintsReady = false;
 const masker = new SecretMasker({
   db: coord.db,
   token: () => mailToken.currentValue(),
+  operatorFingerprintsReady: () => operatorFingerprintsReady,
   requestRekey: async () => {
     const r = await deps.accountOps?.run('roster', null, {});
     const fromBox = r?.kind === 'exited' && r.code === 0 ? fingerprintAnswerOf(r.stdout) : null;
@@ -600,6 +609,21 @@ const masker = new SecretMasker({
     return withOperatorSecretRows(fromBox, fingerprintGeneration(token), listed.rows);
   },
 });
+// Old slot rows have only their raw fingerprints. Reuse the re-key reader and beside-write at boot so the research
+// lookup starts with their folded spellings too. If the read or write is incomplete, only research storage fails closed.
+const bootFingerprintToken = mailToken.currentValue();
+if (bootFingerprintToken !== null && bootFingerprintToken !== '') {
+  try {
+    const listed = await operatorSecretRows(cfg.ccrcDir, (laneId, value) => fingerprintRow(bootFingerprintToken, laneId, value));
+    operatorFingerprintsReady = !listed.unreadable && (listed.rows.length === 0 || masker.ingest(
+      { gen: fingerprintGeneration(bootFingerprintToken), rows: listed.rows }, { rekey: true },
+    ));
+  } catch {
+    operatorFingerprintsReady = false;
+  }
+  if (!operatorFingerprintsReady) console.warn('ccrc-server: research storage could not refresh operator fingerprints at boot');
+}
+
 deps.masker = masker;
 push?.setMasker(masker);
 deps.operatorModel = operatorModel.store;

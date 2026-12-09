@@ -7,7 +7,7 @@
 // class cap is the `too-large` sentence, and nothing was requested (the visit's `too-large` slot). The header and the
 // banners are `DocsScreen`'s (`DocsHead`, `DocsBanners`), above this body, so a file failure replaces only the body.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import type { Element as HastElement } from 'hast';
 import {
   DOCS_CLASS_CAP, DOCS_MAX_IMAGE_BYTES, contentClass, docsApi, entryView, pdfVerdict, type DocListPin, type DocPin, type DocsEntry, type DocsPageLocation,
@@ -33,7 +33,8 @@ import { ArtifactOffer } from './artifact/ArtifactOffer';
 import { PdfLeaf, pdfOverInlineSentence } from './pdf/PdfLeaf';
 import { mockupAssetReader } from './mockup/load';
 import type { MockupContext } from './mockup/ports';
-import { DocInLinkContext, DocLinkContext, fragmentTarget, type DocLinkContextValue } from './DocLink';
+import { ArrivalMarkContext, DocInLinkContext, DocLinkContext, type DocLinkContextValue } from './DocLink';
+import { ARRIVAL_MARK_ATTR, FRAGMENT_MARK_MS, fragmentTarget } from './fragmentMark';
 import { DOC_NOT_UTF8_NOTE, DocMarkdown, DocPlain, docMarkdownSource } from './DocMarkdown';
 import { DocsFailureView } from './DocsFailureView';
 import type { DetachedUrls } from './docsLinks';
@@ -68,11 +69,40 @@ function notOkOf(file: Extract<FileSlot, { s: 'failed' | 'auth' | 'unreachable' 
   }
 }
 
+/** The plain view's one arrival mark (wave 97, plan §4): the element `fragmentTarget` names takes the fixed attribute
+ *  `ARRIVAL_MARK_ATTR` (styled in `docs.css`) for `FRAGMENT_MARK_MS`. A second arrival replaces the mark, and a fragment that names
+ *  nothing changes nothing, a standing mark included (decided here: the element rule has nothing to name). The deadline's handle
+ *  is held on a ref, armed by the arrival and cleared with the mark by the next arrival and when the leaf unmounts; a new body
+ *  under the same leaf leaves a standing mark to its deadline. It moves no focus and no scroll, and writes no history. */
+function useArrivalMark(): (root: ParentNode, fragment: string) => void {
+  const held = useRef<{ readonly el: Element; readonly timer: ReturnType<typeof setTimeout> } | null>(null);
+  const clear = useCallback(() => {
+    const h = held.current;
+    if (h === null) return;
+    held.current = null;
+    clearTimeout(h.timer);
+    h.el.removeAttribute(ARRIVAL_MARK_ATTR);
+  }, []);
+  useEffect(() => clear, [clear]);
+  return useCallback((root: ParentNode, fragment: string) => {
+    const el = fragmentTarget(root, fragment);
+    if (el === null) return;
+    clear();
+    // Read the layout once between the removal and the new mark, so a mark on the same element starts its fade again.
+    void (el as HTMLElement).offsetWidth;
+    el.setAttribute(ARRIVAL_MARK_ATTR, '');
+    held.current = { el, timer: setTimeout(clear, FRAGMENT_MARK_MS) };
+  }, [clear]);
+}
+
 /** Scrolls the visit's pending fragment into view once the body under `root` has rendered (refinement (o)): a cross-doc
- *  link's fragment, or a direct load's `location.hash`. Looked up inside the leaf's `<article>` by `DocLink`'s own id
- *  rule. The fragment is spent when the article is there, whether it holds the id or not, so it scrolls once and never
- *  waits for a later page. The body renders after the parse settles, so it watches for the article. */
-function useFragmentScroll(root: RefObject<HTMLElement | null>, fragment: string | null, clear: (f: null) => void): void {
+ *  link's fragment, or a direct load's `location.hash`, and marks the place (`mark`, wave 97). Looked up inside the leaf's
+ *  `<article>` by `DocLink`'s own id rule. The fragment is spent when the article is there, whether it holds the id or not, so
+ *  it scrolls once and never waits for a later page. The body renders after the parse settles, so it watches for the article. */
+function useFragmentScroll(
+  root: RefObject<HTMLElement | null>, fragment: string | null, clear: (f: null) => void,
+  mark: (root: ParentNode, fragment: string) => void,
+): void {
   useEffect(() => {
     const el = root.current;
     if (fragment === null || el === null) return undefined;
@@ -80,6 +110,7 @@ function useFragmentScroll(root: RefObject<HTMLElement | null>, fragment: string
       const article = el.querySelector('article');
       if (article === null) return false;
       fragmentTarget(article, fragment)?.scrollIntoView();
+      mark(article, fragment);
       clear(null);
       return true;
     };
@@ -89,7 +120,7 @@ function useFragmentScroll(root: RefObject<HTMLElement | null>, fragment: string
     });
     watch.observe(el, { childList: true, subtree: true });
     return () => watch.disconnect();
-  }, [root, fragment, clear]);
+  }, [root, fragment, clear, mark]);
 }
 
 /** Download (spec 5.4): the file's original bytes through `downloadDocFile` and the page's loaders, octet-stream for
@@ -519,8 +550,9 @@ export function DocsLeaf(p: {
   const only = useReaderOnly();
   const root = useRef<HTMLDivElement | null>(null);
   const cls = contentClass(page.path);
+  const mark = useArrivalMark();
   // Only a Markdown body has anchors; a fragment meant for any other leaf is spent as soon as that leaf is open.
-  useFragmentScroll(root, cls === 'markdown' ? visit.pendingFragment : null, visit.setFragment);
+  useFragmentScroll(root, cls === 'markdown' ? visit.pendingFragment : null, visit.setFragment, mark);
   const { pendingFragment, setFragment } = visit;
   const fragmentConsumed = useCallback(() => setFragment(null), [setFragment]);
   useEffect(() => {
@@ -721,5 +753,5 @@ export function DocsLeaf(p: {
       }
     }
   }
-  return <div className="docs-leaf" data-class={cls} ref={root}>{body}</div>;
+  return <div className="docs-leaf" data-class={cls} ref={root}><ArrivalMarkContext value={mark}>{body}</ArrivalMarkContext></div>;
 }

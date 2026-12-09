@@ -6,9 +6,9 @@ import path from 'node:path';
 import { openCoordDb, tx } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { MIGRATIONS } from '../src/coord/schema.js';
-import { laneArmViewOf } from '../src/coord/laneArm.js';
+import { laneArmRowViewOf, laneArmViewOf } from '../src/coord/laneArm.js';
 import {
-  effectiveGeneration, endOverlordGeneration, genExpectOf, genViewOf, type GenRow, type MintInput,
+  effectiveGeneration, endOverlordGeneration, genExpectOf, generationsOfSession, genViewOf, type GenRow, type MintInput,
 } from '../src/continuity/continuityStore.js';
 import { GEN_ACTIVE, GEN_MINTED, type GenView } from '../src/continuity/generationMachine.js';
 import { HOLD_OFF_MS, STATE_DEADLINE_S } from '../../shared/continuity.js';
@@ -51,12 +51,23 @@ describe('continuity_generations: the migration and its seed', () => {
 
   it('the Shadow lanes card lists the new lane, after the roster card, with its words', () => {
     // launch profiles PR B, the anchor, approvals PR 3's park, the waiting workers' sleep (D-8790), then the dispatch
-    // cap's switch (D-8792), the invariant monitor (Overlord W1 sequence B2) and the kit's row (Kit W2), append a row each
-    expect(LANE_ARM_LANES).toEqual(['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'approval-park', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch']);
+    // cap's switch (D-8792), the invariant monitor (Overlord W1 sequence B2), the kit's row (Kit W2), the ask list's
+    // `ask-class` (overlord wave 320), the adaptive cap (collaboration section 5), the turn report (collaboration section 2),
+    // the Overlord's research row (W2r PR 3), the work state (collaboration section 3), the Flows engine (Kit wave 15)
+    // and the produced clock (collaboration 6.1 A) append a row each.
+    expect(LANE_ARM_LANES).toEqual(['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'approval-park', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord', 'kit-gateway', 'kit-gateway-oauth', 'ask-class', 'cap-adaptive', 'turn-report', 'overlord-research', 'work-state', 'flows-engine', 'stall-produced']);
     const s = store();
     const v = laneArmViewOf((lane) => s.laneArmSetting(lane));
-    expect(v.lanes.map((l) => [l.lane, l.stored, l.live])).toEqual([['roster-card', 'shadow', false], ['continuity', 'shadow', false], ['launch-profile', 'shadow', false], ['anchor-slot', 'shadow', false], ['approval-park', 'shadow', false], ['working-idle-sleep', 'shadow', false], ['cap-counts-working', 'shadow', false], ['invariants', 'shadow', false], ['kit-launch', 'shadow', false]]);
+    expect(v.lanes.map((l) => [l.lane, l.stored, l.live])).toEqual([['roster-card', 'shadow', false], ['continuity', 'shadow', false], ['launch-profile', 'shadow', false], ['anchor-slot', 'shadow', false], ['approval-park', 'shadow', false], ['working-idle-sleep', 'shadow', false], ['cap-counts-working', 'shadow', false], ['invariants', 'shadow', false], ['kit-launch', 'shadow', false], ['kit-launch-worker', 'shadow', false], ['kit-launch-plain', 'shadow', false], ['kit-launch-overlord', 'shadow', false], ['kit-gateway', 'shadow', false], ['kit-gateway-oauth', 'shadow', false], ['ask-class', 'shadow', false], ['cap-adaptive', 'shadow', false], ['turn-report', 'absent', false], ['overlord-research', 'shadow', false], ['work-state', 'shadow', false], ['flows-engine', 'shadow', false], ['stall-produced', 'shadow', false]]);
     expect(LANE_ARM_TEXT.rows[CONTINUITY_LANE].legend).toBe('Renew long-lived sessions');
+  });
+
+  it('the turn-report row is unseeded (collaboration section 2, D-9422): no stored row, and its view reads not live', () => {
+    const s = store();
+    expect(s.laneArmSetting('turn-report')).toEqual({ kind: 'absent' });
+    expect(laneArmRowViewOf('turn-report', s.laneArmSetting('turn-report'))).toMatchObject({ lane: 'turn-report', stored: 'absent', live: false });
+    expect(laneArmViewOf((lane) => s.laneArmSetting(lane)).lanes.find((l) => l.lane === 'turn-report')).toMatchObject({ live: false });
+    expect(LANE_ARM_TEXT.rows['turn-report'].legend).toBe('Turn reports to coordinators');
   });
 });
 
@@ -469,5 +480,44 @@ describe('the one sequence (Overlord §10.4): the generation lines', () => {
     expect(() => tx(s.db, () => endOverlordGeneration(s.db, ID, NOW + 7_000))).toThrow();
     expect(only(s)).toEqual(one);
     expect(lines(s)).toEqual(before);
+  });
+});
+
+describe('generationsOfSession: the renewal carry\'s read (#4537)', () => {
+  it('answers only the asked session\'s generations, each with its own start\'s uuid and the row incarnation it was minted on', () => {
+    const s = store();
+    const OTHER_ID = 'lane-b-project-b';
+    const R1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const startIn = (sessionId: string, uuid: string, rowIncarnation: string | null): number => {
+      reports += 1;
+      const r = s.insertStart({ sessionId, reportId: `r-${reports}`, uuid, source: 'startup', model: 'claude-opus-5-5', rowIncarnation,
+        reportedAt: NOW, receivedAt: NOW });
+      if (!r.ok) throw new Error('start not recorded');
+      return r.id;
+    };
+    // A start that mints nothing, then the other session's generation, so generation ids and start ids differ (generation 2 is
+    // start 3), and a read that joins a generation to the start of its own id reads the wrong uuid.
+    startIn(OTHER_ID, '44444444-4444-4444-8444-444444444444', null);
+    s.mintGeneration(mintIn(startIn(OTHER_ID, '33333333-3333-4333-8333-333333333333', null), { identity: OTHER_ID, sessionId: OTHER_ID }), null, false);
+    s.mintGeneration(mintIn(startIn(ID, '11111111-1111-4111-8111-111111111111', R1), { rowIncarnation: R1 }), null, false);
+    const r = generationsOfSession(s.db, ID);
+    expect(r).toEqual({ ok: true, rows: [
+      { identity: ID, sessionId: ID, term: 1, n: 1, live: true, uuid: '11111111-1111-4111-8111-111111111111', rowIncarnation: R1 },
+    ] });
+    expect(generationsOfSession(s.db, 'lane-c-project-c')).toEqual({ ok: true, rows: [] });
+  });
+
+  it('a row incarnation that is not null and not a non-empty string fails the whole read (R2-F4)', () => {
+    const s = store();
+    reports += 1;
+    const st = s.insertStart({ sessionId: ID, reportId: `r-${reports}`, uuid: '11111111-1111-4111-8111-111111111111', source: 'startup',
+      model: 'claude-opus-5-5', rowIncarnation: null, reportedAt: NOW, receivedAt: NOW });
+    if (!st.ok) throw new Error('start not recorded');
+    s.mintGeneration(mintIn(st.id, {}), null, false);
+    expect(generationsOfSession(s.db, ID)).toMatchObject({ ok: true });
+    s.db.prepare('UPDATE continuity_generations SET rowIncarnation = ? WHERE sessionId = ?').run('', ID);
+    const r = generationsOfSession(s.db, ID);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.detail).toMatch(/not a generation this build can read/);
   });
 });

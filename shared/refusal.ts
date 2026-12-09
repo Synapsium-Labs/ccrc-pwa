@@ -188,6 +188,10 @@ export const LEDGER_ROUTE_REFUSALS = {
   // stands (`pair-changed`, with the standing episode or null), the standing pair is not a goal conflict this build can rule,
   // or the standing row could not be read (`pair-unreadable`: unread is never "no pair", nor "cannot be ruled").
   pairChanged: 'pair-changed', pairNotRulable: 'pair-not-rulable', pairUnreadable: 'pair-unreadable',
+  // Switch items (overlord wave 311): a raise whose Shadow lanes row already reads the target (`lane-already`), a raise for a
+  // row an open switch item already names (`switch-item-open`), and an actor the act's decider does not entrust
+  // (`actor-not-entrusted`; only the account-gated operator today).
+  laneAlready: 'lane-already', switchItemOpen: 'switch-item-open', actorNotEntrusted: 'actor-not-entrusted',
 } as const;
 export type LedgerRouteRefusal = (typeof LEDGER_ROUTE_REFUSALS)[keyof typeof LEDGER_ROUTE_REFUSALS];
 
@@ -234,9 +238,12 @@ export type NoteRefusal = (typeof NOTE_REFUSALS)[keyof typeof NOTE_REFUSALS];
  *  (none named, or gone) it is refused and the item stays open. */
 export const HIERARCHY_ITEM_REFUSALS = { noLinearOwner: 'no-linear-owner' } as const;
 export type HierarchyItemRefusal = (typeof HIERARCHY_ITEM_REFUSALS)[keyof typeof HIERARCHY_ITEM_REFUSALS];
-/** The probe door's own words (Overlord W1a, the probes piece; spec Table 11.6, m5): no round of the caller's is open, and a
- *  round already answered. Box-facing, so the console has no sentence for them. */
-export const PROBE_REFUSALS = { noneOpen: 'probe-none-open', closed: 'probe-closed' } as const;
+/** The probe door's own words (Overlord W1a, the probes piece; spec Table 11.6, m5): no round of the caller's is open, a
+ *  round already answered, and (waves 350 and 351, the start probe race) a start round that is about to open: the caller's
+ *  generation is `probing` with no failed start round, or `probing` with a failed one and a full read of its card made after
+ *  that round was answered, or `carded` with a full read of its current card made before its deadline, and the round for its
+ *  step has not opened yet, so a client may wait for it. Box-facing, so the console has no sentence for them. */
+export const PROBE_REFUSALS = { noneOpen: 'probe-none-open', closed: 'probe-closed', notYet: 'probe-not-yet-open' } as const;
 export type ProbeRefusal = (typeof PROBE_REFUSALS)[keyof typeof PROBE_REFUSALS];
 /** The timer doors' own words (Overlord W1a, the timers piece; spec §11.6, the `timer-*` words), each with its one status,
  *  declared once here and spread into `REFUSAL_STATUS` (`LEASE_DOOR_REFUSALS`' idiom). CHOSEN, not measured: 409 for the
@@ -290,6 +297,10 @@ export const OVERLORD_REFUSALS = {
   'overlord-body-alive': 409,
   // Rebind: an attempt is pending on the designation's one slot (designation B; the designation plan, question 9). 409.
   'overlord-attempt-pending': 409,
+  // The start consent's Try again (auto-start PR 1): the consent is off. 409, a state of the world.
+  'consent-off': 409,
+  // The start consent's Try again (auto-start PR 1, D-9289): the consent is not confirmed, never or held by a foreign boot. 409.
+  'consent-unconfirmed': 409,
   // Designate, rebind and the account set's Settings row: fewer than two accounts (designation A and C). 409.
   'overlord-single-account': 409,
   // Designate and rebind: a property of the sandbox check failed (sandbox B). 409.
@@ -402,12 +413,79 @@ export const ARTIFACT_MINT_REFUSALS = {
   'pin-moved': 409, 'page-too-large': 413, 'draft-too-large': 413,
 } as const;
 export type ArtifactMintRefusal = keyof typeof ARTIFACT_MINT_REFUSALS;
+/** Comments on a document section's own words (spec `2026-11-30-docs-section-comments-design.md` §10), each with its one
+ *  status, declared once here and spread into `REFUSAL_STATUS` (`ARTIFACT_MINT_REFUSALS`' idiom). CHOSEN, not measured. Each
+ *  word joins in the wave whose door first sends it; none is in `GENERIC_REFUSALS`, and `no-owner` is not reused. SC1, the
+ *  destination read: 400 for a path that is not Markdown, 409 for a document no programme or two programmes own, 503 for an
+ *  owner or a coordinator this server could not measure. The words it shares with older tables (`programme-ended`,
+ *  `programme-unknown`, `programme-provisional`, `no-coordinator`, `auth-off`, `bad-request`) keep those tables' statuses.
+ *  SC2, the send: 409 for a section that is not at the stated lines, a draft whose bytes are not its head's, a version that
+ *  moved and an owner or coordinator that changed since the preview; 503 for a version the server could not read; 400 for a
+ *  text that is too long or empty after the text rule. `key-conflict`, `too-large`, `too-many` and `unavailable` keep
+ *  their tables' statuses. */
+export const DOC_COMMENT_REFUSALS = {
+  'not-markdown': 400, 'document-unowned': 409, 'owner-ambiguous': 409, 'owner-unmeasured': 503, 'coordinator-unmeasured': 503,
+  'section-not-found': 409, 'draft-uncommitted': 409, 'version-moved': 409, 'owner-changed': 409, 'version-unreadable': 503,
+  'too-long': 400, 'empty': 400,
+  // SC3 (spec §7, §10): the coordinator's doors answer one word for a comment that is missing, of another programme, or of one
+  // the caller no longer leads; an answer after another one, and a Notify of a comment already Read, are states.
+  'comment-not-yours': 404, 'already-answered': 409, 'not-queued': 409,
+  // Programme documents (spec 2026-12-03 section 3.3): a section whose `takesComments` is false (programme ledgers and task
+  // notes) takes no comment, at the destination read and at the send alike.
+  'section-no-comments': 400,
+} as const;
+export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
+/** The page's own word for a place whose memory is not kept (design §5.1), its text written once, here: a folder twin's read or
+ *  revision of a label the folder list no longer holds is refused with it at 409 below, and `shared/pageMemory.ts`'
+ *  per-key `PAGE_MEMORY_WHY` takes it from here (the coordinator's ruling of 2026-12-05, condition a). */
+export const PAGE_MEMORY_NOT_HELD = 'no-memory-here' as const;
+/** Docs interactive pages' page memory, the three words its doors add (design 2026-12-04-docs-interactive-pages-design.md §6.2,
+ *  §6.3; plan M1.4), each with its one status, declared once here and spread into `REFUSAL_STATUS` (`DOC_COMMENT_REFUSALS`'
+ *  idiom). CHOSEN, not measured: 400 for a malformed batch, which the console would send the same way again; 503 for an
+ *  outside folder's list the server could not read, which can change; 409 for a folder twin's read or revision of a label the
+ *  folder list no longer holds (design §5.1: "answered `no-memory-here`", the page's own word; a write answers it per key
+ *  instead). Every other refusal a memory door answers reuses an older table's word with that table's status. */
+export const PAGE_MEMORY_REFUSALS = { 'bad-batch': 400, 'folder-unmeasured': 503, [PAGE_MEMORY_NOT_HELD]: 409 } as const;
+export type PageMemoryRefusal = keyof typeof PAGE_MEMORY_REFUSALS;
 /** The box frames read's own words (Desktop polish wave 187, `GET /api/testbox/frames`), each with its one status, spread into
  *  `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). CHOSEN, not measured: 400 for a build or a frame id the caller can fix, 404 for a
  *  frame with no stored text (set aside past the newest four builds, or never stored), 503 for a frames store the box could
  *  not read. */
 export const FRAMES_READ_REFUSALS = { 'bad-build': 400, 'bad-frame': 400, 'no-text': 404, 'unreadable': 503 } as const;
 export type FramesReadRefusal = keyof typeof FRAMES_READ_REFUSALS;
+
+/** The class an item raise and an ask release state (collaboration spec 2026-12-01 §4.5): a missing class while the
+ *  `ask-class` Shadow lanes row is live, a class outside the list, a not-an-ask code (with its own text in the detail), and
+ *  O8 or O7 without its proof. Decided by `server/src/coord/askClass.ts`. CHOSEN, not measured: 400 for each, a body the
+ *  coordinator can fix, as `bad-request`. Item raises (delegated rulings spec 2026-12-02 §2.3, D-9355 to D-9357) add two,
+ *  each 400 for the same reason: `bad-effect` (not a catalogue effect, a carrier, or a server act) and `effect-mismatch` (a
+ *  stated `none` without `pick-option`, or `pick-option` without a stated `none` on a `decide` item). */
+export const ASK_CLASS_REFUSALS = {
+  'class-required': 400, 'bad-class': 400, 'not-an-ask': 400, 'needs-reservation': 400, 'needs-reason': 400,
+  'bad-effect': 400, 'effect-mismatch': 400,
+} as const;
+export type AskClassRefusal = keyof typeof ASK_CLASS_REFUSALS;
+
+/** The Flows doors' own word (Flows wave 2, D-9211): `DELETE /api/flows/:id` on a flow a programme pins, refused with
+ *  "pinned by N programmes" and nothing deleted. CHOSEN, not measured: 409, a state that exists and is not this caller's to
+ *  change. Its own word, not `conflict`, which the same doors answer for a document that breaks the flow rules. */
+export const FLOW_DOOR_REFUSALS = { 'flow-pinned': 409 } as const;
+export type FlowDoorRefusal = keyof typeof FLOW_DOOR_REFUSALS;
+
+/** The name pool's own words (delegated rulings PR 13; design 2026-12-02 section 6.1), each with its one status, spread into
+ *  `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). They are the pool's, not the gate's, so they stay out of spec Table 11.6
+ *  (slug name-pool-words-outside-table-11-6). CHOSEN, not measured: 409 for an ask that is not open (none, answered, expired or
+ *  of the other character) and for a used mark naming a pool row the face door does not hold, each a state of the world; 429
+ *  for the second batch of a character within the hour, a rate. A batch longer than an ask allows reuses `too-many` (429). */
+export const NAME_POOL_REFUSALS = { 'not-asked': 409, 'pool-ceiling': 429, 'unknown-pool-name': 409 } as const;
+export type NamePoolRefusal = keyof typeof NAME_POOL_REFUSALS;
+
+/** The work state door's own words (collaboration section 3, plan 2026-12-05 Task 1, D-9407), each with its one status, spread
+ *  into `REFUSAL_STATUS` (`NAME_POOL_REFUSALS`' idiom). CHOSEN, not measured: 400, each a malformed write: a phase moved
+ *  without its reason, and a phase that is not one of `WORK_STATE_PHASES`. The door's other refusals reuse `too-large`,
+ *  `not-owner`, `run-closed`, `bad-request`, `unmeasured` and `unavailable`. */
+export const WORK_STATE_REFUSALS = { 'phase-needs-reason': 400, 'bad-phase': 400 } as const;
+export type WorkStateRefusal = keyof typeof WORK_STATE_REFUSALS;
 
 /** The approval routes' own words (plan Task 16, D-5298): typed from the start, as D-5381 set out to make them. */
 export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | CollectLaneRouteRefusal | SwapRefusal | GenericRefusal
@@ -457,6 +535,15 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | TestboxAdminRouteRefusal
   // The box frames read (Desktop polish wave 187): its four words, each with its status in `FRAMES_READ_REFUSALS`.
   | FramesReadRefusal
+  // The class on an item raise and an ask release (collaboration spec §4.5), and the effect of a raise: seven words, with their status in `ASK_CLASS_REFUSALS`.
+  | AskClassRefusal
+  // The Flows doors (Flows wave 2, D-9211): their one word of their own, with its status in `FLOW_DOOR_REFUSALS`.
+  | FlowDoorRefusal
+  // The name pool's doors and the face door's used mark (delegated rulings PR 13): their three words, each with its status in
+  // `NAME_POOL_REFUSALS`.
+  | NamePoolRefusal
+  // The work state door (collaboration section 3): its two words, each with its status in `WORK_STATE_REFUSALS`.
+  | WorkStateRefusal
   // The Linear proxy's routes (#1444, spec §6.8): their fourteen words of their own.
   | LinearProxyRefusal
   // The write routes (accounts plan Task A17, D-7739): their words of their own.
@@ -475,15 +562,24 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | ArtifactFenceRefusal
   // The artifact scope read's and mint's words (X5 A2.3): declared once, `ARTIFACT_MINT_REFUSALS` above.
   | ArtifactMintRefusal
+  // Comments on a document section (spec 2026-11-30 §10): declared once, `DOC_COMMENT_REFUSALS` above.
+  | DocCommentRefusal
+  // Docs interactive pages' page memory (design 2026-12-04 §6.2, §6.3): declared once, `PAGE_MEMORY_REFUSALS` above.
+  | PageMemoryRefusal
   // The linking standard's words (D-8147): declared once, `linking.ts#LINKING_REFUSALS`, each with its status below.
   | LinkingRefusal
   // The plan verbs' and the hierarchy routes' words (Linear hierarchy design, D-8181): declared once, `plan.ts#PLAN_REFUSALS`.
   | PlanRefusal
   // The Shadow lanes card's own words, `lane-arm.ts#LANE_ARM_REFUSALS`: Live refused while a row's gate stands (review 2003
-  // F3), and Live on a W1a row before the replay quiz's baseline is recorded (Overlord W1a, W0-28).
-  | Extract<LaneArmRefusal, 'lane-gated' | 'baseline-missing'>
+  // F3), Live on a W1a row before the replay quiz's baseline is recorded (Overlord W1a, W0-28), and Live on a floored row
+  // whose shadow record is short of its floor (Kit wave 15, `LANE_ARM_RECORD_MIN`).
+  | Extract<LaneArmRefusal, 'lane-gated' | 'baseline-missing' | 'shadow-record-short'>
   // The kit doors' words (Kit W1 A8): declared once, `KIT_DOOR_REFUSALS` below, each with its status.
-  | KitDoorRefusal;
+  | KitDoorRefusal
+  // The credential gateway's words (Kit W4): declared once, `KIT_GATEWAY_REFUSALS` below, each with its status.
+  | KitGatewayRefusal
+  // The console's OAuth sign-in words (Kit W5): declared once, `KIT_OAUTH_REFUSALS` below, each with its status.
+  | KitOauthRefusal;
 
 /** The kit doors' (`server/src/kit/routes.ts`, Kit W1 A8) own words, each with its one status, declared once here and spread
  *  into `REFUSAL_STATUS` (`DECISION_MODEL_REFUSALS`' idiom). CHOSEN, not measured, new words. 400 for a body or a path the
@@ -495,9 +591,46 @@ export const KIT_DOOR_REFUSALS = {
   'bad-scope': 400, 'bad-role': 400, 'unknown-package': 400, 'overlord-hook': 400,
   'unknown-source': 404,
   'census-changed': 409, 'already-seeded': 409, 'seed-first': 409, 'role-layers-exist': 409, 'no-homes-read': 409,
+  // `GET /api/kit/route` (Kit W3 PR B): the store's state refuses the hand run's kit; the decider's own word rides `refusal`.
+  'kit-refused': 409,
   'store-unavailable': 503, 'store-unreadable': 503, 'census-unreadable': 503, 'ccd-too-old': 503, 'fleet-unmeasured': 503,
 } as const;
 export type KitDoorRefusal = keyof typeof KIT_DOOR_REFUSALS;
+
+/** The credential gateway's (Kit W4, spec 2026-11-27 §5) own words, each with its one status, declared once here and spread into
+ *  `REFUSAL_STATUS` (`KIT_DOOR_REFUSALS`' idiom); `shared/gateway.ts#GatewayWord` is this union. CHOSEN, not measured, new words.
+ *  404 for a service or a tool the gateway does not offer; 401 for a call that presents no launch credential; 403 for a credential
+ *  no record stands for or that is not the record's, for a kit that does not name the service, and for a write tool asked by a hand
+ *  launch (`ccrc run`), which may only read (the Linear programme's ruling); 503 for a record or a pin this
+ *  server could not read, each its own word because each has its own remedy (never a pass, never a "no"); 429 for the gateway's
+ *  own budget, with its wait; 409 for a call the Shadow lanes row only records. */
+export const KIT_GATEWAY_REFUSALS = {
+  'unknown-service': 404, 'unknown-tool': 404,
+  'launch-credential-missing': 401,
+  'launch-credential-absent': 403, 'launch-credential-mismatch': 403, 'kit-lacks-service': 403, 'hand-write-refused': 403,
+  'launch-credential-unmeasured': 503, 'kit-unmeasured': 503,
+  'gateway-budget': 429,
+  'gateway-shadow': 409,
+  // A passthrough service (Kit W5): 409 for the sign-in's state (signed out, expired: the operator signs in again), 503 for what
+  // this server could not measure, 502 for the remote service's own failure, each its own word because each has its own remedy.
+  'service-signed-out': 409, 'service-sign-in-expired': 409, 'service-unmeasured': 503,
+  'service-unreachable': 502, 'service-refused': 502, 'service-answer-too-large': 502, 'service-tools-unmeasured': 503,
+} as const;
+export type KitGatewayRefusal = keyof typeof KIT_GATEWAY_REFUSALS;
+
+/** The console's OAuth sign-in doors' own words (Kit W5), each with its one status, declared once here and spread into
+ *  `REFUSAL_STATUS` (`KIT_GATEWAY_REFUSALS`' idiom). CHOSEN, not measured, new words. 409 for a state of the world (no origin
+ *  set, the service offers no registration, the operator denied, a sign-in already running); 502 for a remote answer that was
+ *  refused; 400 for a callback state the server cannot use, and 403 for one that is another session's; 404 for a service the
+ *  kit does not know. */
+export const KIT_OAUTH_REFUSALS = {
+  'origin-unset': 409,
+  'oauth-metadata-refused': 502, 'oauth-registration-unoffered': 409, 'oauth-registration-refused': 502,
+  'oauth-state-unknown': 400, 'oauth-state-expired': 400, 'oauth-state-used': 400, 'oauth-state-foreign': 403,
+  'oauth-denied': 409, 'oauth-exchange-refused': 502, 'oauth-busy': 409,
+  'kit-service-unknown': 404,
+} as const;
+export type KitOauthRefusal = keyof typeof KIT_OAUTH_REFUSALS;
 
 /** The landing family's statuses, declared once (wave 5f, shared contract §5): every infrastructure word is 503, a
  *  missing thing 404, a refused graph or identity 409, an unreadable dependency 503. Spread into `REFUSAL_STATUS` and
@@ -530,6 +663,10 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...ARTIFACT_FENCE_REFUSALS,
   // The artifact scope read and mint (X5 A2.3): eight new words, CHOSEN, with their statuses in `ARTIFACT_MINT_REFUSALS`.
   ...ARTIFACT_MINT_REFUSALS,
+  // Comments on a document section (spec 2026-11-30 §10): CHOSEN, each status declared once in `DOC_COMMENT_REFUSALS`.
+  ...DOC_COMMENT_REFUSALS,
+  // Docs interactive pages' page memory (design 2026-12-04 §6.2, §6.3): CHOSEN, each status declared once in `PAGE_MEMORY_REFUSALS`.
+  ...PAGE_MEMORY_REFUSALS,
   // The programme lifecycle's doors (W2): CHOSEN, each status declared once in `PROGRAMME_DOOR_REFUSALS`.
   ...PROGRAMME_DOOR_REFUSALS,
   // The linking standard (D-8147): CHOSEN, not measured, new words. 400 for what the operator can retype (a team key or an
@@ -567,7 +704,7 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   'claim-conflict': 409, 'claim-terminal': 409, 'claimant-changed': 409, 'no-record': 409, 'no-session': 409,
   'not-held': 409, 'not-waiting': 409, 'not-remote': 409, 'not-seeded': 409, 'pool-mismatch': 409, 'run-closed': 409,
   'sweep-stopped': 409, 'floor': 409, 'no-effort-rungs': 409, 'unrouteable-record': 409, 'marker-still-controls': 409, 'conflict': 409,
-  'incarnation-changed': 409, 'fable-operator-only': 409, 'lane-gated': 409, 'baseline-missing': 409,
+  'incarnation-changed': 409, 'fable-operator-only': 409, 'lane-gated': 409, 'baseline-missing': 409, 'shadow-record-short': 409,
   [SWAP_REFUSALS.sessionBusy]: 409, [SWAP_REFUSALS.statusUnknown]: 409, [SWAP_REFUSALS.hibernated]: 409,
   // 413, 415, 429
   'oversize': 413, 'too-large': 413,
@@ -717,9 +854,9 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // its cap and for a handover thread naming no live row (the caller's text to fix).
   [NOTE_REFUSALS.keyUnknown]: 403, [NOTE_REFUSALS.cap]: 409, [NOTE_REFUSALS.tooLong]: 400,
   [NOTE_REFUSALS.referenceUnknown]: 400, [NOTE_REFUSALS.notAsked]: 409,
-  // The probe door (Overlord W1a): CHOSEN, not measured. 409 for both, as `note-not-asked`: no round open and a round already
-  // answered are each a state of the world, not a fault in the body.
-  [PROBE_REFUSALS.noneOpen]: 409, [PROBE_REFUSALS.closed]: 409,
+  // The probe door (Overlord W1a): CHOSEN, not measured. 409 for all three, as `note-not-asked`: no round open, a round already
+  // answered and a start round not open yet are each a state of the world, not a fault in the body.
+  [PROBE_REFUSALS.noneOpen]: 409, [PROBE_REFUSALS.closed]: 409, [PROBE_REFUSALS.notYet]: 409,
   // The hierarchy item acts' word (D-8736, review 2394 A-7): CHOSEN, not measured. 409: the item is there and the act is a valid one; the
   // project has no live Linear owner to hand it to, a state of the world the operator cures by naming one.
   [HIERARCHY_ITEM_REFUSALS.noLinearOwner]: 409,
@@ -733,6 +870,10 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...DECISION_MODEL_REFUSALS,
   // The kit doors (Kit W1 A8): CHOSEN, not measured, each status declared once in `KIT_DOOR_REFUSALS`.
   ...KIT_DOOR_REFUSALS,
+  // The credential gateway (Kit W4): CHOSEN, not measured, each status declared once in `KIT_GATEWAY_REFUSALS`.
+  ...KIT_GATEWAY_REFUSALS,
+  // The console's OAuth sign-in (Kit W5): CHOSEN, not measured, each status declared once in `KIT_OAUTH_REFUSALS`.
+  ...KIT_OAUTH_REFUSALS,
   // D-8126: CHOSEN, not measured. 400 for both: the coordinator sent a list of the wrong shape, or a change with nothing
   // to stand on; either is theirs to fix, as `bad-in-short`.
   [LEDGER_ROUTE_REFUSALS.badDoneWhen]: 400, [LEDGER_ROUTE_REFUSALS.doneWhenNeedsRuling]: 400,
@@ -746,6 +887,10 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // it is 409, not the 503 of a read that may work on a retry.
   [LEDGER_ROUTE_REFUSALS.pairChanged]: 409, [LEDGER_ROUTE_REFUSALS.pairNotRulable]: 409,
   [LEDGER_ROUTE_REFUSALS.pairUnreadable]: 409,
+  // Switch items (overlord wave 311): CHOSEN, not measured. 409 for the two raise refusals, as `lane-gated`: the row or the item
+  // is there, in a state this raise does not fit; 403 for an actor the act does not entrust, as `sign-in-unarmed`.
+  [LEDGER_ROUTE_REFUSALS.laneAlready]: 409, [LEDGER_ROUTE_REFUSALS.switchItemOpen]: 409,
+  [LEDGER_ROUTE_REFUSALS.actorNotEntrusted]: 403,
   // The Linear proxy (#1444, spec §6.8): CHOSEN, not measured — new words, the statuses the spec's table gives them. 400
   // for a body or query field the caller can fix; 404 for a team, a workspace or a name no slot or directory holds; 409
   // for a call that names more than one, or names an issue that now lives in another team; 403 for the policy point's
@@ -775,6 +920,12 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // Programme work map WM1 (D-8727): evidence that does not verify is a refusal of a state that exists.
   'evidence-unverified': 409,
   ...FRAMES_READ_REFUSALS,
+  ...ASK_CLASS_REFUSALS,
+  ...FLOW_DOOR_REFUSALS,
+  // The name pool (delegated rulings PR 13): CHOSEN, not measured, each status declared once in `NAME_POOL_REFUSALS`.
+  ...NAME_POOL_REFUSALS,
+  // The work state door (collaboration section 3): CHOSEN, not measured, each status declared once in `WORK_STATE_REFUSALS`.
+  ...WORK_STATE_REFUSALS,
 };
 
 /** The runtime list, derived from the table (`PR_REASONS`'s idiom). */

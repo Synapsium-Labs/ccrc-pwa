@@ -178,6 +178,12 @@ describe('docs verbs: advertised, dispatched, and every well-shaped call is one 
     expect(h.sh('cmd_caps').split('\n')).toContain('docs-sections-v2');
   });
 
+  it('ccd caps lists docs-sections-v3, beside docs-sections-v2 (W95 1.4)', () => {
+    const caps = h.sh('cmd_caps').split('\n');
+    expect(caps).toContain('docs-sections-v3');
+    expect(caps).toContain('docs-sections-v2');
+  });
+
   it('ccd caps lists docs-log and docs-log-v1', () => {
     const caps = h.sh('cmd_caps').split('\n');
     for (const t of ['docs-log', 'docs-log-v1']) expect(caps, t).toContain(t);
@@ -187,7 +193,7 @@ describe('docs verbs: advertised, dispatched, and every well-shaped call is one 
     const r = runCcdDocs(h, ['docs-nope']);
     expect(r.code).toBe(1);
     expect(r.stdout).toBe('');
-    expect(r.stderr).toContain('|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-show-range|docs-folder|docs-folder-read|version}');
+    expect(r.stderr).toContain('|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-where|docs-show-range|docs-folder|docs-folder-read|version}');
   });
 
   it.each(DOCS_T6_WELL_SHAPED.map(([label, args]) => [label, args] as const))(
@@ -431,7 +437,7 @@ out({'line': line.decode('utf-8'), 'framed': H.framed_len(line), 'framedAscii': 
     // The agent's own measure of the same line: JSON.stringify of it, in UTF-8 bytes.
     expect(got.framed).toBe(bytes(JSON.stringify(got.line)));
     expect(got.framedAscii).toBe(9 + 2 + 4);
-    expect(got.verbs).toEqual(['docs-fetch', 'docs-folder', 'docs-folder-read', 'docs-index', 'docs-log', 'docs-show', 'docs-show-range', 'docs-tree']);
+    expect(got.verbs).toEqual(['docs-fetch', 'docs-folder', 'docs-folder-read', 'docs-index', 'docs-log', 'docs-show', 'docs-show-range', 'docs-tree', 'docs-where']);
   });
 });
 
@@ -552,7 +558,8 @@ describe('docs argv grammar through the dispatcher: refused before any git call 
     ['--commit in upper case', committed({ commit: C40.toUpperCase() }), 'bad-commit'],
     ['a bare --ref (show takes the served, qualified ref only)', committed({ ref: 'main' }), 'bad-ref'],
     ['--ref refs/remotes/upstream/main', committed({ ref: 'refs/remotes/upstream/main' }), 'bad-ref'],
-    ['--section programs', committed({ section: 'programs' }), 'bad-section'],
+    // `programs` was this row's example of an unknown section until W95 1.4 made it the seventh; `notes` is no section.
+    ['--section notes', committed({ section: 'notes' }), 'bad-section'],
     ['a qualified --draft-branch (bare only)', draft({ branch: 'refs/heads/ws/a' }), 'bad-ref'],
     ['--head of 39 hex', draft({ head: C40.slice(1) }), 'bad-commit'],
     ['--fingerprint in upper case', draft({ fp: F64.toUpperCase() }), 'bad-fingerprint'],
@@ -566,8 +573,8 @@ describe('docs argv grammar through the dispatcher: refused before any git call 
   it.each([
     ['project before commit', committed({ project: '-x', commit: 'abc' }), 'bad-project'],
     ['commit before ref', committed({ commit: 'abc', ref: 'main' }), 'bad-commit'],
-    ['ref before section', committed({ ref: 'main', section: 'programs' }), 'bad-ref'],
-    ['section before path', committed({ section: 'programs', path: 'a//b' }), 'bad-section'],
+    ['ref before section', committed({ ref: 'main', section: 'notes' }), 'bad-ref'],
+    ['section before path', committed({ section: 'notes', path: 'a//b' }), 'bad-section'],
     ['draft branch before head', draft({ branch: 'a..b', head: 'abc' }), 'bad-ref'],
     ['path before fingerprint', draft({ path: './a', fp: 'abc' }), 'bad-path'],
     ['project before ref on tree', ['docs-tree', '--project', '..', '--ref', 'a..b'], 'bad-project'],
@@ -672,8 +679,8 @@ out({n: list(getattr(H, n)._fields) for n in ['Ctx', 'IndexArgs', 'TreeArgs', 'S
 `);
     expect(fields).toEqual({
       Ctx: ['verb', 'root', 'worktrees', 'reg', 't0'],
-      IndexArgs: [],
-      TreeArgs: ['project', 'ref'],
+      IndexArgs: ['v3'],
+      TreeArgs: ['project', 'ref', 'v3'],
       ShowCommittedArgs: ['project', 'commit', 'ref', 'section', 'path', 'max_bytes'],
       ShowDraftArgs: ['project', 'branch', 'head', 'section', 'path', 'fp', 'max_bytes'],
       FetchArgs: ['project', 'branch'],
@@ -690,9 +697,9 @@ out({n: list(getattr(H, n)._fields) for n in ['Ctx', 'IndexArgs', 'TreeArgs', 'S
       ['docs-fetch', ['--project', 'demo']],
       ['docs-fetch', ['--project', 'demo', '--branch', 'ws/a']],
     ])).toEqual([
-      { args: 'IndexArgs', fields: {} },
-      { args: 'TreeArgs', fields: { project: 'demo', ref: null } },
-      { args: 'TreeArgs', fields: { project: 'demo', ref: 'refs/remotes/origin/ws/a' } },
+      { args: 'IndexArgs', fields: { v3: false } },
+      { args: 'TreeArgs', fields: { project: 'demo', ref: null, v3: false } },
+      { args: 'TreeArgs', fields: { project: 'demo', ref: 'refs/remotes/origin/ws/a', v3: false } },
       { args: 'ShowCommittedArgs', fields: { project: 'demo', commit: C40, ref: 'refs/heads/main', section: 'specs',
         path: 'caf\u{00e9}/a.md', max_bytes: 2097152 } },
       { args: 'ShowDraftArgs', fields: { project: 'demo', branch: 'ws/a', head: C40, section: 'plans', path: 'b.md',
@@ -832,9 +839,9 @@ rdVitest.describe('docs runner: the hardened git runner (spec section 2 (a))', (
   rdVitest.it('pins the four budget literals, each on one line, where the budget test will read them', () => {
     const src = rdPy.docsHelperSource();
     rdVitest.expect(rdPy.pyLiteral(src, 'HELPER_DEADLINE_S'))
-      .toBe("{'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20}");
+      .toBe("{'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20,'docs-where':8}");
     rdVitest.expect(rdPy.pyLiteral(src, 'CALL_S'))
-      .toBe("{'ref':5,'list':8,'count':2,'show':5,'onref':2,'fetch':40,'index':5,'log':8}");
+      .toBe("{'ref':5,'list':8,'count':2,'show':5,'onref':2,'fetch':40,'index':5,'log':8,'where':5}");
     rdVitest.expect(rdPy.pyLiteral(src, 'KILL_GRACE_S')).toBe('2');
     rdVitest.expect(rdPy.pyLiteral(src, 'GIT_STDOUT_CAP')).toBe('16777216');
   });
@@ -1534,7 +1541,7 @@ const t11treeCounts = (h: t11ws.CcdHarness, p: string): Record<string, number | 
     'dl = H.Deadline(12)',
     `repo = H.discover(ctx, ${JSON.stringify(p)}, dl)`,
     'commit = H.default_chain(repo, dl)[1]',
-    "out(dict((s['slug'], s['count'] if s['state'] == 'present' else None) for s in H.list_committed(repo, commit, dl)[0]))",
+    "out(dict((s['slug'], s['count'] if s['state'] == 'present' else None) for s in H.list_committed(repo, commit, dl, H.listed_sections(False))[0]))",
   ].join('\n'));
 
 t11v.describe('T11: docs stamps - stamp_path, read_stamp, stamp_ages (spec §2 (g) step 4; row 43 reader half)', () => {
@@ -2373,5 +2380,70 @@ p41v.describe('P4.1: docs-index newest names', () => {
     p41v.expect(got.bare).toBeGreaterThan(P41_WIRE_CAP);
     p41v.expect(got.answer).toMatchObject({ v: 1, verb: 'docs-index', ok: false, failure: 'too-many-entries', count: 400, elapsedMs: 3 });
     p41v.expect(got.answer).not.toHaveProperty('projects');
+  });
+});
+
+// W95 Task 1.4 (ccd half), spec 2026-12-03: `docs-index --all` counts the seventh section, `programs`, only when asked
+// `--sections v3`. Without the tail the index serves the six, so an old server over a new fleet box never sees it.
+// Appended with its own names, over the imports of the P4.1 block above.
+const W95_SIX = ['specs', 'plans', 'product-design', 'conventions', 'vision', 'promise'];
+type W95Row = { project: string; state: string; sections?: Record<string, number | null>; newest?: Record<string, string[]> };
+
+p41v.describe('W95 1.4: docs-index lists the programs section only with --sections v3', () => {
+  let h: p41ws.CcdHarness;
+  p41v.beforeEach(() => {
+    h = p41ws.makeCcdHarness('ccd-docs-');
+    // A spec (the control), a programme's ledger and a task note under it.
+    p41dh.docsRepo(h, 'project-a', {
+      'docs/superpowers/specs/2026-12-01-a.md': '# a\n',
+      'docs/superpowers/programs/programme-a.md': '# Programme A\n',
+      'docs/superpowers/programs/programme-a/note.md': '# Note\n',
+    });
+  });
+  p41v.afterEach(() => h.cleanup());
+  const indexRows = (tail: string[]): W95Row[] => {
+    const r = p41dh.runCcdDocs(h, ['docs-index', '--all', ...tail]);
+    p41v.expect(r.code, r.stderr).toBe(0);
+    return (p41dh.parseOneLine(r) as { projects: W95Row[] }).projects;
+  };
+
+  p41v.it('old server over a new fleet box: no tail gives six keys in each row, no programs count and no programs newest', () => {
+    const rows = indexRows([]);
+    const a = rows.find((p) => p.project === 'project-a')!;
+    p41v.expect(a.state).toBe('ready');
+    p41v.expect(Object.keys(a.sections!)).toEqual(W95_SIX);
+    p41v.expect(a.sections).toEqual({ specs: 1, plans: null, 'product-design': null, conventions: null, vision: null, promise: null });
+    p41v.expect(a.newest).toEqual({ specs: ['2026-12-01-a.md'] });
+    p41v.expect(a.newest).not.toHaveProperty('programs');
+    for (const r of rows.filter((x) => x.sections !== undefined)) {
+      p41v.expect(Object.keys(r.sections!), r.project).toEqual(W95_SIX);
+      p41v.expect(r.newest ?? {}, r.project).not.toHaveProperty('programs');
+    }
+  });
+
+  p41v.it('new over new: --sections v3 counts programs (2), last, and names its newest', () => {
+    const a = indexRows(['--sections', 'v3']).find((p) => p.project === 'project-a')!;
+    p41v.expect(Object.keys(a.sections!)).toEqual([...W95_SIX, 'programs']);
+    p41v.expect(a.sections).toEqual({ specs: 1, plans: null, 'product-design': null, conventions: null, vision: null, promise: null, programs: 2 });
+    // Newest first, in the console's order (UTF-16 code units): '/' sorts above '.', so the task note leads.
+    p41v.expect(a.newest).toEqual({ specs: ['2026-12-01-a.md'], programs: ['programme-a/note.md', 'programme-a.md'] });
+  });
+
+  p41v.it.each([
+    ['--sections v2', ['--sections', 'v2']],
+    ['a bare trailing --sections', ['--sections']],
+    ['--sections v3 twice', ['--sections', 'v3', '--sections', 'v3']],
+    ['--sections v3 before --all', ['--sections', 'v3']],
+    ['--sections v3 and a value after it', ['--sections', 'v3', 'x']],
+    ['a capitalised value', ['--sections', 'V3']],
+  ])('refuses %s: rc 1, an empty stdout, the usage line', (label, tail) => {
+    // "before --all" is the one shape that differs: the tail comes first, so --all is not the first token.
+    const args = label.endsWith('before --all') ? ['docs-index', ...tail, '--all'] : ['docs-index', '--all', ...tail];
+    const r = p41dh.runCcdDocs(h, args);
+    p41v.expect(r.code, r.stderr).toBe(1);
+    p41v.expect(r.stdout).toBe('');
+    p41v.expect(r.stderr).toContain('usage: ccd docs-index ');
+    // CONTROL: the same HOME without the tail is served.
+    p41v.expect(indexRows([]).some((p) => p.project === 'project-a')).toBe(true);
   });
 });

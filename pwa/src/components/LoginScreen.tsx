@@ -26,7 +26,8 @@ import type { AuthStatus, AuthVerdict } from '../../../shared/api';
 import { ApiError, api } from '../lib/api';
 import { clearAuthLost, readAuthStatus, useAuthLost, verdictOf } from '../lib/auth';
 import { PasskeyCeremonyError, assertPasskey, passkeyLoginSupported } from '../lib/passkey';
-import { Button, CoverScreen, TextInput } from '@ccrc/ui';
+import { Button, Character, CoverScreen, Lockup, TextInput } from '@overlord/ui';
+import { useCharacter } from '../lib/character';
 
 /**
  * One sentence per verdict — the whole point of `AuthVerdict` being a six-member
@@ -61,7 +62,7 @@ import { Button, CoverScreen, TextInput } from '@ccrc/ui';
 export const VERDICT_TEXT: Record<AuthVerdict, string> = {
   ok: 'Signed in.',
   wrong: "That passphrase didn't match.",
-  unconfigured: 'This box has no usable passphrase, so nothing typed here can match. Run `ccrc doctor` on the box — its `auth` check says which fix it needs.',
+  unconfigured: 'This box has no usable passphrase, so nothing typed here can match. Run `overlord doctor` on the box — its `auth` check says which fix it needs.',
   'locked-out': 'Too many attempts. Wait a minute, then try again.',
   expired: 'You were signed out. Sign in to pick up where you were.',
   'no-session': 'Sign in to reach this box.',
@@ -129,6 +130,8 @@ export function LoginScreen(): ReactNode {
   // WHY the session went (first-wins, `lib/auth.ts`) — set by whichever refusal
   // arrived first and never overwritten while the screen is up.
   const { verdict } = useAuthLost();
+  // The character in force: the device's copy of the choice, or the default (the server's read waits for sign-in).
+  const character = useCharacter();
   // Why the LAST attempt bounced (last-wins). A different question, asked at a
   // different moment, so it is a different piece of state — and it outranks the
   // standing verdict below, because it is the newer fact.
@@ -300,8 +303,14 @@ export function LoginScreen(): ReactNode {
 
   return (
     <CoverScreen className="login-screen" role="dialog" aria-modal="true" aria-labelledby="login-title">
+      {/* The lockup L1, typed once, the cursor blinking after (the rebrand to Overlord, design §2.1, §2.2). The character is
+          decoration here: the heading, and so the dialog, is named by the word alone, "Overlord". */}
       <h1 className="login-title" id="login-title">
-        ccrc
+        <Lockup
+          face={<span aria-hidden="true"><Character character={character} mood="neutral" scale={2} play={false} /></span>}
+          typed
+          size="title"
+        />
       </h1>
       {/* A live region: a refusal arrives after the tap, so it has to announce
           itself rather than wait to be looked at. */}

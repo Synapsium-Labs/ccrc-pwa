@@ -107,6 +107,8 @@ interface Harness {
     command: ReturnType<typeof vi.fn<NonNullable<ReaderMount['command']>>>;
     openAt: ReturnType<typeof vi.fn<NonNullable<ReaderMount['openAt']>>>;
     seed: { hosted: false }; follow: ReturnType<typeof vi.fn<ReaderMount['follow']>>;
+    /** The frame is given the page's focus unless it holds it (a sheet a frame message opens). */
+    focusIfAway: ReturnType<typeof vi.fn<NonNullable<ReaderMount['focusIfAway']>>>;
   };
   readonly inputs: ReaderMountInput[];
   readonly parser: ReturnType<typeof vi.fn<MarkdownParser>>;
@@ -119,7 +121,10 @@ function harness(over: Partial<{
   outcome: ReaderRenderOutcome; mount: ReaderDeps['mount']; drafts: number;
 }> = {}): Harness {
   const inputs: ReaderMountInput[] = [];
-  const handle = { destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), openAt: vi.fn(), seed: { hosted: false as const }, follow: vi.fn() };
+  const handle = {
+    destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), openAt: vi.fn(), seed: { hosted: false as const }, follow: vi.fn(),
+    focusIfAway: vi.fn<NonNullable<ReaderMount['focusIfAway']>>(),
+  };
   const renderFn = vi.fn<ReaderDeps['render']>(async () => over.outcome ?? RENDERED);
   const mountFn = vi.fn<ReaderDeps['mount']>(over.mount ?? (async (_el, input) => {
     inputs.push(input);
@@ -448,6 +453,94 @@ describe('what the frame reports (spec 4.1, M8.7, M8.19)', () => {
     act(() => { input.onLink({ kind: 'external', url: 'https://a.example/p', scheme: 'https', host: 'a.example' }); });
     fireEvent.click(await screen.findByRole('button', { name: READER_SHEET_TEXT.linkCancel }));
     expect(open).not.toHaveBeenCalled();
+  });
+
+  // A frame message that opens a sheet comes from where the person is: the frame. The page may hear of the frame's focus only
+  // after the message (a cross-process frame takes it at its mousedown), so the frame is given the page's focus first, and the
+  // sheet's one opener rule (the element active at its open) reads the frame in either order (wave 89).
+  describe('a sheet a frame message opens: the frame holds the page\'s focus at its open', () => {
+    /** Records, at each `focusIfAway` call, whether a dialog was in the page then. */
+    const dialogsAtFocus = (h: Harness): boolean[] => {
+      const at: boolean[] = [];
+      h.handle.focusIfAway.mockImplementation(() => { at.push(document.querySelector('[role="dialog"]') !== null); });
+      return at;
+    };
+
+    it('an external link: the frame is given the focus once, before the sheet is in the page', async () => {
+      const h = harness();
+      const at = dialogsAtFocus(h);
+      render(frame(h));
+      const input = await ready(h);
+      act(() => { input.onLink({ kind: 'external', url: 'https://a.example/p', scheme: 'https', host: 'a.example' }); });
+      expect(await screen.findByText(READER_SHEET_TEXT.linkTitle)).toBeInTheDocument();
+      expect(at).toEqual([false]);
+    });
+
+    it('a second link while the sheet is open moves no focus: the open sheet keeps it', async () => {
+      const h = harness();
+      const at = dialogsAtFocus(h);
+      render(frame(h));
+      const input = await ready(h);
+      act(() => { input.onLink({ kind: 'external', url: 'https://a.example/p', scheme: 'https', host: 'a.example' }); });
+      expect(await screen.findByText(READER_SHEET_TEXT.linkTitle)).toBeInTheDocument();
+      act(() => { input.onLink({ kind: 'external', url: 'https://b.example/q', scheme: 'https', host: 'b.example' }); });
+      expect(await screen.findByText('https://b.example/q')).toBeInTheDocument();
+      expect(at).toEqual([false]);
+    });
+
+    it('a copy with hidden characters: the frame is given the focus once, before the sheet is in the page', async () => {
+      const h = harness();
+      const at = dialogsAtFocus(h);
+      render(frame(h));
+      const input = await ready(h);
+      act(() => { input.copy(`a${String.fromCharCode(27)}b`, [{ index: 1, codePoint: 27, name: 'ESCAPE' }]); });
+      expect(await screen.findByText(READER_SHEET_TEXT.copyTitle)).toBeInTheDocument();
+      expect(at).toEqual([false]);
+    });
+
+    it('a copy the clipboard refuses, and a link routed in-app, move no focus', async () => {
+      const h = harness();
+      const at = dialogsAtFocus(h);
+      render(frame(h));
+      const input = await ready(h);
+      vi.mocked(copyText).mockRejectedValueOnce(new Error('denied'));
+      act(() => { input.copy('plain', []); });
+      expect(await screen.findByText(READER_SHEET_TEXT.copyFailedTitle)).toBeInTheDocument();
+      act(() => { input.onLink({ kind: 'relative', path: 'b.md', fragment: null }); });
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(at).toEqual([]);
+    });
+
+    it('a link the plain view would refuse opens nothing and moves no focus', async () => {
+      const h = harness();
+      const at = dialogsAtFocus(h);
+      render(frame(h));
+      const input = await ready(h);
+      act(() => { input.onLink({ kind: 'external', url: 'javascript:void(0)', scheme: 'https', host: 'a.example' }); });
+      await settled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(at).toEqual([]);
+    });
+
+    // The frame's messages reach the reader only through the bridge's adapters, which the library calls for its own frame's
+    // messages alone. A message posted to the window by anything else opens no sheet and moves no focus.
+    it('a link-shaped message from another window opens nothing and moves no focus', async () => {
+      const h = harness();
+      const at = dialogsAtFocus(h);
+      render(frame(h));
+      await ready(h);
+      const other = document.createElement('iframe');
+      document.body.append(other);
+      const data = { kind: 'external', url: 'https://a.example/p', scheme: 'https', host: 'a.example' };
+      act(() => {
+        window.dispatchEvent(new MessageEvent('message', { data, source: other.contentWindow, origin: 'null' }));
+        window.dispatchEvent(new MessageEvent('message', { data: { type: 'link', link: data }, source: window, origin: location.origin }));
+      });
+      await settled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(at).toEqual([]);
+      other.remove();
+    });
   });
 
   it('a doc link routes in-app and hands the fragment to the visit', async () => {

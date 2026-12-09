@@ -157,7 +157,7 @@ describe('childReclaimFailedTail: one decision, the word first, every resume val
 
   it('stuck says ccrc retries on its long backoff while automatic reclamation runs, and the box resumes once fixed', () => {
     expect(childReclaimFailedTail({ resume: 'stuck', token: 'containment-refuted' })).toBe(
-      'While automatic reclamation runs, ccrc retries it on its long backoff; the box resumes from its breadcrumb once the tree or row is fixed.');
+      'While automatic reclamation runs, Overlord retries it on its long backoff; the box resumes from its breadcrumb once the tree or row is fixed.');
   });
 
   it('the three older values keep their sentences', () => {
@@ -270,7 +270,7 @@ describe('reclaimChild: the feed tail follows the word first', () => {
     const s = await rig((runId) => ({ audit: tokenAudit(runId),
       verb: { ran: true as const, code: 1, stdout: JSON.stringify({ failed: 'containment-refuted', detail: 'demo-twin names it', crumb: true }) } }));
     expect(await reclaimChild(s.deps, s.req)).toMatchObject({ kind: 'failed', resume: 'stuck', token: 'containment-refuted' });
-    expect(s.bodies()[0]).toContain('containment-refuted: demo-twin names it. While automatic reclamation runs, ccrc retries it');
+    expect(s.bodies()[0]).toContain('containment-refuted: demo-twin names it. While automatic reclamation runs, Overlord retries it');
     expect(s.bodies()[0]).not.toContain(RESUMES);
   });
 

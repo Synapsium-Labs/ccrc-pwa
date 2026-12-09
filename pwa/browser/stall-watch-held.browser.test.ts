@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { STALL_SECTION_TEXT, type StallWatchView } from '../../shared/api';
 import { stallNowLines } from '../src/screens/StallWatchSection';
 import { resolveChrome } from './harness';

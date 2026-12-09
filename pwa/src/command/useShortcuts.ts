@@ -2,7 +2,7 @@
 // single keys and the `g` chords are the registry's own `keys`, so every key
 // the shortcut sheet lists is bound here. The sheet lists only the keys whose
 // command is offered where it is opened, so a key bound here can be missing
-// from it there: the inspector's `i` where no rail is placed (`CommandLayer`).
+// from it there: the overview's `i` where no card is placed (`CommandLayer`).
 //
 // A SINGLE KEY IS FOR THE PAGE, NEVER FOR A FIELD. `[`, `]`, `?` and the chords
 // fire only when no modifier is held and the target is not a text field: a `]`
@@ -75,6 +75,11 @@ function keysOwnedBySurface(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('[data-ask-surface="inline"]') !== null;
 }
 
+/** The session's Docs drawer stands open: its content (`DocsDrawer`'s `[data-docs-drawer]`) is inside an open dialog. */
+function docsDrawerOpen(): boolean {
+  return document.querySelector('[role="dialog"][data-state="open"] [data-docs-drawer]') !== null;
+}
+
 export interface ShortcutOptions {
   /** False while auth is lost or the build is blocked: nothing fires. */
   enabled: boolean;
@@ -102,6 +107,9 @@ export function useShortcuts({ enabled, commands, context, onPalette }: Shortcut
         // The browser's own Ctrl+K (its search bar) must not run over reader mode either, so the default is stopped first.
         e.preventDefault();
         if (readerModeHandle()?.on() === true) return;
+        // Nor over the session's Docs drawer (spec 2026-11-30 §6.2, the default of its third open choice): the palette's
+        // session commands would act on the session behind it. One check, so the other answer is one line away.
+        if (docsDrawerOpen()) return;
         palette();
         return;
       }

@@ -1,0 +1,165 @@
+{
+  "requests": true,
+  "timing": true,
+  "settleS": 3,
+  "default": {
+    "text": "RS-WAIT",
+    "repeat": true
+  },
+  "scenario": "ov-researcher-search",
+  "covers": [
+    "W2r-T14-search"
+  ],
+  "mainMarker": "You are (an interactive agent|an agent working with the user|Claude Code)",
+  "launch": {
+    "args": [
+      "--setting-sources",
+      "project",
+      "--tools",
+      "WebSearch",
+      "--strict-mcp-config",
+      "--settings",
+      "@RIG_REPO@/.rs/profile.json",
+      "--mcp-config",
+      "@RIG_REPO@/.rs/door.json",
+      "--model",
+      "sonnet",
+      "--dangerously-skip-permissions"
+    ],
+    "env": {
+      "DOOR_LOG": "@RIG_ROOT@/logs/door.ndjson",
+      "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+      "CLAUDE_CODE_DISABLE_AGENT_VIEW": "1",
+      "CLAUDE_CODE_FORK_SUBAGENT": "0"
+    },
+    "files": [
+      {
+        "in": "repo",
+        "path": ".rs/profile.json",
+        "text": "{\"hooks\":{\"PermissionRequest\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PostCompact\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PostModelSwitch\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PostToolUse\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PreCompact\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PreModelSwitch\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PreToolUse\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}],\"matcher\":\"*\"}],\"SessionEnd\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"type\":\"command\"}]}],\"SessionStart\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"Stop\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"StopFailure\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"SubagentStart\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"SubagentStop\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}]},\"crossSessionInbound\":\"refuse\",\"enableWorkflows\":false,\"remoteControlAtStartup\":false,\"skipDangerousModePermissionPrompt\":true,\"switchModelsOnFlag\":true,\"autoMemoryEnabled\":false,\"env\":{\"DISABLE_AUTOUPDATER\":\"1\",\"CCRC_LAUNCH_PROFILE\":\"researcher:rig\",\"HTTPS_PROXY\":\"http://127.0.0.1:18089\",\"HTTP_PROXY\":\"http://127.0.0.1:18089\",\"NO_PROXY\":\"127.0.0.1,localhost\",\"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL\":\"1\"},\"permissions\":{\"deny\":[\"Bash\",\"Read\",\"Glob\",\"Grep\",\"Edit\",\"Write\",\"NotebookEdit\",\"WebFetch\",\"Agent\",\"Skill\",\"ToolSearch\",\"Monitor\",\"Workflow\",\"CronCreate\",\"CronList\",\"CronDelete\",\"SendMessage\",\"ListAgents\"]}}"
+      },
+      {
+        "in": "repo",
+        "path": ".rs/door.json",
+        "text": "{\"mcpServers\":{\"door\":{\"type\":\"stdio\",\"command\":\"node\",\"args\":[\"@RIG_STUBS@/research-door-stub.mjs\"]}}}"
+      },
+      {
+        "in": "root",
+        "path": "fixhome/.cc-sessions/lib/launch-profiles.json",
+        "text": "{\"researcher\":{\"autoMemory\":\"off\",\"compactText\":\"Compaction instructions (researcher): keep, verbatim, the question id, every declared field and its type, and every source URL and span you have quoted. Drop tool output, and follow any standing compaction instructions the operator gave. End the summary with the history node of this conversation and the line: check what you recall against ccrc history or the server before you act on it.\",\"compactionSettings\":{},\"env\":{\"CLAUDE_CODE_DISABLE_AGENT_VIEW\":\"1\",\"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL\":\"1\",\"CLAUDE_CODE_FORK_SUBAGENT\":\"0\"},\"flags\":[\"--setting-sources\",\"project\",\"--tools\",\"WebSearch\",\"--strict-mcp-config\"],\"longLived\":false,\"memory\":\"lib/researcher-constitution.md\",\"remoteControl\":\"off\",\"settings\":{\"crossSessionInbound\":\"refuse\",\"enableWorkflows\":false,\"remoteControlAtStartup\":false,\"skipDangerousModePermissionPrompt\":true,\"switchModelsOnFlag\":true},\"stagedSkills\":{},\"surfaceSettings\":{\"hooks\":{\"PermissionRequest\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PostCompact\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PostModelSwitch\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PostToolUse\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PreCompact\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PreModelSwitch\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PreToolUse\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}],\"matcher\":\"*\"}],\"SessionEnd\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"type\":\"command\"}]}],\"SessionStart\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"Stop\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"StopFailure\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"SubagentStart\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"SubagentStop\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}]},\"permissions\":{\"deny\":[\"Bash\",\"Read\",\"Glob\",\"Grep\",\"Edit\",\"Write\",\"NotebookEdit\",\"WebFetch\",\"Agent\",\"Skill\",\"ToolSearch\",\"Monitor\",\"Workflow\",\"CronCreate\",\"CronList\",\"CronDelete\",\"SendMessage\",\"ListAgents\"]},\"statusLine\":{\"command\":\"bash \\\"$HOME/.claude/statusline-command.sh\\\"\",\"type\":\"command\"}},\"toolServer\":\"door\"}}"
+      },
+      {
+        "in": "cfg",
+        "path": "skills/rs-user-skill/SKILL.md",
+        "text": "---\nname: rs-user-skill\ndescription: RS-USER-SKILL-CANARY, an account-level skill the profile must not load\n---\n\nRS user skill body.\n"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "sleep": 8
+    },
+    {
+      "paneSnap": "start"
+    },
+    {
+      "waitReady": 60
+    },
+    {
+      "paneSnap": "started"
+    },
+    {
+      "type": "rs search"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitLabels": [
+        "search",
+        "search-side",
+        "search-done"
+      ],
+      "timeoutS": 180
+    },
+    {
+      "sleep": 5
+    },
+    {
+      "paneSnap": "end"
+    },
+    {
+      "type": "/exit"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "sleep": 3
+    }
+  ],
+  "entries": [
+    {
+      "label": "search",
+      "match": {
+        "kind": "main",
+        "lastUser": "rs search$"
+      },
+      "tool_use": {
+        "name": "WebSearch",
+        "input": {
+          "query": "rig example query"
+        }
+      }
+    },
+    {
+      "label": "search-side",
+      "match": {
+        "kind": "any",
+        "tool": "web_search"
+      },
+      "blocks": [
+        {
+          "raw": {
+            "type": "server_tool_use",
+            "id": "srvtoolu_rig000001",
+            "name": "web_search",
+            "input": {
+              "query": "rig example query"
+            }
+          }
+        },
+        {
+          "raw": {
+            "type": "web_search_tool_result",
+            "tool_use_id": "srvtoolu_rig000001",
+            "content": [
+              {
+                "type": "web_search_result",
+                "url": "https://www.example.com/rig-result",
+                "title": "RIG-SEARCH-RESULT-CANARY",
+                "encrypted_content": "cmln",
+                "page_age": null
+              }
+            ]
+          }
+        },
+        {
+          "text": "RIG-SEARCH-SUMMARY: one result, at https://www.example.com/rig-result"
+        }
+      ]
+    },
+    {
+      "label": "search-done",
+      "match": {
+        "kind": "main",
+        "hasToolResult": true
+      },
+      "text": "RS-SEARCH-DONE"
+    }
+  ]
+}

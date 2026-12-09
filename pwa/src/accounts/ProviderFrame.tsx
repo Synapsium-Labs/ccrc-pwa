@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { OptionRow } from '@ccrc/ui';
+import { OptionRow } from '@overlord/ui';
 import { PROVIDER_ROWS } from '../fleet/accountWords';
 import type { Choice, DoorProvider } from './connectFlow';
 

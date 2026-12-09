@@ -16,8 +16,8 @@ interface ConfirmProps {
 /** Every render's props, in order. */
 const seen: ConfirmProps[] = [];
 
-vi.mock('@ccrc/ui', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@ccrc/ui')>()),
+vi.mock('@overlord/ui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@overlord/ui')>()),
   QuickConfirm: (p: ConfirmProps) => {
     seen.push(p);
     return (

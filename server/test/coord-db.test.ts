@@ -92,7 +92,10 @@ describe('openCoordDb', () => {
     // D-5914 adds the third, `mail_deliveries_by_revived`: a PARTIAL index holding heirs only, which serves
     // `HAS_HEIR_SQL`'s `EXISTS` lookup (pinned by EXPLAIN in its own describe below) and costs a write to rows that
     // are heirs, never to the ordinary queue.
-    expect(indexNames).toEqual(['mail_deliveries_by_mail', 'mail_deliveries_by_revived', 'mail_deliveries_due']);
+    // #4434 adds two more PARTIAL ones, `WHERE deliveredAt > 0` and `WHERE ackedAt > 0`, which only the stale arm's
+    // activity read states (its plans pinned in `child-reclaim-stale.test.ts`); a row enters each once, when first stamped.
+    expect(indexNames).toEqual(['mail_deliveries_activity_acked', 'mail_deliveries_activity_delivered',
+      'mail_deliveries_by_mail', 'mail_deliveries_by_revived', 'mail_deliveries_due']);
     db.close();
   });
 
@@ -805,9 +808,31 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[142] (kit_packages, kit_sources, kit_layers and kit_events, the kit store, Kit W1 A5),
     // and MIGRATIONS[143] (the kit-launch lane-arm row, seeded shadow, Kit W2 Task 5),
     // and MIGRATIONS[144] (flows and flow_versions, flows wave 1),
-    // and MIGRATIONS[145] (linear_auto_ticket_settings, project_linking.autoTickets, fleet_pr_tickets and plan_ticket_notes, the automatic ticket, D-9205).
-    expect(COORD_SCHEMA_VERSION).toBe(146);
-    expect(MIGRATIONS.length).toBe(146);
+    // and MIGRATIONS[145] (linear_auto_ticket_settings, project_linking.autoTickets, fleet_pr_tickets and plan_ticket_notes, the automatic ticket, D-9205),
+    // and MIGRATIONS[146] (flow_settings and the programme flow pin, flows wave 2),
+    // and MIGRATIONS[147] (doc_comments, the accepted record of comments on a document section, D-9225),
+    // and MIGRATIONS[148] (flow_outcomes, flows wave 3b),
+    // and MIGRATIONS[149] (the three kit rows, kit-launch-worker, -plain and -overlord, seeded shadow, Kit W3),
+    // and MIGRATIONS[150] (flow_outcomes.evidence, flows wave 4a),
+    // and MIGRATIONS[151] (the kit-gateway row, seeded shadow, Kit W4),
+    // and MIGRATIONS[152] (kit_service_sign_ins and the kit-gateway-oauth row, seeded shadow, Kit W5),
+    // and MIGRATIONS[153] (face_names and face_settings.nameCardEndedAt, delegated rulings PR 1),
+    // and MIGRATIONS[154] (overlord_consent and overlord_autostart, the Overlord's start consent, auto-start PR 1),
+    // and MIGRATIONS[155] (the start lane's counts on overlord_autostart, auto-start PR 2),
+    // and MIGRATIONS[156] (face_name_pool and face_name_pool_asks, the name pool, delegated rulings PR 13),
+    // and MIGRATIONS[157] (the item and ask class columns and the ask-class row, seeded shadow, the ask list),
+    // and MIGRATIONS[158] (adaptive_cap_state and the cap-adaptive row, seeded shadow, collaboration section 5),
+    // and MIGRATIONS[159] (operator_items.effect, delegated rulings PR 2),
+    // and MIGRATIONS[160] (overlord_autostart.failedItemId, the start lane's one failed item, auto-start PR 3),
+    // and MIGRATIONS[161] (page memory's two tables, Docs interactive pages M1),
+    // and MIGRATIONS[162] (the overlord-research row, seeded shadow, W2r PR 3),
+    // and MIGRATIONS[163] (the stale arm's four partial activity indexes on mail and mail_deliveries, #4434),
+    // and MIGRATIONS[164] (work_state_entries and the work-state row, seeded shadow, collaboration section 3),
+    // and MIGRATIONS[165] (flow_outcomes.entry and .clientKey, and the flows-engine row, seeded shadow, Kit W15),
+    // and MIGRATIONS[166] (run_tip_seen and the stall-produced row, seeded shadow, collaboration 6.1 A),
+    // and MIGRATIONS[167] (linear_rollout, linear_rollout_shares and linear_migrations.startedBy, the automatic rollout, D-9221).
+    expect(COORD_SCHEMA_VERSION).toBe(168);
+    expect(MIGRATIONS.length).toBe(168);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -838,6 +863,19 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     expect(cols('project_linking')).toContain('autoTickets');
     expect(cols('fleet_pr_tickets')).toEqual(expect.arrayContaining(['project', 'pr', 'ticketId', 'author', 'sessionId', 'lastPhase', 'observedAt', 'rereadAt', 'settledAt']));
     expect(cols('plan_ticket_notes')).toEqual(expect.arrayContaining(['ticketId', 'reviewRunId', 'body', 'queuedAt', 'sentAt', 'givenUpWord', 'givenUpAt']));
+    db.close();
+  });
+
+  it('a fresh file carries the automatic rollout: the two tables, no seeded row, and linear_migrations.startedBy', () => {
+    const db = openCoordDb(dbPathIn(mkTmp('ccrc-coord-')));
+    const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as unknown as { name: string }[]).map((c) => c.name);
+    expect(cols('linear_rollout')).toEqual([
+      'id', 'choice', 'choiceAt', 'choiceBy', 'pilotWorkspaceId', 'pilotTeamKey', 'pilotProject', 'pilotAdoptedAt', 'summaryItemId', 'summarisedAt', 'completedAt',
+    ]);
+    expect(cols('linear_rollout_shares')).toEqual(['workspaceId', 'teamKey', 'open', 'unmarked', 'word', 'attempts', 'retryAt', 'at']);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM linear_rollout').get()).toEqual({ n: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM linear_rollout_shares').get()).toEqual({ n: 0 });
+    expect(cols('linear_migrations')).toContain('startedBy');
     db.close();
   });
 });
@@ -995,8 +1033,30 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[142] (the kit store's four tables, Kit W1 A5),
     // and MIGRATIONS[143] (the kit-launch lane-arm row, Kit W2),
     // and MIGRATIONS[144] (flows and flow_versions, flows wave 1),
-    // and MIGRATIONS[145] (the automatic ticket's setting row, override column and two tables); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(146);
+    // and MIGRATIONS[145] (the automatic ticket's setting row, override column and two tables),
+    // and MIGRATIONS[146] (flows wave 2),
+    // and MIGRATIONS[147] (doc_comments, section comments SC2),
+    // and MIGRATIONS[148] (flows wave 3b),
+    // and MIGRATIONS[149] (the three kit rows, Kit W3),
+    // and MIGRATIONS[150] (flows wave 4a),
+    // and MIGRATIONS[151] (the kit-gateway row, Kit W4),
+    // and MIGRATIONS[152] (the sign-in table and the kit-gateway-oauth row, Kit W5),
+    // and MIGRATIONS[153] (the character names, delegated rulings PR 1),
+    // and MIGRATIONS[154] (the start consent's two tables, auto-start PR 1),
+    // and MIGRATIONS[155] (the start lane's counts, auto-start PR 2),
+    // and MIGRATIONS[156] (the name pool, delegated rulings PR 13),
+    // and MIGRATIONS[157] (the class columns and the ask-class row, the ask list),
+    // and MIGRATIONS[158] (the adaptive cap's table, collaboration section 5),
+    // and MIGRATIONS[159] (the item's effect, delegated rulings PR 2),
+    // and MIGRATIONS[160] (the start lane's failed item, auto-start PR 3),
+    // and MIGRATIONS[161] (page memory's two tables, Docs interactive pages M1),
+    // and MIGRATIONS[162] (the research seed, W2r PR 3),
+    // and MIGRATIONS[163] (the stale arm's activity indexes, #4434),
+    // and MIGRATIONS[164] (the work state's table, collaboration section 3),
+    // and MIGRATIONS[165] (the flow entry columns and the flows-engine row, Kit W15),
+    // and MIGRATIONS[166] (the tip row and the stall-produced row, collaboration 6.1 A),
+    // and MIGRATIONS[167] (the automatic rollout's two tables and startedBy); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(168);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -2780,10 +2840,18 @@ describe('coord.db: continuity_generations and continuity_cursor, the generation
     expect(db.prepare('SELECT count(*) AS n FROM continuity_generations').get()).toEqual({ n: 0 });
     expect(db.prepare('SELECT lane, choice, updatedAt FROM lane_arm_settings ORDER BY lane').all())
       .toEqual([{ lane: 'anchor-slot', choice: 'shadow', updatedAt: 0 }, { lane: 'approval-park', choice: 'shadow', updatedAt: 0 },
+        { lane: 'ask-class', choice: 'shadow', updatedAt: 0 }, { lane: 'cap-adaptive', choice: 'shadow', updatedAt: 0 },
         { lane: 'cap-counts-working', choice: 'shadow', updatedAt: 0 },
-        { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
-        { lane: 'kit-launch', choice: 'shadow', updatedAt: 0 }, { lane: 'launch-profile', choice: 'shadow', updatedAt: 0 },
-        { lane: 'roster-card', choice: 'live', updatedAt: 7 }, { lane: 'working-idle-sleep', choice: 'shadow', updatedAt: 0 }]);
+        { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'flows-engine', choice: 'shadow', updatedAt: 0 },
+        { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
+        { lane: 'kit-gateway', choice: 'shadow', updatedAt: 0 },
+        { lane: 'kit-gateway-oauth', choice: 'shadow', updatedAt: 0 },
+        { lane: 'kit-launch', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-overlord', choice: 'shadow', updatedAt: 0 },
+        { lane: 'kit-launch-plain', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-worker', choice: 'shadow', updatedAt: 0 },
+        { lane: 'launch-profile', choice: 'shadow', updatedAt: 0 }, { lane: 'overlord-research', choice: 'shadow', updatedAt: 0 },
+        { lane: 'roster-card', choice: 'live', updatedAt: 7 }, { lane: 'stall-produced', choice: 'shadow', updatedAt: 0 },
+        { lane: 'work-state', choice: 'shadow', updatedAt: 0 },
+        { lane: 'working-idle-sleep', choice: 'shadow', updatedAt: 0 }]);
     db.close();
   });
 });
@@ -3300,6 +3368,165 @@ describe('coord.db: the programme\'s phases (programme work map WM0, D-8715; spe
     expect(() => db.exec("INSERT INTO plan_phase_refs (phaseId, kind, refId) VALUES (1, 'wave', 7)")).toThrow(/CHECK/);
     expect(() => db.exec("INSERT INTO plan_phase_refs (phaseId, kind, refId, carriedTo) VALUES (1, 'ticket', 8, 2)")).toThrow(/CHECK/);
     expect(() => db.exec("INSERT INTO plan_phase_refs (phaseId, kind, refId, carriedTo, carriedAt) VALUES (1, 'epic', 3, 2, 5)")).toThrow(/CHECK/);
+    db.close();
+  });
+});
+
+describe('coord.db: the item and ask class (collaboration spec 2026-12-01 §4, the ask list Task 3)', () => {
+  /** Found by its seed row, so every case follows the entry wherever it sits; the one `toBe` on it is the measured slot,
+   *  re-pinned by whichever branch holding the slot merges second (positional, planned as 158). */
+  const SLOT = MIGRATIONS.findIndex((m) => m.includes("VALUES ('ask-class', 'shadow', 0)")) + 1;
+  const columns = (db: DatabaseSync, table: string): { name: string; type: string; notnull: number; dflt_value: unknown }[] =>
+    db.prepare(`SELECT name, type, "notnull", dflt_value FROM pragma_table_info('${table}')`).all() as never;
+
+  it('FOUR NULLABLE TEXT COLUMNS with no CHECK, and the ask-class row seeded shadow, in one entry', () => {
+    expect(SLOT).toBe(158);
+    const statements = MIGRATIONS[SLOT - 1]!.split(';').map((x) => x.trim()).filter(Boolean);
+    expect(statements).toEqual([
+      'ALTER TABLE operator_items ADD COLUMN operatorClass TEXT', 'ALTER TABLE operator_items ADD COLUMN classProof TEXT',
+      'ALTER TABLE asks ADD COLUMN releaseClass TEXT', 'ALTER TABLE asks ADD COLUMN releaseClassProof TEXT',
+      "INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('ask-class', 'shadow', 0)",
+    ]);
+    const db = openCoordDb(dbPathIn(mkTmp('ccrc-coord-')));
+    const pick = (table: string, names: string[]) => columns(db, table).filter((c) => names.includes(c.name));
+    expect(pick('operator_items', ['operatorClass', 'classProof'])).toEqual([
+      { name: 'operatorClass', type: 'TEXT', notnull: 0, dflt_value: null }, { name: 'classProof', type: 'TEXT', notnull: 0, dflt_value: null },
+    ]);
+    expect(pick('asks', ['releaseClass', 'releaseClassProof'])).toEqual([
+      { name: 'releaseClass', type: 'TEXT', notnull: 0, dflt_value: null }, { name: 'releaseClassProof', type: 'TEXT', notnull: 0, dflt_value: null },
+    ]);
+    expect(db.prepare("SELECT choice, updatedAt FROM lane_arm_settings WHERE lane = 'ask-class'").get()).toEqual({ choice: 'shadow', updatedAt: 0 });
+    db.close();
+  });
+
+  it('reaches a database ALREADY at the version before it: rows read NULL, the seed lands, a chosen row is kept', () => {
+    const p = dbPathIn(mkTmp('ccrc-coord-'));
+    mkdirSync(path.dirname(p), { recursive: true });
+    const raw = new DatabaseSync(p);
+    tx(raw, () => {
+      for (let v = 0; v < SLOT - 1; v++) raw.exec(MIGRATIONS[v]!);
+      raw.exec(`PRAGMA user_version = ${SLOT - 1}`);
+      raw.exec("UPDATE lane_arm_settings SET choice = 'live', updatedAt = 7 WHERE lane = 'roster-card'");
+      raw.exec("INSERT INTO operator_items (program, raisedBy, kind, title, why, how, neededBy, state, raisedAt) VALUES ('prog-a', 'c', 'do', 't', 'w', '[]', 'today', 'open', 1)");
+    });
+    raw.close();
+    const db = openCoordDb(p);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION);
+    expect(db.prepare('SELECT operatorClass, classProof FROM operator_items').all()).toEqual([{ operatorClass: null, classProof: null }]);
+    expect(db.prepare("SELECT choice FROM lane_arm_settings WHERE lane = 'ask-class'").get()).toEqual({ choice: 'shadow' });
+    expect(db.prepare("SELECT choice, updatedAt FROM lane_arm_settings WHERE lane = 'roster-card'").get()).toEqual({ choice: 'live', updatedAt: 7 });
+    db.close();
+  });
+
+  it('a word this build does not write is stored as it is: no CHECK stops a newer build\'s none', () => {
+    const db = openCoordDb(dbPathIn(mkTmp('ccrc-coord-')));
+    db.exec("INSERT INTO operator_items (program, raisedBy, kind, title, why, how, neededBy, state, raisedAt, operatorClass) VALUES ('prog-a', 'c', 'do', 't', 'w', '[]', 'today', 'open', 1, 'none')");
+    expect(db.prepare('SELECT operatorClass FROM operator_items').get()).toEqual({ operatorClass: 'none' });
+    db.close();
+  });
+});
+
+describe('coord.db: page memory (Docs interactive pages M1)', () => {
+  it('an older build opens the newer file: the database reads as it is, an older table answers, the two new tables stand', () => {
+    const p = dbPathIn(mkTmp('ccrc-coord-'));
+    const a = openCoordDb(p);
+    a.exec(`PRAGMA user_version = ${COORD_SCHEMA_VERSION + 3}`);
+    a.close();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const b = openCoordDb(p);
+    expect((b.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION + 3);
+    expect(warnSpy.mock.calls.map((c) => String(c[0])).some((l) => /this build knows/i.test(l))).toBe(true);
+    warnSpy.mockRestore();
+    b.exec("INSERT INTO mail (at, fromId, fromUuid, toId, runId, kind, subject, body, artifacts) VALUES (1, 'a', 'u', 'b', NULL, 'status', 's', 'b', '[]')");
+    expect(b.prepare('SELECT count(*) AS c FROM mail').get()).toEqual({ c: 1 });
+    expect((b.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'docs_page_memory%' ORDER BY name").all() as { name: string }[]).map((r) => r.name))
+      .toEqual(['docs_page_memory', 'docs_page_memory_pages']);
+    expect(b.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'docs_page_memory_pages_scope'").all()).toHaveLength(1);
+    b.close();
+  });
+});
+
+describe('coord.db: the overlord-research lane-arm row (Overlord W2r PR 3; spec §3.9 C95)', () => {
+  /** Locate the seed by its text and pin its landed-sequence position separately. */
+  const SLOT = MIGRATIONS.findIndex((m) => m.includes("VALUES ('overlord-research', 'shadow', 0)")) + 1;
+  const ENTRY = /^INSERT OR IGNORE INTO lane_arm_settings \(lane, choice, updatedAt\) VALUES \('overlord-research', 'shadow', 0\);$/;
+  it('ONE SEED ROW at 163, shadow, nothing else', () => {
+    expect(SLOT).toBe(163);
+    expect(MIGRATIONS[SLOT - 1]!.replace(/--[^\n]*/g, '').trim()).toMatch(ENTRY);
+  });
+
+  it('reaches a database ALREADY at the version before it: the row lands shadow, and every existing row is as it was', () => {
+    const p = dbPathIn(mkTmp('ccrc-coord-'));
+    mkdirSync(path.dirname(p), { recursive: true });
+    const raw = new DatabaseSync(p);
+    tx(raw, () => {
+      for (let v = 0; v < SLOT - 1; v++) raw.exec(MIGRATIONS[v]!);
+      raw.exec(`PRAGMA user_version = ${SLOT - 1}`);
+      raw.exec("UPDATE lane_arm_settings SET choice = 'live', updatedAt = 7 WHERE lane = 'anchor-slot'");
+    });
+    raw.close();
+    const db = openCoordDb(p);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION);
+    expect(db.prepare("SELECT choice, updatedAt FROM lane_arm_settings WHERE lane = 'overlord-research'").get()).toEqual({ choice: 'shadow', updatedAt: 0 });
+    expect(db.prepare("SELECT choice, updatedAt FROM lane_arm_settings WHERE lane = 'anchor-slot'").get()).toEqual({ choice: 'live', updatedAt: 7 });
+    db.close();
+  });
+
+  it('a file one version back that already holds the row keeps it as it was, and the migration does not refuse', () => {
+    const p = dbPathIn(mkTmp('ccrc-coord-'));
+    mkdirSync(path.dirname(p), { recursive: true });
+    const raw = new DatabaseSync(p);
+    tx(raw, () => {
+      for (let v = 0; v < SLOT - 1; v++) raw.exec(MIGRATIONS[v]!);
+      raw.exec(`PRAGMA user_version = ${SLOT - 1}`);
+      raw.exec("INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('overlord-research', 'live', 9)");
+    });
+    raw.close();
+    const db = openCoordDb(p);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION);
+    expect(db.prepare("SELECT choice, updatedAt FROM lane_arm_settings WHERE lane = 'overlord-research'").get()).toEqual({ choice: 'live', updatedAt: 9 });
+    db.close();
+  });
+});
+
+describe('coord.db: the stale arm\'s activity indexes (#4434)', () => {
+  const SLOT = MIGRATIONS.findIndex((m) => m.includes('mail_deliveries_activity_acked')) + 1;
+  const NAMES = ['mail_activity_from', 'mail_activity_to', 'mail_deliveries_activity_acked', 'mail_deliveries_activity_delivered'];
+  const indexes = (db: DatabaseSync): string[] =>
+    (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (${NAMES.map(() => '?').join(', ')}) ORDER BY name`)
+      .all(...NAMES) as { name: string }[]).map((r) => r.name);
+
+  it('FOUR PARTIAL INDEXES at 164, nothing else', () => {
+    expect(SLOT).toBe(164);
+    const stmts = MIGRATIONS[SLOT - 1]!.split(';').map((x) => x.trim()).filter((x) => x !== '');
+    expect(stmts).toHaveLength(4);
+    for (const q of stmts) expect(q).toMatch(/^CREATE INDEX IF NOT EXISTS \w+ ON mail(_deliveries)?\((toId|fromId), \w+\)/);
+    for (const q of stmts) expect(q).toMatch(/ WHERE \w+ > 0$/);
+  });
+
+  it('a fresh file holds all four', () => {
+    const db = openCoordDb(dbPathIn(mkTmp('ccrc-coord-')));
+    expect(indexes(db)).toEqual(NAMES);
+    db.close();
+  });
+
+  it('reaches a database ALREADY at the version before it, holding mail: the four land and every row is as it was', () => {
+    const p = dbPathIn(mkTmp('ccrc-coord-'));
+    mkdirSync(path.dirname(p), { recursive: true });
+    const raw = new DatabaseSync(p);
+    tx(raw, () => {
+      for (let v = 0; v < SLOT - 1; v++) raw.exec(MIGRATIONS[v]!);
+      raw.exec(`PRAGMA user_version = ${SLOT - 1}`);
+      raw.exec("INSERT INTO mail (at, fromId, fromUuid, toId, runId, kind, subject, body, artifacts) VALUES (5, 'demo-a', 'u', 'coordinator', NULL, 'status', 's', 'b', '[]')");
+      raw.exec("INSERT INTO mail_deliveries (mailId, toId, state, envelope, deliveredAt, ackedAt) VALUES (1, 'demo-b', 'acked', 'e', 6, 7)");
+    });
+    expect(indexes(raw)).toEqual([]);
+    raw.close();
+    const db = openCoordDb(p);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION);
+    expect(indexes(db)).toEqual(NAMES);
+    expect(db.prepare('SELECT at, fromId, toId FROM mail').all()).toEqual([{ at: 5, fromId: 'demo-a', toId: 'coordinator' }]);
+    expect(db.prepare('SELECT toId, deliveredAt, ackedAt FROM mail_deliveries').all()).toEqual([{ toId: 'demo-b', deliveredAt: 6, ackedAt: 7 }]);
     db.close();
   });
 });

@@ -169,7 +169,7 @@ export const SEPARATE_DOCUMENTS = {
 };
 
 /** Every stylesheet the app actually ships, relative to the package root,
- *  sorted, SEPARATE_DOCUMENTS included. That is BOTH packages: this one, and @ccrc/ui. ui's entries come
+ *  sorted, SEPARATE_DOCUMENTS included. That is BOTH packages: this one, and @overlord/ui. ui's entries come
  *  back spelled `../ui/src/...`, so `path.join(root, rel)` still round-trips
  *  and every `where:` in a report stays a path a reader can open. */
 export function stylesheets(root = PWA_ROOT) {
@@ -275,7 +275,7 @@ const themeBody = (tokens, name) => {
  *  token-pair contract and dozens of registry comments speak of by name;
  *  `all` is the full set every measurement actually loops over. */
 export function loadThemes(root = PWA_ROOT) {
-  // tokens.css lives in @ccrc/ui — it is the design system's, not the app's.
+  // tokens.css lives in @overlord/ui — it is the design system's, not the app's.
   const tokens = readCss(root, '../ui/src/styles/tokens.css');
   const DARK = customProps(blockBody(tokens, ':root'));
   const names = themeNames(tokens);
@@ -393,7 +393,7 @@ export function rulesOf(root, rel) {
  *
  *  IT IS THE SELECTOR, not `<basename> <selector>`. The file prefix made this
  *  key a claim about WHERE a rule lives, and that claim had consequences no
- *  one argued for: hoisting a rule out of the app and into `@ccrc/ui` — the
+ *  one argued for: hoisting a rule out of the app and into `@overlord/ui` — the
  *  whole direction of travel for this package — rekeyed every registry entry,
  *  every grandfathered census row and every mutation anchor naming it. Five
  *  duplicate clusters between `mail-strip.css` and `task-strip.css` survived
@@ -920,6 +920,10 @@ export const INHERITED_GROUNDS = {
     under: ['var(--bg-surface)'],
     why: "child-reclamation wave 5's child-of-run label is a .sess-meta cell on an unselected .sess-line, whose ground is the project card, in the same ink-tertiary register as .sess-held next door. Its selector names no ancestor, so no route could ground it; without this entry it would join the uncovered census, which new rules may not do. The SELECTED row is answered by the achromatic group (--edge-strong), pinned separately in fleet-css.test.ts",
   },
+  '.sess-body > .sess-meta:not(.sess-meta--context) > .sess-state:not(:last-child)::after': {
+    under: ['var(--bg-surface)'],
+    why: "desktop polish wave 227's state-word middot: on the session row's status line the separator is the state word's own ::after (so a state word that drops whole takes its middot with it), in the ink-tertiary register of the .sess-meta middot it replaces there. It is a .sess-meta cell's pseudo-element on an unselected .sess-line, whose ground is the project card; its selector names no painted ancestor, so no route could ground it, and without this entry it would join the uncovered census, which new rules may not do. The SELECTED row is answered by the achromatic group (--edge-strong), pinned separately in fleet-css.test.ts",
+  },
   '.sess-restart': {
     under: ['var(--bg-surface)'],
     why: "D-5237's restart cell (\"restarted · out of memory · 3m ago\") is a .sess-meta cell on an unselected .sess-line, whose ground is the project card, in the same ink-tertiary register as .sess-held next door. Its selector names no ancestor, so no route could ground it; without this entry it would join the uncovered census, which new rules may not do. The SELECTED row is answered by the achromatic group (--edge-strong), pinned separately in fleet-css.test.ts",
@@ -1019,12 +1023,12 @@ export const INHERITED_GROUNDS = {
   },
   // ── /archive on the page scaffold (D-5102) ───────────────────────────────
   // The rows are <BareRow>s inside the archive's <Section>, whose card paints
-  // `bg-surface` (SECTION_CARD, @ccrc/ui primitives/section.tsx). They were in
+  // `bg-surface` (SECTION_CARD, @overlord/ui primitives/section.tsx). They were in
   // the uncovered census while the screen was an unpainted grid on the page;
   // the card gives them one ground, so they are measured now.
   '.archive-row': {
     under: ['var(--bg-surface)'],
-    why: "an archived workspace's row, a <BareRow> inside ArchiveScreen's <Section>, whose card paints var(--bg-surface) (SECTION_CARD in @ccrc/ui's section.tsx: utilities, so no CSS selector names it). Its selector names no painted ancestor, so no route could ground it (D-5102)",
+    why: "an archived workspace's row, a <BareRow> inside ArchiveScreen's <Section>, whose card paints var(--bg-surface) (SECTION_CARD in @overlord/ui's section.tsx: utilities, so no CSS selector names it). Its selector names no painted ancestor, so no route could ground it (D-5102)",
   },
   '.archive-project': {
     under: ['var(--bg-surface)'],
@@ -1035,7 +1039,7 @@ export const INHERITED_GROUNDS = {
   // ink is measured on that ground. None of these selectors names a painted ancestor, so no route could ground them.
   '.archive-unowned-sub': {
     under: ['var(--bg-surface)'],
-    why: "the section's subhead band (`No single owner`, `Neither session listed`), inside ArchiveUnownedWork's <Section>, whose card paints var(--bg-surface) (SECTION_CARD in @ccrc/ui's section.tsx: utilities, so no CSS selector names it)",
+    why: "the section's subhead band (`No single owner`, `Neither session listed`), inside ArchiveUnownedWork's <Section>, whose card paints var(--bg-surface) (SECTION_CARD in @overlord/ui's section.tsx: utilities, so no CSS selector names it)",
   },
   '.archive-unowned-row': {
     under: ['var(--bg-surface)'],
@@ -1137,12 +1141,12 @@ export const INHERITED_GROUNDS = {
     under: ['var(--bg-sheet)'],
     why: "routing slice 6, whole-branch review M1: the model picker's 'serving <class> (share ceiling)' note, rendered in the same .opt row as .opt-inert above and therefore on the same .sheet-panel ground. Registered for the same reason and by the same argument: its selector names no painted ancestor, so the auditor cannot recover the ground from CSS alone, but a reader of PickSheet.tsx can — leaving it in the uncovered census would call a knowable ground unmeasurable.",
   },
-  // ── prose list markers (@ccrc/ui prose.css) ─────────────────────────────
+  // ── prose list markers (@overlord/ui prose.css) ─────────────────────────────
   '.msg-assist li::marker': {
     under: ['var(--bg-page)'],
     why: "the bullet and the ordered list's NUMBER, which is text, in --ink-tertiary. It sat in the uncovered census while the preflight's `list-style: none` kept every prose marker from painting; prose.css now restores them, so the pair is real and is measured. .msg-assist paints nothing (the .msg-plain-note reasoning), so .chat's --bg-page is behind it — and in the Docs reader, .doc-body.msg-assist on .docs-screen, the same --bg-page. A list inside a callout sits on that callout's tint instead, and has a rule of its own for it — `.msg-assist .callout li::marker`, --ink-secondary — which needs no entry here: its selector names `.msg-assist .callout`, so the descendant route measures it on each of the five tints the stylesheet binds",
   },
-  // ── chat colour (chat reading Task C, D-8061; @ccrc/ui prose.css) ───────
+  // ── chat colour (chat reading Task C, D-8061; @overlord/ui prose.css) ───────
   // The lead-ins and the action list's markers set an ink and paint no ground.
   // The four status labels need no entry: each paints a solid tint of its own,
   // so the self-grounded route measures it.
@@ -1166,11 +1170,11 @@ export const INHERITED_GROUNDS = {
   // ── desktop polish wave 175: older messages at the chat's top ─────────
   '.older-edge-say': {
     under: ['var(--bg-page)'],
-    why: "the chat's top while older messages are offered (desktop polish wave 175, @ccrc/ui older-edge.tsx), drawn as the virtual list's header or above ChatListInner's rows: it sets an ink and paints no ground of its own, and neither do .older-edge or the list's scroller; it sits in .chat, which paints --bg-page (chat.css's .chat rule), so --bg-page is behind it: the .msg-plain-note reasoning. Its selector names no painted ancestor, so no route could ground it",
+    why: "the chat's top while older messages are offered (desktop polish wave 175, @overlord/ui older-edge.tsx), drawn as the virtual list's header or above ChatListInner's rows: it sets an ink and paints no ground of its own, and neither do .older-edge or the list's scroller; it sits in .chat, which paints --bg-page (chat.css's .chat rule), so --bg-page is behind it: the .msg-plain-note reasoning. Its selector names no painted ancestor, so no route could ground it",
   },
   '.older-gap': {
     under: ['var(--bg-page)'],
-    why: "the marker where an older page left records out (desktop polish wave 175, @ccrc/ui older-edge.tsx, drawn by ChatList for a gap row): it sets an ink and a dashed border and paints no ground of its own, and neither does the list's .chat-item; it sits in .chat, which paints --bg-page (chat.css's .chat rule), so --bg-page is behind it: the .msg-plain-note reasoning. Its selector names no painted ancestor, so no route could ground it",
+    why: "the marker where an older page left records out (desktop polish wave 175, @overlord/ui older-edge.tsx, drawn by ChatList for a gap row): it sets an ink and a dashed border and paints no ground of its own, and neither does the list's .chat-item; it sits in .chat, which paints --bg-page (chat.css's .chat rule), so --bg-page is behind it: the .msg-plain-note reasoning. Its selector names no painted ancestor, so no route could ground it",
   },
   // ── desktop polish wave 168: the tool-activity row ────────────────────
   '.tool-activity-row': {
@@ -1215,7 +1219,7 @@ export const INHERITED_GROUNDS = {
   },
   // ── centralised update management W3, Task 6: the /settings shell and its door ──
   // `.settings-back` and `.settings-back:active` RETIRED from this registry
-  // when the five back chevrons became @ccrc/ui's `BackButton`. This entry had
+  // when the five back chevrons became @overlord/ui's `BackButton`. This entry had
   // been the only one of the five that was measured — its own `why:` named the
   // others as "grandfathered debt" the frozen census would admit no new
   // identity for. The replacement is better than the entry: the pair it
@@ -1226,7 +1230,7 @@ export const INHERITED_GROUNDS = {
   // `.settings-title` RETIRED (settings Task R2b1, D-5504): the screen's <h1> is `PageScaffold`'s, a utility over
   // the measured --ink-primary on --bg-page token pair, so no rule is left to ground.
   // `.settings-door` and `.settings-door:active` RETIRED from this registry
-  // with the two header doors, which are @ccrc/ui's `Door` now.
+  // with the two header doors, which are @overlord/ui's `Door` now.
   //
   // THE PROBLEM THEY DOCUMENTED IS GONE, not moved. Their own `why:` said the
   // door's ground is genuinely TWO — body's --bg-page on a phone, .shell-nav's
@@ -1400,7 +1404,7 @@ export const INHERITED_GROUNDS = {
   // ── settings Task R2b2 (D-5503): the cards' when-line ──────────────────
   '.settings-when': {
     under: ['var(--bg-surface)'],
-    why: "a Settings card's when-line (\"when you would change it\"), the tertiary step under a control's notes. Every section page's cards are @ccrc/ui's Section, whose card paints --bg-surface (SECTION_CARD's bg-surface), and the line sits directly inside it; its selector names no painted ancestor",
+    why: "a Settings card's when-line (\"when you would change it\"), the tertiary step under a control's notes. Every section page's cards are @overlord/ui's Section, whose card paints --bg-surface (SECTION_CARD's bg-surface), and the line sits directly inside it; its selector names no painted ancestor",
   },  // ── accounts plan Task A18 (D-7740): the Add account door and the connect sheet ──────────────────
   '.acct-door': {
     under: ['var(--bg-page)'],
@@ -1580,7 +1584,7 @@ export const KEYFRAME_TROUGHS = {
   'chat.css caret-blink 0': 'the terminal caret, a step-end blink between 1 and 0. A caret is a cursor, not content',
   'chat.css working-glyph 0.35': 'the working indicator glyph (.msg-working-glyph). Reduced motion: animation none, opacity 1',
   'chat.css working-dot 0.25': 'the three working dots (.msg-working-dots i), 4px decorative pips beside a full-strength label; the same dots are the own-words Send\'s busy face (.dlg-reply-wait i), painted in Send\'s busy ink (.dlg-reply-send[aria-busy=\'true\'], measured above) on a button a screen reader hears as Sending…. Reduced motion: animation none, opacity inherits 1',
-  'chat.css tool-breathe 0.55': 'the running tool dot (.tool-dot--run, @ccrc/ui tool-card.css — the keyframe stayed here because its other consumer did) and the terminal "attaching" word. Reduced motion: animation none, opacity 0.8 for both — registered and measured above',
+  'chat.css tool-breathe 0.55': 'the running tool dot (.tool-dot--run, @overlord/ui tool-card.css — the keyframe stayed here because its other consumer did) and the terminal "attaching" word. Reduced motion: animation none, opacity 0.8 for both — registered and measured above',
   'attach-spin.css attach-spin 1': 'a rotation; the stops set no opacity',
   'characters.css chr-blink 1': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
   'characters.css chr-dart 1': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
@@ -1610,6 +1614,8 @@ export const KEYFRAME_TROUGHS = {
   'characters.css chr-up2 1': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
   'characters.css chr-z1 0': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
   'characters.css chr-z2 0': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
+  'overlord.css name-die-tumble 1': 'the name field\'s die glyph (.name-field-die[data-tumbling] > span), a one-shot rotation inside a button named "Roll a name"; the stops set no opacity. Reduced motion: animation none, the resting glyph',
+  'docs.css docs-arrival-mark 1': 'the Docs arrival mark (.doc-body [data-arrival-mark], native Docs reader wave 97), a one-shot fade of the accent-tint ground under the text over 1.9 s; the stops set no opacity, and the ink on the tint is measured above. Reduced motion: animation none, the tint stands until the mark is taken off',
 };
 
 /** Every @keyframes block, with the lowest opacity any of its stops sets. */

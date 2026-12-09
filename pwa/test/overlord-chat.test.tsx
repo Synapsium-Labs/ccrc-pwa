@@ -15,6 +15,7 @@ import { HANDLED_WORDS } from '../src/responses/responseWords';
 import type { ChatEarlierRead, ChatThreadRead, ChatSendOpts, OverlordChatPort } from '../src/overlord/useOverlordChat';
 import { buildChatItems, type ChatItem } from '../src/session/chatItems';
 import { api } from '../src/lib/api';
+import { CHARACTER_NAMES_STORAGE_KEY, initCharacter, resetCharacterForTests } from '../src/lib/character';
 
 const T0 = Date.UTC(2026, 9, 1, 10, 0, 0);
 const SID = 'lane-a-overlord';
@@ -93,7 +94,7 @@ describe('what the part draws', () => {
       { kind: 'server-line', messageId: 4, text: 'Recorded. The Overlord is renewing.', word: 'renewing' },
     ]);
     await mount(fakePort({ kind: 'thread', thread: t }));
-    const part = screen.getByRole('region', { name: 'Chat with the Overlord' });
+    const part = screen.getByRole('region', { name: 'Chat with The Overlord' });
     const text = part.textContent ?? '';
     const order = ['generation 1', 'fixture message 3', 'term 2, generation 1', 'fixture message 4', 'off the record', 'cut to fit',
       'Recorded. The Overlord is renewing.'].map((w) => text.indexOf(w));
@@ -101,7 +102,7 @@ describe('what the part draws', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(screen.getByLabelText('recorded, delivered, picked up, settled')).toBeInTheDocument();
     expect(screen.getByLabelText('recorded, queued')).toBeInTheDocument();
-    expect(screen.getByText('Read generation 1 in ccrc history')).toBeInTheDocument();
+    expect(screen.getByText('Read generation 1 in overlord history')).toBeInTheDocument();
     expect(bubbles()).toHaveLength(2);
   });
 
@@ -292,7 +293,7 @@ describe('the earlier page, its next page', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show earlier' })); });
     await flush();
     expect(port.earlierCalls[1]).toEqual({ term: 1, n: 1, around: 'aaaaaaaa-0000-4000-8000-000000000003' });
-    const text = screen.getByRole('region', { name: 'Chat with the Overlord' }).textContent ?? '';
+    const text = screen.getByRole('region', { name: 'Chat with The Overlord' }).textContent ?? '';
     expect(text.indexOf('older words')).toBeLessThan(text.indexOf('newer words'));
     expect(screen.queryByRole('button', { name: 'Show earlier' }), 'the last page offers no more').toBeNull();
   });
@@ -598,6 +599,28 @@ describe('a read refused by the ceiling reads again after the server\'s retry ti
 
 // ── PR B: the replies, the paging, the handled control ─────────────────────────────────────────────────────────────────────
 
+// Review 4858 F3: a saved name inside the chat's two string labels is isolated (review 4849 F9), pinned at each site.
+describe('a saved name in the chat\'s labels is isolated', () => {
+  it('the chat region and a reply group name the character between a first strong isolate and its pop', async () => {
+    const fsi = String.fromCodePoint(0x2068);
+    const pdi = String.fromCodePoint(0x2069);
+    localStorage.setItem(CHARACTER_NAMES_STORAGE_KEY, JSON.stringify({ 'dark-lord': 'Lumirel', orb: 'Lumirel' }));
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    try {
+      resetCharacterForTests();
+      act(() => { initCharacter(); });
+      const t = thread([divider(2, 1, 0, { current: true }), replyEntry(reply(8, 10))]);
+      await mount(fakePort({ kind: 'thread', thread: t }));
+      expect(document.querySelector('section.oc-chat')!.getAttribute('aria-label')).toBe(`Chat with ${fsi}Lumirel${pdi}`);
+      expect(screen.getByRole('group', { name: `${fsi}Lumirel${pdi} reply 8` })).toBeTruthy();
+    } finally {
+      resetCharacterForTests();
+      localStorage.removeItem(CHARACTER_NAMES_STORAGE_KEY);
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('a recorded reply is drawn as the Overlord\'s words, as text', () => {
   it('its words are text: markup, a link and a script are shown as typed, never a link, a control or an element', async () => {
     const hostile = '<b>bold</b> [click](https://example.test/x) <script>window.__x = 1</script> `code`';
@@ -623,7 +646,7 @@ describe('a recorded reply is drawn as the Overlord\'s words, as text', () => {
     const live = buildChatItems([assistant('a1', 5, 'first live answer'), user('u1', 20, 'typed at the terminal'), assistant('a1b', 25, 'an earlier block of the turn'),
       assistant('a2', 31, 'the live copy'), assistant('a3', 40, 'last live answer')], []);
     await mount(fakePort({ kind: 'thread', thread: t }), live);
-    const text = screen.getByRole('region', { name: 'Chat with the Overlord' }).textContent ?? '';
+    const text = screen.getByRole('region', { name: 'Chat with The Overlord' }).textContent ?? '';
     expect(screen.getAllByText('the recorded words')).toHaveLength(1);
     expect(screen.queryByText('the live copy')).toBeNull();
     expect(screen.queryByText('an earlier block of the turn')).toBeNull();
@@ -634,7 +657,7 @@ describe('a recorded reply is drawn as the Overlord\'s words, as text', () => {
     const t = thread([replyEntry(reply(8, 20, { text: 'a reply with no live row' }))]);
     const live = buildChatItems([assistant('a1', 5, 'early live'), assistant('a3', 40, 'late live')], []);
     await mount(fakePort({ kind: 'thread', thread: t }), live);
-    const text = screen.getByRole('region', { name: 'Chat with the Overlord' }).textContent ?? '';
+    const text = screen.getByRole('region', { name: 'Chat with The Overlord' }).textContent ?? '';
     expect(text.indexOf('early live')).toBeLessThan(text.indexOf('a reply with no live row'));
     expect(text.indexOf('a reply with no live row')).toBeLessThan(text.indexOf('late live'));
   });
@@ -720,7 +743,7 @@ describe('Show older: the thread\'s older pages', () => {
   const showOlder = (): HTMLElement | null => screen.queryByRole('button', { name: 'Show older' });
   const press = async (): Promise<void> => { await act(async () => { fireEvent.click(showOlder()!); }); await flush(); };
   const order = (...words: string[]): boolean => {
-    const text = screen.getByRole('region', { name: 'Chat with the Overlord' }).textContent ?? '';
+    const text = screen.getByRole('region', { name: 'Chat with The Overlord' }).textContent ?? '';
     const at = words.map((w) => text.indexOf(w));
     return at.every((i, k) => i >= 0 && (k === 0 || i > at[k - 1]!));
   };

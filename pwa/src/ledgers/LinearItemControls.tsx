@@ -34,7 +34,9 @@ export function LinearItemControls({ item, handWords, enabled = true, onActed }:
     api.hierarchy().then((h) => { if (on) setLive(h.coordinators.filter((c) => c.live).map((c) => c.id)); }, () => { if (on) setLive('unread'); });
     return () => { on = false; };
   }, [action?.verb]);
-  if (action === null || item.state !== 'open') return null;
+  // Open items draw their controls; a settled report (Done by the lane) keeps Put back alone (D-9223, P13), as `linearOf` admits.
+  const settledReport = item.state === 'done' && action?.verb === 'linear-report';
+  if (action === null || (item.state !== 'open' && !settledReport)) return null;
 
   const send = (body: Body): void => {
     if (busy || !enabled) return;
@@ -68,7 +70,7 @@ export function LinearItemControls({ item, handWords, enabled = true, onActed }:
       {action.verb === 'linear-report' && (
         <>
           <Button variant="danger" size="fit" disabled={off} onClick={() => setAsk('put-back')}>{T.putBack}</Button>
-          <Button variant="primary" size="fit" disabled={off} onClick={() => send({ act: 'done' })}>{T.done}</Button>
+          {!settledReport && <Button variant="primary" size="fit" disabled={off} onClick={() => send({ act: 'done' })}>{T.done}</Button>}
         </>
       )}
       {action.verb === 'linear-drift' && (

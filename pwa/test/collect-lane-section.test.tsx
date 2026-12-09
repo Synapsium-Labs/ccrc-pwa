@@ -20,7 +20,7 @@ import {
 } from '../src/fleet/collectLaneWords';
 import { COORD_CONFIRM_MS } from '../src/fleet/coordWords';
 import { ApiError, COORD_UNSUPPORTED_TEXT, api, apiErrorText } from '../src/lib/api';
-import { ToastHost, buttonVariants } from '@ccrc/ui';
+import { ToastHost, buttonVariants } from '@overlord/ui';
 import { UNCONFIRMED_TEXT } from '../src/fleet/settingsText';
 import { createFleetStore, type FleetStore } from '../src/stores/fleet';
 

@@ -627,6 +627,46 @@ _ws_scratch_rescue_run() {   # id main path -> `_ws_nested_rescue`'s answer for 
     printf '{"failed":%s,"detail":%s}\n' "$(_json_str "$RECLAIM_PIN_WORD")" "$(_json_str "$RECLAIM_PIN_WHY")"; return 1
   fi
 }
+# THE LEAF'S RESCUE (temp-root cleanup spec §4.1.1, D-9254). Before `_ws_leaf_remove` removes a leaf, every repository in
+# it holding history on none of its own remotes is rescued into the project's attic by the G3 rescue above, at
+# `refs/ccrc/attic/<id>/tmproot/<run>/<pathhex>/`: the path inside the leaf, so two fixtures of one name never collide, and
+# the run, so two incarnations of one id never do. Asked only when the CALLER names the project in `_WS_LEAF_RESCUE`
+# ("<main> <id> <run>", a prefix assignment of its own call) and `nested-rescue-live` stands; otherwise the removal is
+# today's. An UNBORN repository has no history (its files are the leaf's like any other); a clean, pushed one is skipped
+# (`_ws_reclaim_foreign_clean`). A rescue that fails keeps the leaf (1); a clean check that could not be read, a walk
+# that did not finish, or more than WS_LEAF_RESCUE_MAX repositories to rescue keeps it unmeasured (2). Its caller runs
+# it under `_ws_reclaim_contained`, so no repository's hook or fsmonitor runs.
+WS_LEAF_RESCUE_MAX=64   # repositories one leaf's removal may rescue; more keeps the leaf, unmeasured
+_ws_leaf_rescue() {   # leaf -> 0 nothing to rescue, or every one rescued; 1 a rescue failed; 2 unmeasured (_WS_LEAF_WHY)
+  [[ -n "${_WS_LEAF_RESCUE-}" ]] && _ws_nested_rescue_live || return 0
+  local leaf="$1" main id run g n rel k=0 rc outf
+  read -r main id run <<< "$_WS_LEAF_RESCUE"
+  outf=$(_plat_mktemp) || { _WS_LEAF_WHY="could not make a scratch file to list the repositories in $leaf"; return 2; }
+  _plat_timeout "$REAP_SCAN_SECONDS" find -P "$leaf" -xdev -mindepth 1 -name .git -type d -print0 >"$outf" 2>/dev/null \
+    || { rm -f "$outf"; _WS_LEAF_WHY="the walk of $leaf for its repositories did not finish — nothing under it was removed"; return 2; }
+  while IFS= read -r -d '' g; do
+    n="${g%/.git}"; rel="${n#"$leaf"/}"
+    [[ "/$rel/" != */.git/* ]] || continue   # a store inside a repository's git directory is that repository's
+    git -C "$n" rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1 \
+      || [[ -n "$(git -C "$n" for-each-ref --count=1 2>/dev/null)" ]] || continue
+    _ws_reclaim_foreign_clean "$n"; rc=$?
+    (( rc != 0 )) || continue
+    (( rc != 2 )) || { rm -f "$outf"; _WS_LEAF_WHY="$_WS_FOREIGN_WHY — nothing under $leaf was removed"; return 2; }
+    (( ++k <= WS_LEAF_RESCUE_MAX )) || { rm -f "$outf"; _WS_LEAF_WHY="$leaf holds more than $WS_LEAF_RESCUE_MAX repositories with history on none of their remotes — nothing under it was removed"; return 2; }
+    _ws_nested_rescue "$main" "$n" "refs/ccrc/attic/$id/tmproot/$run/$(_ws_hex "$rel")" "$id" "$run" "$rel/" \
+      || { rm -f "$outf"; _WS_LEAF_WHY="$RECLAIM_PIN_WHY ($RECLAIM_PIN_WORD) — nothing under $leaf was removed"; return 1; }
+  done < "$outf"
+  rm -f "$outf"
+}
+# The collector's project (§4.1.1): read from the id's tombstone, and only when its `childOf` is the witness's run, so a
+# later incarnation's tombstone never names an earlier one's project. Prints "<main> <id> <run>", or nothing.
+_ws_collect_rescue_of() {   # id run
+  local tomb="$REG/.reaped/$1.json" p c
+  p=$(_ws_tomb_str "$tomb" project) && [[ "$p" =~ ^[A-Za-z0-9._-]+$ && -d "$PROJECTS_ROOT/$p" ]] || return 0
+  c=$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get("childOf"); print(v if type(v) is int else "")' "$tomb" 2>/dev/null)
+  [[ -n "$c" && "$c" == "$2" ]] && printf '%s %s %s' "$PROJECTS_ROOT/$p" "$1" "$2"
+  return 0
+}
 cmd_scratch_rescue() {   # ccd scratch-rescue --session <id> <path> — keep a session's scratch repository in its project's attic
   # The size budget's rescue (spec §2.1.1, ruling 3): called ONLY by `ccd-tmp-sweep`, behind the direct entry like `ws-collect`, and
   # forbidden to sessions. It deletes nothing; it adds refs under `refs/ccrc/attic/<id>/scratch/<namehex>/` and prints one document.

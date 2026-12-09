@@ -1,7 +1,10 @@
 // Desktop polish C51, review 2963 F3 to F6: the session header's details row is decided in code. When it has nothing to show
 // the header draws no row and no Details door (a door that opens nothing goes), for a worker as for a coordinator, in both
-// skins; the row's own facts, the meta row's cells and the worktrees each bring it back; and `headerMetaHasCells`, the one
-// reading of the meta row's cells, agrees with what `SessionMeta` draws for each cell alone.
+// skins; the row's own facts and the meta row's cells each bring it back (the worktrees did until desktop polish wave 231,
+// which moved them to the card's Worktrees section); and `headerMetaHasCells`, the one
+// reading of the meta row's cells, agrees with what `SessionMeta` draws for each cell alone. Since the session overview
+// card's wave D the row is the card's Session section's (in full at every width, behind no door), so the rendered cases
+// read it there.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import type { FleetSession } from '../../shared/api';
@@ -13,6 +16,7 @@ import { detailsHaveFacts } from '../src/session/sessionHeaderView';
 import { headerMetaCells, headerMetaHasCells, sessionFacts, type SessionFactSet } from '../src/fleet/sessionFacts';
 import { setSkin } from '../src/lib/skin';
 import { NOW } from './rollupFixture';
+import { lease } from './delegationFixture';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -22,10 +26,9 @@ const base = (over: Partial<FleetSession> = {}): FleetSession => fleetSession({
 });
 const factsOf = (over: Partial<SessionFactSet> = {}, session: FleetSession = base()): SessionFactSet => ({ ...sessionFacts({ session, now: NOW }), ...over });
 
-const WORKTREE = {
-  lease: { leaseId: 'lease-1', project: 'project-a', adminRecord: '/w/project-a/lease-1' },
-  viaLabel: null, attachLabel: null,
-} as unknown as SessionFactSet['worktrees'][number];
+// A whole lease (the delegation fixture's): since wave D the card draws the details in full on a phone too, so the
+// worktree row is rendered, where before it sat behind the phone's closed details door.
+const WORKTREE: SessionFactSet['worktrees'][number] = { lease: lease({ leaseId: 'lease-1' }), viaLabel: null, attachLabel: null };
 
 /** One cell of the header's meta row at a time, each as a field of the facts (or the session) that `SessionMeta` reads. */
 type CellDef = { name: string; session?: Partial<FleetSession>; over?: Partial<SessionFactSet> };
@@ -130,7 +133,10 @@ const phone = (): void => {
   }) as unknown as MediaQueryList);
 };
 
-describe('the header draws no details row and no Details door when it has nothing to show', () => {
+// Session overview card wave D: the details row is the overview card's Session section's, drawn in full at every width with
+// no door; the header draws none at all. So these cases render the header with the card beside it and hold the card to the
+// same rule: no row when it has nothing to show, and no Details door anywhere.
+describe('the overview card draws no details row, and nothing draws a Details door, when it has nothing to show', () => {
   for (const skin of ['refined', 'instrument'] as const) {
     for (const [who, session] of [
       ['a worker', base()],
@@ -141,7 +147,7 @@ describe('the header draws no details row and no Details door when it has nothin
         act(() => setSkin(skin));
         const f = sessionFacts({ session, now: NOW });
         expect(detailsHaveFacts(f, null), 'the decision').toBe(false);
-        render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: f })} />);
+        render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: f, card: true })} />);
         expect(document.querySelector('.chat-facts'), 'no details row').toBeNull();
         expect(screen.queryByRole('button', { name: /details/i }), 'no Details door').toBeNull();
       });
@@ -162,7 +168,7 @@ describe('the header draws no details row and no Details door when it has nothin
           matches: desk && q.includes('min-width: 900px'), media: q, onchange: null,
           addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
         }) as unknown as MediaQueryList);
-        render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: f })} />);
+        render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: f, card: true })} />);
         expect(document.querySelector('.chat-head'), 'the header is drawn').not.toBeNull();
         expect(document.querySelector('.chat-facts'), `${desk ? 'desk' : 'phone'}: no details row`).toBeNull();
         expect(screen.queryByRole('button', { name: /details/i }), `${desk ? 'desk' : 'phone'}: no Details door`).toBeNull();
@@ -171,17 +177,18 @@ describe('the header draws no details row and no Details door when it has nothin
       }
     });
 
-    it(`${skin}, on a phone: a session whose details are worktrees only keeps the row and its door, and loses both with the last worktree`, () => {
+    // Desktop polish wave 231 (spec 2026-11-29 §2.8): the worktrees left the details for the card's Worktrees section, so a
+    // worktree is no longer one of the row's facts. RED FIRST: the rule still counting a worktree draws an empty row here.
+    it(`${skin}, on a phone: a session whose only other facts are worktrees draws no details row; the Worktrees section holds them`, () => {
       phone();
       act(() => setSkin(skin));
       const session = base();
       const withTree = factsOf({ worktrees: [WORKTREE] }, session);
-      expect(detailsHaveFacts(withTree, null), 'the worktree is a fact').toBe(true);
-      expect(detailsHaveFacts(factsOf({ worktrees: [] }, session), null), 'with nothing else, the row ends with its last worktree').toBe(false);
-      const { rerender } = render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: withTree })} />);
-      expect(screen.getByRole('button', { name: /details/i })).toBeInTheDocument();
-      rerender(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: factsOf({ worktrees: [] }, session) })} />);
-      expect(document.querySelector('.chat-facts')).toBeNull();
+      expect(detailsHaveFacts(withTree, null), 'a worktree is not one of the row\'s facts').toBe(false);
+      render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: withTree, card: true })} />);
+      expect(document.querySelector('.chat-facts'), 'no details row').toBeNull();
+      expect(document.querySelector('section[aria-label="Overview"] [data-section="worktrees"]'), 'the Worktrees section, in the card').not.toBeNull();
+      expect(document.querySelector('.chat-head [data-section="worktrees"]'), 'never in the header').toBeNull();
       expect(screen.queryByRole('button', { name: /details/i })).toBeNull();
     });
   }
@@ -191,14 +198,18 @@ describe('the header draws no details row and no Details door when it has nothin
     expect(detailsHaveFacts(factsOf({}, session), null)).toBe(true);
   });
 
-  it('on a desk the row is drawn for its facts and absent without them', () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({
-      matches: q.includes('min-width: 900px'), media: q, onchange: null,
-      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
-    }) as unknown as MediaQueryList);
-    const { container, rerender } = render(<SessionDetails facts={factsOf()} coordination={null} />);
-    expect(container.querySelector('.chat-facts')).toBeNull();
-    rerender(<SessionDetails facts={factsOf({ tasks: { done: 1, total: 2 } })} coordination={null} />);
-    expect(container.querySelector('.chat-facts')).not.toBeNull();
+  it('at a desk and on a phone alike, the row is drawn for its facts and absent without them', () => {
+    for (const desk of [true, false]) {
+      vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({
+        matches: desk && q.includes('min-width: 900px'), media: q, onchange: null,
+        addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+      }) as unknown as MediaQueryList);
+      const { container, rerender } = render(<SessionDetails facts={factsOf()} coordination={null} />);
+      expect(container.querySelector('.chat-facts')).toBeNull();
+      rerender(<SessionDetails facts={factsOf({ tasks: { done: 1, total: 2 } })} coordination={null} />);
+      expect(container.querySelector('.chat-facts'), desk ? 'desk' : 'phone').not.toBeNull();
+      cleanup();
+      vi.restoreAllMocks();
+    }
   });
 });

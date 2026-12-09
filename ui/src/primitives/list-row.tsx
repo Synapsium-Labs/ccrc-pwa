@@ -1,7 +1,8 @@
 // ListRow — a pressable row in a list, with a hairline under it.
 //
 // TWELVE DECLARATIONS, IDENTICAL, IN TWO STYLESHEETS. `.menu-item`
-// (chat.css — the session header's overflow menu) and `.acct-list .acct-row`
+// (chat.css — the session header's overflow menu, removed with its rule in
+// desktop polish wave 232) and `.acct-list .acct-row`
 // (fleet.css — the swap sheet's account picker) agreed on every one: the flex
 // row, the 52px height (now Refined's `--row-h`), the `--sp-2`/`--sp-1` padding, the bottom hairline,
 // no chrome of its own, left-aligned, and the same press transform. Living in
@@ -32,12 +33,12 @@
 // gap 5px, the account chip squeezed to 18px. So a hook class handed to this
 // component must name nothing else: the picker wears `acct-pick`, and
 // `pwa/test/hook-class-collision.test.ts` reds on a class name worn both by a
-// @ccrc/ui component and by any other element.
+// @overlord/ui component and by any other element.
 //
 // NO GROUND, like ControlRow and for the same reason: `background: none` was
-// one of the twelve, so neither rule ever painted. `.menu-item` keeps its own
-// `color` and `font` in chat.css — they are the menu's voice, not the row's,
-// and they are what `design/audit.mjs` measures it through.
+// one of the twelve, so neither rule ever painted. A consumer's hook keeps
+// its own `color` and `font` in its sheet — they are its voice, not the
+// row's, and they are what `design/audit.mjs` measures it through.
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { FOCUS_RING } from '../lib/focus';
@@ -59,9 +60,8 @@ export const LIST_ROW =
   + ` ${FOCUS_RING}`;
 
 export interface ListRowProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** The hook class. Both consumers keep theirs: `.menu-item` carries the
-   *  type and ink of the menu, `.acct-pick` names the row of the account
-   *  picker. A hook must be unique to this row — an unlayered app rule
+  /** The hook class. Each consumer keeps its own: `.acct-pick` names the
+   *  row of the account picker. A hook must be unique to this row — an unlayered app rule
    *  written for another element that shares the name beats this shape. */
   className?: string;
   children: ReactNode;

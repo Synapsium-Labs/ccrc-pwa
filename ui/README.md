@@ -1,6 +1,6 @@
 # @ccrc/ui — Phosphor & Ink
 
-The design system behind ccrc's console: the tokens, the Tailwind theme that
+The design system behind Overlord's console: the tokens, the Tailwind theme that
 exposes them as utilities, and the shared components. The app consumes
 **source** — `exports['.']` points at `src/index.ts` and the consuming app's
 vite compiles it, so there is no `dist` for `pwa` to go stale. (`npm run build`
@@ -207,14 +207,18 @@ To return to the default, remove it and reload:
 Some things never vary between skins (D-5094, spec §3.1). A skin may change
 how dense the console is. It never changes what the console is:
 
-- **The wordmark `❯ ccrc`.** The `❯` is in `--accent`, then `ccrc` in mono at
-  medium weight, top-left in every shell. It is one primitive, `Wordmark`
-  (`src/primitives/wordmark.tsx`, D-5470), which every shell's bar renders
-  as the shells land (S4b, S5, S9, S11):
-  the caret is `text-phosphor` (theme.css's key for `--accent`; `text-accent`
-  is shadcn's muted surface and no ccrc colour), the name `--fs-xl` mono at
-  medium weight, line-height 1, and the two are separated by a box gap rather
-  than a space, so the mark never wraps between them.
+- **The wordmark `> Overlord_`.** A plain `>` (the prompt) in `--accent`, then
+  `Overlord` in mono at weight 800, then an `_` (the cursor) in `--accent`
+  against the last letter, top-left in every shell. It is one primitive with
+  one arm, `Wordmark` (`src/primitives/wordmark.tsx`, D-5470), which every
+  shell's bar renders: the prompt and cursor are `text-phosphor` (theme.css's
+  key for `--accent`; `text-accent` is shadcn's muted surface and no console
+  colour), the word `--fs-xl` mono, line-height 1, and the prompt and the word
+  are separated by a box gap rather than a space, so the mark never wraps
+  between them. Only the sign-in and splash screens type the word and blink
+  the cursor (`typed`); every bar draws it still. `Lockup`
+  (`src/primitives/lockup.tsx`) sets the character to its left, at 1.6 times
+  the type size, centred on the capitals.
 - **The `❯` caret** means "selected" or "acting" wherever it appears, page
   titles included. A skin never adds a second cursor glyph.
 - **The phosphor accent** (`--accent` and its family) marks commit actions, the
@@ -394,7 +398,7 @@ hooks for contextual overrides and for tests, never styling.
 Here: anything rendered on more than one screen whose appearance is a
 design decision — the primitives above, the tokens, the theme bridge.
 
-Not here: anything that knows about ccrc's domain. A component that reads a
+Not here: anything that knows about Overlord's domain. A component that reads a
 session's bucket, calls the API, or touches the store belongs in `pwa/src`.
 `StatusDot` is the edge case that proves the line — it type-imports
 `SessionBucket` from `shared/` so its `DOT` record stays exhaustive, but it
@@ -414,7 +418,7 @@ Two components went further in the composite migration and import **values**:
 The ring rule is not violated: `shared/` is L0 and imports nothing, so there is
 no cycle, and `pendingTag` was moved DOWN into L0 rather than reached up for.
 The PACKAGE boundary is. A value import gives `@ccrc/ui` a runtime dependency on
-ccrc's domain vocabulary — `BuildLine` is now a design-system component that
+Overlord's domain vocabulary — `BuildLine` is now a design-system component that
 knows what a release tag is — and because `rootDir` is the repo, `npm run build`
 emits `dist/shared/*.js` beside `dist/ui/`, so the /design-sync converter pulls
 update-management logic in alongside the button.

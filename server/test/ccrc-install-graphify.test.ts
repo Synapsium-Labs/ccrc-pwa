@@ -13,6 +13,14 @@
 // for why the two-copy shape it replaces was a real cost, not a style
 // preference.
 //
+// The BOUND of a case that installs twice is not copied either: this file's
+// runner reports each install to `countInstallerRun` and those cases open
+// through `itInstalls(2)`, both from `ccrc-installFixture.ts`, which exports
+// them and registers no suite. One install in this fixture is about 9.8 s on
+// the test box (its closing doctor about 5.2 s of it), so a two-install case
+// sat at 19 to 20 s on the 20 s default and timed out under load; the family's
+// one formula gives it 45 s and fails it if its install count changes.
+//
 // HOME is a throwaway `mkTmp` directory in every test, exactly as in
 // `ccrc-install-*.test.ts`: this verb writes `~/.ccrc/*` and, as of this task,
 // `~/.ccrc/graphify-venv/` and `~/.ccrc/graphify.pin`. Nothing here may ever
@@ -31,6 +39,7 @@ import { ccrcContainedEnv } from './ccrcContainment.js';
 import { assertNoRealTool } from './containedTools.js';
 import { PKG_DESCRIPTION, installedSkillMd, skillMd } from './graphifySkillFixture.js';
 import { installFixtureTree, rsyncRecorder } from './installTreeFixture.js';
+import { countInstallerRun, itInstalls } from './ccrc-installFixture.js';
 import { itLinux } from './platformFixtures.js';
 import { scaled } from './timeScale.js';
 
@@ -345,6 +354,7 @@ function runInstall(home: string, args: string[] = ['install'],
   // Wave 9 R10d: on the FINAL env, as `ccrc-install-*.test.ts`'s runner does.
   assertNoRealTool(env, home);
   const ccrc = ccrcIn(treeRoot(home));
+  countInstallerRun(args);
   const r = spawnSync(BASH, [ccrc, ...args], { env, encoding: 'utf8' });
   return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
@@ -1435,7 +1445,7 @@ describe('ccrc install: the always-on block is REMOVED (_inst_graph_always_on_of
     expect(r.stdout).toMatch(/degraded step/);
   });
 
-  it('is idempotent: the second run removes nothing and cuts no backup', () => {
+  itInstalls(2)('is idempotent: the second run removes nothing and cuts no backup', () => {
     const home = freshBox('ccrc-inst-gfx-off-idem-');
     plantFakeVenv(home);
     const PRE = `# head\n\n${BLOCK}\n`;
@@ -1702,7 +1712,9 @@ describe('ccrc install: EVERY rostered home, measured against two of them (D-145
   });
 });
 
-describe('ccrc install: graphify exclude writer (_inst_graph_excludes)', () => {
+// AN EXPLICIT BOUND on these two blocks, whose cases each run the real installer: 8.7 s to 16.1 s alone, and past the
+// 20 s default in a loaded shard (the exclude case twice, the hook-removal second run once).
+describe('ccrc install: graphify exclude writer (_inst_graph_excludes)', { timeout: scaled(60_000) }, () => {
   it('converges the common-dir exclude for a project AND its worktree, ignored from the worktree', () => {
     const home = freshBox('ccrc-inst-gfx-excl-');
     plantFakeVenv(home);
@@ -1778,7 +1790,7 @@ describe('ccrc install: graphify exclude writer (_inst_graph_excludes)', () => {
 // shape — not the plan's original placeholder text — because it is what
 // `_inst_graph_hooks_off`'s own marker-based detection (see its header in
 // `ccd/ccrc`) is actually measured against.
-describe('ccrc install: legacy graphify hook removal (_inst_graph_hooks_off, O6b)', () => {
+describe('ccrc install: legacy graphify hook removal (_inst_graph_hooks_off, O6b)', { timeout: scaled(60_000) }, () => {
   const HOOK_COMMIT_WHOLLY = '#!/bin/sh\n# graphify-hook-start\n'
     + "_PINNED='/usr/bin/python3'\n"
     + '"$_PINNED" -m graphify.hooks.post_commit "$@" || true\n'
@@ -2023,7 +2035,7 @@ describe('ccrc install: ~/.local/bin/graphify converges onto the pinned venv (R3
     expect(realpathSync(link(home))).toBe(realpathSync(join(stale, 'graphify')));
   });
 
-  it('names a BROKEN link for what it measured — not for a cause it guessed (D-1352)', () => {
+  itInstalls(2)('names a BROKEN link for what it measured — not for a cause it guessed (D-1352)', () => {
     // EMPTY FROM `readlink -f` IS ITSELF OVERLOADED. Measured with GNU
     // coreutils 9.4 on the box this was written on: `ln -s
     // /gone/deeper/bin/graphify x; readlink -f x` exits 1 printing nothing,
@@ -2237,7 +2249,9 @@ describe('N14: the sweep\'s timer and service are rendered from the graph settin
     const home = freshBox('ccrc-inst-gfx-units-');
     plantFakeVenv(home);
     const unit = (n: string): string => join(home, '.config', 'systemd', 'user', n);
-    const r = runInstall(home, ['install']);
+    // A first install writes sized.env from this machine (effortless install wave 2), which sizes CCRC_GRAPH_BUDGET; the
+    // environment beats it, so the budget is pinned at its built-in 4 and the service renders as the template.
+    const r = runInstall(home, ['install'], { CCRC_GRAPH_BUDGET: '4' });
     expect(r.code, r.stderr).toBe(0);
     expect(readFileSync(unit('ccd-graph-sweep.timer'))).toEqual(readFileSync(GRAPH_TIMER_T));
     expect(readFileSync(unit('ccd-graph-sweep.service'))).toEqual(readFileSync(GRAPH_SERVICE_T));
@@ -2310,7 +2324,7 @@ describe('deploy.sh agent renders the sweep\'s units through the same functions 
 });
 
 describe('install and update: the graph store and the sweep\'s hold (D-7360, D-7365)', () => {
-  it('install creates the store root with its .ccrc-graph-store marker, and a second run keeps it', () => {
+  itInstalls(2)('install creates the store root with its .ccrc-graph-store marker, and a second run keeps it', () => {
     const home = freshBox('ccrc-inst-gfx-store-');
     plantFakeVenv(home);
     const r = runInstall(home, ['install']);
@@ -2349,7 +2363,7 @@ describe('install and update: the graph store and the sweep\'s hold (D-7360, D-7
     expect(r.code, r.stdout + r.stderr).toBe(1);
   });
 
-  itLinux('install (and so update, whose spine it is) leaves ~/.ccrc/graph-sweep-paused in place while it enables the timer', () => {
+  itInstalls(2, itLinux)('install (and so update, whose spine it is) leaves ~/.ccrc/graph-sweep-paused in place while it enables the timer', () => {
     const home = freshBox('ccrc-inst-gfx-paused-');
     plantFakeVenv(home);
     const paused = join(home, '.ccrc', 'graph-sweep-paused');

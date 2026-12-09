@@ -45,7 +45,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { loadThemes, ratio } from '../design/audit.mjs';
 import { cn } from '../../ui/src/lib/cn';
-import * as ui from '@ccrc/ui';
+import * as ui from '@overlord/ui';
 import { colourStems } from './themeStems';
 
 const UI_SRC = path.join(import.meta.dirname, '..', '..', 'ui', 'src');

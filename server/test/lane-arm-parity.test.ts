@@ -24,8 +24,9 @@ describe('the two Live deciders agree on every W1a row (review 3232 F7)', () => 
         for (const gate of gates) {
           it(`${lane}, row ${rowName}, baseline ${baseName}, gate ${gate === null ? 'none' : 'stands'}`, () => {
             const row = laneArmRowViewOf(lane, read, null);
-            const card = decideLaneArmPost({ request: { lane, choice: 'live', confirm: laneArmConfirmKey(row) }, row, signedIn: true, baseline, gate });
-            const coord = decideLaneArmCoordLive({ lane, row, baseline, gate });
+            const card = decideLaneArmPost({ request: { lane, choice: 'live', confirm: laneArmConfirmKey(row) }, row, signedIn: true, baseline,
+              recorded: { ok: true, value: 0 }, gate });
+            const coord = decideLaneArmCoordLive({ lane, row, baseline, recorded: { ok: true, value: 0 }, gate });
             const cardWrites = card.kind === 'write';
             expect(coord.kind === 'write', JSON.stringify({ card, coord })).toBe(cardWrites);
             if (!cardWrites) expect(coord).toEqual(card);

@@ -19,7 +19,7 @@
 //     the shared `UNCONFIRMED_TEXT` (§13 step 3)), filled by `fillStallText`; a marker's name is the switchboard's
 //     constant (D-8339). There is no viewport, pointer or user-agent branch.
 //
-// The controls are `@ccrc/ui`'s. The skin this section first wrote by hand (`.settings-fieldset`, `.settings-legend`,
+// The controls are `@overlord/ui`'s. The skin this section first wrote by hand (`.settings-fieldset`, `.settings-legend`,
 // `.settings-option` and its sentence, `.route-select`) left fleet.css with the design system, and every declaration
 // of it was layout: the level rows are `Radio`, both sets wear `RADIO_FIELDSET` and `RADIO_LEGEND` (the one fieldset
 // and legend shape the radio sets and this quiet-time set always shared — the theme picker's arrangement, rows and
@@ -40,7 +40,7 @@ import { stallDurationText } from '../../../shared/stall-watch';
 import { MAIL_GATE_STRICT_MARKER, STALL_WATCH_DISABLED_MARKER } from '../../../shared/switches';
 import {
   QuickConfirm, RADIO_FIELDSET, RADIO_LEGEND, Radio, Section, Select, Skeleton,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 import { stallWriteRefusal, type StallWatchPoll } from '../fleet/useStallWatchView';
 import { asStallWatchView } from '../fleet/stallWatchRead';
 import { api } from '../lib/api';

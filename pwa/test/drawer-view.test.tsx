@@ -77,7 +77,7 @@ import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Terminal as XTerm } from '@xterm/xterm';
 import { Terminal } from '@xterm/xterm';
-import { Sheet } from '@ccrc/ui';
+import { Sheet } from '@overlord/ui';
 import {
   NOT_CLAUDE_MS,
   PROMPT_GLYPH,

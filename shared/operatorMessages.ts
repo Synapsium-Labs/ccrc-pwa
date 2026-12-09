@@ -158,7 +158,18 @@ const READ_DOOR_MAP = {
   'chat-history': "the operator's read of one page of an earlier generation",
   'open-request': "the open door's citation read: a message's state, time and hash match, never its text (W2)",
   'mail-quote': "a mail fetch's quote read: a cited message's text, rehash and time, never text off the record (W2)",
-} as const;   // W4 adds model, feed
+  // The reader doors (W2r PR 1, C94): unfenced views over the readers the console already reads, each through the read tool.
+  docs: "the Overlord's documents read: the Docs reader's projects, a tree or one committed file",
+  item: "the Overlord's read of one item, whatever its state, held items included (C94)",
+  'programme-story': "the Overlord's read of a programme's story",
+  landing: "the Overlord's read of a project's landing line",
+  feed: "the Overlord's read of the feed of run events",
+  // The name pool (delegated rulings PR 13): one open ask's character, theme, most and the names its pool has held.
+  'name-pool-read': "the Overlord's read of one name pool ask",
+  // The research ask door (W2r PR 3, C95): one line an ask, written with the question in one transaction; in shadow its outcome
+  // is the answer word, never a served line.
+  research: "the Overlord's research ask, recorded with its question",
+} as const;   // W4 adds model
 export type ReadDoor = keyof typeof READ_DOOR_MAP;
 export const READ_DOORS = Object.keys(READ_DOOR_MAP) as ReadDoor[];
 export const isReadDoor = (v: unknown): v is ReadDoor =>

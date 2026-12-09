@@ -29,7 +29,7 @@
 // the block (an older one, or one that names no probe config directory) draws no line.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, RadioFieldset, Section, Skeleton, elapsedWords, useDesk, useMediaQuery, useNow } from '@ccrc/ui';
+import { Button, RadioFieldset, Section, Skeleton, elapsedWords, useDesk, useMediaQuery, useNow } from '@overlord/ui';
 import {
   PROBE_REFUSAL_SENTENCE, TESTBOX_FALLBACK, TESTBOX_TOOLS, versionCellsDiffer, type StatusAnswer, type TestboxProbes, type TestboxTool,
   type TestboxToolVersions,
@@ -55,7 +55,7 @@ export const TESTBOX_TEXT = {
   legend: 'Remote runs',
   on: 'On',
   off: 'Off',
-  switchNote: 'When on, ccrc test sends each run it can to the test box, and runs it here whenever the box cannot take it.',
+  switchNote: 'When on, overlord test sends each run it can to the test box, and runs it here whenever the box cannot take it.',
   switchUnknown: 'The server could not read the switch, so neither position is checked.',
   state: (summary: string) => `State: ${summary}`,
   offNote: 'No test box is set up, so every run stays on this host.',

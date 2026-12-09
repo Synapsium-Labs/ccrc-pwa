@@ -573,7 +573,7 @@ describe('the question region is at most 40% of the pane (T1d)', () => {
 // question never paints past the card's border. What shows of the question is its region cut at the body's edge, and its
 // bottom is inside the card's. Measured in Chrome with fixture 1: at 1280x500 the card still holds the line (before desktop
 // polish wave 205 the region ended about 65px above the card's edge, and the wave's taller pane only adds room), so the case
-// holds there with or without the clip; at 1280x`CLIP_BINDS` the region runs past the card's edge while the header still
+// holds there with or without the clip; at 1280x`CLIP_BINDS[skin]` the region runs past the card's edge while the header still
 // sits inside the card (both premises asserted below), so only the clip holds it. That window was 1280x425 (the region
 // past the edge by about 8px in Refined and 13px in Instrument, the header past the card below about 415px) until wave 205
 // gave the pane the composer's key-hint row's height: at 425 the region then ended 24.1px (Refined) and 21.6px
@@ -581,11 +581,16 @@ describe('the question region is at most 40% of the pane (T1d)', () => {
 // window's height, the card's edge does, so the window moved down to 390, measured in each skin and palette (wave 205, fix
 // round 1): the region ends 10.9px (Refined) and 13.4px (Instrument) past the card's inner edge, and the header 19.6px and
 // 15.6px inside it, margins like 425's before the wave. (At 398 the region passed the edge by only 2.9px and 5.4px.)
-const CLIP_BINDS = 390;
+// The window is now one per skin (session overview card, plan wave D, whose session header is one line): Refined's header
+// lost 24px, which moved the card's contents up and left the region 13.1px INSIDE the card at 390, so the case no longer
+// bound there; Instrument's header kept its height. Measured in each skin and palette at the wave's head: Refined at 366
+// gives back 390's margins exactly (the region 10.9px past the card's inner edge, the header 19.6px inside it; at 375 the
+// region passed by only 1.9px), and Instrument stays at 390 (13.4px and 15.6px; at 375 its header is only 0.6px inside).
+const CLIP_BINDS: Record<string, number> = { [REFINED]: 366, [INSTRUMENT]: 390 };
 describe('in a very short window the question never paints past the card (T1d)', () => {
-  for (const view of [REFINED, INSTRUMENT].flatMap((skin) => [PHOSPHOR, 'light'].flatMap((theme): T1dView[] => [500, CLIP_BINDS].map((height) => (
+  for (const view of [REFINED, INSTRUMENT].flatMap((skin) => [PHOSPHOR, 'light'].flatMap((theme): T1dView[] => [500, CLIP_BINDS[skin]!].map((height) => (
     { skin, theme, width: 1280, height, every: false, scrolls: true }))))) {
-    const binds = view.height === CLIP_BINDS;
+    const binds = view.height === CLIP_BINDS[view.skin];
     it(`${t1dNamed(view)}: what shows of the question ends inside the card's border`, async () => {
       const m = await openT1d(view, hookFrames(LONG_QUESTION), `40lines-${view.height}`);
       if (binds) {

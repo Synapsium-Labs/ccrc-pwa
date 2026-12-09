@@ -15,7 +15,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { isArchivedRow, READER_MIN_COLS, substrateFault, type FleetSession, type StopAnswer, type StopBody } from '../../../shared/api';
-import { Button, QuickConfirm, Sheet, cn, toast } from '@ccrc/ui';
+import { Button, QuickConfirm, Sheet, cn, toast } from '@overlord/ui';
 import { api, failedTo } from '../lib/api';
 
 import { accountLabel } from '../lib/accounts';
@@ -275,7 +275,7 @@ export function SessionActionsSheet({
               who needs the one-argument form. */}
           {session.lifecycle === 'orphan' && (
             <p className="sess-sheet-note">
-              {`Nothing is watching this session — no supervisor, so no auto-swap, no auto-compact and no record when it dies. Restart session revives it: the same thing ccd start ${session.id} does at a terminal.`}
+              {`Nothing is watching this session — no supervisor, so no auto-swap, no auto-compact and no record when it dies. Restart session revives it: the same thing ovd start ${session.id} does at a terminal.`}
             </p>
           )}
 
@@ -300,7 +300,7 @@ export function SessionActionsSheet({
               nothing is interrupted and no history moves. */}
           {session.lifecycle === 'unsupervised' && (
             <p className="sess-sheet-note">
-              {`This pane is running, but nothing is supervising it — no auto-swap, no auto-compact and no record when it dies. Restart session adopts the running pane: nothing is restarted and nothing in the conversation is lost. The same thing ccd start ${session.id} does at a terminal.`}
+              {`This pane is running, but nothing is supervising it — no auto-swap, no auto-compact and no record when it dies. Restart session adopts the running pane: nothing is restarted and nothing in the conversation is lost. The same thing ovd start ${session.id} does at a terminal.`}
             </p>
           )}
 
@@ -360,7 +360,7 @@ export function SessionActionsSheet({
               is needed. */}
           {session.lifecycle === 'unclaimed' && (
             <p className="sess-sheet-note">
-              {`This pane is running, but no registry row claims it — so nothing will resume it, swap it or record its death. Restart session writes the claim and adopts the pane: the same thing ccd ensure ${session.id} does at a terminal. Nothing is restarted and nothing in the conversation is lost.`}
+              {`This pane is running, but no registry row claims it — so nothing will resume it, swap it or record its death. Restart session writes the claim and adopts the pane: the same thing ovd ensure ${session.id} does at a terminal. Nothing is restarted and nothing in the conversation is lost.`}
             </p>
           )}
 

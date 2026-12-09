@@ -2,23 +2,31 @@
 //
 // jsdom lays nothing out, so this file holds what Chrome computes for one session whose transcript has a 900-word
 // paragraph, a 300-column fenced block and a six-column table in one assistant turn, then a long user turn, with the
-// inline ask up (`test/askFixtures.ts`'s fixture 1), at 1280, 1600 (Refined with its inspector rail and without it),
-// 2560 and 390, in both skins, Phosphor & Ink:
+// inline ask up (`test/askFixtures.ts`'s fixture 1), at 1280, 1600 (Refined with the overview card's column open and
+// folded: session overview card wave B, where the inspector rail and its hiding stood), 2560 and 390, in both skins,
+// Phosphor & Ink:
 //   - "the column is the cap or the pane": `.chat-item` is Refined's 1200 px or the pane, whichever is narrower, and
 //     Instrument's whole pane;
-//   - "prose is held to the chat measure from the column's left edge": the paragraph is the skin's chat prose measure
-//     (Refined 90ch, Instrument 100ch, resolved in the paragraph's own font) or the column, and starts at its left edge;
+//   - "prose is held to the chat measure from the column's left edge": the paragraph is the skin's chat measure
+//     (Refined 90ch, Instrument 100ch, D-8059; wave 228 had set 54ch at every width and wave 237, D-9445, restored the
+//     skins' measures from 900; resolved in the paragraph's own font) or the column, starts at its left edge, and is
+//     wider than the 54ch reading edge in every desk view here;
+//   - "the prose yields to a pane narrower than the skin's measure": in the named narrower panes (Refined at 1600 with
+//     the overview card open, Instrument at 1280 and 1600) the paragraph is the column, at the same left edge;
 //   - "code, tables and the composer take the full column": the code block, the table and the inline ask are the
 //     column's content width and the composer is the column;
 //   - "the user bubble sits at the column's right edge, at most 70% wide and never wider than the prose" (fix round 1,
-//     F2: `min(70%, var(--measure-chat-prose))`), with its attachments under the same cap (F9);
+//     F2), with its attachments under the same cap (F9); since wave 228 that cap is `min(70%, var(--chat-reading-edge))`,
+//     the 54ch reading edge, which wave 237 left alone;
 //   - "headings share the paragraphs' measure": the h1's and h2's max-width is the paragraph's (F3, the measure resolved
 //     once on `.msg-assist`);
 //   - "no horizontal page scroll": the page never scrolls sideways, and the 300-column block scrolls inside its well;
-//   - "390 is unchanged": on a phone the paragraph's max-width is the shared `--measure-prose`, the column is the pane
-//     and the user bubble is 85% of it (F8).
+//   - "390": on a phone the paragraph's max-width is the reading edge, wider than the column, so the paragraph is the
+//     column (wave 228; D-8059 had it at the shared `--measure-prose`); the column is the pane and the user bubble is 85%
+//     of it (F8).
 // The expected figures come from the spec's values, not from the tokens, so the first four are red on a tree that
-// still has 780 and 72ch, and the prose-width cases are red on a tree whose measures are 76ch and 88ch.
+// still has 780 and 72ch, the prose-width cases are red on a tree whose measures are 76ch and 88ch, and the prose cases
+// are red in both skins on a tree whose desk prose reads the 54ch reading edge (wave 237's red-first run).
 //
 // `CCRC_SHOTS=<a directory>` keeps one picture per view and writes every view's figures to `chat-width-figures.json`
 // there (the PR's before and after). Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary>
@@ -34,10 +42,14 @@ import { fleetSession } from '../test/fleetFixture';
 import { ASKER_PROJECT, ASKER_SESSION, askFixture } from '../test/askFixtures';
 import { servedSocket } from '../test/wirePairing';
 
-/** The spec's values (§2.1): the column's cap in px (null: the pane), and the chat prose measure in ch. */
-const SPEC: Readonly<Record<string, { cap: number | null; proseCh: number }>> = {
-  [REFINED]: { cap: 1200, proseCh: 90 },
-  [INSTRUMENT]: { cap: null, proseCh: 100 },
+/** The spec's values (§2.1): the column's cap in px (null: the pane), the chat prose measure at a desk in ch (D-8059's
+ *  90 and 100, restored by desktop polish wave 237, D-9445), and the transcript's reading edge in ch (wave 228, spec
+ *  2026-12-01 §3.1 R2-B): 54ch in both skins, the prose's measure below 900 and the user bubble's cap at a desk.
+ *  `rail` is, from the overview card's wave B, whether the card's column is open beside the chat (a 1600 window's pane is
+ *  a column's). */
+const SPEC: Readonly<Record<string, { cap: number | null; proseCh: number; edgeCh: number }>> = {
+  [REFINED]: { cap: 1200, proseCh: 90, edgeCh: 54 },
+  [INSTRUMENT]: { cap: null, proseCh: 100, edgeCh: 54 },
 };
 
 interface View extends AppView { readonly rail: boolean }
@@ -45,8 +57,8 @@ const VIEWS: View[] = [REFINED, INSTRUMENT].flatMap((skin) => [
   ...[1280, 1600, 2560, 390].map((width) => ({ skin, theme: PHOSPHOR, width, rail: skin === REFINED && width === 1600 })),
   ...(skin === REFINED ? [{ skin, theme: PHOSPHOR, width: 1600, rail: false }] : []),
 ]);
-const named = (v: View): string => `${v.skin}, ${v.theme}, ${v.width}px${v.width === 1600 && v.skin === REFINED ? (v.rail ? ', inspector rail' : ', rail hidden') : ''}`;
-const slug = (v: View): string => `${v.skin}-${v.theme}-${v.width}${v.width === 1600 && v.skin === REFINED ? (v.rail ? '-rail' : '-norail') : ''}`;
+const named = (v: View): string => `${v.skin}, ${v.theme}, ${v.width}px${v.width === 1600 && v.skin === REFINED ? (v.rail ? ', overview card open' : ', overview card folded') : ''}`;
+const slug = (v: View): string => `${v.skin}-${v.theme}-${v.width}${v.width === 1600 && v.skin === REFINED ? (v.rail ? '-card' : '-folded') : ''}`;
 
 // ---- the fixture: one session, neutral names -------------------------------------------------------------------------
 const NOW = 1_792_362_479;
@@ -123,9 +135,10 @@ interface Measure {
   /** The h1's and the h2's computed max-width (fix round 1, F3). */
   headingMax: string[];
   measureProse: string;
-  /** One ch, and the spec's chat prose measure, in px in the paragraph's own font. */
+  /** One ch, the spec's chat prose measure at a desk, and the reading edge, in px in the paragraph's own font. */
   ch: number;
   proseMeasure: number;
+  edgeMeasure: number;
   code: Box;
   codeScrolls: boolean;
   table: Box;
@@ -148,20 +161,20 @@ async function openAndMeasure(view: View): Promise<{ measured: Measure; errors: 
     await opened.page.waitForSelector('.chat-item .msg-user', { timeout: 30_000 });
     if (view.width >= 900) await opened.page.waitForSelector('[data-ask-surface="inline"]', { timeout: 30_000 });
     if (view.skin === REFINED && view.width === 1600) {
-      await opened.page.waitForSelector('[data-command="toggle-inspector"]', { timeout: 20_000 });
-      const shown = await opened.page.evaluate(() => document.querySelector('.ref-inspector') !== null);
+      await opened.page.waitForSelector('.chat-head [data-command="toggle-overview"]', { timeout: 20_000 });
+      const shown = await opened.page.evaluate(() => document.querySelector('#overview[data-open="true"]') !== null);
       if (shown !== view.rail) {
-        await opened.page.locator('[data-command="toggle-inspector"]').click();
-        await opened.page.waitForFunction((want) => (document.querySelector('.ref-inspector') !== null) === want, view.rail);
+        await opened.page.locator('.chat-head [data-command="toggle-overview"]').click();
+        await opened.page.waitForFunction((want) => (document.querySelector('#overview[data-open="true"]') !== null) === want, view.rail);
       }
     }
-    await opened.page.waitForTimeout(800); // the first layout, the fonts and the rail's transition settle
+    await opened.page.waitForTimeout(800); // the first layout, the fonts and the card's column settle
     const shots = process.env['CCRC_SHOTS'];
     if (shots !== undefined && shots !== '') {
       mkdirSync(shots, { recursive: true });
       await opened.page.screenshot({ path: path.join(shots, `chat-width-${slug(view)}.png`) });
     }
-    const measured = await opened.page.evaluate((proseCh): Measure => {
+    const measured = await opened.page.evaluate(({ proseCh, edgeCh }): Measure => {
       const box = (el: Element): Box => {
         const r = el.getBoundingClientRect();
         return { left: r.left, right: r.right, width: r.width };
@@ -184,18 +197,20 @@ async function openAndMeasure(view: View): Promise<{ measured: Measure; errors: 
       // max-width none: a `p` here is a prose child, which the measure rules would cap.
       const chProbe = probe('max-width:none;width:1ch');
       const measureProbe = probe(`max-width:none;width:${proseCh}ch`);
+      const edgeProbe = probe(`max-width:none;width:${edgeCh}ch`);
       const proseProbe = probe('max-width:var(--measure-prose)');
       const out = {
         ch: chProbe.getBoundingClientRect().width,
         proseMeasure: measureProbe.getBoundingClientRect().width,
+        edgeMeasure: edgeProbe.getBoundingClientRect().width,
         measureProse: getComputedStyle(proseProbe).maxWidth,
       };
-      chProbe.remove(); measureProbe.remove(); proseProbe.remove();
+      chProbe.remove(); measureProbe.remove(); edgeProbe.remove(); proseProbe.remove();
       const pre = assist.querySelector<HTMLElement>('.code-block pre')!;
       const ask = document.querySelector('[data-ask-surface="inline"]');
       const doc = document.documentElement;
       return {
-        rail: document.querySelector('.ref-inspector') !== null,
+        rail: document.querySelector('#overview[data-open="true"]') !== null,
         pane: parent.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight),
         column: { left: r.left, right: r.right, width: r.width },
         content: { left: r.left + padL, right: r.right - padR, width: r.width - padL - padR },
@@ -212,7 +227,7 @@ async function openAndMeasure(view: View): Promise<{ measured: Measure; errors: 
         attach: (() => { const a = document.querySelector('.chat-item .msg-attach'); return a === null ? null : box(a); })(),
         pageSide: doc.scrollWidth - window.innerWidth,
       };
-    }, SPEC[view.skin]!.proseCh);
+    }, { proseCh: SPEC[view.skin]!.proseCh, edgeCh: SPEC[view.skin]!.edgeCh });
     if (shots !== undefined && shots !== '') {
       // A second picture with the ask put away, after measuring, so the transcript's layout can be seen.
       await opened.page.addStyleTag({ content: '[data-ask-surface] { display: none !important; }' });
@@ -244,7 +259,7 @@ describe('the chat at a desk: a wide column, prose held to a measure (D-8059)', 
       if (desk) {
         it('the column is the cap or the pane', () => {
           const m = measured!;
-          if (view.skin === REFINED && view.width === 1600) expect(m.rail, 'premise: the rail is as the view says').toBe(view.rail);
+          if (view.skin === REFINED && view.width === 1600) expect(m.rail, 'premise: the card is as the view says').toBe(view.rail);
           const cap = SPEC[view.skin]!.cap;
           near(m.column.width, cap === null ? m.pane : Math.min(cap, m.pane), 'the column');
         });
@@ -256,6 +271,28 @@ describe('the chat at a desk: a wide column, prose held to a measure (D-8059)', 
           // 900 words fill the line, so the paragraph IS the measure, or the column where that is narrower.
           near(m.paragraph.width, Math.min(m.proseMeasure, m.content.width), 'the paragraph');
           near(m.paragraph.left, m.content.left, 'the paragraph\'s left edge');
+          // Wave 237 (D-9445): at a desk the prose reads the skin's measure, not the 54ch reading edge, in every view here,
+          // the narrower panes beside the overview card and Instrument's 1600 included: each is wider than the edge.
+          expect(m.content.width, 'premise: the column is wider than the reading edge').toBeGreaterThan(m.edgeMeasure + 40);
+          expect(m.paragraph.width, `the paragraph (${m.paragraph.width}) against the reading edge (${m.edgeMeasure})`)
+            .toBeGreaterThan(m.edgeMeasure + 40);
+        });
+
+        it('the prose yields to a pane narrower than the skin\'s measure, at the same left edge', () => {
+          const m = measured!;
+          // The narrower panes: Refined at 1600 with the overview card open, Instrument at 1280 and at 1600 (the
+          // inspector's column beside the chat). Named, so the case is never vacuous.
+          const narrower = (view.skin === REFINED && view.width === 1600 && view.rail)
+            || (view.skin === INSTRUMENT && (view.width === 1280 || view.width === 1600));
+          expect(m.content.width < m.proseMeasure, `premise: the column (${m.content.width}) against the measure (${m.proseMeasure})`)
+            .toBe(narrower);
+          if (narrower) {
+            near(m.paragraph.width, m.content.width, 'the paragraph fills the narrower column');
+          } else {
+            near(m.paragraph.width, m.proseMeasure, 'the paragraph at the skin\'s measure');
+          }
+          near(m.paragraph.left, m.content.left, 'the paragraph\'s left edge');
+          expect(m.pageSide, 'no sideways page scroll').toBeLessThanOrEqual(0);
         });
 
         it('code, tables and the composer take the full column', () => {
@@ -276,10 +313,11 @@ describe('the chat at a desk: a wide column, prose held to a measure (D-8059)', 
           near(m.bubble.right, m.content.right, 'the bubble\'s right edge');
           expect(m.bubble.width, `the bubble (${m.bubble.width}) against 70% of ${m.content.width}`).toBeLessThanOrEqual(0.7 * m.content.width + 1);
           // Fix round 1, F2: a user turn is never wider than the reply beside it (Instrument 2560, Refined 2560 and
-          // Refined 1600 with the rail hidden are where 70% of the column passes the prose).
+          // Refined 1600 with the card folded are where 70% of the column passes the prose).
           expect(m.bubble.width, `the bubble (${m.bubble.width}) against the paragraph (${m.paragraph.width})`).toBeLessThanOrEqual(m.paragraph.width + 1);
-          // 80 words fill the bubble, so it reaches its cap: 85%, or a bare 70%, is wider than this where it binds.
-          near(m.bubble.width, Math.min(0.7 * m.content.width, m.proseMeasure), 'the bubble at its cap');
+          // 80 words fill the bubble, so it reaches its cap: 85%, or a bare 70%, is wider than this where it binds. Its cap
+          // is the reading edge, which wave 237 left as it was: only the assistant's prose took the skin's measure back.
+          near(m.bubble.width, Math.min(0.7 * m.content.width, m.edgeMeasure), 'the bubble at its cap');
           // F9: the attachments take the same cap as the bubble, `min(70%, prose)`, so at the cap (this long turn) they
           // are no wider than it, and share its right edge. A short turn's bubble shrink-wraps under the cap and its
           // attachments may be wider than it: the shared cap is the rule (review 1589 F4; desktop-polish Task C14).
@@ -302,9 +340,14 @@ describe('the chat at a desk: a wide column, prose held to a measure (D-8059)', 
       });
 
       if (!desk) {
-        it('390 is unchanged', () => {
+        it('390: the reading edge is wider than the pane, so the prose fills the column, and the bubble is unchanged', () => {
           const m = measured!;
-          expect(m.paragraphMax, 'the phone paragraph caps at the shared --measure-prose').toBe(m.measureProse);
+          // Wave 228: the paragraph caps at the transcript's reading edge at every width (D-8059 left the phone at the shared
+          // --measure-prose); a phone's column is narrower than it, so the paragraph is the column.
+          // Wave 237 restored the skin's measure from 900 only: the phone keeps the reading edge.
+          near(parseFloat(m.paragraphMax), m.edgeMeasure, 'the phone paragraph\'s cap, the reading edge');
+          expect(m.edgeMeasure).toBeGreaterThan(m.content.width);
+          near(m.paragraph.width, m.content.width, 'the phone paragraph');
           // F8: the phone bubble stays at 85% of the column (80 words fill it).
           near(m.bubble.width, 0.85 * m.content.width, 'the phone bubble at 85%');
           near(m.column.width, m.pane, 'the column is the pane');

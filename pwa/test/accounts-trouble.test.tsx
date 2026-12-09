@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { stateWordFor } from '../../shared/accounts';
 import type { AccountUsage, LaneWire, RosterWire } from '../../shared/api';
 import { AccountsScreen } from '../src/screens/AccountsScreen';
@@ -232,11 +232,11 @@ describe("the CLI fix's Copy tells the truth (spec §12.4)", () => {
 
   it('the fix is the fleet-host command, read-only, in a mono field', () => {
     show();
-    expect(field().textContent).toBe('ccrc account disable --id lane-c');
+    expect(field().textContent).toBe('overlord account disable --id lane-c');
     expect(field().tagName).toBe('CODE');
     expect(field().getAttribute('contenteditable')).toBeNull();
     expect([...card('lane-b').querySelectorAll('.acct-fix-field')].map((f) => f.textContent))
-      .toEqual(['ccrc account credential --id lane-b --credential - < /path/to/credential-file', 'ccrc account check --id lane-b']);
+      .toEqual(['overlord account credential --id lane-b --credential - < /path/to/credential-file', 'overlord account check --id lane-b']);
   });
 
   it('says Copied only when clipboard.writeText resolves', async () => {
@@ -245,7 +245,7 @@ describe("the CLI fix's Copy tells the truth (spec §12.4)", () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     show();
     fireEvent.click(copyButton());
-    expect(writeText).toHaveBeenCalledWith('ccrc account disable --id lane-c');
+    expect(writeText).toHaveBeenCalledWith('overlord account disable --id lane-c');
     expect(screen.queryByText('Copied')).toBeNull();
     await act(async () => { resolve(); await Promise.resolve(); });
     expect(within(card('lane-c')).getByRole('button', { name: 'Copied' })).toBeInTheDocument();
@@ -275,7 +275,7 @@ describe("the CLI fix's Copy tells the truth (spec §12.4)", () => {
     show();
     fireEvent.click(copyButton());
     expect(await within(card('lane-c')).findByText(COPY_FAILED)).toBeInTheDocument();
-    expect(window.getSelection()?.toString()).toBe('ccrc account disable --id lane-c');
+    expect(window.getSelection()?.toString()).toBe('overlord account disable --id lane-c');
     expect(document.activeElement).toBe(field());
     expect(screen.queryByText('Copied')).toBeNull();
   });

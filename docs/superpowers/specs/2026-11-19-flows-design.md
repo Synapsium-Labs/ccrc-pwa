@@ -141,9 +141,11 @@ single-definition rule.
 - **Protocol blocks are observations, never acts.** The engine moves a programme past `dispatch`, `verify` or
   `review` when the run machine reports that transition. It never writes a run's state: the run routes stay its one
   writer.
-- **An instruction or skill block** is entered by sending its prompt (vars filled, the role's kickoff prefix first) to the
-  role's session by mail — the path briefs take today. The session answers with an outcome through one box-token door,
-  `POST /api/flows/outcome` (attribution-checked like the claim lanes). `nextBlock(doc, at, outcome)` is the L1 decider.
+- **An instruction or skill block** is entered live by sending its prompt (vars filled, the role's kickoff prefix first)
+  to the role's session by mail — the path briefs take today. In wave 3b, only the programme's bound coordinator, checked
+  by its current UUID (D-8985), reports a declared outcome through the box-token door
+  `POST /api/coord/programmes/:slug/flow-outcome` (D-8896). The L1 `decideOutcome` checks the pinned version and returns
+  the next block and what entering it would do; wave 3b records that in shadow without sending a prompt.
 - **A gate** is measured by the server: `approval` raises a Waiting-on-you item and passes when the operator ticks it;
   `pr-state` reads the PR phase ccrc already measures. **`attested`** is the honest name for "a command passes": the session
   reports the outcome with evidence and the server records who attested it. The server never runs the command (§2, the
@@ -157,6 +159,9 @@ single-definition rule.
   today's method and say so, because nothing reads them before wave 3 and a word-for-word copy of the skills' clauses would
   be a second copy of pinned text. Wave 2 moves the method half of the clauses out of the skills into **`ccrc@2`**, the
   one copy (characterization tests first); an operator's copy of `ccrc@1` then shows "template moved to v2" (builder check Q5).
+  *As built (`plans/2026-11-19-flows-w2.md`, D-8893):* wave 2 does not move the clauses; `ccrc@2` and the split ship with
+  the wave that sends the composed brief live, because removing the method from the skills before then removes it from
+  every session. Until then `ccrc@1` stays the only template.
 - A plugin contributes templates as `flows/*.json` in its own tree (wave 6). ccrc's repository is public, so no private
   plugin's template, name or marketplace is ever written here.
 - A flow lists the plugins it needs (§14.3); they install when the operator confirms them, which adds them to the operator's
@@ -171,15 +176,22 @@ version))`. Docs are stored as JSON.
 **A read checks shape, never policy**: `parseFlowDoc` answers a row that does not parse, or whose shape (or `schema` number)
 it does not know, as `unreadable`, never folded into absent. The rules of §4 run at publish only, so tightening them later
 never turns a published version unreadable; a change to the document's shape bumps `schema`, and the parser keeps reading
-every `schema` it ever shipped (builder check Q2). A published version is never updated; deleting a flow refuses while any
-programme pins it (wave 2). In wave 1 nothing pins a flow, so deleting one deletes its published versions with it, and the
-console says so. coord.db's snapshot carries both tables.
+every `schema` it ever shipped (builder check Q2). A published version is never updated. Deleting a flow any programme
+pins is refused with its own word, `flow-pinned` (409, with "pinned by N programmes"), and deletes nothing (wave 2);
+deleting a flow nothing pins deletes its published versions with it and clears it as the default, and the console says
+both. Wave 2 adds `flow_settings` (one row: `defaultFlowId`, the flow new programmes pin) and the programme's pin,
+`programs.flowId` and `programs.flowVersion`, written by the programme row's creator. Wave 3b adds the append-only
+`flow_outcomes (id, program, flowId, version, blockId, outcome, nextBlock, wouldSend, byId, at)`, indexed by programme,
+flow and time. The programmes read selects the latest outcome per programme and flow. A deleted flow's outcomes remain
+as history; its auto-incremented ID is never reused. coord.db's snapshot carries all four tables.
 
 ## 8. Doors (all session-gated operator doors; no box token)
 
 `GET /api/flows` (the operator's flows and the templates), `GET /api/flows/:id` (draft, versions, problems),
 `POST /api/flows` (new, empty, from a template, or from an imported file's document, §14.1), `PUT /api/flows/:id/draft` (save; returns problems),
-`POST /api/flows/:id/publish` (refuses with the problems), `DELETE /api/flows/:id`, `GET /api/flows/:id/versions/:v`.
+`POST /api/flows/:id/publish` (refuses with the problems), `DELETE /api/flows/:id` (refused `flow-pinned` while a programme
+pins the flow, wave 2), `GET /api/flows/:id/versions/:v`, and `PUT /api/flows/default` (wave 2: `{ flowId }`, the flow new programmes pin, or
+null; refuses a flow with no published version).
 Registered from `server/src/flows/routes.ts`, a lane source the box-token census reads with a hand-kept `FLOW_DOORS`.
 
 ## 9. The PWA
@@ -202,10 +214,22 @@ hues stay accounts') and live positions (a breathing dot on a block).
    connect outcomes), read-only diagram, validate, publish. Nothing executes.
 1b. **Share** (§14.1): export a published version to a file, import a file as a new flow's draft. Nothing executes.
 2. **Pins and the brief.** Split protocol from method in the three skills (characterization tests first); programmes pin a
-   version; dispatch composes the brief from the pinned flow, shadow-compared to today's.
-3. **The engine, shadow then live**: positions, the outcome door, instruction and skill blocks.
-4. **Gates**: approval, PR state, attested.
-5. **The canvas**: drag and drop, connect by dragging, live positions.
+   version; dispatch composes the brief from the pinned flow, shadow-compared to today's. *As built
+   (`plans/2026-11-19-flows-w2.md`):* the operator names a default flow; a programme pins its newest version at the
+   programme row's first write; every dispatch whose brief is queued records a `flow-brief:` shadow event (a dispatch
+   whose `/clear` was refused queues no brief and records none). The skill split moved to the wave that
+   sends the composed brief live, because removing the method from the skills before then removes it from every session.
+3. **The engine, shadow then live**: positions, the outcome door, instruction and skill blocks. *As built so far
+   (`plans/2026-11-20-flows-w3a.md`, 3a):* a programme's position on the protocol blocks, derived from its runs on every read
+   and shown on the flow's page. 3b (`plans/2026-11-20-flows-w3b.md`): the outcome door, as
+   `POST /api/coord/programmes/:slug/flow-outcome` (the programme's bound coordinator by current UUID, D-8985; instruction
+   and skill blocks only), records in shadow what the engine would do next. Going live is the operator's arm, after the
+   shadow has run.
+4. **Gates**: approval, PR state, attested. *As built so far (`plans/2026-11-20-flows-w4a.md`, 4a):* `attested`, through the
+   outcome door with required evidence (one to 2000 characters), recorded with who attested it and never run; approval and
+   PR state are 4b (D-8897).
+5. **The canvas**: drag and drop, connect by dragging, live positions. *As built so far (`plans/2026-11-20-flows-w5a.md`, 5a):*
+   moving a step by pointer or keyboard, with no library; connecting and live positions are 5b (D-8898).
 6. **Plugins**: per-session loading, plugin templates, `requires` and the confirm-to-install screen (§14.3).
 7. **Harnesses** (§14.2), once the harness adapter seam exists: capability tables, derived support levels, the policy hook.
 8. **Managed flows** (§14.4): the managed door and read-only managed flows.

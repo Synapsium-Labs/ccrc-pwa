@@ -1,4 +1,4 @@
-// THE PACKAGE BOUNDARY AROUND @ccrc/ui, AS TWO MECHANISMS.
+// THE PACKAGE BOUNDARY AROUND @overlord/ui, AS TWO MECHANISMS.
 //
 // `design-system-boundary.test.ts` guards the boundary in one direction: the
 // app may not hand-write a class the design system owns. These two guard the
@@ -20,7 +20,7 @@ import { OWNED } from './design-system-boundary.test';
 const UI_SRC = path.join(import.meta.dirname, '..', '..', 'ui', 'src');
 
 /* ========================================================================== */
-/* GUARD A — what @ccrc/ui may take from shared/                              */
+/* GUARD A — what @overlord/ui may take from shared/                              */
 /* ========================================================================== */
 
 /** The two files allowed to import a shared/ VALUE, and nothing else ever.
@@ -79,7 +79,7 @@ function builtUiFiles(dir: string): string[] {
   return out;
 }
 
-describe('what @ccrc/ui may take from shared/', () => {
+describe('what @overlord/ui may take from shared/', () => {
   it('only the two recorded files import a shared/ value', () => {
     const holders = builtUiFiles(UI_SRC)
       .filter((f) => sharedValueImports(readFileSync(f, 'utf8')).length > 0)
@@ -128,7 +128,7 @@ describe('what @ccrc/ui may take from shared/', () => {
 /* GUARD B — what the app may reach back into                                 */
 /* ========================================================================== */
 
-/** Properties an app sheet may set on a class @ccrc/ui owns.
+/** Properties an app sheet may set on a class @overlord/ui owns.
  *
  *  The split is between PLACING a component and REDRESSING one. An app sheet
  *  is the only place that knows a ghost button sits in a two-up action row, or
@@ -175,9 +175,10 @@ const LAYOUT_PROPS = new Set([
  *  census reds as stale.
  *
  *  It was EMPTY for a wave — every entry had named its own fix and each had
- *  been taken — and the four below are not a regression of that. The three
- *  keycap entries are a decision with a measurement behind it, recorded where
- *  the stale half can red on it if the decision is ever reversed; the fourth
+ *  been taken — and the seven below are not a regression of that. The six
+ *  keycap entries (three since the header's action family, desktop polish
+ *  wave 219) are a decision with a measurement behind it, recorded where
+ *  the stale half can red on it if the decision is ever reversed; the seventh
  *  sets a length, not an appearance, and is recorded because the census keys
  *  on a selector (its own comment says why).
  *
@@ -212,6 +213,15 @@ const APPEARANCE_CENSUS: Record<string, string> = {
     + 'Self-grounded so audit.mjs measures the pair; see the paragraph above.',
   'chat.css .chat-head .keycap:disabled':
     'its stand-down, measured as its own pair: surface fill under disabled ink.',
+  // THE HEADER'S ACTION FAMILY (desktop polish wave 219, the console visual polish's session pilot): the same header
+  // ground for the doors inside `.chat-head-actions`, skinned by where they sit for the reason above, in the same
+  // `@layer components` block, each ink beside its ground so audit.mjs measures the painted pair.
+  'chat.css .chat-head-actions .keycap':
+    "a family door's resting ground: the header's surface, no hairline of its own, the secondary ink.",
+  'chat.css .chat-head-actions .keycap:enabled:hover':
+    'its hover lift where a pointer hovers: the raised ground under the primary ink.',
+  'chat.css .chat-head-actions .keycap:focus-visible':
+    'its keyboard-focus lift: the raised ground under the primary ink, beside the primitive’s focus ring.',
   'chat.css .term-keys .keycap':
     "the terminal keycap's ground, every colour a color-mix over --ink-on-well "
     + '— the one the gate could not follow into a variant.',

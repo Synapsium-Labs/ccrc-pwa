@@ -449,10 +449,10 @@ describe('ROUTES and the ladder, both ways', () => {
     '/programmes/prog-a/epics/%zz', '/projects/project-a/upkeep', '/projects/project-a/upkeep/', '/projects/project-a', '/projects/a/b/upkeep',
     // A slug the owner refuses and a malformed escape are no route (carry C, D-7951; review 1388 F1 and F3): the fleet.
     '/programmes/a.b', '/programmes/%zz', '/s/%zz', '/settings/%zz',
-    // Settings' seven pages and the catch-all (D-5504). The Overlord's (home C) draws the index without `overlord-v1`, which
-    // is still the Settings frame, its own screen.
+    // Settings' eight pages and the catch-all (D-5504). The Overlord's (home C) draws the index without `overlord-v1`, which
+    // is still the Settings frame, its own screen. Debug (polish wave 214) is the last.
     '/settings/updates', '/settings/appearance', '/settings/notifications', '/settings/automation',
-    '/settings/security', '/settings/integrations', '/settings/overlord', '/settings/bogus', '/settings/a/b', '/settings/measure-highlighting',
+    '/settings/security', '/settings/integrations', '/settings/overlord', '/settings/debug', '/settings/bogus', '/settings/a/b', '/settings/measure-highlighting',
     // The reader lab (the reader lab plan, Task 10).
     '/settings/reader-lab',
     // The Kit place (Kit W1 B1).
@@ -461,6 +461,8 @@ describe('ROUTES and the ladder, both ways', () => {
     '/runs/410', '/runs/410/', '/runs/advanced', '/runs/advanced/', '/runs/0', '/runs/007', '/runs/99999999999999999999', '/runs/x',
     // The Flows screen and one flow (flows design 2026-11-19 §9), and the addresses that are no flow.
     '/flows', '/flows/', '/flows/3', '/flows/3/', '/flows/0', '/flows/x', '/flowsx',
+    // The first-run steps (effortless install wave 10) and its near miss.
+    '/setup', '/setup/', '/setupx',
   ];
   const placeholder = (): Element | null => document.querySelector('.shell-placeholder');
 
@@ -469,7 +471,7 @@ describe('ROUTES and the ladder, both ways', () => {
   const OUTSIDE = new Set([
     '/fleetx', '/nope', '/docsearch', '/docs-x', '/s/', '/runsx', '/mail/x', '/waiting/x', '/waiting/7/y', '/waitingx',
     '/programmes', '/programmes/a/b', '/programmesx', '/programmes/a.b', '/programmes/%zz', '/s/%zz', '/settings/%zz', '/settings/a/b',
-    '/runs/0', '/runs/007', '/runs/99999999999999999999', '/runs/x', '/flows/0', '/flows/x', '/flowsx',
+    '/runs/0', '/runs/007', '/runs/99999999999999999999', '/runs/x', '/flows/0', '/flows/x', '/flowsx', '/setupx',
     '/programmes/prog-a/epics', '/programmes/a.b/epics/e-1', '/programmes/prog-a/epics/%zz', '/projects/project-a', '/projects/a/b/upkeep',
   ]);
 
@@ -581,6 +583,8 @@ describe('ROUTES and the ladder, both ways', () => {
       expect(within(detail).getByRole('heading', { level: 1, name: 'prog-a' })).toBeInTheDocument();
       expect(within(detail).getByRole('region', { name: 'Goals' })).toBeInTheDocument();
       expect(within(detail).queryByRole('button', { name: /Pick the order/ })).toBeNull();
+      // The link sits in the page's Waiting on you tab since desktop polish wave 234.
+      fireEvent.click(within(detail).getByRole('tab', { name: /^Waiting on you/ }));
       fireEvent.click(within(detail).getByRole('link', { name: '1 waiting on you' }));
       expect(location.pathname + location.search).toBe('/waiting?programme=prog-a');
     });

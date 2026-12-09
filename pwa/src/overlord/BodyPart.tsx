@@ -1,5 +1,7 @@
-// The Overlord place's body part: Start, Open, Rebind and Restart (Overlord W1 home B, Task 5; spec 2026-11-09 §3.1, §3.2;
-// plan `w1-home.md` Task 5). Ring L4, context C5: it decides nothing. Which controls a state draws is `bodyControlsOf` (L1,
+// The Overlord's body part: Start, Open, Rebind and Restart (Overlord W1 home B, Task 5; spec 2026-11-09 §3.1, §3.2; plan
+// `w1-home.md` Task 5). Ring L4, context C5: it decides nothing. Since Overlord wave 299 it is drawn in Settings › The Overlord's
+// session card (`SessionCard`), whose `stepUp` is the section's one, shown in that card; the Throne Room draws none of it, and
+// "the place" below is the host that draws it. Which controls a state draws is `bodyControlsOf` (L1,
 // `placeWords.ts`); the state is `useDesignationState()`'s, so an unread designation draws no control, and Restart is drawn from
 // the readiness read's `restartable`, never from its word (F2).
 //
@@ -16,19 +18,31 @@
 // set opens with every roster pool on and untagged accounts off, or on where the roster has no pool (slug
 // `first-start-set-every-pool-untagged-off`; `openingUntaggedOf`, L1).
 //
+// START NOW (auto-start PR 4, Task 11, D-9292): where the server serves the start consent (`useConsent()` is defined), Start reads
+// "Start now", its form says it also turns the consent on, and a "Set these live too" box lists each consent lane the Shadow
+// lanes card does not read live (all three while unread) with its effect, ticked by default. The body then carries `lanes`: the
+// listed lanes, sorted, when the box is ticked, and none when it is not or when every lane is live (the consent is recorded with
+// no lane). Without a served consent (an older server) there is no box, no `lanes` key, and the label stays.
+//
 // The class names below are the place's one stylesheet's: `overlord-body` (the part), `overlord-body-form` (Start's inputs, one
 // column), `overlord-body-actions` (the control row, wrapping), `overlord-body-note` (a status line), `overlord-body-refusal`.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, useNow, RadioFieldset } from '@ccrc/ui';
+import { Button, Character, TextLink, useNow, RadioFieldset } from '@overlord/ui';
+import { NAME_FIELD_WORDS, startNameToSave } from '../fleet/characterWords';
+import { inAppClick } from '../fleet/settingsText';
+import { saveCharacterName, useCharacter, useCharacterNames } from '../lib/character';
+import { NameField } from './NameField';
 import type { OverlordModelClass } from '../../../shared/overlord-designation';
 import type { StepUp } from '../accounts/useStepUp';
 import { ApiError, api, overlordRefusalText } from '../lib/api';
 import { poolOptions } from '../lib/pools';
 import { navigate } from '../lib/router';
 import { sessionPath } from '../lib/routes';
-import { refreshOverlord, useDesignationState, useOverlordStore, useReadiness } from '../stores/overlord';
+import { refreshOverlord, useConsent, useDesignationState, useOverlordStore, useReadiness } from '../stores/overlord';
 import { useFleetStore } from '../stores/fleet';
 import { AccountSetFieldset } from './AccountSetFieldset';
+import { ConsentLanesBox } from './ConsentConfirm';
+import { CONSENT_START_NOW_WORDS, consentLanesNotLive, consentLanesToPost, startNowConsentText, startNowLabelOf, type LaneArmRead } from './consentWords';
 import {
   BODY_WORDS, DEFAULT_MODEL_CLASS, MODEL_CLASS_OPTIONS, accountSetOf, attemptOutcomeText, bodyControlsOf, bodyLeadOf,
   designateWarningText, forceOfferOf, forceStands, pendingOf, pendingWords, refusalStands, refusalWordOf, startGateOf, startLabelOf,
@@ -37,8 +51,22 @@ import {
 
 type Door = 'start' | 'rebind' | 'restart';
 
-export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
+/** Where "Change character" beside the Start form's name field goes: Settings › Appearance › Character. */
+const APPEARANCE_PATH = '/settings/appearance';
+
+const UNREAD_ARM: LaneArmRead = { kind: 'unread' };
+
+export function BodyPart({ stepUp, laneArm = UNREAD_ARM }: {
+  readonly stepUp: StepUp;
+  /** The Shadow lanes card's read, for Start now's lanes box (auto-start PR 4); unread lists all three consent lanes. */
+  readonly laneArm?: LaneArmRead;
+}): ReactNode {
   const state = useDesignationState();
+  // Start now records the start consent where the server serves one (D-9292): with the lanes its form shows, ticked by default.
+  // An older server serves none, so its form has no box and its body no `lanes`.
+  const consent = useConsent();
+  const [lanesTicked, setLanesTicked] = useState(true);
+  const listedLanes = consentLanesNotLive(laneArm);
   const designation = useOverlordStore((s) => s.designation);
   const readiness = useReadiness();
   const roster = useFleetStore((s) => s.roster);
@@ -57,6 +85,15 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
   const [warnings, setWarnings] = useState<readonly string[]>([]);
   // The binding a refused Rebind was refused for (F4): kept with the offer, drawn only while it stands.
   const [force, setForce] = useState<ForceOffer | null>(null);
+  // The character's name (delegated rulings PR 1, choice C6): held here and saved, with the one-time card's end, only once
+  // Start succeeds, so a cancelled or refused Start saves nothing. Drawn only on a server that keeps names.
+  const character = useCharacter();
+  const names = useCharacterNames();
+  const savedName = names.names[character] ?? '';
+  const [name, setName] = useState(savedName);
+  // A switch of character (the command palette's, while the form is open) or a name saved elsewhere replaces the draft, as
+  // `NameSave` does (review 4849 F7), so a Start never writes one character's draft over another's saved name.
+  useEffect(() => { setName(savedName); }, [character, savedName]);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -103,10 +140,15 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
     setWarnings([]);
     const said: { warnings: readonly string[] } = { warnings: [] };
     const outcome = await stepUp.runAct(async () => {
-      const answer = await api.overlordDesignate({ model, accountPools: set });
-      said.warnings = (answer.warnings ?? []).map(designateWarningText);
+      const answer = await api.overlordDesignate(
+        consent === undefined ? { model, accountPools: set } : { model, accountPools: set, lanes: consentLanesToPost(listedLanes, lanesTicked) },
+      );
+      const notRecorded = startNowConsentText(answer.consent);
+      said.warnings = [...(answer.warnings ?? []).map(designateWarningText), ...(notRecorded === null ? [] : [notRecorded])];
     });
     if (outcome === 'done' && mounted.current) setWarnings(said.warnings);
+    const toSave = startNameToSave(outcome, names.supported, name);
+    if (toSave !== null) void saveCharacterName(character, toSave, true);
     return outcome;
   });
   // A forced rebind names the binding its offer was made for (slug `forced-rebind-names-the-session-it-stops`): the door compares
@@ -137,13 +179,30 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
               { key: '(untagged)', label: BODY_WORDS.untagged, on: untagged, set: setUntaggedPick },
             ]}
           />
+          {names.supported && (
+            <div className="name-field-start" data-overlord-start-name>
+              <Character character={character} mood="neutral" scale={1} play={false} />
+              <NameField character={character} value={name} onValue={setName} disabled={busy !== null}>
+                <p className="name-field-note">
+                  {NAME_FIELD_WORDS.changeLead}{' '}
+                  <TextLink href={APPEARANCE_PATH} onClick={inAppClick(APPEARANCE_PATH)}>{NAME_FIELD_WORDS.changeCharacter}</TextLink>
+                </p>
+              </NameField>
+            </div>
+          )}
+          {consent !== undefined && (
+            <>
+              <p className="overlord-body-note" data-overlord-start-consent>{CONSENT_START_NOW_WORDS.alsoOn}</p>
+              <ConsentLanesBox lanes={listedLanes} ticked={lanesTicked} onTick={setLanesTicked} disabled={busy !== null} />
+            </>
+          )}
           {gate !== null && <p className="overlord-body-note" role="status" data-overlord-start-wait={gate.kind === 'waiting' ? '' : undefined}>{gate.text}</p>}
         </div>
       )}
       <div className="overlord-body-actions">
         {controls.includes('start') && (
           <Button variant="primary" size="fit" data-overlord-control="start" disabled={busy !== null || gate !== null} onClick={() => { void start(); }}>
-            {busy === 'start' ? BODY_WORDS.starting : startLabelOf(state)}
+            {busy === 'start' ? BODY_WORDS.starting : startNowLabelOf(consent, startLabelOf(state))}
           </Button>
         )}
         {controls.includes('open') && state.kind === 'bound' && (

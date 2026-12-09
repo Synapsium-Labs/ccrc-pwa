@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { ProjectRow } from '../../shared/api';
 import type { ProjectLinkingWire } from '../../shared/linking';
 import { CommandLayer } from '../src/command/CommandLayer';
+import { CARD_TITLE } from '../src/docs/mockup/memoryWords';
 import { GITHUB_TEXT } from '../src/fleet/githubWords';
 import { SETTINGS_CARDS, SETTINGS_INDEX_TEXT, SETTINGS_SCOPE } from '../src/fleet/settingsText';
 import { api } from '../src/lib/api';
@@ -66,15 +67,17 @@ describe('the section', () => {
     expect(matchRoute('/settings/integrations/')?.route.id).toBe('settings-integrations');
   });
 
-  it('/settings/integrations is its page: the h2, the title, and the five cards in order, each a level-3 card with its scope', async () => {
+  it('/settings/integrations is its page: the h2, the title, and the six cards in order, each a level-3 card with its scope', async () => {
     reads();
     renderSettings('integrations');
     await settle();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     const h2 = screen.getByRole('heading', { level: 2, name: 'Integrations' });
     expect(document.activeElement, 'opening a section moves focus to its heading').toBe(h2);
-    expect(document.title).toBe('Integrations · Settings · ccrc');
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Linear', 'Project linking', 'GitHub', 'Docs folders', 'Docs settings']);
+    expect(document.title).toBe('Integrations · Settings · Overlord');
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Linear', 'Project linking', 'GitHub', 'Docs folders', 'Docs settings', CARD_TITLE]);
+    // Design §6.5: "a card 'Pages that remember' after the two Docs cards", the card's scope the box's like theirs.
+    expect(within(screen.getByRole('region', { name: CARD_TITLE })).getByText(SETTINGS_SCOPE.box)).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Docs settings' })).getByText(SETTINGS_SCOPE.box)).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Linear' })).getByText(SETTINGS_SCOPE.box)).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Project linking' })).getByText(SETTINGS_SCOPE.box)).toBeInTheDocument();
@@ -98,12 +101,13 @@ describe('the section', () => {
 describe('its entry on the Settings index', () => {
   const entry = (): HTMLElement => screen.getByRole('navigation', { name: SETTINGS_INDEX_TEXT.navLabel }).querySelector<HTMLElement>('a[data-section="integrations"]')!;
 
-  it('is the last section, with its icon, its one-line summary and a measured status', async () => {
+  // Polish wave 214: Debug follows it, drawn always and last (`settings-debug.test.tsx`).
+  it('is the last section before Debug, with its icon, its one-line summary and a measured status', async () => {
     reads();
     renderSettings(null);
     await settle();
     const rows = [...document.querySelectorAll('a[data-section]')].map((a) => a.getAttribute('data-section'));
-    expect(rows[rows.length - 1]).toBe('integrations');
+    expect(rows.slice(-2)).toEqual(['integrations', 'debug']);
     expect(entry()).toHaveAttribute('href', '/settings/integrations');
     expect(entry().querySelector('.settings-index-name')?.textContent).toBe('Integrations');
     expect(entry().querySelector('.settings-index-purpose')?.textContent).toBe(SETTINGS_INDEX_TEXT.purpose.integrations);
@@ -160,7 +164,7 @@ describe('the GitHub card', () => {
   it('a reading refused for the sign-in: said in amber, with what to run on the fleet box', async () => {
     await mount([row('project-a', measured(NOW - 3 * 3_600_000)), row('project-b', { state: 'failed', reason: 'unauthenticated', at: NOW - 600_000 })]);
     expect(state()).toBe('refused');
-    const line = within(github()).getByText("GitHub refused the fleet box's sign-in 10m ago. Run gh auth login on the fleet box, then ccrc doctor to check it.");
+    const line = within(github()).getByText("GitHub refused the fleet box's sign-in 10m ago. Run gh auth login on the fleet box, then overlord doctor to check it.");
     expect(line).toHaveClass('settings-catalogue--amber');
   });
 

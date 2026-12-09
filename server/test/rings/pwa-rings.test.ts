@@ -2,7 +2,7 @@
 // RING RULES for the PWA. (1) A `pwa/src` L1 module (a `*Words.ts` file, a policy module, a pure lib module) loads
 // no `.tsx` file, no store and not `lib/api.ts` at runtime: an L1 decision that drags in a component, a store or the
 // fetch adapter cannot be tested without a DOM, a store or the network, and its words stop being one reader's.
-// (2) `ui/src` never imports from `pwa/`, in any form: `@ccrc/ui` is the package the app consumes, and an edge back
+// (2) `ui/src` never imports from `pwa/`, in any form: `@overlord/ui` is the package the app consumes, and an edge back
 // makes the two one package with a cycle in it.
 //
 // Each file's ring is `ring.ts`'s `pwaRing`, the 08-10 spec's PWA rules (ARCH-02a, D-6000) from the file's own
@@ -18,6 +18,7 @@ import { PWA_L1_EXEMPTIONS, UI_PWA_EXEMPTIONS } from './pwa-rings.data.js';
 import { pwaRing, runtimeEdges } from './ring.js';
 import { resolveVite } from './resolveVite.js';
 import { REPO, rel, walkSrc } from './walkSrc.js';
+import { UI_PACKAGE, UI_PACKAGE_NAMES } from '../../../pwa/ui-package.js';
 
 const pwaFiles = (): string[] => walkSrc({ roots: ['pwa/src'], min: 230 });
 const uiFiles = (): string[] => walkSrc({ roots: ['ui/src'], min: 40 });
@@ -174,5 +175,17 @@ describe('ui/ never imports pwa/ (ARCH-04 stage 3, D-6118)', () => {
     expect([...found].filter(([k]) => !allowed.has(k)).flatMap(([, v]) => v), 'ui/ imports pwa/: the package the '
       + 'app consumes cannot depend on the app; move the piece into ui/, or pass it in').toEqual([]);
     expect([...allowed].filter((k) => !found.has(k)), 'an exemption no longer occurs: delete it').toEqual([]);
+  });
+});
+
+// Rebrand phase 2 (departure ui-package-two-names): the design system is a door into `ui/src` under every name pwa links it
+// by, read from `pwa/ui-package.ts` rather than spelled. An edge under a name the resolver did not know would land nowhere,
+// so a ring rule would never see what it reaches.
+describe('the design system resolves into ui/src under every name pwa links it by', () => {
+  it.each([...UI_PACKAGE_NAMES])('%s lands on ui/src/index.ts', (name) => {
+    expect(landing('pwa/src/app.tsx', name)).toBe('ui/src/index.ts');
+  });
+  it('the name of record, ui/package.json\'s, is one of them', () => {
+    expect(landing('pwa/src/app.tsx', UI_PACKAGE)).toBe('ui/src/index.ts');
   });
 });

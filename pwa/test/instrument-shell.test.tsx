@@ -23,8 +23,8 @@
 //
 // W2 Task T2e (desk-polish, D-6335): the frame's fourth track, the list column's one head, the pool-lag readout.
 // MUTATION TABLE (plan Task T2e Step 3; RUN, each mutant on the working tree, this suite alone, then reverted):
-//   the fourth track unconditional ..................... "the fourth-track attribute follows the set's Inspector part, whatever its id"
-//   the attribute set from the skin id ................. "the fourth-track attribute follows the set's Inspector part, whatever its id"
+//   (the fourth track and its attribute retired with the frame's inspector slot, session overview card wave F:
+//   "no set has an Inspector part, and the frame draws no Inspector aside and no data-inspector, in either skin")
 //   `ListColumn` keeps the head chrome ................. "at 900, 1280 and 1920 the frame holds one wordmark, and one each of …"
 //   the banners tied to the head flag .................. "one banner stack at any width"
 //   the pool lag dropped with the chrome ............... "the pool-lag readout shows once at the desk when the epochs differ"
@@ -302,7 +302,7 @@ const { deskDoorsFor, DOOR_WORDS_QUERY, HOME_DOOR_NAME } = await import('../src/
 const { deskPlacesFor } = await import('../src/lib/places');
 const { useOverlordStore } = await import('../src/stores/overlord');
 /** The desk doors with no Overlord (Overlord W1 home): the places every desk bar draws before `overlord-v1`. */
-const DESK_DOORS = deskDoorsFor(deskPlacesFor(false, { kind: 'none' }, { place: 'fleet', why: 'none' }));
+const DESK_DOORS = deskDoorsFor(deskPlacesFor(false, { kind: 'none' }, { place: 'fleet', why: 'none' }, 'not-served'));
 const { fleetSummary } = await import('../src/fleet/fleetSummary');
 const { ack, FEED_ACK_KEY, resetAcks } = await import('../src/lib/seen');
 const { ShellFrame } = await import('../src/skins/frame');
@@ -522,13 +522,13 @@ describe('the desk top bar (desk-nav Task A)', () => {
 
   // Overlord W1 home, Task 3: the wordmark runs Go home, named for the home, and lands where the home is: the Fleet while no
   // Overlord is designated. With no Fleet door drawn (D25) it is current on the Fleet and on a session, as before.
-  it('the wordmark door runs go-home, is named "ccrc, Home", holds the wordmark, and is current on /fleet and on a session', () => {
+  it('the wordmark door runs go-home, is named "Overlord, Home", holds the wordmark, and is current on /fleet and on a session', () => {
     stubAt(1280);
-    expect(HOME_DOOR_NAME).toBe('ccrc, Home');
+    expect(HOME_DOOR_NAME).toBe('Overlord, Home');
     for (const at of ['/fleet', `/s/${S.id}`, `/s/${WS.id}`]) {
       mount(at);
       const home = homeDoor();
-      expect(home, at).toBe(doorNamed('ccrc, Home'));
+      expect(home, at).toBe(doorNamed('Overlord, Home'));
       expect(home).toHaveAttribute('data-command', 'go-home');
       expect(home.querySelector('[data-wordmark]'), `${at}: the wordmark is inside the door`).not.toBeNull();
       expect(topBar().querySelectorAll('[data-wordmark]'), `${at}: one wordmark`).toHaveLength(1);
@@ -576,6 +576,27 @@ describe('the desk top bar (desk-nav Task A)', () => {
       .toEqual(['go-home', 'go-overlord', 'go-waiting', 'go-inbox', 'go-runs', 'go-flows', 'go-accounts', 'go-archive', 'go-docs']);
     expect(currents()).toEqual(['go-home']);
     act(() => useOverlordStore.setState({ caps: { state: 'loading' }, designation: { state: 'loading' }, ladder: { state: 'loading' } }));
+  });
+
+  // Auto-start PR 4 (spec §4, "Its door"): with the start consent on and nothing bound, the Overlord's door is drawn and the
+  // home is the Throne Room, so the desk gains its Fleet door and the wordmark leads to the place.
+  it('with the start consent on and nothing bound: the Overlord and Fleet doors are drawn and the wordmark leads to the place', () => {
+    stubAt(1280);
+    const at = 1_700_000_000_000;
+    const consent = {
+      read: { word: 'unconfirmed', why: 'never' }, proposal: null, startsWith: null,
+    } as const;
+    act(() => useOverlordStore.setState({
+      caps: { state: 'answered', value: ['overlord-v1'], at }, designation: { state: 'answered', value: null, at },
+      ladder: { state: 'answered', value: { operatorRung: 'chat' } as never, at }, consent,
+    }));
+    mount('/fleet');
+    expect([...primary().children].map((c) => c.getAttribute('data-command')))
+      .toEqual(['go-home', 'go-overlord', 'go-fleet', 'go-waiting', 'go-inbox', 'go-runs', 'go-flows', 'go-accounts', 'go-archive', 'go-docs']);
+    fireEvent.click(homeDoor());
+    expect(window.location.pathname).toBe('/overlord');
+    cleanup();
+    act(() => useOverlordStore.setState({ caps: { state: 'loading' }, designation: { state: 'loading' }, ladder: { state: 'loading' }, consent: undefined }));
   });
 
   it('it is current nowhere else', () => {
@@ -636,8 +657,9 @@ describe('the desk top bar (desk-nav Task A)', () => {
         const name = d.getAttribute('aria-label')!;
         expect(labelInName(shownText(d), name), `${JSON.stringify(shownText(d))} in ${JSON.stringify(name)}`).toBe(true);
       }
-      // The visible words start the name: the wordmark's caret is no word, and "ccrc" starts "ccrc, Fleet".
-      expect(labelWords(shownText(homeDoor()))).toEqual(['ccrc']);
+      // The visible words start the name: the wordmark's prompt and cursor are no word, and "Overlord" starts
+      // "Overlord, Home".
+      expect(labelWords(shownText(homeDoor()))).toEqual(['overlord']);
       expect(shownText(doorNamed('Inbox, 1 waiting for you'))).toBe('Inbox 1');
       // The icon form shows the same words: the tip's word, a space, the pill (review 1638 A2).
       for (const width of [900, 1279]) {
@@ -707,11 +729,10 @@ describe('the desk top bar (desk-nav Task A)', () => {
     expect(Object.keys(REFINED_SET)).not.toContain('Rail');
   });
 
-  it('the grid has two tracks below 1600 and from 1600, a third only with an inspector', () => {
+  it('the grid has two tracks below 1600 and from 1600, and never a third (the inspector slot retired, wave F)', () => {
     expect(declsOf('.ins-frame', '(min-width: 900px)')).toMatch(/grid-template-columns:\s*340px minmax\(0, 1fr\)\s*(;|$)/);
     expect(declsOf('.ins-frame', '(min-width: 1600px)')).toMatch(/grid-template-columns:\s*420px minmax\(0, 1fr\)\s*(;|$)/);
-    expect(declsOf(".ins-frame[data-inspector='placed']", '(min-width: 1600px)'))
-      .toMatch(/grid-template-columns:\s*420px minmax\(0, 1fr\) 320px\s*(;|$)/);
+    expect(CSS).not.toMatch(/data-inspector/);
     expect(CSS).not.toMatch(/\b52px\b/);
     expect(declsOf('.ins-frame .shell-accounts', '(min-width: 900px)')).toMatch(/grid-column:\s*1\s*\/\s*-1/);
     expect(declsOf('.ins-frame .shell-nav', '(min-width: 900px)')).toMatch(/grid-column:\s*1\s*(;|$)/);
@@ -1035,7 +1056,7 @@ function doorCounts(): Record<string, number> {
   const named = [...document.querySelectorAll<HTMLElement>('[aria-label]')];
   const count = (re: RegExp): number => named.filter((el) => re.test(el.getAttribute('aria-label') ?? '')).length;
   return {
-    wordmark: document.querySelectorAll('[data-wordmark], .wordmark').length,
+    wordmark: document.querySelectorAll('[data-wordmark]').length,
     docs: count(/^Docs\b/),
     // The header door's name leads with its word, "Account" (label in name, D-7897).
     accounts: count(/^(Accounts|Account — your sign-in and accounts)$/),
@@ -1048,30 +1069,46 @@ function doorCounts(): Record<string, number> {
 }
 
 describe('the desk (T2e): no second head in the list column, no empty fourth column', () => {
-  it("the fourth-track attribute follows the set's Inspector part, whatever its id", () => {
-    function Stub(): ReactNode { return <p>an inspector</p>; }
+  // Session overview card, wave F (F2): the overview card in the session pane holds what an inspector would, so the frame
+  // has no inspector slot: no set names the part, the frame draws no `<aside aria-label="Inspector">` and sets no
+  // `data-inspector` in either skin at any width, and neither skin's sheet keeps a track for one.
+  it('no set has an Inspector part, and the frame draws no Inspector aside and no data-inspector, in either skin', () => {
+    expect(Object.keys(INSTRUMENT_SET)).not.toContain('Inspector');
+    expect(Object.keys(REFINED_SET)).not.toContain('Inspector');
     // The frame is driven directly: the sets' own parts read providers this case does not mount.
-    const bare = { Bar: null, Banners: null, Nav: null, StatusBar: null } as const;
-    const attr = (set: Parameters<typeof ShellFrame>[0]['set']): string | null => {
-      const view = render(<ShellFrame set={set} view="fleet" detailRef={{ current: null }}><p>ladder</p></ShellFrame>);
-      const value = view.container.querySelector('.app-shell')!.getAttribute('data-inspector');
-      view.unmount();
-      return value;
-    };
-    stubAt(1920);
-    expect(attr({ ...INSTRUMENT_SET, ...bare, Inspector: Stub })).toBe('placed');
-    expect(attr({ ...INSTRUMENT_SET, ...bare, Inspector: null })).toBe('none');
-    expect(attr({ ...REFINED_SET, ...bare, Inspector: null })).toBe('none');
-    expect(attr({ ...REFINED_SET, ...bare, Inspector: Stub })).toBe('placed');
-    // Instrument's set carries no Inspector part until S12: the attribute reads none for the set as shipped.
-    expect(INSTRUMENT_SET.Inspector).toBeNull();
-    expect(attr({ ...INSTRUMENT_SET, ...bare })).toBe('none');
-    // The sheet keys the 320px track on the attribute and on nothing else.
+    const bare = { Bar: null, Banners: null, Nav: null, StatusBar: null, PhoneNav: null } as const;
+    for (const width of [390, 1280, 1920]) {
+      stubAt(width);
+      for (const set of [INSTRUMENT_SET, REFINED_SET]) {
+        const at = `${set.id} at ${width}`;
+        const view = render(<ShellFrame set={{ ...set, ...bare }} view="session" detailRef={{ current: null }}><p>ladder</p></ShellFrame>);
+        expect(view.container.querySelector('.app-shell')!.hasAttribute('data-inspector'), at).toBe(false);
+        expect(view.container.querySelector('aside'), at).toBeNull();
+        expect(screen.queryByRole('complementary', { name: 'Inspector' }), at).toBeNull();
+        view.unmount();
+      }
+    }
+    // Neither sheet keys a track on the attribute or on the slot, and Instrument's tracks stay two at every width.
+    const REFINED_CSS = readFileSync(path.join(SKIN_DIR, 'refined', 'refined.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [name, css] of [['instrument.css', CSS], ['refined.css', REFINED_CSS]] as const) {
+      expect(css, name).not.toMatch(/data-inspector|shell-inspector/);
+    }
     expect(declsOf('.ins-frame', '(min-width: 1600px)')).toMatch(/grid-template-columns:\s*420px minmax\(0, 1fr\)\s*(;|$)/);
-    expect(declsOf(".ins-frame[data-inspector='placed']", '(min-width: 1600px)'))
-      .toMatch(/grid-template-columns:\s*420px minmax\(0, 1fr\) 320px/);
-    for (const media of [null, '(min-width: 900px)'] as const) expect(declsOf('.ins-frame', media), String(media)).not.toMatch(/\b320px/);
-    expect(declsOf('.ins-frame', '(min-width: 1600px)')).not.toMatch(/\b320px/);
+    for (const media of [null, '(min-width: 900px)', '(min-width: 1600px)'] as const) {
+      expect(declsOf('.ins-frame', media), String(media)).not.toMatch(/\b320px/);
+    }
+  });
+
+  // The rebrand to Overlord, design §2.1 (review 4400 F3): the word types in on the sign-in screen and the splash only;
+  // every bar's mark is still, the top bar's at the desk and the list head's below 900 alike.
+  it('every bar is still: no wordmark in the shell types or blinks, at 1280 or at 899', () => {
+    for (const width of [1280, 899]) {
+      stubAt(width);
+      mount('/fleet');
+      expect(document.querySelectorAll('[data-wordmark]').length, `${width}px: a mark is drawn`).toBeGreaterThan(0);
+      expect(document.querySelectorAll('.wordmark-type, .wordmark-cursor'), `${width}px`).toHaveLength(0);
+      cleanup();
+    }
   });
 
   it('at 900, 1280 and 1920 the frame holds one wordmark, and one each of the Docs, Accounts, Settings, Inbox and Bell doors', () => {
@@ -1082,7 +1119,7 @@ describe('the desk (T2e): no second head in the list column, no empty fourth col
       expect(doorCounts(), `${width}px, fleet`).toEqual({ wordmark: 1, docs: 1, accounts: 1, settings: 1, inbox: 1, mail: 0, waiting: 0, bell: 1 });
       // The list column's head drops its chrome and, with no count line (T2g) and no lag in this fixture, is not drawn.
       expect(document.querySelector('.shell-nav .fleet-head'), `${width}px`).toBeNull();
-      expect(document.querySelector('.shell-nav .fleet-head .wordmark'), `${width}px`).toBeNull();
+      expect(document.querySelector('.shell-nav .fleet-head [data-wordmark]'), `${width}px`).toBeNull();
       expect(document.querySelector('.shell-nav .fleet-count'), `${width}px: no count line`).toBeNull();
       cleanup();
     }
@@ -1093,7 +1130,7 @@ describe('the desk (T2e): no second head in the list column, no empty fourth col
     mount('/fleet');
     expect(doorCounts(), '899px').toEqual({ wordmark: 1, docs: 1, accounts: 1, settings: 1, inbox: 1, mail: 0, waiting: 0, bell: 1 });
     expect(document.querySelectorAll('.shell-phone-nav [data-command]'), '899px: the bottom bar').toHaveLength(7);
-    expect(document.querySelector('.shell-nav .fleet-head .wordmark')).not.toBeNull();
+    expect(document.querySelector('.shell-nav .fleet-head [data-wordmark]')).not.toBeNull();
   });
 
   /** `n` sessions waiting on the operator and a held child (its question is with its coordinator, so it reads
@@ -1310,14 +1347,16 @@ describe('the desk (T2g): one count, in the status bar', () => {
       expect(lines, `${width}px: runs lines`).toHaveLength(1);
       const row = within(lines[0] as HTMLElement).getByRole('button', { name: /^Runs · / });
       expect(row, `${width}px`).toHaveClass('fleet-runs-row');
-      const choosers = document.querySelectorAll('select[aria-label="Class"]');
+      const choosers = document.querySelectorAll('button[aria-label^="Class: "]');
       expect(choosers, `${width}px: class choosers in the document`).toHaveLength(1);
-      // Changed claim (desktop polish wave 182, the coordinator's ruling A): at a desk the chooser has a line of its own
-      // under the runs line, as in Instrument's project mode; the phone keeps it on the runs line.
+      // Changed claim (desktop polish wave 182, the coordinator's ruling A): at a desk the chooser is not on the runs line;
+      // the phone keeps it there. Changed again (desktop polish wave 227): at a desk it opens the bucket counts' line, as
+      // in Instrument's project mode, and the count opens the runs line, so the column's top is two lines.
       if (width >= 900) {
         expect(lines[0]!.contains(choosers[0]!), `${width}px: the chooser is not on the runs line`).toBe(false);
-        expect(lines[0]!.nextElementSibling, `${width}px: the chooser's line follows the runs line`).toHaveClass('fleet-chooser-line');
-        expect(lines[0]!.nextElementSibling!.contains(choosers[0]!), `${width}px: the chooser is on that line`).toBe(true);
+        expect(lines[0]!.firstElementChild, `${width}px: the count opens the runs line`).toHaveClass('fleet-count');
+        expect(choosers[0]!.parentElement, `${width}px: the chooser is on the counts' line`).toHaveClass('bucket-bar');
+        expect(choosers[0]!.parentElement!.firstElementChild, `${width}px: first on it`).toBe(choosers[0]);
       } else {
         expect(lines[0]!.contains(choosers[0]!), `${width}px: the chooser is on the runs line`).toBe(true);
       }

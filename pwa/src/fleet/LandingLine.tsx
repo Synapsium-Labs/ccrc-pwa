@@ -1,5 +1,7 @@
-// One project's landing line on its card, and its pause control (landing order wave 5k). L4: it draws the view model
-// (`landingLineView.ts`) and sends the operator's taps; it decides nothing about the line (the plan's section 4.5).
+// One project's landing line, and its pause control (landing order wave 5k), wherever it is drawn: since desktop polish
+// wave 216 in the sheet the project card's marker opens, and since wave 218 in the overview card's Landing section. L4:
+// it draws the view model (`landingLineView.ts`) and sends the operator's taps; it decides nothing about the line (the
+// plan's section 4.5).
 //
 // - `none` draws no block; `line` draws a named region: the title, the status in `role="status"`, the stale sentence when
 //   the last read failed, the pause control, and one row per open entry, each with `Withdraw…` (R1). That is also the
@@ -18,22 +20,24 @@
 //   line's only entry, or a refusal on a line the re-read empties, keeps its sentence until the operator closes it.
 // - The re-read on every answer of the withdraw door is this component's act (fix round 1, F1): it stays mounted when
 //   the sheet is closed while the call is in flight, so it re-reads once per answer, the sheet open or not.
-// - Focus (m7, R6): after `Done` the pause button, else the disclosure, else the card; after `Cancel` the row's
-//   `Withdraw…`, else the pause button, else the disclosure, else the card. When a read removes the control that held
-//   focus (the row's `Withdraw…` after a sheet closed mid-flight, or the pause button when the block removes itself) and
-//   focus has fallen to the page: the pause button, else the disclosure, else the card. Each is moved in an effect,
-//   after the sheet primitive has given the focus back to its opener. Rolling the block up removes controls too, so the
+// - Focus (m7, R6): after `Done` the pause button, else the disclosure, else the fallback the holder hands; after `Cancel`
+//   the row's `Withdraw…`, else the pause button, else the disclosure, else the fallback the holder hands. When a read
+//   removes the control that held focus (the row's `Withdraw…` after a sheet closed mid-flight, or the pause button when
+//   the block removes itself) and focus has fallen to the page: the pause button, else the disclosure, else the fallback
+//   the holder hands (`focusFallback`, an element of whatever holds the line). Each is moved in an effect, after the
+//   sheet primitive has given the focus back to its opener. Rolling the block up removes controls too, so the
 //   same effect runs when the block opens or closes (wave 192): focus left on a removed row or pause button comes back to
 //   the disclosure; focus elsewhere, or a block with no record, moves nothing.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { BareRow, Button, Chip } from '@ccrc/ui';
+import { BareRow, Button, Chip } from '@overlord/ui';
 import type { LandingPauseAnswer } from '../../../shared/landingLine';
 import { api } from '../lib/api';
 import { toggleLandingLineOpen, useLandingLineOpen } from './foldState';
-import type { LandingCardState, LandingLineCard } from './landingLineView';
+import { landingRowOfPr, landingSummaryFor, type LandingCardState, type LandingLineCard } from './landingLineView';
 import {
-  LINE_TITLE, PAUSE_NAME, STALE_PREFIX, TAG_FIXES_MAIN, TAG_NO_RUN, WITHDRAW_LABEL, WITHDRAW_VISIBLE, landingFailureOf,
+  LINE_LABEL, LINE_TITLE, PAUSE_NAME, STALE_PREFIX, TAG_FIXES_MAIN, TAG_MINE, TAG_NO_RUN, WITHDRAW_LABEL, WITHDRAW_VISIBLE,
+  landingFailureOf,
 } from './landingWords';
 import { LandingWithdrawSheet, type LandingWithdrawer } from './LandingWithdrawSheet';
 import './landing-line.css';
@@ -42,9 +46,15 @@ export type LandingPauser = (project: string, paused: boolean) => Promise<{ ok: 
 export interface LandingLineProps {
   /** Absent is a no-op (F12): `ProjectCard.tsx` has no `noop` in scope, so the card passes its optional prop straight on. */
   project: string; state: LandingCardState; onReload?: () => void;
-  /** The card's own `<section>`, focused when the block has gone (m7, R6). */
+  /** Where the focus goes when the block has gone (m7, R6): an element of whatever holds the line, inside it (the
+   *  marker's sheet's empty-line sentence since desktop polish wave 216, the overview card's Landing section's since
+   *  wave 218). */
   focusFallback: RefObject<HTMLElement | null>;
   pause?: LandingPauser; withdraw?: LandingWithdrawer;   // default api.landingPause, api.landingWithdraw
+  /** The open session's PR (desktop polish wave 216; the overview card's Landing section hands it since wave 218, plan
+   *  wave E2): its row is marked `data-mine` and tagged, and the rolled-up summary reads its role first
+   *  (`landingRowOfPr`, `landingSummaryFor`). Absent or `null`, or a PR not in the line, draws as before. */
+  mine?: number | null;
 }
 
 type OpenSheet = { entryId: number; pr: number };
@@ -54,7 +64,7 @@ const firstInDocument = (els: (HTMLElement | null | undefined)[]): HTMLElement |
 
 /** `null` only when the state draws nothing AND no sheet is open (F1). */
 export function LandingLine({
-  project, state, onReload, focusFallback, pause = api.landingPause, withdraw = api.landingWithdraw,
+  project, state, onReload, focusFallback, pause = api.landingPause, withdraw = api.landingWithdraw, mine = null,
 }: LandingLineProps): ReactNode {
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,9 +94,10 @@ export function LandingLine({
   }, [closed, focusFallback]);
 
   // A read removed the control that held focus, no sheet is open, and focus fell to the page (R6; fix round 1, F1): the
-  // pause button, else the disclosure, else the card. Rolling the block up removes controls too (wave 192), so the effect
-  // also runs when the block opens or closes: a tap that does not focus the disclosure (an engine that focuses no button
-  // on a click) leaves the record on a removed row or pause button, and focus comes back to the disclosure.
+  // pause button, else the disclosure, else the fallback the holder hands. Rolling the block up removes controls too
+  // (wave 192), so the effect also runs when the block opens or closes: a tap that does not focus the disclosure (an
+  // engine that focuses no button on a click) leaves the record on a removed row or pause button, and focus comes back to
+  // the disclosure.
   useEffect(() => {
     const held = lastFocused.current;
     if (sheet !== null || held === null || held.isConnected) return;
@@ -132,11 +143,13 @@ export function LandingLine({
   const block = state.kind === 'line' ? (() => {
     const { card, stale } = state;
     const label = busy ? card.pauseBusyLabel : card.pauseLabel;
+    const mineRow = landingRowOfPr(card, mine);
+    const summary = landingSummaryFor(card, mine);
     return (
       <section
         ref={sectionRef}
         className="landing-line"
-        aria-label={`Landing line of ${project}`}
+        aria-label={LINE_LABEL(project)}
         onFocus={(e) => { if (e.target instanceof HTMLElement) lastFocused.current = e.target; }}
         onBlur={(e) => {
           // Only a move to an element outside the block forgets the control: a blur to nowhere (the window lost focus,
@@ -153,7 +166,7 @@ export function LandingLine({
         {stale !== null && <p className="landing-line-stale">{STALE_PREFIX + stale.text}</p>}
         {/* Rolled up: the summary, outside the status's live region and no live region itself, so a read that changes only
             the line's order announces nothing. */}
-        {!open && card.summary !== null && <p className="landing-line-summary">{card.summary}</p>}
+        {!open && summary !== null && <p className="landing-line-summary">{summary}</p>}
         {open && (
           <div id={bodyId} className="landing-line-body">
             <Button
@@ -170,10 +183,11 @@ export function LandingLine({
             {card.rows.length > 0 && (
               <ul className="landing-line-rows">
                 {card.rows.map((r) => (
-                  <li key={r.entryId} className="landing-line-row">
+                  <li key={r.entryId} className="landing-line-row" data-mine={r === mineRow || undefined}>
                     <span className="landing-line-pr">#{r.pr}</span>
                     <span className="landing-line-role">
                       <span>{r.text}</span>
+                      {r === mineRow && <Chip>{TAG_MINE}</Chip>}
                       {r.fixesMain && <Chip>{TAG_FIXES_MAIN}</Chip>}
                       {r.runless && <Chip>{TAG_NO_RUN}</Chip>}
                     </span>

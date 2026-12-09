@@ -11,6 +11,14 @@ import { compressAssets } from './build/compressAssets.js';
 import { REACT_SINGLETON } from './vite.react-singleton.js';
 import { PDF_ASSETS_INCLUDE } from './vite.pdf-assets.js';
 
+// The listed libraries' chunks (interactive pages design 2026-12-04, the "Offline" row of the table in §3.3). Each listed
+// library file is a lazy chunk of its own whose name starts with this prefix, because the module that reads it is named
+// so, as the PDF assets' chunk takes its name from its module. The service worker's two rules below match these chunks by
+// the `/assets/listed-lib-*.js` pattern, and no other built asset has such a name: they are not precached (an install does
+// not grow by megabytes it may never use), and once loaded they are answered cache first under their hashed names. With
+// no such chunk in the build, both rules match nothing.
+const LISTED_CHUNK_PREFIX = 'listed-lib-';
+
 // The worker bundle resolves `decode-named-character-reference` (reached through
 // remark-gfm and micromark) to its plain `index.js`, never its `browser` entry,
 // `index.dom.js`, which decodes through `document.createElement` at module load.
@@ -109,7 +117,7 @@ export default defineConfig({
   resolve: {
     dedupe: [...REACT_SINGLETON.dedupe],
     alias: {
-      // `@/…` RESOLVES INTO `@ccrc/ui`'s SOURCE, not into pwa's. shadcn's CLI
+      // `@/…` RESOLVES INTO `@overlord/ui`'s SOURCE, not into pwa's. shadcn's CLI
       // writes `@/lib/utils`-style imports into whatever `components.json`
       // points at, and `components.json` lives in `ui/` because that is where
       // a pasted component belongs. pwa compiles ui's source directly
@@ -141,9 +149,11 @@ export default defineConfig({
       // onNeedReload that only marks it pending (console speed, Task C3).
       registerType: 'autoUpdate',
       manifest: {
-        name: 'ccrc',
-        short_name: 'ccrc',
-        description: 'Drive your Claude Code fleet from anywhere.',
+        // The app's name and its message (the rebrand to Overlord, design 2026-11-29 §4.1). `start_url` and `scope` never
+        // change, so an installed app stays the same app; the icons stay as they are (§2.4).
+        name: 'Overlord',
+        short_name: 'Overlord',
+        description: 'The ultimate tool for an agentic solo developer.',
         display: 'standalone',
         start_url: '/',
         scope: '/',
@@ -192,13 +202,37 @@ export default defineConfig({
         // 4.4 MB, also over that ceiling. They load on demand, only when a PDF page opens, so they are not precached.
         // The draft review page is not precached either: an installed client would then answer `/review` from a cached
         // copy that carries none of the page's response headers (X3 R2.1; test/review-built.test.ts).
-        globIgnores: ['**/mermaid.frame-*.js', '**/pdfAssets-*.js', 'review.html'],
+        // The listed libraries' chunks are not precached either: they load only for a page that names one, and the runtime
+        // rule below keeps each once it has loaded.
+        globIgnores: ['**/mermaid.frame-*.js', `**/${LISTED_CHUNK_PREFIX}*.js`, '**/pdfAssets-*.js', 'review.html'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: swDenylist(process.env['CCRC_SW_DENYLIST']),
         // Web Push handlers (push + notificationclick) live in public/push-sw.js
         // and are pulled into the generated worker.
         importScripts: ['/push-sw.js'],
-        runtimeCaching: [{ urlPattern: /\/(?:api|ws)\//, handler: 'NetworkOnly' }],
+        runtimeCaching: [
+          { urlPattern: /\/(?:api|ws)\//, handler: 'NetworkOnly' },
+          // A listed library's chunk, cache first: its name carries its content hash, so a cached copy is never stale.
+          // Only a real script is kept. The server answers an address it does not have with the app shell and status 200,
+          // and cache first never asks again, so without this check that HTML could stay under a chunk's address for good.
+          // The check is written into the generated worker as text, so it reads nothing outside itself.
+          {
+            urlPattern: new RegExp(`/assets/${LISTED_CHUNK_PREFIX}[\\w.-]+\\.js$`),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'listed-libraries',
+              expiration: { maxEntries: 32 },
+              plugins: [
+                {
+                  cacheWillUpdate: async ({ response }) =>
+                    response.status === 200 && /javascript/i.test(response.headers.get('content-type') || '')
+                      ? response
+                      : null,
+                },
+              ],
+            },
+          },
+        ],
       },
     }),
     reviewPageWithoutManifest(),
@@ -223,7 +257,7 @@ export default defineConfig({
     },
   },
   server: {
-    // pwa has no workspace root above it, so the dev server and vitest would allow pwa/ alone, and @ccrc/ui resolves
+    // pwa has no workspace root above it, so the dev server and vitest would allow pwa/ alone, and @overlord/ui resolves
     // through its symlink to ../ui: a `?raw` read of its stylesheets (docs/export/stylesheet.ts) is refused outside
     // the allow list. Setting `allow` replaces the default, so '.' keeps pwa's own root. The production build is not
     // affected.

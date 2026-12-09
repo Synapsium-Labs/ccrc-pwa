@@ -762,10 +762,12 @@ describe('renewalReadingsOf (PR H: the holds into the account readings, and the 
   const BOTH = { role: 'both', stampRead: 'ok', currentSha: 's', currentRef: 'main', currentBuiltAt: 'b', currentDirty: false, currentVersion: null };
   const SERVER = { ...BOTH, role: 'server' };
   const FLEET = (sha: string) => ({ ...BOTH, role: 'fleet', currentSha: sha });
-  const loads = (profileDigest: string | null) => ({ ok: true as const, newest: { start: {} as never, carry: { kind: 'none' } as const,
-    report: { profileDigest } as never } });
-  const withInstall = (c: ReturnType<typeof coordOf>, digest: string | null, nodes: () => unknown[]): ReadingsCoord =>
-    ({ ...c.coord, startLoadsOfNewestStart: () => loads(digest) as never, nodes: nodes as never });
+  /** The newest start's report: its profile digest, and its one instruction file's sha (rebrand phase 3's constitution reading). */
+  const loads = (profileDigest: string | null, constitution = 'f'.repeat(64)) => ({ ok: true as const, newest: { start: {} as never,
+    carry: { kind: 'none' } as const,
+    report: { profileDigest, loaded: { instructions: [{ type: 'Project', name: 'CLAUDE.md', inWorkspace: true, sha256: constitution }] } } as never } });
+  const withInstall = (c: ReturnType<typeof coordOf>, digest: string | null, nodes: () => unknown[], constitution?: string): ReadingsCoord =>
+    ({ ...c.coord, startLoadsOfNewestStart: () => loads(digest, constitution) as never, nodes: nodes as never });
 
   it('the Overlord\'s installBehind: a digest that differs while the builds agree is a new install; an equal one is behind as the roll says', async () => {
     const { launchDigestOf } = await import('../src/continuity/launchProfile.js');
@@ -777,6 +779,16 @@ describe('renewalReadingsOf (PR H: the holds into the account readings, and the 
     expect(await ask(d, () => [BOTH], TRUE)).toEqual(TRUE);
     expect(await ask('0'.repeat(64), () => [SERVER, FLEET('s')])).toEqual(TRUE);
     expect(await ask(null, () => [BOTH])).toEqual({ kind: 'unmeasured', why: 'no digest reported' });
+  });
+
+  it('the Overlord\'s installBehind: an equal digest on the constitution\'s one predecessor is a new install; on the current one it is not (rebrand phase 3)', async () => {
+    const { launchDigestOf } = await import('../src/continuity/launchProfile.js');
+    const { FLEET_ROLES } = await import('../../shared/fleetRoles.js');
+    const surface = FLEET_ROLES.overlord.launchProfile.surface!;
+    const ask = async (constitution: string) => (await renewalReadingsOf(deps(), withInstall(coordOf(), launchDigestOf('overlord'), () => [BOTH],
+      constitution), []).w1(gen({}), { ...base(), behind: FALSE })).w1?.installBehind;
+    expect(await ask('18a4028e19ec73a4bfbe63917ad0288b093762c03f24a3aba0bee0187fea5ebb')).toEqual(TRUE);
+    expect(await ask(surface.constitutionSha256)).toEqual(FALSE);
   });
 
   it('build skew reads the install-behind reading unmeasured, never behind: builds that differ, are unknown or cannot be read', async () => {
@@ -801,5 +813,8 @@ describe('the watcher binds the latch (PR C) and the transcript resolver (PR B)'
     const sweep = codeOnly(sourceOfSymbol('server/src/watch.ts', 'FleetWatcher.sweepGenerations'));
     expect(sweep).toContain('const w1 = renewalReadingsOf({ ...this.deps, transcript: (o) => this.transcripts.resolve(o) }, coord, records)');
     expect(sweep).toMatch(/generationsPass\(\{[^}]*latch: w1\.latch,\s*holdsSettled: this\.generationsHoldsSettled \}/);
+    // #4537 R2-F2: the renewal carry's refusal memo is the watcher's, handed to every pass, so a standing refusal is logged
+    // once, not on every pass. The field is optional on the lane's deps, so only this pin sees it dropped.
+    expect(sweep).toMatch(/generationsPass\(\{[^}]*renewalRefusals: this\.generationsRenewalRefusals,[^}]*latch: w1\.latch,/);
   });
 });

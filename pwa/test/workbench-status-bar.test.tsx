@@ -44,7 +44,7 @@ import userEvent from '@testing-library/user-event';
 import {
   WorkbenchStatusBar,
   type WorkbenchStatusBarProps,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 import { atBlock, declValue, ruleIn, stripComments } from './cssRule';
 
 afterEach(cleanup);

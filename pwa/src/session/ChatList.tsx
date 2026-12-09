@@ -9,7 +9,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ReactNode } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { ChatEvent } from '../../../shared/api';
-import { OlderEdge, OlderGap, TaskCard, ToolCard, askCardLines } from '@ccrc/ui';
+import { OlderEdge, OlderGap, TaskCard, ToolCard, askCardLines } from '@overlord/ui';
 import { RenderBoundary } from '../components/RenderBoundary';
 import { MsgPlain } from '../lib/markdown';
 import { onPageHidden } from '../lib/pageClock';
@@ -31,10 +31,10 @@ import {
 } from './pastedTurn';
 import { sameRowProps } from './sameRow';
 import { renderToolWell } from './ToolWellText';
-import { TAP_SETTLE_MS, footLeft, heightMove, holdShift, prependShift } from './footFollow';
+import { TAP_SETTLE_MS, footLeft, heightMove, holdShift, pageTook, prependShift } from './footFollow';
 import { NO_PAGING, isGapMarker, leadOf, liveFromOf, type OlderPaging } from './olderPages';
 import { keepOpenAcross, renamedAcross } from './stretchJoin';
-import { foldToolActivity, rowScope, waitKey, waitOf, type LiveWait, type RowScope, type TranscriptItem } from './toolActivity';
+import { foldToolActivity, rowScope, underCard, waitKey, waitOf, type LiveWait, type RowScope, type TranscriptItem } from './toolActivity';
 import { ToolActivityRow } from './ToolActivityRow';
 import { groupToolRun } from './toolSummary';
 import { TranscriptRowContext, useExpansionMemo, type ExpansionMemo } from './transcriptRow';
@@ -67,6 +67,7 @@ function ChatItemBody({
   onAnswer,
   day,
   settled,
+  inPlace,
   expansion,
 }: {
   item: ChatItem;
@@ -77,6 +78,8 @@ function ChatItemBody({
   askPending?: boolean;
   /** A tool call's turn is over (`RowScope.past`): one with no result is drawn as having none, never as running. */
   settled?: boolean;
+  /** The one call of a stretch of one call (`RowScope.inPlace`): its card is drawn with no row of its own, open. */
+  inPlace?: boolean;
   /** D-6326: an inline ask surface is mounted below the transcript (the desk), so a live ask card points at it. It also holds a
    *  failed bubble's Retry (R89, passed to `PendingBubble` as `sendHeld`): Retry is a send, deferred while the card is up. */
   askBelow?: boolean;
@@ -98,7 +101,7 @@ function ChatItemBody({
     case 'tool':
       return (
         <ToolCard
-          use={item.use} result={item.result} settled={settled} renderWell={renderToolWell(item.use)}
+          use={item.use} result={item.result} settled={settled} inPlace={inPlace} renderWell={renderToolWell(item.use)}
           askPending={askPending} askBelow={askBelow} answerLabel={answerLabel} onAnswer={onAnswer}
         />
       );
@@ -139,18 +142,17 @@ export function ChatItemView(props: Parameters<typeof ChatItemBody>[0]): ReactNo
 }
 
 /** THE LIST THE TRANSCRIPT SHOWS (D-5475, W2 Task S13b; desktop polish wave 168). The set's declarative fields say
- *  how it folds: `toolActivity` folds each stretch of a turn's tool activity into one row (`foldToolActivity`), and
- *  `transcriptGrouping` folds runs of tool entries (`groupToolRun`) — at the top level, or inside each activity row when
- *  both are on. Applied BEFORE the list is handed to Virtuoso, because a fold changes the count, the indices and the
- *  seeded heights, which no per-item row can. Data, not logic: nothing here compares a skin id (D-5469), and outside a
- *  frame (most suites) nothing folds. */
+ *  how it folds: `toolActivity` folds each stretch of a turn's tool activity into one row (`foldToolActivity`), which
+ *  opens into one row per call in every set (desktop polish wave 228); without it, `transcriptGrouping` folds runs of
+ *  tool entries (`groupToolRun`) at the top level. Applied BEFORE the list is handed to Virtuoso, because a fold changes
+ *  the count, the indices and the seeded heights, which no per-item row can. Data, not logic: nothing here compares a
+ *  skin id (D-5469), and outside a frame (most suites) nothing folds. */
 function transcriptOf(
   set: SkinSet | null, items: ChatItem[], wait: LiveWait, busy: boolean, liveFrom = 0,
 ): TranscriptItem[] {
-  const runs = set?.transcriptGrouping ?? 'none';
   // `liveFrom` (wave 175): the items before it are an older page's, display only (`olderPages.ts#liveFromOf`).
-  if (set?.toolActivity === 'stretches') return foldToolActivity(items, { runs, wait, busy, liveFrom });
-  return runs === 'tool-runs' ? groupToolRun(items) : items;
+  if (set?.toolActivity === 'stretches') return foldToolActivity(items, { wait, busy, liveFrom });
+  return set?.transcriptGrouping === 'tool-runs' ? groupToolRun(items) : items;
 }
 
 /** The items a list draws, in this order: the chat items (their keys made unique as they are built), the one divider at a
@@ -201,7 +203,7 @@ const LIST_PARTS = { Header: OlderHeader };
 
 /** What one transcript row is drawn from: the set, the row, the list's expansion memo, and every prop a plain item's
  *  body reads. */
-type RowViewProps = Omit<Parameters<typeof ChatItemBody>[0], 'item' | 'settled'> & {
+type RowViewProps = Omit<Parameters<typeof ChatItemBody>[0], 'item' | 'settled' | 'inPlace'> & {
   set: SkinSet | null;
   item: TranscriptItem;
   expansion: ExpansionMemo;
@@ -224,11 +226,13 @@ function TranscriptRowView({
   ...rest
 }: RowViewProps): ReactNode {
   // Inside a tool-activity row, its scope rules its cards (review 3478 F1, F4): the live wait's pending state reaches the
-  // one call the fold singled out and no other, and a past stretch's calls are settled. Outside one, as before.
+  // one call the fold singled out and no other, and a past stretch's calls are settled. Outside one, as before. A
+  // stretch of one call draws that call in place (wave 228): its card, row-less and open, on the same path and key as
+  // once a second member joins it, so the output the reader was reading, and the focus in it, stay.
   const inner = item.kind === 'tool-activity' ? rowScope(item) : scope;
   const renderItem = (it: ChatItem): ReactNode => (
     <ChatItemView
-      {...rest} item={it} settled={inner?.past === true} expansion={expansion}
+      {...rest} item={it} settled={inner?.past === true} inPlace={inner?.inPlace === it.key} expansion={expansion}
       askPending={inner === undefined ? rest.askPending : rest.askPending === true && it.key === inner.asked}
     />
   );
@@ -401,12 +405,13 @@ export function shapeOf(
     case 'divider': return { bucket: 'divider', lines: 1 };
     // One collapsed line, however many calls it folds (D-5475); open, it is never sampled (`inOpeningForm`).
     case 'tool-group': return { bucket: 'group', lines: 1 };
-    // One collapsed line, and the first entry that wants the reader drawn under it as its own card (desktop polish
-    // wave 168); open, it is never sampled (`inOpeningForm`).
+    // One collapsed line, and the entry the row draws under it as its own card (`underCard`: the first that wants the
+    // reader, desktop polish wave 168; for a stretch of one call only the question asked now, wave 228); open, it is never
+    // sampled (`inOpeningForm`).
     // A live wait's line is one line more.
     case 'tool-activity': {
-      const first = item.attention[0];
-      const card = first === undefined ? 0 : shapeOf(first.entry, m, NO_CHOICE, session).lines;
+      const under = underCard(item);
+      const card = under === null ? 0 : shapeOf(under, m, NO_CHOICE, session).lines;
       const mail = underRow(item.mail, choice).reduce((n, card) => n + shapeOf(card, m, choice, session).lines, 0);
       return { bucket: 'activity', lines: 1 + (item.waiting ? 1 : 0) + card + mail };
     }
@@ -498,6 +503,17 @@ function ownWrites(el: HTMLElement, wrote: (at: number | null) => void): () => v
     el.scrollTo = to as HTMLElement['scrollTo'];
     el.scrollBy = by as HTMLElement['scrollBy'];
   };
+}
+
+/** Wave 237, fix round 1: what virtuoso's reported height holds over the rows the page drew by rounding alone, px
+ *  (`footFollow.ts#pageTook`). Virtuoso sums each row's size rounded to the pixel, and writes the size it summed on the
+ *  row (`data-known-size`); the page lays the row out at its own height. A measure, not a writer. */
+function roundedOver(el: HTMLElement): number {
+  let over = 0;
+  el.querySelectorAll<HTMLElement>('[data-known-size]').forEach((row) => {
+    over += Number(row.dataset.knownSize) - row.getBoundingClientRect().height;
+  });
+  return over;
 }
 
 /** The row virtuoso's index `i` names, given its first index (see `computeItemKey`). */
@@ -937,18 +953,31 @@ function ChatScroller({
    *  the foot of the list before it, and by a scroll event that lands within the pill's band of the foot, never by one above it: this list's scroll listener runs before virtuoso reports the reader left, so writing it on
    *  every scroll moved it to where the reader went (measured: a reader scrolled up was then taken back by a view shrink). */
   const footTop = useRef<number | null>(null);
+  /** When a height report last took the reader to a foot the page had not yet drawn (desktop polish wave 237, fix round 3),
+   *  or null. The report writes as it answers, and the browser clamps that write to the foot of the page as it stands, short
+   *  of the height reported; the list may then move the scroller a few pixels on its own as a row measures. Until virtuoso
+   *  next reports, the reader stands at the foot the list chose for them, wherever the scroller is: they move off it only
+   *  by their own input (`readerAt`). Read and ended by virtuoso's next report, at the foot or not. */
+  const footOwed = useRef<number | null>(null);
   /** Take the reader to the foot: the one writer of "stay at the foot" (`footFollow.ts#footLeft`). */
   const toFoot = useCallback((): void => { virtuoso.current?.scrollToIndex({ index: 'LAST', align: 'end' }); }, []);
   const onAtBottom = useCallback((bottom: boolean): void => {
     const el = scroller.current;
+    const owed = footOwed.current;
+    footOwed.current = null;
     if (bottom) {
       jumping.current = false;
       if (el !== null) footTop.current = el.scrollTop;
-    } else if (pinned.current) {
+    } else {
+      // Measured against the foot the list chose: a reader a report took to a foot the page had not drawn has not moved
+      // from it unless they gave input since (fix round 3). The scroller standing above where the foot last stood is then
+      // the clamp and the list's own moves, not the reader's.
+      const chosen = owed !== null && (readerAt.current === null || readerAt.current < owed);
       // With no scroller to measure, or no foot measured yet, nothing says the reader did not move: virtuoso's word stands.
       const left = footLeft({
+        pinned: pinned.current,
         settling: column.settling(),
-        movedUp: el === null || footTop.current === null || el.scrollTop < footTop.current - 1,
+        movedUp: !chosen && (el === null || footTop.current === null || el.scrollTop < footTop.current - 1),
         sinceTap: lastTap.current === null ? null : performance.now() - lastTap.current,
       });
       if (left === 'foot') { toFoot(); return; }
@@ -1112,6 +1141,8 @@ function ChatScroller({
     if (now !== null) unwatch.current = ownWrites(now, (at) => { listAt.current = at; });
   }, [onTap, onScroll, onReader]);
   const lastHeight = useRef<number | null>(null);
+  /** Counts the height reports the list decides, so a frame waiting on one stands down for a later one. */
+  const heightAsk = useRef(0);
   const edges = useRef<string | null>(null);
   const shown = useRef(items);
   shown.current = items;
@@ -1178,7 +1209,8 @@ function ChatScroller({
 
   /** The prepend's one correction, once virtuoso is done (see VIRTUOSO'S FIRST INDEX). FIRST, a list that moved since the
    *  page came is left where it went, whoever was where then (fix round 1, F1 and A7): the list moving is the reader
-   *  moving, measured by the scroller against where the list's own writes left it (`listAt`), and by the reader's input.
+   *  moving, measured by the scroller against where the list's own writes left it (`listAt`), and by the reader's input;
+   *  but while the column settles a reader who was at the foot goes back to it (`footLeft`, wave 237, fix round 1).
    *  Otherwise decided as any change above the reader (`heightMove`, with the place the reader had before the rows came):
    *  a reader at the foot is taken back to it, and anyone else has their row put back by its key. */
   const settlePrepend = useCallback((): void => {
@@ -1192,6 +1224,21 @@ function ChatScroller({
       return;
     }
     if (p.moved || (readerAt.current !== null && readerAt.current >= p.at)) {
+      // The list moved, by the reader or not: a reader at the foot during the column's settle is taken back to it, anyone
+      // else is left where it went (`footFollow.ts#footLeft`, desktop polish wave 237, fix round 1). A move is a move up:
+      // the foot was unmeasured when the rows came (`footTop`), so nothing says it was not. The reader is at the foot only
+      // if they were when the rows came and still are: one who left it since, by their own hand, is left where they went,
+      // whatever settles the column again before the page does.
+      const left = footLeft({
+        pinned: p.pinned && pinned.current,
+        settling: column.settling(),
+        movedUp: true,
+        sinceTap: lastTap.current === null ? null : performance.now() - lastTap.current,
+      });
+      if (left === 'foot') {
+        toFoot();
+        return;
+      }
       readAnchor();
       requestAnimationFrame(nearTop);
       return;
@@ -1214,7 +1261,7 @@ function ChatScroller({
       readAnchor();
     }
     requestAnimationFrame(nearTop);
-  }, [band, readAnchor, heldShift, nearTop, toFoot]);
+  }, [band, readAnchor, heldShift, nearTop, toFoot, column]);
   const lastSettles = useRef(settles);
   useLayoutEffect(() => {
     if (lastSettles.current === settles) return;
@@ -1230,6 +1277,38 @@ function ChatScroller({
     requestAnimationFrame(tick);
   }, [settles, settlePrepend]);
 
+  /** A height report's frame, while the column settles (`footFollow.ts#footLeft`, desktop polish wave 237, fix round 1): a
+   *  reader at the foot stays there whatever moved the list or wherever its last height put them. Asked in the frame after
+   *  the report, with the fields as they stand then, and the list writes to the foot only once the page has the height the
+   *  list last reported (`pageTook`): in the report itself the page can still be shorter, and the browser clamped the
+   *  write to its old foot, 10px short. Until it has the height, each frame asks again: the wait ends with the column's
+   *  settle, at once on the reader's own input (which ends it), for a later report (whose frame asks instead), or for a
+   *  page settling (the prepend's settle decides). Answers whether it took the frame: wrote, or waits. */
+  const footInFrame = useCallback((ask: number): boolean => {
+    const step = (): boolean => {
+      const el = scroller.current;
+      if (el === null) return false;
+      const left = footLeft({
+        pinned: pinned.current,
+        settling: column.settling(),
+        movedUp: true,
+        sinceTap: lastTap.current === null ? null : performance.now() - lastTap.current,
+      });
+      if (left === 'leave') return false;
+      if (pageTook({ reported: lastHeight.current ?? 0, scrollHeight: el.scrollHeight, rounded: roundedOver(el) })) {
+        toFoot();
+        return true;
+      }
+      requestAnimationFrame(() => {
+        if (ask !== heightAsk.current || adjusting.current) return;
+        // The wait ended without a write: the reader's place is where the list now stands, as the report's frame reads it.
+        if (!step()) readAnchor();
+      });
+      return true;
+    };
+    return step();
+  }, [column, toFoot, readAnchor]);
+
   const onHeight = useCallback((height: number): void => {
     const before = lastHeight.current;
     lastHeight.current = height;
@@ -1241,6 +1320,8 @@ function ChatScroller({
     if (el === null) return;
     // Virtuoso is settling a prepend: its height reports are its own, and the settle holds once it is done.
     if (adjusting.current) { adjusted.current += 1; return; }
+    heightAsk.current += 1;
+    const ask = heightAsk.current;
     const at = performance.now();
     const from = el.scrollTop;
     // Where the foot stands, measured as `heightMove` measures it: against the list before this change.
@@ -1251,7 +1332,19 @@ function ChatScroller({
       sinceTap, sinceMove: lastMove.current === null ? null : at - lastMove.current,
       newItem, prepended: false,
     });
+    // A tap that shrank the list and left the reader at its foot did not move them off it (fix round 1, A1: a reader at
+    // the foot who closes the newest stretch): its window ends, so the next change at the foot is followed. A tap that
+    // grew the list (a row opening under the reader) keeps it: they are no longer at the foot, by their own doing. Ended
+    // here, in the report, and not in its frame: a live row's report can come before that frame, and would be read as the
+    // tap's (desktop polish wave 237, fix round 2). This report is still decided as the tap's (`move`, above).
+    if (sinceTap !== null && sinceTap < TAP_SETTLE_MS && before !== null && height < before
+      && el.scrollHeight - el.scrollTop - el.clientHeight <= (band ?? 0) + 1) lastTap.current = null;
     if (move === 'foot') {
+      // Written here, in the report, with no frame queued: the page may not yet have the height reported, and the browser
+      // then clamps the write short of the foot (measured in Chrome, about 100px after a live row landed). Virtuoso's next
+      // report measures the reader against the foot chosen here (`footOwed`, desktop polish wave 237, fix round 3), so a
+      // later report, or the list moving the scroller a few pixels on its own, does not read as the reader leaving it.
+      footOwed.current = pageTook({ reported: height, scrollHeight: el.scrollHeight, rounded: roundedOver(el) }) ? null : at;
       toFoot();
       return;
     }
@@ -1266,11 +1359,11 @@ function ChatScroller({
       // scroller until it is quiet, and the settle holds once after it, so this frame neither writes nor reads the anchor
       // (which would clear the renames the settle holds by).
       if (adjusting.current) return;
-      // A tap that shrank the list and left the reader at its foot did not move them off it (fix round 1, A1: a reader at
-      // the foot who closes the newest stretch): its window ends, so the next change at the foot is followed. A tap that
-      // grew the list (a row opening under the reader) keeps it: they are no longer at the foot, by their own doing.
-      if (sinceTap !== null && sinceTap < TAP_SETTLE_MS && before !== null && height < before
-        && el.scrollHeight - el.scrollTop - el.clientHeight <= (band ?? 0) + 1) lastTap.current = null;
+      // While the column settles, a reader at the foot stays there (`footInFrame`, desktop polish wave 237, fix round 1): as
+      // it opens, the list moves on its own and its rows measure under a height that is not yet the list's, so neither the
+      // move nor the measure says they left. Asked with `movedUp` set, so once the column has settled this answers `leave`
+      // and the change is decided as before.
+      if (ask === heightAsk.current && footInFrame(ask)) return;
       if (move === 'hold') {
         const moved = (lastMove.current !== null && lastMove.current >= at) || Math.abs(el.scrollTop - from) >= 1;
         const shift = heldShift(el, moved);
@@ -1284,7 +1377,7 @@ function ChatScroller({
       }
       readAnchor();
     });
-  }, [band, readAnchor, heldShift]);
+  }, [band, readAnchor, heldShift, toFoot, footInFrame]);
 
   // THE SNAPSHOT GOES TO VIRTUOSO ON THE MOUNT RENDER ONLY. Virtuoso reads it
   // once, on mount, but re-publishes every prop it is handed on every render,

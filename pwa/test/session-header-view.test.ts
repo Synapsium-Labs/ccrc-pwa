@@ -79,7 +79,7 @@ const viewOf = (p: HeaderHostProps, finePointer = false) => sessionHeaderView({ 
 // Each chip kind, by the class the header already draws it with (no attribute added for the test).
 const CHIP_SELECTORS: readonly (readonly [HeaderChipKind, string])[] = [
   ['coordination', '.chat-coord'],
-  ['status', '.chat-meta .status-line'],
+  ['status', '.chat-status .status-line'],
   ['lane', '.chip--active'],
   ['restart', '.chip--restart'],
   ['repo', '.chip--repo'],
@@ -87,8 +87,7 @@ const CHIP_SELECTORS: readonly (readonly [HeaderChipKind, string])[] = [
   ['model', '.metachip--model'],
   ['effort', '[data-command="session-effort"]'],
   ['branch', '.metachip--branch'],
-  ['details', '.chat-details-toggle, .chat-facts'],
-  ['pr', '.keycap--pr'],
+  ['details', '.chat-facts'],
 ];
 
 /** The chip kinds the rendered header shows, in document order. */
@@ -102,32 +101,41 @@ function renderedKinds(root: HTMLElement): HeaderChipKind[] {
   return out;
 }
 
+// Session overview card wave D: the header keeps one line (the status among the view's chips; the PR cap left the header
+// and the view in desktop polish wave 229), and the overview card draws the rest from the same view (its Session section,
+// then its Programme section's coordination line), so these cases render the header with the card beside it
+// (`SessionHeaderHost`'s `card`) and hold both to the view.
+const HEADER_KINDS: readonly HeaderChipKind[] = ['status'];
+
 describe('sessionHeaderView (W2 Task S7a, D-5471)', () => {
-  it('the view lists every chip the header renders, in the header\'s order', () => {
+  it('the view lists every chip the header and the overview card render: the header the status, the card the rest', () => {
     stubPointer(false);
-    const p = hostProps(allChips(), 'idle');
+    const p = { ...hostProps(allChips(), 'idle'), card: true };
     const kinds = viewOf(p).chips.map((c) => c.kind);
     // Step 0's measure: the all-chips fixture carries every kind the header can draw beside the status word.
     expect(kinds).toEqual([
-      'coordination', 'status', 'lane', 'restart', 'repo', 'archived', 'model', 'effort', 'branch', 'details', 'pr',
+      'coordination', 'status', 'lane', 'restart', 'repo', 'archived', 'model', 'effort', 'branch', 'details',
     ]);
+    // In document order: the header's line, then the card's Session section, then its Programme section.
+    const drawn = (): HeaderChipKind[] => [...HEADER_KINDS, ...kinds.filter((k) => k !== 'coordination' && !HEADER_KINDS.includes(k)), 'coordination'];
     const { container } = render(createElement(SessionHeaderHost, p));
-    expect(renderedKinds(container)).toEqual(kinds);
+    expect(renderedKinds(container.querySelector<HTMLElement>('.chat-head')!), 'the header').toEqual(HEADER_KINDS);
+    expect(renderedKinds(container)).toEqual(drawn());
     cleanup();
 
-    // The header draws nothing the view does not list: each chip dropped from the view is gone from the header.
+    // Nothing is drawn that the view does not list: each chip dropped from the view is gone from the header and the card.
     for (const k of kinds) {
       drop.kinds.clear();
       drop.kinds.add(k);
       const { container: c } = render(createElement(SessionHeaderHost, p));
-      expect(renderedKinds(c), `dropping ${k}`).toEqual(kinds.filter((x) => x !== k));
+      expect(renderedKinds(c), `dropping ${k}`).toEqual(drawn().filter((x) => x !== k));
       cleanup();
     }
   });
 
-  it('the view\'s words are the header\'s words', () => {
+  it('the view\'s words are the header\'s and the overview card\'s words', () => {
     stubPointer(false);
-    const p = hostProps(allChips(), 'idle');
+    const p = { ...hostProps(allChips(), 'idle'), card: true };
     const v = viewOf(p);
     const { container } = render(createElement(SessionHeaderHost, p));
     expect(container.querySelector('.chat-title')?.textContent).toBe(`${v.crumb ?? ''}${v.crumb === null ? '' : '›'}${v.title}`);
@@ -150,18 +158,20 @@ describe('sessionHeaderView (W2 Task S7a, D-5471)', () => {
     }
   });
 
-  it('the view\'s menu items are the menu\'s, each with its command id', () => {
+  // The ⋯ menu is gone (desktop polish wave 232): the view's acts are still `sessionMenu`'s, and each is drawn once, by its
+  // command id, in the header or the card (where each lives is the acts census's, `SESSION_ACT_HOMES`).
+  it('the view\'s acts are the menu\'s, each drawn once with its command id and its gate', () => {
     stubPointer(false);
     for (const session of [allChips(), fleetSession({ id: 'claude:demo', project: 'demo' })]) {
-      const p = hostProps(session, 'idle');
+      const p = { ...hostProps(session, 'idle'), card: true };
       const v = viewOf(p);
       expect(v.menu).toEqual(sessionMenu(session));
       render(createElement(SessionHeaderHost, p));
-      fireEvent.click(screen.getByRole('button', { name: 'More' }));
-      const rows = Array.from(document.querySelectorAll('.menu-item'));
-      expect(rows.map((r) => r.getAttribute('data-command'))).toEqual(v.menu.map((m) => m.id));
-      expect(rows.map((r) => r.querySelector('.menu-label')?.textContent)).toEqual(v.menu.map((m) => m.label));
-      expect(rows.map((r) => !(r as HTMLButtonElement).disabled)).toEqual(v.menu.map((m) => m.enabled));
+      for (const m of v.menu) {
+        const drawn = Array.from(document.querySelectorAll<HTMLButtonElement>(`[data-command="${m.id}"]`));
+        expect(drawn.length, `${m.id} drawn once`).toBe(1);
+        expect(!drawn[0]!.disabled, `${m.id} enabled as the menu says`).toBe(m.enabled);
+      }
       cleanup();
     }
   });
@@ -314,69 +324,101 @@ describe('the header names the session (desktop polish T3c, D-6333)', () => {
   });
 });
 
-// GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30): the view decides the Goals door once, from the
-// session's programme, through the one programme-path builder; the header and Refined's chrome draw what it says.
-describe('the Goals door (PL11)', () => {
+// Goal rows take the session's programme from the view, not a second derivation in the card.
+describe('the programme for the goal rows (desktop polish wave 233)', () => {
   const base = { session: fleetSession({ id: 'project-a-quiet-basin', project: 'project-a', workspace: 'quiet-basin' }),
     status: 'idle' as SessionStatus, statusUpdatedAt: null, now: 0, finePointer: true };
   const PROG_A = { slug: 'prog-a', title: 'Programme A' };
-  it('a session in a programme has a door to that programme\'s Goals page, named by it; one in none has none', () => {
-    // Its name begins with the word it shows and names the programme, as the chip's does (review 1537 A10).
-    expect(sessionHeaderView({ ...base, programme: PROG_A }).goals)
-      .toEqual({ href: '/programmes/prog-a', label: 'Goals: Programme A', slot: 'back-row' });
-    expect(sessionHeaderView({ ...base, programme: null }).goals).toBeNull();
-    expect(sessionHeaderView(base).goals).toBeNull();
+  it('carries the programme slug and title rather than a prebuilt door', () => {
+    expect(sessionHeaderView({ ...base, programme: PROG_A })).toMatchObject({ programme: PROG_A });
+    expect(sessionHeaderView({ ...base, programme: null })).toMatchObject({ programme: null });
+    expect(sessionHeaderView(base)).toMatchObject({ programme: null });
   });
-  it('a programme whose page would refuse its slug has no door, never a dead one', () => {
-    expect(sessionHeaderView({ ...base, programme: { slug: 'old.name', title: 'Old' } }).goals).toBeNull();
+  it('does not pass on a slug the programme screen would refuse', () => {
+    expect(sessionHeaderView({ ...base, programme: { slug: 'old.name', title: 'Old' } })).toMatchObject({ programme: null });
   });
-  // REVIEW 1548 M5: the door's slot is the view's, beside `finePointer`, and the header draws the slot it is given. Below 900
-  // Back's row; at a desk the coordination line, or after the last chip when that line has no clause of its own (a
-  // coordinator that holds no run: its runs bind its workers).
-  it("the view decides the door's slot: Back's row below 900; at a desk the coordination line, or the chip row when that line has no clause", () => {
-    const p = hostProps(allChips(), 'idle');
-    const slot = (desk: boolean, coordination: Coordination | null): string | undefined =>
-      sessionHeaderView({ ...p, coordination, now: NOW, finePointer: true, desk, programme: PROG_A }).goals?.slot;
-    expect(slot(false, COORDINATION)).toBe('back-row');
-    expect(slot(false, null)).toBe('back-row');
-    expect(slot(true, COORDINATION)).toBe('coordination-line');
-    expect(slot(true, null)).toBe('chip-row');
+
+});
+
+// WAVE 231 REVIEW FIX ROUND 1, F3: the overview card is about to be the only home of the model and effort doors (wave 232
+// removes the header menu), so the card's Session section draws them whenever the session has a fleet row, as the Routing
+// section drew its line for any row: a dead session's, and one whose pane has read nothing, with "not read yet" for an
+// unread model and "set effort" for an unread effort, and their marks whenever one exists. RED FIRST: the meta gate
+// (`hasMeta`: a live pane that has read something) dropped both doors in those states, and a mark with no model was a bare
+// span, not a door.
+describe('the model and effort doors whenever the session has a fleet row (wave 231 fix round, F3)', () => {
+  const unread = (over: Partial<FleetSession> = {}): FleetSession => fleetSession({
+    id: 'claude:demo-quiet-basin', project: 'demo', workspace: 'quiet-basin', name: 'tidy-up',
+    model: null, effort: null, branch: null, ultracode: false, ...over,
   });
-  // ONE door, in the slot that costs the header no height (review 1537 F1, ruled in fix round 1): on Back's row below 900, on
-  // the coordination line from 900. Nothing else in the header changes: its own children are the same, but for the key.
-  for (const desk of [false, true]) {
-    it(`${desk ? 'at a desk' : 'on a phone'}: the header draws the one door the view decides, ${desk ? 'on the coordination line' : "on Back's row"}, and nothing else changes`, () => {
-      vi.stubGlobal('matchMedia', (q: string) => ({
-        matches: desk && q.includes('min-width: 900px'),
-        media: q, addEventListener: () => {}, removeEventListener: () => {},
-        addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false,
-      }));
-      const p = hostProps(allChips(), 'idle');
-      const without = render(createElement(SessionHeaderHost, p));
-      const before = Array.from(without.container.querySelectorAll('.chat-head > *')).map((e) => e.className);
-      const coordBefore = without.container.querySelector('.chat-coord')?.children.length;
-      expect(screen.queryByRole('button', { name: /^Goals/ })).toBeNull();
-      cleanup();
-      const withGoals = render(createElement(SessionHeaderHost, { ...p, programme: PROG_A }));
-      const after = Array.from(withGoals.container.querySelectorAll('.chat-head > *')).map((e) => e.className);
-      const doors = screen.getAllByRole('button', { name: 'Goals: Programme A' });
-      expect(doors).toHaveLength(1);
-      const door = doors[0]!;
-      if (desk) {
-        expect(after).toEqual(before);
-        expect(door.closest('.chat-coord')).not.toBeNull();
-        // Last on the line: the clauses before it keep their places.
-        expect(withGoals.container.querySelector('.chat-coord')!.lastElementChild).toBe(door);
-        expect(withGoals.container.querySelector('.chat-coord')!.children.length).toBe(coordBefore! + 1);
-      } else {
-        expect(after.filter((c) => !c.includes('keycap--goals'))).toEqual(before);
-        expect(door.parentElement?.classList.contains('chat-head')).toBe(true);
-      }
-      history.replaceState(null, '', '/');
-      fireEvent.click(door);
-      expect(location.pathname).toBe('/programmes/prog-a');
-      history.replaceState(null, '', '/');
+  const chipsOf = (session: FleetSession, status: SessionStatus, marks?: { model: string | null; effort: string | null }) =>
+    sessionHeaderView({ ...hostProps(session, status), now: NOW, finePointer: false, ...(marks === undefined ? {} : { marks }) })
+      .chips.filter((c) => c.kind === 'model' || c.kind === 'effort' || c.kind === 'branch');
+
+  it('a live pane that has read nothing: both doors, with their unread words', () => {
+    expect(chipsOf(unread(), 'idle')).toEqual([
+      { kind: 'model', text: 'not read yet', queued: false, mark: null },
+      { kind: 'effort', text: 'set effort', ultra: false, queued: false, mark: null },
+    ]);
+  });
+
+  it('a dead session: both doors with the row\'s values and their marks, and no branch chip (the meta rule keeps it)', () => {
+    const dead = unread({ model: 'model-x', effort: 'high', branch: 'feat/tidy', bucket: 'dead' });
+    expect(chipsOf(dead, 'dead', { model: 'asked Opus', effort: 'routing could not be read' })).toEqual([
+      { kind: 'model', text: 'model-x', queued: false, mark: 'asked Opus' },
+      { kind: 'effort', text: 'high', ultra: false, queued: false, mark: 'routing could not be read' },
+    ]);
+  });
+
+  // Round 1's third F3 case (wave 232, carry F7 of the card trim review): a live pane that read an effort, or a branch, but
+  // no model, with no mark: before F3 it drew no model chip at all; now the model door says "not read yet" and no mark.
+  for (const [what, over] of [['an effort', { effort: 'high' }], ['a branch', { branch: 'feat/tidy' }]] as const) {
+    it(`a live pane that read ${what} but no model, with no mark: the model door says "not read yet" (F7)`, () => {
+      const chips = chipsOf(unread(over), 'idle');
+      expect(chips[0]).toEqual({ kind: 'model', text: 'not read yet', queued: false, mark: null });
+      expect(chips.map((c) => c.kind)).toContain('effort');
     });
   }
 
+  it('a mark with no model read: the model chip is still a door, saying "not read yet" and its mark', () => {
+    expect(chipsOf(unread({ effort: 'high' }), 'idle', { model: 'model set by the lane', effort: null })[0])
+      .toEqual({ kind: 'model', text: 'not read yet', queued: false, mark: 'model set by the lane' });
+  });
+
+  // Wave 232, carry F5 (the coordinator's ruling): with no effort read, the effort chip says the word the routing line hands
+  // it (`effortWord`: the lane's, when the lane sets effort), not the unread word. RED FIRST: the chip said "set effort".
+  it('an unread effort with the routing line\'s word: the chip says that word (wave 232, F5)', () => {
+    const v = sessionHeaderView({ ...hostProps(unread(), 'idle'), now: NOW, finePointer: false,
+      marks: { model: null, effort: null, effortWord: 'set by the lane' } });
+    expect(v.chips.find((c) => c.kind === 'effort')).toEqual({ kind: 'effort', text: 'set by the lane', ultra: false, queued: false, mark: null });
+    // CONTROL: a read effort keeps its value whatever word is handed.
+    const read = sessionHeaderView({ ...hostProps(unread({ effort: 'low' }), 'idle'), now: NOW, finePointer: false,
+      marks: { model: null, effort: 'set by the lane', effortWord: null } });
+    expect(read.chips.find((c) => c.kind === 'effort')).toEqual({ kind: 'effort', text: 'low', ultra: false, queued: false, mark: 'set by the lane' });
+  });
+
+  it('no fleet row yet (a deep link before the first frame): no door', () => {
+    const v = sessionHeaderView({ session: null, status: null, statusUpdatedAt: null, now: NOW, finePointer: false });
+    expect(v.chips.filter((c) => c.kind === 'model' || c.kind === 'effort')).toEqual([]);
+  });
+
+  for (const [what, session, status, marks, names] of [
+    ['a dead session', unread({ model: 'model-x', effort: 'high', bucket: 'dead' }), 'dead',
+      { model: 'routing could not be read', effort: null }, ['Model: model-x, routing could not be read, change', 'Effort: high, change']],
+    ['a pane that has read nothing', unread(), 'idle', undefined, ['Model: not read yet, change', 'Effort: set effort, change']],
+  ] as const) {
+    it(`${what}: the card's Session section draws both as doors, each opening its chooser`, () => {
+      stubPointer(false);
+      const p = { ...hostProps(session, status), card: true, ...(marks === undefined ? {} : { marks }) };
+      const { container } = render(createElement(SessionHeaderHost, p));
+      const doors = names.map((name) => screen.getByRole('button', { name }));
+      for (const d of doors) expect(d.closest('[data-section="session"]'), 'in the card\'s Session section').not.toBeNull();
+      expect(doors.map((d) => d.getAttribute('data-command'))).toEqual(['session-model', 'session-effort']);
+      expect(container.querySelector('.chat-head [data-command="session-model"]'), 'the header draws none').toBeNull();
+      fireEvent.click(doors[0]!);
+      expect(p.onChangeModel).toHaveBeenCalledTimes(1);
+      fireEvent.click(doors[1]!);
+      expect(p.onChangeEffort).toHaveBeenCalledTimes(1);
+    });
+  }
 });

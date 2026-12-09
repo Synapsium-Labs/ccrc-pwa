@@ -1,8 +1,13 @@
 // Settings › Overlord (Overlord W1 home C, Tasks 8 and 9; spec 2026-11-09 §3.4, Table 11.1a, Table 11.1d's Settings row; plan
-// `w1-home.md` Tasks 8 and 9, slug `settings-gains-an-overlord-section`): nine cards, each a `Section` with its scope and purpose
-// line, in this order: the Overlord (its state, the place's link, Retire), the model class, the account set, the renewal backstop,
-// the response retention, each account's facts with its hold, and (Overlord W2 Settings) the decision model's host and its rows,
-// and the private-name list. Ring L4, context K (a settings screen): it decides nothing.
+// `w1-home.md` Tasks 8 and 9, slug `settings-gains-an-overlord-section`; Overlord wave 299): eleven cards, each a `Section` with
+// its scope and purpose line, in this order: the Overlord (its state, the place's link, Retire), its session (Start, Open, Rebind,
+// Restart), the autonomy ladder (the rungs, a latch's Clear), the model class, the account set, the renewal backstop, the response
+// retention, each account's facts with its hold, and (Overlord W2 Settings) the decision model's host and its rows, and the
+// private-name list. Ring L4, context K (a settings screen): it decides nothing.
+//
+// THE ORDER (wave 299, the operator's steer of 2026-12-02 that the session and its settings are two screens): the cards that act
+// on the Overlord's life come first, who it is, then starting and binding it, then how far it may act alone, because those are
+// what the Throne Room's notes link here for; the cards that configure it follow, as before. Pause stays in the Throne Room.
 //
 // DRAWN ONLY UNDER `overlord-v1` (plan question 9): the frame draws Settings' index in its place without the word, and the index
 // lists no Overlord row. A server whose designation read is `absent` (an older one) draws one sentence and no card.
@@ -23,7 +28,9 @@
 // card outside every send, so the closure kept here can reach no value a send read (F1).
 //
 // THE CARDS' GATE (plan question 3): the Overlord, the model class and the account set act on the designation and are drawn from
-// the store's read through `overlordGateOf`. The backstop, the retention and the account facts act on their own rows, so they are
+// the store's read through `overlordGateOf`. Its session and the ladder (wave 299) draw from the store as they did in the Throne
+// Room: the session card per designation state (`bodyControlsOf`, so an unread designation draws no control), the ladder card
+// per its own read. The backstop, the retention and the account facts act on their own rows, so they are
 // drawn in every state of the designation but `absent` (slug `independent-cards-draw-without-a-designation`): the account facts
 // in particular are what Start counts, so they must be settable before any Overlord exists. The decision model's and the
 // private-name list's cards are drawn the same way (W2 Settings, the brief's ruling 3).
@@ -36,7 +43,7 @@ import { AccountFactsCard } from './AccountFactsCard';
 import { DecisionModelCards } from './DecisionModelCard';
 import { PrivateNamesCard } from './PrivateNamesCard';
 import {
-  AccountSetCard, BackstopCard, DesignationCard, ModelCard, RetentionCard, type SectionCtx, type StepRetry,
+  AccountSetCard, BackstopCard, DesignationCard, LadderCard, ModelCard, RetentionCard, SessionCard, type SectionCtx, type StepRetry,
 } from './overlordCards';
 import '../../overlord/overlord.css';
 
@@ -64,7 +71,7 @@ export function OverlordSection({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly ste
     pending.send();
   }, [stepUp.needed, pending, asking]);
   const confirmFor = useCallback((card: string): ReactNode => (asking === card
-    ? <ConfirmItsYou stepUp={stepUp} subject="the Overlord's settings" /> : null), [asking, stepUp]);
+    ? <ConfirmItsYou stepUp={stepUp} subject="The Overlord's settings" /> : null), [asking, stepUp]);
   if (gate.kind === 'absent') return <p className="settings-note" role="status" data-settings-overlord="absent">{W.absent}</p>;
   // Held while the card's step shows, and after the confirm until its retry has been sent (review 4191 F1): the confirm puts the
   // step away in one render and the retry is sent after it, from the effect above. A retry that sends a request holds the card by
@@ -74,6 +81,8 @@ export function OverlordSection({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly ste
   return (
     <div className="ovs-section" data-settings-overlord={gate.kind}>
       <DesignationCard ctx={ctx} />
+      <SessionCard ctx={ctx} />
+      <LadderCard ctx={ctx} />
       <ModelCard ctx={ctx} />
       <AccountSetCard ctx={ctx} />
       <BackstopCard ctx={ctx} />

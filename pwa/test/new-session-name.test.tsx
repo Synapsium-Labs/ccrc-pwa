@@ -3,7 +3,7 @@
 // door closes, with its sentence, for a crossing project and for an account a workspace never starts on.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { ProjectRow, RosterWire } from '../../shared/api';
 import { NewSessionSheet, NEW_SESSION_NAME_TEXT } from '../src/fleet/NewSessionSheet';
 import { NAME_FIELD_CLASS, NAME_FIELD_TEXT } from '../src/fleet/WorkspaceNameField';
@@ -364,7 +364,7 @@ describe('every refusal keeps the sheet open and the text in the field', () => {
     fireEvent.click(start('Start Login cleanup on team·max'));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/team·max can't sign in right now\. The worktree and branch for demo-login-cleanup were already made and are still on the fleet box with no session\./);
-    expect(alert).toHaveTextContent('adopt them there with: ccd start <account> demo <worktree>');
+    expect(alert).toHaveTextContent('adopt them there with: ovd start <account> demo <worktree>');
     expect(alert).not.toHaveTextContent(/Nothing was created/);
     expect(onClose).not.toHaveBeenCalled();
   });

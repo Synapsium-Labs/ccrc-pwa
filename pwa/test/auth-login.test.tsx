@@ -23,11 +23,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { AUTH_VERDICTS, type AuthVerdict } from '../../shared/api';
 import { App } from '../src/app';
 import { LoginScreen, UNREACHABLE_TEXT, VERDICT_TEXT } from '../src/components/LoginScreen';
-import { ToastHost, toast } from '@ccrc/ui';
+import { ToastHost, toast } from '@overlord/ui';
 import { ApiError, createApi } from '../src/lib/api';
 import {
   authLost, checkAuth, clearAuthLost, isAuthLost, onAuthRegained, raiseAuthLost,
 } from '../src/lib/auth';
+import { initCharacter, resetCharacterForTests } from '../src/lib/character';
 import { navigate } from '../src/lib/router';
 import { ReconnectingSocket, type AuthGate } from '../src/lib/ws';
 import { TerminalDrawer } from '../src/session/TerminalDrawer';
@@ -129,6 +130,45 @@ describe('the login screen mounts the way BlockScreen does', () => {
     expect(document.querySelector('.login-screen')).not.toBeInTheDocument();
   });
 
+  it('heads the screen with the lockup, typed: the character left of `> Overlord_`, the dialog named Overlord', () => {
+    // The rebrand to Overlord, design §2.1 and §2.2: the sign-in screen is one of the two places the word types in and
+    // the cursor blinks; the character is decoration there, so the heading and the dialog are named by the word alone.
+    render(<App />);
+    act(() => raiseAuthLost('expired'));
+    const title = document.querySelector('#login-title');
+    const lockup = title?.querySelector('[data-lockup="title"]');
+    expect(lockup).toBeTruthy();
+    expect(lockup!.querySelector('svg.chr')?.closest('[aria-hidden="true"]')).toBeTruthy();
+    expect(lockup!.querySelector('[data-wordmark]')?.textContent).toBe('>Overlord_');
+    expect(lockup!.querySelector('.wordmark-type')?.textContent).toBe('Overlord');
+    expect(lockup!.querySelector('.wordmark-cursor')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Overlord' })).toBe(title);
+    expect(screen.getByRole('dialog', { name: 'Overlord' })).toBe(document.querySelector('.login-screen'));
+  });
+
+  it("someone who never chose sees the Dark Lord at sign-in, though this device holds the older build's Orb copy", async () => {
+    // The rebrand to Overlord, review 4400 F1. The build before it wrote the server's answer for someone who never chose,
+    // the Orb then, into the device copy under its unversioned key. On an armed box the sign-in screen cannot read the
+    // choice (the face read is session-gated, so it answers 401), so it draws from the copy: that copy is retired, and
+    // the screen draws the default. The key is spelled here, not imported, so a build that stops retiring it reds.
+    const OLDER_BUILD_KEY = 'ccrc-character';
+    localStorage.setItem(OLDER_BUILD_KEY, 'orb');
+    vi.stubGlobal('fetch', vi.fn(async () => refusal('no-session')));
+    resetCharacterForTests();
+    try {
+      initCharacter();
+      render(<App />);
+      act(() => raiseAuthLost('no-session'));
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      const chr = document.querySelector('#login-title [data-lockup="title"] svg.chr');
+      expect(chr?.getAttribute('aria-label')).toMatch(/^The Dark Lord/);
+      expect(localStorage.getItem(OLDER_BUILD_KEY), 'the older copy is removed').toBeNull();
+    } finally {
+      resetCharacterForTests();
+      localStorage.clear();
+    }
+  });
+
   it('four failed calls raise exactly ONE login screen', async () => {
     // No toast assertion here (review F4): four raw `api.*` calls never reach
     // `toast()`, so the clause that used to sit at the end of this test passed
@@ -174,7 +214,7 @@ describe('the AuthVerdict → sentence map', () => {
     });
   }
 
-  it('tells an unconfigured box to run `ccrc doctor`, never "try again" and never `ccrc passwd`', () => {
+  it('tells an unconfigured box to run `overlord doctor`, never "try again" and never `passwd` under either name', () => {
     // Half of this is the plan's own words: nothing the operator types will EVER
     // match, so a retry sentence is a lie that costs them the afternoon.
     expect(VERDICT_TEXT.unconfigured).not.toMatch(/try again/i);
@@ -188,8 +228,8 @@ describe('the AuthVerdict → sentence map', () => {
     // REFUSES to overwrite a file it cannot read (D-138). It ended correctly
     // after two hops and was never a lockout — but Task 7's sentence and Task
     // 9's refusal disagreed across the seam.
-    expect(VERDICT_TEXT.unconfigured).not.toContain('ccrc passwd');
-    expect(VERDICT_TEXT.unconfigured).toContain('ccrc doctor');
+    expect(VERDICT_TEXT.unconfigured).not.toMatch(/\b(?:ccrc|overlord) passwd\b/);
+    expect(VERDICT_TEXT.unconfigured).toContain('overlord doctor');
     // …and it must not assert the thing that is false in one of the two states.
     expect(VERDICT_TEXT.unconfigured).not.toMatch(/no passphrase is set/i);
     // It must also not leak WHICH state this box is in — the whole reason the

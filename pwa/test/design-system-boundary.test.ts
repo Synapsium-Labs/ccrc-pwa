@@ -1,4 +1,4 @@
-// THE BOUNDARY BETWEEN @ccrc/ui AND THIS APP, AS A MECHANISM.
+// THE BOUNDARY BETWEEN @overlord/ui AND THIS APP, AS A MECHANISM.
 //
 // This guard exists because the boundary was crossed silently once already.
 // Wave 2 retired `styles/legacy.css`, whose `.btn-primary`/`.btn-ghost` rules
@@ -12,7 +12,7 @@
 //
 // The rule is therefore not "prefer the primitive". It is that the VOCABULARY
 // belongs to the primitive: `btn-primary` and `btn-ghost` are emitted by
-// `buttonVariants` in @ccrc/ui and by nothing else. A call site that needs a
+// `buttonVariants` in @overlord/ui and by nothing else. A call site that needs a
 // button imports `Button`; one that needs to style a link as a button imports
 // `buttonVariants`. Either way the class arrives from the one definition, so it
 // cannot outlive it.
@@ -25,11 +25,12 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { CHARACTER_CLASSES } from '../../ui/src/characters/art';
+import { isUiPackage, UI_PACKAGE, UI_PACKAGE_NAMES } from '../ui-package';
 
 const SRC = path.join(import.meta.dirname, '..', 'src');
 const UI_SRC = path.join(import.meta.dirname, '..', '..', 'ui', 'src');
 
-/** Class names whose only legitimate source is a cva in @ccrc/ui.
+/** Class names whose only legitimate source is a cva in @overlord/ui.
  *
  *  Every entry is emitted by the primitive named beside it and by nothing else,
  *  so a call site that writes one by hand has forked the design system without
@@ -81,7 +82,7 @@ const UI_SRC = path.join(import.meta.dirname, '..', '..', 'ui', 'src');
  *  and `flex` are emitted on every second line and belong nowhere near it.
  *  What CAN be derived is the half that went stale — a class this package
  *  emits that some stylesheet also selects is a hook class by definition, and
- *  `completes every hook class @ccrc/ui emits` below reds until it is here. */
+ *  `completes every hook class @overlord/ui emits` below reds until it is here. */
 export const OWNED = [
   'btn-primary', 'btn-ghost',                                    // Button / buttonVariants
   'btn-danger', 'btn-danger-ghost',                              // Button's danger variants (D-5099)
@@ -91,7 +92,7 @@ export const OWNED = [
   'meter', 'meter-fill',                                         // Meter (D-5098)
   'limit-fill--ok', 'limit-fill--warn', 'limit-fill--crit', 'limit-fill--off',
   'skel',                                                        // Skeleton
-  'sheet-panel', 'sheet-panel--full', 'sheet-scrim', 'sheet-grabber', // Sheet
+  'sheet-panel', 'sheet-panel--full', 'sheet-scrim', 'sheet-grabber', 'sheet-body', // Sheet; docsDrawer.css sets scroll clearance below the pinned first row (native Docs reader wave 93).
   'toast', 'toast--error', 'toast-action',                       // ToastHost / toast()
   'opt', 'opt--selected', 'opt-glyph', 'opt-idx',                // OptionRow
   'opt-body', 'opt-label', 'opt-desc', 'opt-enter',
@@ -113,6 +114,9 @@ export const OWNED = [
   // could see an app sheet or an app component reaching for one.
   'ask-live', 'ask-unanswered',                                  // ToolCard
   'tool-dot--run', 'tool-dot--ok', 'tool-dot--err',              // ToolCard
+  // ToolCard's in-place form (desktop polish wave 228): the card's own class and its modifier are written in one
+  // conditional, so they read as emitted literals; its sheet selects both.
+  'toolcard', 'toolcard--in-place',
   'attach-btn',                                                  // AttachButton
   'build-line-side--warn',                                       // BuildLine
   'task-card-status--ok', 'task-card-status--bad',               // TaskCard
@@ -135,11 +139,16 @@ export const OWNED = [
   // The characters' art and its stylesheet, generated together (`ui/design/make-characters.mjs`): every `chr-*` class
   // `art.ts` emits and `characters.css` selects, derived by the generator so this list cannot drift from it.
   ...CHARACTER_CLASSES,
-  // The wordmark's typed entrance (`wordmark.css`): the word's width animation and the underscore's blink.
+  // The wordmark's typed entrance (`wordmark.css`): the word's width animation and the cursor's blink.
   'wordmark-type', 'wordmark-cursor',
+  // The lockup L1 (`lockup.css`, the rebrand to Overlord): the character left of the wordmark, as one unit.
+  'lockup',
   // The Helpers section's line 2 (WorkflowStrip's STATE_GROUP): a fact, and the state with its times, as one
   // group that breaks only between its words, selected by `workflow-strip.css`.
   'helper-fact',
+  // The Helpers row's line 2 itself: written as a literal since desktop polish wave 221, where the overview card's rows add
+  // the pwa's visually hidden class to it (`HelperRow`'s `oneLine`); selected by `workflow-strip.css`.
+  'helper-line2',
 ];
 
 /** Tokens the derivation finds that are NOT vocabulary, each with the reason.
@@ -189,7 +198,7 @@ describe('the design-system boundary', () => {
     }
     expect(
       offenders,
-      'import Button (or buttonVariants for a link) from @ccrc/ui instead of writing its classes',
+      'import Button (or buttonVariants for a link) from @overlord/ui instead of writing its classes',
     ).toEqual([]);
   });
 
@@ -234,7 +243,7 @@ describe('the design-system boundary', () => {
     // chat.css's look-alike vocabulary
     expect(ownedClassLiterals('<Skeleton className="proj-skel" />')).toEqual([]);
     expect(ownedClassLiterals('<Skeleton lines={1} className="skel--user" />')).toEqual([]);
-    // (Not `qc-actions`: since QC_ACTIONS is @ccrc/ui's, a hand-copied
+    // (Not `qc-actions`: since QC_ACTIONS is @overlord/ui's, a hand-copied
     // `"qc-actions grid gap-2"` is the duplicated composition it names; see the
     // OWNED entry.)
     expect(ownedClassLiterals('<span className="pr-dot" />')).toEqual([]);
@@ -253,7 +262,7 @@ describe('the design-system boundary', () => {
     // `tool-dot--run` USED TO BE on this list, as "chat.css's look-alike
     // vocabulary". It is not a look-alike: `tool-card.tsx` emits it and
     // `tool-card.css` styles it, and chat.css's own comment says so —
-    // "The dot itself is @ccrc/ui's `.tool-dot--run` now". The prose outlived
+    // "The dot itself is @overlord/ui's `.tool-dot--run` now". The prose outlived
     // the migration by a wave; the completeness check below is what found it.
     expect(ownedClassLiterals('<span className="tool-dot--run" />')).toEqual(['tool-dot--run']);
   });
@@ -303,7 +312,7 @@ describe('the owned vocabulary keeps up with the package', () => {
     return acc;
   };
 
-  /** Bare lowercase tokens in every class-string literal @ccrc/ui ships.
+  /** Bare lowercase tokens in every class-string literal @overlord/ui ships.
    *  Template holes (`${part}-head`) are skipped by construction: what they
    *  emit is the consumer's word, not this package's. */
   function uiEmits(): Set<string> {
@@ -331,12 +340,12 @@ describe('the owned vocabulary keeps up with the package', () => {
     return out;
   }
 
-  it('completes every hook class @ccrc/ui emits', () => {
+  it('completes every hook class @overlord/ui emits', () => {
     const emits = uiEmits();
     const selected = selectedAnywhere();
     const hooks = [...emits].filter((c) => selected.has(c)).sort();
     const missing = hooks.filter((c) => !OWNED.includes(c) && NOT_VOCABULARY[c] === undefined);
-    expect(missing, 'a class @ccrc/ui emits and a stylesheet selects is a hook class — add it to OWNED')
+    expect(missing, 'a class @overlord/ui emits and a stylesheet selects is a hook class — add it to OWNED')
       .toEqual([]);
   });
 
@@ -363,7 +372,7 @@ describe('the owned vocabulary keeps up with the package', () => {
 // THE SECOND API SURFACE, one level up from the class names above.
 //
 // `OWNED` guards what a call site WRITES. It cannot see what a call site
-// IMPORTS: `@ccrc/ui` also exports ~20 class-string constants, and a file that
+// IMPORTS: `@overlord/ui` also exports ~20 class-string constants, and a file that
 // imports `TEXT_INPUT` or `CHIP` and spreads it onto a raw element has forked
 // the component exactly as surely as typing `btn-primary` by hand — the drift
 // this file was written after, re-arriving through a named import that every
@@ -394,6 +403,9 @@ export const NOT_A_SKIN: Record<string, string> = {
   ASK_GLYPH: 'a glyph, not a class.',
   ASK_WORD: 'a word table, not a class.',
   TYPE_MS: 'a duration in milliseconds.',
+  SHEET_REST_SHARE:
+    "a number, not a class: the share of the window's height a stops sheet rests at, exported beside "
+    + '`Sheet` so the Docs drawer decides whether rest is too short by the one definition.',
   CONTROL_ROW_NOTE:
     "the NOTE beside a control row, worn by the `<p>` the call site already renders — three "
     + 'banners do exactly that. It is not the row.',
@@ -412,7 +424,7 @@ export const NOT_A_SKIN: Record<string, string> = {
     + "icon. A key hint outside the palette passes it to `<KeyHint>` (Instrument's command field, W2 Task S9).",
 };
 
-/** `{CONSTANT: owning component}` for every class-string constant `@ccrc/ui`
+/** `{CONSTANT: owning component}` for every class-string constant `@overlord/ui`
  *  exports beside a primitive, read off the export statements. */
 export function skinConstants(indexSource: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -427,10 +439,11 @@ export function skinConstants(indexSource: string): Record<string, string> {
   return out;
 }
 
-/** The names a file pulls out of `@ccrc/ui`. */
+/** The names a file pulls out of the design system, under any name pwa links it by (`ui-package.ts`). */
 export function uiImports(source: string): Set<string> {
   const out = new Set<string>();
-  for (const m of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'@ccrc\/ui'/g)) {
+  for (const m of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']*)'/g)) {
+    if (!isUiPackage(m[2] ?? '')) continue;
     for (const n of (m[1] ?? '').split(',')) {
       const t = n.trim().replace(/^type\s+/, '');
       if (t !== '') out.add(t);
@@ -470,15 +483,23 @@ describe("the design system's class-string constants", () => {
     expect(SKINS.LIMIT_TRACK).toBeUndefined();
     expect(SKINS.EYEBROW).toBeUndefined();
     expect(SKINS.FOCUS_RING).toBeUndefined();
+    // a number exported beside `Sheet` is no class of it: a file may import it alone
+    expect(SKINS.SHEET_REST_SHARE).toBeUndefined();
   });
 
   it('reds on the shape it exists to refuse, and not on the sanctioned one', () => {
-    const bare = "import { CHIP } from '@ccrc/ui';";
-    const whole = "import { Chip, CHIP } from '@ccrc/ui';";
+    const bare = `import { CHIP } from '${UI_PACKAGE}';`;
+    const whole = `import { Chip, CHIP } from '${UI_PACKAGE}';`;
     expect(uiImports(bare).has('Chip')).toBe(false);
     expect(uiImports(whole).has('Chip')).toBe(true);
-    expect(uiImports("import { TextInput, TEXT_INPUT_INLINE } from '@ccrc/ui';"))
+    expect(uiImports(`import { TextInput, TEXT_INPUT_INLINE } from '${UI_PACKAGE}';`))
       .toEqual(new Set(['TextInput', 'TEXT_INPUT_INLINE']));
+  });
+
+  // Read, not spelled: a matcher keyed on a name nothing imports matches nothing (rebrand phase 2, ui-package-two-names).
+  it.each([...UI_PACKAGE_NAMES])('reads the names a file pulls out of the design system under %s, and of no other package', (name) => {
+    expect(uiImports(`import { Chip, CHIP } from '${name}';`)).toEqual(new Set(['Chip', 'CHIP']));
+    expect(uiImports("import { Chip } from './chip';")).toEqual(new Set());
   });
 
   it('every registered exemption carries a reason', () => {

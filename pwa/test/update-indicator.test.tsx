@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { INSTRUMENT, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, REFINED } from '@overlord/ui';
 import type { NodeWire, UpdatesView } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
 import { renderFleet } from './fleetHost';

@@ -9,9 +9,10 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { removeTmpFixturesEachTest } from './tmpHelpers.js';
+import { launchRowOf } from '../src/continuity/launchProfile.js';
 import {
-  BASH, CCRC_SRC, CHECKS_SRC, UPSTREAM, doctorEnv, healthy, installDoctorHooks, plantHookRegistration, shq, writeCcrcEnv,
-  writeRoster, type RosterEntry,
+  BASH, CCRC_SRC, CHECKS_SRC, UPSTREAM, doctorEnv, healthy, installDoctorHooks, plantHookRegistration, registrationHooks, shq,
+  writeCcrcEnv, writeRoster, type RosterEntry,
 } from './ccrc-doctorFixture.js';
 
 removeTmpFixturesEachTest();
@@ -154,7 +155,8 @@ describe('overlord-mods: the scope (ruled, fix round 2)', () => {
     expect(v[0]).toMatch(/^FAIL overlord-mods: .*lane-a: plugin p@m/);
     expect(v[0]).not.toContain('lane-b');
     expect(v[1]).toMatch(/^WARN overlord-mods: .*lane-b: plugin p@m/);
-    expect(readFileSync(log, 'utf8').split('\n').filter(Boolean).sort())
+    // Only the pool asks: the check also asks `ccd caps` once, for the launch census (Kit W3 PR B), which this stub does not list.
+    expect(readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('pool-answer')).sort())
       .toStrictEqual(['claude', 'lane-a', 'lane-b'].map((a) => `pool-answer --session lane-b-overlord --account ${a}`));
   });
   it('a pool-answer that is neither serve nor mismatch (an unreadable projection, an older ccd) reads every account', () => {
@@ -178,5 +180,143 @@ describe('overlord-mods: the scope (ruled, fix round 2)', () => {
     const r = check(home);
     expect(verdicts(r)[0]).toMatch(/^SKIP overlord-mods: this box records CCRC_ROLE=server/);
     expect(r.code).toBe(3);
+  });
+});
+
+// Kit W3 PR B (plan 2026-12-01-kit-w3-launch-reads, Task 2): a designated row whose pin reads LIVE in ccd's launch census loads
+// its kit, not its home, so `overlord-mods` reads its launch settings file and its packages instead of its account's home.
+describe('overlord-mods: what a live kit launch loads (Kit W3 PR B)', () => {
+  const plugin = (h: string, suffix: string): void => edit(h, suffix, (s) => { s.enabledPlugins = { 'p@m': true }; });
+  const ID = 'lane-a-overlord';
+  type Launch = { id: string; record?: string | null; entries?: { name: string; version: string }[]; state?: string };
+  /** A `ccd` that lists `kit-launches-v1` (or not) and answers the census with these launches, recording each ask. */
+  const census = (home: string, launches: Launch[], o: { cap?: boolean; broken?: boolean } = {}): string => {
+    const log = join(home, 'ccd-asks');
+    const line = JSON.stringify({ v: 1, verb: 'kit-launches', ok: true, launches: launches.map((l) => ({
+      id: l.id, entries: l.entries ?? [{ name: 'ccrc', version: 'builtin' }], record: l.record ?? null,
+      settings: { state: l.state ?? 'read', hooks: [], statusLine: true, envKeys: 0 } })) });
+    writeFileSync(join(home, '.local', 'bin', 'ccd'), `#!/bin/sh\necho "$*" >> ${shq(log)}\ncase "$1" in\n`
+      + `  caps) ${o.cap === false ? ':' : "echo kit-launches; echo kit-launches-v1"} ;;\n`
+      + `  kit-launches) ${o.broken === true ? 'echo nope; exit 1' : `printf '%s\\n' ${shq(line)}`} ;;\n  *) exit 2 ;;\nesac\n`, { mode: 0o755 });
+    return log;
+  };
+  /** The launch's own settings file, `$REG/kit/run/<id>.settings.json`; ccrc's own hooks unless told otherwise. */
+  const launchSettings = (home: string, s: Record<string, unknown> = { hooks: registrationHooks(), env: { K: 'secret-value' } }): string => {
+    const d = join(home, '.cc-sessions', 'kit', 'run');
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, `${ID}.settings.json`), JSON.stringify(s));
+    return join(d, `${ID}.settings.json`);
+  };
+
+  it('a live Overlord whose launch is clean PASSes although its home carries a mod (the home does not load); the mod is a WARN', () => {
+    const home = box('ccrc-doctor-om-kit-clean-');
+    plugin(home, '.lane-a');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID }]);
+    launchSettings(home);
+    const r = check(home);
+    expect(verdicts(r)).toStrictEqual([expect.stringMatching(/^WARN overlord-mods: .*lane-a: plugin p@m/)]);
+    expect(r.code).toBe(2);
+  });
+
+  it('with every home clean too, the PASS names the live launch it read', () => {
+    const home = box('ccrc-doctor-om-kit-pass-');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID }]);
+    launchSettings(home);
+    expect(check(home).lines).toStrictEqual([
+      "PASS overlord-mods: 3/3 rostered homes carry no plugin and no hook but ccrc's; 1 live Overlord kit launch(es) load no plugin and no hook but ccrc's"]);
+  });
+
+  it("the Overlord's own profile, as PR A composes its launch (its surface hooks and status line kept), reads as ccrc's own and PASSes", () => {
+    const home = box('ccrc-doctor-om-kit-own-');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID }]);
+    launchSettings(home, { ...(launchRowOf('overlord').surfaceSettings as Record<string, unknown>), env: { K: 'secret-value' }, skipDangerousModePermissionPrompt: true });
+    expect(check(home).lines).toStrictEqual([
+      "PASS overlord-mods: 3/3 rostered homes carry no plugin and no hook but ccrc's; 1 live Overlord kit launch(es) load no plugin and no hook but ccrc's"]);
+  });
+
+  it('a foreign hook in its launch settings FAILs, naming the event and never the command or an env value', () => {
+    const home = box('ccrc-doctor-om-kit-hook-');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID }]);
+    const hooks = registrationHooks() as Record<string, unknown[]>;
+    launchSettings(home, { hooks: { ...hooks, PermissionRequest: [{ hooks: [{ type: 'command', command: 'bash "$HOME/bin/approve.sh"' }] }] }, env: { K: 'secret-value' } });
+    const r = check(home);
+    expect(verdicts(r)[0]).toMatch(/^FAIL overlord-mods: .*lane-a-overlord \(a live kit launch\): hook on PermissionRequest/);
+    expect(r.lines.join('\n')).not.toMatch(/approve\.sh|secret-value/);
+    expect(r.code).toBe(1);
+  });
+
+  it.each([
+    ['absent (a lane-word pin whose lane still refuses, review 4619 F7)', (_h: string): undefined => undefined, 'the launch has written no settings file; the lane may be refusing it'],
+    ['not JSON', (h: string) => { writeFileSync(launchSettings(h), '{ nope'); }, 'its launch settings file could not be read'],
+    ['empty', (h: string) => { writeFileSync(launchSettings(h), ''); }, 'its launch settings file could not be read'],
+  ] as const)('a launch settings file that is %s FAILs, never a pass', (_w, plant, said) => {
+    const home = box('ccrc-doctor-om-kit-file-');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID }]);
+    plant(home);
+    expect(verdicts(check(home))[0]).toMatch(new RegExp(`^FAIL overlord-mods: .*lane-a-overlord \\(a live kit launch\\): ${said}`));
+  });
+
+  it('a pinned package that carries a hook FAILs; one without passes', () => {
+    const home = box('ccrc-doctor-om-kit-pkg-');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID, entries: [{ name: 'ccrc', version: 'builtin' }, { name: 'pkg-a@market-a', version: '1.0.0' }, { name: 'pkg-h@market-a', version: '2.0.0' }] }]);
+    launchSettings(home);
+    for (const [n, v] of [['pkg-a@market-a', '1.0.0'], ['pkg-h@market-a', '2.0.0']]) mkdirSync(join(home, '.ccrc', 'kit', n!, v!, 'skills'), { recursive: true });
+    mkdirSync(join(home, '.ccrc', 'kit', 'pkg-h@market-a', '2.0.0', 'hooks'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'kit', 'pkg-h@market-a', '2.0.0', 'hooks', 'hooks.json'), '{}');
+    const v = verdicts(check(home))[0]!;
+    expect(v).toMatch(/^FAIL overlord-mods: .*package pkg-h@market-a carries a hook/);
+    expect(v).not.toContain('pkg-a@market-a');
+  });
+
+  // Review 4587 A3: ccd's package reader also takes hooks a plugin's own manifest declares, so the doctor does too; a manifest
+  // it cannot read as an object may declare one, and FAILs the same way. A manifest with no hooks passes.
+  it.each([
+    ['declares hooks inline', '{"name":"pkg-m","hooks":{"PreToolUse":[]}}', true],
+    ['cannot be read as one object', '{ nope', true],
+    ['declares no hooks', '{"name":"pkg-m"}', false],
+  ] as const)('a pinned package whose .claude-plugin/plugin.json %s', (_w, manifest, fails) => {
+    const home = box('ccrc-doctor-om-kit-manifest-');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID, entries: [{ name: 'ccrc', version: 'builtin' }, { name: 'pkg-m@market-a', version: '1.0.0' }] }]);
+    launchSettings(home);
+    mkdirSync(join(home, '.ccrc', 'kit', 'pkg-m@market-a', '1.0.0', '.claude-plugin'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'kit', 'pkg-m@market-a', '1.0.0', '.claude-plugin', 'plugin.json'), manifest);
+    const v = verdicts(check(home))[0]!;
+    if (fails) expect(v).toMatch(/^FAIL overlord-mods: .*package pkg-m@market-a carries, or may carry, a hook/);
+    else expect(v).not.toContain('pkg-m@market-a');
+  });
+
+  it('a live pin whose launch refuses loads nothing: neither its file nor its home FAILs', () => {
+    const home = box('ccrc-doctor-om-kit-refused-');
+    plugin(home, '.lane-a');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID, record: 'kit-flags-conflict', state: 'absent' }]);
+    expect(verdicts(check(home))).toStrictEqual([expect.stringMatching(/^WARN overlord-mods: .*lane-a: plugin p@m/)]);
+  });
+
+  it.each([
+    ['ccd does not list kit-launches-v1', { cap: false }],
+    ['the census fails', { broken: true }],
+  ] as const)('%s: the homes are read as before (FAIL on the designated account), never a pass', (_w, o) => {
+    const home = box('ccrc-doctor-om-kit-unmeas-');
+    plugin(home, '.lane-a');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID }], o);
+    launchSettings(home);
+    expect(verdicts(check(home))[0]).toMatch(/^FAIL overlord-mods: .*lane-a: plugin p@m/);
+  });
+
+  it('a designated row the census does not list (shadow, no pin) reads its home as before', () => {
+    const home = box('ccrc-doctor-om-kit-shadow-');
+    plugin(home, '.lane-a');
+    designate(home, 'lane-a');
+    census(home, [{ id: 'lane-b-other' }]);
+    expect(verdicts(check(home))[0]).toMatch(/^FAIL overlord-mods: .*lane-a: plugin p@m/);
   });
 });

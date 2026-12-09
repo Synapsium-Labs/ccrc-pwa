@@ -34,10 +34,11 @@ import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import { MAX_CREDENTIALS, PasskeyStore, defaultPasskeysPath } from '../src/auth/credentials.js';
 import { PASSKEY_MAX_FAILURES } from '../src/auth/ratelimit.js';
 import {
-  CHALLENGE_TTL_MS, ChallengeStore, MAX_LIVE_CHALLENGES, PUBLIC_SUFFIX_TRAPS, SUPPORTED_ALGS,
+  CHALLENGE_TTL_MS, ChallengeStore, MAX_LIVE_CHALLENGES, SUPPORTED_ALGS,
   decodeB64url, originProblem, relyingPartyProblem, rpIdProblem, userHandleFor,
   verifyAssertion, verifyRegistration, type StoredCredential,
 } from '../src/auth/webauthn.js';
+import { PUBLIC_SUFFIX_TRAPS } from '../../shared/suffixTraps.js';
 import type { PtyLike } from '../src/pty.js';
 import { loadConfig } from '../src/config.js';
 import { CoordStore } from '../src/coord/store.js';
@@ -393,6 +394,12 @@ describe('the user handle', () => {
     expect(a).not.toContain('box.example');
     expect(userHandleFor('other.example')).not.toBe(a);
   });
+
+  it('is this exact value: its salt is part of every key already enrolled, so a rename never reaches it', () => {
+    // The handle is a hash of a salted rpId (`webauthn.ts#userHandleFor`). A password manager files a key under it, so a new
+    // salt would give every new enrolment a second account beside the old one. The rebrand renames no salt (phase 2 pin).
+    expect(userHandleFor('box.example')).toBe('K5MdJTVn-Eca7Kru28ldzA');
+  });
 });
 
 // ── 3. the challenge store ──────────────────────────────────────────────────
@@ -676,6 +683,31 @@ describe('verifyAssertion', () => {
     if (!r.ok) return;
     expect(r.signCount).toBe(1);
     expect(r.uv).toBe(true);
+  });
+
+  it('a passkey enrolled before the rename to Overlord still verifies: the relying party is its rpId, never a display name', () => {
+    // The rebrand (phase 2) changed the names the console hands the browser at enrolment (`rp.name`, the user's
+    // `displayName`, pwa/src/lib/passkey.ts). Neither reaches the server: the registration body, the stored row and the
+    // assertion bind the rpId (its hash in authenticatorData) and the origin, and nothing else names the relying party.
+    const reg = withChallenge('register');
+    const body = auth.register(reg.challenge);
+    const enrolled = verifyRegistration(body, rp, reg.store, 10_000);
+    if (!enrolled.ok) throw new Error(`enrolment refused: ${enrolled.detail}`);
+    // The row the enrolment door stores from what verifyRegistration handed back, written under the old names and read back
+    // from disk after the update: every field comes from the enrolment, none from the test's own authenticator.
+    const written: StoredCredential = {
+      credentialId: enrolled.credentialId, spkiB64url: enrolled.spkiB64url, algorithm: enrolled.algorithm,
+      rpId: rp.rpId, origin: rp.origin, signCount: enrolled.signCount, uvAtEnrollment: enrolled.uv,
+      enrolledAt: 1_000, lastUsedAt: 1_000, label: 'a key enrolled before the rename',
+    };
+    const row = JSON.parse(JSON.stringify(written)) as StoredCredential;
+    expect(row.credentialId, 'the enrolment kept the key the authenticator made').toBe(auth.stored().credentialId);
+    for (const text of [JSON.stringify(body), JSON.stringify(row)]) {
+      expect(text, 'no product name rides enrolment or the stored row').not.toMatch(/ccrc|overlord/i);
+    }
+    const { store, challenge } = withChallenge('assert');
+    const r = verifyAssertion(auth.assert(challenge, { signCount: 1 }), row, store, 10_000);
+    expect(r.ok, r.ok ? '' : r.detail).toBe(true);
   });
 
   // ── THE MUTATION TARGETS ──

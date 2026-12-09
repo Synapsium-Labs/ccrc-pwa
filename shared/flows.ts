@@ -184,6 +184,31 @@ export function flowPhases(doc: FlowDoc): Map<string, number> {
   return phase;
 }
 
+/** The block a dispatch's brief comes from (wave 2): for a work run, the block the `dispatch` step's `dispatched`
+ *  edge leads to, when it carries a prompt (an instruction or a skill). A review is the protocol's own step, so it
+ *  composes nothing. */
+export function briefBlockFor(doc: FlowDoc, kind: 'work' | 'review'): FlowBlock | null {
+  if (kind !== 'work') return null;
+  const dispatch = doc.blocks.find((b) => b.kind === 'protocol' && b.step === 'dispatch');
+  const edge = dispatch && doc.edges.find((e) => e.from === dispatch.id && e.outcome === 'dispatched');
+  const to = edge && doc.blocks.find((b) => b.id === edge.to);
+  return to && (to.kind === 'instruction' || to.kind === 'skill') ? to : null;
+}
+
+/** A block's prompt with its variables filled. A variable with no value stays as written and is listed in
+ *  `missing`, never blanked, so a shadow comparison shows what the server could not fill. */
+export function renderFlowPrompt(block: FlowBlock, vars: Partial<Record<FlowVar, string>>): { text: string; missing: FlowVar[] } {
+  const missing = new Set<FlowVar>();
+  const body = (block.prompt ?? '').replace(VAR_RE, (whole, name: string) => {
+    if (!oneOf(FLOW_VARS, name)) return whole;
+    const v = vars[name];
+    if (v === undefined) { missing.add(name); return whole; }
+    return v;
+  });
+  const text = block.kind === 'skill' ? `Run the ${block.skill ?? ''} skill.${body ? `\n\n${body}` : ''}` : body;
+  return { text, missing: [...missing] };
+}
+
 function reachable(doc: FlowDoc): Set<string> {
   const seen = new Set<string>();
   const stack = [doc.start];
@@ -334,14 +359,42 @@ export function skeletonFlowDoc(title: string): FlowDoc {
 
 /** The wire (spec §8). A flow's list row, its versions, and the two answers the Flows screen reads. */
 export interface FlowSource { template: string; version: number }
-export interface FlowSummary { id: number; title: string; source: FlowSource | null; updatedAt: number; latestVersion: number | null }
+/** `pinnedBy` (wave 2): how many programmes pin this flow; absent from an older server reads as 0. */
+export interface FlowSummary { id: number; title: string; source: FlowSource | null; updatedAt: number; latestVersion: number | null; pinnedBy?: number }
 export interface FlowVersionRow { version: number; publishedAt: number }
 export interface FlowTemplateView { id: string; version: number; title: string; note: string; doc: FlowDoc }
-export interface FlowsListAnswer { flows: FlowSummary[]; templates: FlowTemplateView[] }
+/** `defaultFlowId` (wave 2): the flow new programmes pin; absent from an older server reads as null. */
+export interface FlowsListAnswer { flows: FlowSummary[]; templates: FlowTemplateView[]; defaultFlowId?: number | null }
 /** One flow. `draft` keeps the read's distinction: an unreadable draft carries its reason and no problems. */
 export interface FlowAnswer {
   flow: FlowSummary;
   draft: FlowParse;
   problems: FlowProblem[];
   versions: FlowVersionRow[];
+  /** Wave 2: whether new programmes pin this flow; absent from an older server reads as false. */
+  isDefault?: boolean;
 }
+
+/** Wave 3a: where a programme is on its flow. `blockId` null is "on no block the run machine can name", and `why` says
+ *  which fact was read (or why none places it). `blockTitle` is that block's title in the pinned version the programme was
+ *  placed on (review 4528 F6); absent from an older server, which a reader answers with `blockId`. */
+export interface FlowPosition { blockId: string | null; blockTitle?: string | null; why: string }
+/** Wave 3a: one programme that pins a flow, and where it is. */
+export interface FlowProgrammeRow {
+  slug: string; title: string; version: number; position: FlowPosition;
+  /** Wave 3b: the newest outcome its coordinator reported against this flow, recorded in shadow; absent for none (or an
+   *  older server). `blockTitle` is the block's title in the version it was reported against, null when unreadable. */
+  lastOutcome?: {
+    blockId: string; blockTitle?: string | null; outcome: string; nextBlock: string; wouldSend: string; at: number;
+    /** Kit wave 15: the entry the engine decided at report time (`shadow`, `observe <step>`, `measure <gate>`, `held <why>` or
+     *  `sent <role> <session> mail <id>`); absent from an older server, which a reader answers as recorded, not sent. */
+    entered?: string;
+    /** Kit wave 15: the outcome reported before this one, when there is one: the step the flow led to then, so the page
+     *  shows whether the coordinator's next report (this one) named it. Absent for none (or an older server). */
+    prior?: { nextBlock: string };
+  };
+}
+
+/** The subject of the mail the flows engine sends when it enters an instruction or skill step (Kit wave 15, Decision 1),
+ *  spelled once beside the model. */
+export const FLOW_STEP_SUBJECT = 'flow-step';

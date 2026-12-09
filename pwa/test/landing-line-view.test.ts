@@ -4,7 +4,8 @@ import { describe, it, expect } from 'vitest';
 import type { LandingEntry, LandingLineView, LandingOrder } from '../../shared/landingLine';
 import { ApiError } from '../src/lib/apiError';
 import {
-  landingCardOf, landingCardStateOf, landingLineHoldPart, landingRunless, readLandingLine, sameLandingState, withdrawPreviewOf,
+  landingCardOf, landingCardStateOf, landingLineHoldPart, landingMarkerOf, landingRowOfPr, landingRunless, landingSectionDrawOf,
+  landingSummaryFor, readLandingLine, sameLandingState, withdrawPreviewOf,
   type LandingCardState,
 } from '../src/fleet/landingLineView';
 import { LANDING_ROUTE_WORDS, STALE_PREFIX, UNREADABLE_ANSWER_TEXT } from '../src/fleet/landingWords';
@@ -204,61 +205,61 @@ describe('sameLandingState', () => {
   });
 });
 
-describe('landingLineHoldPart (R8)', () => {
-  // Desktop polish wave 192: the open block's part is today's, byte for byte, and takes `open: true`.
-  it('empty for no state and for none, open or rolled up', () => {
-    for (const open of [true, false]) {
-      expect(landingLineHoldPart(undefined, open)).toBe('');
-      expect(landingLineHoldPart({ kind: 'none' }, open)).toBe('');
-    }
-  });
-  it('the row count, the status letter and the stale mark', () => {
-    expect(landingLineHoldPart(line(), true)).toBe('5r');
-    expect(landingLineHoldPart(landingCardStateOf(line(), fail(503, { ok: false, error: 'landing-fenced', recovery: 'restart' })), true)).toBe('5rs');
-    expect(landingLineHoldPart(line(paused(['operator'])), true)).toBe('5p');
-    expect(landingLineHoldPart(line(paused(['operator'], { held: { reason: 'landing-recovery-unresolved', subjectIds: [1] } })), true)).toBe('5q');
-    expect(landingLineHoldPart(line(view({}, { head: null, held: { reason: 'landing-recovery-unresolved', subjectIds: [1] } })), true)).toBe('5h');
-    expect(landingLineHoldPart(line(view({ mainRedHold: true })), true)).toBe('5m');
-    expect(landingLineHoldPart(line(view({}, { head: null })), true)).toBe('5n');
-  });
-});
-
-// Desktop polish wave 192: the rolled-up block's height is its status, its stale sentence and its one summary line, so
-// its part is `c`, the entries the summary names, `+` when it cuts the list, the same status letter and stale mark.
-describe('landingLineHoldPart rolled up (wave 192)', () => {
+// Desktop polish wave 216 (plan wave E3, the coordinator's ruling 4): the project card no longer draws the line, only a
+// one-line marker that opens it in a sheet. The card's height no longer depends on the line's rows, status or fold, so
+// the view-hold part is the marker's presence alone (the open and rolled-up parts of waves 5k and 192 measured a block
+// the card no longer holds).
+describe('the project card\'s marker (wave 216)', () => {
   const many = (n: number): LandingLineView => {
     const entries = Array.from({ length: n }, (_, i) => e(201 + i));
     return { project: P, operatorPaused: false, mainRedHold: false, entries, order: { paused: false, order: entries, head: entries[0] ?? null } };
   };
-  it('c, the named count, the status letter and the stale mark; never the open block\'s part', () => {
-    expect(landingLineHoldPart(line(), false)).toBe('c5r');
-    expect(landingLineHoldPart(landingCardStateOf(line(), fail(503, { ok: false, error: 'landing-fenced', recovery: 'restart' })), false)).toBe('c5rs');
-    expect(landingLineHoldPart(line(paused(['operator'])), false)).toBe('c5p');
-    expect(landingLineHoldPart(line(paused(['operator'], { held: { reason: 'landing-recovery-unresolved', subjectIds: [1] } })), false)).toBe('c5q');
-    expect(landingLineHoldPart(line(view({}, { head: null, held: { reason: 'landing-recovery-unresolved', subjectIds: [1] } })), false)).toBe('c5h');
-    expect(landingLineHoldPart(line(view({ mainRedHold: true })), false)).toBe('c5m');
-    expect(landingLineHoldPart(line(view({}, { head: null })), false)).toBe('c5n');
+  const empty: LandingLineView = { project: P, operatorPaused: true, mainRedHold: false, entries: [], order: { paused: true, by: ['operator'], order: [] } };
+  it('no state and none draw no marker', () => {
+    expect(landingMarkerOf(undefined)).toBeNull();
+    expect(landingMarkerOf({ kind: 'none' })).toBeNull();
   });
-  it('a pause on an empty line draws no summary: c0', () => {
-    const empty: LandingLineView = { project: P, operatorPaused: true, mainRedHold: false, entries: [], order: { paused: true, by: ['operator'], order: [] } };
-    expect(landingLineHoldPart(line(empty), false)).toBe('c0p');
+  it('a line says how many entries are in it, whatever its status or rows\' roles', () => {
+    expect(landingMarkerOf(line())).toBe('5 in the landing line');
+    expect(landingMarkerOf(line(many(1)))).toBe('1 in the landing line');
+    expect(landingMarkerOf(line(many(13)))).toBe('13 in the landing line');
+    expect(landingMarkerOf(line(paused(['operator'])))).toBe('5 in the landing line');
+    expect(landingMarkerOf(line(view({ mainRedHold: true })))).toBe('5 in the landing line');
   });
-  it('the named count stops at the cut: twelve is c12, thirteen and more are c12+ whatever their number', () => {
-    expect(landingLineHoldPart(line(many(1)), false)).toBe('c1r');
-    expect(landingLineHoldPart(line(many(12)), false)).toBe('c12r');
-    expect(landingLineHoldPart(line(many(13)), false)).toBe('c12+r');
-    expect(landingLineHoldPart(line(many(30)), false)).toBe('c12+r');
-    expect(landingLineHoldPart(line(many(13)), true)).toBe('13r');
+  it('an operator pause on an empty line says the line is paused', () => {
+    expect(landingMarkerOf(line(empty))).toBe('Landing line paused');
   });
-  it('a change of a row\'s role, wrapped text only, keeps the part (R8)', () => {
-    // #104 goes from in line to sent back (fix round 1, A1): its row changes role and the summary gains its short word,
-    // which may wrap the summary, and the rolled-up part stays the same (the note's "Not claimed" names that height).
-    const moved = view({ entries: [E101, E102, e(104, { afterIds: [1001], state: 'ejected', ejectionKind: 'new-head', ejections: 1 }), E107, E109] });
-    expect(card(view()).rows.find((r) => r.pr === 104)?.role).toBe('in-line');
-    expect(card(moved).rows.find((r) => r.pr === 104)?.role).toBe('ejected');
-    expect(card(moved).summary).not.toBe(card(view()).summary);
-    expect(card(moved).summary).toContain('#104 (sent back)');
-    expect(landingLineHoldPart(line(moved), false)).toBe(landingLineHoldPart(line(), false));
+  it('a stale line keeps the marker of the line it last read', () => {
+    expect(landingMarkerOf(landingCardStateOf(line(), fail(503, { ok: false, error: 'landing-fenced', recovery: 'restart' })))).toBe('5 in the landing line');
+  });
+  it('the hold part is the marker\'s presence: empty without one, one letter with one, whatever the line holds', () => {
+    expect(landingLineHoldPart(undefined)).toBe('');
+    expect(landingLineHoldPart({ kind: 'none' })).toBe('');
+    const parts = new Set([line(), line(many(1)), line(many(30)), line(empty), line(paused(['operator'])),
+      landingCardStateOf(line(), fail(503, { ok: false, error: 'landing-fenced', recovery: 'restart' }))].map((s) => landingLineHoldPart(s)));
+    expect([...parts]).toEqual(['m']);
+  });
+});
+
+// Desktop polish wave 218 (plan wave E2, the coordinator's ruling A): the overview card's Landing section draws the line
+// while it has something to say; before it has drawn one in the card's visit, nothing; once it has, it outlives an
+// emptied line for the rest of the visit, saying so.
+describe('the overview card\'s Landing section (wave 218)', () => {
+  const empty: LandingLineView = { project: P, operatorPaused: true, mainRedHold: false, entries: [], order: { paused: true, by: ['operator'], order: [] } };
+  it('a line draws the line, whether or not one was drawn before: entries, an operator pause on none, a stale read', () => {
+    const stale = landingCardStateOf(line(), fail(503, { ok: false, error: 'landing-fenced', recovery: 'restart' }));
+    for (const s of [line(), line(empty), stale]) {
+      expect(landingSectionDrawOf(s, false)).toBe('line');
+      expect(landingSectionDrawOf(s, true)).toBe('line');
+    }
+  });
+  it('before a line was drawn: nothing for unread and for none', () => {
+    expect(landingSectionDrawOf(undefined, false)).toBe('nothing');
+    expect(landingSectionDrawOf({ kind: 'none' }, false)).toBe('nothing');
+  });
+  it('after a line was drawn: an emptied line keeps the section, which says so', () => {
+    expect(landingSectionDrawOf({ kind: 'none' }, true)).toBe('emptied');
+    expect(landingSectionDrawOf(undefined, true)).toBe('emptied');
   });
 });
 
@@ -296,6 +297,35 @@ describe('the rolled-up summary (wave 192)', () => {
   });
   it('a pause on an empty line has no summary', () => {
     expect(card({ project: P, operatorPaused: true, mainRedHold: false, entries: [], order: { paused: true, by: ['operator'], order: [] } }).summary).toBeNull();
+  });
+});
+
+// Desktop polish wave 216 (overview card, plan wave E1): the open session's PR in its project's line, for the card's
+// Landing section: its row, and the summary that reads its role out first.
+describe('this session\'s PR in the line (wave 216)', () => {
+  it('landingRowOfPr: the session\'s PR found is its row, as the card draws it', () => {
+    const c = card(view());
+    expect(landingRowOfPr(c, 104)).toBe(c.rows.find((r) => r.pr === 104));
+    expect(landingRowOfPr(c, 104)?.role).toBe('in-line');
+    expect(landingRowOfPr(c, 101)?.role).toBe('head');
+  });
+  it('landingRowOfPr: a PR not in the line, and no PR, are null', () => {
+    expect(landingRowOfPr(card(view()), 999)).toBeNull();
+    expect(landingRowOfPr(card(view()), null)).toBeNull();
+    // An entry id is not a PR (ids are the PR plus 900).
+    expect(landingRowOfPr(card(view()), 1004)).toBeNull();
+  });
+  it('the summary reads the session\'s PR and its role first, then the line\'s summary unchanged', () => {
+    const c = card(view());
+    expect(landingSummaryFor(c, 104)).toBe(`This session's #104: in line. ${c.summary}`);
+    expect(landingSummaryFor(c, 101)).toBe(`This session's #101: next to land. ${c.summary}`);
+    expect(landingSummaryFor(c, 102)).toBe(`This session's #102: sent back for a fix round (its head moved). ${c.summary}`);
+  });
+  it('no PR, or one not in the line, leaves the summary exactly as today; an empty paused line still has none', () => {
+    const c = card(view());
+    expect(landingSummaryFor(c, null)).toBe(c.summary);
+    expect(landingSummaryFor(c, 999)).toBe(c.summary);
+    expect(landingSummaryFor(card({ project: P, operatorPaused: true, mainRedHold: false, entries: [], order: { paused: true, by: ['operator'], order: [] } }), 104)).toBeNull();
   });
 });
 

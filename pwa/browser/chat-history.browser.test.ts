@@ -17,7 +17,7 @@ import { appendFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page, type WebSocketRoute } from 'playwright-core';
-import { INSTRUMENT, OLDER_WORDS, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, OLDER_WORDS, PHOSPHOR, REFINED } from '@overlord/ui';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';
 
@@ -899,7 +899,11 @@ describe('a list that is only the reset row and its divider (follow-up A3)', () 
         }, resetKey);
         expect(before.top, 'the short list was scrolled').toBe(0);
         expect(resetTop, 'the reset row stood above the view before the press').toBeGreaterThanOrEqual(0);
-        expect(resetBottom, 'the reset row stood below the view before the press').toBeLessThanOrEqual(before.client);
+        // Half a pixel of slack: `client` is the scroller's `clientHeight`, which the browser rounds to a whole pixel, while
+        // the row's bottom is a fractional rectangle. A list held at its foot ends the row on the scroller's real bottom,
+        // so a pane of fractional height (Instrument at 390 since the session header became one line, overview card wave D:
+        // 638.25 against a `clientHeight` of 638) puts the row a quarter pixel "below" a view it ends exactly on.
+        expect(resetBottom, 'the reset row stood below the view before the press').toBeLessThanOrEqual(before.client + 0.5);
         expect(s.asked.length, 'a page was asked with no press').toBe(0);
         const index0 = await firstIndex();
         expect(index0, 'no row of the list was drawn').not.toBeNull();

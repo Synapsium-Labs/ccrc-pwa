@@ -4,7 +4,7 @@
 // refusal on the row in one sentence of its own. Nothing is retried, and no control writes storage.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, QuickConfirm, toast } from '@ccrc/ui';
+import { Button, QuickConfirm, toast } from '@overlord/ui';
 import {
   ACT_VERB, ACT_WORD, ANSWER_UNREAD_WORD, actDoneWord, confirmFor, controlName, controlsName, offersControl, refusalWord,
   type WorktreeControl,
@@ -80,7 +80,11 @@ export function WorktreeControls({ leaseId, worktree, controls, offer, nowMs, ge
   // F2: the row leaves holding the focus. The box is read now, as React removes it, not once at mount. The focus inside
   // this row's own open confirm (a modal: while it is open the focus is in it) counts as the box holding it (review 1626 F2),
   // and goes to the heading found now once the confirm's focus trap has gone, which would pull it back into the leaving
-  // panel; only if that heading is still drawn and the focus is then on the page or in that panel (review 1628 F1).
+  // panel; only if that heading is still drawn and the focus is then not yet placed: on the page, in that panel, or on the
+  // panel of an open sheet that holds the heading (review 1628 F1). That last is the sheet's own trap's landing: on a phone the
+  // details are in the overview card's modal sheet, and when the element holding the focus leaves, the sheet's trap can put
+  // the focus on its panel before this runs. The reader never chose that place, so it moves (review 4558, wave 217). A focus
+  // the reader put on a control stays theirs.
   useLayoutEffect(() => () => {
     if (holdsFocus()) { handOff(); return; }
     if (confirmable.current === null || !focusIn.current) return;
@@ -88,7 +92,9 @@ export function WorktreeControls({ leaseId, worktree, controls, offer, nowMs, ge
     const panel = document.activeElement?.closest('[role="dialog"]') ?? null;
     setTimeout(() => {
       const a = document.activeElement;
-      if (to?.isConnected === true && (a === null || a === document.body || panel?.contains(a) === true)) to.focus({ preventScroll: true });
+      if (to?.isConnected !== true) return;
+      const trapLanding = a instanceof HTMLElement && a.matches('[role="dialog"]') && a.contains(to);
+      if (a === null || a === document.body || panel?.contains(a) === true || trapLanding) to.focus({ preventScroll: true });
     }, 0);
   }, []);
   // Review 1624 F5: a refusal answers the act it was given; once the row offers something else, it is no longer true.

@@ -1,12 +1,17 @@
 // The console's places, derived (Overlord W1 home, Task 1): `placesFor` (the phone's order), `deskPlacesFor` (the desk bars)
 // and `phoneDoorsFit` (the phone bar at its width, plan question 13).
 import { describe, expect, it } from 'vitest';
-import type { DesignationState, HomeAnswer } from '../src/overlord/homePlace';
+import type { ConsentHome, DesignationState, HomeAnswer } from '../src/overlord/homePlace';
 import {
-  deskPlacesFor, FLEET_PLACE, OVERLORD_PLACE, PHONE_DOOR_FIT_PX, PHONE_DOOR_MIN_PX, phoneDoorsFit, placesFor, refinedDeskPlaces,
-  type Place,
+  deskPlacesFor as deskPlacesOf, FLEET_PLACE, OVERLORD_PLACE, PHONE_DOOR_FIT_PX, PHONE_DOOR_MIN_PX, phoneDoorsFit,
+  placesFor as placesOf, refinedDeskPlaces, type Place,
 } from '../src/lib/places';
 import { ROUTES } from '../src/lib/routes';
+
+/** The first wave's cases say nothing of the consent: they read it as not served, which keeps today's lists. */
+const placesFor = (shown: boolean, d: DesignationState, consent: ConsentHome = 'not-served') => placesOf(shown, d, consent);
+const deskPlacesFor = (shown: boolean, d: DesignationState, home: HomeAnswer, consent: ConsentHome = 'not-served') =>
+  deskPlacesOf(shown, d, home, consent);
 
 const TODAY = ['fleet', 'waiting', 'inbox', 'runs', 'accounts', 'docs'];
 /** The desk's places with no Overlord's door: today's less the fleet, with Flows, a desk place only (flows design 2026-11-19 §9). */
@@ -65,6 +70,31 @@ describe('deskPlacesFor (ruled F5, plan question 14)', () => {
   });
 });
 
+describe('the Overlord door with the start consent on (§4, "Its door")', () => {
+  const START_HOME: HomeAnswer = { place: 'overlord', why: 'start-consent' };
+  it('the phone draws the door with nothing bound, and a failed start; an unreadable designation draws none', () => {
+    expect(ids(placesFor(true, STATES.none, 'on'))).toEqual(['overlord', ...TODAY]);
+    expect(ids(placesFor(true, STATES['failed-start'], 'on'))).toEqual(['overlord', ...TODAY]);
+    expect(ids(placesFor(true, STATES.unmeasured, 'on'))).toEqual(TODAY);
+    expect(ids(placesFor(false, STATES.none, 'on'))).toEqual(TODAY);
+  });
+  it('with the consent off, unmeasured or not served the list is today\'s', () => {
+    for (const c of ['off', 'unmeasured', 'not-served'] as const) {
+      expect(ids(placesFor(true, STATES.none, c))).toEqual(TODAY);
+      expect(ids(placesFor(true, STATES.bound, c))).toEqual(['overlord', ...TODAY]);
+    }
+  });
+  it('the desk gains its Fleet door while the home is the Throne Room, so the wordmark leads there', () => {
+    expect(ids(deskPlacesFor(true, STATES.none, START_HOME, 'on'))).toEqual(['overlord', FLEET_PLACE, ...DESK_TODAY]);
+    expect(ids(deskPlacesFor(true, STATES['failed-start'], START_HOME, 'on'))).toEqual(['overlord', FLEET_PLACE, ...DESK_TODAY]);
+  });
+  it('the desk has no Fleet door when the rung is off, or the consent is not on', () => {
+    expect(ids(deskPlacesFor(true, STATES.none, { place: 'fleet', why: 'rung-off' }, 'on'))).toEqual(['overlord', ...DESK_TODAY]);
+    expect(ids(deskPlacesFor(true, STATES.none, HOME_NONE, 'off'))).toEqual(DESK_TODAY);
+    expect(ids(deskPlacesFor(false, STATES.none, START_HOME, 'on'))).toEqual(DESK_TODAY);
+  });
+});
+
 describe('refinedDeskPlaces (below 1200 px the bar leaves Flows off, with or without the Overlord, D-9209)', () => {
   const NO_FLOWS = DESK_TODAY.filter((id) => id !== 'flows');
   it("leaves Flows off a crowded bar while the Overlord's door leads", () => {
@@ -113,5 +143,12 @@ describe('phoneDoorsFit (plan question 13)', () => {
     expect(ids(phoneDoorsFit(200, eight))).toEqual(['overlord', 'fleet', 'waiting']);
     expect(ids(phoneDoorsFit(250, eight))).toEqual(['overlord', 'fleet', 'waiting', 'inbox']);
     expect(ids(phoneDoorsFit(88, seven))).toEqual(['fleet']);
+  });
+});
+
+describe('the Throne Room on the phone bar (the rebrand to Overlord, design §3)', () => {
+  it('its title names the place, and the phone bar says its short word, which fits a seventh of a phone', () => {
+    expect(ROUTES.find((r) => r.id === OVERLORD_PLACE.id)?.title).toBe('Throne Room');
+    expect(OVERLORD_PLACE.short).toBe('Throne');
   });
 });

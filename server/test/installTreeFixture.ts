@@ -56,6 +56,10 @@ export const TREE_FILES = [
   // D-7298: the `ccrc test` wrapper, which doctor's closing `test-slice` check asks for the slice and
   // the queue (`$CCRC_HERE/ccrc-test --status`). A real tree has it: `_inst_tree` rsyncs `ccd/` whole.
   'ccd/ccrc-test',
+  // `ccrc setup`'s body (wave 9): `ccrc` execs it from beside itself. A real tree has it: `ccd/` is rsynced whole.
+  'ccd/ccrc-setup',
+  // `ccrc sizing`'s body (wave 3, D-9467): `ccrc` execs it from beside itself, as it does `ccrc-setup`.
+  'ccd/ccrc-sizing',
   // D-7354, D-7360: the graph resolver, which `ccrc install`/`update` (the sweep units' renderers and the store's
   // creation) and `ccrc uninstall` (the marked store) source from beside ccrc. A real tree has it: `ccd/` is rsynced whole.
   'ccd/graph-resolve',
@@ -119,6 +123,10 @@ export const TREE_FILES = [
   // The Anthropic arm's pure rules (model-class Anthropic arm A2): `deploy/models-op.mjs` imports them at load too.
   'shared/model-aliases.mjs',
   'shared/model-suggest.mjs',
+  // The sizing op (effortless install wave 2): `_inst_sizing` runs `deploy/sizing-op.mjs write` from the placed tree,
+  // and the op imports the decider at load, so a tree without either fails the step for a fixture reason.
+  'deploy/sizing-op.mjs',
+  'shared/sizing.mjs',
   // The roster SEED `_inst_roster` places on a box that has none. The
   // realistic "the operator already has a roster" fixture is no repo file any
   // more — the shipped five-account migration roster left the tree with the
@@ -194,6 +202,12 @@ export const TREE_FILES = [
   'ccd/lib/door.sh',
   // Its seventh library (the model-class Anthropic arm): read, pinned and published exactly as the others.
   'ccd/lib/model-aliases.sh',
+  // Its eighth library (effortless install wave 5), the private Node: ccd pins and loads it as the others, and ccd/ccrc
+  // loads it at the top for `_pn_resolve` and the install's helpers. The shim `_inst_bins` places and the pin the
+  // install reads ride with it.
+  'ccd/lib/private-node.sh',
+  'ccd/ccrc-node',
+  'deploy/node-pin.conf',
   // The door program (plan question 2): read with `read_regular`, pinned (`__CCD_DOOR_SHA256`) and published beside the body by the same installer.
   'ccd/door-process.mjs',
   'ccd/ccd-cap-scopes',
@@ -229,6 +243,8 @@ export const TREE_FILES = [
   // role but server; without it `_inst_atomic` dies naming a source the tree
   // does not carry.
   'ccd/ccrc-api',
+  // The second names' one decider (rebrand phase 3 PR B), which `_inst_bins` runs last; without it the step degrades.
+  'ccd/ccrc-second-names',
   // The pane-scope sweep (session-continuity wave 4), shipped by `_inst_bins` on
   // the same non-Darwin, every-ROLE arm as the reaper above.
   'ccd/ccd-scope-sweep',
@@ -265,6 +281,8 @@ export const TREE_FILES = [
   'ccd/lib/launch-profiles.json',
   // The ccrc package's one definition (Kit W2); `_inst_kit_ccrc` reads it from the placed tree and refuses without it.
   'ccd/lib/kit-ccrc.json',
+  // The package's program it names under `bin` (Kit W4, Task 11): `_inst_kit_ccrc` copies it into the package and refuses without it.
+  'ccd/kit/ccrc-mcp.mjs',
   // The Overlord's constitution (W1 sandbox); `_inst_files` places it under `.cc-sessions/lib`.
   'ccd/lib/overlord-constitution.md',
   // The transcript reader ccd and the doctor load with `jq -L` (ARCH-65); `_inst_files` places it under `.cc-sessions/lib`.

@@ -1,15 +1,18 @@
 // Names in chat open their objects (chat reading Task L, D-8062; spec 2026-11-06 section 4), in a real Chrome over the
 // production build, at 1280 and 390 in Refined. One assistant message names a run, an item, a document and a PR. Following
 // `run 1527` opens that run's page (`/runs/1527`); `item 340` opens the item; the document path
-// opens the Docs reader in the same tab, at every width, at the session's branch (`?ref=ws/one`); `#651` opens a new page with
-// no opener. The jsdom suites
+// opens the Docs drawer over the session, at every width, at the session's branch (`?ref=ws/one`), with the session's own
+// address unmoved (session drawer wave 2; `docs-drawer.browser.test.ts` holds the drawer's own proof); `#651` opens a new page
+// with no opener. The jsdom suites
 // (test/chat-links.test.tsx, chat-refs.test.ts, runs-open.test.tsx) pin the markup and the decisions; this file holds the
 // whole path through the shell's router, its pane reset and a real popup. Names are neutral: the repository is public.
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/chat-links.browser.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
+import { DOCS_RESPONSE_HEADERS } from '../../shared/docs';
+import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type DistServer, type OpenedApp } from './app';
 
@@ -170,28 +173,56 @@ for (const width of [1280, 390]) {
       }
     });
 
-    // A document opens in place at every width (native Docs reader wave 73: an ordinary Docs link stays in its tab; the one
-    // way to a browser tab is the reader's explicit Open in browser). The console moves to the reader at the session's
-    // branch, and no page opens.
-    it('a document path opens the Docs reader at the session\'s branch', async () => {
+    // A plain click on a document in a session opens the Docs drawer over it, at every width (session drawer wave 2: the
+    // session's own address is unmoved, the drawer is one history entry on it, and no page opens; the one way to a browser tab is
+    // the reader's explicit Open in browser). The drawer reads the document at the session's branch.
+    it('a document path opens the Docs drawer over the session at the session\'s branch', async () => {
       const { ctx, page } = await openChat(width);
       try {
-        const a = link(page, 'docs/superpowers/specs/2026-11-06-x-design.md');
-        expect(await a.getAttribute('href')).toBe('/docs/project-a/specs/2026-11-06-x-design.md?ref=ws/one');
+        const file = '2026-11-06-x-design.md';
+        const text = '# X design\n\nA short document.\n';
+        const tree = treeOk({ entries: [entry('specs', file, { committed: { kind: 'file', blob: 'b'.repeat(40), size: Buffer.byteLength(text) } })] });
+        await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
+          const payload = new URL(route.request().url()).pathname.endsWith('/tree') ? treeResponse(tree) : {
+            ok: true, contentClass: 'markdown', from: 'ccd', show: {
+              v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: 'specs', path: file,
+              size: Buffer.byteLength(text), sha256: 'b'.repeat(64), encoding: 'utf8', text, commit: COMMIT_A, blob: 'b'.repeat(40), onRef: 'contains',
+            },
+          };
+          await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
+        });
+        const a = link(page, `docs/superpowers/specs/${file}`);
+        const at = `/docs/project-a/specs/${file}?ref=ws/one`;
+        expect(await a.getAttribute('href')).toBe(at);
         await a.scrollIntoViewIfNeeded();
+        const before = await page.evaluate(() => ({ href: location.href, length: history.length }));
         const opened: Page[] = [];
         ctx.on('page', (p) => { opened.push(p); });
         await a.click();
-        await page.waitForFunction(() => location.pathname.startsWith('/docs/'), undefined, { timeout: 20_000 });
-        await page.locator('.docs-screen').waitFor({ timeout: 20_000 });
-        expect(await here(page), 'this tab is at the document, at the session\'s branch').toBe('/docs/project-a/specs/2026-11-06-x-design.md?ref=ws/one');
+        await page.locator('[data-sheet-stops]').waitFor({ timeout: 20_000 });
+        await page.waitForFunction(() => document.querySelector('.docs-drawer .docs-reader iframe') !== null
+          && document.querySelector('.docs-drawer .doc-formatting') === null, undefined, { timeout: 90_000 });
+        expect(await page.getByRole('dialog', { name: file }).count(), 'a dialog named by the document').toBe(1);
+        const now = await page.evaluate(() => ({ href: location.href, length: history.length }));
+        expect(now.href, 'this tab\'s address is unmoved: still the session').toBe(before.href);
+        expect(await here(page)).toBe(`/s/${SESSION.id}`);
+        expect(now.length, 'the drawer is one entry on it').toBe(before.length + 1);
+        expect(await page.locator('.chat').count(), 'the session stays mounted under it').toBe(1);
+        // The drawer's document and branch: the Open in browser anchor's address (in Page details on a compact head).
+        const open = page.locator('[data-sheet-stops]').getByRole('link', { name: /^Open in browser/ });
+        if (width < 600) {
+          await page.locator('[data-sheet-stops] .docs-head.docs-one-bar').waitFor({ timeout: 60_000 });
+          if (await open.count() === 0) await page.locator('[data-sheet-stops] .docs-head .docs-title').click();
+        }
+        await open.waitFor({ state: 'visible', timeout: 30_000 });
+        expect(await open.getAttribute('href'), 'the document, at the session\'s branch').toBe(at);
         await page.waitForTimeout(500);
         expect(opened, 'no page opened').toHaveLength(0);
         expect(ctx.pages(), 'one page in the context').toHaveLength(1);
       } finally {
         await ctx.close();
       }
-    });
+    }, 120_000);
 
     it('a held small run and a cleared item link through the ids the console holds', async () => {
       const { ctx, page, errors } = await openHeld(width);

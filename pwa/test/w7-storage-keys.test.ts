@@ -3,6 +3,13 @@
 // (census-w7); each is driven through its own read and write, and `Storage`'s three methods are recorded, so
 // the keys are what the code touches, not text it holds. C7l moves every owner onto one storage port; every key here
 // stays byte-identical (a renamed key loses a device's remembered choice).
+//
+// ONE DELIBERATE RENAME, and its cost: the character's device copy moved from `ccrc-character` to `ccrc-character-v2`
+// at the rebrand to Overlord (departure `device-copy-real-choice-only`), because the older build's copy held the Orb for
+// people who never chose. The old key is RETIRED: boot removes it, nothing reads it, and the check at the end of this file
+// reds when any module writes it. The accepted cost (the coordinator's ruling on review 4408 F3): a person who chose the
+// Orb, on a device that ran the older build, sees the Dark Lord on every surface that draws the character (the first
+// signed-in paint, the standalone splash, Settings, every offline boot) until the first successful read on that device.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -11,13 +18,15 @@ import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { fleetSession } from './fleetFixture';
 import { loadFolded, loadRollupPrefs, saveFolded, saveRollupPrefs } from '../src/fleet/foldState';
+import { foldsFor, rememberFold } from '../src/ledgers/workTreeFolds';
 import { dismissRelease, readDismissed, resetDismissalForTests } from '../src/fleet/releaseDismissal';
 import { setStripExpanded, useStripExpanded } from '../src/fleet/stripExpanded';
-import { inspectorHidden, resetInspectorChoiceForTests, setInspectorHidden } from '../src/inspector/inspectorShown';
 import { loadMark, saveMark } from '../src/lib/notifymark';
 import { forgetWaitingSnapshot, loadFleetSnapshot, loadWaitingSnapshot, saveFleetSnapshot, saveWaitingSnapshot } from '../src/lib/offline';
 import { ack, loadAcks } from '../src/lib/seen';
-import { CHARACTER_STORAGE_KEY, initCharacter, setCharacter } from '../src/lib/character';
+import {
+  CHARACTER_NAMES_STORAGE_KEY, CHARACTER_STORAGE_KEY, initCharacter, resetCharacterForTests, RETIRED_CHARACTER_KEYS, setCharacter,
+} from '../src/lib/character';
 import { rememberSkin, storedSkin } from '../src/lib/skin';
 import { rememberTheme, storedTheme } from '../src/lib/theme';
 import { readViewOverride, writeViewOverride } from '../src/session/drawerView';
@@ -30,9 +39,16 @@ import { BRIDGE_LIMITS } from '@synapsium-labs/pinax-lib/frame';
 import { readerDocKey } from '../src/docs/reader/policy';
 import { NO_READER_PLACES, READER_TURN_STORAGE_KEY, useReaderMode } from '../src/docs/useReaderMode';
 import { READER_STORE_PREFIX } from '../src/lib/readerLimits';
+import { readSectionFolded, resetSectionFoldsForTests, SECTION_FOLDS_KEY, useSectionFold } from '../src/inspector/sectionFold';
+
+/** Keys a retired owner wrote and no module may write or spell again: the inspector's stored choice (session overview
+ *  card wave F). Its owner is gone, so the source scan below expects no file at all to spell it. */
+const RETIRED_KEYS_NO_OWNER = ['ccrc-inspector'] as const;
 
 /** Every key any owner touched in this file. */
 const ALL = new Set<string>();
+/** Every key any owner WROTE (`setItem`) in this file: a retired key must never be among them. */
+const WRITTEN = new Set<string>();
 
 /** The keys `Storage` was asked for while `fn` ran, sorted and de-duplicated (the real storage answers). */
 async function keysTouched(fn: () => void | Promise<void>): Promise<string[]> {
@@ -41,6 +57,7 @@ async function keysTouched(fn: () => void | Promise<void>): Promise<string[]> {
     const orig = Storage.prototype[m];
     return vi.spyOn(Storage.prototype, m).mockImplementation(function (this: Storage, ...args: unknown[]) {
       keys.add(String(args[0]));
+      if (m === 'setItem') WRITTEN.add(String(args[0]));
       return (orig as (...a: unknown[]) => unknown).apply(this, args) as never;
     });
   });
@@ -58,6 +75,9 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
   it('fleet/foldState.ts', async () => {
     expect(await keysTouched(() => { saveFolded(new Set(['project-a'])); loadFolded(); saveRollupPrefs(loadRollupPrefs()); })).toEqual(['ccrc.fleet-folded.v1', 'ccrc.fleet-rollup.v1']);
   });
+  it('ledgers/workTreeFolds.ts (the programme Work map tree\'s folds, desktop polish wave 234)', async () => {
+    expect(await keysTouched(() => { rememberFold('prog-a', 'epic:epic-a', false); foldsFor('prog-a'); })).toEqual(['ccrc.programme-folds.v1']);
+  });
   it('fleet/stripExpanded.ts (the desk strip\'s choice: a write, then a read; a phone reads nothing)', async () => {
     expect(await keysTouched(() => {
       setStripExpanded(true);
@@ -70,12 +90,6 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
   it('fleet/releaseDismissal.ts', async () => {
     resetDismissalForTests();
     expect(await keysTouched(() => { dismissRelease('v1.2.3'); readDismissed(); })).toEqual(['ccrc-release-dismissed']);
-  });
-  it('inspector/inspectorShown.ts (the per-device choice: a write, then a read on a fresh page)', async () => {
-    resetInspectorChoiceForTests();
-    expect(await keysTouched(() => { setInspectorHidden(true); resetInspectorChoiceForTests(); inspectorHidden(); })).toEqual(['ccrc-inspector']);
-    expect(window.localStorage.getItem('ccrc-inspector')).toBe('hidden');
-    resetInspectorChoiceForTests();
   });
   it('turn: the storage key is in the census and written in one place', async () => {
     // Driven through the hook itself: a read as it starts, and the write its `setTurn` makes. The key is the census's, byte for byte.
@@ -114,10 +128,12 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
   it('lib/skin.ts', async () => {
     expect(await keysTouched(() => { rememberSkin('auto'); storedSkin(); })).toEqual(['ccrc-skin']);
   });
-  it('lib/character.ts', async () => {
+  it('lib/character.ts (its retired key, the older builds\' copy, is removed at boot; the names copy is read for the first paint)', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-    expect(await keysTouched(() => { setCharacter('orb'); initCharacter(); })).toEqual([CHARACTER_STORAGE_KEY]);
-    expect(CHARACTER_STORAGE_KEY).toBe('ccrc-character');
+    expect(await keysTouched(() => { setCharacter('orb'); initCharacter(); }))
+      .toEqual(['ccrc-character', CHARACTER_NAMES_STORAGE_KEY, CHARACTER_STORAGE_KEY]);
+    expect(CHARACTER_STORAGE_KEY).toBe('ccrc-character-v2');
+    expect(CHARACTER_NAMES_STORAGE_KEY).toBe('ccrc-character-names-v1');
   });
   it('lib/theme.ts', async () => {
     expect(await keysTouched(() => { rememberTheme('system'); storedTheme(); })).toEqual(['ccrc-theme']);
@@ -130,6 +146,18 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
     const visit = new Map<HeightBucket, readonly MeasuredRow[]>([['user', [row(1), row(2), row(3), row(4)]]]);
     expect(await keysTouched(() => { rememberRows(visit, rememberedRows(window.localStorage), window.localStorage); rememberedRows(window.localStorage); }))
       .toEqual(['ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2']);
+  });
+  it('inspector/sectionFold.ts (the overview card\'s section folds: a read, the write a toggle makes, a read back)', async () => {
+    resetSectionFoldsForTests();
+    expect(SECTION_FOLDS_KEY).toBe('ccrc-overview-folds');
+    expect(await keysTouched(() => {
+      const { result, unmount } = renderHook(() => useSectionFold('helpers'));
+      act(() => { result.current[1](); });
+      unmount();
+      readSectionFolded('helpers');
+    })).toEqual(['ccrc-overview-folds']);
+    expect(JSON.parse(window.localStorage.getItem('ccrc-overview-folds') ?? 'null')).toEqual({ helpers: 'open' });
+    resetSectionFoldsForTests();
   });
   it('skins/instrument/FleetTable.tsx (the group-mode toggle: its read, and the write a tap makes)', async () => {
     vi.spyOn(api, 'fleetHealth').mockReturnValue(new Promise(() => {}));
@@ -151,11 +179,76 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
 describe('every key, across the owners above, as one sorted list', () => {
   it('the literal list (the union of the rows above)', () => {
     expect([...ALL].sort()).toEqual([
-      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-fleet-group', 'ccrc-inspector', 'ccrc-reader-turn', 'ccrc-release-dismissed',
-      'ccrc-skin', 'ccrc-theme',
+      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-character-names-v1', 'ccrc-character-v2', 'ccrc-fleet-group', 'ccrc-overview-folds', 'ccrc-reader-turn',
+      'ccrc-release-dismissed', 'ccrc-skin', 'ccrc-theme',
       'ccrc.drawer-view.v1', 'ccrc.fleet-folded.v1', 'ccrc.fleet-rollup.v1', 'ccrc.fleet-snapshot.v1',
-      'ccrc.waiting-snapshot.v1', 'ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2', 'ccrc:notify:v1', 'ccrc:seen:v1',
+      'ccrc.programme-folds.v1', 'ccrc.waiting-snapshot.v1', 'ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2', 'ccrc:notify:v1', 'ccrc:seen:v1',
     ]);
+  });
+});
+
+// The rebrand to Overlord (review 4408 F4): a RETIRED key is recorded as retired, not merely touched. Boot removes it and
+// nothing reads it; these cases red when anything writes it again: a writer on any path this file drives (every owner
+// above), a writer on any of the character store's own writing paths, or a file that spells it outside the retirement list.
+describe('retired keys stay retired', () => {
+  it('no owner above wrote a retired key on any path this file drove', () => {
+    expect(WRITTEN.has(CHARACTER_STORAGE_KEY), 'the writes were recorded').toBe(true);
+    for (const k of [...RETIRED_CHARACTER_KEYS, ...RETIRED_KEYS_NO_OWNER]) expect(WRITTEN.has(k), k).toBe(false);
+  });
+
+  it('a key whose owner retired is spelled by no source file at all (the inspector\'s choice, wave F)', () => {
+    const SRC = path.join(__dirname, '..', 'src');
+    const sources = (readdirSync(SRC, { recursive: true }) as string[])
+      .filter((f) => /\.(ts|tsx)$/.test(f))
+      .map((f) => ({ file: f.split(path.sep).join('/'), text: readFileSync(path.join(SRC, f), 'utf8') }));
+    for (const k of RETIRED_KEYS_NO_OWNER) {
+      const literal = new RegExp(`['"\`]${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`, 'g');
+      const spelled = sources.flatMap((s) => [...s.text.matchAll(literal)].map(() => s.file));
+      expect(spelled, `${k}: spelled by no module`).toEqual([]);
+    }
+  });
+
+  it("the character store's every writing path writes the new key and never a retired one", async () => {
+    const settle = async (): Promise<void> => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+    const run = async (get: unknown, post: { status: number; body: unknown }, press: 'orb' | 'dark-lord'): Promise<void> => {
+      resetCharacterForTests();
+      vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => new Response(
+        JSON.stringify(init?.method === 'POST' ? post.body : get),
+        { status: init?.method === 'POST' ? post.status : 200, headers: { 'content-type': 'application/json' } },
+      )));
+      window.localStorage.setItem(CHARACTER_STORAGE_KEY, 'orb');
+      initCharacter();
+      await settle();
+      setCharacter(press);
+      await settle();
+      vi.unstubAllGlobals();
+    };
+    const written = new Set<string>();
+    const orig = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      written.add(k);
+      orig.call(this, k, v);
+    });
+    try {
+      // A real choice answered, then a press answered; a never-chosen answer, then a press refused.
+      await run({ character: 'orb', updatedAt: 5 }, { status: 200, body: { character: 'dark-lord', updatedAt: 6 } }, 'dark-lord');
+      await run({ character: 'dark-lord', updatedAt: 0 }, { status: 400, body: { ok: false, error: 'bad-request' } }, 'orb');
+    } finally { spy.mockRestore(); resetCharacterForTests(); }
+    expect(written.has(CHARACTER_STORAGE_KEY)).toBe(true);
+    for (const k of RETIRED_CHARACTER_KEYS) expect(written.has(k), k).toBe(false);
+  });
+
+  it('no source file spells a retired key but the retirement list itself', () => {
+    const SRC = path.join(__dirname, '..', 'src');
+    const sources = (readdirSync(SRC, { recursive: true }) as string[])
+      .filter((f) => /\.(ts|tsx)$/.test(f))
+      .map((f) => ({ file: f.split(path.sep).join('/'), text: readFileSync(path.join(SRC, f), 'utf8') }));
+    expect(RETIRED_CHARACTER_KEYS.length).toBeGreaterThan(0);
+    for (const k of RETIRED_CHARACTER_KEYS) {
+      const literal = new RegExp(`['"\`]${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`, 'g');
+      const spelled = sources.flatMap((s) => [...s.text.matchAll(literal)].map(() => s.file));
+      expect(spelled, `${k}: spelled once, in the retirement list`).toEqual(['lib/character.ts']);
+    }
   });
 });
 

@@ -14,7 +14,7 @@ import type { ReadState } from './readState';
 
 /** One sentence per cause of Table 7.5a (`LADDER_CAUSE_MAP`), in the operator's words. */
 export const ladderCauseWords: Readonly<Record<LadderCause, string>> = {
-  'generation-degraded': 'A generation of the Overlord degraded',
+  'generation-degraded': 'A generation of The Overlord degraded',
   'off-model': 'A generation ran on a model other than the designated one',
   'rung-word-missing': 'Your rung is above what this server advertises',
   'shared-user': 'The server shares its user with other work',
@@ -67,6 +67,16 @@ export function effectWords(effect: LadderEffect): string {
 const RUNG_LABEL: Readonly<Record<string, string>> = { off: 'Off', chat: 'Chat', advise: 'Advise', full: 'Full' };
 /** A rung's label: the known ones capitalised, one this build does not know raw. */
 export const rungLabel = (rung: string): string => (has(RUNG_LABEL, rung) ? RUNG_LABEL[rung]! : rung);
+
+/** Each latch that holds the rung, for the Throne Room's readiness line (Overlord wave 299): a `binding` row of kind `latch`, by
+ *  its cause, in the read's order, with its sentence. A condition that binds is not a latch and has no Clear, so it is not here;
+ *  a read that is not an answer holds none (the place says nothing it cannot read, and Pause stays). */
+export function latchHoldsOf(ladder: ReadState<LadderWire>): readonly { readonly cause: string; readonly text: string }[] {
+  if (ladder.state !== 'answered' && ladder.state !== 'stale') return [];
+  return ladder.value.binding
+    .filter((b) => b.kind === 'latch')
+    .map((b) => ({ cause: b.cause, text: `${causeWords(b.cause).text}: it holds the rung at ${rungLabel(b.cap)}.` }));
+}
 
 /** Is moving from `current` to `to` a raise? A raise goes through the step-up and a lowering does not (plan "Authority"). A rung
  *  either side of which this build does not know is a raise: the safe direction, since the step-up door asks the server's gate

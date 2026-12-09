@@ -1,19 +1,26 @@
 // Delegation broker wave 5, PR10 (Task 5.10.2): a project card over one `delegation` frame, with `fetch` stubbed, for the
 // worktree controls. Neither `pwa/test/project-card.test.tsx` nor the visibility release has these helpers, so the plan's
-// three live here: `renderCard(world, { fetch })` draws `ProjectCard` over `fleetTree` and `withRunBinding`, exactly as
-// project-card.test.tsx's delegation renders do, with both delegation groups open; `worldWithLease(over)` is a world whose
+// three live here: `renderCard(world, { fetch })` draws the session's worktree rows over the frame, with the worktree
+// section open; `worldWithLease(over)` is a world whose
 // frame holds one worktree row (`delegationFixture`'s `lease`, a newer server's: it carries a disposition and an expiry,
 // with `over` applied last, so a test can drop them); `okJson(body)` is a `Response` with status 200 and that JSON.
 // `cardElement(world)` is the card itself, with the app's toast host, for a `rerender` to a changed frame.
 // Neutral names only (`project-a`, `coord-a`, `worker-a`). A test that calls `renderCard` unstubs globals after itself.
+//
+// Since desktop polish wave 231 (spec 2026-11-29 §2.8) the rows are the overview card's Worktrees section's, not the Session
+// section's details: `cardElement` draws that section inside an overview card (`#overview`, the focus's last resort), its
+// fold opened first (it is folded by default).
 import { render, type RenderResult } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { vi } from 'vitest';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { DelegationLeaseWire, DelegationProjectionWire, FleetSession } from '../../shared/api';
-import { SessionWorktrees } from '../src/session/SessionWorktrees';
+import { WorktreesSection } from '../src/inspector/WorktreesSection';
+import { setSectionFolded } from '../src/inspector/sectionFold';
 import { readDelegation } from '../src/fleet/delegationWords';
+import { sessionFacts } from '../src/fleet/sessionFacts';
 import { worktreeSidesKey, worktreesOf } from '../src/fleet/sessionWorktrees';
+import { sessionHeaderView } from '../src/session/sessionHeaderView';
 import { fleetSession } from './fleetFixture';
 import { frame, lease } from './delegationFixture';
 
@@ -39,13 +46,21 @@ export const okJson = (body: unknown, status = 200): Response =>
 
 export type CardFetch = (url: string, init?: RequestInit) => Response | Promise<Response>;
 
-/** `coord-a`'s details' worktree section over `world` (D-8782: the worktrees moved from the fleet list's rows to the session's
- *  details), with the app's toast host beside it. */
+/** The overview card's Worktrees section for `world`'s own session (`self`, else `coord-a`), as the session screen draws it,
+ *  with the app's toast host beside it. A `self` the list does not carry (an offline coordinator's own page) is drawn from a
+ *  row of its own. */
 export function cardElement(world: CardWorld): ReactElement {
+  setSectionFolded('worktrees', false);
   const w = readDelegation(world.frame);
   const self = world.self ?? 'coord-a';
   const key = worktreeSidesKey(self, w, world.sessions);
-  return <><div className="chat-facts" tabIndex={-1}><SessionWorktrees worktrees={worktreesOf(w.leases, key)} project="project-a" nowMs={CARD_NOW} /></div><ToastHost /></>;
+  const session = world.sessions.find((s) => s.id === self) ?? fleetSession({ ...COORD_A, id: self, name: self });
+  const view = sessionHeaderView({
+    session, status: session.status, statusUpdatedAt: null, now: CARD_NOW, finePointer: true, repo: null, programme: null,
+    queuedField: null, facts: sessionFacts({ session, now: CARD_NOW, worktrees: worktreesOf(w.leases, key) }),
+    fallback: { title: self, crumb: 'project-a', wrapper: session.wrapper },
+  });
+  return <><section id="overview"><WorktreesSection view={view} /></section><ToastHost /></>;
 }
 
 /** The card over `world`, with `fetch` answering through `opts.fetch` (by default a 500, so a test that did not expect a

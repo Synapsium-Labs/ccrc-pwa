@@ -7,7 +7,7 @@
 // `laneArmLive`). Every other read (a token this build does not know, a lost row, a read that failed, a gated row) is
 // shadow, so doubt never arms a lane.
 import {
-  LANE_ARM_LANES, LANE_ARM_MARKER, LANE_ARM_TEXT, ROSTER_CARD_LANE, ROSTER_CARD_SHADOW_LOG, isLaneArmChoice, isLaneArmImport, isLaneArmLane,
+  LANE_ARM_CONFIRM_MAX, LANE_ARM_LANES, LANE_ARM_MARKER, LANE_ARM_RECORD_MIN, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT, ROSTER_CARD_LANE, isLaneArmChoice, isLaneArmImport, isLaneArmLane,
   laneArmGate, laneArmLive,
   type LaneArmChoice, type LaneArmConfirmRequired, type LaneArmImport, type LaneArmLane, type LaneArmQuizPending, type LaneArmQuizTick, type LaneArmQuizView,
   type LaneArmRequest, type LaneArmRowView, type LaneArmView,
@@ -81,11 +81,14 @@ export function rosterCardFieldOf(read: LaneArmRead): LaneArmChoice | null {
 }
 
 /** The shadow record a row's card names, where it has one. */
-export const laneArmShadowLog = (lane: LaneArmLane): string | null => (lane === ROSTER_CARD_LANE ? ROSTER_CARD_SHADOW_LOG : null);
+export const laneArmShadowLog = (lane: LaneArmLane): string | null => LANE_ARM_SHADOW_LOGS[lane];
 
 /** The key a Live confirm binds: the row's stored choice and write time as the server read them. A write in between
  *  changes it, so a sheet opened over an older row is asked again with the newer facts. */
 export const laneArmConfirmKey = (row: LaneArmRowView): string => `${row.lane}:${row.stored}:${row.updatedAt ?? 'none'}`;
+
+/** The detail of an unreadable row whose read gave none, written once: the door's refusal and a switch item's raise say it. */
+export const LANE_ARM_UNREADABLE_DETAIL = 'the row could not be read';
 
 /** The POST's body, read: `{lane, choice}` plus an optional string `confirm`, and nothing else. */
 export function decideLaneArmBody(body: unknown):
@@ -96,13 +99,18 @@ export function decideLaneArmBody(body: unknown):
   const keys = Object.keys(b);
   if (keys.some((k) => k !== 'lane' && k !== 'choice' && k !== 'confirm')) return refuse;
   if (!isLaneArmLane(b.lane) || !isLaneArmChoice(b.choice)) return refuse;
-  if (b.confirm !== undefined && (typeof b.confirm !== 'string' || b.confirm.length === 0 || b.confirm.length > 200)) return refuse;
+  if (b.confirm !== undefined && (typeof b.confirm !== 'string' || b.confirm.length === 0 || b.confirm.length > LANE_ARM_CONFIRM_MAX)) return refuse;
   return { ok: true, request: { lane: b.lane, choice: b.choice, ...(b.confirm === undefined ? {} : { confirm: b.confirm }) } };
 }
 
 /** Whether the replay quiz's baseline row exists (`continuity/quizStore.ts#quizBaselineRead`), or the read failed: never
  *  folded into `exists: false`. Declared here, by its consumer. */
 export type LaneArmBaseline = { readonly ok: true; readonly exists: boolean } | { readonly ok: false; readonly detail: string };
+
+/** The count of a floored row's shadow record (`LANE_ARM_RECORD_MIN`; Kit wave 15, plan `2026-12-03-kit-flows-engine-live.md`
+ *  Decision 4): for `flows-engine`, the shadow rows whose recorded verdict is a send (`flowsStore.ts#countShadowSends`), or why
+ *  it could not be read, which refuses as unreadable and is never folded into zero. Declared here, by its consumer. */
+export type LaneArmRecordCount = { readonly ok: true; readonly value: number } | { readonly ok: false; readonly detail: string };
 
 /** The POST's verdict, in the collector door's order, after one of its own: Live is refused while the row's gate stands
  *  (review 2003 F3: the lane cannot go live yet, whoever asks); Live is refused while sign-in is dark (arming needs a
@@ -115,6 +123,7 @@ export type LaneArmPostVerdict =
   | { readonly kind: 'sign-in-unarmed' }
   | { readonly kind: 'unreadable'; readonly detail: string }
   | { readonly kind: 'baseline-missing' }
+  | { readonly kind: 'shadow-record-short'; readonly count: number; readonly min: number }
   | { readonly kind: 'confirm'; readonly body: LaneArmConfirmRequired }
   | { readonly kind: 'write'; readonly lane: LaneArmLane; readonly choice: LaneArmChoice };
 
@@ -122,13 +131,25 @@ export type LaneArmPostVerdict =
  *  waits for the replay quiz's baseline (an unreadable baseline refuses as unreadable, never as missing). The card's door and
  *  the coordinator's both ask it, so a new rule here reaches both; what stays apart is legitimately different: the card asks
  *  a signed-in operator and a confirm key, the coordinator's door is reached only after the box token, attribution and
- *  ownership, and refuses every row the baseline does not gate. */
-function laneArmRowRefusal(lane: LaneArmLane, row: LaneArmRowView, live: boolean, baseline: LaneArmBaseline):
-  { readonly kind: 'unreadable'; readonly detail: string } | { readonly kind: 'baseline-missing' } | null {
-  if (row.stored === 'unreadable') return { kind: 'unreadable', detail: row.detail ?? 'the row could not be read' };
+ *  ownership, and refuses every row the baseline does not gate. The Overlord's start lane asks it too
+ *  (`overlordAutoStart.ts#decideLaneArmStartLane`, auto-start PR 1).
+ *
+ *  THE RECORD FLOOR (Kit wave 15, Decision 4; review 4868 N3): Live on a row `LANE_ARM_RECORD_MIN` names is refused
+ *  `shadow-record-short` while its shadow record holds fewer than that floor, and as unreadable when the count could not be
+ *  read. The kind is the refusal word itself, as `baseline-missing` is, so `coord/` names no second word for it.
+ *  `recorded` is REQUIRED here, and so in every decider over this rule, so no door can reach Live without the count. */
+export function laneArmRowRefusal(lane: LaneArmLane, row: LaneArmRowView, live: boolean, baseline: LaneArmBaseline, recorded: LaneArmRecordCount):
+  | { readonly kind: 'unreadable'; readonly detail: string } | { readonly kind: 'baseline-missing' }
+  | { readonly kind: 'shadow-record-short'; readonly count: number; readonly min: number } | null {
+  if (row.stored === 'unreadable') return { kind: 'unreadable', detail: row.detail ?? LANE_ARM_UNREADABLE_DETAIL };
   if (live && isW1aArmRow(lane)) {
     if (!baseline.ok) return { kind: 'unreadable', detail: `${LANE_ARM_TEXT.baselineUnreadable}: ${baseline.detail}` };
     if (!baseline.exists) return { kind: 'baseline-missing' };
+  }
+  const min = LANE_ARM_RECORD_MIN[lane];
+  if (live && min !== undefined) {
+    if (!recorded.ok) return { kind: 'unreadable', detail: `${LANE_ARM_TEXT.recordUnreadable}: ${recorded.detail}` };
+    if (recorded.value < min) return { kind: 'shadow-record-short', count: recorded.value, min };
   }
   return null;
 }
@@ -136,13 +157,15 @@ function laneArmRowRefusal(lane: LaneArmLane, row: LaneArmRowView, live: boolean
 /** `gate` is `laneArmGate(request.lane)`; a caller passes another only to drive a gated lane's live path in a test. */
 export function decideLaneArmPost(i: {
   readonly request: LaneArmRequest; readonly row: LaneArmRowView; readonly signedIn: boolean; readonly baseline: LaneArmBaseline;
+  /** The floored rows' shadow record (`laneArmRowRefusal`'s record floor), required. */
+  readonly recorded: LaneArmRecordCount;
   readonly gate?: string | null;
 }): LaneArmPostVerdict {
   const { request, row } = i;
   const gate = i.gate === undefined ? laneArmGate(request.lane) : i.gate;
   if (request.choice === 'live' && gate !== null) return { kind: 'gated', reason: gate };
   if (request.choice === 'live' && !i.signedIn) return { kind: 'sign-in-unarmed' };
-  const refused = laneArmRowRefusal(request.lane, row, request.choice === 'live', i.baseline);
+  const refused = laneArmRowRefusal(request.lane, row, request.choice === 'live', i.baseline, i.recorded);
   if (refused !== null) return refused;
   if (request.choice === 'live') {
     const key = laneArmConfirmKey(row);
@@ -167,14 +190,18 @@ export type LaneArmCoordLiveVerdict =
   | { readonly kind: 'gated'; readonly reason: string }
   | { readonly kind: 'unreadable'; readonly detail: string }
   | { readonly kind: 'baseline-missing' }
+  | { readonly kind: 'shadow-record-short'; readonly count: number; readonly min: number }
   | { readonly kind: 'write'; readonly lane: LaneArmLane };
+/** `recorded` is required though this door admits only W1a rows, none of them floored today: a row it ever admits cannot
+ *  skip the record floor (review 4868 N3). */
 export function decideLaneArmCoordLive(i: {
-  readonly lane: LaneArmLane; readonly row: LaneArmRowView; readonly baseline: LaneArmBaseline; readonly gate?: string | null;
+  readonly lane: LaneArmLane; readonly row: LaneArmRowView; readonly baseline: LaneArmBaseline;
+  readonly recorded: LaneArmRecordCount; readonly gate?: string | null;
 }): LaneArmCoordLiveVerdict {
   if (!isW1aArmRow(i.lane)) return { kind: 'not-w1a' };
   const gate = i.gate === undefined ? laneArmGate(i.lane) : i.gate;
   if (gate !== null) return { kind: 'gated', reason: gate };
-  return laneArmRowRefusal(i.lane, i.row, true, i.baseline) ?? { kind: 'write', lane: i.lane };
+  return laneArmRowRefusal(i.lane, i.row, true, i.baseline, i.recorded) ?? { kind: 'write', lane: i.lane };
 }
 
 /** The feed row's body for a change, or null when the stored choice did not move. */

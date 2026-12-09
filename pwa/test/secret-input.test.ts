@@ -19,6 +19,7 @@ const SRC = path.join(import.meta.dirname, '..', 'src');
 const SECRET_FIELDS = [
   'accounts/CodeField.tsx',
   'accounts/SecretField.tsx',
+  'kit/KitScreen.tsx',
   'ledgers/ItemView.tsx',
   'screens/LinearSection.tsx',
 ] as const;

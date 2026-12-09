@@ -106,7 +106,7 @@ export function StuckBand({ runs, nowMs, openId = null, onAbandon, presence = ()
     <>
       <section className="stuck-band" aria-label={`Stuck, ${total}`} data-testid="stuck-band">
         <h2 className="stuck-band-title">Stuck · {total}</h2>
-        <p className="stuck-band-note">Nothing is moving these. Each says why, and whether ccrc will close it.</p>
+        <p className="stuck-band-note">Nothing is moving these. Each says why, and whether Overlord will close it.</p>
         {groups.map(({ reason, runs: list }) => {
           const free = list.filter((r) => !heldBack(r));
           const held = list.length - free.length;

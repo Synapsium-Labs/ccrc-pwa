@@ -429,8 +429,10 @@ export const RECEIPT_SPACING_MS = 1_000;
 /** The visibility steps the observer reports, so a crossing of one half is never missed. */
 export const REPLY_SEEN_STEPS: readonly number[] = Array.from({ length: 21 }, (_, i) => i / 20);
 
-/** Whether a reply is seen enough: half of it is visible, or, for a reply taller than the viewport (half of which can never be
- *  visible), half of the viewport is filled by it. */
+/** Whether a reply is seen enough: half of it is visible, or it fills half of the box it is read in, `rootHeight` (the viewport,
+ *  or the chat's thread when that is shorter; the caller decides which). The second arm holds for any reply, so a reply taller
+ *  than the box (half of which may never be visible) counts once it fills half the box, and so does one between one and two
+ *  boxes tall with under half of it showing (review 4748 F2). A box of no height counts nothing by the second arm. */
 export function replySeenEnough(m: { readonly ratio: number; readonly visibleHeight: number; readonly rootHeight: number }): boolean {
   return m.ratio >= 0.5 || (m.rootHeight > 0 && m.visibleHeight >= m.rootHeight / 2);
 }
@@ -479,10 +481,10 @@ export function dividerWords(d: Extract<ChatEntry, { kind: 'divider' }>): string
 /** What a divider offers for its generation's earlier text: a page to show, or where to read it. The live one offers nothing. */
 export function earlierWords(d: Extract<ChatEntry, { kind: 'divider' }>): string | null {
   if (d.current) return null;
-  return d.earlier === 'readable' ? `Show generation ${d.gen.n}` : `Read generation ${d.gen.n} in ccrc history`;
+  return d.earlier === 'readable' ? `Show generation ${d.gen.n}` : `Read generation ${d.gen.n} in overlord history`;
 }
 
-export const PANE_TURN_WORDS = "Typed in the Overlord's pane, not from the console";
+export const PANE_TURN_WORDS = "Typed in The Overlord's pane, not from the console";
 /** A prompt ccrc typed, named: "ccrc: mail nudge". */
 export const ccrcLineWords = (name: string): string => `ccrc: ${name.replace(/-/g, ' ')}`;
 export const messageLinkWords = (id: number): string => `Operator message ${id}`;
@@ -503,7 +505,7 @@ export const SHOW_OLDER_WORDS = 'Show older';
 /** An older page that could not be read: everything drawn stays, and the control stays for a retry. */
 export const OLDER_PAGE_UNREACHABLE_WORDS = 'Older messages could not be read now. Try again.';
 /** A server below PR B records no replies; the conversation shows only the operator's side and the live transcript. */
-export const NO_REPLIES_WORDS = "This server does not record the Overlord's replies.";
+export const NO_REPLIES_WORDS = "This server does not record The Overlord's replies.";
 export const REPLIES_UNMEASURED_WORDS = 'Replies could not be read';
 /** The thread holds the newest `CHAT_PAGE_ROWS` messages; this line says so when the door answers that older ones exist but names
  *  no cursor for them (the control needs one). */

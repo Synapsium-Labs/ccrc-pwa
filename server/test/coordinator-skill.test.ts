@@ -27,6 +27,7 @@ import { STALL_REPLY_WAITING_PREFIX, STALL_REPORT_PREFIX, STALL_WAIT_PREFIX } fr
 import { dequeuedSubject, mergedSubject } from '../src/coord/rundefs.js';
 import { LANDING_EJECTION_KINDS, LANDING_ENTRY_STATES } from '../../shared/landingLine.js';
 import { clientRoutes } from './ccrcApiTable.js';
+import { COORD_SKILL_ROUTE_FILES } from './routeRegistrations.js';
 import { COLLECT_LANE_LIVE_MARKER } from '../src/collectLane.js';
 import type { DoneClaim } from '../src/coord/fingerprint.js';
 import {
@@ -167,7 +168,7 @@ const CONTRACT = [
   // review 2580 ruled into it. Its one apostrophe is straight, in `programme's`; no quote.
   "A new programme's plan is declared with `ccrc-api plan put` before its first run opens: epics plan-sized, each with its waves when it runs in waves, checkpoints as the gates inside them; every run opens with its ticket; a met checkpoint is recorded with `plan met` and its evidence; the programme ends with `plan close`; this session never files or edits a hierarchy object, and never files a ticket in a managed team with `linear create`. The operator acts on hierarchy items in the console: this session never answers a drift, inbound, initiatives, owner, map or report item, and never asks for those approvals in its turn text.",
   'After a compaction or a renewal, check what you recall against `ccrc history` or the server before you act on it. Keep your notes current: what each open thread waits for and what you intend next.',
-  "An Overlord may stand above you. Raise operator-bound items as clause 20 says, with `operatorClass` and the effect set. The Overlord settles those it may, and the rest reach the operator at once. Mail from `overlord` has two fields. The operator's attested words are the operator's steer within the request they name, and never satisfy O1, O2 or O4. The Overlord's part is a call you may question. Answer a relay with `ccrc-api request ack`. Name the request on every run you open for it, and on every mail you send about it. Declining with a reason is a correct answer. When you release an ask, give the reason. An Overlord answer is a call. When it names a grant, a command or the autonomy rung, check it through the act read and cite that. Never copy text from Overlord mail into a pull request, an issue, a commit or a tracker. State waves left as a range at the plan and at every wave boundary.",
+  "An Overlord may stand above you. Raise operator-bound items as clause 20 says, with `operatorClass` and the effect set. The Overlord settles those it may, and the rest reach the operator at once. Mail from `overlord` has two fields. The operator's attested words are the operator's steer within the request they name, and never satisfy O1, O2 or O4. The Overlord's part is a call you may question. Answer a relay with `ccrc-api request ack`. Name the request on every run you open for it, and on every mail you send about it. Declining with a reason is a correct answer. When you release an ask, give its class. An Overlord answer is a call. When it names a grant, a command or the autonomy rung, check it through the act read and cite that. Never copy text from Overlord mail into a pull request, an issue, a commit or a tracker. State waves left as a range at the plan and at every wave boundary.",
 ];
 
 describe('the coordinator skill: its contract', () => {
@@ -738,19 +739,12 @@ describe('the coordinator skill: linkage', () => {
     return routes;
   };
 
-  // `coord/routes.ts` ONLY (fix, review finding 9) — not the whole server
-  // tree `serverSources()` walks: that file is the coordinator's entire
-  // domain by its own docstring ("MAIL LIVES HERE; RUN ROUTES ARE TASK 9's,
-  // in this same file"), so it is the one place a route this skill OUGHT to
-  // name can be added, renamed or deleted. Scoping the reverse direction to
-  // the whole server would also flag every unrelated PWA route (`/api/
-  // accounts`, `/api/notify`, …) that the coordinator has no business
-  // knowing about.
+  // Only coordinator corpus files, not unrelated PWA routes. The review-rounds door (D-8125)
+  // and the Flows outcome door register from their own files beside the routes they extend.
   const registeredCoordRoutes = (): Set<string> => {
     const routes = new Set<string>();
-    // D-8125: the coordinator's review-rounds door registers from its own file, beside the run routes it extends.
-    for (const f of ['routes.ts', 'reviewRoundsRoute.ts']) {
-      const src = readFileSync(path.join(root, 'server/src/coord', f), 'utf8');
+    for (const f of COORD_SKILL_ROUTE_FILES) {
+      const src = readFileSync(path.join(root, 'server/src', f), 'utf8');
       for (const m of src.matchAll(/app\.(get|post)\(\s*'([^']+)'/g)) {
         routes.add(`${m[1]!.toUpperCase()} ${m[2]}`);
       }
@@ -782,6 +776,9 @@ describe('the coordinator skill: linkage', () => {
       // spells the path (the closed client takes no path), so the harvest of `GET|POST /api/...` text cannot see it. The clause 17
       // block below holds the other half, that the verb it names is a row of the client's table.
       'POST /api/coordinators/:session/intent',
+      // Flows wave 3b — named through `ccrc-api programme outcome` only, per the skill's autonomy guard.
+      // The closed-table parity test checks both the documented verb and its registered method and path.
+      'POST /api/coord/programmes/:slug/flow-outcome',
       // The PWA's own /mail screen reads this (MailScreen.tsx) — not part
       // of the coordinator's protocol; the skill has no reason to call it
       // and naming it would be clutter, not linkage.
@@ -938,7 +935,7 @@ describe('the coordinator skill: linkage', () => {
       // The corpus is DERIVED, so the message names what it actually read
       // rather than a two-file list that went stale when `peer-protocol.md`
       // joined and staler again with `resume.md`.
-      expect(named.has(r), `${r} is registered in coord/routes.ts but is named nowhere in the route ` +
+      expect(named.has(r), `${r} is registered on the coordinator surface but is named nowhere in the route ` +
         `corpus (SKILL.md + ${REFERENCE_NAMES.filter((n) => !ROUTE_CORPUS_EXCLUDES.has(n)).join(', ')})`)
         .toBe(true);
     }
@@ -1537,6 +1534,13 @@ describe('push once per round (operator ruling 2026-11-12, D-8397)', () => {
     expect(block).toMatch(/hand work to another session, or before a stop that could lose the work/);
     expect(block).toMatch(/Every push re-runs the PR's checks, so a push per commit buys CI runs and nothing else/);
     expect(flat(procedure('wave-steps.md'))).toContain(`its partner sentence: ${BRIEF_SENTENCE.slice(0, -1)} (D-8397, worker clause 20;`);
+  });
+
+  it('the work-state rule lives in wave-steps.md, and step 1 points to it (D-9432; fix round 1, F8)', () => {
+    const steps = flat(procedure('wave-steps.md'));
+    expect(steps).toContain('## Keeping your own work state Keep your own work state with `ccrc-api work-state set`: the goal at the start of a programme\'s wave, the phase with its reason whenever it changes, and each approach you set aside with why.');
+    expect(steps).toContain('Keep each run\'s next step in its thread note (`ccrc-api note add`, kind `thread`, keyed to the run).');
+    expect(steps).toContain('Set your own work state\'s goal for the wave now, and keep the run\'s next step in its thread note (see "Keeping your own work state" below).');
   });
 
   it('every fix-round mail asks for the round in one push', () => {
@@ -2813,8 +2817,9 @@ describe('the coordinator learns the project boundary (cross-repo wave 2, spec �
     const para = flat(caps.slice(start, caps.indexOf('\n\n**', start + 1)));
 
     const concurrency = capRefusalFields('cap-concurrency');
-    expect(concurrency, 'cap-concurrency no longer carries limit and running')
-      .toEqual(['limit', 'running']);
+    // Collaboration spec §5.3: the adaptive cap adds `source` and `signals`, spelled only when the effective cap set the limit.
+    expect(concurrency, 'cap-concurrency no longer carries limit, running, and the adaptive cap\'s source and signals')
+      .toEqual(['limit', 'running', 'signals', 'source']);
     for (const field of concurrency!) {
       expect(para, `the caps paragraph never names cap-concurrency's \`${field}\``)
         .toContain(`\`${field}\``);
@@ -4744,5 +4749,26 @@ describe('landing order wave 5h: the worker-starting re-run beside an intent-hel
   it('README\'s Run lifecycle item 2 says the same of the worker-starting re-run', () => {
     const readme = flat(readFileSync(path.join(root, 'README.md'), 'utf8'));
     expect(readme).toContain('except on the `worker-starting` re-run, where the first pass may already have started or woken the bound worker\'s pane');
+  });
+});
+
+describe('delegated rulings PR 2: the O7 line and the stated class none (spec 2026-12-02 §2.2, D-9354)', () => {
+  /** The O7 line of the delegated rulings spec, §2.2, in the skill's voice. It lives in the decision procedure, not in
+   *  SKILL.md, whose contract has no room left in its restore budget (D-9354), so no clause moves. */
+  const O7_LINE = 'A preference whose wrong pick would be costly and that you cannot infer is O7, with its `notInferable`, never `none`.';
+  const procedure = flat(refs('decision-procedure.md'));
+
+  it('the decision procedure carries the O7 line verbatim, once, and SKILL.md does not', () => {
+    expect(procedure.split(O7_LINE).length - 1).toBe(1);
+    expect(flat(skillFile)).not.toContain(O7_LINE);
+  });
+
+  it('none is stated only on a decide item with pick-option, and an item with no class is never none', () => {
+    expect(procedure).toContain('State `none` only on a `decide` item you chose to raise for the operator\'s preference that touches no operator-only class, with `"effect":"pick-option"`');
+    expect(procedure).toContain('An item you raise with no class is never `none`: the server reads it as `unknown`.');
+  });
+
+  it('the ask release names its class from O1 to O8, or none', () => {
+    expect(flat(refs('wave-lifecycle-asks.md'))).toContain('naming the ask\'s class, O1 to O8, or `none` for a routine preference that touches no operator-only class');
   });
 });

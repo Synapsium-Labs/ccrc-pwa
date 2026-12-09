@@ -431,7 +431,7 @@
   --measure-chat:  1200px;        /* the transcript's column at a desk (spec 2026-11-06 R2) */
   --measure-chat-prose: 90ch;     /* the chat's prose inside that column, from 900 (D-8059) */
 
-  /* The METER's shape (D-5098), read by @ccrc/ui's Meter (meter.css). One
+  /* The METER's shape (D-5098), read by @overlord/ui's Meter (meter.css). One
      segment with no gap is the continuous bar: Refined's, at 5px, which is
      what the accounts strip and screen drew before. A skin may set all three
      (SKIN_TOKENS' meter class): lengths and a count, never a colour. */

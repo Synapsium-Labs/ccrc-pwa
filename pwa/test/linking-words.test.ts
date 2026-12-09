@@ -95,7 +95,7 @@ describe('an Overlord link', () => {
     teamLink: { source: 'overlord', teamName: 'Alpha', evidence: { kind: 'ticket-ids', ids: 9, of: 10 }, at: 1, callId: 7 },
   };
   it('reads as a call made for the operator, and says how to overturn it', () => {
-    expect(teamLinkLine(l)).toBe(`Linked by the Overlord for you to Alpha: 9 of 10 ticket ids in its branches, pull requests and commits use AAA. ${OVERLORD_LINK_WORDS.overturn}`);
+    expect(teamLinkLine(l)).toBe(`Linked by The Overlord for you to Alpha: 9 of 10 ticket ids in its branches, pull requests and commits use AAA. ${OVERLORD_LINK_WORDS.overturn}`);
     expect(OVERLORD_LINK_WORDS.call).toBe('See it in Calls made for you');
     expect(OVERLORD_LINK_WORDS.openCall).toBe('Open this call in Calls made for you');
   });
@@ -162,10 +162,25 @@ describe("the legacy workspace on the wire and in the picker (review 2971 A1)", 
 
 // F1 (D-8186, D-8808): a row whose team routing cannot be measured says so, and offers no Reshape.
 import { reshapeOffered, stateWords } from '../src/fleet/hierarchyWords';
+import { HIERARCHY_STATES } from '../../shared/plan';
 describe('the unmeasured hierarchy state', () => {
   it('reads Not measured, and Reshape is not offered for it', () => {
     expect(stateWords({ state: 'unmeasured', stateAt: null })).toBe('Not measured');
     expect(reshapeOffered({ state: 'unmeasured', teamKey: 'AAA' })).toBe(false);
     expect(reshapeOffered({ state: 'not-migrated', teamKey: 'AAA' })).toBe(true);
+  });
+});
+
+// Final review F1: a failed cutover is its own state, not "Not migrated", and Reshape is not offered while it can be put back.
+describe('the failed hierarchy state', () => {
+  it('reads Migration failed, and Reshape is not offered for it', () => {
+    expect(stateWords({ state: 'failed', stateAt: null })).toBe('Migration failed');
+    expect(reshapeOffered({ state: 'failed', teamKey: 'AAA' })).toBe(false);
+  });
+  it('every state has words, and Reshape is offered only for not-migrated and put-back', () => {
+    for (const state of HIERARCHY_STATES) {
+      expect(stateWords({ state, stateAt: null }).length, state).toBeGreaterThan(0);
+      expect(reshapeOffered({ state, teamKey: 'AAA' }), state).toBe(state === 'not-migrated' || state === 'put-back');
+    }
   });
 });

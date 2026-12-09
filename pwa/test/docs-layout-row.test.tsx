@@ -29,6 +29,11 @@ import { parseMarkdown } from '../src/lib/markdownParse';
 import type { MarkdownParser } from '../src/lib/markdownRunner';
 import type { ReaderRenderOutcome } from '../src/lib/readerRenderJob';
 import { navigate } from '../src/lib/router';
+import { PrintControlContext, type PrintControl } from '../src/docs/print/usePrint';
+import { PRINT_ROW_TEXT } from '../src/docs/print/printWords';
+import type { ArtifactRow } from '../../shared/artifacts';
+import type { ArtifactDoors } from '../src/docs/artifact/tier';
+import { ArtifactDoorsContext, resetArtifactsForTest } from '../src/docs/artifact/useArtifacts';
 import {
   COMMIT_B, NO_RANGE_VISIT, draftOf, entry, fakeLoaders, fileResponse, holder, okFile, okTree, pageAt, treeOk, treeResponse,
 } from './docsFixtures';
@@ -112,7 +117,7 @@ function Harness(p: {
 /** The palette's context on a Docs page, open. */
 const paletteCtx: CommandContext = {
   path: '/docs/demo/specs/a.md', sessions: [], runs: [], navigate: () => {}, setSkin: () => {}, setTheme: () => {}, setCharacter: () => {},
-  openShortcuts: () => {}, openNewSession: () => {}, openPalette: () => {}, paletteOpen: true, session: null, inspector: null,
+  openShortcuts: () => {}, openNewSession: () => {}, openPalette: () => {}, paletteOpen: true, session: null, overview: null,
   home: { place: 'fleet', why: 'not-advertised' }, overlordShown: false,
 };
 
@@ -143,6 +148,12 @@ function RemountProbe(p: { readonly remounts: Array<ReturnType<typeof vi.fn>> })
 
 const readerAction = (): HTMLElement | null => screen.queryByRole('button', { name: READER_MODE_TEXT.enter, hidden: true });
 const layoutSelect = (): HTMLSelectElement | null => screen.queryByRole('combobox', { name: READER_LAYOUT_TEXT.label, hidden: true });
+/** Opens the desk row's Page details (SC5.2): a closed panel mounts no Layout row (fix round 2), so a desk case opens it first. */
+const openDeskDetails = (): void => {
+  const button = document.querySelector<HTMLButtonElement>('.docs-head-bar .docs-more');
+  expect(button, 'the desk row draws Page details').not.toBeNull();
+  act(() => { fireEvent.click(button!); });
+};
 
 describe('the Docs head and the layout rule (X2 P5.1)', () => {
   it('desk head and one bar: under default-only, outside the default layout, no Reader mode action is drawn, and Page details shows the note beside the Layout row', () => {
@@ -157,13 +168,20 @@ describe('the Docs head and the layout rule (X2 P5.1)', () => {
       mountIt('review');
       expect(readerAction(), `${form}: Reader mode drawn in review under default-only`).toBeNull();
       if (form === 'desk') {
-        // D-9180: the desk's row has no Layout control; the note is its own line under the head's row, where the Print note sits,
-        // in the desk's words (the palette is where the layout is chosen).
-        expect(layoutSelect(), 'desk: a Layout control in the head').toBeNull();
+        // D-9180: the desk's ROW has no Layout control; the note is its own line under the head's row, where the Print note sits,
+        // in the desk's words (the palette is where the layout is chosen). SC5.2: Page details' panel, right after the row, holds
+        // the Layout row and the note beside it, as the phone's does, once it is open: closed, it mounts none (fix round 2).
+        expect(layoutSelect(), 'desk: a closed Page details holds a Layout row').toBeNull();
+        openDeskDetails();
+        const select = layoutSelect();
+        expect(select, 'desk: the Layout row in Page details').not.toBeNull();
+        expect(select!.closest('.docs-head-bar'), 'desk: a Layout control in the row').toBeNull();
+        expect(select!.closest('.docs-head > .docs-more-panel'), 'desk: the Layout row is in the panel').not.toBeNull();
         const deskNote = screen.getByText(READER_LAYOUT_TEXT.deskNote, { selector: 'p', exact: true });
         expect(deskNote.closest('.docs-actions'), 'desk: the note is inside the actions row').toBeNull();
         expect(deskNote.parentElement?.classList.contains('docs-head'), 'desk: the note is a line of the head').toBe(true);
-        expect(screen.queryByText(READER_LAYOUT_TEXT.note), 'desk: Page details\' words on the desk').toBeNull();
+        const panelNote = screen.getByText(READER_LAYOUT_TEXT.note, { selector: 'p', exact: true });
+        expect(panelNote.closest('.docs-layout-row')?.contains(select!), 'desk: Page details\' note is beside its select').toBe(true);
       } else {
         // Page details (the panel the bar and the compact row open) holds the Layout row and the note beside it, tied to the select.
         const select = layoutSelect();
@@ -254,21 +272,62 @@ describe('the Docs head and the layout rule (X2 P5.1)', () => {
     expect(DOCS_HEAD_TEXT.back).toBeTruthy();
   });
 
-  it('desk head: no Layout control in the actions row (D-9180)', () => {
-    // The desk's row is crowded at its widths: the layout is chosen from the command palette on every width, and Page details keeps
-    // the row. Over a ready frame in every layout the desk head draws no combobox and no Layout row anywhere.
+  it('desk head: no Layout control in the actions row (D-9180); Layout is in Page details\' panel (SC5.2)', () => {
+    // The desk's row is crowded at its widths: it has no Layout row, and the layout is chosen from Page details (its panel, which
+    // follows the row) or the command palette. Over a ready frame in every layout the row draws no combobox and no Layout row.
     atWidth(1280);
     for (const layout of READER_LAYOUTS) {
       render(<Harness frame={fakeFrame(layout)} />);
-      expect(layoutSelect(), `${layout}: a Layout select in the desk head`).toBeNull();
-      expect(document.querySelector('.docs-layout-row'), `${layout}: a Layout row in the desk head`).toBeNull();
+      expect(document.querySelector('.docs-head-bar .docs-layout-row'), `${layout}: a Layout row in the desk row`).toBeNull();
+      expect(layoutSelect()?.closest('.docs-head-bar') ?? null, `${layout}: a Layout select in the desk row`).toBeNull();
       expect(document.querySelector('.docs-actions')?.textContent ?? '', `${layout}: the word Layout in the actions row`).not.toContain(READER_LAYOUT_TEXT.label);
+      // Fix round 2: a closed panel mounts no Layout row (the merge queue's desk pin read one there); open, it holds the select.
+      expect(document.querySelector('.docs-head .docs-layout-row'), `${layout}: a Layout row in a closed Page details`).toBeNull();
+      openDeskDetails();
+      expect(layoutSelect()?.closest('.docs-head > .docs-more-panel'), `${layout}: the Layout select is in Page details' panel`).not.toBeNull();
+      expect(layoutSelect()!.value).toBe(layout);
       cleanup();
     }
     // CONTROL: Page details (the phone) still draws it over the same frame.
     atWidth(412);
     render(<Harness frame={fakeFrame('editorial')} />);
     expect(layoutSelect(), 'CONTROL: Page details has the Layout select').not.toBeNull();
+  });
+
+  it('desk head: a closed Page details mounts no Print, no Layout row and no artifact list, and reads nothing; open, all three are there (fix round 2)', async () => {
+    // The merge queue's whole browser run met a closed desk panel's controls in the page (a desk pin read its Layout row) and its
+    // artifact list's read at mount (a 404 in two fixture servers' console checks). A closed panel mounts only the comment root.
+    atWidth(1280);
+    resetArtifactsForTest();
+    const row: ArtifactRow = {
+      id: 'aaaaaaaa-A', project: 'demo', section: 'specs', path: 'a.md', pinLabel: 'aaaaaaaaaaaa',
+      mintedAt: Date.now() - 60_000, lastAt: Date.now() - 30_000, expiresAt: Date.now() + 3_600_000, windows: false, origins: [],
+    };
+    const list = vi.fn(async () => ({ s: 'ok' as const, value: { ok: true as const, available: true, live: [row] } }));
+    const none = (): never => { throw new Error('this case lists only'); };
+    const doors = { list, scope: none, mint: none, revoke: none, revokeAll: none } as unknown as ArtifactDoors;
+    const print: PrintControl = { offer: 'print', progress: null, disabledWhy: null, note: null, tooLong: null, press: vi.fn() };
+    render(
+      <ArtifactDoorsContext value={doors}>
+        <PrintControlContext value={print}><Harness frame={fakeFrame('default')} /></PrintControlContext>
+      </ArtifactDoorsContext>,
+    );
+    const panel = document.querySelector<HTMLElement>('.docs-head > .docs-more-panel')!;
+    expect(panel, 'the desk draws Page details\' panel').not.toBeNull();
+    expect(panel).toHaveAttribute('hidden');
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(panel.querySelector('.docs-print'), 'closed: Print in the page').toBeNull();
+    expect(panel.querySelector('.docs-layout-row'), 'closed: a Layout row in the page').toBeNull();
+    expect(panel.querySelectorAll('li').length, 'closed: an artifact row in the page').toBe(0);
+    expect(list, 'closed: the artifact list read at mount').not.toHaveBeenCalled();
+    // Whatever child a later change adds (review 4714): a closed panel holds the comment root and nothing else.
+    expect([...panel.children].filter((c) => !c.classList.contains('docs-comments')).map((c) => c.outerHTML.slice(0, 80)), 'closed: a child that is not the comment root').toEqual([]);
+    openDeskDetails();
+    expect(panel).not.toHaveAttribute('hidden');
+    expect(within(panel).getByRole('button', { name: PRINT_ROW_TEXT.print }), 'open: Print').toHaveClass('docs-print');
+    expect(within(panel).getByRole('combobox', { name: READER_LAYOUT_TEXT.label }), 'open: the Layout row').not.toBeNull();
+    await waitFor(() => expect(within(panel).getAllByRole('listitem').some((li) => (li.textContent ?? '').includes('specs/a.md')), 'open: the artifact row').toBe(true));
+    expect(list, 'open: the list is read once').toHaveBeenCalledTimes(1);
   });
 
   it('desk head: the desk note is drawn under the head row by one rule, and says what the palette does', () => {

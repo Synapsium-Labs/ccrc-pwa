@@ -273,6 +273,18 @@ describe('the app bar (W2 Task S4b)', () => {
     expect(palette()).not.toBeNull();
   });
 
+  // The rebrand to Overlord, design §2.1 (review 4400 F3): the word types in on the sign-in screen and the splash only;
+  // every bar's mark is still, the desk bar's and the phone header's alike.
+  it('every bar is still: no wordmark in the shell types or blinks, at the desk or on a phone', () => {
+    for (const width of [1280, 390]) {
+      atWidth(width);
+      render(<App />);
+      expect(document.querySelectorAll('[data-wordmark]').length, `${width}px: a mark is drawn`).toBeGreaterThan(0);
+      expect(document.querySelectorAll('.wordmark-type, .wordmark-cursor'), `${width}px`).toHaveLength(0);
+      cleanup();
+    }
+  });
+
   it("at ≥900 the bar's line holds no gauges, and the header's second line is the lanes row, every lane's card", async () => {
     const lane = (wrapper: string, five: number): AccountUsage => ({
       wrapper, five, seven: five, ts: 1, fiveResetAt: null, sevenResetAt: null, fiveRolledOver: false, sevenRolledOver: false,
@@ -309,7 +321,7 @@ describe('the app bar (W2 Task S4b)', () => {
         expect(fleet.contains(slot), 'the banners span the frame, not the sidebar').toBe(false);
         expect(slot.closest('.shell-banners')).not.toBeNull();
         // The sidebar's head keeps its readouts and gives its wordmark and doors to the bar: one identity mark.
-        expect(document.querySelectorAll('[data-wordmark], .wordmark')).toHaveLength(1);
+        expect(document.querySelectorAll('[data-wordmark]')).toHaveLength(1);
         // Any mail door, named or not yet: before the first frame the door is plain "Mail" (C12 item 4).
         expect(within(fleet).queryByRole('button', { name: /^Mail\b/ })).toBeNull();
         expect(within(fleet).queryByRole('button', { name: /^Settings/ })).toBeNull();
@@ -328,15 +340,17 @@ describe('the app bar (W2 Task S4b)', () => {
   }
 
   // The case above runs an empty fleet, whose sidebar head draws nothing, so it cannot see a door in that head
-  // (C12 item 4). With a row the head draws its count line, and the doors stay the bar's, before the first frame
-  // (the door would be plain "Mail") and after it.
+  // (C12 item 4). With a row the column draws its count line, and the doors stay the bar's, before the first frame
+  // (the door would be plain "Mail") and after it. Changed claim (desktop polish wave 227): at a desk the count opens the
+  // runs line, so the column's top is two lines, and no head is drawn above it.
   for (const seen of [false, true]) {
-    it(`at the desk the sidebar's head draws its count line and none of the bar's doors (frame seen: ${seen})`, () => {
+    it(`at the desk the sidebar draws its count line, on the runs line, and none of the bar's doors (frame seen: ${seen})`, () => {
       atWidth(1280);
       act(() => useFleetStore.setState({ sessions: [fleetSession({ id: 'ask', bucket: 'attention' })], fleetFrameSeen: seen }));
       render(<App />);
       const fleet = screen.getByRole('region', { name: 'Fleet' });
-      expect(fleet.querySelector('.fleet-head .fleet-count'), 'the head is drawn').not.toBeNull();
+      expect(fleet.querySelector('.fleet-runs-line > .fleet-count'), 'the count is drawn, on the runs line').not.toBeNull();
+      expect(fleet.querySelector('.fleet-head'), 'no head above it').toBeNull();
       expect(within(fleet).queryByRole('button', { name: /^Mail\b/ })).toBeNull();
       expect(within(fleet).queryByRole('button', { name: /^Settings/ })).toBeNull();
     });
@@ -345,8 +359,8 @@ describe('the app bar (W2 Task S4b)', () => {
 
 describe("Refined's frame (refined.css)", () => {
   const css = readFileSync(path.join(import.meta.dirname, '..', 'src', 'skins', 'refined', 'refined.css'), 'utf8');
-  /** The bodies of every `@media` block whose query is exactly `query`, joined (S8's inspector rail has its own
-   *  1600 block beside the frame's). */
+  /** The bodies of every `@media` block whose query is exactly `query`, joined (a query can open more than one block;
+   *  S8's inspector rail had its own 1600 block until wave F of the session overview card). */
   const block = (query: string): string => {
     const bodies: string[] = [];
     for (let at = css.indexOf(`@media ${query} {`); at >= 0; at = css.indexOf(`@media ${query} {`, at + 1)) {

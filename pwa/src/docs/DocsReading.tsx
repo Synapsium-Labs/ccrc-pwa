@@ -13,7 +13,7 @@
 // searching the DOM: while the overlay is shown it goes to the overlay's last control, and while it is hidden into the frame;
 // focus on the trailing one goes into the frame.
 import { useContext, useRef, useState, type ReactNode } from 'react';
-import { SheetPortalContext } from '@ccrc/ui';
+import { SheetPortalContext } from '@overlord/ui';
 import { ReaderModeExitOnly, ReaderModeOverlay, type ReaderModeOverlayHandle } from './ReaderModeOverlay';
 import { readerModeExitShown, readerModeGuardTarget } from './reader/readerMode';
 import { ReaderModeContext, type ReaderModeContainer } from './useReaderMode';
@@ -24,7 +24,10 @@ function FocusGuard(p: { tabIndex: number; onFocus: () => void }): ReactNode {
   return <span className="docs-reading-guard" tabIndex={p.tabIndex} onFocus={p.onFocus} />;
 }
 
-export function DocsReading(p: { reading: ReaderModeContainer; children: ReactNode }): ReactNode {
+/** `portal` (default true): whether the sheets under the body portal into `div.docs-reading-portal`. The drawer's screen passes
+ *  false (session drawer spec 2026-11-30 5.3): the drawer has no reader mode, the portal's only reason, and a portal inside
+ *  vaul's transformed content would lay those sheets out inside the drawer, so they portal to the body. */
+export function DocsReading(p: { reading: ReaderModeContainer; children: ReactNode; portal?: boolean }): ReactNode {
   const { reading } = p;
   const ctx = useContext(ReaderModeContext);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
@@ -46,7 +49,7 @@ export function DocsReading(p: { reading: ReaderModeContainer; children: ReactNo
   return (
     <div className="docs-reading" ref={reading.setContainer} data-reader-mode={reading.how}>
       <FocusGuard tabIndex={tabIndex} onFocus={() => onGuard('leading')} />
-      <SheetPortalContext value={portal}>{p.children}</SheetPortalContext>
+      {p.portal === false ? p.children : <SheetPortalContext value={portal}>{p.children}</SheetPortalContext>}
       <div className="docs-reading-controls">
         {ctx !== null && shown !== null && (
           <ReaderModeOverlay
@@ -60,7 +63,7 @@ export function DocsReading(p: { reading: ReaderModeContainer; children: ReactNo
       </div>
       <FocusGuard tabIndex={tabIndex} onFocus={() => onGuard('trailing')} />
       <p className="docs-reading-live sr-only" aria-live="polite">{reading.live}</p>
-      <div className="docs-reading-portal" ref={setPortal} />
+      {p.portal !== false && <div className="docs-reading-portal" ref={setPortal} />}
     </div>
   );
 }

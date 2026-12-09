@@ -11,6 +11,16 @@
 # this script: no logic lives in YAML that the script doesn't own, and every
 # promise the artifact makes is testable locally (build-release.test.ts).
 #
+# `--bundle <linux-amd64|linux-arm64|darwin-arm64>` builds the per-platform
+# variant instead: the same set plus `server/node_modules` and `agent/node_modules`
+# (`npm ci --omit=dev` in the staged packages) and a one-line `bundle.json`, named
+# `ccrc-<version>-<platform>.tar.gz` with a `.sha256` beside it (no SHA256SUMS).
+# The modules are built ON the release machine with the Node `deploy/node-pin.conf`
+# pins: node-pty is N-API, so the build needs a box with the same Node major and
+# N-API level (the wave-6 match) and, on Linux, a glibc at or above the runner's
+# floor (the platforms the install supports all meet it; bundle.json carries no
+# libc field). The platform must be the machine's own.
+#
 # Two refusals, both BEFORE anything is written or built:
 #   - a dirty tree (`git status --porcelain` non-empty): a release is built
 #     from a commit, not from whatever the working tree holds this afternoon.
@@ -34,7 +44,7 @@ set -euo pipefail
 HERE="${BASH_SOURCE[0]}"; [[ "$HERE" == */* ]] || HERE="./$HERE"
 ROOT="$(cd "${HERE%/*}/.." && pwd)"
 
-usage() { echo "usage: bash deploy/build-release.sh [--untagged] [--out <dir>] — build ccrc-<version>.tar.gz + SHA256SUMS from a clean, tagged checkout"; }
+usage() { echo "usage: bash deploy/build-release.sh [--untagged] [--bundle <linux-amd64|linux-arm64|darwin-arm64>] [--out <dir>] — build ccrc-<version>.tar.gz + SHA256SUMS from a clean, tagged checkout; with --bundle, build ccrc-<version>-<platform>.tar.gz + .sha256 instead"; }
 die() { echo "build-release.sh: $*" >&2; exit 1; }
 
 # install.sh's argument discipline, one release up: this is an entry point an
@@ -42,6 +52,7 @@ die() { echo "build-release.sh: $*" >&2; exit 1; }
 # silent discard followed by a full build.
 ALLOW_UNTAGGED=false
 OUT_DIR=""
+BUNDLE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
@@ -49,6 +60,13 @@ while [ $# -gt 0 ]; do
     --out)
       [ $# -ge 2 ] || { echo "build-release.sh: --out needs a directory" >&2; usage >&2; exit 2; }
       OUT_DIR="$2"; shift 2 ;;
+    --bundle)
+      [ $# -ge 2 ] || { echo "build-release.sh: --bundle needs a platform (linux-amd64, linux-arm64 or darwin-arm64)" >&2; usage >&2; exit 2; }
+      case "$2" in
+        linux-amd64|linux-arm64|darwin-arm64) BUNDLE="$2" ;;
+        *) echo "build-release.sh: unknown bundle platform: $2 (one of linux-amd64, linux-arm64, darwin-arm64)" >&2; usage >&2; exit 2 ;;
+      esac
+      shift 2 ;;
     *) echo "build-release.sh: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
@@ -76,6 +94,30 @@ fi
 
 [ -n "$OUT_DIR" ] || OUT_DIR="$ROOT/release-out"
 
+# ── Bundle mode's two refusals: this machine, and the pinned Node ─────────
+# A bundle carries compiled modules (node-pty), so it can only be built ON the
+# platform it is for, with the Node the pin names; both are measured here, before
+# anything is built or written, and each refusal names what it measured.
+BR_BUNDLE_NODE=""
+if [ -n "$BUNDLE" ]; then
+  case "$(uname -s 2>/dev/null)" in Linux) BR_OS=linux ;; Darwin) BR_OS=darwin ;; *) BR_OS="$(uname -s 2>/dev/null)" ;; esac
+  case "$(uname -m 2>/dev/null)" in x86_64|amd64) BR_ARCH=amd64 ;; aarch64|arm64) BR_ARCH=arm64 ;; *) BR_ARCH="$(uname -m 2>/dev/null)" ;; esac
+  [ "$BR_OS-$BR_ARCH" = "$BUNDLE" ] \
+    || die "refusing --bundle $BUNDLE on a $BR_OS-$BR_ARCH machine — a bundle holds compiled modules, so it is built on its own platform"
+  # The pin is KEY=value lines, read by grep/sed and never sourced; exactly one
+  # CCRC_NODE_VERSION line, shaped like a version.
+  BR_PIN="$ROOT/deploy/node-pin.conf"
+  [ -f "$BR_PIN" ] || die "refusing --bundle: no Node pin at $BR_PIN"
+  [ "$(grep -c '^CCRC_NODE_VERSION=' "$BR_PIN")" = 1 ] \
+    || die "refusing --bundle: $BR_PIN must hold exactly one CCRC_NODE_VERSION line"
+  BR_BUNDLE_NODE="$(sed -n 's/^CCRC_NODE_VERSION=//p' "$BR_PIN")"
+  [[ "$BR_BUNDLE_NODE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    || die "refusing --bundle: the pin's CCRC_NODE_VERSION is not X.Y.Z: '$BR_BUNDLE_NODE'"
+  BR_NODE_NOW="$(node --version 2>/dev/null)" || BR_NODE_NOW=""
+  [ "$BR_NODE_NOW" = "v$BR_BUNDLE_NODE" ] \
+    || die "refusing --bundle: this machine runs Node ${BR_NODE_NOW:-<none>} but the pin names v$BR_BUNDLE_NODE (deploy/node-pin.conf) — node-pty's binary must be built with the pinned Node"
+fi
+
 # ── Build all three packages — the RELEASE machine builds, boxes don't ────
 # (E2: a box's install/update lane is `npm ci --omit=dev`, no compiler.)
 # The pwa build lands in server/dist-pwa (vite outDir), same as deploy.sh's
@@ -83,7 +125,7 @@ fi
 # green npm exit is a promise and the file on disk is a fact.
 #
 # ui/ IS INSTALLED, NEVER BUILT, AND ALWAYS BEFORE pwa. pwa consumes
-# `@ccrc/ui` as SOURCE (`"file:../ui"`, `exports['.']` → `src/index.ts`), so
+# `@overlord/ui` as SOURCE (`"file:../ui"`, `exports['.']` → `src/index.ts`), so
 # both halves of pwa's `npm run build` (`tsc --noEmit && vite build`) read
 # `../ui/src/**` — and a bare import there resolves from ui's OWN directory,
 # never from pwa/node_modules. npm does not install the dependencies of a
@@ -93,10 +135,24 @@ fi
 # other ui import (measured on a clean clone: exit 2, no bundle) — and every
 # merge's prerelease would stall. ui ships nothing of its own: the bundle in server/dist-pwa is
 # the whole of it, which is why ui is absent from the tarball's set below.
+#
+# A BUNDLE BUILDS THE PWA WITH VITE ALONE (bundles-fix-1). pwa's `tsc --noEmit`
+# ran the darwin-arm64 bundle leg out of heap on every merge after the bundle job
+# landed (exit 134, "JavaScript heap out of memory"): Node sizes its default heap
+# from the machine's memory, and the macOS runner has much less than the Linux
+# one. Measured on a Linux box: the typecheck peaks at 3.3 GB resident and dies
+# under a 1792 MB old-space limit; `vite build` alone builds under a 512 MB one.
+# The typecheck buys a bundle nothing: the release workflow's build job runs this
+# script WITHOUT --bundle on the same commit, so pwa's full `npm run build`,
+# typecheck included, has already passed before any bundle leg starts (each needs
+# it). `npm exec --no` runs pwa's own vite and never installs one. The platform-free
+# tarball keeps the full `npm run build`.
 echo "build-release.sh: building $VERSION (server, PWA, agent)…"
 ( cd "$ROOT/server" && npm ci --no-audit --no-fund && npm run build )
 ( cd "$ROOT/ui"     && npm ci --no-audit --no-fund )
-( cd "$ROOT/pwa"    && npm ci --no-audit --no-fund && npm run build )
+BR_PWA_BUILD=(npm run build)
+[ -z "$BUNDLE" ] || BR_PWA_BUILD=(npm exec --no -- vite build)
+( cd "$ROOT/pwa"    && npm ci --no-audit --no-fund && "${BR_PWA_BUILD[@]}" )
 ( cd "$ROOT/agent"  && npm ci --no-audit --no-fund && npm run build )
 [ -f "$ROOT/server/dist/server/src/index.js" ] \
   || die "no server build at $ROOT/server/dist after npm run build"
@@ -206,6 +262,85 @@ printf '{"sha":"%s","ref":"%s","builtAt":"%s","dirty":false,"version":"%s","ccdC
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   "$VERSION" "$CCD_CAPS_JSON" > "$TOP/build.json"
 
+# ── Bundle mode only: the runtime modules, built here with the pinned Node ─
+# The modules are built HERE and ride the tarball (what a box needs to run them is
+# in the header: the Node major and N-API level that bundle.json records). The
+# install runs in the STAGED packages, never the build checkout, so the tarball
+# holds exactly the production tree, and it is refused unless node-pty is there:
+# a green npm exit is a promise, the directory is the fact.
+#
+# node-pty's `build/` is then PRUNED to what the module loads at run time. Its
+# `lib/utils.js` (`loadNativeModule`) tries `build/Release`, `build/Debug`, then
+# `prebuilds/<platform>-<arch>`, and `lib/unixTerminal.js` takes `spawn-helper`
+# from the same directory as the `pty.node` it loaded. So the only files it needs
+# under `build/` are `Release/pty.node` and, where a build makes one (macOS; the
+# darwin legs normally use the shipped `prebuilds/` and have no `build/` at all),
+# `Release/spawn-helper`. Everything else a node-gyp build leaves (`config.gypi`,
+# the Makefiles, `*.mk`, `obj.target/`, `.deps/`, the gyp tool scripts) records
+# paths of the build box (node-gyp cache, npm cache and config, the stage path) and
+# is never read by a running box; none of it rides the tarball.
+br_prune_pty_build() {   # <node-pty dir>
+  local b="$1/build"
+  [ -d "$b" ] || return 0
+  # From INSIDE build/, with relative keep-patterns: `-path` is a glob, so the
+  # stage path ($TMPDIR may hold `*`, `?` or `[`) must never be part of one. The
+  # subshell keeps the script's own cwd.
+  ( cd "$b" \
+    && find . -mindepth 1 \( -type f -o -type l \) \
+      ! -path ./Release/pty.node ! -path ./Release/spawn-helper -delete \
+    && find . -mindepth 1 -depth -type d -empty -delete )
+}
+
+# node-pty 1.1.0 ships `spawn-helper` WITHOUT its execute bit, and on macOS every
+# pty.spawn then fails with `posix_spawnp failed.`. The server's postinstall
+# (`server/scripts/fix-node-pty-helper.mjs`) sets the bit for the server only, and the
+# agent has no postinstall, so the bundle's agent would carry a helper that cannot run.
+# This sets the bit on the AGENT's helper for the bundle's platform (the server's bit
+# stays the postinstall's own: it is never chmodded here), then checks that every helper
+# node-pty can LOAD on that platform is executable, in both packages: the shipped
+# `prebuilds/<platform>/spawn-helper` (the bundle platform names equal node-pty's
+# prebuild directory names for darwin) and `build/Release/spawn-helper` where a build
+# left one. It is NOT "every darwin helper in the tree": node-pty also ships the other
+# darwin arch's helper, and the server's postinstall fixes only the runner's own arch, so
+# that reading would refuse every bundle. A Linux bundle loads no helper (node-pty uses
+# one only on macOS), so there it changes and checks nothing. Prints the refusal on
+# stderr and returns 1; the caller ends the build.
+br_pty_helpers() {   # <tree> <platform> -> 0 iff every helper this platform loads can run
+  local tree="$1" platform="$2" pkg f d
+  case "$platform" in darwin-*) ;; *) return 0 ;; esac
+  f="$tree/agent/node_modules/node-pty/prebuilds/$platform/spawn-helper"
+  if [ -f "$f" ]; then chmod 755 "$f" || return 1; fi
+  for pkg in server agent; do
+    d="$tree/$pkg/node_modules/node-pty"
+    for f in "$d/prebuilds/$platform/spawn-helper" "$d/build/Release/spawn-helper"; do
+      if [ -e "$f" ] && [ ! -x "$f" ]; then
+        echo "build-release.sh: refusing the $platform bundle: node-pty's spawn-helper is not executable: $pkg/node_modules/node-pty/${f#"$d/"} — a pty would fail to spawn with posix_spawnp failed" >&2
+        return 1
+      fi
+    done
+  done
+  return 0
+}
+
+if [ -n "$BUNDLE" ]; then
+  for pkg in server agent; do
+    ( cd "$TOP/$pkg" && npm ci --omit=dev --no-audit --no-fund )
+    [ -d "$TOP/$pkg/node_modules/node-pty" ] \
+      || die "no node-pty in $pkg/node_modules after npm ci --omit=dev — a bundle without it cannot run a session"
+    br_prune_pty_build "$TOP/$pkg/node_modules/node-pty"
+  done
+  br_pty_helpers "$TOP" "$BUNDLE" || exit 1
+  BR_NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+  BR_NAPI="$(node -p 'process.versions.napi')"
+  [[ "$BR_NODE_MAJOR" =~ ^[0-9]+$ && "$BR_NAPI" =~ ^[0-9]+$ ]] \
+    || die "cannot read the building Node's major ('$BR_NODE_MAJOR') or N-API level ('$BR_NAPI') as integers"
+  # `core` is reserved for the Go core: null until it ships, and no core/ directory
+  # is written. The core's place in a bundle is `core/bin/<goos>-<goarch>/ccrc-core`
+  # (the plan index's global constraint); `"core"` then names it.
+  printf '{"platform":"%s","node":"%s","abi":{"nodeMajor":%s,"napi":%s},"core":null}\n' \
+    "$BUNDLE" "$BR_BUNDLE_NODE" "$BR_NODE_MAJOR" "$BR_NAPI" > "$TOP/bundle.json"
+fi
+
 # ── MANIFEST: every file, per-file sha256 ─────────────────────────────────
 # Generated OUTSIDE the tree then moved in, so `find` can never race its own
 # output; `LC_ALL=C sort` so the line order is a property of the set, not of
@@ -226,7 +361,69 @@ printf '{"sha":"%s","ref":"%s","builtAt":"%s","dirty":false,"version":"%s","ccdC
 # one. Unquoted on use, so `shasum -a 256` splits into its two words.
 BR_SHA256=sha256sum
 [ "$(uname -s 2>/dev/null)" = Darwin ] && BR_SHA256="shasum -a 256"
-( cd "$TOP" && find . -type f | sed 's|^\./||' | LC_ALL=C sort > "$STAGE/.manifest-names"
+#
+# SYMLINKS ARE COVERED TOO (a bundle's `node_modules/.bin` holds them), two ways, and
+# both keep every MANIFEST line a plain `<sha256>  <path>` line, which is all
+# `sha256sum -c`, `shasum -a 256 -c` and release-main.sh's fingerprint read:
+#   - a link that resolves to a regular file gets an ordinary line (the digest
+#     tools follow it), so a missing link, or one that now points at other
+#     content, fails the box's `sha256sum -c MANIFEST`;
+#   - the link SET, each with its target, is written to `MANIFEST.links`
+#     (`<path> -> <target>`, C-sorted) BEFORE the MANIFEST, so the MANIFEST hashes
+#     it: a link retargeted to a file with the same bytes, or a link to a
+#     directory (which has no digest), is visible there. It is written only when
+#     the tree holds at least one link, so a tree with none (the platform-free
+#     tarball today) yields the same MANIFEST as before this file existed.
+#   - A link whose target is absolute, or climbs out of the tree, is REFUSED: the
+#     digest tools would follow it to a file of the build box and its MANIFEST
+#     line would carry that file's digest, which no box could verify. The test is
+#     PHYSICAL, not lexical: a lexical walk of `q/../x` is blind to a link `q`
+#     in the middle (`q -> .` and `p -> q/../outside` pass it, and `p` then
+#     resolves to a file beside the tree). So each target is resolved the way the
+#     kernel would: from the link's own directory, `cd -P` into the target's
+#     directory part and take `pwd -P`; a final component that is itself a link
+#     is followed the same way (at most 40 hops, then refused, as a loop is).
+#     The result must be the tree root (also `pwd -P`) or below it. The tools are
+#     `cd -P` and `pwd -P` only: no `readlink -f` or `realpath -m`, which the
+#     macOS leg does not have. A dangling link is judged by its directory, so one
+#     whose directory exists passes, and one whose directory does not exist
+#     cannot be shown to stay inside and is refused.
+# Runs with the tree root as the working directory; the link path is below it.
+br_link_inside() {   # <link path below the tree root> <target> -> 0 iff the target stays inside the tree
+  local target="$2" ldir=. root phys base dirpart hops=0 next
+  case "$target" in /*) return 1 ;; esac
+  if [[ "$1" == */* ]]; then ldir="${1%/*}"; fi   # the link's own directory
+  root="$(CDPATH='' cd -P . 2>/dev/null && pwd -P)" || return 1
+  while :; do
+    # A trailing run of slashes names the directory itself.
+    while [[ "$target" == */ && "$target" != / ]]; do target="${target%/}"; done
+    [ -n "$target" ] || return 1
+    # Split the target into the directory to enter and the final name to test.
+    base="${target##*/}"; dirpart=.
+    if [[ "$target" == */* ]]; then dirpart="${target%/*}"; fi
+    case "$base" in .|..) dirpart="$target"; base="" ;; esac
+    phys="$(CDPATH='' cd -P -- "$ldir" 2>/dev/null && CDPATH='' cd -P -- "$dirpart" 2>/dev/null && pwd -P)" || return 1
+    case "$phys" in "$root"|"$root"/*) ;; *) return 1 ;; esac
+    [ -n "$base" ] || return 0                    # the target is a directory, and it is inside
+    [ -L "$phys/$base" ] || return 0              # a file, or nothing there yet, in a directory inside
+    hops=$((hops + 1)); [ "$hops" -le 40 ] || return 1
+    next="$(readlink "$phys/$base")" || return 1
+    case "$next" in /*) return 1 ;; esac
+    ldir="$phys"; target="$next"
+  done
+}
+( cd "$TOP" && find . -type l | sed 's|^\./||' | LC_ALL=C sort > "$STAGE/.link-names"
+  if [ -s "$STAGE/.link-names" ]; then
+    while IFS= read -r lnk; do
+      br_link_inside "$lnk" "$(readlink "$lnk")" \
+        || die "the release tree holds a symlink that points outside it: $lnk -> $(readlink "$lnk") — its MANIFEST line would carry a build-box file's digest"
+      printf '%s -> %s\n' "$lnk" "$(readlink "$lnk")"
+    done < "$STAGE/.link-names" > "$STAGE/MANIFEST.links"
+    mv "$STAGE/MANIFEST.links" "$TOP/MANIFEST.links"
+  fi )
+( cd "$TOP" && { find . -type f
+    find . -type l | while IFS= read -r lnk; do if [ -f "$lnk" ]; then printf '%s\n' "$lnk"; fi; done
+  } | sed 's|^\./||' | LC_ALL=C sort > "$STAGE/.manifest-names"
   if [ -s "$STAGE/.manifest-names" ]; then
     # shellcheck disable=SC2086  # deliberate word split: see BR_SHA256 above
     tr '\n' '\0' < "$STAGE/.manifest-names" | xargs -0 $BR_SHA256
@@ -236,7 +433,9 @@ mv "$STAGE/MANIFEST" "$TOP/MANIFEST"
 
 # ── The artifact pair ─────────────────────────────────────────────────────
 mkdir -p "$OUT_DIR"
-TARBALL="$OUT_DIR/ccrc-$VERSION.tar.gz"
+ASSET="ccrc-$VERSION.tar.gz"
+[ -z "$BUNDLE" ] || ASSET="ccrc-$VERSION-$BUNDLE.tar.gz"
+TARBALL="$OUT_DIR/$ASSET"
 # ── THE TARBALL MUST BE REPRODUCIBLE, and that is why this needs GNU tar ──
 # `--sort=name --mtime=@0 --owner=0 --group=0` is what makes two builds of the
 # same tree produce the same BYTES, which is the whole basis of `SHA256SUMS`
@@ -264,8 +463,18 @@ fi
   exit 1
 }
 "$BR_TAR" --sort=name --mtime=@0 --owner=0 --group=0 -C "$TOP" -cf - . | gzip -n > "$TARBALL"
-# shellcheck disable=SC2086  # deliberate word split: see BR_SHA256 above
-( cd "$OUT_DIR" && $BR_SHA256 "ccrc-$VERSION.tar.gz" > SHA256SUMS )
+# A bundle's digest line sits beside it as `<name>.sha256` (one `sha256sum` line);
+# there is no SHA256SUMS in bundle mode: that file belongs to the platform-free
+# tarball and the publish job composes it.
+if [ -n "$BUNDLE" ]; then
+  # shellcheck disable=SC2086  # deliberate word split: see BR_SHA256 above
+  ( cd "$OUT_DIR" && $BR_SHA256 "$ASSET" > "$ASSET.sha256" )
+  echo "build-release.sh: wrote $TARBALL"
+  echo "build-release.sh: wrote $TARBALL.sha256"
+else
+  # shellcheck disable=SC2086  # deliberate word split: see BR_SHA256 above
+  ( cd "$OUT_DIR" && $BR_SHA256 "ccrc-$VERSION.tar.gz" > SHA256SUMS )
 
-echo "build-release.sh: wrote $TARBALL"
-echo "build-release.sh: wrote $OUT_DIR/SHA256SUMS"
+  echo "build-release.sh: wrote $TARBALL"
+  echo "build-release.sh: wrote $OUT_DIR/SHA256SUMS"
+fi

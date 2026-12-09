@@ -3,15 +3,18 @@
 // false: the generated `.chr[data-still]` rules stop it; reduced motion is `Character`'s own). Its name is the art's
 // label, a colon, then the cause: "The Orb asleep: …: nothing needs anyone".
 import { useEffect, useState, type ReactNode } from 'react';
-import { ART, Character } from '@ccrc/ui';
+import { ART, Character } from '@overlord/ui';
 import type { Mood } from '../../../shared/face';
-import { useCharacter } from '../lib/character';
+import { isolatedName } from '../fleet/characterWords';
+import { useCharacter, useSavedName } from '../lib/character';
 import { useMood } from './useMood';
 
 export const MOOD_PLAY_MS = 5000;
 
 export function FaceMark(): ReactNode {
   const character = useCharacter();
+  // The character's accessible name leads with its saved name (delegated rulings PR 1, Table 4f), when one is saved.
+  const savedName = useSavedName();
   const { mood, cause } = useMood();
   // The play window of the mood now shown. A change of mood, to ANY mood, opens a new window in the render that shows it
   // (state set during render, so no frame of stillness between), and a window is shut by its own timer; so a return to
@@ -28,7 +31,7 @@ export function FaceMark(): ReactNode {
       mood={mood}
       scale={1}
       play={win.mood !== mood || !win.done}
-      label={`${ART[character][mood].label}: ${cause}`}
+      label={`${savedName === null ? '' : `${isolatedName(savedName)}, `}${ART[character][mood].label}: ${cause}`}
       className="face-mark"
     />
   );

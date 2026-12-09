@@ -14,15 +14,16 @@
 // phone-born bar remains on widening. While the tree is not `ok` the compact width draws back and the crumbs
 // (`CompactHead`). Other pages retain the existing header: at a wider
 // viewport, one row and one dense line (desk-nav Part B, D-8101), with back, crumbs and actions sharing `HeadRow`, action
-// words giving way first, and the dense truth line below. A desktop-born reader keeps its frame bar on narrowing.
+// words giving way first, and the dense truth line below. A leaf's row ends in Page details too (SC5.2, an icon at every stage,
+// `usePageDetails`), whose panel (`DeskPageDetails`) follows the row: Print, Layout, Comment and the artifacts, and, under a coarse pointer at the row's last stage, View on GitHub. A desktop-born reader keeps its frame bar on narrowing.
 import {
   useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  DOCS_CLASS_CAP, contentClass, docListPinKey, docsApi, docsPageUrl, entryView, githubBlobUrl, isDocsFolderLocation,
-  type DocContentClass, type DocListPin, type DocPin, type DocsFolderLocation, type DocsPageLocation, type DocsShowOk, type DocsTreeOk,
+  DOCS_CLASS_CAP, DOCS_STALE_MS, contentClass, docListPinKey, docsApi, docSectionTakesComments, docsPageUrl, entryView, githubBlobUrl,
+  isDocsFolderLocation, type DocContentClass, type DocListPin, type DocPin, type DocsFolderLocation, type DocsPageLocation, type DocsShowOk, type DocsTreeOk,
   type EntryBadge, type EntryMode, type GithubTarget,
 } from '../../../shared/docs';
 import { doorMark } from '../command/door';
@@ -32,11 +33,20 @@ import { NEW_TAB_WORDS } from '../lib/docTab';
 import { FLEET_PATH } from '../lib/routes';
 import { useFollowLink } from '../lib/useTabLink';
 import { DESK_QUERY, useMediaQuery } from '../lib/useMediaQuery';
-import { Button, Icon, useNow, type IconName } from '@ccrc/ui';
+import { Button, Icon, useNow, type IconName } from '@overlord/ui';
 import { docsLocation } from './docsLinks';
 import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
-import { ROW_FOLD_STAGE, ROW_STAGES, fullHeadFormFor, headLayoutFor, type FullHeadForm, type RowStage } from './docsHeadWords';
+import { artifactPageKey, useArtifactPageStay } from './artifact/useArtifacts';
+import { DocCommentsMount } from './comments/DocComments';
+import { commentPathOffered } from './comments/commentWords';
+import { drawerFold, drawerLineTwo, type DrawerLineTwo, type DrawerTruthFacts } from './docsDrawerPolicy';
+import { DrawerBarLead, DrawerBarTail, useDrawerBar } from './drawerBar';
+import {
+  DESK_DETAILS_TEXT, ROW_FOLD_STAGE, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, deskDetailsNoteFor, fullHeadFormFor, githubLeavesRowFor, headLayoutFor,
+  isLeafPage, rowStagesFor,
+  type FullHeadForm, type RowStage,
+} from './docsHeadWords';
 import {
   DOCS_FOLDER_TEXT, DOCS_HEAD_TEXT, DOCS_TOOL_TEXT, ENTRY_BADGE_TEXT, EXPORT_WAIT_TEXT, GITHUB_REFUSAL_TEXT, VIA_SENTENCE,
   failureSentence, fillSentence, kib, relationSentence, servedRefText, shortCommit, slotSentence, worktreeLabel,
@@ -389,6 +399,10 @@ export function exportStateFor(page: DocsPageLocation, tree: DocsTreeOk, file: F
 
 /** The freshness chip's `data-state` (spec 4.5's table). */
 export type FreshChipState = 'none' | 'never' | 'ok' | 'local' | 'failed' | 'fetching' | 'soon';
+type FreshChipFacts = { readonly text: string } & (
+  | { readonly state: 'ok'; readonly recent: boolean }
+  | { readonly state: Exclude<FreshChipState, 'ok'> }
+);
 
 /** When the `soon` chip's wait ends (ms since the epoch), or null when the freshness is not a `soon` one. The visit's
  *  own `soon` (its one automatic retry pending) carries it; an answered `fetch-too-soon` past that retry (a second one
@@ -413,9 +427,10 @@ export function soonUntil(freshness: Freshness): number | null {
  *  aged from when it landed. */
 export function freshnessChip(
   tree: DocsTreeOk, receivedAt: number, freshness: Freshness, now: number,
-): { readonly state: FreshChipState; readonly text: string } {
+): FreshChipFacts {
   const f = tree.freshness;
-  const aged = (ms: number): string => formatAge(Math.floor((ms + Math.max(0, now - receivedAt)) / 1000));
+  const ageMs = (ms: number): number => ms + Math.max(0, now - receivedAt);
+  const aged = (ms: number): string => formatAge(Math.floor(ageMs(ms) / 1000));
   const okAge = f.stamp === null || f.stamp.okAgeMs === null ? DOCS_HEAD_TEXT.freshNeverGood : aged(f.stamp.okAgeMs);
   if (f.remote === null) return { state: 'none', text: DOCS_HEAD_TEXT.freshNone };
   switch (freshness.s) {
@@ -459,7 +474,10 @@ export function freshnessChip(
   }
   const stamp = f.stamp;
   if (stamp === null) return { state: 'never', text: DOCS_HEAD_TEXT.freshNever };
-  if (stamp.lastOutcome === 'ok') return { state: 'ok', text: fillSentence(DOCS_HEAD_TEXT.freshOk, { age: aged(stamp.attemptAgeMs) }) };
+  if (stamp.lastOutcome === 'ok') return {
+    state: 'ok', recent: ageMs(stamp.attemptAgeMs) < DOCS_STALE_MS,
+    text: fillSentence(DOCS_HEAD_TEXT.freshOk, { age: aged(stamp.attemptAgeMs) }),
+  };
   if (stamp.lastOutcome === 'remote-branch-absent') return { state: 'local', text: DOCS_HEAD_TEXT.freshLocalOnly };
   const sentence = failureSentence({ ok: false, failure: stamp.lastOutcome });
   return { state: 'failed', text: fillSentence(DOCS_HEAD_TEXT.freshFailed, { age: aged(stamp.attemptAgeMs), sentence, okAge }) };
@@ -511,11 +529,13 @@ function exportWords(state: Exclude<ExportState, { s: 'absent' }>): string {
  *  number of crumbs drawn, the `…` button counted, which docs.css's desk row reads for the crumbs' floor. A list the user
  *  unfolded with `…` is marked `data-unfolded`, and docs.css's desk row wraps it rather than clip its start (review 1704
  *  F1), as the compact head's panel does. */
-function Crumbs(p: { readonly crumbs: readonly DocsCrumb[]; readonly unfold?: boolean; readonly fold?: boolean }): ReactNode {
+function Crumbs(p: { readonly crumbs: readonly DocsCrumb[]; readonly unfold?: boolean; readonly fold?: boolean; readonly omitCurrent?: boolean }): ReactNode {
   const desktop = useMediaQuery(DESK_QUERY);
   const [whole, setWhole] = useState(false);
-  const folded = p.unfold !== true && (!desktop || p.fold === true) && !whole && p.crumbs.length > 2;
-  const shown = folded ? p.crumbs.slice(-2) : p.crumbs;
+  const crumbs = p.omitCurrent ? p.crumbs.slice(0, -1) : p.crumbs;
+  const folded = p.unfold !== true && (!desktop || p.fold === true) && !whole && crumbs.length > 2;
+  const shown = folded ? crumbs.slice(-2) : crumbs;
+  if (shown.length === 0) return null;
   const drawn = { '--docs-crumbs-n': shown.length + (folded ? 1 : 0) } as CSSProperties;
   return (
     <nav className="docs-crumbs" aria-label={DOCS_HEAD_TEXT.crumbs} style={drawn} data-unfolded={whole ? '' : undefined}>
@@ -529,7 +549,7 @@ function Crumbs(p: { readonly crumbs: readonly DocsCrumb[]; readonly unfold?: bo
         )}
         {shown.map((c, i) => (
           <li key={c.href}>
-            {i === shown.length - 1
+            {i === shown.length - 1 && !p.omitCurrent
               ? <span className="docs-crumb-here" aria-current="page" title={c.label}>{c.label}</span>
               : <DocsPageLink className="docs-crumb" href={c.href} title={c.label}>{c.label}</DocsPageLink>}
           </li>
@@ -546,9 +566,15 @@ function CopyCommit(p: { readonly commit: string }): ReactNode {
     setSaid(null);
     void copyText(p.commit).then(() => setSaid('copied'), () => setSaid('failed'));
   };
+  // Below 600 px in the session drawer (D-9288) copy draws its icon, its word as its name and title, so line two holds at 320 px.
+  const glyph = useDrawerBar()?.compact === true;
   return (
     <>
-      <button type="button" className="docs-copy" onClick={onClick}>{DOCS_HEAD_TEXT.copyCommit}</button>
+      {glyph ? (
+        <button type="button" className="docs-copy" onClick={onClick} aria-label={DOCS_HEAD_TEXT.copyCommit} title={DOCS_HEAD_TEXT.copyCommit}>
+          <Icon name="copy" size={16} />
+        </button>
+      ) : <button type="button" className="docs-copy" onClick={onClick}>{DOCS_HEAD_TEXT.copyCommit}</button>}
       {said !== null && (
         <span className="docs-copy-said" role="status">{said === 'copied' ? DOCS_HEAD_TEXT.copied : DOCS_HEAD_TEXT.copyFailed}</span>
       )}
@@ -557,10 +583,19 @@ function CopyCommit(p: { readonly commit: string }): ReactNode {
 }
 
 /** The freshness chip: a `<button>` whose tap is one manual refresh, disabled while one runs; static text when the
- *  repository has no origin. */
-function FreshChip(p: { readonly chip: ReturnType<typeof freshnessChip>; readonly onRefresh: () => void }): ReactNode {
+ *  repository has no origin. `icon` (decided by `TruthLine`): a successful fetch younger than the staleness threshold on the
+ *  session drawer's line two below 600 px. Its words name and title the icon and stay visible in Page details. An older success
+ *  keeps its age in words on line two. A stale lock is a failure, not an old success; it keeps its words too. */
+function FreshChip(p: { readonly chip: ReturnType<typeof freshnessChip>; readonly onRefresh: () => void; readonly icon: boolean }): ReactNode {
   const { chip } = p;
-  if (chip.state === 'none') return <span className="docs-fresh" data-state="none">{chip.text}</span>;
+  if (chip.state === 'none') return <span className="docs-fresh" data-state={chip.state}>{chip.text}</span>;
+  if (p.icon) {
+    return (
+      <button type="button" className="docs-fresh" data-state={chip.state} onClick={p.onRefresh} aria-label={chip.text} title={chip.text}>
+        <Icon name="refresh-cw" size={16} />
+      </button>
+    );
+  }
   return (
     <button type="button" className="docs-fresh" data-state={chip.state} disabled={chip.state === 'fetching'} onClick={p.onRefresh}>
       {chip.text}
@@ -575,13 +610,21 @@ function TruthLine(p: {
   readonly page: TreePage; readonly visit: DocsVisit; readonly tree: DocsTreeOk; readonly receivedAt: number;
   readonly now: number;
   readonly openInBrowser?: { readonly href: string; readonly anchorRef: (el: HTMLAnchorElement | null) => void } | null;
+  /** The session drawer's line two (wave 93, D-9287): only the parts `drawerLineTwo` keeps. Absent: the whole line. */
+  readonly lineTwo?: true;
 } | {
   /** An outside folder's page (X2 P2.4): no ref, commit or freshness, only "Not in a repository" and the file's time. */
   readonly folder: { readonly mtimeNs: string | null };
 }): ReactNode {
+  const phone = useDrawerBar()?.compact === true;
   if ('folder' in p) return <p className="docs-truth" data-truth="folder">{folderTruthLine(p.folder.mtimeNs)}</p>;
   const { page, visit, tree } = p;
   const ref = tree.ref;
+  const keep = (source: DrawerTruthFacts['source']): DrawerLineTwo | null =>
+    p.lineTwo === true ? drawerLineTwo({ via: ref.via, relation: ref.relation, source }) : null;
+  let show = keep(null);
+  const chip = freshnessChip(tree, p.receivedAt, visit.freshness, p.now);
+  const freshIcon = phone && p.lineTwo === true && chip.state === 'ok' && chip.recent;
   const withRelation = ref.via === 'local' || ref.via === 'origin' || ref.via === 'qualified';
   const c = ref.counterpart;
   // ccd counts from the SERVED side (`ahead`: the served ref's lead over the counterpart), but the sentences speak of
@@ -601,6 +644,7 @@ function TruthLine(p: {
       const file = visit.file;
       const opened = openedPin(tree, page, file);
       const s = leafSource(tree, page, opened);
+      show = keep(s.kind === 'committed' && s.viewCommitted ? 'committed-view' : s.kind);
       const source = s.kind === 'draft'
         ? (
           <span className="docs-truth-source" title={s.worktreePath ?? undefined}>
@@ -622,21 +666,21 @@ function TruthLine(p: {
       const readTime = file.s === 'stat-pinned' && visit.rangeOpened !== null ? utcMinuteText(visit.rangeOpened.readAt) : null;
       leaf = (
         <>
-          {SEP}{source}
+          {(show?.source ?? true) && <>{SEP}{source}</>}
           {k.view.badge !== null && s.kind !== 'draft' && page.at === null && <>{SEP}<span className="docs-badge">{ENTRY_BADGE_TEXT[k.view.badge]}</span></>}
-          {file.s === 'ok' && <>{SEP}<span className="docs-truth-size">{kib(file.answer.show.size)}</span></>}
-          {readTime !== null && <>{SEP}<span className="docs-truth-read">{fillSentence(READ_AT_TEXT, { time: readTime })}</span></>}
+          {file.s === 'ok' && (show?.size ?? true) && <>{SEP}<span className="docs-truth-size">{kib(file.answer.show.size)}</span></>}
+          {readTime !== null && (show?.read ?? true) && <>{SEP}<span className="docs-truth-read">{fillSentence(READ_AT_TEXT, { time: readTime })}</span></>}
         </>
       );
     }
   }
   return (
-    <p className="docs-truth">
+    <p className="docs-truth" data-line-two={show === null ? undefined : ''}>
       <span className="docs-truth-ref" title={ref.served}>{servedRefText(ref)}</span>{SEP}
       <code className="docs-truth-commit" title={ref.commit}>{shortCommit(ref.commit)}</code>{' '}
-      <CopyCommit key={ref.commit} commit={ref.commit} />{SEP}
-      <span className="docs-truth-via" title={via}>{via}</span>
-      {withRelation && (
+      <CopyCommit key={ref.commit} commit={ref.commit} />
+      {(show?.via ?? true) && <>{SEP}<span className="docs-truth-via" title={via}>{via}</span></>}
+      {withRelation && (show?.relation ?? true) && (
         <>
           {SEP}
           <span className="docs-truth-relation" data-tone={ref.relation === 'diverged' ? 'warn' : 'info'}>
@@ -646,8 +690,11 @@ function TruthLine(p: {
       )}
       {ref.tried[0]?.result === 'dangling' && <>{SEP}<span className="docs-truth-dangling">{DOCS_HEAD_TEXT.danglingHead}</span></>}
       {leaf}
-      {SEP}
-      <FreshChip chip={freshnessChip(tree, p.receivedAt, visit.freshness, p.now)} onRefresh={visit.refreshManual} />
+      {/* Where the chip is the refresh icon (FreshChip's `icon`), it follows copy's icon with no separator: two icons side by side,
+          each a whole tap, so the plain state's line two holds one row at 320 px (measured: the separator is 21.6 px of a 272 px
+          line that was 10.4 px over). */}
+      {!freshIcon && SEP}
+      <FreshChip chip={chip} onRefresh={visit.refreshManual} icon={freshIcon} />
       {p.openInBrowser !== undefined && p.openInBrowser !== null && (
         <>{SEP}<OpenInBrowserAction href={p.openInBrowser.href} anchorRef={p.openInBrowser.anchorRef} /></>
       )}
@@ -662,7 +709,7 @@ function RowFace(p: { readonly icon: IconName; readonly words: string; readonly 
   return <><Icon name={p.icon} size={16} /><span className={p.wordsClass ?? 'docs-action-words'}>{p.words}</span></>;
 }
 
-/** Reader mode's glyph on the desk row, the one bar and the compact row (X6 XR1.5): an open book, vendored in `@ccrc/ui`. No
+/** Reader mode's glyph on the desk row, the one bar and the compact row (X6 XR1.5): an open book, vendored in `@overlord/ui`. No
  *  other action of the row wears it (GitHub's is `folder-code`, Share's `share`, Export's `download`, Open committed's
  *  `file-text`, Open in browser's `external-link`). */
 const READER_MODE_ICON: IconName = 'book-open';
@@ -693,10 +740,14 @@ function ReaderModeAction(p: { readonly ctx: ReaderModeContextValue; readonly co
  *  `row`: the full head's form (desk-nav Part B): the icon and "GitHub", named "View on GitHub". There the note is a
  *  marker (`≠`) that takes no room from the crumbs (fix round 1, F1): its words are its `title`, a screen reader's
  *  text inside it, and the link's accessible description. Under a coarse pointer, which has no hover to show a
- *  `title`, the row's note draws its words instead (review 1697 F5; Task C16, D-8139). */
+ *  `title`, the row's note draws its words instead (review 1697 F5; Task C16, D-8139). Nothing here is marked for the row's probe:
+ *  View on GitHub leaving or joining the row at stage 4 is the probe's own render, and `useWidthProbe` takes its records back, so a
+ *  change of GitHub's own nodes for another reason (the link its refusal, the note appearing or leaving) starts a probe under either
+ *  pointer (review 4775 F6, review 4798 F5). `anchorRef` is the desk's carry (`useFocusCarried`),
+ *  on the link in the row and in the desk Page details alike, so the keyboard's place follows the link across the move. */
 function GithubAction(p: {
   readonly tree: DocsTreeOk; readonly target: GithubTarget; readonly showsDraft: boolean; readonly onVersion: boolean;
-  readonly row?: boolean;
+  readonly row?: boolean; readonly anchorRef?: AnchorRef;
 }): ReactNode {
   const noteId = useId();
   const coarse = useMediaQuery(COARSE_POINTER_QUERY);
@@ -711,6 +762,7 @@ function GithubAction(p: {
   return (
     <>
       <a
+        ref={p.anchorRef}
         className="docs-action" href={link.url} target="_blank" rel="noopener noreferrer" onClick={(e) => openExternal(e, link.url)}
         aria-label={row ? DOCS_HEAD_TEXT.github : undefined} aria-describedby={row && noted ? noteId : undefined}
         title={row ? DOCS_HEAD_TEXT.github : undefined}
@@ -780,6 +832,48 @@ function useFocusCarried(): (el: HTMLAnchorElement | null) => void {
   }, []);
 }
 
+/** A ref callback for an anchor that may return its own cleanup (React 19): the cleanup names the element that left. */
+type AnchorRef = (el: HTMLAnchorElement | null) => void | (() => void);
+
+/** What the desk row's probe tells View on GitHub's carry (`useGithubCarried`): `probing`, true from a probe's first render to the end
+ *  of its last, and `settle`, called once when it ends. */
+interface ProbeHooks {
+  readonly probing: { current: boolean };
+  readonly settle: { current: () => void };
+}
+
+/** View on GitHub's carry of the keyboard's place (review 4775 F5; x6-f1-fu-desk-github-focus-carry, review 4798). The link is drawn
+ *  in the row or, at a coarse pointer's fifth stage, in the open Page details, and a probe walks the row's trial stages in between.
+ *  Outside a probe it is `useFocusCarried`'s rule: the link that leaves holding the focus hands it to a link that mounts in the same
+ *  commit, else the carry is dropped at the next commit. Inside a probe a link that leaves holding the focus sets a carry that lasts
+ *  until the probe settles, and no link takes it for a trial; `settle` then gives the focus, once, to the link where it now stands
+ *  (the row's or the panel's), and when there is none (the panel is closed) to Page details' button, the door to where it went.
+ *  Each link's own cleanup names it, since the row's and the panel's links share this one ref. */
+function useGithubCarried(hooks: ProbeHooks, fallback: RefObject<HTMLButtonElement | null>): AnchorRef {
+  const mounted = useRef<HTMLAnchorElement[]>([]);
+  const carry = useRef(false);
+  useLayoutEffect(() => {
+    if (!hooks.probing.current) carry.current = false;
+    hooks.settle.current = (): void => {
+      if (!carry.current) return;
+      carry.current = false;
+      (mounted.current.at(-1) ?? fallback.current)?.focus({ preventScroll: true });
+    };
+  });
+  return useCallback((el: HTMLAnchorElement | null) => {
+    if (el === null) return undefined;
+    mounted.current.push(el);
+    if (carry.current && !hooks.probing.current) {
+      carry.current = false;
+      el.focus({ preventScroll: true });
+    }
+    return () => {
+      if (document.activeElement === el) carry.current = true;
+      mounted.current = mounted.current.filter((m) => m !== el);
+    };
+  }, [hooks]);
+}
+
 /** Whether `store` has settled, re-read whenever it changes (its store-wide `subscribe()`); no store reads settled. */
 function useStoreSettled(store: HighlightStore | null): boolean {
   const subscribe = useMemo(() => (store === null ? NO_SUBSCRIPTION : store.subscribe()), [store]);
@@ -840,8 +934,9 @@ function ExportAction(p: {
 
 /** Print (spec 2026-11-18 4.6) in PAGE DETAILS only (the plan's "a Print row in Page details"; the coordinator's ruling): a `<button>`
  *  wearing `.docs-action`, with its word, in the compact row's panel (`CompactPanelTail`) and in the stacked actions the one bar's
- *  panel draws (`ActionsRow`). The desk row has none (it is where a fifth action broke the head's layout), and neither has the
- *  compact row's icon strip: the desk prints with Ctrl+P or the browser's menu, which mount from what is prepared (`usePrint`).
+ *  panel draws (`ActionsRow`), and in the desk's Page details (`DeskPageDetails`). The desk ROW has none (it is where a fifth action
+ *  broke the head's layout), and neither has the compact row's icon strip: the desk also prints with Ctrl+P or the browser's menu,
+ *  which mount from what is prepared (`usePrint`).
  *  It reads the Docs screen's print control (`PrintControlContext`), so it is drawn only where a body has published something to
  *  print, and never on a listing. "Print", or "Download to print" for a PDF or an HTML page (`printOffer`'s answer, which prints
  *  from its downloaded file); while Print waits for the parts' trees it reads "Preparing part k of n…" and is disabled with that
@@ -1025,16 +1120,21 @@ function ActionsRow(p: ActionInputs & { readonly form: FullHeadForm; readonly he
   // stacked list is the page's details), and only while the Docs screen's context offers it: a ready frame outside the plain view.
   const readerMode = useContext(ReaderModeContext);
   const reader = row && readerMode !== null && readerMode.offered ? readerMode : null;
-  // The Layout row (X2 P5.1): Page details' list only, one control (`LayoutRow`), drawn by `readerLayoutRowDrawn`. The desk's row has none
-  // (D-9180: it is crowded at its widths); the layout is chosen from the command palette there, and `DeskLayoutNote` says why reader mode
-  // is not offered.
+  // The Layout row (X2 P5.1): Page details' list only, one control (`LayoutRow`), drawn by `readerLayoutRowDrawn`. The desk's ROW has
+  // none (D-9180: it is crowded at its widths): Layout is in Page details at every width, the desk's panel (`DeskPageDetails`) included,
+  // and `DeskLayoutNote` says why reader mode is not offered.
   const layoutRow = !row && page.kind === 'path' && readerMode !== null && readerMode.layoutRowDrawn;
+  // Page details (SC5.2): the desk row's LAST child, an icon only at every stage of the row, drawn for a leaf. The panel it opens is
+  // `DeskPageDetails`, which `HeadRowAndLine` puts right after the row.
+  const details = row ? p.pageDetails ?? null : null;
   const { openInBrowserHref } = p;
-  if (target === null && committedHref === null && reader === null && !layoutRow && openInBrowserHref === null) return null;
+  if (target === null && committedHref === null && reader === null && !layoutRow && openInBrowserHref === null && details === null) return null;
   return (
     <div className="docs-actions">
       {reader !== null && <ReaderModeAction ctx={reader} />}
-      {target !== null && <GithubAction tree={tree} target={target} showsDraft={showsDraft} onVersion={onVersion} row={row} />}
+      {target !== null && p.githubMoved !== true && (
+        <GithubAction tree={tree} target={target} showsDraft={showsDraft} onVersion={onVersion} row={row} anchorRef={row ? p.githubRef : undefined} />
+      )}
       {share.s !== 'absent' && (
         <ShareAction key={shareKeyOf(page, tree, share)} page={page} tree={tree} share={share} exportOffered={exported.s !== 'absent'} row={row} />
       )}
@@ -1056,6 +1156,7 @@ function ActionsRow(p: ActionInputs & { readonly form: FullHeadForm; readonly he
       {openInBrowserHref !== null && p.openInBrowserMoved !== true && (
         <OpenInBrowserAction href={openInBrowserHref} row={row} anchorRef={p.openInBrowserRef} />
       )}
+      {details !== null && <PageDetailsButton toggle={details} dot={null} size={16} tooltip />}
     </div>
   );
 }
@@ -1071,8 +1172,14 @@ interface ActionInputs {
   readonly openInBrowserHref: string | null;
   /** The desk row only (`HeadRowAndLine`): the row's last stage moved Open in browser to the truth line, so the row draws none. */
   readonly openInBrowserMoved?: boolean;
+  /** The desk row only (`HeadRowAndLine`): the row's fifth stage, a coarse pointer's, moved View on GitHub into Page details, so the row draws none. */
+  readonly githubMoved?: boolean;
   /** The desk row only: the ref that carries the focus when the anchor moves (`useFocusCarried`). */
   readonly openInBrowserRef?: (el: HTMLAnchorElement | null) => void;
+  /** The desk row only: View on GitHub's own carry (`useGithubCarried`), shared with the link the desk Page details draws at the fifth stage. */
+  readonly githubRef?: AnchorRef;
+  /** The desk row only: Page details' disclosure (`HeadRowAndLine`'s), whose button the row draws last; absent: none. */
+  readonly pageDetails?: PageDetailsToggle;
 }
 
 /** The actions on a page, worked out once for either header (phone-header refinement (e)): View on GitHub's target (`null`: none),
@@ -1091,11 +1198,20 @@ interface HeadActions {
   readonly readAt: number | null;
 }
 
+/** What View on GitHub reads, from the page, its tree and its file slot: the target (`null`: none), whether the leaf shows draft
+ *  bytes, and whether it is a version page. One owner for every place that draws it: the row (`ActionsRow`), the compact panel, and the desk
+ *  Page details a coarse pointer's last row stage moves it into (`HeadRowAndLine`). */
+function githubInputsFor(page: TreePage, tree: DocsTreeOk, file: DocsVisit['file']): Pick<HeadActions, 'target' | 'showsDraft' | 'onVersion'> {
+  return {
+    target: githubTargetFor(page, tree),
+    showsDraft: page.kind === 'path' && openedPin(tree, page, file)?.kind === 'draft',
+    onVersion: page.kind === 'path' && page.at !== null,
+  };
+}
+
 function useHeadActions(p: ActionInputs): HeadActions {
   const { page, tree, file } = p;
-  const target = githubTargetFor(page, tree);
-  const showsDraft = page.kind === 'path' && openedPin(tree, page, file)?.kind === 'draft';
-  const onVersion = page.kind === 'path' && page.at !== null;
+  const { target, showsDraft, onVersion } = githubInputsFor(page, tree, file);
   const share = shareStateFor(page, tree, file, p.leafImage);
   const settled = useStoreSettled(p.pageStore);
   useAssetsVersion(p.exportAssets);
@@ -1131,13 +1247,29 @@ export function DocsHead(p: ProjectHeadProps | {
   return <ProjectHead {...p} />;
 }
 
-/** The stacked heads' one line: back, then the crumbs. The project head's stacked form and an outside folder's head draw it. */
-function HeadBar(p: { readonly page: DocsPageLocation | DocsFolderLocation; readonly crumbs: readonly DocsCrumb[] }): ReactNode {
+/** A drawer listing pins its name and controls, not the navigation or actions below them. The current crumb's words
+ *  are drawn here once; the crumbs below it still lead to its ancestors. */
+function DrawerListingLine(p: { readonly name: string | undefined }): ReactNode {
   return (
     <div className="docs-head-bar">
-      <BackButton page={p.page} />
-      <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} />
+      <DrawerBarLead />
+      <span className="docs-drawer-heading docs-compact-name" title={p.name} aria-current="page">{p.name}</span>
+      <DrawerBarTail />
     </div>
+  );
+}
+
+/** Back, then the crumbs. The project head's stacked form and an outside folder's head draw it. */
+function HeadBar(p: { readonly page: DocsPageLocation | DocsFolderLocation; readonly crumbs: readonly DocsCrumb[] }): ReactNode {
+  const inDrawer = useDrawerBar() !== null;
+  return (
+    <>
+      {inDrawer && <DrawerListingLine name={p.crumbs.at(-1)?.label} />}
+      <div className="docs-head-bar">
+        <BackButton page={p.page} />
+        <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} omitCurrent={inDrawer} />
+      </div>
+    </>
   );
 }
 
@@ -1179,6 +1311,9 @@ function ProjectHead(p: {
    *  reads the place during its render). Absent or `null`: the page offers no such action (a listing, a Docs tab, a page not
    *  yet known to be a document). */
   readonly openInBrowserHref?: string | null;
+  /** The explicit place's fragment for this document (`DocsScreen`'s, `docs/explicitPlace.ts`): the section a comment starts on.
+   *  Absent or `null`: none, and the composer starts on no section. */
+  readonly explicitPlace?: string | null;
 }): ReactNode {
   const { page, visit, tree } = p;
   const slow = useNow(30_000, tree !== null);
@@ -1192,6 +1327,9 @@ function ProjectHead(p: {
   const crumbs = docsCrumbs(page);
   const slot = visit.tree;
   const receivedAt = slot?.s === 'ok' ? slot.receivedAt : now;
+  // The person's stay on a leaf, for the artifact store (wave 91 fix round 1): a failed Revoke's sentence is forgotten when they
+  // leave the page. Here, in the head that stays mounted across the desk and compact forms, so a width change is not a leave.
+  useArtifactPageStay(isLeafPage(page) ? artifactPageKey(page.project, page.section, page.path) : null);
   const compactWidth = useMediaQuery(DOCS_COMPACT_QUERY);
   const bar = p.readerBar ?? null;
   const layout = headLayoutFor(compactWidth, page, bar !== null && tree !== null);
@@ -1236,7 +1374,7 @@ function ProjectHead(p: {
         key={pageHeadKey(page)} page={page} visit={visit} tree={tree} bar={oneBarUp ? bar : null} receivedAt={receivedAt} now={now}
         crumbs={crumbs} leafImage={p.leafImage ?? null} exportBody={p.exportBody ?? null} pageStore={p.pageStore ?? null}
         exportAssets={p.exportAssets ?? null} plainView={p.plainView === true} onPlainView={onPlainView}
-        openInBrowserHref={p.openInBrowserHref ?? null}
+        openInBrowserHref={p.openInBrowserHref ?? null} explicitPlace={p.explicitPlace ?? null}
       />
     );
   }
@@ -1274,7 +1412,7 @@ function ProjectHead(p: {
     <header className="docs-head docs-full">
       <HeadRowAndLine
         page={page} crumbs={crumbs} listed={listed} actionInputs={actionInputs} visit={visit} receivedAt={receivedAt} now={now}
-        plainView={p.plainView === true}
+        plainView={p.plainView === true} explicitPlace={p.explicitPlace ?? null}
       />
       <PrintNote />
       {visit.updatedTo !== null && (
@@ -1306,90 +1444,151 @@ function rowFits(row: HTMLElement): boolean {
     const b = li.getBoundingClientRect();
     if (b.left < box.left - 0.5 || b.right > box.right + 0.5) return false;
   }
-  const actions = row.querySelector('.docs-actions');
-  return actions === null || actions.getBoundingClientRect().top < box.bottom - 0.5;
+  // The row's last part on the crumbs' line: the page's actions, or after them the session drawer's tail (wave 93, D-9286), which
+  // the row must make room for too. On the Docs page the last part is the actions, or the crumbs themselves when there are none.
+  const last = row.lastElementChild;
+  return last === null || last.getBoundingClientRect().top < box.bottom - 0.5;
 }
 
-/** The stage the row at `ref` stands at: the first of 0 to 3 that fits (`rowFits`), re-measured from 0 whenever the
- *  row's width changes (to the subpixel: the observer's `contentRect`, since `rowFits` decides at 0.01 px and an integer
- *  `clientWidth` misses a change under a pixel; review 1704 F9), its contents change outside the crumbs (an action's
- *  words, a navigation, the tree arriving) or a font face finishes loading. Each face is watched on its own (review 1704
- *  F7): the set's `loadingdone` waits for every face, so a UI font that swaps in while the mono font still loads would
- *  change the crumbs' geometry with no probe. At mount every face not yet loaded is watched through its `loaded`
- *  promise, `unloaded` ones too, since a CSS face turns `loading` only at the first layout; each `loading` event scans
- *  the set again, since Chromium's event names no face (its `fontfaces` is empty); and no face is watched twice (review
- *  1722 F1). Each try renders synchronously (`flushSync`) from the observer's callback, so a stage that does not fit is
- *  not painted after any of these, and starting from 0 every time makes the stage a function of the width and the words
- *  alone, so a wider row never stands further on than a narrower one. A face that loads between the browser's paint and
- *  its promise settling can still show one frame at the old stage. Changes inside the crumbs are the fold's own and are
- *  not watched; nor is Open in browser leaving or joining the row, which is the last stage's own move (fix round 2), so a
- *  probe's own renders never start another. With no ResizeObserver (jsdom) the row stays at 0. */
-function useRowStage(ref: { readonly current: HTMLElement | null }): { readonly stage: RowStage; readonly readerWord: boolean } {
+/** What a width probe's MutationObserver watches: its `init`, and which of its records `starts` a probe. One constant per caller. */
+interface ProbeWatch {
+  readonly init: MutationObserverInit;
+  readonly starts: (records: readonly MutationRecord[], row: HTMLElement) => boolean;
+}
+
+/** The desk row's watch (`useRowStage`): everything in the row, down to its text, except what lands inside the crumbs (the fold's own).
+ *  The stages' own moves (Open in browser, View on GitHub) are not filtered here: `useWidthProbe` takes a probe's records back. */
+const ROW_WATCH: ProbeWatch = {
+  init: { childList: true, subtree: true, characterData: true },
+  starts: (records, row) => {
+    const nav = row.querySelector('.docs-crumbs');
+    return records.some((r) => nav === null || !nav.contains(r.target));
+  },
+};
+
+/** The stage the row at `ref` stands at: the first of `stages` that fits (`rowFits`; 0 to 3, or 0 to 4 under a coarse pointer,
+ *  `rowStagesFor`'s list, and the last is kept whatever it measures), re-measured from 0 (`useWidthProbe` says when) whenever
+ *  the row's contents change outside the crumbs (an action's words, a navigation, the tree arriving). Starting from 0 every
+ *  time makes the stage a function of the width and the words alone, so a wider row never stands further on than a narrower
+ *  one. `rowFits` decides at 0.01 px. Changes inside the crumbs are the fold's own and are not watched. The stages' own moves
+ *  (Open in browser leaving or joining the row at stage 3, fix round 2; View on GitHub's at stage 4, wave 91, item 7: a coarse
+ *  pointer's alone) start no further probe because `useWidthProbe` takes the probe's own records back, not because anything is
+ *  marked: a change of those nodes for another reason probes. A change of pointer (`stages`) probes again. With no ResizeObserver
+ *  (jsdom) the row stays at 0.
+ *  `stage` is the trial the row draws, walked from 0 on every probe. `settled` is the stage the last probe ended at, set once at the
+ *  probe's end (inside `run`, so `takeRecords` covers it too): what a probe's trials must not move follows it (View on GitHub's place
+ *  in Page details). `probe` tells `useGithubCarried` when a probe runs and when it ends (`settle`). */
+function useRowStage(
+  ref: { readonly current: HTMLElement | null }, stages: readonly RowStage[],
+): { readonly stage: RowStage; readonly settled: RowStage; readonly readerWord: boolean; readonly probe: ProbeHooks } {
   const [stage, setStage] = useState<RowStage>(0);
+  const [settled, setSettled] = useState<RowStage>(0);
+  const hooks = useRef<ProbeHooks>({ probing: { current: false }, settle: { current: () => undefined } }).current;
   // Whether Reader mode's own word shows (X6 XR1.5). It is drawn at stage 0 and, where the row fits with it, at stage 1 as well:
   // the row's first stage hides the OTHER actions' words, and Reader mode's gives way only at the next step, where the old row
   // (before reader mode was drawn) had hidden its words too. A row with no Reader mode action draws nothing for it, so the
   // extra step costs nothing there.
   const [readerWord, setReaderWord] = useState(true);
+  /** The stages' walk: the stage it ends at. */
+  const walk = useCallback((row: HTMLElement): RowStage => {
+    let last: RowStage = 0;
+    for (const s of stages) {
+      last = s;
+      flushSync(() => { setStage(s); setReaderWord(s < ROW_FOLD_STAGE); });
+      if (s === stages.at(-1) || rowFits(row)) return s;
+      if (s === 1 && row.querySelector('.docs-reader-mode') !== null) {
+        flushSync(() => setReaderWord(false));
+        if (rowFits(row)) return s;
+      }
+    }
+    return last;
+  }, [stages]);
+  const probe = useCallback((row: HTMLElement): void => {
+    hooks.probing.current = true;
+    try {
+      const final = walk(row);
+      flushSync(() => setSettled(final));
+      hooks.settle.current();
+    } finally {
+      hooks.probing.current = false;
+    }
+  }, [walk, hooks]);
+  useWidthProbe(ref, probe, ROW_WATCH);
+  return { stage, settled, readerWord, probe: hooks };
+}
+
+/** The skeleton both of the head's width probes (`useRowStage`, `useDrawerGiveWay`) share: run `probe(row)` for the row at `ref`
+ *  whenever the row's width changes (to the subpixel: the observer's `contentRect`, since an integer `clientWidth` misses a
+ *  change under a pixel; review 1704 F9), a change `watch` names starts one, or a font face finishes loading
+ *  (`watchLateFonts`). `probe` null: inactive, nothing is watched. Each probe renders synchronously (`flushSync`) from the
+ *  observer's callback, so a try that does not fit is not painted after any of these. A face that loads between the browser's
+ *  paint and its promise settling can still show one frame at the old try. A new `probe` or `watch` watches again. With no
+ *  ResizeObserver (jsdom) nothing is watched, and nothing probes. The two jobs differ only in their probe and their watch.
+ *  After every probe run (resize, mutation or font) the observer's queue is taken back (`takeRecords`): the probe's own
+ *  synchronous renders queued records, and the probe measured the row as it stands after them, so every queued record is
+ *  accounted for and a probe never starts another. */
+function useWidthProbe(ref: { readonly current: HTMLElement | null }, probe: ((row: HTMLElement) => void) | null, watch: ProbeWatch): void {
   useLayoutEffect(() => {
     const row = ref.current;
-    if (row === null || typeof ResizeObserver === 'undefined') return;
-    const probe = (): void => {
-      for (const s of ROW_STAGES) {
-        flushSync(() => { setStage(s); setReaderWord(s < ROW_FOLD_STAGE); });
-        if (s === ROW_STAGES.at(-1) || rowFits(row)) return;
-        if (s === 1 && row.querySelector('.docs-reader-mode') !== null) {
-          flushSync(() => setReaderWord(false));
-          if (rowFits(row)) return;
-        }
-      }
+    if (probe === null || row === null || typeof ResizeObserver === 'undefined') return;
+    let changed: MutationObserver | null = null;
+    const run = (): void => {
+      probe(row);
+      // The probe's own renders queued records; the probe measured the row after them, so they are all accounted for.
+      changed?.takeRecords();
     };
     let width = -1;
     const resized = new ResizeObserver((entries) => {
       const w = entries.at(-1)?.contentRect.width;
       if (w === undefined || w === width) return;
       width = w;
-      probe();
+      run();
     });
-    /** A change made only of Open in browser's anchor leaving or joining the row: the last stage's own move. */
-    const moveOnly = (r: MutationRecord): boolean => {
-      const nodes = [...r.addedNodes, ...r.removedNodes];
-      return r.type === 'childList' && nodes.length > 0
-        && nodes.every((n) => n instanceof Element && n.classList.contains('docs-open-in-browser'));
-    };
-    const changed = new MutationObserver((records) => {
-      const nav = row.querySelector('.docs-crumbs');
-      if (records.some((r) => !moveOnly(r) && (nav === null || !nav.contains(r.target)))) probe();
+    changed = new MutationObserver((records) => {
+      if (watch.starts(records, row)) run();
     });
     resized.observe(row);
-    changed.observe(row, { childList: true, subtree: true, characterData: true });
-    let live = true;
-    const watched = new WeakSet<FontFace>();
-    const watch = (face: FontFace): void => {
-      if ((face.status !== 'unloaded' && face.status !== 'loading') || watched.has(face)) return;
-      watched.add(face);
-      void face.loaded.then(() => { if (live) probe(); }, () => undefined);
-    };
-    const fonts = typeof document === 'undefined' ? undefined : document.fonts;
-    const onLoading = (): void => { fonts?.forEach?.(watch); };
-    fonts?.forEach?.(watch);
-    fonts?.addEventListener?.('loading', onLoading);
-    fonts?.addEventListener?.('loadingdone', probe);
+    changed.observe(row, watch.init);
+    const stopWatchingFonts = watchLateFonts(run);
     return () => {
-      live = false;
       resized.disconnect();
       changed.disconnect();
-      fonts?.removeEventListener?.('loading', onLoading);
-      fonts?.removeEventListener?.('loadingdone', probe);
+      stopWatchingFonts();
     };
-  }, [ref]);
-  return { stage, readerWord };
+  }, [ref, probe, watch]);
+}
+
+/** The space a label needs can change without resizing its row. Watch faces still loading (including late additions),
+ *  not just the set's final event: one outstanding face need not hold up the probe for another. Each face is watched on its
+ *  own (review 1704 F7): the set's `loadingdone` waits for every face, so a UI font that swaps in while the mono font still
+ *  loads would change the geometry with no probe. At mount every face not yet loaded is watched through its `loaded` promise,
+ *  `unloaded` ones too, since a CSS face turns `loading` only at the first layout; each `loading` event scans the set again,
+ *  since Chromium's event names no face (its `fontfaces` is empty); and no face is watched twice (review 1722 F1). */
+function watchLateFonts(probe: () => void): () => void {
+  const fonts = document.fonts;
+  let live = true;
+  const watched = new WeakSet<FontFace>();
+  const watch = (face: FontFace): void => {
+    if ((face.status !== 'unloaded' && face.status !== 'loading') || watched.has(face)) return;
+    watched.add(face);
+    void face.loaded.then(() => { if (live) probe(); }, () => undefined);
+  };
+  const onLoading = (): void => { fonts?.forEach?.(watch); };
+  onLoading();
+  fonts?.addEventListener?.('loading', onLoading);
+  fonts?.addEventListener?.('loadingdone', probe);
+  return () => {
+    live = false;
+    fonts?.removeEventListener?.('loading', onLoading);
+    fonts?.removeEventListener?.('loadingdone', probe);
+  };
 }
 
 /** The full head's row (desk-nav Part B, D-8101): back, the crumbs and the actions. When the row is short it gives way in
  *  the order fix round 2 ruled: the action words hide first (each icon keeps its name and `title`), then the middle
  *  crumbs fold behind `…` (`useRowStage`), then (native Docs reader wave 73) Open in browser moves to the end of the truth
- *  line (`HeadRowAndLine`); then the page's name shortens to its floor, and only then do the actions wrap onto a second
+ *  line (`HeadRowAndLine`); under a coarse pointer alone (wave 91, item 7) View on GitHub then moves into Page details'
+ *  panel too; then the page's name shortens to its floor, and only then do the actions wrap onto a second
  *  line (docs.css). The folded stages are marked `data-fold`: only there does GitHub's refusal sentence shorten, before the
  *  name does (review 1722 F2). */
 function HeadRow(p: {
@@ -1397,47 +1596,156 @@ function HeadRow(p: {
   readonly page: DocsPageLocation; readonly crumbs: readonly DocsCrumb[];
   readonly listed: { readonly tree: DocsTreeOk; readonly page: TreePage } | null;
   readonly actionInputs: Omit<ActionInputs, 'page' | 'tree'>;
+  readonly drawerListing: boolean;
 }): ReactNode {
-  const { stage } = p;
+  const { stage, drawerListing } = p;
   return (
     <div
       className="docs-head-bar" ref={p.rowRef}
       data-words={stage === 0 ? undefined : 'off'} data-reader-word={p.readerWord ? undefined : 'off'}
       data-fold={stage >= ROW_FOLD_STAGE ? '' : undefined}
     >
+      {!drawerListing && <DrawerBarLead />}
       <BackButton page={p.page} />
-      <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} fold={stage >= ROW_FOLD_STAGE} />
+      <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} fold={stage >= ROW_FOLD_STAGE} omitCurrent={drawerListing} />
       {p.listed !== null && <Actions form="row" page={p.listed.page} tree={p.listed.tree} {...p.actionInputs} />}
+      {!drawerListing && <DrawerBarTail />}
     </div>
   );
 }
 
+/** View on GitHub once the row's fifth stage has moved it out of the row (a coarse pointer's): what `GithubAction` draws in the desk
+ *  Page details, and the carry its link shares with the row's (`anchorRef`). */
+interface MovedGithub {
+  readonly tree: DocsTreeOk; readonly target: GithubTarget; readonly showsDraft: boolean; readonly onVersion: boolean;
+  readonly anchorRef: AnchorRef;
+}
+
+/** The desk's Page details panel (SC5.2): in the DOM right after the row and before the truth line, so at the row's last stage the
+ *  keyboard meets Page details, then this panel's controls while it is open, then Open in browser (which that stage moved to the
+ *  truth line's end). Under a coarse pointer's fifth stage (wave 91, item 7) the first of them is View on GitHub, in the compact
+ *  panel's words (`GithubAction`), before the sentence, Print and the Layout row, so the link is one tap from Page details and the
+ *  next Tab from it. Print and the Layout row (the same controls, under the same drawn rules as the compact panel's), then the
+ *  page's comments, then its artifacts. It is the panel `PhoneHead` draws, minus the crumbs and the truth line the desk shows
+ *  anyway; docs.css's `.docs-full` row rules leave its own action list stacked. In the drawer (wave 93, D-9287) the panel opens with
+ *  the whole truth line instead, line two being its summary, so there the truth line's controls (Copy commit, the fresh chip) come
+ *  before View on GitHub and the next Tab from Page details is the first of them. */
+function DeskPageDetails(p: {
+  readonly toggle: PageDetailsToggle; readonly page: Leaf; readonly file: DocsVisit['file']; readonly body: ExportBody | null;
+  readonly place: string | null;
+  /** In the session drawer (wave 93, D-9287): the whole truth line, drawn first, since line two leaves part of it out. */
+  readonly truth: ReactNode;
+  /** View on GitHub, when the row's last stage moved it here; `null`: it is in the row (or not offered). */
+  readonly github: MovedGithub | null;
+}): ReactNode {
+  const { page } = p;
+  const printed = useContext(PrintControlContext) !== null;
+  const framed = useContext(ReaderModeContext)?.layoutRowDrawn === true;
+  const { open } = p.toggle;
+  // The panel says why it holds no Print and no Comment (wave 91): one sentence, drawn only while open, chosen from positive evidence
+  // only (reviews 4775 F1, 4798 F1, 4822 F1, F2, F3, F4, F8). A document read by range may still print by parts, so the sentence names
+  // Print only where none is drawn. Comment is named only where what is known before the file opens passes the offer's own tests:
+  // Markdown, in a section that takes comments, at a path the offer takes (`commentPathOffered`, review 5530 F5). The section is asked
+  // of the page's own section (`page.section`), because a slot that is not yet read carries no pin; the pin the Comment mount asks
+  // (`DocCommentsMount`) is built from that same page section, so the two agree wherever both exist. The offer's other tests, the
+  // size, the view (the reader's render, not plain or raw) and the encoding, cannot be known while the file loads, so a loading file
+  // that fails one of them is still told Comment will appear; the sentence goes when the file opens.
+  const cls = contentClass(page.path);
+  const note = deskDetailsNoteFor(p.file, cls, printed,
+    cls === 'markdown' && docSectionTakesComments(page.section) && commentPathOffered(page.path));
+  // Closed, the panel draws nothing and asks nothing (fix round 2): View on GitHub, Print, the Layout row, the sentence and the artifact
+  // list mount only while it is open, so no pin, Tab or request meets them in a closed panel. The comment root stays mounted, hidden:
+  // it asks nothing until the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
+  return (
+    <PageDetailsPanel toggle={p.toggle}>
+      {open && p.truth}
+      {open && p.github !== null && (
+        <div className="docs-details-actions">
+          <GithubAction
+            tree={p.github.tree} target={p.github.target} showsDraft={p.github.showsDraft} onVersion={p.github.onVersion}
+            anchorRef={p.github.anchorRef}
+          />
+        </div>
+      )}
+      {open && note !== null && <p className="docs-note docs-details-note">{DESK_DETAILS_TEXT[note]}</p>}
+      {open && (printed || framed) && (
+        <div className="docs-details-actions">
+          <PrintAction />
+          <LayoutRow />
+        </div>
+      )}
+      {/* Keyed by the page (not the pin): another page mounts a fresh comment root, so its list never shows the last page's rows. */}
+      <DocCommentsMount key={pageHeadKey(page)} project={page.project} path={page.path} file={p.file} body={p.body} place={p.place} open={open} />
+      {open && <ArtifactList scope={{ project: page.project, section: page.section, path: page.path }} />}
+    </PageDetailsPanel>
+  );
+}
+
 /** The full head's row and its truth line (native Docs reader wave 73, fix round 2; the coordinator's ruling): the row's stage
- *  (`useRowStage`) is decided here, once, so that at the last stage the row draws no Open in browser and the truth line draws it
+ *  (`useRowStage`) is decided here, once, so that from stage 3 on the row draws no Open in browser and the truth line draws it
  *  at its end, in its words, and the page's name keeps the room it had before that action was drawn. One anchor at every stage,
- *  and its ref (`useFocusCarried`) carries the keyboard's place across the move. */
+ *  and its ref (`useFocusCarried`) carries the keyboard's place across the move. Under a coarse pointer alone, stage 4 (wave 91,
+ *  item 7) also takes View on GitHub out of the row and hands it to the desk Page details (`DeskPageDetails`), drawn there while
+ *  the panel is open; the lists of stages are `docsHeadWords.ts`'s, and this component only measures and renders them. */
 function HeadRowAndLine(p: {
   readonly page: DocsPageLocation; readonly crumbs: readonly DocsCrumb[];
   readonly listed: { readonly tree: DocsTreeOk; readonly page: TreePage } | null;
   readonly actionInputs: Omit<ActionInputs, 'page' | 'tree'>;
   readonly visit: DocsVisit; readonly receivedAt: number; readonly now: number; readonly plainView: boolean;
+  /** The explicit place's fragment, the section a comment starts on; `null`: none. */
+  readonly explicitPlace: string | null;
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
-  const { stage, readerWord } = useRowStage(ref);
+  const coarse = useMediaQuery(COARSE_POINTER_QUERY);
+  const stages = rowStagesFor(coarse);
+  const { stage, settled, readerWord, probe } = useRowStage(ref, stages);
   const anchorRef = useFocusCarried();
+  const details = usePageDetails(pageHeadKey(p.page), false);
+  // View on GitHub's own carry (review 4775 F5, review 4798 F1): every probe walks the stages from 0, but the panel's link follows
+  // the stage the probe SETTLES at, so a probe that ends at stage 4 again never unmounts it, and a focus the probe's trials take
+  // from a link is handed on once, when the probe settles.
+  const githubRef = useGithubCarried(probe, details.button);
   const href = p.actionInputs.openInBrowserHref;
-  const moved = stage === ROW_STAGES.at(-1) && href !== null;
+  const moved = stage >= ROW_OPEN_MOVE_STAGE && href !== null;
+  const leaf = isLeafPage(p.page) && p.listed !== null ? p.page : null;
+  // View on GitHub moves into the panel only where there is a panel (a leaf's) and the pointer's list reaches the stage; the target
+  // (`null`: GitHub is not offered here) is `githubInputsFor`'s, the same the row reads. The row's own link follows the trial `stage`,
+  // the panel's the settled one: the panel sits outside the observed row (`DeskPageDetails` is the row's next sibling), so a link
+  // drawn there during a trial changes no measurement.
+  const github = leaf !== null && p.listed !== null && githubLeavesRowFor(coarse)
+    ? githubInputsFor(p.listed.page, p.listed.tree, p.visit.file) : null;
+  const githubTarget = github !== null && github.target !== null && p.listed !== null ? { github, target: github.target, listed: p.listed } : null;
+  const githubMoved = githubTarget !== null && stage >= ROW_GITHUB_MOVE_STAGE;
+  const githubIn: MovedGithub | null = githubTarget !== null && settled >= ROW_GITHUB_MOVE_STAGE
+    ? {
+      tree: githubTarget.listed.tree, target: githubTarget.target, showsDraft: githubTarget.github.showsDraft,
+      onVersion: githubTarget.github.onVersion, anchorRef: githubRef,
+    } : null;
+  const inDrawer = useDrawerBar() !== null;
+  const drawerListing = inDrawer && !isLeafPage(p.page);
+  const lineTwo = inDrawer && leaf !== null;
   return (
     <>
+      {drawerListing && <DrawerListingLine name={p.crumbs.at(-1)?.label} />}
       <HeadRow
-        rowRef={ref} stage={stage} readerWord={readerWord} page={p.page} crumbs={p.crumbs} listed={p.listed}
-        actionInputs={{ ...p.actionInputs, openInBrowserMoved: moved, openInBrowserRef: anchorRef }}
+        rowRef={ref} stage={stage} readerWord={readerWord} page={p.page} crumbs={p.crumbs} listed={p.listed} drawerListing={drawerListing}
+        actionInputs={{
+          ...p.actionInputs, openInBrowserMoved: moved, githubMoved, openInBrowserRef: anchorRef, githubRef,
+          pageDetails: leaf === null ? undefined : details,
+        }}
       />
+      {leaf !== null && p.listed !== null && (
+        <DeskPageDetails
+          toggle={details} page={leaf} file={p.visit.file} body={p.actionInputs.exportBody} place={p.explicitPlace}
+          github={githubIn}
+          truth={lineTwo && <TruthLine page={leaf} visit={p.visit} tree={p.listed.tree} receivedAt={p.receivedAt} now={p.now} />}
+        />
+      )}
       {p.listed !== null && (
         <>
           <TruthLine
             page={p.listed.page} visit={p.visit} tree={p.listed.tree} receivedAt={p.receivedAt} now={p.now}
-            openInBrowser={moved ? { href, anchorRef } : null}
+            openInBrowser={moved ? { href, anchorRef } : null} lineTwo={lineTwo || undefined}
           />
           {p.plainView && <PlainViewNote />}
           {p.page.kind === 'path' && <DeskLayoutNote />}
@@ -1528,6 +1836,8 @@ interface CompactProps {
   readonly onPlainView: (() => void) | null;
   /** Open in browser's address, drawn in the panel only (`CompactPanelTail`, or the one bar's stacked `ActionsRow`); `null`: none. */
   readonly openInBrowserHref: string | null;
+  /** The explicit place's fragment, the section a comment starts on (section comments SC4.3); `null`: none. */
+  readonly explicitPlace: string | null;
 }
 
 /** The compact head while the tree slot is not `ok` (loading, or failed): back and the crumbs, as the full header's is (spec
@@ -1538,8 +1848,10 @@ function CompactHead(p: Pick<CompactProps, 'page' | 'visit' | 'crumbs' | 'plainV
   return (
     <header className="docs-head docs-compact">
       <div className="docs-compact-crumbs">
+        <DrawerBarLead />
         <BackButton page={page} />
         <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} />
+        <DrawerBarTail />
       </div>
       {p.plainView && <PlainViewNote />}
       {visit.updatedTo !== null && (
@@ -1549,14 +1861,64 @@ function CompactHead(p: Pick<CompactProps, 'page' | 'visit' | 'crumbs' | 'plainV
   );
 }
 
-/** What the phone head's disclosure hands the control that opens it: whether the panel is open, the panel's id, the ref the
+/** What Page details' disclosure hands the control that opens it: whether the panel is open, the panel's id, the ref the
  *  shell returns focus to on Escape (the control puts it on its button), and the tap and key handlers. */
-interface PhoneToggle {
+interface PageDetailsToggle {
   readonly open: boolean;
   readonly panelId: string;
   readonly button: RefObject<HTMLButtonElement | null>;
   readonly onToggle: () => void;
   readonly onKeyDown: (e: KeyboardEvent) => void;
+}
+
+/** THE one owner of Page details' disclosure (SC5.2), mounted by both heads: the phone head's shell and the desk's row. Its open
+ *  state, the panel's id, the button's ref, the toggle and Escape. The panel closes whenever `resetKey` changes (the desk: the page,
+ *  `pageHeadKey`; the phone: the swap between the row and the one bar, which is the state's own key). With `scoped`, a key
+ *  pressed outside the element the handler sits on (a sheet the panel's Share or Export opened, portalled out but bubbling here
+ *  through React's tree) is that sheet's own and does not close the panel. Escape returns focus to the button. */
+function usePageDetails(resetKey: string, scoped: boolean): PageDetailsToggle {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState(resetKey);
+  if (key !== resetKey) {
+    setKey(resetKey);
+    setOpen(false);
+  }
+  const button = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || !open) return;
+    if (scoped && (!(e.target instanceof Node) || !e.currentTarget.contains(e.target))) return;
+    e.stopPropagation();
+    setOpen(false);
+    button.current?.focus();
+  };
+  return { open, panelId, button, onToggle: () => setOpen((o) => !o), onKeyDown };
+}
+
+/** The Page details button, ⋯ (the compact row's, 20 px, with the freshness dot; the desk row's, 16 px like its other icons, with
+ *  none): named "Page details", or by what the dot says. */
+function PageDetailsButton(p: { readonly toggle: PageDetailsToggle; readonly dot: FreshDot; readonly size: 16 | 20; readonly tooltip?: true }): ReactNode {
+  const { toggle } = p;
+  return (
+    <button
+      ref={toggle.button} type="button" className="docs-more" aria-expanded={toggle.open} aria-controls={toggle.panelId}
+      aria-label={moreName(p.dot)} title={p.tooltip === true ? moreName(p.dot) : undefined}
+      onClick={toggle.onToggle} onKeyDown={toggle.onKeyDown}
+    >
+      <Icon name="ellipsis" size={p.size} />
+      {p.dot !== null && <span className="docs-more-dot" data-tone={p.dot} aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** Page details' panel: a region in the page's flow under the row, `hidden` while closed, closed by Escape inside it. */
+function PageDetailsPanel(p: { readonly toggle: PageDetailsToggle; readonly children: ReactNode }): ReactNode {
+  const { toggle } = p;
+  return (
+    <div id={toggle.panelId} className="docs-more-panel" role="region" aria-label={DOCS_HEAD_TEXT.more} onKeyDown={toggle.onKeyDown} hidden={!toggle.open}>
+      {p.children}
+    </div>
+  );
 }
 
 /** The phone head once the tree is `ok` (phone-header refinements (a) to (h); the library 1.1 take-up plan, refinements (f) to
@@ -1579,39 +1941,36 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
   const { page, visit, tree, bar } = p;
   const file = visit.file;
   const oneBar = bar !== null;
-  const [open, setOpen] = useState(false);
-  const [wasOneBar, setWasOneBar] = useState(oneBar);
-  if (wasOneBar !== oneBar) {
-    setWasOneBar(oneBar);
-    setOpen(false);
-  }
-  const button = useRef<HTMLButtonElement>(null);
-  const panelId = useId();
+  const toggle = usePageDetails(oneBar ? 'bar' : 'row', oneBar);
   const head = useHeadActions({
     page, tree, file, leafImage: p.leafImage, exportBody: p.exportBody, pageStore: p.pageStore,
     exportAssets: p.exportAssets, onPlainView: p.onPlainView, rangeOpened: visit.rangeOpened, openInBrowserHref: p.openInBrowserHref,
   });
   const dot = freshDot(freshnessChip(tree, p.receivedAt, visit.freshness, p.now).state);
-  const onKeyDown = (e: KeyboardEvent): void => {
-    if (e.key !== 'Escape' || !open) return;
-    if (oneBar && (!(e.target instanceof Node) || !e.currentTarget.contains(e.target))) return;
-    e.stopPropagation();
-    setOpen(false);
-    button.current?.focus();
-  };
-  const toggle: PhoneToggle = { open, panelId, button, onToggle: () => setOpen((o) => !o), onKeyDown };
+  // In the session drawer (wave 93, D-9287) line two is under the row, so the label names no ref; and (D-9288) when the title or the
+  // label would fall below a whole tap, the row's own icons move into Page details, last first (`drawerFold`).
+  const inDrawer = useDrawerBar() !== null;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const icons = phoneIcons(bar, page, head, useContext(ReaderModeContext));
+  const fold = drawerFold(icons, useDrawerGiveWay(rowRef, inDrawer, icons.length));
+  const iconProps = { page, tree, head, assets: p.exportAssets, onPlainView: p.onPlainView, bar };
   return (
     <header className={oneBar ? 'docs-head docs-compact docs-one-bar' : 'docs-head docs-compact'}>
-      <div className="docs-compact-bar">
+      <div className="docs-compact-bar" ref={rowRef}>
+        <DrawerBarLead />
         <BackButton page={page} />
         {bar === null
-          ? <CompactControls {...p} head={head} dot={dot} toggle={toggle} />
-          : <OneBarControls page={page} visit={visit} tree={tree} crumbs={p.crumbs} bar={bar} dot={dot} toggle={toggle} />}
+          ? <CompactControls {...p} head={head} dot={dot} toggle={toggle} refText={inDrawer ? null : rowRefText(page, tree)} kept={fold.kept} />
+          : <OneBarControls page={page} visit={visit} tree={tree} crumbs={p.crumbs} bar={bar} dot={dot} toggle={toggle} refText={inDrawer ? null : rowRefText(page, tree)} kept={fold.kept} iconProps={iconProps} />}
+        <DrawerBarTail />
       </div>
-      <div
-        id={panelId} className="docs-more-panel" role="region" aria-label={DOCS_HEAD_TEXT.more} onKeyDown={onKeyDown}
-        hidden={!open}
-      >
+      {inDrawer && <TruthLine page={page} visit={visit} tree={tree} receivedAt={p.receivedAt} now={p.now} lineTwo />}
+      <PageDetailsPanel toggle={toggle}>
+        {fold.moved.length > 0 && (
+          <div className="docs-details-actions docs-moved-icons">
+            {fold.moved.map((id) => <PhoneIcon key={id} id={id} {...iconProps} />)}
+          </div>
+        )}
         {/* Keyed by the state, so the swap draws the panel's content anew, as the two heads did before this shell: a
             control focused inside the open panel is not left focused, hidden, once the swap closes it (D-8730). */}
         <Crumbs key={`${bar === null ? 'row' : 'bar'}:${p.crumbs.at(-1)?.href ?? ''}`} crumbs={p.crumbs} unfold />
@@ -1625,8 +1984,9 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
               openInBrowserHref={p.openInBrowserHref}
             />
           )}
+        <DocCommentsMount project={page.project} path={page.path} file={file} body={p.exportBody} place={p.explicitPlace} open={toggle.open} />
         <ArtifactList scope={{ project: page.project, section: page.section, path: page.path }} />
-      </div>
+      </PageDetailsPanel>
       {bar === null && p.plainView && <PlainViewNote />}
       <PrintNote />
       {visit.updatedTo !== null && (
@@ -1639,41 +1999,107 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
 /** The compact row's controls after back (phone-header refinements (c) to (g)): the label, Share and Export as icons, and the
  *  Page details button, which opens the shell's panel. */
 function CompactControls(p: CompactProps & {
-  readonly tree: DocsTreeOk; readonly head: HeadActions; readonly dot: FreshDot; readonly toggle: PhoneToggle;
+  readonly tree: DocsTreeOk; readonly head: HeadActions; readonly dot: FreshDot; readonly toggle: PageDetailsToggle;
+  readonly refText: string | null;
+  /** The row's own icons that stay on it (`phoneIcons`, less what the drawer's give-way moved into Page details). */
+  readonly kept: readonly PhoneIconId[];
 }): ReactNode {
   const { page, visit, tree, head, toggle } = p;
   const file = visit.file;
-  const { share, exported } = head;
-  // Reader mode (X6 XR1.5): a frame mounted at a desk width has no host bar, so narrowing below 600 px gives this row over a
-  // READY frame, where reader mode is offered and nothing else draws its entry. An icon only, a whole tap like Share's and
-  // Export's, drawn only while the context offers it (a frame still loading offers nothing).
-  const readerMode = useContext(ReaderModeContext);
   return (
     <>
       <CompactLabel
-        where={p.crumbs.at(-2)?.label ?? ''} name={p.crumbs.at(-1)?.label ?? ''} refText={rowRefText(page, tree)} badge={rowBadge(tree, page, file)}
+        where={p.crumbs.at(-2)?.label ?? ''} name={p.crumbs.at(-1)?.label ?? ''} refText={p.refText} badge={rowBadge(tree, page, file)}
       />
-      {share.s !== 'absent' && (
-        <ShareAction key={shareKeyOf(page, tree, share)} page={page} tree={tree} share={share} exportOffered={exported.s !== 'absent'} glyph />
-      )}
-      {exported.s !== 'absent' && (
-        <ExportAction
-          key={exportKeyOf(page, tree, exported)} page={page} tree={tree} state={exported} assets={p.exportAssets}
-          readAt={head.readAt} onPlainView={p.onPlainView} glyph
-        />
-      )}
-      {readerMode !== null && readerMode.offered && <ReaderModeAction ctx={readerMode} compact />}
-      <button
-        ref={toggle.button} type="button" className="docs-more" aria-expanded={toggle.open} aria-controls={toggle.panelId}
-        aria-label={moreName(p.dot)}
-        onClick={toggle.onToggle} onKeyDown={toggle.onKeyDown}
-      >
-        <Icon name="ellipsis" size={20} />
-        {p.dot !== null && <span className="docs-more-dot" data-tone={p.dot} aria-hidden="true" />}
-      </button>
+      {p.kept.map((id) => <PhoneIcon key={id} id={id} page={page} tree={tree} head={head} assets={p.exportAssets} onPlainView={p.onPlainView} bar={null} />)}
+      <PageDetailsButton toggle={toggle} dot={p.dot} size={20} />
     </>
   );
 }
+
+/** The page's own icons on the phone row (Share, Export, Reader mode) or the one bar (the reader's tools, then Reader mode), in row
+ *  order: what the drawer's give-way may move into Page details (D-9288). Back, the title or label, Page details and the drawer's
+ *  three are not icons of the page and never move. */
+type PhoneIconId = 'share' | 'export' | 'reader-mode' | ReaderCommand;
+
+function phoneIcons(bar: ReaderBar | null, page: Leaf, head: HeadActions, readerMode: ReaderModeContextValue | null): PhoneIconId[] {
+  const own: PhoneIconId[] = bar !== null ? [...oneBarTools(page.section)]
+    : [...(head.share.s !== 'absent' ? ['share' as const] : []), ...(head.exported.s !== 'absent' ? ['export' as const] : [])];
+  return readerMode !== null && readerMode.offered ? [...own, 'reader-mode'] : own;
+}
+
+/** One of the page's own icons, as the row draws it, wherever it is drawn: on the row, or moved to the top of Page details.
+ *  Reader mode (X6 XR1.5): on the row an icon only, a whole tap like Share's and Export's, drawn only while the context offers it (a
+ *  frame mounted at a desk width has no host bar, so narrowing below 600 px gives the row over a READY frame, where nothing else
+ *  draws its entry); on the one bar, a tool, its last control (spec 2026-11-20 3.1). A tool takes no focus on its press
+ *  (`keepFrameFocus`). */
+function PhoneIcon(p: {
+  readonly id: PhoneIconId; readonly page: Leaf; readonly tree: DocsTreeOk; readonly head: HeadActions;
+  readonly assets: ExportAssets | null; readonly onPlainView: (() => void) | null; readonly bar: ReaderBar | null;
+}): ReactNode {
+  const { page, tree, head, bar } = p;
+  const { share, exported } = head;
+  const readerMode = useContext(ReaderModeContext);
+  switch (p.id) {
+    case 'share':
+      return share.s === 'absent' ? null
+        : <ShareAction key={shareKeyOf(page, tree, share)} page={page} tree={tree} share={share} exportOffered={exported.s !== 'absent'} glyph />;
+    case 'export':
+      return exported.s === 'absent' ? null : (
+        <ExportAction
+          key={exportKeyOf(page, tree, exported)} page={page} tree={tree} state={exported} assets={p.assets}
+          readAt={head.readAt} onPlainView={p.onPlainView} glyph
+        />
+      );
+    case 'reader-mode':
+      if (readerMode === null || !readerMode.offered) return null;
+      return bar === null ? <ReaderModeAction ctx={readerMode} compact /> : (
+        <button type="button" className="docs-tool" aria-label={READER_MODE_TEXT.enter} onClick={() => readerMode.enter('button')}>
+          <Icon name={READER_MODE_ICON} size={20} />
+        </button>
+      );
+    default: {
+      const t = p.id;
+      return bar === null ? null : (
+        <button type="button" className="docs-tool" aria-label={DOCS_TOOL_TEXT[t]} onPointerDown={keepFrameFocus} onClick={() => bar.command(t)}>
+          <Icon name={TOOL_ICON[t]} size={20} />
+        </button>
+      );
+    }
+  }
+}
+
+/** The drawer's phone give-way (D-9288): how many of the row's own icons move into Page details so that the title or the label keeps
+ *  a whole tap (`--tap-min`, the floor the page's own one-bar check holds the title to). 0 off the drawer, and with no ResizeObserver
+ *  (jsdom). Measured as the desk row's stages are (`useRowStage`), by the same hook (`useWidthProbe`): from 0 up, each try
+ *  rendered synchronously, whenever the row's width changes, a part joins or leaves it (Previous, the swap to the one bar), or a
+ *  late font loads, never for the give-way's own moves. The two probes differ in their predicate (D-9288: here the name's width
+ *  against a whole tap and the state a count, where the desk row's is a stage list against the row's overflow) and in their
+ *  watch (`GIVE_WAY_WATCH`: the row's own children only). */
+function useDrawerGiveWay(ref: RefObject<HTMLDivElement | null>, active: boolean, count: number): number {
+  const [moved, setMoved] = useState(0);
+  const probe = useCallback((row: HTMLElement): void => {
+    const fits = (): boolean => {
+      const name = row.querySelector<HTMLElement>(':scope > .docs-title, :scope > .docs-compact-label');
+      const floor = Number.parseFloat(getComputedStyle(row).getPropertyValue('--tap-min')) || 44;
+      return name === null || name.getBoundingClientRect().width >= floor - 0.5;
+    };
+    for (let k = 0; k <= count; k++) {
+      flushSync(() => setMoved(k));
+      if (k === count || fits()) return;
+    }
+  }, [count]);
+  useWidthProbe(ref, active ? probe : null, GIVE_WAY_WATCH);
+  return active ? moved : 0;
+}
+
+/** The give-way's watch (`useDrawerGiveWay`): any of the row's own children joining or leaving. The give-way's own icon moves start
+ *  nothing because the shared hook takes a probe's own records back (`takeRecords`); an icon replaced outside a probe is a real change
+ *  of the row and starts one (review 5530 F6: the filter of the give-way's own icons that stood here is gone). */
+const GIVE_WAY_WATCH: ProbeWatch = {
+  init: { childList: true },
+  starts: (records) => records.length > 0,
+};
 
 /** The compact panel's tail, after the crumbs and the truth line: the links (GitHub, Open in browser, Open committed version),
  *  and the notes that say why Share or Export waits (the row's icons say nothing). */
@@ -1732,39 +2158,29 @@ const keepFrameFocus = (e: { preventDefault(): void }): void => e.preventDefault
  *  actions, in §4.5's order (`PhoneHead`). */
 function OneBarControls(p: {
   readonly page: Leaf; readonly visit: DocsVisit; readonly tree: DocsTreeOk; readonly crumbs: readonly DocsCrumb[];
-  readonly bar: ReaderBar; readonly dot: FreshDot; readonly toggle: PhoneToggle;
+  readonly bar: ReaderBar; readonly dot: FreshDot; readonly toggle: PageDetailsToggle; readonly refText: string | null;
+  /** The bar's own icons that stay on it (`phoneIcons`, less what the drawer's give-way moved into Page details). */
+  readonly kept: readonly PhoneIconId[];
+  readonly iconProps: Omit<Parameters<typeof PhoneIcon>[0], 'id'>;
 }): ReactNode {
-  const { page, visit, tree, bar, toggle } = p;
-  const readerMode = useContext(ReaderModeContext);
+  const { page, visit, bar, toggle } = p;
   return (
     <>
       <button
         ref={toggle.button} type="button" className="docs-title" aria-expanded={toggle.open} aria-controls={toggle.panelId}
         onClick={toggle.onToggle} onKeyDown={toggle.onKeyDown}
       >
-        <CompactWhere where={p.crumbs.at(-2)?.label ?? ''} refText={rowRefText(page, tree)} badge={rowBadge(tree, page, visit.file)} />
+        <CompactWhere where={p.crumbs.at(-2)?.label ?? ''} refText={p.refText} badge={rowBadge(p.tree, page, visit.file)} />
         <span className="docs-compact-name">
           {p.dot !== null && <span className="docs-title-dot" data-tone={p.dot} aria-hidden="true" />}
           {bar.title}
         </span>
         <span className="sr-only">{moreName(p.dot)}</span>
       </button>
-      {oneBarTools(page.section).map((t) => (
-        <button
-          key={t} type="button" className="docs-tool" aria-label={DOCS_TOOL_TEXT[t]}
-          onPointerDown={keepFrameFocus} onClick={() => bar.command(t)}
-        >
-          <Icon name={TOOL_ICON[t]} size={20} />
-        </button>
-      ))}
-      {/* Reader mode (X6 XR1.5, spec 2026-11-20 3.1): the bar's LAST control, icon only, a whole tap like the tools. It is
-          ccrc's own action, not one of `oneBarTools` (the library's command names only), and draws only while the context
-          offers it. It is a `.docs-tool`, so it takes the tools' size and floor from that rule. */}
-      {readerMode !== null && readerMode.offered && (
-        <button type="button" className="docs-tool" aria-label={READER_MODE_TEXT.enter} onClick={() => readerMode.enter('button')}>
-          <Icon name={READER_MODE_ICON} size={20} />
-        </button>
-      )}
+      {/* The reader's tools, then Reader mode (X6 XR1.5, spec 2026-11-20 3.1): the bar's LAST control, icon only, a whole tap like
+          the tools. It is ccrc's own action, not one of `oneBarTools` (the library's command names only), and draws only while the
+          context offers it. It is a `.docs-tool`, so it takes the tools' size and floor from that rule (`PhoneIcon`). */}
+      {p.kept.map((id) => <PhoneIcon key={id} id={id} {...p.iconProps} />)}
       <ReadLine progress={bar.progress} />
     </>
   );

@@ -575,18 +575,29 @@ describe('the index (spec 4.4, refinement (r))', () => {
 });
 
 describe('the project page (spec 4.4)', () => {
-  it('six section rows in DOC_SECTIONS order; absent and not-a-directory say so at the short commit', async () => {
+  it('one section row per section the tree carries, in DOC_SECTIONS order; absent and not-a-directory say so at the short commit', async () => {
     const t = treeOk();
     t.sections[2] = { ...t.sections[2]!, state: 'absent', count: 0 };
     t.sections[3] = { ...t.sections[3]!, state: 'not-a-directory', count: 0 };
     open('/docs/demo', fakeLoaders({ tree: okTree(t) }));
     await screen.findByText('specs');
     const rows = [...document.querySelectorAll('.docs-project > .docs-rows > li > .docs-row')];
-    expect(rows.map((r) => r.querySelector('.docs-row-name')?.textContent)).toEqual(['specs', 'plans', 'design', 'conventions', 'vision', 'promise']);
+    expect(rows.map((r) => r.querySelector('.docs-row-name')?.textContent))
+      .toEqual(['specs', 'plans', 'design', 'conventions', 'vision', 'promise', 'programmes']);
     expect(rows[0]).toHaveTextContent('docs/superpowers/specs');
     expect(rows[2]).toHaveTextContent(`not in this repository at ${COMMIT_A.slice(0, 8)}`);
     expect(rows[3]).toHaveTextContent(`is not a directory at ${COMMIT_A.slice(0, 8)}`);
     expect(rows[2]!.tagName).toBe('DIV');
+  });
+
+  it('a tree from a ccd asked without the seventh section draws the six rows, no programmes row', async () => {
+    const t = treeOk();
+    t.sections = t.sections.filter((s) => s.slug !== 'programs');
+    open('/docs/demo', fakeLoaders({ tree: okTree(t) }));
+    await screen.findByText('specs');
+    const rows = [...document.querySelectorAll('.docs-project > .docs-rows > li > .docs-row')];
+    expect(rows.map((r) => r.querySelector('.docs-row-name')?.textContent))
+      .toEqual(['specs', 'plans', 'design', 'conventions', 'vision', 'promise']);
   });
 
   it('a section row keeps the ref through docsLocation', async () => {
@@ -794,7 +805,8 @@ describe('the leaf by content class (M5.3, leaf-routing half)', () => {
       const { container } = open('/docs/demo/specs/m.html', f);
       await waitFor(() => expect(container.querySelector('.docs-leaf iframe.docs-mockup-frame')).not.toBeNull());
       fireEvent.click(screen.getByRole('button', { name: 'Run scripts' }));
-      expect(container.querySelector('iframe')!.getAttribute('sandbox')).toBe('allow-scripts');
+      // The scripted frame opens once the page's memory answers (M2b.3), so the case waits for it.
+      await waitFor(() => expect(container.querySelector('iframe')!.getAttribute('sandbox')).toBe('allow-scripts'));
       fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
       await waitFor(() => expect(container.querySelector('.docs-mockup[data-frame="full"] iframe')).not.toBeNull());
       expect(container.querySelector('iframe')!.getAttribute('sandbox')).toBe('');
@@ -947,7 +959,10 @@ describe('one mount is one visit', () => {
     navigate('/docs/demo/specs/a.md');
     const { rerender, container } = render(<DocsScreen path="/docs/demo/specs/a.md" search="" parser={parser} />);
     await waitFor(() => expect(container.querySelector('article img')?.getAttribute('src')).toMatch(/^blob:/));
+    // Three: the tree, the file and the image. The desk's Page details panel is closed, and a closed panel mounts no artifact list,
+    // so it asks nothing (fix round 2: the merge queue's console checks met that read's 404 at mount).
     expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(fetchSpy.mock.calls.filter(([u]) => /artifact/i.test(String(u))).length).toBe(0);
     rerender(<DocsScreen path="/docs/demo/specs/a.md" search="" parser={parser} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(fetchSpy).toHaveBeenCalledTimes(3);

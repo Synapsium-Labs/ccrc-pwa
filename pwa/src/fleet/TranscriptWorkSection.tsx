@@ -3,7 +3,7 @@
 // (`FleetChrome`), never an endpoint of its own, and offers no control: the count is a warning about where work sits,
 // and nothing in ccrc deletes it. Long names wrap inside the card (`.transcript-work-top`), never push it sideways.
 import type { ReactNode } from 'react';
-import { Section } from '@ccrc/ui';
+import { Section } from '@overlord/ui';
 import { useChromeHealthIfMounted } from './FleetChrome';
 import { transcriptWorkAlarm, transcriptWorkLine, transcriptWorkOf, transcriptWorkTop } from './transcriptWorkWords';
 import { SETTINGS_AMBER_NOTE, SETTINGS_CARDS, SETTINGS_NOW_CLASS } from './settingsText';

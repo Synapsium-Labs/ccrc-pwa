@@ -155,8 +155,9 @@ describe('spec §11 audit — the satisfied rows, walked through a symlinked ~/c
       expect(realpathSync(onBox), `${at}: ${token}`).toBe(join(v1, token.slice('%h/ccrc/'.length)));
     }
     const read = (rel: string): string[] => readFileSync(join(REPO, rel), 'utf8').split('\n');
-    expect(read('deploy/ccrc.service')).toContain('ExecStart=/usr/bin/env node %h/ccrc/server/dist/server/src/index.js');
-    expect(read('deploy/ccrc-agent.service')).toContain('ExecStart=/usr/bin/env node %h/ccrc/agent/dist/agent/src/index.js');
+    // The units run the Node shim by its absolute path (effortless install wave 5), and the entry still names the link.
+    expect(read('deploy/ccrc.service')).toContain('ExecStart=%h/.local/libexec/ccrc/ccrc-node %h/ccrc/server/dist/server/src/index.js');
+    expect(read('deploy/ccrc-agent.service')).toContain('ExecStart=%h/.local/libexec/ccrc/ccrc-node %h/ccrc/agent/dist/agent/src/index.js');
     const session = read('ccd/claude-session@.service');
     expect(session).toContain('ExecStart=%h/.local/bin/ccd supervise %i');
     expect(session.filter((l) => /%h\/ccrc(?![\w-])/.test(l))).toEqual([]);
@@ -171,7 +172,8 @@ describe('spec §11 audit — the satisfied rows, walked through a symlinked ~/c
     const args = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(r.stdout);
     expect(args, 'the plist has no ProgramArguments array').not.toBeNull();
     const entry = `${home}/ccrc/server/dist/server/src/index.js`;
-    expect(args![1]).toContain(`exec /usr/bin/env node '${entry}'`);
+    // The job runs the Node shim by its absolute path (effortless install wave 5); the entry still names the link.
+    expect(args![1]).toContain(`exec '${home}/.local/libexec/ccrc/ccrc-node' '${entry}'`);
     expect(r.stdout).not.toContain('ccrc-versions');
     expect(realpathSync(entry)).toBe(join(v1, 'server', 'dist', 'server', 'src', 'index.js'));
   });
@@ -218,7 +220,19 @@ describe('spec §11 audit — the satisfied rows, walked through a symlinked ~/c
       .map((l, i) => ({ n: i + 1, l }))
       .filter(({ l }) => !/^\s*#/.test(l));
     expect(code.length).toBeGreaterThan(1000);
-    expect(code.filter(({ l }) => TREE_REF.test(l)).map(({ n, l }) => `ccd/ccd:${n}: ${l.trim()}`)).toEqual([]);
+    // The one exception is the private Node's library (effortless install wave 5, spliced in at `# @ccd-lib:privatenode`):
+    // its Node follows the tree through every flip (spec §2.4), so the resolver reads the current tree's `.node`, and the
+    // installer's and prune's helpers read a kept tree's. These three lines exactly, each a read of a `.node` record; any
+    // other line of ccd that names the tree still reds.
+    const PRIVATE_NODE_READS = [
+      'v=$(_pn_tree_node "$HOME/ccrc") || v=""',
+      'INST_PN_FROM=$(_pn_tree_node "${BOX_VERSIONS_ROOT:-$HOME/ccrc-versions}/$VER_CURRENT") || INST_PN_FROM=',
+      '[ "$(_pn_tree_node "$HOME/ccrc" 2>/dev/null)" = "$v" ] && keep=1',
+    ];
+    const named = code.filter(({ l }) => TREE_REF.test(l));
+    expect(named.map(({ l }) => l.trim()).filter((l) => PRIVATE_NODE_READS.includes(l)).sort(),
+      'the private Node library no longer reads the tree on these lines: re-measure this row').toEqual([...PRIVATE_NODE_READS].sort());
+    expect(named.filter(({ l }) => !PRIVATE_NODE_READS.includes(l.trim())).map(({ n, l }) => `ccd/ccd:${n}: ${l.trim()}`)).toEqual([]);
   });
 
   it('row 8, the agent whitelist (the audit\'s OPEN row, settled): canonicalised from $HOME and the projects root, never the tree — a flip does not move them', () => {

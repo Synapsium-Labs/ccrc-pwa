@@ -1,5 +1,5 @@
 // The export sheet (spec 2026-10-01 4.17 "Save", "Failures and limits", "Loading"; decision 7; native Docs reader W5,
-// Export; refinement (u)). Ring L4 delivery over @ccrc/ui's `Sheet`. Two phases. The sheet builds as soon as it opens
+// Export; refinement (u)). Ring L4 delivery over @overlord/ui's `Sheet`. Two phases. The sheet builds as soon as it opens
 // ("Building…"), from the request the header captured at the tap, the time, and the exporter's palette, through the
 // builder's chunk, which the one dynamic `import()` of `./export/buildExport` in `pwa/src` loads (M4.EX16): so
 // `react-dom/server` stays out of the main chunk. Then it shows the provenance and every note, which leave with the
@@ -12,7 +12,7 @@
 // bytes, and holds no sink. A chunk that does not load is "Export could not start" with Retry; a build that throws is
 // "Export failed"; a body alone over the limit is "use Download". Every word is docsText.ts's.
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, QC_ACTIONS, Sheet } from '@ccrc/ui';
+import { Button, QC_ACTIONS, Sheet } from '@overlord/ui';
 import { mib } from './DocMarkdown';
 import { EXPORT_TEXT, MOCKUP_TEXT, fillSentence, kib, pluralS } from './docsText';
 import type { ExportInput, ExportMockupFacts, ExportResult } from './export/buildExport';

@@ -502,7 +502,7 @@ describe('What ccrc closes on its own (§8.6 item 2, §12.3, A15, o7, o12, Task 
     await flush();
     fireEvent.click(within(rowOf('never-started')).getByRole('button', { name: 'Turn on' }));
     const sheet = await screen.findByTestId('run-close-sheet');
-    expect(screen.getByText('Let ccrc close these on its own?')).toBeInTheDocument();
+    expect(screen.getByText('Let Overlord close these on its own?')).toBeInTheDocument();
     expect(within(sheet).getByTestId('run-close-sheet-count')).toHaveTextContent('14 runs would close, 11 now and 3 when their time runs out.');
     const closing = within(within(sheet).getByRole('list', { name: 'Would close' })).getAllByRole('listitem');
     expect(closing).toHaveLength(14);
@@ -644,7 +644,7 @@ describe('What ccrc closes on its own (§8.6 item 2, §12.3, A15, o7, o12, Task 
     let calls = 0;
     mount(async () => { calls += 1; if (calls === 1) throw new Error('down'); return { ok: true, ...view() }; });
     await flush();
-    expect(screen.getByText(/Could not read what ccrc closes on its own/)).toBeInTheDocument();
+    expect(screen.getByText(/Could not read what Overlord closes on its own/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await flush();
     expect(rowOf('never-started')).toBeInTheDocument();

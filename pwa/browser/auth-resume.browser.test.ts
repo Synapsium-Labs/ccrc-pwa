@@ -5,7 +5,9 @@
 //
 // Each cell reads, at every step: the skin and theme drawn are the ones the cell names, and nothing scrolls sideways.
 //  - The banner on the fleet screen, on a session and on Settings: exactly one on screen, inside the viewport's width,
-//    never over the tab bar, and on the session never over the composer, which stays inside the viewport.
+//    never over the tab bar, and on the session never over the composer, which stays inside the viewport; on a phone the
+//    composer stands at the viewport's foot, the chat taking what the banner leaves (the column `fleet.css` makes through
+//    the session pane: desktop polish wave 213, fix round 1).
 //  - A relaunch at `/` (spec §16, its own cell): the banner is back, read from the server's answer alone.
 //  - Continue: the switch sheet at its code field, with the countdown; then the code and `done`: the fresh check, the
 //    sessions list with Restart, and Sign the old sign-in out as the danger confirm (a session predates the switch).
@@ -124,7 +126,7 @@ async function frame(page: Page): Promise<Frame> {
 /** The banners on screen (a CSS-hidden column's would have no box), and what each one could cover. */
 async function banner(page: Page): Promise<{
   shown: number; left: number; right: number; width: number; overNav: boolean; overComposer: boolean;
-  composerInView: boolean | null;
+  composerInView: boolean | null; composerFoot: number | null;
 }> {
   return page.evaluate(() => {
     const shown = [...document.querySelectorAll<HTMLElement>('.auth-resume')].filter((b) => b.getClientRects().length > 0);
@@ -141,6 +143,7 @@ async function banner(page: Page): Promise<{
       shown: shown.length, left: r?.left ?? -1, right: r?.right ?? -1, width: innerWidth,
       overNav: over('.shell-phone-nav'), overComposer: over('.composer'),
       composerInView: c === undefined || composer!.getClientRects().length === 0 ? null : c.top >= 0 && c.bottom <= innerHeight + 1,
+      composerFoot: c === undefined || composer!.getClientRects().length === 0 ? null : innerHeight - c.bottom,
     };
   });
 }
@@ -164,6 +167,11 @@ describe('resume on any route, and the switch to the token, at every width and s
         if (composer) {
           expect(b.overComposer, `${what}: never over the composer`).toBe(false);
           expect(b.composerInView, `${what}: the composer stays inside the viewport`).toBe(true);
+          // On a phone the detail pane is the banner's and the chat's one viewport-tall column, through the session pane
+          // (`fleet.css`), so the chat takes what is left and the composer stands at the viewport's foot.
+          if (view.width < 900) {
+            expect(b.composerFoot, `${what}: the composer stands at the viewport's foot`).toBeLessThanOrEqual(1);
+          }
         }
         await step(page, what);
       };

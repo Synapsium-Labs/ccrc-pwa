@@ -2,7 +2,7 @@
 // The catalogue and slot names come from their respective owners, not a second test catalogue.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Frame, type Page } from 'playwright-core';
-import { PHOSPHOR, SKINS, SKIN_STORAGE_KEY, SYSTEM, THEMES, THEME_STORAGE_KEY } from '@ccrc/ui';
+import { PHOSPHOR, SKINS, SKIN_STORAGE_KEY, SYSTEM, THEMES, THEME_STORAGE_KEY } from '@overlord/ui';
 import { APPEARANCE_PAIRS, APPEARANCE_SLOTS, MERMAID_HOSTED_KINDS } from '@synapsium-labs/pinax-lib/frame';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS } from '../../shared/docs';
 import { LAB_ORIGIN_CLASSES, LAB_PROBE_NAMES, LAB_SITE_CLASSES, READER_LAB_RUNS_PATH, readerLabClosePath, readerLabRunPath } from '../../shared/readerLab';

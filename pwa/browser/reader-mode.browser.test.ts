@@ -16,7 +16,7 @@
 // vitest.browser.config.ts browser/reader-mode.browser.test.ts )`, through `ccrc test`.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Frame, type Page } from 'playwright-core';
-import { SKINS } from '@ccrc/ui';
+import { SKINS } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, docsVariantLayout, type ReaderLayout } from '../../shared/docs';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
 import { READER_STORE_PREFIX } from '../src/lib/readerLimits';
@@ -170,7 +170,13 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
     await popup.setViewportSize(o.view);
     opened = { ...app, page: popup, errors };
   } else {
-    if (o.prelude === true) await app.page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+    if (o.prelude === true) {
+      await app.page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+      // The console's root replaces itself with the home place once the home is decided (`HomeRoute`: `/` never stays in history).
+      // Left before that, the entry below the document would still read `/`, and a Back to it would load `/` and then move on to
+      // the home place: wait for the replace, so the entry below the document is the one it stays (wave 82).
+      await app.page.waitForFunction(() => location.pathname !== '/', undefined, { timeout: 60_000 });
+    }
     await app.page.goto(url, { waitUntil: 'domcontentloaded' });
   }
   const page = opened.page;
@@ -240,16 +246,59 @@ const modeOf = (page: Page): Promise<Mode> => page.evaluate(() => ({
   guards: document.querySelectorAll('.docs-reading-guard').length,
 }));
 
+/** The page's own trail of what an entry turns on: full-screen changes and refusals, history landings and clicks, each with the
+ *  full-screen element, reader mode's attribute and the history entry at that moment. Installed once per page, before its first
+ *  entry, with no user gesture (`quietEval`), so it gives the page no activation of its own; it keeps the last 60 notes. The
+ *  own-tab row's second entry ran out of time once in a merge-queue run (2026-12-06) and could not be made to again locally
+ *  (Chrome 153 and 158, the box loaded, the page's CPU throttled up to 20 times, an entry made at the exit's very landing), so a
+ *  wait that runs out now says what the page saw. */
+const READER_TRAIL = `(() => {
+  if (window.__readerTrail !== undefined) return;
+  const trail = window.__readerTrail = [];
+  const note = (what) => {
+    trail.push(Math.round(performance.now()) + 'ms ' + what + ' full=' + (document.fullscreenElement?.className || 'none')
+      + ' mode=' + (document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') ?? 'off')
+      + ' entry=' + navigation.currentEntry?.index);
+    if (trail.length > 60) trail.shift();
+  };
+  document.addEventListener('fullscreenchange', () => note('fullscreenchange'), true);
+  document.addEventListener('fullscreenerror', () => note('fullscreenerror'), true);
+  window.addEventListener('popstate', () => note('popstate'), true);
+  window.addEventListener('click', (e) => note('click ' + (e.target?.getAttribute?.('aria-label') ?? e.target?.className ?? '')), true);
+})()`;
+/** The pages whose trail is installed: one install a page, so no later entry waits on an extra round trip before its tap. */
+const trailed = new WeakSet<Page>();
+
+/** Waits for `wait`, and when it runs out throws what the page shows then and its trail (`READER_TRAIL`), with the timeout as
+ *  the cause: reader mode's attribute tells a tap that entered nothing (`null`) from full screen never granted (`fill`). */
+async function waitOrSay(page: Page, what: string, wait: () => Promise<unknown>): Promise<void> {
+  try {
+    await wait();
+  } catch (e) {
+    const seen = await quietEval<unknown>(page, `({ mode: document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') ?? null,
+      full: document.fullscreenElement?.className ?? null, active: navigator.userActivation?.isActive ?? null,
+      entry: navigation.currentEntry?.index ?? null, length: history.length, trail: window.__readerTrail ?? [] })`).catch((r: unknown) => String(r));
+    throw new Error(`${what}: not so within the wait; the page then: ${JSON.stringify(seen)}`, { cause: e });
+  }
+}
+
 /** Taps the head's Reader mode, and waits for reader mode: full screen granted, or the fill alone when `how` says. */
 async function enter(page: Page, how: 'full-screen' | 'fill' = 'full-screen'): Promise<void> {
+  if (!trailed.has(page)) {
+    await quietEval(page, READER_TRAIL);
+    trailed.add(page);
+  }
   await page.getByRole('button', { name: READER_MODE_TEXT.enter, exact: true }).first().click();
-  await page.waitForFunction((h) => document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') === h, how, { timeout: 15_000 });
+  await waitOrSay(page, `reader mode is ${how}`, () => page.waitForFunction(
+    (h) => document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') === h, how, { timeout: 15_000 }));
   if (how === 'full-screen') {
-    await page.waitForFunction(() => document.fullscreenElement?.classList.contains('docs-reading') === true, undefined, { timeout: 15_000 });
+    await waitOrSay(page, 'the reader container holds full screen', () => page.waitForFunction(
+      () => document.fullscreenElement?.classList.contains('docs-reading') === true, undefined, { timeout: 15_000 }));
   }
   const frame = await frameOf(page);
   // The reading is in force in the frame once the library has applied the turn.
-  await frame.waitForFunction(() => document.querySelector('[data-docreader-root]')?.hasAttribute('data-reading') === true, undefined, { timeout: 15_000 });
+  await waitOrSay(page, 'the frame reads', () => frame.waitForFunction(
+    () => document.querySelector('[data-docreader-root]')?.hasAttribute('data-reading') === true, undefined, { timeout: 15_000 }));
 }
 
 /** The viewport's width and height as the page sees them. */
@@ -514,6 +563,8 @@ describe('reader place: Back, and a Docs page that is a tab\'s first entry (XR1.
       const page = app.page;
       const doc = page.url();
       const before = await whereOf(page);
+      // The entry below the document: the prelude's, already the home place it stays (`open`).
+      const below = await quietEval<string>(page, 'navigation.entries()[navigation.currentEntry.index - 1].url');
       await enter(page);
       const during = await whereOf(page);
       await page.goBack();
@@ -530,9 +581,11 @@ describe('reader place: Back, and a Docs page that is a tab\'s first entry (XR1.
       expect(during.index, 'entering pushed the place').toBe(before.index + 1);
       expect(after.url, 'the first Back stayed on the document').toBe(doc);
       expect(shown.frame && shown.console && shown.entry, 'the doc is in the normal view with its head and the entry').toBe(true);
+      expect(new URL(below).pathname, 'CONTROL: the entry below the document is the home place, not the root that replaces itself').not.toBe('/');
       await page.goBack();
-      await page.waitForFunction(() => location.pathname === '/', undefined, { timeout: 15_000 });
-      expect(new URL(page.url()).pathname, 'the second Back left the document').toBe('/');
+      await page.waitForFunction((u) => location.href === u, below, { timeout: 15_000 });
+      expect(page.url(), 'the second Back left the document for the entry below it').toBe(below);
+      expect(page.url()).not.toBe(doc);
     });
   }, 180_000);
 
@@ -595,6 +648,49 @@ describe('reader place: Back, and a Docs page that is a tab\'s first entry (XR1.
       expect(back.w.url, 'still on the document').toBe(doc);
       expect(await page.locator('.docs-reader iframe').count(), 'the document is shown').toBe(1);
       console.log(`XRB-FIGURE own-tab ${JSON.stringify(steps)}`);
+    });
+  }, 240_000);
+
+  it('reader place: an Exit\'s full-screen change that the browser dispatches after the next entry\'s request leaves that entry on, in full screen', async () => {
+    // The order a loaded box gives the own-tab row above (wave 82, D-9232): Exit leaves full screen, its step
+    // back lands, and the exit's `fullscreenchange` waits for a later rendering step, after the next Enter's request. Here that event
+    // is held before the page hears it and dispatched right after the next click's own handlers, while the request is pending.
+    const app = await open({ view: DESK, docsTab: true });
+    await using(app, async () => {
+      const page = app.page;
+      await enter(page);
+      await becomes(() => whereOf(page).then((w) => w.length), 2, 'history length after entering', page);
+      await page.evaluate(() => {
+        const h = window as unknown as { __hold: 'armed' | 'held' | 'released' };
+        h.__hold = 'armed';
+        window.addEventListener('fullscreenchange', (e) => {
+          if (h.__hold !== 'armed' || !e.isTrusted || document.fullscreenElement !== null) return;
+          e.stopImmediatePropagation();
+          h.__hold = 'held';
+        }, true);
+        window.addEventListener('click', () => {
+          if (h.__hold !== 'held') return;
+          h.__hold = 'released';
+          document.dispatchEvent(new Event('fullscreenchange'));
+        });
+      });
+      await showOverlay(page);
+      await page.locator('.docs-reading-exit').click();
+      await page.waitForFunction(() => document.querySelector('.docs-reading')?.hasAttribute('data-reader-mode') === false, undefined, { timeout: 15_000 });
+      await becomes(() => whereOf(page).then((w) => w.index), 0, 'the entry after Exit', page);
+      await page.waitForFunction(() => (window as unknown as { __hold: string }).__hold === 'held', undefined, { timeout: 15_000 });
+      await enter(page);
+      expect(await page.evaluate(() => (window as unknown as { __hold: string }).__hold), 'CONTROL: the exit\'s change reached the page after the entry\'s click').toBe('released');
+      await becomes(() => whereOf(page).then((w) => w.index), 1, 'the entry after entering again', page);
+      const again = await whereOf(page);
+      expect(again.length, 'the place replaced the forward one: still two entries').toBe(2);
+      expect(await modeOf(page), 'reader mode stayed on, in full screen').toEqual({ attr: 'full-screen', full: true, overlay: false, guards: 2 });
+      // The opposite case: a full screen this entry was granted, then taken away by the browser, still leaves reader mode.
+      await quietEval<void>(page, 'document.exitFullscreen()');
+      await page.waitForFunction(() => document.fullscreenElement === null && document.querySelector('.docs-reading')?.hasAttribute('data-reader-mode') === false,
+        undefined, { timeout: 15_000 });
+      await becomes(() => whereOf(page).then((w) => w.index), 0, 'the entry after the loss', page);
+      expect((await modeOf(page)).attr, 'a granted full screen, lost, left reader mode').toBeNull();
     });
   }, 240_000);
 

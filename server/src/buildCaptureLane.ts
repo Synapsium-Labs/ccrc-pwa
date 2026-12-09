@@ -318,7 +318,7 @@ export class BuildCaptureLane {
     notify(d, {
       kind: 'coord', sessionId: '', runId: null, title: `Claude Code ${build} failed its capture ${row.fails} times`,
       body: `The replay tests failed on the test box each time, so ccrc has stopped capturing ${build} by itself, and nothing is `
-        + 'allowed through ccrc for a child on it. Settings › Automation › Test box shows the output (its last '
+        + 'allowed through ccrc for a child on it. Settings › Debug › Test box shows the output (its last '
         + `${BUILD_CAPTURE_OUTPUT_MAX} characters) and Capture again.`,
     }, 'push', { tag: 'claude-build-capture', dedupeKey, url: '/settings', lane: 'build capture', degraded: 'capture verdict recorded, feed archive degraded' });
   }

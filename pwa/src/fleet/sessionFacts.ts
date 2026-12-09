@@ -33,7 +33,7 @@ import {
   type FleetSession, type ProjectPoolWire, type RosterWire, type SessionBucket,
 } from '../../../shared/api';
 import { accountLabel, accountPool } from '../lib/accounts';
-import { elapsedShort, elapsedWords, statusLabel } from '@ccrc/ui';
+import { elapsedShort, elapsedWords, statusLabel } from '@overlord/ui';
 import { restartWords, type RestartWords } from '../lib/restart';
 import { humanBytes } from '../lib/format';
 import { lifecycleQualifier } from './lifecycleWords';
@@ -311,7 +311,7 @@ export const COORDINATOR_WORD = 'coordinator';
 export const COORDINATOR_ROLE_TITLE = 'this session is its project\'s coordinator';
 
 /** THE coordinator badge (the operator's note of 2026-11-19, D-8817), spelt once: the icon, the accessible name and the
- *  hover title `RoleBadge` (`@ccrc/ui`) draws, which the card's role cell and the header's role detail both spread. */
+ *  hover title `RoleBadge` (`@overlord/ui`) draws, which the card's role cell and the header's role detail both spread. */
 export const COORDINATOR_BADGE = { icon: 'network', label: COORDINATOR_WORD, title: COORDINATOR_ROLE_TITLE } as const;
 
 /** The role fact: the card's (D-8142) and the header's one object. It is the name and title the badge carries (the same two
@@ -543,6 +543,15 @@ export function cardFacts(f: SessionFactSet): CardFacts {
     marker: markers(f)[0] ?? null,
     workingOn: f.workingOn === null ? null : { key: 'working-on', text: f.workingOn, title: `works on ${f.workingOn}’s code` },
   };
+}
+
+/** The card's status line as one string (desktop polish wave 227; spec 2026-12-01 §3.1, R2-A): the state word and its one
+ *  marker, each as the card draws it, joined by the middot fleet.css draws between the cells. The line stays on one line, and
+ *  where its column is too narrow the state word drops whole and then the marker is cut, so this is its whole text: the line's `title` and the row button's
+ *  description. A failed spawn's marker is the spawn chip, whose word is `spawnWord` (null draws no chip). */
+export function cardStatusLine(c: CardFacts, spawnWord: string | null): string {
+  const marker = c.marker === null ? null : c.marker.key === 'spawn' ? spawnWord : (c.marker.short ?? c.marker.text);
+  return marker === null ? c.status.text : `${c.status.text} · ${marker}`;
 }
 
 /** One cell of the header's meta row (`SessionMeta`, header mode): which fact it draws, and for a marker or a cleanup fact,

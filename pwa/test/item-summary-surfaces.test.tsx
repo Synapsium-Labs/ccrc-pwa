@@ -3,7 +3,7 @@
 // the raw value. One case per surface (S1 to S6), each with Markdown in the title, the why and the send-back note, asserting the
 // plain words and that no mark survives in that surface's text; S2b is F6, an item with an action keeps its why's lines, each
 // line projected. Every fixture is invented (Programme A, project-a, example.com).
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { endRunAction } from '../../shared/ledgers';
 import { api } from '../src/lib/api';
@@ -98,6 +98,8 @@ describe('every summary of an item is its plain text (fix round 1, F5 and F6)', 
     const store = mk();
     act(() => store.setState({ fleetFrameSeen: true, runsFrameSeen: true, sessions: [], runs: [runRow({ id: 1, program: 'prog-a', programTitle: 'Programme A', homeProject: 'project-a' } as never)], waiting: waitingView() }));
     render(<ProgrammeScreen slug="prog-a" store={store} secrets={{ read: async () => ({ ok: true, program: 'prog-a', slots: [{ slot: 'api-key', setAt: Date.now() - 3 * 60 * MIN, item: { id: 9, title: MD_TITLE } }] }) }} />);
+    // Stored secrets sit in the Runs & claims tab since desktop polish wave 234.
+    fireEvent.click(screen.getByRole('tab', { name: /^Runs & claims/ }));
     const section = await screen.findByRole('region', { name: /stored/i });
     const asker = section.querySelector('.pv-secret-asker');
     expect(asker?.textContent).toContain(PLAIN_TITLE);

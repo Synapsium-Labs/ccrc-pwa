@@ -159,7 +159,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import type { ReactNode } from 'react';
 import { backgroundOnlyRefusal, type AskPairing, type Dialog, type DialogTabTarget, type HookAsk } from '../../../shared/api';
 import { parseAskTabs } from '../../../shared/ask-menu';
-import { OptionRow, toast, useDesk } from '@ccrc/ui';
+import { OptionRow, toast, useDesk } from '@overlord/ui';
 import { EnvelopeSheet, TerminalCta } from './EnvelopeSheet';
 import { AskSurface } from './AskSurface';
 import {

@@ -3,7 +3,7 @@
 // this account take. Same disclosure, same rule, same wire flag.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { FleetSession, ProjectRow, RosterWire } from '../../shared/api';
 import { NewSessionSheet } from '../src/fleet/NewSessionSheet';
 import { NAME_FIELD_TEXT } from '../src/fleet/WorkspaceNameField';

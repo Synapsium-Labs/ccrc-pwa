@@ -21,7 +21,7 @@
 #     this process's caller does not supply. Absent, it REFUSES; it never guesses
 #     a host. (A worker guessed one on 2026-08-25 and reported success against
 #     nothing.)
-#   * The route comes from ROUTES below, one-hundred-and-ten rows, and nothing else; the
+#   * The route comes from ROUTES below, one-hundred-and-twenty-six rows, and nothing else; the
 #     four claimant rows name the question door family's template, their only
 #     door since the old ones were retired (D-7324), refused here, unsent, when a
 #     current cap file says the server lacks `questions-v1` (D-7328); `runs
@@ -32,7 +32,8 @@
 #     `plan-ticket-done-v1` (WM1), and `plan take` and `plan triage` the same for `plan-inbound-v1` (D-8736), these four rows
 #     from one table gate (D-8183), the three
 #     `timer` rows `capability-missing` for `timers-v1` (Overlord W1a, the timers piece), and the four
-#     `request` rows `capability-missing` for `overlord-route-v1` (Overlord W2, the coordinator's request doors).
+#     `request` rows `capability-missing` for `overlord-route-v1` (Overlord W2, the coordinator's request doors);
+#     the two `gateway` rows carry the launch credential (below).
 #   * The only caller-supplied text that ever reaches a URL is an id or a query
 #     value the row itself declares, each validated against `SAFE_RE` BEFORE the
 #     request is built — refused, never escaped and sent.
@@ -42,6 +43,21 @@
 # stops writing it by default. Exit 0 whenever a response arrived, 3 when none did.
 # ONE VERB PRINTS PLAIN TEXT: `mail inbox` (D-6780) prints each unacked mail and
 # what it did with it, not a JSON body, writes no status line, and needs `jq`.
+# `comments read` (section comments SC3) prints a comment's envelope as the server
+# rendered it, plain text, when the answer carries one, and the JSON answer when it
+# does not (a refusal); it also needs `jq`, and refuses unsent without it.
+#
+# THE LAUNCH CREDENTIAL (Kit W4, Task 11). The two `gateway` rows are the credential gateway's, and their one caller is
+# ccrc's own tool server, `ccrc-mcp` (the ccrc package's `bin/ccrc-mcp.mjs`); the session hook refuses them on every fleet
+# session's shell, and not in a hand run (`ccrc run`), the person's own session, where it finds no fleet session. A launch credential is attribution and an accident guard on one Unix user, not a wall: any process of
+# that user can read another's files and environment, so it is no wall against a session that goes looking. It makes a
+# cross-session use impossible by accident, ties every gateway call to one launch rather than to a name any session can
+# type, and is the shape the enterprise edition's per-user isolation makes a real boundary. The launch is `CCRC_LAUNCH_ID`
+# when it is set (a hand run, `hand-<12 hex>`, which `ccd kit-run` sets; anything else is refused `bad-launch`), else this
+# pane's identity, as `whoami` derives it. This client reads that launch's value from `$REG/kit/cred/<launch>` itself, just
+# before the request, and sends it only as one header line on curl's stdin, as the box token rides: never on stdout,
+# stderr, an argument or a refusal's detail. A value file that is missing, unreadable, a link or not one base64url line
+# sends no header, and the server answers `launch-credential-missing`.
 #
 # `server/test/ccrc-api-closed.test.ts` pins those as standing tests, because a
 # property this load-bearing must be a mechanism and not a docstring.
@@ -99,6 +115,28 @@ unset CCRC_OP_KEY
 # this file's — but it is why nothing here assumes its own directory is on PATH.
 
 SELF="ccrc-api"
+
+# THE CLIENT'S NAME IN ITS HINTS (the rebrand to Overlord, phase 3, C1.1; spec 2026-11-29 §5): a hint that tells the
+# reader to run this client again names `overlord-api` only where the box's one decider proves it ours
+# (`ccrc-second-names name ccrc-api <bin>`, verdict `ours`), and `ccrc-api` on every other verdict, with no decider, with
+# no `timeout` or `gtimeout` to bound it, or when it fails, hangs or answers anything but one plain name. This file never
+# judges the name itself. `api_name` asks at most once a run, in the caller's own shell, and only on a path that prints a
+# hint; the decider is the tree's file beside this one, else the box tree's (`~/ccrc/ccd`). `SELF`, the prefix of this
+# client's own refusals, names the program and keeps the old name.
+API_NAME=""
+api_name() {   # -> API_NAME, the proved name of this client, asked once a run
+  [[ -z "$API_NAME" ]] || return 0
+  local sn="${BASH_SOURCE[0]%/*}/ccrc-second-names" n="" t
+  [[ -f "$sn" ]] || sn="$HOME/ccrc/ccd/ccrc-second-names"
+  if [[ -f "$sn" ]]; then
+    for t in timeout gtimeout; do
+      command -v "$t" >/dev/null 2>&1 || continue
+      n=$("$t" 2 "$BASH" "$sn" name ccrc-api "$HOME/.local/bin" 2>/dev/null) || n=""
+      break
+    done
+  fi
+  case "$n" in ''|*[!a-z-]*) API_NAME="$SELF" ;; *) API_NAME="$n" ;; esac
+}
 AGENT_ENV="$HOME/.ccrc/agent.env"
 TOKEN_FILE="$HOME/.cc-secrets/ccrc-mail.token"
 REG="$HOME/.cc-sessions"
@@ -115,7 +153,7 @@ SAFE_RE='^[A-Za-z0-9_-]+$'
 # (`/api/questions/<ask|approval>-{id}/<rule|release>`): from Q3j it was their
 # fifth field, sent only while the server advertised `questions-v1` (D-7325), and
 # since the old doors were retired it is their path (D-7324). Every row has four.
-# One-hundred-and-ten rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
+# One-hundred-and-twenty-six rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
 # derives the count from the table below and reds if this line or the bullet at
 # the top of this file states a different one. The original rows were chosen on
 # 2026-08-26 by measuring the skill corpora; the standing executable-corpus
@@ -270,6 +308,9 @@ declare -A ROUTES=(
   # reason, and what it waits on as edges, at the plan and at every wave boundary. Gated on the server like `calls.record`;
   # the pane's pair is appended LAST, as the note and probe rows' (review 2265, F9).
   [programme.remaining]='POST|/api/coord/programmes/{id}/remaining|yes|-'
+  # A bound coordinator reports a declared outcome against the programme's pinned flow version (Flows wave 3b).
+  # Shadow only; the pane's pair is appended last as in `programme.remaining`.
+  [programme.outcome]='POST|/api/coord/programmes/{id}/flow-outcome|yes|-'
   # The coordinator's request doors (Overlord W2): the owning coordinator answers a relayed request through these, never through
   # free mail: the read-back (`request ack`), `request decline`, `request blocked` on a dependency and `request failed`. The box
   # token, the attribution pair and ownership gate each on the server; the pane's pair is spliced as `calls.record`'s is. Refused
@@ -278,6 +319,15 @@ declare -A ROUTES=(
   [request.decline]='POST|/api/requests/{id}/decline|yes|-'
   [request.blocked]='POST|/api/requests/{id}/blocked|yes|-'
   [request.failed]='POST|/api/requests/{id}/failed|yes|-'
+  # Comments on a document section, the coordinator's side (spec 2026-11-30 §7, SC3): `comments list <programme>` lists the
+  # programme's comments not yet answered (ids, documents, pins, lines, states, times: no words and no label); `comments read
+  # <id>` prints the comment's envelope as served, its words inside a fence of their own, and records it Read; `comments answer
+  # <id> --json -` stores one answer, `{"text":"..."}`. Box token, attribution and ownership gate each on the server. The pane's
+  # pair rides the list's query and is appended LAST to the read's body (built here, no `--json`) and the answer's (the
+  # `calls.record` rule: a body naming either is refused, unsent). The read and the answer take a positive number for `{id}`.
+  [comments.list]='GET|/api/programmes/{id}/doc-comments|yes|-'
+  [comments.read]='POST|/api/doc-comments/{id}/read|yes|-'
+  [comments.answer]='POST|/api/doc-comments/{id}/answer|yes|-'
   # Linear, through the server's proxy and the key ccrc holds for each workspace (D-7669, #1444): sessions never sign
   # in to Linear and never hold a key. Thirteen rows, nine reads and four writes; the SERVER decides each row's class,
   # never the method, which is why `search`, a read, is a POST: its text is free text, and free text never rides a URL
@@ -353,6 +403,13 @@ declare -A ROUTES=(
   [note.close]='POST|/api/sessions/{id}/notes|yes|-'
   [note.list]='GET|/api/sessions/{id}/notes|yes|before,limit'
   [note.handover]='POST|/api/sessions/{id}/handover|yes|-'
+  # The work state (collaboration section 3, Task 7): a session's OWN typed work state. `work-state set --json -` writes it and
+  # `work-state show [--hook]` reads it; `{id}` is the PANE's, derived (no positional id: the session hook passes none). `set`
+  # takes the note door's rule (a body naming `byId` or `byUuid` refused unsent, a bodyless call refused, the pair appended LAST);
+  # `show` carries the pair in its query after any declared key, and `--hook` adds `form=hook`. Both are refused locally
+  # `capability-missing` when a CURRENT cap file omits `work-state-v1`.
+  [work-state.set]='POST|/api/sessions/{id}/work-state|yes|-'
+  [work-state.show]='GET|/api/sessions/{id}/work-state|yes|form'
   # The probe door (Overlord, the probes piece): a session reads and answers only its OWN open probe round. `ccrc-api probe`
   # (`cmd_probe`) reads ONE PAGE per call through `sessions.probe`; the pane's pair (`byId`, `byUuid`) rides its query, filled
   # from `derive_identity`, never typed. `probe answer --json -` posts every answer of the round in one call through
@@ -409,6 +466,30 @@ declare -A ROUTES=(
   # The Overlord's board (Overlord W1, PR B2): one composed read of the fleet, no keys of its own; the pane's pair rides the query,
   # as the inbox's reads.
   [overlord.board]='GET|/api/overlord/board|no|-'
+  # The Overlord's reader doors (Overlord W2r PR 1, C94): five views over readers the console already reads. `docs` is a POST so a
+  # path rides the body, never a URL; the client adds the pane's pair to that body, last, and refuses a body that names either.
+  # The four GETs carry the pair in the query after any declared key, as the board's. `item`'s `{id}` is the item's id, positive
+  # digits only (`bad-id` otherwise, unsent); `story`'s is the programme's slug.
+  [overlord.docs]='POST|/api/overlord/docs|no|-'
+  [overlord.item]='GET|/api/overlord/items/{id}|yes|-'
+  [overlord.story]='GET|/api/overlord/programmes/{id}/story|yes|-'
+  [overlord.landing]='GET|/api/overlord/landing|no|project,pr'
+  [overlord.feed]='GET|/api/overlord/feed|no|program,limit'
+  # The name pool's two Overlord doors (delegated rulings PR 13): the read of one open ask, whose `{id}` is the ASK's id, positive
+  # digits only (`bad-id` otherwise, unsent), with the pane's pair in the query as the inbox's reads; and the door, one batch of
+  # names on `--json`, to which the client adds the pane's pair last, refusing a body that names either.
+  [overlord.name-pool-read]='GET|/api/overlord/name-pool/{id}|yes|-'
+  [overlord.name-pool]='POST|/api/overlord/name-pool|no|-'
+  # The kit a hand run starts with (Kit W3 PR B): `ccrc run`'s one read, the operator's own shell on the fleet box. A GET with the
+  # role and the project in the query, answered to the box token alone; no body, no splice, no fill. The server answers `{ route }`.
+  # A project name may carry a dot, which SAFE_RE refuses, so its `project` value is checked against KIT_PROJECT_RE below.
+  [kit.route]='GET|/api/kit/route|no|role,project'
+  # The credential gateway (Kit W4, Task 11): `ccrc-mcp`'s two calls, the tools this launch's kit reaches and one tool call.
+  # Both are parsed whole by `parse_gateway`, which builds the body (the launch's `byId`, and `byUuid` for a fleet launch)
+  # with jq and names the launch's value file; `send_request` adds the credential header from it. `gateway call` takes
+  # `--service <s> --tool <t>` and the tool's input, one JSON object, on `--json -` (or a file); no query, no path id.
+  [gateway.tools]='POST|/api/gateway/tools|no|-'
+  [gateway.call]='POST|/api/gateway/call|no|-'
 )
 
 # A Linear issue identifier, the `<REF>` of the five issue rows (D-7669): a team key that starts with a letter, a hyphen,
@@ -420,8 +501,23 @@ declare -A ROUTES=(
 # URL character they might hold, no quote, `&`, `#`, `%` or space: refused here, locally, and checked again by the server.
 FRAMES_BUILD_RE='^[0123456789]{1,9}[.][0123456789]{1,9}[.][0123456789]{1,9}$'
 FRAMES_ID_RE='^[abcdefghijklmnopqrstuvwxyz0123456789-]{1,40}@[0123456789]{1,4}x[0123456789]{1,4}$'
+# The `kit route` row's project (Kit W3 PR B): the registry's project grammar (`isWsProject`, shared/slug.ts, and `ccrc run`'s
+# own check): letters, digits, `.`, `_` and `-`, not starting with `.` or `-`, at most a hundred characters. A dot is a URL
+# character, so the value goes out as it is; the server checks it again.
+KIT_PROJECT_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]{0,99}$'
 
 LINEAR_REF_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*-[0123456789]{1,9}$'
+
+# The gateway rows (Kit W4): a hand run's launch id (`shared/gateway.ts#HAND_LAUNCH_ID_RE`), a service or tool name (`linear`,
+# `linear_issue`), and the credential's shape as ccd mints it (32 random bytes, base64url, no padding: `_kit_cred_mint`). The
+# value's class admits no quote or backslash, so it cannot leave the config line it rides. The header's name is
+# `shared/gateway.ts#LAUNCH_CREDENTIAL_HEADER`, held equal by `ccrc-mcp.test.ts`.
+HAND_LAUNCH_RE='^hand-[0123456789abcdef]{12}$'
+GATEWAY_NAME_RE='^[abcdefghijklmnopqrstuvwxyz][abcdefghijklmnopqrstuvwxyz0123456789_]{0,63}$'
+# A tool name is `<service>_<remote name>`, the remote name in letters, digits, `_` and `-` (`shared/gateway.ts#passthroughToolName`).
+GATEWAY_TOOL_RE='^[abcdefghijklmnopqrstuvwxyz][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{0,63}$'
+LAUNCH_CRED_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{43}$'
+LAUNCH_CREDENTIAL_HEADER='x-ccrc-launch-credential'
 
 # >>> D-8270 tmux socket lookup (copied byte for byte into each script that cannot source ccd: tmux-socket-census.test.ts)
 # THE ONE tmux SOCKET LOOKUP (D-8270, ruling Q8). One shared tmux server, and every tmux call starts with the argv
@@ -498,8 +594,9 @@ refuse() {  # code, detail
 }
 
 usage() {
+  api_name
   {
-    printf '%s <group> <verb> [<id>] [--json <file|->] [--<key> <value>]\n\n' "$SELF"
+    printf '%s <group> <verb> [<id>] [--json <file|->] [--<key> <value>]\n\n' "$API_NAME"
     printf 'stdout is the body and one newline. CCRC_API_STATUS=line keeps the `http <code>` line on stderr,\n'
     printf 'which a later release stops writing by default.\n\n'
     printf 'Closed table — no URL, host or path is an argument.\n\n'
@@ -516,6 +613,8 @@ usage() {
     printf '  %-18s %s\n' '' 'every timer verb fills this pane'"'"'s identity and takes no --json'
     printf '  %-18s %s\n' '' 'overlord history takes <search|describe|expand> [--all | --project <name> | --session <id>] [--agents]'
     printf '  %-18s %s\n' '' 'then the verb'"'"'s own arguments; it fills this pane'"'"'s identity and takes no --json'
+    printf '  %-18s %s\n' '' 'gateway tools takes nothing; gateway call takes --service <s> --tool <t> [--json -]: ccrc-mcp'"'"'s rows,'
+    printf '  %-18s %s\n' '' 'which fill the launch (CCRC_LAUNCH_ID, else this pane) and send its credential'
     printf '  %-18s %s\n' 'probe' 'this session'"'"'s open probe round, one page per call (--page N), as plain text;'
     printf '  %-18s %s\n' '' '`probe answer --json -` answers every question of the round in one call (no id: the pane'"'"'s)'
     printf '  %-18s %s\n' '' 'mail inbox takes nothing: it prints this pane'"'"'s unacked mail as plain text, not JSON,'
@@ -830,6 +929,63 @@ parse_overlord_history() {   # the verb, then the target, --agents and the verb'
   HISTORY_BODY="$body"
 }
 
+# `gateway tools` and `gateway call --service <name> --tool <name> [--json <file|->]` (Kit W4, Task 11): a grammar of their own,
+# parsed whole before the generic parser, as `parse_timer` is. Flags are read with `if`/`elif`, never `case` labels (the
+# identity-flag scan). THE LAUNCH: `CCRC_LAUNCH_ID` when it is set and not empty, which must be a hand run's id (`bad-launch`
+# otherwise, unsent, and the value is never echoed); else the pane's pair through `derive_identity`. A hand launch sends `byId`
+# alone, a fleet launch `byId` and `byUuid`: the server reads a body with no `byUuid` as a hand launch. The call's input is
+# one JSON object on `--json` (absent: `{}`), read whole and built into the body by jq from stdin, never an argument; any
+# other input is `bad-body`, unsent. Sets GATEWAY_BODY and GATEWAY_CRED_FILE, the launch's value file, which `send_request`
+# reads. NEVER call it inside $( ).
+GATEWAY_BODY=''
+GATEWAY_CRED_FILE=''
+parse_gateway() {   # verb, then the verb's arguments
+  local verb="$1" service='' tool='' src='' input='{}' flag id uuid=''
+  shift
+  if [[ "$verb" == 'tools' ]]; then
+    (( $# == 0 )) || refuse 'bad-args' "gateway tools takes no argument: $1"
+  else
+    while (( $# > 0 )); do
+      flag="$1"
+      (( $# >= 2 )) || refuse 'bad-args' "gateway call: $flag needs a value"
+      if [[ "$flag" == '--service' && -z "$service" ]]; then
+        [[ "$2" =~ $GATEWAY_NAME_RE ]] || refuse 'bad-args' 'gateway call: --service is a service name (lowercase letters, digits and _)'
+        service="$2"
+      elif [[ "$flag" == '--tool' && -z "$tool" ]]; then
+        [[ "$2" =~ $GATEWAY_TOOL_RE ]] || refuse 'bad-args' 'gateway call: --tool is a tool name (a lowercase service, then letters, digits, _ and -)'
+        tool="$2"
+      elif [[ "$flag" == '--json' && -z "$src" ]]; then
+        src="$2"
+      else
+        refuse 'bad-args' "gateway call takes --service, --tool and --json, each once: $flag"
+      fi
+      shift 2
+    done
+    [[ -n "$service" && -n "$tool" ]] || refuse 'bad-args' 'gateway call needs --service <name> and --tool <name>'
+  fi
+  command -v jq >/dev/null 2>&1 || refuse 'no-jq' 'the gateway rows build their body with jq, and jq is not on PATH; nothing was sent'
+  if [[ -n "${CCRC_LAUNCH_ID-}" ]]; then
+    [[ "$CCRC_LAUNCH_ID" =~ $HAND_LAUNCH_RE ]] \
+      || refuse 'bad-launch' "CCRC_LAUNCH_ID is not a hand run's launch id (hand- and 12 hex); nothing was sent"
+    id="$CCRC_LAUNCH_ID"
+  else
+    derive_identity
+    id="$DERIVED_ID"; uuid="$DERIVED_UUID"
+  fi
+  if [[ "$src" == '-' ]]; then
+    input=$(cat)
+  elif [[ -n "$src" ]]; then
+    [[ -r "$src" ]] || refuse 'no-body' "cannot read $src"
+    input=$(cat -- "$src")
+  fi
+  GATEWAY_BODY=$(printf '%s' "$input" | jq -cs --arg byId "$id" --arg byUuid "$uuid" --arg verb "$verb" --arg service "$service" \
+    --arg tool "$tool" 'if length != 1 or (.[0] | type) != "object" then empty
+      else {byId: $byId} + (if $byUuid == "" then {} else {byUuid: $byUuid} end)
+        + (if $verb == "call" then {service: $service, tool: $tool, input: .[0]} else {} end) end' 2>/dev/null) || GATEWAY_BODY=''
+  [[ -n "$GATEWAY_BODY" ]] || refuse 'bad-body' "gateway $verb: the input on --json is not one JSON object; nothing was sent"
+  GATEWAY_CRED_FILE="$REG/kit/cred/$id"
+}
+
 # ONE RUN, MANY REQUESTS (D-6780). Every request this client sends goes through `send_request`: the one-request rows
 # send one, and `mail inbox` sends its read and then one ack per printed entry. So the function NEVER EXITS, NEVER
 # CLEARS `TOKEN` and NEVER SETS A TRAP: `main` owns the run's one temp file (`REQ_OUT`), its one EXIT trap and the one
@@ -886,6 +1042,17 @@ send_request() {   # method, url, body -> REQ_CODE / REQ_RC / $REQ_OUT; 0 = an a
   # process mints a key for its write rows only and drops the variable from every other child, and an unfenced read door never
   # reads the header.
   [[ "$method" != GET && "$OP_KEY" =~ ^[0-9a-f]{32}$ ]] && cfg+=$'\n'"header = \"$OP_KEY_HEADER: $OP_KEY\""
+  # Kit W4: the launch credential, on the gateway rows only (`parse_gateway` names the file). Read here, by a builtin, from a
+  # regular file that is no link, its first line only, and added as one header line when it has the minted shape; any other
+  # case adds none and the server answers `launch-credential-missing`. Nothing about it is printed, whatever happens.
+  if [[ -n "$GATEWAY_CRED_FILE" ]]; then
+    local cred=''
+    if [[ -f "$GATEWAY_CRED_FILE" && ! -L "$GATEWAY_CRED_FILE" && -r "$GATEWAY_CRED_FILE" ]]; then
+      { IFS= read -r cred || :; } 2>/dev/null < "$GATEWAY_CRED_FILE"
+    fi
+    [[ "$cred" =~ $LAUNCH_CRED_RE ]] && cfg+=$'\n'"header = \"$LAUNCH_CREDENTIAL_HEADER: $cred\""
+    cred=''
+  fi
   if [[ -n "$body" ]]; then
     esc=${body//\\/\\\\}; esc=${esc//\"/\\\"}; esc=${esc//$'\n'/\\n}; esc=${esc//$'\r'/\\r}
     args+=(-H 'content-type: application/json')
@@ -915,7 +1082,10 @@ print_body() {
   return 0
 }
 
-INBOX_BARE='inbox: stdout is a pipe or /dev/null, so nothing was acked; run ~/.local/bin/ccrc-api mail inbox bare (no pipe, no redirect, no head or tail)'
+inbox_bare() {   # the show-only line, built when it prints, after `api_name` asked
+  api_name
+  printf 'inbox: stdout is a pipe or /dev/null, so nothing was acked; run ~/.local/bin/%s mail inbox bare (no pipe, no redirect, no head or tail)\n' "$API_NAME"
+}
 INBOX_LINE=''
 INBOX_DONE=0
 
@@ -977,12 +1147,12 @@ cmd_inbox() {   # url of the read
   [[ /dev/stdout -ef /dev/null || -p /dev/stdout ]] && show_only=1
 
   if ! send_request GET "$1" ''; then TOKEN=""; transport_exit; fi
-  (( show_only )) && printf '%s\n' "$INBOX_BARE"
+  (( show_only )) && inbox_bare
   if [[ "$REQ_CODE" != '200' ]]; then
     TOKEN=""
     print_body
     printf 'inbox: the server did not serve the inbox (http %s); if it predates mail inbox, read with mail list, fetch and ack\n' "$REQ_CODE"
-    (( show_only )) && printf '%s\n' "$INBOX_BARE"
+    (( show_only )) && inbox_bare
     exit 0
   fi
 
@@ -1006,7 +1176,7 @@ cmd_inbox() {   # url of the read
     TOKEN=""
     print_body
     printf 'inbox: the answer is not an inbox; nothing was acked\n'
-    (( show_only )) && printf '%s\n' "$INBOX_BARE"
+    (( show_only )) && inbox_bare
     exit 0
   fi
 
@@ -1030,18 +1200,18 @@ cmd_inbox() {   # url of the read
 
   if (( printed < n )); then
     # The loop stopped on a failed write: stdout cannot be trusted with the footer, so the acked list goes to stderr.
-    [[ -z "$acked" ]] || printf '%s: inbox: acked deliveries%s; read them again with ~/.local/bin/ccrc-api mail fetch <delivery>\n' "$SELF" "$acked" >&2
+    [[ -z "$acked" ]] || { api_name; printf '%s: inbox: acked deliveries%s; read them again with ~/.local/bin/%s mail fetch <delivery>\n' "$SELF" "$acked" "$API_NAME" >&2; }
     exit 0
   fi
   if (( n == 0 )); then
     printf 'inbox: no unacked mail\n'
   else
     printf 'inbox: %s printed, %s acked\n' "$printed" "$nacked"
-    [[ -z "$acked" ]] || printf 'inbox: acked deliveries%s; if any of their text did not reach you, read it again with ~/.local/bin/ccrc-api mail fetch <delivery>\n' "$acked"
+    [[ -z "$acked" ]] || { api_name; printf 'inbox: acked deliveries%s; if any of their text did not reach you, read it again with ~/.local/bin/%s mail fetch <delivery>\n' "$acked" "$API_NAME"; }
   fi
   (( remaining == 0 )) || printf 'inbox: %s more unacked; run mail inbox again\n' "$remaining"
   (( abandoned == 0 )) || printf 'inbox: %s abandoned deliveries are not shown; mail list --to %s lists them\n' "$abandoned" "$DERIVED_ID"
-  (( show_only == 0 )) || printf '%s\n' "$INBOX_BARE"
+  (( show_only == 0 )) || inbox_bare
   exit 0
 }
 
@@ -1077,7 +1247,7 @@ arm_req_out() {
 # next-step line phrased as a call of the card door (`with page N and hash H`, `with no page`), never a shell command: the
 # Overlord has no shell. `--anchor --form delta` is the door process's per-prompt delta (C38): one line, cached for the hook.
 cmd_card() {
-  local page=1 hash='' flag anchor='' form='' door='' again='ccrc-api card'
+  local page=1 hash='' flag anchor='' form='' door='' again=''
   while (( $# > 0 )); do
     flag="$1"
     if [[ "$flag" == '--anchor' ]]; then anchor=1; shift; continue; fi
@@ -1118,6 +1288,7 @@ cmd_card() {
     [[ "$REQ_CODE" == 200 ]] && jq -e --arg f "${form:-start}" '.part == "anchor" and .form == $f' "$REQ_OUT" >/dev/null 2>&1 || exit 3
     print_body; exit 0
   fi
+  [[ -n "$door" ]] || { api_name; again="$API_NAME card"; }   # every path below prints a page or a next step
   if [[ "$REQ_CODE" == '409' ]] && [[ "$(jq -r '.error // empty' "$REQ_OUT" 2>/dev/null)" == 'card-changed' ]]; then
     printf 'card: the card changed since page 1 was read; read it again from page 1: %s\n' "$again"
     exit 0
@@ -1142,7 +1313,7 @@ cmd_card() {
   elif (( p < n )) && [[ -n "$door" ]]; then
     printf 'card: page %s of %s, hash %s; next: call the card door with page %s and hash %s\n' "$p" "$n" "$h" "$(( p + 1 ))" "$h"
   elif (( p < n )); then
-    printf 'card: page %s of %s, hash %s; next: ccrc-api card --page %s --hash %s\n' "$p" "$n" "$h" "$(( p + 1 ))" "$h"
+    printf 'card: page %s of %s, hash %s; next: %s --page %s --hash %s\n' "$p" "$n" "$h" "$again" "$(( p + 1 ))" "$h"
   else
     printf 'card: page %s of %s, hash %s; the read is NOT recorded: the server did not see every page of this card served to this conversation (a restart forgets a half-read card); read it again from page 1: %s\n' "$p" "$n" "$h" "$again"
   fi
@@ -1178,7 +1349,34 @@ cmd_probe() {
   read_token
   arm_req_out
   local url="$SERVER_URL${tmpl/\{id\}/$DERIVED_ID}?byId=$DERIVED_ID&byUuid=$DERIVED_UUID&page=$page${door:+&door=1}"
-  if ! send_request "$method" "$url" ''; then TOKEN=""; transport_exit; fi
+  # THE START PROBE RACE (wave 350): a renewed session reads its card and asks for its probes at once, and its start round
+  # opens on the renewal lane's next pass after the card read, up to a lane period (30 s) later. `probe-not-yet-open` (409)
+  # says that round is about to open, so the client asks again every 5 s for up to 75 s (20 s through the door process,
+  # whose call times out at 35 s), saying so once on stderr, then prints the round as any page. Past the bound it prints one
+  # line naming the call to make again, exit 0. Any other answer ends the wait and is read below as before. The bounds are
+  # plain numbers, not settings: a test stubs `sleep` on PATH rather than shortening them.
+  local poll_s=5 wait_s=75 tries=0 max_tries err
+  [[ -z "$door" ]] || wait_s=20
+  max_tries=$(( (wait_s + poll_s - 1) / poll_s ))
+  while :; do
+    if ! send_request "$method" "$url" ''; then TOKEN=""; transport_exit; fi
+    err=''
+    [[ "$REQ_CODE" == '409' ]] && err="$(jq -r '.error // empty' "$REQ_OUT" 2>/dev/null)"
+    [[ "$err" == 'probe-not-yet-open' ]] || break
+    (( tries > 0 )) || printf 'probe: your start round is not open yet; waiting up to %s s for it\n' "$wait_s" >&2
+    if (( tries >= max_tries )); then
+      TOKEN=""
+      if [[ -n "$door" ]]; then
+        printf 'probe: your start round is not open yet; call the probe door again in a minute\n'
+      else
+        api_name
+        printf 'probe: your start round is not open yet; ask again in a minute: %s probe\n' "$API_NAME"
+      fi
+      exit 0
+    fi
+    tries=$(( tries + 1 ))
+    sleep "$poll_s"
+  done
   TOKEN=""
   if [[ "$REQ_CODE" == '409' ]] && [[ "$(jq -r '.error // empty' "$REQ_OUT" 2>/dev/null)" == 'probe-none-open' ]]; then
     printf 'probe: no probe round of yours is open\n'
@@ -1204,9 +1402,11 @@ cmd_probe() {
   elif [[ -n "$door" ]]; then
     printf 'probe: page %s of %s, round %s; answer every question in one call: call the probe_answer door\n' "$p" "$n" "$r"
   elif (( p < n )); then
-    printf 'probe: page %s of %s, round %s; next: ccrc-api probe --page %s\n' "$p" "$n" "$r" "$(( p + 1 ))"
+    api_name
+    printf 'probe: page %s of %s, round %s; next: %s probe --page %s\n' "$p" "$n" "$r" "$API_NAME" "$(( p + 1 ))"
   else
-    printf 'probe: page %s of %s, round %s; answer every question in one call: ccrc-api probe answer --json -\n' "$p" "$n" "$r"
+    api_name
+    printf 'probe: page %s of %s, round %s; answer every question in one call: %s probe answer --json -\n' "$p" "$n" "$r" "$API_NAME"
   fi
   exit 0
 }
@@ -1246,15 +1446,19 @@ main() {
     parse_overlord_history "$@"
     intent_body="$HISTORY_BODY"
     set --
+  elif [[ "$key" == gateway.* ]]; then
+    parse_gateway "$verb" "$@"
+    intent_body="$GATEWAY_BODY"
+    set --
   elif [[ "$key" == 'mail.inbox' ]]; then
     # `mail inbox` takes NOTHING (D-6780): no id, no flag, no `--to`. A session reads its own inbox, the pane's.
     (( $# == 0 )) || refuse 'bad-args' "mail inbox takes no argument: $1"
     command -v jq >/dev/null 2>&1 \
       || refuse 'no-jq' 'mail inbox reads the inbox answer with jq, and jq is not on PATH; nothing was read or acked'
     derive_identity
-  elif [[ "$key" == 'probe.answer' ]]; then
+  elif [[ "$key" == 'probe.answer' || "$key" == work-state.* ]]; then
     # The id is the PANE's, derived: a session answers only its own round, so no positional id is taken (one typed is
-    # `unexpected argument`, below).
+    # `unexpected argument`, below). The work state's two rows take the same pane-derived id.
     derive_identity
     id="$DERIVED_ID"
   elif [[ $# -gt 0 && "$1" != --* ]]; then id="$1"; shift; fi
@@ -1262,8 +1466,14 @@ main() {
   if [[ "$needs" == 'yes' ]]; then
     [[ -n "$id" ]] || refuse 'no-id' "$group $verb needs an id"
     [[ "$id" =~ $SAFE_RE ]] || refuse 'bad-id' 'id is not a plain id'
-    if [[ "$group" == 'overlord' ]]; then
-      [[ "$id" =~ ^[1-9][0-9]{0,9}$ ]] || refuse 'bad-id' 'the message id is not a positive number'
+    if [[ "$group" == 'overlord' && "$key" != 'overlord.story' ]]; then
+      local id_noun='message'
+      [[ "$key" != 'overlord.item' ]] || id_noun='item'
+      [[ "$key" != 'overlord.name-pool-read' ]] || id_noun='ask'
+      [[ "$id" =~ ^[1-9][0-9]{0,9}$ ]] || refuse 'bad-id' "the $id_noun id is not a positive number"
+    fi
+    if [[ "$key" == 'comments.read' || "$key" == 'comments.answer' ]]; then
+      [[ "$id" =~ ^[1-9][0-9]{0,15}$ ]] || refuse 'bad-id' 'the comment id is not a positive number'
     fi
     if [[ "$group" == 'linear' ]]; then
       [[ "$id" =~ $LINEAR_REF_RE ]] || refuse 'bad-ref' 'the issue reference is not an identifier such as AAA-12'
@@ -1286,6 +1496,10 @@ main() {
         [[ "$key" == 'mail.send' ]] || refuse 'bad-args' "$group $verb takes no --key"
         [[ "$2" =~ $SAFE_RE ]] || refuse 'bad-key' '--key value is not a plain value (letters, digits, _ and -)'
         mail_key="$2"; shift 2 ;;
+      --hook)
+        # `work-state show --hook` (Task 7): the hook's form of the read, `form=hook`; a bare flag, this row's only.
+        [[ "$key" == 'work-state.show' ]] || refuse 'bad-args' "$group $verb takes no --hook"
+        query+="${query:+&}form=hook"; shift ;;
       --by)
         [[ $# -ge 2 ]] || refuse 'bad-args' '--by needs a value'
         [[ "$key" == 'ledger.allocate' ]] || refuse 'bad-args' "$group $verb takes no --by"
@@ -1308,6 +1522,8 @@ main() {
         elif [[ "$key" == 'testbox.frames' && "$k" == 'frame' ]]; then
           [[ "$v" =~ $FRAMES_ID_RE ]] || refuse 'bad-query' "--frame value is not a box frame id"
           v="${v//@/%40}"
+        elif [[ "$key" == 'kit.route' && "$k" == 'project' ]]; then
+          [[ "$v" =~ $KIT_PROJECT_RE ]] || refuse 'bad-query' "--project value is not a project name"
         else
           [[ "$v" =~ $SAFE_RE ]] || refuse 'bad-query' "--$k value is not a plain value"
         fi
@@ -1478,6 +1694,36 @@ main() {
     append_body_field 'byUuid' "$DERIVED_UUID" 'the body is not a JSON object; byUuid cannot be added'
   fi
 
+  # THE COMMENT DOORS' IDENTITY (section comments SC3), the `calls.record` rule: a read and an answer are attributed to this
+  # pane. `comments answer` refuses a body that names `byId` or `byUuid`, and a bodyless call, unsent; `comments read` takes no
+  # body (one given is refused, unsent) and builds one over `{}`, refusing unsent without jq, which prints its envelope. Both
+  # append the pane's pair LAST, byId then byUuid. `comments list` carries the pair in the query.
+  if [[ "$key" == 'comments.answer' ]]; then
+    [[ -n "$body" ]] || refuse 'no-body' 'comments answer needs a body on --json'
+    local cab="${body//[[:space:]]/}"
+    case "$cab" in
+      *'"byId":'*|*'"byUuid":'*)
+        refuse 'bad-body' 'the body names byId or byUuid; the answer is attributed to this pane, and the client fills both' ;;
+    esac
+    derive_identity
+    append_body_field 'byId' "$DERIVED_ID" 'the answer body is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the answer body is not a JSON object; byUuid cannot be added'
+  fi
+  if [[ "$key" == 'comments.read' ]]; then
+    [[ -z "$body_src" ]] \
+      || refuse 'bad-body' 'comments read takes no body; it is attributed to this pane, and the client builds it'
+    command -v jq >/dev/null 2>&1 \
+      || refuse 'no-jq' 'comments read prints the envelope with jq, and jq is not on PATH; nothing was read'
+    derive_identity
+    body='{}'
+    append_body_field 'byId' "$DERIVED_ID" 'the read body is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the read body is not a JSON object; byUuid cannot be added'
+  fi
+  if [[ "$key" == 'comments.list' ]]; then
+    derive_identity
+    query+="${query:+&}byId=$DERIVED_ID&byUuid=$DERIVED_UUID"
+  fi
+
   # THE SUGGESTION AND CONFIRM DOORS' IDENTITY (D-8808, D-8809), the `calls.record` rule: a suggestion or a confirm is attributed
   # to this pane, so a body that names `byId` or `byUuid` is REFUSED, unsent, and both are appended LAST from `derive_identity`,
   # byId then byUuid (review 2039 F7, review 3245 A2: a parser keeps the later of two duplicate keys, so a spelling the textual
@@ -1541,24 +1787,57 @@ main() {
     append_body_field 'byId' "$DERIVED_ID" 'the probe body is not a JSON object; byId cannot be added'
     append_body_field 'byUuid' "$DERIVED_UUID" 'the probe body is not a JSON object; byUuid cannot be added'
   fi
-  # THE REMAINING-WORK DOOR'S IDENTITY (Overlord W2 remaining work A), the probe answer's rule above, word for word.
-  if [[ "$key" == 'programme.remaining' ]]; then
-    [[ -n "$body" ]] || refuse 'no-body' 'programme remaining needs a body on --json'
+  # THE REMAINING-WORK AND FLOW OUTCOME DOORS' IDENTITY: the probe answer's rule above.
+  if [[ "$key" == 'programme.remaining' || "$key" == 'programme.outcome' ]]; then
+    local noun=statement
+    [[ "$key" != 'programme.outcome' ]] || noun=outcome
+    [[ -n "$body" ]] || refuse 'no-body' "${key/./ } needs a body on --json"
     local rembody="${body//[[:space:]]/}"
     case "$rembody" in
       *'"byId":'*|*'"byUuid":'*)
-        refuse 'bad-body' 'the body names byId or byUuid; a statement is made as this pane, and the client fills both' ;;
+        refuse 'bad-body' "the body names byId or byUuid; this $noun is attributed to this pane, and the client fills both" ;;
     esac
     derive_identity
-    append_body_field 'byId' "$DERIVED_ID" 'the statement body is not a JSON object; byId cannot be added'
-    append_body_field 'byUuid' "$DERIVED_UUID" 'the statement body is not a JSON object; byUuid cannot be added'
+    append_body_field 'byId' "$DERIVED_ID" "the $noun body is not a JSON object; byId cannot be added"
+    append_body_field 'byUuid' "$DERIVED_UUID" "the $noun body is not a JSON object; byUuid cannot be added"
   fi
   # THE OVERLORD INBOX ROWS' IDENTITY (and the sequence and board reads'): the pane's, derived here, never typed. The reads carry the pair in the query after
   # any declared key (`--byId` is `unknown-query`); `acknowledge` is attributed to this pane and carries nothing else, so a
   # `--json` of any kind is refused `bad-body`, unsent, and the body is built here over `{}`, byId then byUuid, LAST.
-  if [[ "$key" == 'overlord.inbox' || "$key" == 'overlord.messages' || "$key" == 'overlord.sequence' || "$key" == 'overlord.board' ]]; then
+  if [[ "$key" == 'overlord.inbox' || "$key" == 'overlord.messages' || "$key" == 'overlord.sequence' || "$key" == 'overlord.board' || "$key" == 'overlord.name-pool-read' ]]; then
     derive_identity
     query+="${query:+&}byId=$DERIVED_ID&byUuid=$DERIVED_UUID"
+  fi
+  # THE NAME POOL DOOR'S IDENTITY (delegated rulings PR 13): the documents read's rule, a body that names either field is refused
+  # `bad-body`, unsent, and the pane's pair is appended last.
+  if [[ "$key" == 'overlord.name-pool' ]]; then
+    [[ -n "$body" ]] || refuse 'no-body' 'overlord name-pool needs a body on --json'
+    local poolbody="${body//[[:space:]]/}"
+    case "$poolbody" in
+      *'"byId":'*|*'"byUuid":'*)
+        refuse 'bad-body' 'the body names byId or byUuid; this batch is attributed to this pane, and the client fills both' ;;
+    esac
+    derive_identity
+    append_body_field 'byId' "$DERIVED_ID" 'the batch is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the batch is not a JSON object; byUuid cannot be added'
+  fi
+  # THE READER DOORS' IDENTITY (C94): the four GETs as the board's, the pair in the query after any declared key; the documents
+  # read's body is the caller's request, the remaining-work door's rule: a body that names either field is refused `bad-body`,
+  # unsent, and the pair is appended last.
+  if [[ "$key" == 'overlord.item' || "$key" == 'overlord.story' || "$key" == 'overlord.landing' || "$key" == 'overlord.feed' ]]; then
+    derive_identity
+    query+="${query:+&}byId=$DERIVED_ID&byUuid=$DERIVED_UUID"
+  fi
+  if [[ "$key" == 'overlord.docs' ]]; then
+    [[ -n "$body" ]] || refuse 'no-body' 'overlord docs needs a body on --json'
+    local docsbody="${body//[[:space:]]/}"
+    case "$docsbody" in
+      *'"byId":'*|*'"byUuid":'*)
+        refuse 'bad-body' 'the body names byId or byUuid; this read is attributed to this pane, and the client fills both' ;;
+    esac
+    derive_identity
+    append_body_field 'byId' "$DERIVED_ID" 'the documents request is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the documents request is not a JSON object; byUuid cannot be added'
   fi
   if [[ "$key" == 'overlord.acknowledge' ]]; then
     [[ -z "$body_src" ]] \
@@ -1568,9 +1847,22 @@ main() {
     append_body_field 'byId' "$DERIVED_ID" 'the acknowledgement body is not a JSON object; byId cannot be added'
     append_body_field 'byUuid' "$DERIVED_UUID" 'the acknowledgement body is not a JSON object; byUuid cannot be added'
   fi
-  if [[ "$key" == 'note.list' ]]; then
+  if [[ "$key" == 'note.list' || "$key" == 'work-state.show' ]]; then
     derive_identity
     query+="${query:+&}byId=$DERIVED_ID&byUuid=$DERIVED_UUID"
+  fi
+  # THE WORK STATE'S WRITE (Task 7), the note door's rule word for word: a body that names `byId` or `byUuid` is refused,
+  # unsent, a bodyless call is refused (`no-body`), and the pane's pair is appended LAST.
+  if [[ "$key" == 'work-state.set' ]]; then
+    [[ -n "$body" ]] || refuse 'no-body' "${key/./ } needs a body on --json"
+    local wsbody="${body//[[:space:]]/}"
+    case "$wsbody" in
+      *'"byId":'*|*'"byUuid":'*)
+        refuse 'bad-body' 'the body names byId or byUuid; a work state is attributed to this pane, and the client fills both' ;;
+    esac
+    derive_identity
+    append_body_field 'byId' "$DERIVED_ID" 'the work-state body is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the work-state body is not a JSON object; byUuid cannot be added'
   fi
 
   # `approvals show` reads one row as the claimant it was held for (plan Task 16): the identity pair is the pane's,
@@ -1742,9 +2034,12 @@ main() {
   # door is an Overlord door carrying the word, held to the door table both ways by `ccrc-api-overlord-word.test.ts`.
   local gate='' gate_msg=''
   case "$key" in
-    overlord.inbox|overlord.messages|overlord.acknowledge|overlord.history|overlord.sequence|overlord.board|linking.confirm)
+    overlord.inbox|overlord.messages|overlord.acknowledge|overlord.history|overlord.sequence|overlord.board|linking.confirm|overlord.name-pool-read|overlord.name-pool)
       gate='overlord-v1'
       gate_msg="the server this box talks to does not answer the Overlord's doors yet (it does not advertise $gate); nothing was sent" ;;
+    overlord.docs|overlord.item|overlord.story|overlord.landing|overlord.feed)
+      gate='overlord-readers-v1'
+      gate_msg="the server this box talks to does not answer the Overlord's reader doors yet (it does not advertise $gate); nothing was sent" ;;
     plan.phase-ref)
       gate='plan-phases-v1'
       gate_msg="the server this box talks to does not answer this verb yet (it does not advertise $gate); nothing was changed" ;;
@@ -1765,6 +2060,12 @@ main() {
   # a server without the doors then answers its own 404, which accepts no timer either.
   if [[ "$key" == timer.* ]] && ! _api_server_cap timers-v1 && _api_server_cap ''; then
     refuse 'capability-missing' 'the server this box talks to does not keep timers yet (it does not advertise timers-v1); no timer was set'
+  fi
+
+  # THE WORK STATE'S GATE (Task 7), the timers' fail direction: a CURRENT, well-formed cap file that omits `work-state-v1`
+  # refuses `capability-missing`, unsent; an absent, stale, torn or future file sends.
+  if [[ "$key" == work-state.* ]] && ! _api_server_cap work-state-v1 && _api_server_cap ''; then
+    refuse 'capability-missing' 'the server this box talks to does not keep a work state yet (it does not advertise work-state-v1); nothing was sent'
   fi
 
   # THE REQUEST DOORS' GATE (Overlord W2, plan RD2), the timers' fail direction: a CURRENT, well-formed cap file that omits
@@ -1789,7 +2090,14 @@ main() {
   TOKEN=""
   (( rc == 0 )) || transport_exit
 
-  print_body
+  # `comments read` prints the envelope AS SERVED, plain text, when the answer carries one; any other answer (a refusal) is
+  # printed as the JSON it is.
+  if [[ "$key" == 'comments.read' ]] \
+    && jq -e 'type == "object" and .ok == true and (.envelope | type == "string")' "$REQ_OUT" >/dev/null 2>&1; then
+    jq -r '.envelope' "$REQ_OUT"
+  else
+    print_body
+  fi
   # THE KEY'S ECHO (Overlord wave 164, review 2725 F3): a server that knows `clientKey` echoes it in every answer to a keyed
   # send. An accepted answer without it came from a server that ignored the key (one older than the key, as after a
   # rollback), so it deduplicated nothing: say so once, on stderr, and leave stdout and the exit status as they are.

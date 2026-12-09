@@ -17,7 +17,7 @@ an acknowledgement, not a contractual one.
 
 ## What this project is, and why the surface is unusual
 
-ccrc drives **Claude Code sessions on real machines**. In its normal shape it runs shell
+Overlord drives **Claude Code sessions on real machines**. In its normal shape it runs shell
 commands, manages tmux panes and systemd units, reads and writes git worktrees, and
 exposes a web UI that can do all of the above from a phone. A defect here is not a defect
 in a web app that renders text — it can be arbitrary code execution on a developer's box.
@@ -36,19 +36,22 @@ That makes the following especially worth reporting:
 
 ## What is already known and by design
 
-- **Identity on the fleet host is attribution, not authentication.** ccrc runs as a single
+- **Identity on the fleet host is attribution, not authentication.** Overlord runs as a single
   UNIX user; `ccd` has no caller auth. The exec whitelist guards the
   PWA → server → agent path only. A process already running as that user is inside the
   trust boundary by construction. This is documented, not a finding.
 - **`CCRC_AUTH` defaults off.** A fresh install is unauthenticated and bound to loopback;
-  arming is an explicit operator step (`ccrc passwd` + `ccrc expose`). Reporting "the
+  arming is an explicit operator step (`overlord passwd` + `overlord expose`). The old
+  names keep working: `ccrc`, `ccd` and `ccrc-api` run wherever they are installed, and
+  where `overlord`, `ovd` or `overlord-api` is placed beside one, the two names run the
+  same installed file. Reporting "the
   default install has no password" tells us something we say ourselves — but reporting a
   box that is *exposed* and still unauthenticated is very much a finding.
-- **Exposure always terminates TLS.** `ccrc expose` takes `duckdns` (a free public
+- **Exposure always terminates TLS.** `overlord expose` takes `duckdns` (a free public
   name), `byo` (your own domain), or `ip` (no DNS and no third party at all). There is no
   mode that skips the certificate; a box reachable over plain HTTP is a
   misconfiguration, and reporting one is welcome.
-- **`ccrc expose ip` uses a locally-trusted CA**, so its certificate is not publicly
+- **`overlord expose ip` uses a locally-trusted CA**, so its certificate is not publicly
   trusted and each device installs the printed root once. That is the stated trade for
   needing no DNS. It also means **passkeys are unavailable in that mode** — WebAuthn
   needs a domain — so the gate runs on passphrase login only. Both are documented

@@ -6,7 +6,7 @@
 // cases took 870 s in one merge-queue run. Each file starts Chrome and serves the shared build in its own `beforeAll`
 // and hands both to `holdRig`, which `open` reads.
 import { expect } from 'vitest';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import type { ProjectLinkingWire } from '../../shared/linking';
 import { SETTINGS_CARDS } from '../src/fleet/settingsText';
 import { openApp, type AppFixture, type AppView } from './app';

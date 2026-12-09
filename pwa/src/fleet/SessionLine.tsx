@@ -20,11 +20,11 @@
 import { memo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession, ProjectPoolWire, RosterWire } from '../../../shared/api';
-import { Icon, StatusDot, TypedLabel, useNow } from '@ccrc/ui';
+import { Icon, StatusDot, TypedLabel, useNow } from '@overlord/ui';
 import type { ChildRunContext } from './runWords';
 import type { CoordinatorPresence } from './presence';
 import { SessionMeta } from './SessionMeta';
-import { cardFacts, sessionFacts, WAITING_ON_WORKERS } from './sessionFacts';
+import { cardFacts, cardStatusLine, sessionFacts, WAITING_ON_WORKERS } from './sessionFacts';
 import { workersBusyOf } from './fleetTree';
 import { sameLineProps } from './lineProps';
 import { actionDoor } from '../command/door';
@@ -164,6 +164,11 @@ function SessionLineView({
   // stamping the name here (only on the line being opened) pairs it with the
   // chat header's `view-transition-name: session-title` (session/chat.css:61).
   const labelRef = useRef<HTMLButtonElement>(null);
+  // The status line, whole: the label button's description (desktop polish wave 227), so a screen reader hears it after
+  // the name even where the drawn line drops its state word or cuts its marker. `aria-description`, not a hidden copy for
+  // `aria-describedby`: the drawn line's middots are CSS, and a copy would put its words in the row twice. The NAME stays
+  // the session's name alone.
+  const statusLine = cardStatusLine(glance, facts.spawn?.word ?? null);
   const open = (): void => {
     const el = labelRef.current;
     if (el) {
@@ -219,6 +224,7 @@ function SessionLineView({
           type="button"
           className="sess-open"
           aria-current={selected ? 'page' : undefined}
+          aria-description={statusLine}
           title={glance.name.short === undefined || glance.name.short === label ? undefined : label}
           onClick={open}
         >

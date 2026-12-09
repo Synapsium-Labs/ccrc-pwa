@@ -227,7 +227,9 @@ const TOOLCHAIN_EXECUTABLES = new Set(['ccd', 'ccrc', 'ccd-cap-scopes', 'ccd-gra
   // GPT-lane launcher and runtime builder, placed by _inst_bins since Plan 2b-2; ccgpt is not ours (D-3478).
   'ccrc-codex', 'ccgpt-runtime',
   // The closed client the role skills call, placed by _inst_bins since wave 17 (D-5313).
-  'ccrc-api']);
+  'ccrc-api',
+  // The second names of ccrc, ccd and the client (rebrand phase 3 PR B): links _inst_bins places through ccd/ccrc-second-names.
+  'overlord', 'ovd', 'overlord-api']);
 
 /** Reads an existing wrapper at `path` and reports what is there against the
  *  text this run staged for it. SIX outcomes, never five: `absent` (nothing

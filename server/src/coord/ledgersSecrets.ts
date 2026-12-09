@@ -3,7 +3,7 @@
 //
 // A slot is `<ccrcDir>/operator-secrets/<programme>/<slot>.secret` (the value, verbatim, 0600 from birth by
 // `writeValueFileAtomic`) beside `<slot>.json` (`{v:1, setAt, tail, masked, why?, item?}`: never the value, nor a digest of
-// it, review 1389 A2; `item` is the id of the item whose save wrote it, for the operator's stored-secrets read). BOTH SLUGS ARE RE-CHECKED before any path is built, whatever validated them before: the programme by `shapeProgramSlug` (untrimmed),
+// it, review 1389 A2; `item` is the id of the item whose save wrote it, for the operator's stored-secrets read). BOTH SLUGS ARE RE-CHECKED before any path is built, whatever validated them before: the programme by `isProgramSlug` (`shapeProgramSlug`'s grammar, untrimmed),
 // the slot by `isSlotSlug`. A session never names a path (the coordinator names a slot when it raises the item), and no
 // session reads this directory: it is one of `ACCOUNT_SECRET_PATHS` (`shared/api.ts`), the account deny rules.
 //
@@ -15,7 +15,9 @@
 // shape): the server's own keys, written by `writeServerSecret`, read by `readServerSecretValue`, removed by
 // `removeServerSecret`. The ONLY callers of `readServerSecretValue` are the private-name list's reader
 // (`operatorModel/nameListRead.ts`, slot `private-names-key`) and the decision model's key reader (decision model B,
-// `decisionModelHttp.ts#readDecisionModelKey`, slot `decision-model-key`, read at each call by the adapter). The other reads of a VALUE in this file are the masker's re-key
+// `decisionModelHttp.ts#readDecisionModelKey`, slot `decision-model-key`, read at each call by the adapter) and the console
+// sign-in's store (Kit W5, `kit/oauthStore.ts`, slots `kit-<service>-access`, `-refresh` and `-client-secret`, each bound to the
+// service's MCP origin and read only after its record names that origin). The other reads of a VALUE in this file are the masker's re-key
 // (`operatorSecretRows`, every slot of both kinds), which fingerprints each value under the current box token and keeps
 // nothing, and a failed write's read-back (`slotHolds`), which compares and drops. A stored slot outlives its item (the operator's ruling on programme item 9); the operator's
 // Remove door is the one way a slot leaves (`removeOperatorSecret`), and the stored-secrets read (`readStoredSecrets`) answers
@@ -24,9 +26,9 @@
 // NEVER LOG, RETURN OR THROW THE VALUE: every error raised here names a slot at most, and the caller answers fixed words.
 import { constants as FS, closeSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, rmSync, promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { shapeProgramSlug } from '../../../shared/api.js';
 import {
-  OPERATOR_SECRET_LANE_PREFIX, OPERATOR_SECRETS_DIR, isOperatorSecretLane, isSecretUnmasked, isSlotSlug, secretTailOf, type SecretUnmasked,
+  OPERATOR_SECRET_LANE_PREFIX, OPERATOR_SECRETS_DIR, isOperatorSecretLane, isProgramSlug, isSecretUnmasked, isSlotSlug, secretTailOf,
+  type SecretUnmasked,
 } from '../../../shared/ledgers.js';
 import type { FingerprintAnswer, FingerprintIn } from '../accounts/mask.js';
 import { writeValueFileAtomic } from '../token/files.js';
@@ -54,12 +56,6 @@ export type OperatorSecretState = OperatorSecretMeta | OperatorSecretUnrecorded 
 /** How `writeOperatorSecret` asks the masker to register a value: `beside` adds its row beside the lane's rows instead of
  *  replacing them (review 1416 F1: the write could not prove which value its slot holds, so the old one stays masked too). */
 export type RegisterSecret = (laneId: string, value: string, o?: { beside?: boolean }) => 'masked' | SecretUnmasked;
-
-/** A programme slug as `shapeProgramSlug` takes it, with nothing trimmed: a name with spaces around it is not the name. */
-const isProgramSlug = (s: unknown): s is string => typeof s === 'string' && (() => {
-  const shaped = shapeProgramSlug(s);
-  return shaped.ok && shaped.slug === s;
-})();
 
 /** Thrown when a programme or slot name fails its shape: no path was built. */
 export class OperatorSecretBadSlot extends Error {

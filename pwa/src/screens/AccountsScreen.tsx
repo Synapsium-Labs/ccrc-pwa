@@ -51,7 +51,7 @@ import type { ReactNode } from 'react';
 import { ACCOUNT_AUTH_CAP, ACCOUNT_CODEX_CAP, isArchivedRow, type AccountPoolsUnavailableReason, type AccountUsage, type ProjectedHome, type RosterWire } from '../../../shared/api';
 import type { AccountStateAnswer } from '../../../shared/accounts';
 import type { AccountPoolWire } from '../../../shared/poolrule';
-import { Button, PageScaffold, Skeleton, toast, useDesk, useNow } from '@ccrc/ui';
+import { Button, PageScaffold, Skeleton, toast, useDesk, useNow } from '@overlord/ui';
 import { AddAccountDoor, ConnectSheet, DoorReason, type DoorAnswer } from '../accounts/ConnectSheet';
 import { ModelsSheet } from '../accounts/ModelsSheet';
 import { MODELS_ACT, modelsActOffered, modelsSheetAnthropic } from '../accounts/modelsSheetWords';

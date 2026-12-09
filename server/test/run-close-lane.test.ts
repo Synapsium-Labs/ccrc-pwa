@@ -113,7 +113,7 @@ describe('shadow: it records and counts down, and acts on nothing', () => {
     const id = r.open('programme-a', 1);
     r.seed('never-started', 'programme-a', 80 * H);
     await r.pass();
-    expect(r.feed()).toEqual(['ccrc would close programme-a']);
+    expect(r.feed()).toEqual(['Overlord would close programme-a']);
     expect(r.mail()).toEqual([]);
     expect(r.stateOf(id)).toBe('planned');
     expect(closesOf(r, id)).toEqual({ at: T0 - 80 * H + 72 * H, armed: false });
@@ -124,7 +124,7 @@ describe('shadow: it records and counts down, and acts on nothing', () => {
     r.open('programme-a', 1);
     r.seed('never-started', 'programme-a', 80 * H);
     for (let i = 0; i < 100; i += 1) { r.state.clock += 60_000; await r.pass(); }
-    expect(r.feed()).toEqual(['ccrc would close programme-a']);
+    expect(r.feed()).toEqual(['Overlord would close programme-a']);
   });
 
   it('shadow lists would-warn and would-close as separate rows, each once', async () => {
@@ -132,7 +132,7 @@ describe('shadow: it records and counts down, and acts on nothing', () => {
     r.open('programme-a', 1);
     r.seed('never-started', 'programme-a', 71 * H + 57 * 60_000);
     for (let i = 0; i < 4; i += 1) { await r.pass(); r.state.clock += 60_000; }
-    expect(r.feed()).toEqual(['ccrc would warn the coordinator of programme-a', 'ccrc would close programme-a']);
+    expect(r.feed()).toEqual(['Overlord would warn the coordinator of programme-a', 'Overlord would close programme-a']);
   });
 
   it('a 50-day-old run in its first pass reads the full grace', async () => {
@@ -346,7 +346,7 @@ describe('armed: the warning', () => {
     expect(sent[0]!.envelope).toContain('program: programme-a');
     expect(sent[0]!.envelope).not.toContain('\nrun:');
     expect(r.coord.runCloseWarning('programme-a')).toMatchObject({ claimant: 'coord-a', deliveredAt: null });
-    expect(r.feed()).toContain('ccrc warns the coordinator of programme-a');
+    expect(r.feed()).toContain('Overlord warns the coordinator of programme-a');
     // The second pass sends nothing more.
     r.state.clock += 60_000;
     expect((await r.pass()).warned).toEqual([]);
@@ -425,7 +425,7 @@ describe('armed: the close', () => {
     expect(row.closedBy).toBe('sweep');
     expect(row.closeDetail).toMatch(/^expired:never-started /);
     expect(r.coord.untoldRows().map((u) => [u.runId, u.claimant, u.cause])).toEqual([[id, 'coord-a', 'sweep']]);
-    expect(r.feed()).toContain('ccrc closes programme-a');
+    expect(r.feed()).toContain('Overlord closes programme-a');
     // The next pass finds nothing left: the programme loses its warning and its anchor.
     await r.pass();
     expect(r.coord.runCloseWarning('programme-a')).toBeNull();

@@ -72,7 +72,7 @@ export const DOCS_FAILURE_SENTENCE: Record<DocsFailure, string> = {
   'fetch-failed': 'Fetching from origin failed.',
   'git-failed': 'A git command failed on the fleet box ({step}).',
   'git-timeout': 'A git command took too long on the fleet box and was stopped.',
-  'helper-unavailable': 'The fleet box has no usable python3, which Docs needs; run ccrc doctor there.',
+  'helper-unavailable': 'The fleet box has no usable python3, which Docs needs; run overlord doctor there.',
   'helper-failed': "The fleet box's Docs helper failed.",
   'unsupported': "The fleet box's ccd predates Docs; roll out a newer release.",
   'caps-unknown': 'The server has not yet learned what the fleet agent can do.',
@@ -94,6 +94,14 @@ export const DOCS_FAILURE_SENTENCE: Record<DocsFailure, string> = {
   'response-type-refused': 'The server refused to send an answer of an unexpected type.',
   'auth-off': 'Outside folders are read only with a signed-in session, and sign-in is off on this console.',
   'unauthenticated': 'Outside folders are read only with a signed-in session; sign in and try again.',
+  // The programme read (W96, design 2026-12-03 section 5.3). The arms of `no-ledger` and `programme-unmeasured` are
+  // `programmeList.ts`'s; each word's row here is the sentence a `why` the reader does not know falls back to.
+  'bad-programme': 'This is not the name of a programme Docs can list.',
+  'no-such-programme': 'No programme by this name in {project}.',
+  'no-ledger': 'This programme has no ledger Docs can read here.',
+  'programme-elsewhere': 'This programme lives in {project}.',
+  'ledger-too-large': "This programme's ledger is larger than Docs reads for a list ({size}). Open the ledger itself.",
+  'programme-unmeasured': "Could not check this programme's documents.",
 };
 
 /** The sentences a failure word falls back to when its answer omits a field the sentence above names (absent means
@@ -130,6 +138,9 @@ export const DOCS_FAILURE_FALLBACK_SENTENCE: Partial<Record<DocsFailure, readonl
   'malformed-answer': ["The fleet box's answer could not be read."],
   'unknown-failure': ['The fleet box answered a failure this server does not know.'],
   'raster-mismatch': ['These bytes are not the kind of image the file declares.'],
+  'no-such-programme': ['No programme by this name here.'],
+  'programme-elsewhere': ['This programme lives in another project.'],
+  'ledger-too-large': ["This programme's ledger is larger than Docs reads for a list. Open the ledger itself."],
 };
 
 /** `helper-unavailable`'s sentence by the `detail` ccd answers it with (D-7077): with no node, no redactor CLI, or an
@@ -137,9 +148,9 @@ export const DOCS_FAILURE_FALLBACK_SENTENCE: Partial<Record<DocsFailure, readonl
  *  blaming python3. A python detail (`python-missing`, `python-too-old`), an unknown one or none keeps the spec's own
  *  sentence above; `ccrc doctor` names the cause in every case. */
 export const HELPER_UNAVAILABLE_DETAIL_SENTENCE: Readonly<Record<string, string>> = {
-  'node-missing': 'The fleet box has no node its ccd can run, and Docs redacts through node; run ccrc doctor there.',
-  'redactor-missing': "The fleet box's Docs redactor is not where its ccd looks for it; run ccrc doctor there.",
-  'redactor-mismatch': "The fleet box's installed Docs redactor is not the one its ccd pins; run ccrc doctor there.",
+  'node-missing': 'The fleet box has no node its ccd can run, and Docs redacts through node; run overlord doctor there.',
+  'redactor-missing': "The fleet box's Docs redactor is not where its ccd looks for it; run overlord doctor there.",
+  'redactor-mismatch': "The fleet box's installed Docs redactor is not the one its ccd pins; run overlord doctor there.",
 };
 
 /** A page-URL refusal (spec 4.4: a parse failure renders this and a link to the index), 20+ characters each. */
@@ -396,7 +407,12 @@ export function failureSentence(body: DocsFailureBody): string {
   }
   if (typeof body.size === 'number') fields['size'] = kib(body.size);
   if (typeof body.cap === 'number') fields['cap'] = kib(body.cap);
-  const templates = [DOCS_FAILURE_SENTENCE[word], ...(DOCS_FAILURE_FALLBACK_SENTENCE[word] ?? [])];
+  return fillFirstComplete([DOCS_FAILURE_SENTENCE[word], ...(DOCS_FAILURE_FALLBACK_SENTENCE[word] ?? [])], fields);
+}
+
+/** The first of `templates`, ordered from the most to the least specific, whose every `{name}` `fields` holds, filled; the first
+ *  template when none is whole (so the last of a list names no field). The one place a sentence picks its fallback. */
+export function fillFirstComplete(templates: readonly string[], fields: Readonly<Record<string, string | number>>): string {
   const holdsAll = (t: string): boolean => [...t.matchAll(/\{([A-Za-z]+)\}/g)].every((m) => Object.hasOwn(fields, m[1] ?? ''));
   return fillSentence(templates.find(holdsAll) ?? templates[0] ?? '', fields);
 }
@@ -503,6 +519,22 @@ export const DOCS_VIEW_TEXT = {
   indexHead: "Each project's default branch, read from the fleet box.",
   indexConfiguredBranch: 'Opens {branch}',
   configuredBranchGone: 'Configured branch {branch} is unavailable. Showing the Git default branch.',
+  fallbackNotOnDefault: 'This page is not on the default branch yet. Shown from {branch}.',
+  fallbackGoneToDefault: 'Branch {gone} is no longer in the repository. This page is now on the default branch.',
+  fallbackGoneToCarrier: 'Branch {gone} is no longer in the repository, and this page is not on the default branch. Shown from {branch}.',
+  fallbackAlsoOn: 'Also on:',
+  fallbackLineUnsupported: "Other branches could not be checked: the fleet box's ccd predates this check; roll out a newer release.",
+  fallbackLineUnmeasured: 'Other branches could not be checked: {sentence}',
+  fallbackLineNoRoute: 'Other branches could not be checked: this server is older than this check; update the server box.',
+  fallbackLineBounded: 'Other branches could not all be checked: the check stopped at its limit of comparisons.',
+  fallbackLineRefsChecked: "Docs checked the newest {checked} of the repository's {refs} branch refs (a branch both here and on origin counts twice).",
+  fallbackListCapped: 'Docs lists at most {max} branches.',
+  fallbackLineShallow: "Other branches could not all be checked: the repository's history is shallow, so Docs cannot compare a branch's two copies, and trying again will not help.",
+  fallbackLineCompareTimedOut: "Other branches could not all be checked: comparing a branch's two copies did not finish in time.",
+  // W90: under the not found of a page a fallback landed on in this visit. A reader never saw the lookup, so none is named.
+  fallbackLandingBranch: 'This page was found on branch {branch}, but this read of that branch does not have it. The branch may have moved.',
+  fallbackLandingDefault: 'This page was found on the default branch, but this read of it does not have it.',
+  fallbackLandingConfiguredGone: "Other branches were not checked: the configured default branch {branch} is gone, and this view already fell back to the repository's default branch.",
   filterProjects: 'Filter projects',
   filterEntries: 'Filter this listing',
   noDocs: 'Projects with no docs ({n})',
@@ -521,7 +553,7 @@ export const DOCS_VIEW_TEXT = {
   opaque: 'Drafts inside nested repositories are not shown: {dirs}.',
   emptyListing: 'Nothing is listed here.',
   missing: 'Not in this listing at {short}.',
-  sectionUnserved: "The fleet box does not serve this section yet; it appears once that box's ccrc is updated.",
+  sectionUnserved: "The fleet box does not serve this section yet; it appears once Overlord on that box is updated.",
   versionUnknownCommit: "This box's copy of the repository has no commit {short}.",
   openDraftView: 'Open the draft view',
   loading: 'Loading…',
@@ -895,6 +927,9 @@ export const MOCKUP_TEXT = {
   notLoaded: '{n} not loaded',
   runScripts: 'Run scripts',
   stopScripts: 'Stop scripts',
+  /** Wave TW (interactive pages design §1.3 row T18, §6.5): the note directly under a frame whose scripts run, inline only. A
+   *  peer connection is a channel the frame's policy does not govern, so a running page can send what it shows. */
+  scriptsCanSend: 'Its scripts can send what this page shows to a host they name.',
   loadExternal: 'Load external ({n})',
   fullScreen: 'Full screen',
   newTab: 'New tab',
@@ -958,6 +993,18 @@ export const MOCKUP_VERDICT_SENTENCE = {
   },
   failed: 'failed: {sentence}',
   dropped: 'a srcset candidate that could not be read',
+  /** Interactive pages plan, LIB.2 (the plan's words; the design's Figure 2 gives "this library could not be loaded"). A listed
+   *  library written in from the console's own copy. */
+  listed: 'shipped with the console as {library} {version}',
+  /** A listed library not written in: its text did not match its digest, or its chunk could not be loaded (the coordinator's
+   *  rulings of 2026-12-05 on reviews 5050 G9 and 5052 F2: the sentence names an act that always reads again). */
+  listedFailed: {
+    'digest': '{library} could not be loaded',
+    'load': '{library} could not be loaded, so this page was shown without it. Reload the console once this device has a '
+      + 'connection, then open this page again.',
+  },
+  /** After an external row's sentence, when its address names a listed library at another version. */
+  listedShips: 'the console ships {library} {version}',
 } as const;
 
 /** A `failed` row's reason: a client slot's or docs word's own sentence, else the two words only the viewer raises. */
@@ -992,5 +1039,9 @@ export function mockupVerdictSentence(v: MockupRefVerdict, offered: boolean): st
       return MOCKUP_VERDICT_SENTENCE.skipped[v.why];
     case 'failed':
       return fillSentence(MOCKUP_VERDICT_SENTENCE.failed, { sentence: mockupFailedSentence(v.failure) });
+    case 'listed':
+      return fillSentence(MOCKUP_VERDICT_SENTENCE.listed, { library: v.file.library, version: v.file.version });
+    case 'listed-failed':
+      return fillSentence(MOCKUP_VERDICT_SENTENCE.listedFailed[v.why], { library: v.file.library });
   }
 }

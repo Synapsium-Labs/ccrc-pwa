@@ -11,7 +11,7 @@
 // confirm (D-5099): signing in again undoes it.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Section } from '@ccrc/ui';
+import { Button, Section } from '@overlord/ui';
 import { ResultLine, SETTINGS_CARDS, useResultLine } from '../../fleet/settingsText';
 import { api, apiErrorText } from '../../lib/api';
 import { ApiError } from '../../lib/apiError';
@@ -23,7 +23,7 @@ export const SESSION_TEXT = {
   note: 'Signs this browser out. Other signed-in browsers stay signed in.',
 } as const;
 
-const PASSWD_COMMAND = 'ccrc passwd';
+const PASSWD_COMMAND = 'overlord passwd';
 /** The sentence kept verbatim from Accounts; its command is set as code. */
 export const PASSWD_SENTENCE = `To end every session at once, rotate the passphrase with ${PASSWD_COMMAND} on the box.`;
 const [PASSWD_BEFORE, PASSWD_AFTER] = PASSWD_SENTENCE.split(PASSWD_COMMAND);

@@ -38,7 +38,7 @@ import {
 import { attachHistoryPane } from './historyPane';
 import { attachReachForHistory } from './reachForHistory';
 import { histFromPane, histFromReadError, type Hist } from './historyRead';
-import { Button, Chip, Keycap, Sheet } from '@ccrc/ui';
+import { Button, Chip, Keycap, Sheet } from '@overlord/ui';
 import { api } from '../lib/api';
 import { checkAuth, onAuthRegained } from '../lib/auth';
 import { useKeyboardInset } from '../lib/keyboard';

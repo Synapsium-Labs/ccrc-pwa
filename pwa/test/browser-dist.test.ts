@@ -17,7 +17,7 @@ import { DIST_KEY, removeDist, sealDist } from '../browser/dist';
 import { buildOnce } from '../browser/globalSetup';
 import { openApp, sharedDist } from '../browser/app';
 import type { Browser, BrowserContextOptions } from 'playwright-core';
-import { PHOSPHOR, SYSTEM } from '@ccrc/ui';
+import { PHOSPHOR, SYSTEM } from '@overlord/ui';
 
 const PWA = path.join(import.meta.dirname, '..');
 const BROWSER = path.join(PWA, 'browser');
@@ -191,6 +191,8 @@ describe('openApp blocks service workers, unless a view opts in (reader lab 10, 
     'reader-frame.browser.test.ts': 'the reader frame\'s lab 10 (completion plan Task 13) measures the frame under the installed shell\'s worker',
     // X3 R2.3: its browser harness (`reviewServer.ts`, D-9027) takes the option itself.
     'docs-review.browser.test.ts': 'the review page\'s installed-PWA row needs the shell\'s worker running to prove a navigation to /review bypasses it',
+    // Interactive pages plan, Task LIB.4: one row of this file runs the shell's worker.
+    'docs-mockup-libraries.browser.test.ts': 'the listed-library chunk row needs the shell\'s worker running to prove its cache-first rule answers the chunk with the network cut',
   };
 
   it('exactly the browser files in SERVICE_WORKER_OPT_INS opt in, each with its reason', () => {

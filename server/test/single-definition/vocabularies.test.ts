@@ -1720,3 +1720,54 @@ describe('the isolation word: one report reader, one host measurer', () => {
     });
   }
 });
+
+// — Overlord wave 291: the programme slug predicate. `shapeProgramSlug` (shared/api.ts) owns the programme slug's grammar;
+// `isProgramSlug` (shared/ledgers.ts, beside the secret slot's `isSlotSlug`, since shared/api.ts stands at its growth cap) is
+// the one predicate that asks it of a slug held exactly, untrimmed. Two coordinator doors once checked a programme with the
+// slot grammar, and the secrets store kept a private copy of this predicate. —
+describe('the programme slug predicate is defined once, and inline copies only get fewer', () => {
+  const codeOf = (f: string): string => readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+
+  it('isProgramSlug is declared in exactly one file, shared/ledgers.ts', () => {
+    const holders = ALL.filter((f) => /\b(?:const|let|var|function)\s+isProgramSlug\b/.test(codeOf(f))).map(rel).sort();
+    expect(holders).toEqual(['shared/ledgers.ts']);
+  });
+
+  it('the untrimmed-shape test is written only by the predicate and the copies that predate it (a ratchet)', () => {
+    // The copies older than the shared predicate. Each may move to `isProgramSlug` and leave this list; no file joins it.
+    const OLDER = ['pwa/src/ledgers/ledgerWords.ts', 'pwa/src/lib/routes.ts', 'server/src/continuity/routes.ts',
+      'server/src/coord/overlordActRoutes.ts', 'server/src/coord/relayBody.ts', 'shared/plan.ts'];
+    const holders = ALL.filter((f) => codeOf(f).includes('shaped.ok && shaped.slug ===')).map(rel).sort();
+    expect(holders).toContain('shared/ledgers.ts');
+    expect(holders.filter((h) => h !== 'shared/ledgers.ts' && !OLDER.includes(h))).toEqual([]);
+  });
+});
+
+// — Collaboration section 3 (plan 2026-12-05 Task 1): the work state's eight phase words are listed once, in
+// `shared/work-state.ts`'s map; every other reader derives from `WORK_STATE_PHASES`. —
+describe("the work state's phase words are written as a list once", () => {
+  const codeOf = (f: string): string => readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  it('no source file but shared/work-state.ts spells the phase words as a literal list', () => {
+    // Four DIFFERENT phase words quoted back to back is a list; a lone `'done'`, or a run that repeats a word, is another vocabulary.
+    const W = "'(?:reading|planning|building|checking|publishing|waiting|blocked|done)'";
+    const RUN = new RegExp(`${W}(?:[^'\\n]{0,6}${W})+`, 'g');
+    const isList = (text: string): boolean => (text.match(RUN) ?? []).some((run) => new Set(run.match(/'[a-z]+'/g)).size >= 4);
+    const holders = ALL.filter((f) => isList(codeOf(f))).map(rel).filter((r) => r !== 'shared/work-state.ts').sort();
+    expect(holders).toEqual([]);
+  });
+});
+
+// — Collaboration G (plan 2026-12-04 Task 2): the hook's deny arms, the turn-end words and the loop sources are each
+// declared once, in L0, and every reader derives from that map. —
+describe("collaboration G's three lists are each declared once", () => {
+  const codeOf = (f: string): string => readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  it.each([
+    ['HOOK_DENY_ARM_MAP', 'shared/hook-deny-arms.ts'],
+    ['TURN_END_WORD_MAP', 'shared/continuity-reports.ts'],
+    ['LOOP_SOURCE_MAP', 'shared/continuity-reports.ts'],
+    ['READER_EVENT_KINDS', 'server/src/continuity/hookReportStore.ts'],
+  ])('%s is declared in exactly %s', (name, home) => {
+    const decl = new RegExp(`\\b(?:const|let|var)\\s+${name}\\b`);
+    expect(ALL.filter((f) => decl.test(codeOf(f))).map(rel)).toEqual([home]);
+  });
+});

@@ -27,11 +27,11 @@ const PACKAGES = [pkg('pkg-a@market-a'), pkg('pkg-b@market-a', ['PreToolUse']), 
 
 const row = (over: Partial<DriftRow>): DriftRow => ({
   sessionId: 's1', account: 'acct-a', project: 'project-a', role: 'worker', state: 'same', why: null, kit: [], loadsNow: [],
-  missing: [], extra: [], homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 }, userSourceLoads: false, ...over,
+  missing: [], extra: [], homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 }, userSourceLoads: false, ccrcPackage: 'read', ...over,
 });
 /** Kit W2: a reviewer's pin, quiet when it holds and launched clean, a warning when a package is missing on the fleet box. */
-const pinOf = (record: 'ok' | 'package-absent', detail: string | null) => ({ state: 'pinned' as const, check: 'holds' as const, pin: {
-  mode: 'shadow' as const, role: 'reviewer' as const, digest: 'ab12cd34ef56'.padEnd(64, '0'),
+const pinOf = (record: 'ok' | 'package-absent', detail: string | null, mode: 'shadow' | 'live' = 'shadow', check: 'holds' | 'route-unmeasured' = 'holds') => ({ state: 'pinned' as const, check, pin: {
+  mode, role: 'reviewer' as const, digest: 'ab12cd34ef56'.padEnd(64, '0'),
   entries: [{ name: 'ccrc', version: 'builtin', builtin: true }, { name: LONG, version: '1.0.0', builtin: false }],
   ccrcVersion: '0123456789ab', at: 1, record, recordDetail: detail } });
 const DRIFT: KitDriftAnswer = {
@@ -39,9 +39,24 @@ const DRIFT: KitDriftAnswer = {
   rows: [
     row({ sessionId: 's-same', account: 'acct-a', role: 'reviewer', pin: pinOf('ok', null) }),
     row({ sessionId: 's-differs', account: 'acct-b', state: 'differs', missing: ['pkg-a@market-a', LONG], extra: ['pkg-x@market-a'],
-      role: 'reviewer', pin: pinOf('package-absent', LONG) }),
+      role: 'reviewer', pin: pinOf('package-absent', LONG), ccrcPackage: 'unreadable' }),
     row({ sessionId: 's-unmeasured', account: null, state: 'unmeasured', why: 'account-unmeasured' }),
+    // Kit W2 fix round 1 (review 4464 F2): a live pin whose first launch recorded a refusal (a long package name to stress the line),
+    // and one whose route the server could not read. Each is unmeasured with no reason of its own; its `launch` says why.
+    row({ sessionId: 's-refused', account: 'acct-c', state: 'unmeasured', role: 'reviewer', pin: pinOf('package-absent', LONG, 'live'),
+      launch: { state: 'refused', word: `package-absent:${LONG}` } }),
+    row({ sessionId: 's-launch-unmeasured', account: 'acct-d', state: 'unmeasured', role: 'reviewer', pin: pinOf('ok', null, 'live', 'route-unmeasured'),
+      launch: { state: 'unmeasured' } }),
   ],
+};
+/** Kit W4: the credential gateway's record, in shadow, with three long refusal words to stress the line's wrap. */
+const gwRow = (outcome: string, kind: 'fleet' | 'hand' = 'hand') => ({
+  at: 6, launch: { kind, id: kind === 'hand' ? 'hand-0123456789ab' : 's-same' }, service: 'linear', tool: 'linear_issue', lane: 'shadow' as const, outcome,
+});
+const GATEWAY: NonNullable<KitStoreAnswer['gateway']> = {
+  counts: { live: {}, shadow: { pass: 1, 'launch-credential-unmeasured': 2, 'kit-lacks-service': 2, 'hand-write-refused': 1 } }, since: Date.now() - 3_600_000,
+  last: [gwRow('hand-write-refused'), gwRow('kit-lacks-service'), gwRow('pass', 'fleet'), gwRow('kit-lacks-service'),
+    gwRow('launch-credential-unmeasured'), gwRow('launch-credential-unmeasured')],
 };
 const storeOf = (workerPackages: readonly string[]): KitStoreAnswer => ({
   ok: true, seeded: true, seededAt: 5, packages: PACKAGES,
@@ -51,6 +66,7 @@ const storeOf = (workerPackages: readonly string[]): KitStoreAnswer => ({
     { scope: 'role', key: 'reviewer', packages: ['pkg-a@market-a'] },
     { scope: 'project', key: 'project-a', packages: ['pkg-a@market-a', LONG] },
   ],
+  gateway: GATEWAY,
 });
 
 let dist: string | undefined;
@@ -95,9 +111,19 @@ interface KitCase {
   readonly apply?: { readonly status: number; readonly body: unknown };
   /** What `GET /api/kit/drift` answers; absent: the fixture's three rows. */
   readonly drift?: { readonly status: number; readonly body: unknown };
+  /** What `GET /api/kit/services` answers; absent: one signed-out service (Kit W5). */
+  readonly services?: { readonly status: number; readonly body: unknown };
+  /** What `GET /api/coord/lane-arm` answers; absent: the OAuth services' row in Shadow (Kit W5). */
+  readonly lanes?: unknown;
   /** The selectors that say the screen has drawn. */
   readonly ready?: readonly string[];
 }
+
+/** The services read the Kit page makes since Kit W5: one service, signed out, its homes measured. */
+const SERVICES = { v: 1, services: [{ service: 'svc-a', host: 'host-a.example.org', adapter: 'svc-a', state: 'signed-out', signedInAt: null,
+  expiresAt: null, tools: null, dropped: 0, homes: { n: 1, m: 2, unmeasured: 0 } }] };
+/** The Shadow lanes read the Services part makes once on open: the OAuth services' row in Shadow. */
+const LANES = { lanes: [{ lane: 'kit-gateway-oauth', stored: 'shadow', live: false, detail: null, updatedAt: 0, imported: null, marker: null }] };
 
 async function openKit(width: number, kase: KitCase = {}) {
   const worker = ['pkg-a@market-a', 'pkg-b@market-a'];
@@ -114,6 +140,8 @@ async function openKit(width: number, kase: KitCase = {}) {
   // The step-up the screen shows after a `step-up-required` refusal reads its options here: no passkey enrolled, so the passphrase arm.
   await opened.ctx.route('**/api/auth/step-up/start', (route) => route.fulfill(json({ allowCredentialIdsB64url: [] })));
   await opened.ctx.route('**/api/kit/drift',(route) => route.fulfill(kase.drift === undefined ? json(DRIFT) : json(kase.drift.body, kase.drift.status)));
+  await opened.ctx.route('**/api/kit/services', (route) => route.fulfill(kase.services === undefined ? json(SERVICES) : json(kase.services.body, kase.services.status)));
+  await opened.ctx.route('**/api/coord/lane-arm', (route) => route.fulfill(json(kase.lanes === undefined ? LANES : kase.lanes)));
   await opened.ctx.route('**/api/kit/seed', (route) => {
     if (route.request().method() === 'POST') return route.fulfill(json(kase.apply?.body ?? { ok: true, seeded: true }, kase.apply?.status ?? 200));
     return route.fulfill(json(kase.seed ?? { ok: true, seeded: true }));
@@ -140,7 +168,7 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
     const { ctx, page, errors } = await openKit(width);
     try {
       expect(await page.evaluate(() => location.pathname)).toBe('/kit');
-      expect(await page.$$eval('[data-kit-drift-row]', (r) => r.map((e) => e.getAttribute('data-kit-state')).sort())).toEqual(['differs', 'same', 'unmeasured']);
+      expect(await page.$$eval('[data-kit-drift-row]', (r) => r.map((e) => e.getAttribute('data-kit-state')).sort())).toEqual(['differs', 'same', 'unmeasured', 'unmeasured', 'unmeasured']);
       expect(await page.$$eval('[data-kit-package]', (r) => r.length), 'three packages').toBe(3);
       expect(await page.$$eval('[data-kit-source]', (r) => r.length), 'two sources').toBe(2);
       expect(await page.$$eval('[data-kit-hook-warning]', (r) => r.length), 'the hook package carries a warning').toBeGreaterThanOrEqual(1);
@@ -148,8 +176,28 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
       expect(await page.$('[data-kit-part="seed"]'), 'a seeded store draws no seed part').toBeNull();
       // Kit W2: each pinned row draws its one pin line, quiet or warning; the unpinned row draws none.
       expect(await page.$$eval('[data-kit-pin]', (r) => r.map((e) => [e.closest('[data-kit-drift-row]')?.getAttribute('data-kit-drift-row'), e.getAttribute('data-kit-pin')]).sort()))
-        .toEqual([['s-differs', 'warn'], ['s-same', 'quiet']]);
+        .toEqual([['s-differs', 'warn'], ['s-launch-unmeasured', 'warn'], ['s-refused', 'warn'], ['s-same', 'quiet']]);
       expect(await page.locator('[data-kit-drift-row="s-same"] [data-kit-pin]').textContent()).toBe('Pinned (shadow) · 2 packages · ab12cd34ef56');
+      // Review 4464 F2: a refused and an unmeasured launch each draw their one warned line, and say it in words, with no generic
+      // "not measured" beside them (their rows carry no reason of their own); a row with no live pin draws no launch line.
+      expect(await page.$$eval('[data-kit-launch]', (r) => r.map((e) => [e.closest('[data-kit-drift-row]')?.getAttribute('data-kit-drift-row'), e.getAttribute('data-kit-launch'), e.className])))
+        .toEqual([['s-refused', 'refused', 'kit-warning'], ['s-launch-unmeasured', 'unmeasured', 'kit-warning']]);
+      expect(await page.locator('[data-kit-drift-row="s-refused"] [data-kit-launch]').textContent())
+        .toBe(`Its launch is refused: a package is not on the fleet box (${LONG})`);
+      expect(await page.locator('[data-kit-drift-row="s-launch-unmeasured"] [data-kit-launch]').textContent())
+        .toBe('Whether its pin can launch could not be measured: the kit it was minted with could not be read');
+      expect(await page.locator('[data-kit-drift-row="s-refused"] [data-kit-why]').count()).toBe(0);
+      expect(await page.locator('[data-kit-drift-row="s-launch-unmeasured"] [data-kit-why]').count()).toBe(0);
+      expect(await page.locator('[data-kit-drift-row="s-unmeasured"] [data-kit-why]').count()).toBe(1);
+      // Review 4421 F4: a package that is not read draws its one warned line under the row, and a row of a read package none.
+      expect(await page.$$eval('[data-kit-ccrc-package]', (r) => r.map((e) => [e.closest('[data-kit-drift-row]')?.getAttribute('data-kit-drift-row'), e.className])))
+        .toEqual([['s-differs', 'kit-warning']]);
+      expect(await page.locator('[data-kit-drift-row="s-differs"] [data-kit-ccrc-package]').textContent())
+        .toBe('ccrc\'s own skills are not told apart: their package could not be read on the fleet box.');
+      // Kit W4: the credential gateway's record line, drawn once, inside the place (its three refusal words are long).
+      const gatewayLine = page.locator('[data-kit-gateway]');
+      expect(await gatewayLine.count()).toBe(1);
+      expect(await gatewayLine.textContent()).toMatch(/^Gateway \(shadow\): 6 calls since [^,]+, 1 would pass; last refusals: kit-lacks-service ×2, launch-credential-unmeasured ×2, hand-write-refused ×1$/);
       expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
       expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
       // M1: a chip's button never wraps its label: nowrap, and every chip button is as tall as the shortest (one line).
@@ -161,7 +209,7 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
       expect(await page.$$eval('[data-kit-layer="project:project-a"] [data-kit-layer-package]', (e) => e.map((x) => x.getAttribute('data-kit-layer-package'))), 'the long name is drawn').toContain(LONG);
       expect(await page.$$eval('[data-kit-names="missing"] .kit-chip', (e) => e.map((x) => x.textContent))).toContain(LONG);
       const vw = await page.evaluate(() => document.documentElement.clientWidth);
-      for (const id of ['s-same', 's-differs', 's-unmeasured']) {
+      for (const id of ['s-same', 's-differs', 's-unmeasured', 's-refused', 's-launch-unmeasured']) {
         const item = page.locator(`[data-kit-drift-row="${id}"]`);
         await item.scrollIntoViewIfNeeded();
         await expect.poll(() => item.isVisible()).toBe(true);
@@ -278,6 +326,35 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
       expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
       const shots = process.env['CCRC_SHOTS'];
       if (shots !== undefined && shots !== '') await page.screenshot({ path: `${shots}/kit-screen-${width}-refused.png`, fullPage: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('a refused services read says so in words, and the page draws the rest and throws nothing (Kit W5 landing fix)', async () => {
+    const { ctx, page, errors } = await openKit(width, {
+      services: { status: 403, body: { ok: false, error: 'auth-off' } }, ready: ['[data-kit-unread="services"]', '[data-kit-layer="role:worker"]'],
+    });
+    try {
+      const note = (await page.textContent('[data-kit-unread="services"]'))!;
+      expect(note).toContain('service sign-ins');
+      expect(note).not.toContain('auth-off');
+      expect(await page.$$('[data-kit-service]'), 'no service row is drawn').toHaveLength(0);
+      expect(await page.$$('[data-kit-package]'), 'the packages are still drawn').toHaveLength(3);
+      expect(await page.$$('[data-kit-drift-row]'), 'the drift rows are still drawn').toHaveLength(5);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('a lane answer with no list of lanes (the shape the page threw on) draws the services and throws nothing (Kit W5 landing fix)', async () => {
+    const { ctx, page, errors } = await openKit(width, { lanes: {}, ready: ['[data-kit-service]', '[data-kit-layer="role:worker"]'] });
+    try {
+      expect(await page.$$('[data-kit-service]'), 'the one service is drawn').toHaveLength(1);
+      expect(await page.$$('[data-kit-service-homes]'), 'the fallback line stays: only a Live lane hides it').toHaveLength(1);
+      expect(await page.$$('[data-kit-package]'), 'the packages are still drawn').toHaveLength(3);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();

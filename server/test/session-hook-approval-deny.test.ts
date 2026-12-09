@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
+import { childCpu, fasterOfInterleaved, type CpuRun } from './cpuRun.js';
 import { approvalClass, rootsForChild, FORBIDDEN_CCD_VERBS, type ApprovalClass } from '../src/coord/approvalguard.js';
 
 const HOOK = path.resolve(__dirname, '../../ccd/session-hook.sh');
@@ -372,6 +373,60 @@ const denyJqMs = (command: string, denyFile?: string): number => {
   return ms;
 };
 
+// The two ratio pins below (deny mode against class mode on the same input) once read ONE wall-clock sample of each
+// mode, so one load spike on either sample decided the case: merge-queue run 46716665428 read the build-path
+// assignments at deny 4889.6 ms against a bound of 4334.4 (class 1238.4 ms, a ratio of 3.95), where a quiet box reads
+// that ratio at 2.3 to 2.6. Each now reads the CPU each run spent (`cpuRun.ts`, the prune deny's measure, D-8334) and
+// the faster of RATIO_PAIRS interleaved pairs of each mode, class first in every pair; the bounds did not move. The
+// figures are in docs/superpowers/programs/overlord/hook-cost-under-load.md.
+const RATIO_PAIRS = 4;
+type ForbiddenMode = 'class' | 'deny';
+/** The CPU ms of one jq run of the hook's program in `mode` on one Bash command, through `run` (`childCpu`, whose
+ * input reaches the run from a file); a case hands it a recording runner. */
+const modeCpuBy = (run: (argv: readonly string[], input: string) => CpuRun) => (mode: ForbiddenMode, command: string): number => {
+  const r = run(['jq', '-r', '--arg', 'q', "'", '--arg', 'mode', mode, hookForbiddenJq()],
+    JSON.stringify({ tool_name: 'Bash', tool_input: { command } }));
+  expect(r.status, `jq must exit 0: ${r.stderr}`).toBe(0);
+  return r.cpuMs;
+};
+const modeCpuMs = modeCpuBy((argv, input) => childCpu(argv, input));
+/** A ratio pin's reading on one command: class and deny mode interleaved, class first, RATIO_PAIRS times; each mode
+ * the faster of its own samples. Pure but for `time`, so a case pins its order, count and cells with no CPU spent. */
+const modeRatioReading = (command: string, time: (mode: ForbiddenMode, command: string) => number = modeCpuMs):
+{ classMs: number; denyMs: number; measured: string } => {
+  const { referenceMs: classMs, measuredMs: denyMs, pairs } = fasterOfInterleaved<ForbiddenMode>(RATIO_PAIRS, 'class', 'deny', (mode) => time(mode, command));
+  const measured = `${Math.round(command.length / 1024)} KB: deny ${denyMs} cpu ms, class ${classMs} cpu ms, ratio ${(denyMs / classMs).toFixed(2)}x; `
+    + `pairs (class, deny) ${pairs.map(([c, d]) => `${c}/${d}`).join(', ')}`;
+  return { classMs, denyMs, measured };
+};
+
+describe('the ratio pins\' reading: interleaved pairs, each mode the faster of its own (hook cost under load)', () => {
+  it('runs class then deny on the one command, RATIO_PAIRS (four) times, and reads each mode\'s fastest', () => {
+    expect(RATIO_PAIRS).toBe(4);
+    const calls: Array<[ForbiddenMode, string]> = [];
+    const samples: Record<ForbiddenMode, number[]> = { class: [700, 650, 900, 690], deny: [1700, 2600, 1600, 1750] };
+    const r = modeRatioReading('x'.repeat(2048), (mode, command) => { calls.push([mode, command]); return samples[mode].shift()!; });
+    expect(calls).toEqual(Array.from({ length: 4 }, () => [['class', 'x'.repeat(2048)], ['deny', 'x'.repeat(2048)]]).flat());
+    expect({ classMs: r.classMs, denyMs: r.denyMs }).toEqual({ classMs: 650, denyMs: 1600 });
+    expect(r.measured).toBe('2 KB: deny 1600 cpu ms, class 650 cpu ms, ratio 2.46x; pairs (class, deny) 700/1700, 650/2600, 900/1600, 690/1750');
+  });
+  it('the timing function runs the hook\'s program in the mode it is given on that command, once, answers its CPU, and refuses a failed run (modeCpuBy)', () => {
+    for (const mode of ['class', 'deny'] as const) {
+      const runs: Array<[readonly string[], string]> = [];
+      const time = modeCpuBy((argv, input) => { runs.push([argv, input]); return { status: 0, stdout: '', stderr: '', cpuMs: 42 }; });
+      expect(time(mode, 'V=~/.local/bin/claude; ')).toBe(42);
+      expect(runs).toEqual([[['jq', '-r', '--arg', 'q', "'", '--arg', 'mode', mode, hookForbiddenJq()],
+        JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'V=~/.local/bin/claude; ' } })]]);
+    }
+    const failing = modeCpuBy(() => ({ status: 5, stdout: '', stderr: 'jq: error', cpuMs: 1 }));
+    expect(() => failing('deny', 'ls'), 'a failed run refuses').toThrow('jq: error');
+    // The real runner, once, on a short command: a CPU reading, not a wall time of seconds.
+    const quick = modeCpuMs('class', 'ls');
+    expect(quick).toBeGreaterThanOrEqual(0);
+    expect(quick, 'one short jq run').toBeLessThan(5_000);
+  });
+});
+
 describe('build guard D-6063: the CLI arm denies a flag before the verb, upgrade, respawn, the build by its path, runners and installers', () => {
   const denied = [
     'claude --verbose update', 'claude -c update', 'claude -pc update', 'claude -cp update', 'claude -- update',
@@ -543,15 +598,12 @@ describe('build guard D-6064: a write to the build directory or the launcher, in
   // Segment-heavy input was already slow on main, since jq compiles a regex on every per-segment call: main's deny
   // program took 13.0 s on this 43 KB input where class mode took 4.7 s (a ratio of 2.8 to 3.1, measured on a loaded
   // box). Every segment-scanning arm first tests its anchor on the whole command, so deny mode must stay no slower
-  // than main's, held as a ratio to class mode (unchanged from main) on the same input, which load scales alike.
+  // than main's, held as a ratio to class mode (unchanged from main) on the same input, which load scales alike. Read
+  // as CPU, the faster of four interleaved pairs (`modeRatioReading`, hook cost under load); a quiet box reads 2.0 to 2.4.
   it('timing: 43 KB of `cd ~/.local/ && ` is no slower in deny mode than on main (at most 3x class mode)', () => {
-    const cmd = 'cd ~/.local/ && '.repeat(2700);
-    const t0 = process.hrtime.bigint();
-    const r = spawnSync('jq', ['-r', '--arg', 'q', "'", '--arg', 'mode', 'class', hookForbiddenJq()], {
-      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd } }), encoding: 'utf8', maxBuffer: 1 << 26 });
-    const classMs = Number(process.hrtime.bigint() - t0) / 1e6;
-    expect(r.status, r.stderr).toBe(0);
-    expect(denyJqMs(cmd)).toBeLessThan(3 * classMs);
+    const r = modeRatioReading('cd ~/.local/ && '.repeat(2700));
+    console.info(r.measured);
+    expect(r.denyMs, r.measured).toBeLessThan(3 * r.classMs);
   }, 180_000);
 });
 
@@ -567,9 +619,18 @@ describe('build guard D-6065: a write to a file the launcher, the roll or the gu
     // Approvals PR 0 (the coordinator's ruling F6): the deny file's digest history, which the approval wait trusts.
     'echo "$(printf c%.0s {1..64}) 1700000000000" >> ~/.cc-sessions/child-deny.digests',
     'cp /tmp/x ~/.cc-sessions/child-deny.digests', 'cd ~/.cc-sessions && cp /tmp/x child-deny.digests',
-    'mv /tmp/child-deny.digests ~/.cc-sessions', 'rm ~/.cc-sessions/child-deny.digests',
+    // A move that NAMES the file (Kit W2 PR B fix round 1: a move whose destination is the registry directory itself is
+    // the account arm's for every session, so this row names the file the build arm guards).
+    'mv /tmp/x ~/.cc-sessions/child-deny.digests', 'rm ~/.cc-sessions/child-deny.digests',
   ];
   it.each(denied)('denied: %s', (c) => {
+    expect(bash(c), c).toContain(TRUST_WHY);
+  });
+  // Kit W2 PR B review 4491, F11: the replaced row's old spelling (the trusted file as the SOURCE, the registry directory as the
+  // destination) is a top-level session's account-arm refusal now, so it cannot sit in `denied` (a top-level session is not denied
+  // any of those). A CHILD still gets the build arm's reason for it: the build arm answers first, so this row is child-only.
+  it('denied for a child: a move whose source is named like the trusted digest file and whose destination is the registry directory', () => {
+    const c = 'mv /tmp/child-deny.digests ~/.cc-sessions';
     expect(bash(c), c).toContain(TRUST_WHY);
   });
   const editDenied: ReadonlyArray<[string, Record<string, unknown>]> = [
@@ -775,18 +836,17 @@ describe('build guard D-6064 and D-6065, review hardening: parent-directory targ
   // ran for minutes, past the hook's timeout, which fails open. Now one alternation of the names per command, and more
   // than 16 build-path assignments deny outright (fail closed). On this input main's deny program took 4.1 s and class
   // mode 1.25 s (a ratio of 3.3); held as at most 3.5 times class mode on the same input, as the `cd` timing pin is.
+  // Read as CPU, the faster of four interleaved pairs (`modeRatioReading`, hook cost under load); a quiet box reads 2.3
+  // to 2.6.
   it('timing: 40 KB of distinct build-path assignments is denied, no slower than main (at most 3.5x class mode)', () => {
     const cmd = Array.from({ length: 1600 }, (_, i) => `V${i}=~/.local/bin/claude; `).join('');
-    const t0 = process.hrtime.bigint();
-    const cls = spawnSync('jq', ['-r', '--arg', 'q', "'", '--arg', 'mode', 'class', hookForbiddenJq()], {
-      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd } }), encoding: 'utf8', maxBuffer: 1 << 26 });
-    const classMs = Number(process.hrtime.bigint() - t0) / 1e6;
-    expect(cls.status, cls.stderr).toBe(0);
     const r = spawnSync('jq', ['-r', '--arg', 'q', "'", '--arg', 'mode', 'deny', hookForbiddenJq()], {
       input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd } }), encoding: 'utf8', timeout: 60_000 });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(BUILD_WHY);
-    expect(denyJqMs(cmd)).toBeLessThan(3.5 * classMs);
+    const t = modeRatioReading(cmd);
+    console.info(t.measured);
+    expect(t.denyMs, t.measured).toBeLessThan(3.5 * t.classMs);
   }, 180_000);
   // The cap counts assignments, not distinct names: seventeen of one name used to fill a 17-match window that `unique`
   // then shrank to one, so an eighteenth name's writer went unread.

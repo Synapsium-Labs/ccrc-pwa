@@ -23,7 +23,7 @@
 // since on the part (`reader/partChanges.ts`). A text above 2 MiB was read by range, so Changes since and Export act on the part
 // on screen, and a note under the bar says so (`PARTS_WORDS.actsOnPart`); the frame cannot show ccrc's words.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { utf8Bytes } from '../../../../shared/utf8';
 import { DOCS_PARSE_BUDGET_MS, DOCS_RENDER_GATE_BYTES } from '../../lib/markdownLimits';
 import type { ReaderRenderOutcome } from '../../lib/readerRenderJob';

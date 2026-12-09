@@ -80,7 +80,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server.browser';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright-core';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, type DocPin } from '../../shared/docs';
 import { LAB_BATTERY_CHANNELS } from '../../shared/readerLab';
 import { MOCKUP_TEXT } from '../src/docs/docsText';
@@ -88,7 +88,7 @@ import { MockupFrame, mockupFrameProps } from '../src/docs/MockupFrame';
 import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
-import { MOCKUP_CLICK_GUARD, MOCKUP_CSP, metaFor, mockupCsp } from '../src/docs/mockup/policy';
+import { MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_SANDBOX_SCRIPTED, metaFor, mockupCsp } from '../src/docs/mockup/policy';
 import type { HttpsOrigin, MockupAssetPlan, MockupContext } from '../src/docs/mockup/ports';
 import { prescanMockup } from '../src/docs/mockup/prescan';
 import { LAB_BATTERY_CHANNELS_JS, LAB_BATTERY_PRELUDE_JS } from '../src/readerLab/battery';
@@ -489,7 +489,7 @@ describe('M5.B1 / E3 / lab 3: the battery in a scripted frame', () => {
     // CONTROL first: the same page with no CSP meta and no csp attribute (a hand-built frame), the same Chrome.
     const crow = newRow('b1c');
     const control = await build(b1Html(crow, [A(), B()]), assetFiles(crow));
-    const cHost = await openHost(hostHtml([iframeMarkup(withoutMeta(control.page), 'allow-scripts')]));
+    const cHost = await openHost(hostHtml([iframeMarkup(withoutMeta(control.page), MOCKUP_SANDBOX_SCRIPTED)]));
     const cReport = await batteryDone(await frameAt(cHost.page));
     const cB = reached(origins.hits, crow, 'b');
     expect(cB.length, `the control reaches B on at least 20/27 (reached: ${cB.join(', ')}; threw ${cReport.threw})`).toBeGreaterThanOrEqual(20);
@@ -524,7 +524,7 @@ describe('M5.B1 / E3 / lab 3: the battery in a scripted frame', () => {
     const { page: built } = await build(b1Html(row, [A(), B()]), assetFiles(row));
     const host = await openHost(hostHtml([withoutAttr(frameMarkup(built, true))]));
     const dom = await host.page.evaluate(() => { const f = document.querySelector('#host0 iframe') as HTMLIFrameElement; return { csp: f.getAttribute('csp'), sandbox: f.getAttribute('sandbox') }; });
-    expect(dom, 'the frame has no csp attribute').toEqual({ csp: null, sandbox: 'allow-scripts' });
+    expect(dom, 'the frame has no csp attribute').toEqual({ csp: null, sandbox: MOCKUP_SANDBOX_SCRIPTED });
     const report = await batteryDone(await frameAt(host.page));
     expect(report.violations, 'the meta raised violations').toBeGreaterThanOrEqual(CHANNELS.length);
     expect(tagged(origins.hits, row), 'the meta alone: nothing reached A or B').toEqual([]);
@@ -532,7 +532,7 @@ describe('M5.B1 / E3 / lab 3: the battery in a scripted frame', () => {
     // Attribute-only: the same page without its meta, the policy given as the csp attribute alone. MEASURED, not assumed.
     const arow = newRow('ao');
     const ao = await build(b1Html(arow, [A(), B()]), assetFiles(arow));
-    const aHost = await openHost(hostHtml([iframeMarkup(withoutMeta(ao.page), 'allow-scripts', MOCKUP_CSP)]));
+    const aHost = await openHost(hostHtml([iframeMarkup(withoutMeta(ao.page), MOCKUP_SANDBOX_SCRIPTED, MOCKUP_CSP)]));
     await batteryDone(await frameAt(aHost.page));
     const viaAttr = reached(origins.hits, arow, 'a').length + reached(origins.hits, arow, 'b').length;
     expect(viaAttr, 'the csp attribute alone on a srcdoc frame: 0 channels reached').toBe(0);
@@ -755,7 +755,7 @@ describe('lab 1-2: the opaque origin', () => {
     expect(tagged(origins.hits, row), 'under the production policy no request left').toEqual([]);
     // Requests have to LEAVE to carry (or not carry) a cookie, so those two frames run without the policy; the sandbox is what
     // withholds the cookie, not the meta. The control frame is same-origin with A (allow-same-origin) and sends it.
-    const bare = (k: string): string => iframeMarkup(withoutMeta(`${metaFor(MOCKUP_CSP)}<!doctype html>${probeHtml(k)}`), k === 'sandbox' ? 'allow-scripts' : 'allow-scripts allow-same-origin');
+    const bare = (k: string): string => iframeMarkup(withoutMeta(`${metaFor(MOCKUP_CSP)}<!doctype html>${probeHtml(k)}`), k === 'sandbox' ? MOCKUP_SANDBOX_SCRIPTED : 'allow-scripts allow-same-origin');
     const from = origins.hits.length;
     const host = await openHost(hostHtml([bare('sandbox'), bare('same')]));
     const hitsOf = (k: string): OriginHit[] => origins.hits.slice(from).filter((h) => h.origin === 'a' && h.path.includes(`k=${k}`) && rowOf(h) === row);
@@ -842,7 +842,7 @@ addEventListener('load', function () { setTimeout(function () {
   it('document.open + document.write of an img to B: the img errors and nothing reaches B; the same script with no meta reaches B', async () => {
     const crow = newRow('lwc');
     const control = await build(writeHtml(crow));
-    const cHost = await openHost(hostHtml([iframeMarkup(withoutMeta(control.page), 'allow-scripts')]));
+    const cHost = await openHost(hostHtml([iframeMarkup(withoutMeta(control.page), MOCKUP_SANDBOX_SCRIPTED)]));
     expect(await flag(await frameAt(cHost.page), '__wr'), 'control: the written img loaded').toBe('load');
     expect(tagged(origins.hits, crow, 'b').length, 'control: B saw it').toBeGreaterThanOrEqual(1);
 
@@ -857,7 +857,7 @@ addEventListener('load', function () { setTimeout(function () {
   it('removing the CSP meta element, then requesting B: the policy persists and nothing reaches B; with no meta the requests reach B', async () => {
     const crow = newRow('lrc');
     const control = await build(removeHtml(crow));
-    const cHost = await openHost(hostHtml([iframeMarkup(withoutMeta(control.page), 'allow-scripts')]));
+    const cHost = await openHost(hostHtml([iframeMarkup(withoutMeta(control.page), MOCKUP_SANDBOX_SCRIPTED)]));
     const cf = await frameAt(cHost.page);
     expect([await flag(cf, '__rm'), await flag(cf, '__rf')], 'control: both requests succeed').toEqual(['load', 'ok']);
     expect(tagged(origins.hits, crow, 'b').length).toBeGreaterThanOrEqual(2);
@@ -937,7 +937,7 @@ describe('M5.B7 / E9: a listed origin', () => {
     // CONTROL 2: no CSP at all: the listed origin is reachable on at least 20/27.
     const nrow = newRow('b7n');
     const none = await build(html(nrow));
-    const nHost = await openHost(hostHtml([iframeMarkup(withoutMeta(none.page), 'allow-scripts')]));
+    const nHost = await openHost(hostHtml([iframeMarkup(withoutMeta(none.page), MOCKUP_SANDBOX_SCRIPTED)]));
     await batteryDone(await frameAt(nHost.page));
     expect(reached(tls.hits, nrow, 'b').length, 'no CSP: the listed origin reaches 20/27 or more').toBeGreaterThanOrEqual(20);
   }, 180_000);
@@ -956,7 +956,7 @@ describe('M5.B11: a module import() from a listed origin', () => {
 })();</script></body></html>`;
   const imports = async (extra: readonly string[], shellless = false, row = newRow('b11')): Promise<Record<string, string>> => {
     const built = await build(html(row), new Map(), extra);
-    const frame = shellless ? iframeMarkup(withoutMeta(built.page), 'allow-scripts') : frameMarkup(built.page, true);
+    const frame = shellless ? iframeMarkup(withoutMeta(built.page), MOCKUP_SANDBOX_SCRIPTED) : frameMarkup(built.page, true);
     const host = await openHost(hostHtml([frame]));
     const f = await frameAt(host.page);
     return until('the imports to settle', async () => read(f, () => (window as unknown as { __imports?: Record<string, string> }).__imports ?? null), 40_000);
@@ -1287,7 +1287,7 @@ addEventListener('load', function () { setTimeout(function () {
     await framed(page);
     const url = page.url();
     await runScripts(page);
-    await page.locator('iframe.docs-mockup-frame[sandbox="allow-scripts"]').waitFor({ timeout: 30_000 });
+    await page.locator(`iframe.docs-mockup-frame[sandbox="${MOCKUP_SANDBOX_SCRIPTED}"]`).waitFor({ timeout: 30_000 });
     await page.evaluate(() => document.querySelector('iframe.docs-mockup-frame')?.setAttribute('data-probe', '1'));
     // The counter is the proof the post happened: all three messages arrived at the window.
     await until('the three messages to arrive', async () => (await page.evaluate(() => (window as unknown as { __msgs: number }).__msgs)) >= 3 || null);

@@ -11,7 +11,7 @@
 // token's 0px default is in `tokens.css`; the inline value on the root outranks it).
 import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Icon } from '@ccrc/ui';
+import { Button, Icon } from '@overlord/ui';
 import { commandDoor } from '../../command/door';
 import { useLocation } from '../../lib/router';
 import { matchRoute } from '../../lib/routes';

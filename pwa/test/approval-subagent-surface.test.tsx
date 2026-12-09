@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import type { Dialog, HookAsk, SessionStreamMsg } from '../../shared/api';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { DialogSheet } from '../src/session/DialogSheet';
 import { subagentAsksLine } from '../src/session/askWords';
 import { KICKER_CHOICE } from '../src/session/AskParts';

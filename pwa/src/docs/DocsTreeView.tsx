@@ -3,44 +3,54 @@
 // `docsLocation` (refinement (q)), so it keeps the page's project and ref; rows come from `listDir` in
 // `SECTION_ORDER`; every word is `DOCS_VIEW_TEXT`'s. The header and the banners above it (crumbs, truth line, actions,
 // the default-view hint) are `DocsHead`'s and `DocsBanners`', which `DocsScreen` mounts.
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useState, type MouseEvent, type ReactNode } from 'react';
 import {
-  DOC_SECTION_SLUGS, contentClass, docsPageUrl, entryView,
+  DOC_SECTION_SLUGS, contentClass, docTitle, docsPageUrl, entryView,
   type DocSectionSlug, type DocsPageLocation, type DocsTreeOk, type EntryMode,
 } from '../../../shared/docs';
-import { navigate } from '../lib/router';
+import { useDocsHost } from './browserDocsHost';
 import { docsLocation } from './docsLinks';
 import { DOCS_VIEW_TEXT, ENTRY_BADGE_TEXT, fillSentence, kib, pluralS, shortCommit } from './docsText';
 import {
-  CLASS_GLYPH, FOLDER_GLYPH, SECTION_LABEL, docTitle, docsPathKind, leafName, listDir, sectionDocs, sectionFacts,
+  CLASS_GLYPH, FOLDER_GLYPH, SECTION_LABEL, docsPathKind, leafName, listDir, sectionDocs, sectionFacts,
 } from './docsTree';
 
 /** An in-app link to a Docs page: a real `href` (a modifier or middle click opens a new tab), and a plain left click
- *  navigates in place with a history entry. */
+ *  follows it in its tree's Docs host (`docsHost.ts`; on the page, in place with a history entry). */
 export function DocsPageLink(p: {
   readonly href: string; readonly className?: string; readonly children: ReactNode;
   /** The link's full words where it may be drawn shortened (a crumb, desk-nav Part B); absent: none. */
   readonly title?: string;
   /** The link's name where its visible words may hide (the desk head's row, desk-nav Part B); absent: its text. */
   readonly label?: string;
+  /** Called on the plain left click that follows (never on a modified click), just before the host follows: the place to write the
+   *  current entry's record, which the follow then leaves behind (the programme list's focus record). Absent: nothing. */
+  readonly beforeFollow?: () => void;
 }): ReactNode {
+  const host = useDocsHost();
   const onClick = (e: MouseEvent<HTMLAnchorElement>): void => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    navigate(p.href);
+    p.beforeFollow?.();
+    host.follow(p.href);
   };
   return <a href={p.href} className={p.className} title={p.title} aria-label={p.label} onClick={onClick}>{p.children}</a>;
 }
 
-/** One `.docs-row` button (spec 4.4: one `<button>` per row); a tap navigates with a history entry. */
+/** One `.docs-row` button (spec 4.4: one `<button>` per row); a tap follows its address in the tree's Docs host. */
 export function RowButton(p: { readonly href: string; readonly children: ReactNode; readonly title?: string }): ReactNode {
-  return <button type="button" className="docs-row" title={p.title} onClick={() => navigate(p.href)}>{p.children}</button>;
+  const host = useDocsHost();
+  return <button type="button" className="docs-row" title={p.title} onClick={() => host.follow(p.href)}>{p.children}</button>;
 }
 
 /** A doc's title and its date label, the words every listing of docs draws (X2 P4.1): the title is `docTitle`'s, the date its
  *  own quiet label when the name carried one. The raw name stays in the row's details (its `title`). */
-function DocTitleWords(p: { readonly name: string; readonly nested?: true }): ReactNode {
-  const { title, date } = docTitle(p.name);
+function DocTitleWords(p: {
+  readonly name: string; readonly nested?: true;
+  /** Words the caller already decided (a link's own text, the file name's date), drawn in place of `docTitle(name)`'s. */
+  readonly words?: { readonly title: string; readonly date: string | null };
+}): ReactNode {
+  const { title, date } = p.words ?? docTitle(p.name);
   return (
     <>
       <span className={p.nested ? 'min-w-0 [overflow-wrap:anywhere]' : 'docs-row-name'}>{title}</span>
@@ -57,11 +67,19 @@ export function DocLinkRow(p: {
   readonly href: string; readonly name: string; readonly badge?: string | null;
   /** The raw name kept in the row's details: the section-relative path (two nested docs can share a leaf name); absent: `name`. */
   readonly detail?: string;
+  /** More badges, each drawn as `docs-badge` after the date and the badge above (the programme list's marks), with
+   *  `docs-list-mark` so that a long unbroken mark wraps inside the row; absent: none. */
+  readonly marks?: readonly string[];
+  /** The row's own title and date label, drawn in place of `docTitle(name)`'s (a programme link's text); absent: `docTitle(name)`. */
+  readonly words?: { readonly title: string; readonly date: string | null };
+  /** Called before the row's plain click follows (`DocsPageLink`); absent: nothing. */
+  readonly beforeFollow?: () => void;
 }): ReactNode {
   return (
-    <DocsPageLink href={p.href} className="docs-row" title={p.detail ?? p.name}>
-      <DocTitleWords name={p.name} nested />
+    <DocsPageLink href={p.href} className="docs-row" title={p.detail ?? p.name} beforeFollow={p.beforeFollow}>
+      <DocTitleWords name={p.name} nested words={p.words} />
       {p.badge != null && <> <span className="docs-badge">{p.badge}</span></>}
+      {p.marks?.map((m, i) => <Fragment key={i}> <span className="docs-badge docs-list-mark">{m}</span></Fragment>)}
     </DocsPageLink>
   );
 }

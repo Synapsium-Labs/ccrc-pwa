@@ -5,7 +5,7 @@ import { stripComments } from './cssRule';
 
 // The cascade-layer order is fixed by the first `@layer` the document meets (D-7891). A built stylesheet that
 // Vite links ahead of index.css (a chunk shared by the entry and a lazily loaded one, such as Export's builder,
-// carrying @ccrc/ui's component rules) would otherwise open `@layer components` first and rank it BELOW base and
+// carrying @overlord/ui's component rules) would otherwise open `@layer components` first and rank it BELOW base and
 // utilities, so the reset's `border: 0 solid` and every utility beat each ui component rule. index.html's
 // pre-paint <style> therefore states the order before any built sheet loads. Its first name is Tailwind 4's own
 // `properties` layer, the first block the built entry sheet emits (the --tw-* defaults, which must stay lowest);

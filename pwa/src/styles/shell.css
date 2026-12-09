@@ -534,9 +534,12 @@
   background: var(--bg-page);
   color: var(--ink-primary);
 }
+/* The heading holds the lockup (`Lockup`, the rebrand to Overlord): the lockup sets its own type, so the heading only
+   stands it on its own line, with no line box of its own around it and no tracking to widen the typed word. */
 .login-title {
-  font: var(--weight-semibold) var(--fs-lg) / var(--lh-tight) var(--family-mono);
-  letter-spacing: var(--ls-caps-sm);
+  display: flex;
+  justify-content: center;
+  margin: 0;
 }
 .login-copy {
   max-width: 40ch;
@@ -550,7 +553,7 @@
   max-width: 320px;
   text-align: left;
 }
-/* The passphrase field is @ccrc/ui's `TextInput` (primitives/text-input.tsx).
+/* The passphrase field is @overlord/ui's `TextInput` (primitives/text-input.tsx).
    shell.css declared the same ten declarations fleet.css declared twice more;
    the component says them once. */
 .login-label {

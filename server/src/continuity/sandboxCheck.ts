@@ -11,6 +11,8 @@
 // from a start the server cannot vouch for reads `unmeasured`, and `engaged` needs every property `held`.
 //
 // - `sandboxVerdict`: per property, held, failed or unmeasured, and `engaged`.
+// - `isConstitutionPredecessor`: whether a loaded file is the constitution's one predecessor (rebrand phase 3), held as engaged
+//   here and read as install-behind by the renewal readings.
 // - `profileEngagedOf`: the ladder's condition input (`launch-profile-unengaged`, read by the gate order's step 6).
 // - `newestStartVerdict`: the newest start's verdict with its id, for the generations pass's account hold (renewal readings H).
 // - `sandboxSettle`: what the first report of a pending designation does to it: go live, fail the attempt, or nothing.
@@ -21,18 +23,27 @@ import type { StartRow } from '../../../shared/continuity.js';
 import { FLEET_ROLES, type FleetRole } from '../../../shared/fleetRoles.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import {
-  CLAUDE_CODE_OWN_LISTS, SANDBOX_PROPERTIES, UNMEASURED, type ClaudeCodeOwnLists, type LoadedEntry, type LoadedInstruction,
-  type SandboxProperty,
+  CLAUDE_CODE_OWN_LISTS, UNMEASURED, isSandboxRole, sandboxPropertiesOf, type ClaudeCodeOwnLists, type LoadedEntry,
+  type LoadedInstruction, type SandboxProperty, type SandboxRole,
 } from '../../../shared/overlord-sandbox.js';
+import { RESEARCH_PROJECT } from '../../../shared/research.js';
 import { rowStanding, type RowStandingFacts } from '../sessionReading.js';
 import { LAUNCH_HOOK_COMMAND, launchDigestOf } from './launchProfile.js';
 import type { StartLoadsRow } from './startLoads.js';
 
 export type { SandboxProperty };
 
-/** What the check compares a report against: the server's own `overlord` row, never the report's. */
+/** The project a surfaced role's session runs in (the workspace property): the Overlord's dedicated project, and the research
+ *  lane's (spec §3.9 C89). */
+const WORKSPACE_PROJECT: Readonly<Record<SandboxRole, string>> = { overlord: 'overlord', researcher: RESEARCH_PROJECT };
+
+/** What the check compares a report against: the server's own row for the role, never the report's. */
 export interface ExpectedSurface {
   readonly role: FleetRole;
+  /** The properties the check rules on for the role, in the board's order (`sandboxPropertiesOf`). */
+  readonly properties: readonly SandboxProperty[];
+  /** The project the role's session runs in. */
+  readonly project: string;
   /** `launchDigestOf(role)`: the row ccd should have composed. */
   readonly digest: string;
   /** `--tools`: the main thread's built-in tools. */
@@ -45,6 +56,9 @@ export interface ExpectedSurface {
   readonly skills: readonly string[];
   /** sha256 of the constitution, the workspace memory file. */
   readonly constitutionSha256: string;
+  /** The constitution's one predecessor (`LaunchSurface.constitutionPredecessorSha256`): held as the constitution here, and read as
+   *  install-behind by `renewalReadings.ts#startConstitutionBehindOf`. Null for none. */
+  readonly constitutionPredecessorSha256: string | null;
   /** sha256 of ccrc's hook command, as the hook hashes a SessionStart hook's command (its bytes, no newline). */
   readonly hookSha256: string;
   /** Claude Code's own agent types and skills, by build (question 4). */
@@ -55,10 +69,10 @@ export interface ExpectedSurface {
  *  test passes its own isolated lists (review 3325 F4). */
 export function expectedSurfaceOf(role: FleetRole, ownLists: ClaudeCodeOwnLists = CLAUDE_CODE_OWN_LISTS): ExpectedSurface | null {
   const s = FLEET_ROLES[role].launchProfile.surface;
-  if (s === null) return null;
+  if (s === null || !isSandboxRole(role)) return null;
   return {
-    role, digest: launchDigestOf(role), tools: s.tools, toolServer: s.toolServer, readerTypes: Object.keys(s.readerTypes),
-    skills: s.skills, constitutionSha256: s.constitutionSha256,
+    role, properties: sandboxPropertiesOf(role), project: WORKSPACE_PROJECT[role], digest: launchDigestOf(role), tools: s.tools, toolServer: s.toolServer, readerTypes: Object.keys(s.readerTypes),
+    skills: s.skills, constitutionSha256: s.constitutionSha256, constitutionPredecessorSha256: s.constitutionPredecessorSha256,
     hookSha256: createHash('sha256').update(LAUNCH_HOOK_COMMAND, 'utf8').digest('hex'), ownLists,
   };
 }
@@ -99,6 +113,14 @@ const accountFile = (f: LoadedInstruction): boolean => f.type === 'User' && !f.i
 const names = (k: readonly LoadedEntry[]): string[] => k.filter((e): e is string => typeof e === 'string');
 const list = (xs: readonly string[]): string => xs.join(', ');
 
+/** Whether a loaded file's sha256 is the constitution's one predecessor: the one test the sandbox check's instructions arm and the
+ *  renewal readings' constitution reading share (rebrand phase 3). Never true with no predecessor, nor for the current sha. */
+export function isConstitutionPredecessor(sha256: string,
+  expected: Pick<ExpectedSurface, 'constitutionSha256' | 'constitutionPredecessorSha256'>): boolean {
+  const p = expected.constitutionPredecessorSha256;
+  return p !== null && p !== expected.constitutionSha256 && sha256 === p;
+}
+
 /** Whether a resume's carried kinds can stand: the start it names is a `startup` of this session whose own report is not
  *  conflicted and records this report's digest and build. Anything else, the carried kinds read `unmeasured`. */
 function carryWhy(report: StartLoadsRow, carry: CarryFact): string | null {
@@ -133,7 +155,7 @@ function listed(property: 'skills' | 'agents', got: readonly LoadedEntry[], prof
  *  `unmeasured`. */
 export function sandboxVerdict(expected: ExpectedSurface, report: StartLoadsRow | null, workspace: WorkspaceFact,
   carry: CarryFact = { kind: 'none' }): SandboxVerdict {
-  const whole = (detail: string): SandboxVerdict => ({ engaged: false, properties: SANDBOX_PROPERTIES.map((p) => v(p, 'unmeasured', detail)) });
+  const whole = (detail: string): SandboxVerdict => ({ engaged: false, properties: expected.properties.map((p) => v(p, 'unmeasured', detail)) });
   if (report === null) return whole('no loads report for this start');
   if (report.conflicted) return whole('two different loads reports for this start');
   const L = report.loaded;
@@ -162,14 +184,16 @@ export function sandboxVerdict(expected: ExpectedSurface, report: StartLoadsRow 
   else if (L.toolServers.length === 0) out.push(v('tool-servers', 'failed', 'no tool server'));
   else out.push(v('tool-servers', 'failed', `servers: ${list(names(L.toolServers))}`, names(L.toolServers).some((n) => n !== expected.toolServer)));
 
-  // instructions: exactly one file, the workspace's CLAUDE.md, with the constitution's digest.
+  // instructions: exactly one file, the workspace's CLAUDE.md, with the constitution's digest or its one predecessor's (rebrand
+  // phase 3: the predecessor is engaged, and the renewal readings read it as install-behind, so the start is renewed, not refused).
   const instr = L.instructions === UNMEASURED ? null : L.instructions.filter((e): e is LoadedInstruction => typeof e !== 'string');
   if (carried !== null) out.push(v('instructions', 'unmeasured', carried));
   else if (instr === null) out.push(v('instructions', 'unmeasured', 'the instruction files were not read'));
   else if (instr.length !== 1) out.push(v('instructions', 'failed', `${instr.length} instruction files`, instr.some(accountFile)));
   else if (instr[0]!.name !== 'CLAUDE.md' || !instr[0]!.inWorkspace) out.push(v('instructions', 'failed', `the file is ${instr[0]!.name}`, accountFile(instr[0]!)));
-  else if (instr[0]!.sha256 !== expected.constitutionSha256) out.push(v('instructions', 'failed', 'the file is not the constitution'));
-  else out.push(v('instructions', 'held', 'the constitution'));
+  else if (instr[0]!.sha256 === expected.constitutionSha256) out.push(v('instructions', 'held', 'the constitution'));
+  else if (isConstitutionPredecessor(instr[0]!.sha256, expected)) out.push(v('instructions', 'held', "the constitution's predecessor"));
+  else out.push(v('instructions', 'failed', 'the file is not the constitution'));
 
   // skills and agents: within the profile's names and the build's own lists, and the profile's names present.
   out.push(L.skills === UNMEASURED ? v('skills', 'unmeasured', 'the skills were not read')
@@ -197,12 +221,21 @@ export function sandboxVerdict(expected: ExpectedSurface, report: StartLoadsRow 
 
   // workspace: the registry row's project, the session's cwd, and every instruction file inside the workspace.
   if (workspace.kind === 'unmeasured') out.push(v('workspace', 'unmeasured', workspace.reason));
-  else if (workspace.project !== 'overlord') out.push(v('workspace', 'failed', `the project is ${workspace.project}`));
+  else if (workspace.project !== expected.project) out.push(v('workspace', 'failed', `the project is ${workspace.project}`));
   else if (report.cwdInWorkspace === null) out.push(v('workspace', 'unmeasured', 'the cwd was not measured'));
   else if (!report.cwdInWorkspace) out.push(v('workspace', 'failed', 'the cwd is outside the workspace'));
   else if (carried !== null || instr === null) out.push(v('workspace', 'unmeasured', 'the instruction files were not read'));
   else if (instr.some((f) => !f.inWorkspace)) out.push(v('workspace', 'failed', 'an instruction file lies outside the workspace'));
-  else out.push(v('workspace', 'held', 'overlord'));
+  else out.push(v('workspace', 'held', expected.project));
+
+  // start-context (the research body's, spec §3.9 C89; plan question 4): held only when the start's SessionStart hooks printed
+  // no context at all, so nothing of the fleet reached it. Read from this start's own window, never carried from another.
+  if (expected.properties.includes('start-context')) {
+    const sc = L.startContext;
+    if (sc === UNMEASURED) out.push(v('start-context', 'unmeasured', 'the start context was not read'));
+    else if (sc.length === 0) out.push(v('start-context', 'held', 'no context printed'));
+    else out.push(v('start-context', 'failed', `${sc.length} context entr${sc.length === 1 ? 'y' : 'ies'} printed at the start`));
+  }
 
   return { engaged: out.every((p) => p.state === 'held'), properties: out };
 }

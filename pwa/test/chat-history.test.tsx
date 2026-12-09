@@ -4,7 +4,7 @@
 // unanswered question never takes the live question's place, and an older call never reads as running.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { OLDER_GAP_WORDS, OLDER_WORDS, type OlderEdgeState } from '@ccrc/ui';
+import { OLDER_GAP_WORDS, OLDER_WORDS, type OlderEdgeState } from '@overlord/ui';
 import type { ChatEvent } from '../../shared/api';
 import { ChatListInner } from '../src/session/ChatList';
 import { buildChatItems } from '../src/session/chatItems';
@@ -128,7 +128,7 @@ describe('older rows are display only in the fold', () => {
     const events = [...older, ...held];
     const p: OlderPaging = { ...NO_PAGING, rows: older.length };
     const items = buildChatItems(events, [], true);
-    const folded = foldToolActivity(items, { runs: 'none', wait, busy: true, liveFrom: liveFromOf(items, events, p) });
+    const folded = foldToolActivity(items, {wait, busy: true, liveFrom: liveFromOf(items, events, p) });
     const rows = folded.filter((i): i is ToolActivityItem => i.kind === 'tool-activity');
     const live = rows.find((r) => r.entries.some((e) => e.key === 'live-ask'))!;
     const old = rows.find((r) => r.entries.some((e) => e.key === 'old-ask'))!;
@@ -138,7 +138,7 @@ describe('older rows are display only in the fold', () => {
     expect(old.past).toBe(true);
     expect(old.live).toBe(false);
     // Without the boundary, the same rows make two open asks and single out neither: the guard the boundary is.
-    const unbounded = foldToolActivity(items, { runs: 'none', wait, busy: true });
+    const unbounded = foldToolActivity(items, {wait, busy: true });
     const both = unbounded.filter((i): i is ToolActivityItem => i.kind === 'tool-activity');
     expect(both.some((r) => r.attention.some((a) => a.kind === 'question'))).toBe(false);
   });
@@ -147,7 +147,7 @@ describe('older rows are display only in the fold', () => {
     const events = [read('o1', 'old-read'), read('h1', 'live-read')];
     const items = buildChatItems(events, [], true);
     const p: OlderPaging = { ...NO_PAGING, rows: 1 };
-    const fold = (liveFrom: number) => foldToolActivity(items, { runs: 'none', wait: { kind: 'none' }, busy: true, liveFrom })
+    const fold = (liveFrom: number) => foldToolActivity(items, {wait: { kind: 'none' }, busy: true, liveFrom })
       .find((i): i is ToolActivityItem => i.kind === 'tool-activity')!;
     const joined = fold(liveFromOf(items, events, p));
     expect(joined.entries.map((e) => e.key)).toEqual(['old-read', 'live-read']);
@@ -156,7 +156,7 @@ describe('older rows are display only in the fold', () => {
     // With the live call answered and only the older one resultless, the stretch does not run.
     const answered = [...events, { kind: 'tool_result', ts: TS, toolId: 'live-read', text: 'ok', isError: false } as ChatEvent];
     const items2 = buildChatItems(answered, [], true);
-    const row = foldToolActivity(items2, { runs: 'none', wait: { kind: 'none' }, busy: true, liveFrom: liveFromOf(items2, answered, p) })
+    const row = foldToolActivity(items2, {wait: { kind: 'none' }, busy: true, liveFrom: liveFromOf(items2, answered, p) })
       .find((i): i is ToolActivityItem => i.kind === 'tool-activity')!;
     expect(row.live, 'an older call without a result read as running').toBe(false);
   });

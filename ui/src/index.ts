@@ -1,4 +1,4 @@
-// @ccrc/ui — the Phosphor & Ink design system. The APP consumes source: the
+// @overlord/ui — the Phosphor & Ink design system. The APP consumes source: the
 // consuming app's vite compiles these files, and `exports['.']` points here, so
 // there is no dist for pwa to stale.
 //
@@ -16,7 +16,7 @@ export { LimitBar, limitBand, fillVariants, TRACK as LIMIT_TRACK, type LimitBand
 // and the pickers' gauges all draw through it.
 export { Meter, type MeterProps } from './primitives/meter';
 export { Skeleton, type SkeletonProps } from './primitives/skeleton';
-export { Sheet, SheetPortalContext, type SheetProps } from './primitives/sheet';
+export { Sheet, SheetPortalContext, SHEET_REST_SHARE, type SheetProps } from './primitives/sheet';
 // Reader mode's hiding of the console as the page's own, which no closing modal lifts (X6 XR1.2).
 export { hideAsPage, releaseAsPage, type PageHiding } from './lib/modal-layers';
 export { CloseButton, type CloseButtonProps } from './primitives/close-button';
@@ -61,8 +61,10 @@ export { RoleBadge, ROLE_BADGE, type RoleBadgeProps } from './primitives/role-ba
 export { Keycap, KEYCAP, type KeycapProps } from './primitives/keycap';
 // A link inside a line of text, opening another site (D-5550).
 export { TextLink, TEXT_LINK, type TextLinkProps } from './primitives/text-link';
-// The `❯ ccrc` mark, the identity core's first item (D-5094, D-5470).
+// The `> Overlord_` mark, the identity core's first item (D-5094, D-5470; the rebrand to Overlord, design §2.1).
 export { Wordmark, WORDMARK, type WordmarkProps } from './primitives/wordmark';
+// The character beside the wordmark, as one unit: lockup L1 (the rebrand to Overlord, design §2.2).
+export { Lockup, type LockupProps, type LockupSize } from './primitives/lockup';
 // The ⌘K palette (D-5103): the overlay and its key hint. The commands are the
 // app's registry; this draws them.
 export {
@@ -96,7 +98,7 @@ export { MailCard, mailLineLabel, runLabel, type MailCardFold } from './componen
 export { MailPromptLine, MailPromptText, type MailPromptLineProps } from './components/mail-prompt-line';
 export { TaskCard } from './components/task-card';
 export { OlderEdge, OlderGap, OLDER_WORDS, OLDER_GAP_WORDS, type OlderEdgeState } from './components/older-edge';
-export { MailStrip, summarizeMail, heldGate } from './components/mail-strip';
+export { MailMarks, MailStrip, summarizeMail, heldGate } from './components/mail-strip';
 export {
   ToolCard,
   NO_RESULT_WORD,
@@ -151,7 +153,7 @@ export {
 } from './styles/skins';
 // The per-device default (D-5096): the stored "Match this device" choice, the
 // device query, and what a stored value asks for. Exported here because
-// `pwa/src/lib/skin.ts` reads the catalogue through `@ccrc/ui`, and in a
+// `pwa/src/lib/skin.ts` reads the catalogue through `@overlord/ui`, and in a
 // statement of its own, leaving the line above as Task 1 wrote it (D-5245).
 export { AUTO, DEVICE_QUERY, skinPreference, type SkinPreference } from './styles/skins';
 

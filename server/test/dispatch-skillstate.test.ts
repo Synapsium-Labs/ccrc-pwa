@@ -12,7 +12,7 @@
 //   ABSENT IS NOT UNMEASURABLE — one is evidence about the fleet, the other an
 //   admission about the measurement. A coordinator acts on them differently, so
 //   they must never arrive as the same value.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
@@ -26,6 +26,21 @@ import { localIO } from '../src/io.js';
 import { degradedReadIO } from './ioDoubles.js';
 import { testDeps } from './helpers.js';
 import { mkTmp } from './tmpHelpers.js';
+import { findTemplate } from '../src/flows/templates.js';
+import { WORKER_KICKOFF_PREFIX } from '../src/coord/dispatch.js';
+import { FLOW_BRIEF_FAILED } from '../src/flows/briefShadow.js';
+
+/** Flows wave 3a (carried from wave 2's review): a switch that makes the shadow decider throw, for one case. Off, the real
+ *  decider answers, so every other case in this file reads what it always read. */
+const deciderThrows = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/flows/briefShadow.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/flows/briefShadow.js')>();
+  return { ...real, flowBriefShadow: (input: Parameters<typeof real.flowBriefShadow>[0]): string => {
+    if (deciderThrows.on) throw new Error('the decider failed');
+    return real.flowBriefShadow(input);
+  } };
+});
+afterEach(() => { deciderThrows.on = false; });
 
 const PROJECT = 'demo';
 const NEW_ID = 'demo-quiet-basin';
@@ -44,6 +59,8 @@ const seedRow = (home: string, id: string): void => {
 };
 
 interface Cfg {
+  /** Flows wave 2: runs on the store before the programme's row is first written (a default flow, say). */
+  beforeOpen?: (coord: CoordStore) => void;
   /** Plant a real SKILL.md in the wrapper's config dir. */
   installed: boolean;
   /** Force the SKILL.md read to fail (the remote-fleet shape: a dropped round trip). */
@@ -58,6 +75,7 @@ const harness = async (cfg: Cfg) => {
   mkdirSync(path.join(home, '.cc-sessions'), { recursive: true });
 
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
+  cfg.beforeOpen?.(coord);
   const opened = coord.openRun({
     program: 'program-leverage', title: 'F2', project: PROJECT,
     wave: 1, waveOf: 8, claimedBy: 'ccrc-pwa-coordinator',
@@ -215,5 +233,72 @@ describe('the dispatch preflight measures the worker skill and never refuses', (
     expect(pre, 'no skill-preflight row was written').toBeDefined();
     expect(pre!.toState).toBe('dispatched');
     expect(pre!.fromState).toBe('dispatched');
+  });
+});
+
+// Flows wave 2 (plan 2026-11-19-flows-w2 Task 4): every work dispatch records the brief the pinned flow would compose.
+describe('the flow brief shadow on a dispatch', () => {
+  it('records no-flow when the programme pinned none, and the brief is untouched', async () => {
+    const h = await harness({ installed: true });
+    await h.dispatch();
+    expect(h.details()).toContain('flow-brief:no-flow');
+  });
+
+  it('records the composed brief\'s size beside today\'s, with what the server could not fill', async () => {
+    let flowId = 0;
+    const h = await harness({ installed: true, beforeOpen: (coord) => {
+      const doc = structuredClone(findTemplate('ccrc')!.doc);
+      flowId = coord.createFlow(doc, { template: 'ccrc', version: 1 }, 1);
+      coord.publishFlow(flowId, doc, 2);
+      coord.setDefaultFlow(flowId);
+    } });
+    expect(await h.dispatch()).toMatchObject({ ok: true });
+    const today = new TextEncoder().encode(`${WORKER_KICKOFF_PREFIX}go`).length;
+    const line = h.details().find((d) => d?.startsWith('flow-brief:'));
+    expect(line).toMatch(new RegExp(`^flow-brief:composed ${flowId}@1 bytes=\\d+ today=${today} missing=plan\\.path$`));
+  });
+
+  /** Publishes ccrc@1's copy and names it the default, before the programme's row is first written. */
+  const pinCcrc = (into: { flowId: number }) => (coord: CoordStore): void => {
+    const doc = structuredClone(findTemplate('ccrc')!.doc);
+    into.flowId = coord.createFlow(doc, { template: 'ccrc', version: 1 }, 1);
+    coord.publishFlow(into.flowId, doc, 2);
+    coord.setDefaultFlow(into.flowId);
+  };
+  const briefBodies = (coord: CoordStore): string[] =>
+    (coord.db.prepare("SELECT body FROM mail WHERE subject = 'wave-brief' ORDER BY id").all() as { body: string }[]).map((r) => r.body);
+
+  // Review 4492 F2, the plan's own guard (Task 4, Acceptance 3): with a pin, the shadow is recorded and the brief the worker
+  // gets is byte for byte the brief the same dispatch sends with no pin.
+  it('a pinned flow changes no brief: the queued mail equals the unpinned dispatch\'s, byte for byte', async () => {
+    const plain = await harness({ installed: true });
+    expect(await plain.dispatch()).toMatchObject({ ok: true, briefQueued: true });
+    const pinned = { flowId: 0 };
+    const h = await harness({ installed: true, beforeOpen: pinCcrc(pinned) });
+    expect(await h.dispatch()).toMatchObject({ ok: true, briefQueued: true });
+    expect(h.details().find((d) => d?.startsWith('flow-brief:'))).toMatch(new RegExp(`^flow-brief:composed ${pinned.flowId}@1 `));
+    expect(briefBodies(plain.coord)).toEqual([`${WORKER_KICKOFF_PREFIX}go`]);
+    expect(briefBodies(h.coord)).toEqual(briefBodies(plain.coord));
+  });
+
+  // Flows wave 3a, carried from wave 2's review: the decider's call sits inside the shadow's try, so a decider that throws
+  // records its own word and the brief mail still goes, byte for byte the brief an unpinned dispatch sends.
+  it('a decider that throws records flow-brief:failed, and the brief is still queued', async () => {
+    const pinned = { flowId: 0 };
+    const h = await harness({ installed: true, beforeOpen: pinCcrc(pinned) });
+    deciderThrows.on = true;
+    expect(await h.dispatch()).toMatchObject({ ok: true, briefQueued: true });
+    expect(h.details().filter((d) => d?.startsWith('flow-brief:'))).toEqual([FLOW_BRIEF_FAILED]);
+    expect(briefBodies(h.coord)).toEqual([`${WORKER_KICKOFF_PREFIX}go`]);
+  });
+
+  // Review 4492 F8 (the plan's Review Focus): a pinned version whose stored document no longer parses reads `unreadable`,
+  // through the real read of the version row, never `no-flow`.
+  it('a pinned version whose stored document no longer parses records unreadable, through the real read', async () => {
+    const pinned = { flowId: 0 };
+    const h = await harness({ installed: true, beforeOpen: pinCcrc(pinned) });
+    h.coord.db.prepare('UPDATE flow_versions SET doc = ? WHERE flowId = ? AND version = 1').run('{"schema":99}', pinned.flowId);
+    expect(await h.dispatch()).toMatchObject({ ok: true });
+    expect(h.details().filter((d) => d?.startsWith('flow-brief:'))).toEqual([`flow-brief:unreadable ${pinned.flowId}@1`]);
   });
 });

@@ -751,6 +751,50 @@ describe('the version (the W8a plan\'s refinement (k))', () => {
   });
 });
 
+// A sheet a frame message opens asks the mount to give the page's focus to the frame first (wave 89, D-9277).
+describe('focusIfAway: the page\'s focus to the frame, unless it holds it', () => {
+  /** A mounted reader whose element holds an iframe, as the library's mount leaves it, and a button outside it, focused. */
+  async function mounted(): Promise<{ m: Awaited<ReturnType<Rig['run']>>; iframe: HTMLIFrameElement; outside: HTMLButtonElement }> {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const r = rig({ el });
+    const m = await r.run();
+    const iframe = document.createElement('iframe');
+    el.append(iframe);
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    return { m, iframe, outside };
+  }
+
+  it('another element holds it: the iframe takes it, without scrolling', async () => {
+    const { m, iframe } = await mounted();
+    const focus = vi.spyOn(iframe, 'focus');
+    m.focusIfAway?.();
+    expect(document.activeElement).toBe(iframe);
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('the iframe holds it already: nothing is called on it, so the frame\'s own active element stays', async () => {
+    const { m, iframe } = await mounted();
+    iframe.focus();
+    const focus = vi.spyOn(iframe, 'focus');
+    const blur = vi.spyOn(iframe, 'blur');
+    m.focusIfAway?.();
+    expect(document.activeElement).toBe(iframe);
+    expect(focus).not.toHaveBeenCalled();
+    expect(blur).not.toHaveBeenCalled();
+  });
+
+  it('after destroy it does nothing', async () => {
+    const { m, outside } = await mounted();
+    m.destroy();
+    m.focusIfAway?.();
+    expect(document.activeElement).toBe(outside);
+  });
+});
+
 // The Docs reader yields to a host element that owns focus (the completion plan's D-8729, `policy.ts#readerMountFocusFor`):
 // the bridge reads `ownerDocument.activeElement` once, after its last await and just before the synchronous library mount,
 // and puts the decision on the existing `focus` key.

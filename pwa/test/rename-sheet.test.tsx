@@ -4,7 +4,7 @@
 // errors under `userEvent`'s pointer sequence.
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { FleetSession } from '../../shared/api';
 import { RenameSheet, type RenameSheetProps } from '../src/fleet/RenameSheet';
 import { NAME_FIELD_CLASS, NAME_FIELD_TEXT } from '../src/fleet/WorkspaceNameField';

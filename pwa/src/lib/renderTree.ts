@@ -23,8 +23,15 @@
 // `items` are its direct `li` elements (each an `other` block whose own `items` are its outermost marked descendants), a
 // `quote`'s `items` are its outermost marked descendants, and an item's own items carry no items: one level only. Then the
 // blocks are sorted by `from`, and any two that overlap (`b.from < a.to`) merge into one `other` block with no items.
+//
+// `renderedHeadings` (section comments SC4.1, spec 2026-11-30 section 4) lists the headings a reader may comment on: every `h1` to
+// `h6` at any depth whose mark is valid, with its `id`, its level from the tag and its 1-based inclusive source lines (the mark's
+// `[from, to)` as `from + 1` and `to`). Each is asked of the shared line check (`headingAtLines`), which refuses a heading the
+// server would refuse (one inside a quote or a list item carries its OWN line in the mark, measured in SC1.1); a heading that
+// check does not accept is left out, and the label is the check's own, never the rendered text.
 import { fromHtml } from 'hast-util-from-html';
 import type { Element, ElementContent, Root, RootContent } from 'hast';
+import { headingAtSourceLines, sourceLines } from '../../../shared/docHeadingLines';
 
 export type MdBlockKind = 'heading' | 'list' | 'quote' | 'fence' | 'code' | 'other';
 
@@ -177,27 +184,61 @@ function noteStart(src: string, starts: readonly number[], from: number, floor: 
   return from;
 }
 
+/** Whether line `k` of `src` is indented four columns or more and is not blank: at the top level such a line is indented code, so
+ *  a top-level block whose mark starts on one and is not code was drawn out of a footnote definition (`detachedStart`). */
+function indentedLine(src: string, starts: readonly number[], k: number): boolean {
+  if (k >= starts.length) return false;
+  const line = src.slice(starts[k]!, k + 1 < starts.length ? starts[k + 1]! : src.length).replace(/[\r\n]+$/, '');
+  const { cols, end } = leading(line);
+  return cols >= 4 && end < line.length;
+}
+
+/** Where a DETACHED block starts (wave 117, ticket `x2-fu-footnote-nested-definition-leak`). The library's footnote rule can draw a
+ *  definition's content at the top level: in `[^1]:`, `    [^2]: x`, a blank line and `    para`, the nested definition ends the
+ *  outer one's item, which then holds only its back link, and `para` is drawn as a top-level paragraph whose mark starts on its
+ *  indented line, while the lines after it are still read as the definition's (an indented `    <!--` there is a comment, not
+ *  code). A part that starts on that line reads it, and every indented line after it, as code, comment included. So such a block
+ *  starts where `noteStart` finds its definition's label line; when the scan finds none above its floor (the label line is
+ *  inside the block before it, as in `[^1]: a`, `    [^2]: x`, a blank line and `    para`), it joins the block before it (the
+ *  answer is a line inside that block, so the merge below makes them one), never starting a part of its own. With no block
+ *  before it, it keeps its line. The block's items are dropped (`renderedBlocks`), so no part starts on a later item's indented
+ *  line either. */
+function detachedStart(src: string, starts: readonly number[], from: number, floor: number): number {
+  const at = noteStart(src, starts, from, floor);
+  if (at !== from) return at;
+  return floor > 0 ? floor - 1 : from;
+}
+
 /** The top-level blocks of a rendered tree, in source order (see the header). `src` is the source the html was rendered from; a
- *  footnote definition's block starts at its label line when the marks and the lines before its first drawn line say so. */
+ *  footnote definition's block starts at its label line when the marks and the lines before its first drawn line say so, and a
+ *  block the library drew out of a definition never starts on an indented line (`detachedStart`). */
 export function renderedBlocks(root: Root, src: string): MdBlock[] {
   let found: MdBlock[] = [];
   const notes: MdBlock[] = [];
   outermost(root.children, found, true, notes);
   found.sort((a, b) => a.from - b.from || a.to - b.to);
-  if (notes.length > 0) {
+  // A detached block comes only from a footnote definition, so a source with no `[^` is read as before, with no line pass.
+  const footnotes = notes.length > 0 || src.includes('[^');
+  const starts = footnotes ? lineStarts(src) : [];
+  const noted = new Set(notes);
+  const detached = footnotes ? found.filter((b) => b.kind !== 'code' && !noted.has(b) && indentedLine(src, starts, b.from)) : [];
+  if (notes.length > 0 || detached.length > 0) {
     // reach[i]: the furthest `to` among the first i+1 blocks, so the floor of a note is one lookup: the blocks that start before it.
     const reach: number[] = [];
     for (const b of found) reach.push(Math.max(b.to, reach[reach.length - 1] ?? 0));
-    const starts = lineStarts(src);
-    // Every floor is read from the blocks as the marks gave them, before any start moves.
-    const moved = new Map<MdBlock, MdBlock>();
-    for (const note of notes) {
+    const floorOf = (from: number): number => {
       let lo = 0;
       let hi = found.length;
-      while (lo < hi) { const mid = (lo + hi) >> 1; if (found[mid]!.from < note.from) lo = mid + 1; else hi = mid; }
-      const floor = lo === 0 ? 0 : reach[lo - 1]!;
-      moved.set(note, { from: noteStart(src, starts, note.from, floor), to: note.to, kind: 'other' });
-    }
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (found[mid]!.from < from) lo = mid + 1; else hi = mid; }
+      return lo === 0 ? 0 : reach[lo - 1]!;
+    };
+    // Every floor is read from the blocks as the marks gave them, before any start moves.
+    const moved = new Map<MdBlock, MdBlock>();
+    for (const note of notes) moved.set(note, { from: noteStart(src, starts, note.from, floorOf(note.from)), to: note.to, kind: 'other' });
+    // A detached block keeps its kind and drops its items (review 5524 F3): its items start on indented lines, and a part that began
+    // at one read it, and every line after it, as code. With no items no part starts between them; the unit is cut as one, so one
+    // that holds an opener is kept whole, at the cost of size (the conservative rule).
+    for (const b of detached) moved.set(b, { from: detachedStart(src, starts, b.from, floorOf(b.from)), to: b.to, kind: b.kind });
     found = found.map((b) => moved.get(b) ?? b).sort((a, b) => a.from - b.from || a.to - b.to);
   }
   const merged: MdBlock[] = [];
@@ -207,4 +248,36 @@ export function renderedBlocks(root: Root, src: string): MdBlock[] {
     else merged.push(b);
   }
   return merged;
+}
+
+/** One heading a reader may comment on: its `id` (null when the element has none), its level, its 1-based inclusive source lines and
+ *  the shared line check's label. */
+export interface RenderedHeading { readonly id: string | null; readonly level: number; readonly line: number; readonly lineEnd: number; readonly label: string }
+
+/** The headings of a rendered tree in document order, at every depth, that carry a valid mark and that `headingAtLines` accepts
+ *  over `src` (see the header). */
+export function renderedHeadings(root: Root, src: string): RenderedHeading[] {
+  const out: RenderedHeading[] = [];
+  // Split once: a document of the render gate's size holds hundreds of headings, and the check would split it again for each.
+  const lines = sourceLines(src);
+  const walk = (children: readonly Node[]): void => {
+    for (const n of children) {
+      if (n.type !== 'element') continue;
+      const m = /^h([1-6])$/.exec(n.tagName);
+      const mark = m === null ? null : marked(n);
+      if (m !== null && mark !== null) {
+        const level = Number(m[1]);
+        const line = mark.from + 1;
+        const lineEnd = mark.to;
+        const at = headingAtSourceLines(lines, { line, lineEnd, level });
+        if (at.ok) {
+          const id = n.properties?.id;
+          out.push({ id: typeof id === 'string' ? id : null, level, line, lineEnd, label: at.label });
+        }
+      }
+      walk(n.children);
+    }
+  };
+  walk(root.children);
+  return out;
 }

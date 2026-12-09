@@ -165,6 +165,8 @@ export const CCD_ARGV_SAMPLES: Record<keyof typeof CCD_ARGV, unknown[]> = {
   docsFetch: ['demo', null],
   // NATIVE DOCS READER W5b-1: one doc's history, its own grant `['docs-log','--project']`.
   docsLog: ['demo', 'a'.repeat(40), 'specs', 'a.md'],
+  // W88: which branches carry one path, its own grant `['docs-where','--project']`.
+  docsWhere: ['demo', 'specs', 'a.md'],
   // X2 P1.2: one builder, four argv shapes, its own grant `['docs-show-range','--project']`. The sample is the committed
   // prepare; `whitelist-subset.test.ts` pins the other three shapes token for token.
   docsShowRange: ['demo', { commit: 'a'.repeat(40) }, 'specs', 'a.md', `blob:${'d'.repeat(40)}`, 'prepare'],
@@ -177,4 +179,6 @@ export const CCD_ARGV_SAMPLES: Record<keyof typeof CCD_ARGV, unknown[]> = {
   docsFolderRead: ['notes', { op: 'tree' }],
   // Kit W1 A6: the census of the account homes takes no argument.
   kitHomes: [],
+  // Kit W3 PR B: the census of the live kit launches takes no argument.
+  kitLaunches: [],
 };

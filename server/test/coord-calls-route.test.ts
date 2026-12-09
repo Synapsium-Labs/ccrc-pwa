@@ -29,10 +29,11 @@ afterEach(async () => {
 
 interface Rig { app: FastifyInstance; coord: CoordStore; sent: PushPayload[]; runA: number; runB: number; notifyLog: NotifyLog }
 
-/** prog-a is claimed by lane-a, prog-b by lane-b; lane-w is a worker that claims nothing. All three are in the registry. */
+/** prog-a is claimed by lane-a, prog-b by lane-b; lane-w is a worker that claims nothing; lane-c is free to start a programme
+ *  of its own (a coordinator owns one live programme). All four are in the registry. */
 async function rig(): Promise<Rig> {
   const home = mkTmp('ccrc-calls-route-');
-  for (const id of ['lane-a', 'lane-b', 'lane-w']) seedRow(home, id);
+  for (const id of ['lane-a', 'lane-b', 'lane-w', 'lane-c']) seedRow(home, id);
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   const sent: PushPayload[] = [];
   const notifyLog = new NotifyLog(path.join(home, '.ccrc', 'notify.json'));
@@ -72,7 +73,35 @@ describe('POST /api/coord/programmes/:slug/calls', () => {
   it('refuses a body with no identity, and a slug that is not a slug, with 400', async () => {
     const r = await rig();
     expect((await post(r, URL_A, ROUTINE)).statusCode).toBe(400);
-    expect((await post(r, '/api/coord/programmes/Not_A_Slug/calls', { ...as(), ...ROUTINE })).statusCode).toBe(400);
+    expect((await post(r, '/api/coord/programmes/not.a.slug/calls', { ...as(), ...ROUTINE })).statusCode).toBe(400);
+  });
+
+  // The door's slug is a PROGRAMME slug (`isProgramSlug`, `shapeProgramSlug`'s grammar exactly), never the secret-slot grammar:
+  // an underscore, an upper-case letter and up to PROGRAM_SLUG_MAX_CHARS (56) characters are a programme's.
+  describe('the programme slug grammar', () => {
+    for (const [what, slug] of [
+      ['an underscore', 'prog_a'], ['an upper-case letter', 'Prog-A'], ['41 characters', 'p'.repeat(41)], ['56 characters', 'p'.repeat(56)],
+    ] as const) {
+      it(`a programme slug with ${what} is accepted and the call recorded 200`, async () => {
+        const r = await rig();
+        const runId = (r.coord.openRun({ program: slug, title: 'T', project: 'project-a', wave: 1, waveOf: null, claimedBy: 'lane-c' }) as { id: number }).id;
+        const res = await post(r, `/api/coord/programmes/${slug}/calls`, { ...as('lane-c'), ...ROUTINE, runId });
+        expect(res.statusCode, res.body).toBe(200);
+        expect(allCalls(r, runId)).toEqual([expect.objectContaining({ program: slug, madeBy: 'lane-c' })]);
+      });
+    }
+    for (const [what, seg] of [
+      ['57 characters', 'p'.repeat(57)], ['a slash', 'prog%2Fa'], ['a space', 'prog%20a'], ['an empty slug', ''],
+    ] as const) {
+      it(`a programme slug with ${what} is refused 400 and nothing is written`, async () => {
+        const r = await rig();
+        const res = await post(r, `/api/coord/programmes/${seg}/calls`, { ...as(), ...ROUTINE });
+        expect(res.statusCode, res.body).toBe(400);
+        expect(res.json()).toMatchObject({ ok: false, error: 'bad-request' });
+        expect(allCalls(r, r.runA)).toEqual([]);
+        expect(rowCount(r)).toBe(0);
+      });
+    }
   });
 
   it('refuses a bad body 400 with the detail, and writes nothing', async () => {

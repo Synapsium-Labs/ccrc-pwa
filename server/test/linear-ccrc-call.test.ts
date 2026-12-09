@@ -117,11 +117,13 @@ describe('runCcrcOp (D-8180)', () => {
 
   it('a rate-limited answer closes the slot for its wait', async () => {
     const r = await rig(() => Promise.resolve(linearAnswer({ ok: false, status: 429, headers: { 'retry-after': '90' }, json: async () => ({}) })));
-    expect(await runCcrcOp(r.deps, WRITE)).toEqual({ ok: false, word: 'rate-limited', retryAfterS: 90 });
+    // P7: a 429 is Linear's answer to a call that went out, so it says `linear`; the closed slot's refusal is the share
+    // limiter's own, before any call, so it says `share` (a write it refuses is proven unsent).
+    expect(await runCcrcOp(r.deps, WRITE)).toEqual({ ok: false, word: 'rate-limited', retryAfterS: 90, from: 'linear' });
     expect(rows(r.fx)[0]).toMatchObject({ outcome: 'failed', code: 'rate-limited' });
     r.t.now += 30_000;
     const again = await runCcrcOp(r.deps, READ);
-    expect(again).toMatchObject({ ok: false, word: 'rate-limited' });
+    expect(again).toMatchObject({ ok: false, word: 'rate-limited', from: 'share' });
     expect(r.calls).toHaveLength(1);
     r.t.now += 61_000;
     await runCcrcOp(r.deps, READ);
@@ -131,9 +133,9 @@ describe('runCcrcOp (D-8180)', () => {
   it('a rate-limited 200 answer to the probe closes the slot for the fallback wait, and says so', async () => {
     const r = await rig(() => ok(RATELIMITED_ERRORS));
     const PROBE: CcrcOpAsk = { ...READ, op: 'initiativesProbe', lane: 'floor', input: {} };
-    expect(await runCcrcOp(r.deps, PROBE)).toEqual({ ok: false, word: 'rate-limited', retryAfterS: 60 });
+    expect(await runCcrcOp(r.deps, PROBE)).toEqual({ ok: false, word: 'rate-limited', retryAfterS: 60, from: 'linear' });
     r.t.now += 30_000;
-    expect(await runCcrcOp(r.deps, PROBE)).toMatchObject({ ok: false, word: 'rate-limited' });
+    expect(await runCcrcOp(r.deps, PROBE)).toMatchObject({ ok: false, word: 'rate-limited', from: 'share' });
     expect(r.calls).toHaveLength(1);
   });
 
@@ -149,7 +151,7 @@ describe('runCcrcOp (D-8180)', () => {
     const r = await rig(() => ok({ data: { initiatives: { nodes: [] } } }));
     let last: unknown;
     for (let i = 0; i < 60; i++) last = await runCcrcOp(r.deps, READ);
-    expect(last).toMatchObject({ ok: false, word: 'rate-limited' });
+    expect(last).toMatchObject({ ok: false, word: 'rate-limited', from: 'share' });
     expect(r.calls.length).toBeLessThan(60);
   });
 

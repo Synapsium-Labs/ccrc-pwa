@@ -30,7 +30,7 @@ export function useEscapeInterrupt({ busy, onInterrupt, askInline = false }: Esc
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
       // D-5235: AN ESCAPE THAT CLOSES A SHEET IS NOT AN INTERRUPT. Radix's
-      // dismiss (under every `@ccrc/ui` Sheet and dialog, the terminal drawer
+      // dismiss (under every `@overlord/ui` Sheet and dialog, the terminal drawer
       // included) handles the key in its document capture listener and
       // prevents the default without stopping propagation, so the same
       // keystroke reached this window listener and killed the turn. Both

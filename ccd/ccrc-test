@@ -126,6 +126,9 @@ TEST_HERE="${BASH_SOURCE[0]}"
 TEST_HERE="$(cd "${TEST_HERE%/*}" && pwd)"
 # shellcheck source=ccrc
 . "$TEST_HERE/ccrc" || { echo "ccrc test: cannot load $TEST_HERE/ccrc, so no setting can be read" >&2; exit 1; }
+# The Node ccrc resolved stays this wrapper's own (wave 5): a test runs with the environment it would have in CI, so a
+# fixture HOME resolves its own Node rather than inheriting this box's.
+export -n CCRC_NODE CCRC_NODE_PATH_PREFIX
 PROG="ccrc test"
 
 SLICE=ccrctests.slice
@@ -147,20 +150,22 @@ declare -A TK=()
 # `_tshape` and `_tshape_says` live in ccd/ccrc, which this file sources (box settings wave 2).
 TBOXWIDE="CCRC_TEST_SLICE_MEMORY_MAX CCRC_TEST_SLICE_SWAP_MAX CCRC_TEST_SLICE_CPU_WEIGHT CCRC_TEST_SLICE_CPU_QUOTA CCRC_TEST_SLICE_IO_WEIGHT CCRC_TEST_HEAVY_SLOTS CCRC_TEST_WIDE_FILES"
 _tload() {
-  local k d v from
+  local k d v from fk setter
   while IFS=$'\037' read -r k d v from; do
     [ -n "$k" ] || continue
+    fk="$from"
     if [ -z "$v" ]; then
       echo "$PROG: WARN: ${from:-$k cannot be read}; using its default $d" >&2; v="$d"
     elif ! _tshape "$k" "$v"; then
-      [ "$from" = file ] && from="~/.ccrc/ccrc.env"
+      case "$from" in file) from=\~/.ccrc/ccrc.env ;; sized) from=\~/.ccrc/sized.env ;; esac
       echo "$PROG: WARN: $k=$v (from the $from) is not $(_tshape_says "$k"); using its default $d" >&2; v="$d"
     fi
     TK["$k"]="$v"
     # A box-wide value set in the caller's environment is not read (`_test_knobs`); one that differs says so.
     case " $TBOXWIDE " in
       *" $k "*) [ -z "${!k:-}" ] || [ "${!k}" = "$v" ] \
-        || echo "$PROG: WARN: $k=${!k} in the environment is ignored: it holds for the whole box, so only ~/.ccrc/ccrc.env sets it (in use: $v)" >&2 ;;
+        || { setter=\~/.ccrc/ccrc.env; [ "$fk" != sized ] || setter="$setter or "\~/.ccrc/sized.env
+             echo "$PROG: WARN: $k=${!k} in the environment is ignored: it holds for the whole box, so only $setter sets it (in use: $v)" >&2; } ;;
     esac
   done < <(_test_knobs)
 }
@@ -558,10 +563,10 @@ _tinert() {   # <string with its marks> <1 when a pipe is on it> -> 0 when no co
     fi
     case "${TW[0]}" in
       fi|done) [ "$marked" = 0 ] || strict=1 ;;
-      cat|tee|gh|git|node|python|python3|jq|sed|awk|grep|rg|head|tail|wc|sort|uniq|tr|cut|base64|curl|ccrc-api \
+      cat|tee|gh|git|node|python|python3|jq|sed|awk|grep|rg|head|tail|wc|sort|uniq|tr|cut|base64|curl|ccrc-api|overlord-api \
         |echo|printf|read|cd|pwd|ls|mkdir|rmdir|touch|rm|cp|mv|ln|chmod|sleep|date|export|unset|set \
         |test|'['|'[['|:|true|false) ;;
-      npx|bunx|pnpx|npm|pnpm|yarn|bun|vitest|jest|tsc|vue-tsc|tsgo|playwright|stryker|ccrc|ccrc-test)
+      npx|bunx|pnpx|npm|pnpm|yarn|bun|vitest|jest|tsc|vue-tsc|tsgo|playwright|stryker|ccrc|overlord|ccrc-test)
         [ "$marked" = 0 ] && [[ "$line" != *'$'* ]] && _tprogram "${TW[@]}" || return 1
         tier=1 ;;
       *) return 1 ;;
@@ -587,8 +592,8 @@ _tprogram() {   # <command word> <word>... -> 0 when what runs is a test program
       [[ "${1:-}" != *[!A-Za-z0-9:_-]* ]] || return 1
       case "${1:-}" in test*|t|tst|typecheck*|build*|lint*|check*|install|i|ci) return 0 ;; esac
       return 1 ;;
-    ccrc|ccrc-test)
-      if [ "$1" = ccrc ]; then [ "${2:-}" = test ] || return 1; shift; fi
+    ccrc|overlord|ccrc-test)   # `overlord` is ccrc's second name (rebrand phase 3, `commandNames` in shared/api.ts)
+      if [ "$1" != ccrc-test ]; then [ "${2:-}" = test ] || return 1; shift; fi
       shift
       while [ $# -gt 0 ]; do case "$1" in --) shift; break ;; -*) shift ;; *) break ;; esac; done
       _tprogram "$@"; return ;;
@@ -606,8 +611,8 @@ _tcmd_heavy() {   # <wide> <how: argv, shell or hook> <command> [<arg>...] -> 0 
   ((n > 0)) || return 1
   p="${a[0]##*/}"
   case "$p" in
-    ccrc|ccrc-test)
-      if [ "$p" = ccrc ]; then [ "${a[1]:-}" = test ] || return 1; a=("${a[@]:2}"); else a=("${a[@]:1}"); fi
+    ccrc|overlord|ccrc-test)
+      if [ "$p" != ccrc-test ]; then [ "${a[1]:-}" = test ] || return 1; a=("${a[@]:2}"); else a=("${a[@]:1}"); fi
       while [ ${#a[@]} -gt 0 ]; do case "${a[0]}" in --) a=("${a[@]:1}"); break ;; -*) a=("${a[@]:1}") ;; *) break ;; esac; done
       _tstrip "${a[@]}"
       # `ccrc test -- systemd-run … <test>`: the inner systemd-run moves the run out of the slice the wrapper put it in,
@@ -903,7 +908,7 @@ _tb_fallback() {   # <TestboxFallbackId> <its `test box: …` line> [printed]: b
     _tb_refused "$1"
   fi
   printf '%s; installing %s locally\n' "$2" "$TB_PKG" >&2
-  ( cd "$TB_PKGDIR" && bash "$TEST_HERE/ccrc-test" --local --heavy -- npm ci ) \
+  ( cd "$TB_PKGDIR" && PATH="${CCRC_NODE_PATH_PREFIX}$PATH" bash "$TEST_HERE/ccrc-test" --local --heavy -- npm ci ) \
     || echo "$PROG: WARN: npm ci in $TB_PKG failed; the run goes ahead locally" >&2
 }
 _tb_end() {   # <exit status>: a fallback's summary line and its runs log line, the last acts before the exit
@@ -920,7 +925,7 @@ _tb_arm() {   # the remote decision: exits after a run on the box or a refusal; 
   fi
   TB_LOG=1
   if [ "$TB_LIVE" != 1 ]; then _tb_fallback off "test box: off"; return 0; fi
-  command -v node >/dev/null 2>&1 || { _tb_fallback unreachable "test box: unreachable (no node on PATH)"; return 0; }
+  command -v "${CCRC_NODE:-node}" >/dev/null 2>&1 || { _tb_fallback unreachable "test box: unreachable (no node on PATH)"; return 0; }
   [ -f "$TB_CLIENT" ] || { _tb_fallback unreachable "test box: unreachable (no test box client beside this wrapper)"; return 0; }
   local vdir v1="" v2="" v3="" rc=0
   vdir=$(mktemp -d "${TMPDIR:-/tmp}/ccrc-test-box.XXXXXX" 2>/dev/null) \
@@ -928,7 +933,7 @@ _tb_arm() {   # the remote decision: exits after a run on the box or a refusal; 
   local -a cargs=(run --verdict "$vdir/verdict")
   [ "$where" != remote ] || cargs+=(--explicit)
   # A signal is passed to the client, which cancels the box's run (SIGNALS below holds for the local path).
-  node "$TB_CLIENT" "${cargs[@]}" -- "${cmd[@]}" <&0 &
+  "${CCRC_NODE:-node}" "$TB_CLIENT" "${cargs[@]}" -- "${cmd[@]}" <&0 &
   TB_CHILD=$!
   trap 'kill -INT "$TB_CHILD" 2>/dev/null' INT
   trap 'kill -TERM "$TB_CHILD" 2>/dev/null' TERM

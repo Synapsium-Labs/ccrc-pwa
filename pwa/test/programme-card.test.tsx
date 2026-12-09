@@ -105,7 +105,7 @@ describe('the card', () => {
     draw(cardOf([run(1, { stuck: stuck({ at: NOW + 20 * H, armed: true }) }), run(2)]));
     const el = screen.getByTestId('programme-card');
     expect(el).toHaveAttribute('data-word', 'moving');
-    expect(el).toHaveTextContent('1 stuck · ccrc closes it in 20 h');
+    expect(el).toHaveTextContent('1 stuck · Overlord closes it in 20 h');
   });
 
   it('no run number on a card', () => {
@@ -160,7 +160,7 @@ describe('Finished endings (§8.2.3, A26)', () => {
   it('complete, ended with never-started waves, and ended by a closer', () => {
     expect(endingWords(e({ outcome: 'complete', waves: 5 }))).toBe('complete · 5 waves done');
     expect(endingWords(e({ outcome: 'complete', waves: 1 }))).toBe('complete · 1 wave done');
-    expect(endingWords(e({ neverStarted: 3, closedBy: 'sweep' }))).toBe('ended · 3 never started (closed by ccrc)');
+    expect(endingWords(e({ neverStarted: 3, closedBy: 'sweep' }))).toBe('ended · 3 never started (closed by Overlord)');
     expect(endingWords(e({ closedBy: 'operator' }))).toBe('ended · closed by you');
     expect(endingWords(e({ closedBy: 'coordinator' }))).toBe('ended · closed by the coordinator');
     expect(endingWords(e({}))).toBe('ended');

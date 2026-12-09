@@ -3,7 +3,7 @@
 // qualifier (`SessionMeta`) and the session header (`SessionHeader`). Shown for
 // `LAST_END_SHOWN_MS` after the end (`recentLastEnd`, which also tolerates a
 // live frame from a server that predates the field).
-import { elapsedShort } from '@ccrc/ui';
+import { elapsedShort } from '@overlord/ui';
 import { RESTART_CAUSE_WORDS, recentLastEnd, type FleetSession } from '../../../shared/api';
 
 export interface RestartWords { text: string; title: string; cause: keyof typeof RESTART_CAUSE_WORDS }

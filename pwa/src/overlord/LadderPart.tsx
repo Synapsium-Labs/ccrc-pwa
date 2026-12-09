@@ -1,12 +1,13 @@
-// The ladder part of the Overlord's place (Overlord W1 home B, Task 4; plan "The ladder", H9): L4. It draws `LadderWire` as the
+// The ladder part (Overlord W1 home B, Task 4; plan "The ladder", H9): L4. Since Overlord wave 299 it is drawn in Settings › The
+// Overlord's ladder card (`LadderCard`), not in the Throne Room, whose readiness part keeps Pause. It draws `LadderWire` as the
 // store's read answers it, and EVERY CONTROL COMES FROM A ROW OF THE READ, never a list in the console: a rung button for each row
 // of `rungs[]`, Clear for each row of `latches[]`. A rung above `chat` the server does not yet advertise is drawn disabled with the
 // word it needs; the effective rung and each binding row; each standing latch with its cause sentence, its cap, its time and Clear;
 // each condition with its reading and its effect. A cause this build does not know is drawn by its key (Clear stays). A read that
 // failed says "The ladder could not be read" and draws no control; a stale one draws its last answer with "last read hh:mm".
 //
-// The doors are `useLadderDoors`'s (the place calls it once and hands it to this part and the readiness part). Lowering to Off or
-// Chat asks no step-up; a raise and Clear go through the place's step-up. The "taking effect" line follows a rung lowered, until the
+// The doors are `useLadderDoors`'s (the ladder card calls it once, with the section's step-up as its own). Lowering to Off or
+// Chat asks no step-up; a raise and Clear go through that step-up. The "taking effect" line follows a rung lowered, until the
 // ladder read says `done`; Clear leaves none. Refusals are said in their sentences.
 //
 // Class hooks for the place's one stylesheet: `ovl-ladder` (the card), `ovl-rungs` (the rung buttons' row, wraps at 320 px),
@@ -14,7 +15,7 @@
 // effective rung), `ovl-ladder-list` (bindings, latches, conditions), `ovl-ladder-row` (one row, wraps), `ovl-ladder-row-actions`
 // (a latch's Clear), `ovl-note` (a status line).
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import type { LadderWire } from '../../../shared/overlord-ladder';
 import { useLadder } from '../stores/overlord';
 import {

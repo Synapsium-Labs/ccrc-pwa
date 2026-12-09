@@ -2,7 +2,8 @@
 // the frame's first row, so the wordmark is the frame's top-left chrome (spec §3.1). `--tap-min` tall, so it needs no pointer
 // branch.
 //
-// Left to right on its line, which is its DOM and focus order: the bar's one `<nav aria-label="Primary">`, holding the
+// Left to right on its line, which is its DOM and focus order: the live face, the lockup's character left of the wordmark
+// (the rebrand to Overlord, design §2.2); the bar's one `<nav aria-label="Primary">`, holding the
 // wordmark door (the way home, `commandDoor('go-home')`, the command `g h` runs too) and the desk doors (`deskDoorsFor`);
 // the command field, a door that opens the palette (`commandDoor('open-palette')`), never a second text field, so the palette
 // keeps its one input (D-5103); the bell and Settings; and `+`, New session (`commandDoor('new-session')`). The landmark holds
@@ -35,7 +36,7 @@
 // THE OVERFLOW ORDER (900 to about 1100, instrument.css): the command field takes the room the doors leave, its words shrink
 // away and its ⌘K and its accessible name stay. The lanes row wraps onto more lines instead of shrinking.
 import type { ReactNode } from 'react';
-import { BareRow, Button, COMMAND_KEY, CountBadge, Door, Icon, KeyHint, Wordmark, type IconName } from '@ccrc/ui';
+import { BareRow, Button, COMMAND_KEY, CountBadge, Door, Icon, KeyHint, Wordmark, type IconName } from '@overlord/ui';
 import { commandDoor } from '../../command/door';
 import { COMMAND_FIELD_WORDS } from '../../command/registry';
 import { AccountsStrip } from '../../fleet/AccountsStrip';
@@ -47,7 +48,7 @@ import { PlaceDoor } from '../DoorLink';
 import { useLocation } from '../../lib/router';
 import { ROUTES, topRouteOf } from '../../lib/routes';
 import { useMediaQuery } from '../../lib/useMediaQuery';
-import { useDesignationState, useHome, useOverlordShown } from '../../stores/overlord';
+import { useConsentHome, useDesignationState, useHome, useOverlordShown } from '../../stores/overlord';
 
 export type DeskDoor =
   /** A door to the top route `id`. */
@@ -78,7 +79,7 @@ function titleOf(id: string): string {
 }
 
 /** The wordmark door's accessible name: the wordmark's own word first (label in name), then where it leads, the home. */
-export const HOME_DOOR_NAME = `ccrc, ${titleOf('home')}`;
+export const HOME_DOOR_NAME = `Overlord, ${titleOf('home')}`;
 
 function DeskDoorEntry({ id, icon, current, badges, words }: {
   id: string; icon: IconName; current: string | null; badges: NavBadges; words: boolean;
@@ -112,12 +113,18 @@ export function TopBar(): ReactNode {
   const current = topRouteOf(path)?.id ?? null;
   const badges = useNavBadges();
   const words = useMediaQuery(DOOR_WORDS_QUERY);
-  const doors = deskDoorsFor(deskPlacesFor(useOverlordShown(), useDesignationState(), useHome()));
+  const doors = deskDoorsFor(deskPlacesFor(useOverlordShown(), useDesignationState(), useHome(), useConsentHome()));
   // The wordmark is current only where no other door is: on the Fleet while no Fleet door is drawn.
   const homeCurrent = current === FLEET_PLACE && !doors.some((d) => d.id === FLEET_PLACE);
   return (
     <>
       <div className="ins-topbar">
+        {/* The lockup L1 (the rebrand to Overlord, design §2.2): the face left of the word, the one live mark. Outside the home
+            door (a button's children are presentational: the face's name, the mood and its cause, would never reach
+            assistive tech, and a click on it would go home) and outside the nav, which holds doors only
+            (`nav-holds-doors-only`), so the two are set as one unit by `.ins-topbar > .face-mark`'s margin, not by the
+            `Lockup` primitive, which would put both in one box. */}
+        <FaceMark />
         <nav aria-label="Primary" className="ins-doors">
           <Door
             // No glyph, so no glyph span and no gap before the wordmark: its word starts at `.ins-home`'s own padding,
@@ -134,10 +141,6 @@ export function TopBar(): ReactNode {
             ? null
             : <DeskDoorEntry key={d.id} id={d.id} icon={d.icon} current={current} badges={badges} words={words} />))}
         </nav>
-        {/* Beside the doors, not in the home door (a button's children are presentational: the face's name, the mood and
-            its cause, would never reach assistive tech, and a click on it would go home) and not in the nav, which holds
-            doors only (`nav-holds-doors-only`). */}
-        <FaceMark />
         <BareRow className="ins-command" aria-label={COMMAND_FIELD_WORDS} {...commandDoor('open-palette')}>
           <Icon name="search" />
           <span className="ins-command-words">{COMMAND_FIELD_WORDS}</span>

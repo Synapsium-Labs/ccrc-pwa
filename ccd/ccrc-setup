@@ -1,0 +1,370 @@
+#!/usr/bin/env bash
+# ccrc-setup — `ccrc setup` (also `overlord setup`): the terminal finish of an installer (effortless install wave 9).
+#
+#   ccrc setup [--claude|--github|--project|--session] [--yes]
+#
+# It signs Claude in, offers GitHub, sets the git identity, adds the first project, starts its first session, prints the
+# console's address, and records each step in ~/.ccrc/setup.json. With no step flag it runs every step in order; a step
+# already done is reported and skipped. It refuses through `_ccrc_session_refuse` only (a Claude Code session, a `cc-*`
+# pane). With no terminal it asks nothing: it records `skipped` for each step not done, prints `overlord setup` as the
+# remedy and exits 0.
+#
+# WHERE IT LIVES. `ccd/ccrc` is growth-listed, so the verb is one dispatch line there to this file, as `ccrc testbox-admin`
+# is. This file sources ccd/ccrc for its helpers (`_acct_seed`, `_box_env_value`, `_plat_timeout`); sourced, ccd/ccrc runs
+# no verb.
+#
+# THE TERMINAL. Every question reads from /dev/tty, never stdin, and "has a terminal" means /dev/tty opens and is a
+# terminal. Commands that read the terminal (`auth login`, `gh auth login`) get /dev/tty as their stdin. Nothing is read
+# from this process's stdin.
+#
+# THE RECORD. ~/.ccrc/setup.json is written only by `_setup_record`, whole, by a temp file and a rename:
+#   {"version":1,"claude":{"state":"signed-in|already|skipped|failed","at":<ms>}|null,"github":{...}|null,
+#    "project":{"name":"…","at":<ms>}|null,"session":{"id":"…","at":<ms>}|null}
+# A null `claude` or `github` means "this step has not run" (a step flag on a fresh box wrote the record first); it is not
+# `skipped`, which is a step that ran and was passed over.
+set -uo pipefail
+
+SETUP_HERE="${BASH_SOURCE[0]}"
+[[ "$SETUP_HERE" == */* ]] || SETUP_HERE="./$SETUP_HERE"
+SETUP_HERE="$(cd "${SETUP_HERE%/*}" && pwd)"
+# shellcheck source=ccrc
+. "$SETUP_HERE/ccrc" || { echo "ccrc setup: cannot load $SETUP_HERE/ccrc" >&2; exit 1; }
+
+SETUP_RECORD="$HOME/.ccrc/setup.json"
+SETUP_TTY=0          # 1 when /dev/tty opens and is a terminal
+SETUP_YES=0          # --yes: a [Y/n] question answers yes
+SETUP_ID=""          # the Claude account's id
+SETUP_CFG=""         # its config home
+SETUP_GH=""          # this run's GitHub state: already|signed-in|skipped|failed|""
+SETUP_CLAUDE=""      # this run's Claude state
+
+_setup_has_tty() { ( exec 3</dev/tty && [ -t 3 ] ) 2>/dev/null; }
+
+# _setup_ask <prompt> -> REPLY, trimmed of surrounding whitespace; rc 1 on end of input (the answer is then no answer)
+_setup_ask() {
+  local ans=""
+  printf '%s ' "$1" >/dev/tty
+  if ! IFS= read -r ans </dev/tty && [ -z "$ans" ]; then REPLY=""; printf '\n' >/dev/tty; return 1; fi
+  ans="${ans#"${ans%%[![:space:]]*}"}"; ans="${ans%"${ans##*[![:space:]]}"}"
+  REPLY="$ans"
+}
+
+# _setup_yn <prompt> -> rc 0 for yes; an Enter is yes, end of input is no
+_setup_yn() {
+  if [ "$SETUP_YES" = 1 ]; then return 0; fi
+  _setup_ask "$1" || return 1
+  case "$REPLY" in [nN]*) return 1 ;; *) return 0 ;; esac
+}
+
+# _setup_eof_remedy: what a step prints when the terminal ended its input
+_setup_eof_remedy() { echo "setup: input ended, so $1 was left as it was. Run 'overlord setup' (or 'ccrc setup') again when you can answer."; }
+
+# _setup_record <claude|github|project|session> <value>: the one writer of the record
+_setup_record() {
+  local tmp="$SETUP_RECORD.tmp.$$"
+  mkdir -p "$HOME/.ccrc" || return 1
+  "${CCRC_NODE:-node}" -e '
+    const fs = require("fs"); const [file, key, val] = process.argv.slice(1);
+    let d = {};
+    try { d = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { d = {}; }
+    const at = Date.now();
+    const doc = { version: 1, claude: d.claude ?? null, github: d.github ?? null, project: d.project ?? null, session: d.session ?? null };
+    if (key === "claude" || key === "github") doc[key] = { state: val, at };
+    else if (key === "project") doc.project = { name: val, at };
+    else if (key === "session") doc.session = { id: val, at };
+    process.stdout.write(JSON.stringify(doc) + "\n");
+  ' "$SETUP_RECORD" "$1" "$2" > "$tmp" && mv -f "$tmp" "$SETUP_RECORD" || { rm -f "$tmp"; echo "setup: could not write $SETUP_RECORD" >&2; return 1; }
+}
+
+# _setup_get <key> <field> -> the recorded value, empty when absent
+_setup_get() {
+  [ -f "$SETUP_RECORD" ] || return 0
+  "${CCRC_NODE:-node}" -e '
+    const fs = require("fs"); const [file, key, field] = process.argv.slice(1);
+    try { const v = JSON.parse(fs.readFileSync(file, "utf8"))[key]; if (v && v[field] !== undefined) process.stdout.write(String(v[field])); } catch (e) {}
+  ' "$SETUP_RECORD" "$1" "$2"
+}
+
+# _setup_account: the roster's first home-able row, from the generated projection
+_setup_account() {
+  local sh="$HOME/.ccrc/accounts.sh" out=""
+  [ -f "$sh" ] || { echo "setup: $sh is missing, so no account can be named; run 'overlord install'" >&2; return 1; }
+  out="$(
+    # shellcheck source=/dev/null
+    . "$sh" >/dev/null 2>&1 || exit 1
+    id="${CCRC_HOME_ABLE[0]-}"
+    [ -n "$id" ] || exit 1
+    printf '%s\n%s\n' "$id" "$(_ccrc_cfg_dir "$id")"
+  )" || { echo "setup: the roster names no home-able account" >&2; return 1; }
+  SETUP_ID="${out%%$'\n'*}"
+  SETUP_CFG="${out#*$'\n'}"
+  [ -n "$SETUP_ID" ] && [ -n "$SETUP_CFG" ]
+}
+
+_setup_claude_in() {   # measure: rc 0 when `auth status --json` says loggedIn
+  local out
+  out="$(env -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR="$SETUP_CFG" "$HOME/.local/bin/$SETUP_ID" auth status --json 2>/dev/null)" || return 1
+  [[ "$out" =~ \"loggedIn\"[[:space:]]*:[[:space:]]*true ]]
+}
+
+_setup_claude() {
+  if ! _setup_account; then SETUP_CLAUDE=skipped; _setup_record claude skipped; echo "setup: claude: skipped"; return 0; fi
+  local launcher="$HOME/.local/bin/$SETUP_ID"
+  if [ ! -x "$launcher" ]; then SETUP_CLAUDE=skipped; _setup_record claude skipped; echo "setup: claude: skipped ($launcher is not installed)"; return 0; fi
+  if _setup_claude_in; then SETUP_CLAUDE=already; _setup_record claude already; echo "setup: claude: already"; return 0; fi
+  if [ "$SETUP_TTY" != 1 ]; then SETUP_CLAUDE=skipped; _setup_record claude skipped; echo "setup: claude: skipped"; return 0; fi
+  local try
+  for try in 1 2; do
+    echo "Signing in to Claude (follow the steps below)."
+    env -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR="$SETUP_CFG" "$launcher" auth login --claudeai </dev/tty || true
+    if _setup_claude_in; then
+      SETUP_CLAUDE=signed-in; _setup_record claude signed-in; echo "setup: claude: signed-in"
+      # The seed step for the row; a refusal is printed and does not stop setup.
+      local seed_out=""
+      seed_out="$( ( _acct_seed --id "$SETUP_ID" ) 2>&1 )" || {
+        [ -z "$seed_out" ] || printf '%s\n' "$seed_out"
+        echo "setup: claude: the first-run seed was refused (the line above says why); setup goes on"
+      }
+      return 0
+    fi
+    [ "$try" = 1 ] || break
+    _setup_yn "Claude is not signed in. Try again? [Y/n]" || break
+  done
+  SETUP_CLAUDE=failed; _setup_record claude failed; echo "setup: claude: failed"
+}
+
+_setup_github() {
+  if ! command -v gh >/dev/null 2>&1; then SETUP_GH=skipped; _setup_record github skipped; echo "setup: github: skipped (gh is not installed)"; return 0; fi
+  if gh auth status --hostname github.com >/dev/null 2>&1; then SETUP_GH=already; _setup_record github already; echo "setup: github: already"; return 0; fi
+  if [ "$SETUP_TTY" != 1 ]; then SETUP_GH=skipped; _setup_record github skipped; echo "setup: github: skipped"; return 0; fi
+  if ! _setup_yn "Sign in to GitHub now? [Y/n]"; then SETUP_GH=skipped; _setup_record github skipped; echo "setup: github: skipped"; return 0; fi
+  if gh auth login --web --hostname github.com --git-protocol https </dev/tty; then
+    gh auth setup-git || echo "setup: github: 'gh auth setup-git' failed; git may ask for a password"
+    SETUP_GH=signed-in; _setup_record github signed-in; echo "setup: github: signed-in"
+  else
+    SETUP_GH=failed; _setup_record github failed; echo "setup: github: failed"
+  fi
+}
+
+_setup_identity_remedy() {
+  echo "setup: git identity not set. Run these yourself:"
+  echo '  git config --global user.name "…"'
+  echo '  git config --global user.email "…"'
+}
+
+_setup_identity() {
+  local have name="" email=""
+  have="$(git config --global user.email 2>/dev/null)" || have=""
+  [ -z "$have" ] || return 0
+  if [ -n "${CCRC_SETUP_GIT_NAME:-}" ] && [ -n "${CCRC_SETUP_GIT_EMAIL:-}" ]; then
+    name="$CCRC_SETUP_GIT_NAME"; email="$CCRC_SETUP_GIT_EMAIL"
+  elif [ "$SETUP_GH" = signed-in ] || [ "$SETUP_GH" = already ]; then
+    local u=""
+    u="$(gh api user 2>/dev/null | "${CCRC_NODE:-node}" -e '
+      let s = ""; process.stdin.on("data", (c) => { s += c; }).on("end", () => {
+        try { const u = JSON.parse(s); if (u.login && u.id !== undefined) process.stdout.write((u.name || u.login) + "\n" + u.id + "+" + u.login + "@users.noreply.github.com\n"); } catch (e) {}
+      });')" || u=""
+    if [ -n "$u" ]; then name="${u%%$'\n'*}"; email="${u#*$'\n'}"; fi
+  fi
+  if [ -z "$name" ] && [ "$SETUP_TTY" = 1 ]; then
+    if _setup_ask "Your name for git commits:"; then
+      name="$REPLY"
+      _setup_ask "Your email for git commits:" || REPLY=""
+      email="$REPLY"
+    else
+      name=""; email=""
+    fi
+  fi
+  if [ -n "$name" ] && [ -n "$email" ]; then
+    git config --global user.name "$name" && git config --global user.email "$email" \
+      && echo "setup: git identity: $name <$email>"
+  else
+    _setup_identity_remedy
+  fi
+}
+
+# _setup_url_normal <typed> -> NORMAL_URL, NORMAL_NAME; rc 1 when it is no GitHub address
+_setup_url_normal() {
+  local u="$1" o r
+  u="${u#"${u%%[![:space:]]*}"}"; u="${u%"${u##*[![:space:]]}"}"
+  while [[ "$u" == */ ]]; do u="${u%/}"; done
+  u="${u%.git}"
+  if [[ "$u" =~ ^https://github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._][A-Za-z0-9._-]*)$ ]]; then
+    o="${BASH_REMATCH[1]}"; r="${BASH_REMATCH[2]}"; NORMAL_URL="https://github.com/$o/$r.git"
+  elif [[ "$u" =~ ^git@github\.com:([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._][A-Za-z0-9._-]*)$ ]]; then
+    o="${BASH_REMATCH[1]}"; r="${BASH_REMATCH[2]}"; NORMAL_URL="git@github.com:$o/$r.git"
+  else
+    return 1
+  fi
+  # `.` and `..` match the name grammar but name no repository, and would escape the projects root as a directory name
+  [[ "$r" =~ ^\.+$ ]] && return 2
+  NORMAL_NAME="$r"
+}
+
+# The one name rule for a new project, typed or taken from a URL: starts with a letter or digit, then letters, digits,
+# dot, dash and underscore, at most 64 bytes, and no `.git` suffix (the rule `ccd project-add` applies).
+_SETUP_NAME_RULE="A project name starts with a letter or digit, then letters, digits, dot, dash and underscore (at most 64 characters)."
+_setup_name_ok() {
+  local LC_ALL=C
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && (( ${#1} <= 64 )) && [[ "$1" != *.git ]]
+}
+
+_setup_project() {
+  local have
+  have="$(_setup_get project name)"
+  if [ -n "$have" ]; then echo "setup: project: $have"; return 0; fi
+  if [ "$SETUP_TTY" != 1 ]; then echo "setup: project: skipped (no terminal)"; return 0; fi
+  local root pick="" name url out
+  # The list of existing projects reads CCRC_PROJECTS_ROOT as the server does; ccd's own root is $HOME/projects, and on a
+  # default box (no CCRC_PROJECTS_ROOT) the two agree.
+  root="$(_box_env_value "$BOX_ENV_FILE" CCRC_PROJECTS_ROOT)" || root=""
+  [ -n "$root" ] || root="$HOME/projects"
+  if [ -d "$root" ]; then
+    local -a existing=()
+    local d
+    for d in "$root"/*/; do [ -d "$d" ] && existing+=("$(basename "$d")"); done
+    if [ "${#existing[@]}" -gt 0 ]; then
+      echo "Projects already here: ${existing[*]}"
+      _setup_ask "Use one of them (type its name), or Enter to add a new one:" || { _setup_eof_remedy "the project"; return 0; }
+      for d in "${existing[@]}"; do [ "$d" = "$REPLY" ] && pick="$d"; done
+      if [ -n "$pick" ]; then _setup_record project "$pick"; echo "setup: project: $pick"; return 0; fi
+    fi
+  fi
+  while :; do
+    _setup_ask "Repository URL (Enter for an empty project):" || { _setup_eof_remedy "the project"; return 0; }
+    url="$REPLY"
+    if [ -n "$url" ]; then
+      local nrc=0
+      _setup_url_normal "$url" || nrc=$?
+      if [ "$nrc" = 1 ]; then
+        echo "That is not a GitHub address. Use https://github.com/<owner>/<repo> or git@github.com:<owner>/<repo>."
+        continue
+      elif [ "$nrc" != 0 ]; then
+        echo "That is not a usable repository name. Use https://github.com/<owner>/<repo> with a real repository name."
+        continue
+      fi
+      name="$NORMAL_NAME"
+      if ! _setup_name_ok "$name"; then
+        local dflt="${name#"${name%%[A-Za-z0-9]*}"}"
+        dflt="${dflt//[^A-Za-z0-9._-]/-}"; dflt="${dflt:0:64}"; [ -n "$dflt" ] || dflt=first-project
+        _setup_ask "Project name [$dflt]:" || { _setup_eof_remedy "the project"; return 0; }
+        name="${REPLY:-$dflt}"
+        if ! _setup_name_ok "$name"; then echo "$_SETUP_NAME_RULE"; continue; fi
+      fi
+      if out="$("$HOME/.local/bin/ccd" project-add --name "$name" --url "$NORMAL_URL" 2>&1)"; then
+        echo "$out"; _setup_record project "$name"; echo "setup: project: $name"; return 0
+      fi
+      echo "$out"
+      # Only a failed clone is a GitHub question; any other refusal is ccd's to explain, and we ask again.
+      if [[ "$out" == "git clone failed"* || "$out" == "ccd: git clone failed"* ]] && { [ "$SETUP_GH" = skipped ] || [ "$SETUP_GH" = "" ]; }; then
+        echo "The clone failed, and you are not signed in to GitHub (a private repository needs it)."
+        _setup_github
+      fi
+      continue
+    fi
+    _setup_ask "Project name [first-project]:" || { _setup_eof_remedy "the project"; return 0; }
+    name="${REPLY:-first-project}"
+    if ! _setup_name_ok "$name"; then echo "$_SETUP_NAME_RULE"; continue; fi
+    if out="$("$HOME/.local/bin/ccd" project-add --name "$name" --empty 2>&1)"; then
+      echo "$out"; _setup_record project "$name"; echo "setup: project: $name"; return 0
+    fi
+    echo "$out"
+  done
+}
+
+_setup_session() {
+  local name id live=0 deadline wait
+  name="$(_setup_get project name)"
+  if [ -z "$name" ]; then echo "setup: session: skipped (no project yet; run 'overlord setup --project' first)"; return 0; fi
+  if [ -n "$(_setup_get session id)" ]; then echo "setup: session: $(_setup_get session id)"; return 0; fi
+  if [ "$SETUP_TTY" != 1 ]; then echo "setup: session: skipped (no terminal)"; return 0; fi
+  [ -n "$SETUP_ID" ] || _setup_account || { echo "setup: session: skipped (no account)"; return 0; }
+  if [ "$SETUP_CLAUDE" = skipped ] || [ "$SETUP_CLAUDE" = failed ]; then
+    echo "setup: session: skipped (Claude is not signed in; run 'overlord setup --claude')"; return 0
+  fi
+  id="$SETUP_ID-$name"
+  "$HOME/.local/bin/ccd" enable "$SETUP_ID" "$name" || { echo "setup: session: ccd enable failed" >&2; return 0; }
+  wait="${CCRC_SETUP_SESSION_WAIT_S:-30}"
+  [[ "$wait" =~ ^[0-9]+$ ]] || wait=30
+  deadline=$(( SECONDS + wait ))
+  while :; do
+    if "$HOME/.local/bin/ccd" ls 2>/dev/null | awk -v id="$id" '$1 == id && $3 == "running" { f = 1 } END { exit f ? 0 : 1 }'; then live=1; break; fi
+    [ "$SECONDS" -lt "$deadline" ] || break
+    sleep 1
+  done
+  if [ "$live" = 1 ]; then _setup_record session "$id"; echo "setup: session: $id"
+  else echo "setup: session: not running yet; check 'ccd ls' in a minute"; fi
+}
+
+_setup_notty_remedy() { echo "No terminal here, so nothing was asked. Run 'overlord setup' (or 'ccrc setup') in your own terminal to finish."; }
+
+# _setup_address <full|plain>: the console's address; `full` (a terminal) adds the tunnel advice or opens a browser,
+# `plain` (no terminal) prints the address alone and opens nothing.
+_setup_address() {
+  local port host user url
+  port="$(_box_env_value "$BOX_ENV_FILE" CCRC_PORT)" || port=""
+  [[ "$port" =~ ^[0-9]+$ ]] || port=7788
+  url="http://127.0.0.1:$port/"
+  echo "Console: $url"
+  [ "${1:-full}" = full ] || return 0
+  if [ -n "${SSH_CONNECTION:-}" ] || { [ "$(uname -s)" = Linux ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; then
+    user="${USER:-$(id -un)}"; host="$(hostname 2>/dev/null || uname -n)"
+    echo "From your own computer, reach it with: ssh -L $port:127.0.0.1:$port $user@$host"
+  # The opener starts detached (its own session where setsid exists, else nohup; output dropped; no deadline): a browser
+  # that outlives this verb is not ours to signal.
+  elif command -v xdg-open >/dev/null 2>&1; then _setup_detach xdg-open "$url"
+  elif command -v open >/dev/null 2>&1; then _setup_detach open "$url"
+  fi
+}
+
+_setup_detach() {
+  # `setsid -f` forks before it execs, so the opener is in its own session before this verb can exit (a plain `setsid …&`
+  # can lose the race with the terminal closing).
+  if command -v setsid >/dev/null 2>&1; then setsid -f "$@" >/dev/null 2>&1 </dev/null
+  else nohup "$@" >/dev/null 2>&1 </dev/null &
+  fi
+}
+
+cmd_setup() {
+  # Nothing here reads stdin: every question reads /dev/tty and both sign-ins take it as theirs. Closing it first of all
+  # (before the name decider and the pane lookup run) means no child (a login helper, git, gh, tmux) can ever consume
+  # what the caller piped in.
+  exec </dev/null
+  _ccrc_ask_names
+  _ccrc_session_refuse setup
+  local only="" a
+  for a in "$@"; do
+    case "$a" in
+      --claude|--github|--project|--session)
+        [ -z "$only" ] || [ "$only" = "${a#--}" ] || _ccrc_usage_die "$a"
+        only="${a#--}" ;;
+      --yes) SETUP_YES=1 ;;
+      -h|--help) echo "usage: $PROG setup [--claude|--github|--project|--session] [--yes]"; return 0 ;;
+      *) _ccrc_usage_die "$a" ;;
+    esac
+  done
+  command -v "${CCRC_NODE:-node}" >/dev/null 2>&1 || _ccrc_die "setup needs node to write its record, and none is on PATH. Nothing was changed."
+  if _setup_has_tty; then SETUP_TTY=1; fi
+  # A step flag alone still needs the Claude account for the session step, and the state a skipped step recorded.
+  SETUP_CLAUDE="$(_setup_get claude state)"; SETUP_GH="$(_setup_get github state)"
+  case "$only" in
+    claude)  _setup_claude ;;
+    github)  _setup_github ;;
+    project) _setup_project ;;
+    session) _setup_session ;;
+    *)
+      _setup_claude
+      _setup_github
+      _setup_identity
+      _setup_project
+      _setup_session
+      if [ "$SETUP_TTY" = 1 ]; then _setup_address full
+      else _setup_address plain; fi ;;
+  esac
+  # With no terminal nothing was asked, whichever step ran: say how to finish.
+  [ "$SETUP_TTY" = 1 ] || _setup_notty_remedy
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  cmd_setup "$@"
+fi

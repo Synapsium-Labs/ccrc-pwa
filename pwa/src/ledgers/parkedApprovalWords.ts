@@ -14,7 +14,7 @@ export const parkedRowLine = (a: Pick<ParkedApprovalView, 'childId' | 'tool'>): 
 
 /** The state of a row whose ruling is already recorded and waits for the child's retry. */
 export const ruledLine = (ruled: NonNullable<ParkedApprovalView['ruled']>): string => {
-  const who = ruled.authority === 'operator' ? 'the operator' : ruled.authority === 'overlord' ? 'the Overlord' : 'your coordinator';
+  const who = ruled.authority === 'operator' ? 'the operator' : ruled.authority === 'overlord' ? 'The Overlord' : 'your coordinator';
   return ruled.verdict === 'allow'
     ? `Allowed by ${who}: waiting for the child to run it again.`
     : `Denied by ${who}: the child will be told, and the command will not run.`;

@@ -7,7 +7,7 @@
 // Two cues per row, always: the word is the fact and the glyph is the shape, so
 // no state has to be read out of colour (StatusDot.tsx's own discipline).
 import { WARN_GLYPH } from '@ccrc/ui';
-import { KICKOFF_UNACKED_MS, MAIL_REPLAY_WARN_COUNT, SPAWN_STALL_MS, isChildReclaimWord, isRunState, sessionRunOf,
+import { ACTIVE_RUN_STATES, KICKOFF_UNACKED_MS, MAIL_REPLAY_WARN_COUNT, SPAWN_STALL_MS, isChildReclaimWord, isRunState, sessionRunOf,
   type ChildMark, type ChildReclaimStatus, type ChildReclaimWord, type FleetSession, type RunHealth, type RunItemTally, type ProgrammePendingClose, type RunKind, type RunState, type RunSummary, type SessionRun } from '../../../shared/api';
 import { formatAge, formatElapsed } from './formatReset';
 import { closeWords } from './closeWords';
@@ -191,6 +191,11 @@ export const isRunClosed = (run: { state: RunState }): boolean => {
   const s = runState(run);
   return s === 'done' || s === 'failed';
 };
+
+/** Whether a run holds a slot of the dispatch cap: its state is in `ACTIVE_RUN_STATES` (dispatched, working, unknown). The one
+ *  reader of that rule in the PWA: the fleet's runs line (`runsLineLabel`) and the programme header's Active counter count by it
+ *  (review 4952 C5). */
+export const isActiveRun = (run: { state: RunState }): boolean => (ACTIVE_RUN_STATES as readonly string[]).includes(runState(run));
 
 /** The programs that still have an OPEN run, by slug — the PROGRAM-level half
  *  of the run board's resume door (D-1146, review MAJOR 2).
@@ -843,9 +848,10 @@ export function runWarnings(
 /**
  * One glyph per word, TOTAL over `ChildReclaimWord`: a word the server gains is
  * a TS2741 here before it is a blank cell anywhere. The glyph is the SHAPE and
- * the word is the FACT, the board's standing two-cue rule. `⊘` is the
- * journal's own refusal glyph (`OUTCOME_GLYPH.refused`), so one mark means one
- * thing across both surfaces.
+ * the word is the FACT, the board's standing two-cue rule. `⊘` was the
+ * journal's own refusal glyph until the History sheet became a timeline that
+ * says an outcome in words (desktop polish wave 230); here it still marks a
+ * refusal.
  */
 export const CHILD_RECLAIM_CHIP_GLYPH: Record<ChildReclaimWord, string> = {
   reclaimed: '∅', pending: '…', deferred: '⧖', paused: '‖', refused: '⊘',
@@ -1103,7 +1109,7 @@ export function resumeShown(
  *  say "closes" and shadow ones "would close"; a clock at zero or past reads "soon" when armed and "now" in shadow. */
 export function pendingCloseLine(p: ProgrammePendingClose, nowMs: number): string {
   const when = closeWhen(p.soonestAt, nowMs) ?? (p.armed ? 'soon' : 'now');
-  return `${STUCK_HEADING[p.reason]}: ${p.count} · ccrc ${p.armed ? 'closes' : 'would close'} ${p.count === 1 ? 'it' : 'them'} ${when}`;
+  return `${STUCK_HEADING[p.reason]}: ${p.count} · Overlord ${p.armed ? 'closes' : 'would close'} ${p.count === 1 ? 'it' : 'them'} ${when}`;
 }
 
 /** A programme's open runs as its page lists them (spec §8.5): one entry per wave, newest wave first, each work run with the

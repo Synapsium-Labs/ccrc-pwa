@@ -1258,7 +1258,8 @@ describe('the fleet head holds one row, and the class chooser is not on it', () 
     //
     // The compound selector that fixed it was a cascade trick holding a layout
     // decision together. There is no cascade in the answer any more: the
-    // chooser is `<Select>` (@ccrc/ui), its width is a UTILITY, and `cn` is
+    // chooser was `<Select>` (@ccrc/ui; a popover's trigger since desktop polish
+    // wave 227, and `Select` keeps this mechanism for its other callers), its width is a UTILITY, and `cn` is
     // tailwind-merge — so the caller's `w-auto` does not out-rank `w-full`, it
     // REMOVES it before the class string reaches the DOM. No selector, no
     // specificity, no source order, and no way to lose a tie.
@@ -1311,7 +1312,8 @@ describe('the fleet head holds one row, and the class chooser is not on it', () 
       path.join(import.meta.dirname, '..', 'src', 'fleet', 'FleetHead.tsx'), 'utf8');
     expect(head, 'the fleet head is not in FleetHead.tsx — find it and re-point this read')
       .toContain('<header className="fleet-head">');
-    // What the chooser IS now (T2f, D-6371): the shared component, and its select's name. `fleet-class-select` is in no
+    // What the chooser IS now (T2f, D-6371): the shared component, and its name ("Class", the name the select carried
+    // and the popover panel carries since desktop polish wave 227). `fleet-class-select` is in no
     // markup, so a check on that class name could not go red. Read in the CODE, its comments printed away, so a comment
     // that names the chooser cannot red it, and in either quote (C12 item 18, review 1124 A-8).
     const code = ts.createPrinter({ removeComments: true })
@@ -1347,8 +1349,11 @@ describe('the fleet head holds one row, and the class chooser is not on it', () 
       .not.toContain('@layer');
 
     const override = ruleFor('.fleet-runs-line .fleet-runs-row');
+    // It yields, but never past its longest word (desktop polish wave 227, the ruling that the runs words are never
+    // cut; with `min-width: 0` "Runs · —" took a 28px box at 320 with its first word past the box, measured on the
+    // base). `sidebar-polish.browser.test.ts` measures the line.
     expect(declValue(override, 'flex')).toBe('1 1 0');
-    expect(declValue(override, 'min-width')).toBe('0');
+    expect(declValue(override, 'min-width')).toBe('min-content');
     expect(declValue(override, 'width')).toBe('auto');
   });
 
@@ -1379,8 +1384,11 @@ describe('the fleet head holds one row, and the class chooser is not on it', () 
     expect(row, 'the chooser left the runs line').toContain('<ClassChooser />');
     const chooser = readFileSync(
       path.join(import.meta.dirname, '..', 'src', 'fleet', 'ClassChooser.tsx'), 'utf8');
+    // Changed claim (desktop polish wave 227): the chooser is a popover's trigger, a quiet `Button` of `size="fit"`, whose
+    // `w-auto` is the size's; the trigger keeps the cap and the refusal to grow.
     expect(chooser, 'the component lost the measured width utilities')
-      .toContain("cn('w-auto flex-none max-w-full', className)");
+      .toContain("'class-chooser flex-none max-w-full gap-1'");
+    expect(chooser, 'the trigger is no longer sized to its word').toMatch(/variant="quiet"\s+size="fit"/);
     expect(row, 'HotFilesStrip was pulled inside the runs line — it renders nothing when idle')
       .not.toContain('<HotFilesStrip');
   });
@@ -1550,7 +1558,9 @@ describe('delegation rows read tokens only (delegation broker wave 4)', () => {
 describe('the session\'s worktree section shrinks below its rows (delegation visibility)', () => {
   const chatCss = readFileSync(path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8');
 
-  it('SW-CSS1 (D-8782, review 2864 F6): the session\'s worktree section is a full-width flex item of .chat-facts with a min-width of 0, and Refined\'s rail wraps for it', () => {
+  // Refined's chip rail, which had to wrap for the section, left the header in the session overview card's wave D (the
+  // details are the card's), so the case holds the section's own rules and that no rail rule is left for it.
+  it('SW-CSS1 (D-8782, review 2864 F6): the session\'s worktree section is a full-width flex item of .chat-facts with a min-width of 0', () => {
     const rule = ruleIn(chatCss, '.chat-facts .sess-worktrees');
     expect(declValue(rule, 'flex-basis')).toBe('100%');
     expect(declValue(rule, 'min-width')).toBe('0');
@@ -1560,7 +1570,6 @@ describe('the session\'s worktree section shrinks below its rows (delegation vis
     const pathRule = ruleIn(chatCss, '.chat-facts .sess-worktrees .proj-work-name-text');
     expect([declValue(pathRule, 'white-space'), declValue(pathRule, 'overflow-wrap')], 'the path wraps, anywhere').toEqual(['normal', 'anywhere']);
     const refined = readFileSync(path.join(import.meta.dirname, '..', 'src', 'skins', 'refined', 'refined.css'), 'utf8');
-    expect(declValue(ruleIn(refined, '.chat-head .ref-chip-rail:has(.sess-worktrees)'), 'flex-wrap')).toBe('wrap');
-    expect(declValue(ruleIn(refined, '.chat-head .ref-chip-rail .sess-worktrees .chat-fact'), 'white-space')).toBe('normal');
+    expect(refined, 'no rail rule is left').not.toContain('.ref-chip-rail');
   });
 });

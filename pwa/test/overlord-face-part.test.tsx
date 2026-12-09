@@ -3,11 +3,12 @@
 // handle the test turns; `face-mark.test.tsx` pins the mood itself, and the bar's mark, over the real store.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { ART } from '@ccrc/ui';
-import type { Mood } from '../../shared/face';
+import { ART } from '@overlord/ui';
+import { DEFAULT_CHARACTER, type Mood } from '../../shared/face';
 import { MOOD_PLAY_MS } from '../src/face/FaceMark';
 import { MOOD_RULES } from '../src/face/mood';
 import { FacePart } from '../src/overlord/FacePart';
+import { CHARACTER_NAMES_STORAGE_KEY, initCharacter, resetCharacterForTests } from '../src/lib/character';
 
 const handle: { mood: Mood; cause: string } = { mood: 'sleeping', cause: 'nothing needs anyone' };
 vi.mock('../src/face/useMood', () => ({ useMood: () => ({ mood: handle.mood, cause: handle.cause }) }));
@@ -31,12 +32,32 @@ describe('FacePart', () => {
 
   it('the accessible name is the art\'s label and then the cause, for every mood the console can wear', () => {
     const { rerender } = render(<FacePart />);
-    expect(face().getAttribute('aria-label')).toBe(`${ART.orb.sleeping.label}: nothing needs anyone`);
+    // The default character, the Dark Lord since the rebrand to Overlord (design §2.3).
+    expect(DEFAULT_CHARACTER).toBe('dark-lord');
+    expect(face().getAttribute('aria-label')).toBe(`${ART['dark-lord'].sleeping.label}: nothing needs anyone`);
     handle.mood = 'alert';
     handle.cause = MOOD_RULES.alert.kind === 'measured' ? MOOD_RULES.alert.cause : '';
     rerender(<FacePart />);
-    expect(face().getAttribute('aria-label')).toBe(`${ART.orb.alert.label}: a session has a question for you`);
+    expect(face().getAttribute('aria-label')).toBe(`${ART['dark-lord'].alert.label}: a session has a question for you`);
     expect(face().getAttribute('aria-label')).toContain(handle.cause);
+  });
+
+  // Review 4858 F3: a saved name leads the accessible name, isolated (review 4849 F9).
+  it('a saved name leads the accessible name, between a first strong isolate and its pop', () => {
+    const fsi = String.fromCodePoint(0x2068);
+    const pdi = String.fromCodePoint(0x2069);
+    localStorage.setItem(CHARACTER_NAMES_STORAGE_KEY, JSON.stringify({ 'dark-lord': 'Lumirel' }));
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    try {
+      resetCharacterForTests();
+      act(() => { initCharacter(); });
+      render(<FacePart />);
+      expect(face().getAttribute('aria-label')).toBe(`${fsi}Lumirel${pdi}, ${ART['dark-lord'].sleeping.label}: nothing needs anyone`);
+    } finally {
+      resetCharacterForTests();
+      localStorage.removeItem(CHARACTER_NAMES_STORAGE_KEY);
+      vi.unstubAllGlobals();
+    }
   });
 
   it('plays for MOOD_PLAY_MS, then holds still', () => {

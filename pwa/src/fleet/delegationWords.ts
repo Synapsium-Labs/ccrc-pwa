@@ -26,7 +26,7 @@ import {
   type SessionBucket, type DelegationLeaseSourceKind, type DelegationLeaseWire, type DelegationLiveness,
   type DelegationProjectionWire, type DelegationUnownedWire, type FleetSession,
 } from '../../../shared/api';
-import { elapsedShort } from '@ccrc/ui';
+import { elapsedShort } from '@overlord/ui';
 import { isRecord } from '../lib/wire';
 
 /** The chip every raw worktree wears (D-6999). */
@@ -250,6 +250,23 @@ export function keptUntilWord(expiresAt: string, now: number): string {
 export function keptWord(expiresAt: string | null, now: number): string {
   const d = expiresAt === null ? null : dateWord(expiresAt, now);
   return d === null ? 'Worktree kept' : `Worktree kept until ${d}`;
+}
+
+/** The words a worktree row draws at rest, small, after its short name (desktop polish wave 231, review fix round 1, F1): the
+ *  warnings a touch screen cannot hover for. `inferred` when nothing upstream confirms the link (`inferredChip`, D-6999: a
+ *  word, never colour alone), then, while the worktree is kept, until when (`keptUntilWord`; with no date read, the
+ *  disposition's own word). Every other word of the row opens on a tap of its name. Both from this module, so none is spelled
+ *  twice. */
+export function worktreeRestMarks(l: DelegationLeaseWire, now: number): readonly string[] {
+  const marks: string[] = [];
+  const inferred = inferredChip(l);
+  if (inferred !== null) marks.push(inferred.text);
+  const d = dispositionOf(l);
+  if (d === 'adopted' || d === 'retained') {
+    const exp = expiryOf(l);
+    marks.push(exp === null ? DISPOSITION_WORD[d] ?? '' : keptUntilWord(exp, now));
+  }
+  return marks.filter((m) => m !== '');
 }
 
 /** The words a worktree row adds after its own: its disposition, said once with the date while it is held ("worktree kept

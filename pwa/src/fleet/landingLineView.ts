@@ -14,8 +14,8 @@ import { isNum, isOneOf, isRecord } from '../lib/wire';
 import { sameJson } from '../lib/sameJson';
 import type { PollOutcome } from '../lib/usePoll';
 import {
-  EJECTED_TEXT, PAUSE_LABEL, ROLE_TEXT, STATUS_HELD, STATUS_NONE_READY, STATUS_PAUSED, STATUS_RED_FIXES_MAIN, STATUS_RUNNING,
-  SUMMARY_COUNT, SUMMARY_ENTRY, SUMMARY_MORE, SUMMARY_WORD, UNREADABLE_ANSWER_TEXT, WAITS_TEXT, landingFailureOf, type LandingFailure,
+  EJECTED_TEXT, MARKER_COUNT, MARKER_PAUSED, PAUSE_LABEL, ROLE_TEXT, STATUS_HELD, STATUS_NONE_READY, STATUS_PAUSED, STATUS_RED_FIXES_MAIN, STATUS_RUNNING,
+  SUMMARY_COUNT, SUMMARY_ENTRY, SUMMARY_MINE, SUMMARY_MORE, SUMMARY_WORD, UNREADABLE_ANSWER_TEXT, WAITS_TEXT, landingFailureOf, type LandingFailure,
 } from './landingWords';
 
 const ENTRIES_SCOPES: readonly NonNullable<LandingLineView['entriesScope']>[] = ['open', 'pr'];
@@ -148,6 +148,19 @@ export function landingSummaryOf(rows: readonly LandingRow[]): string | null {
   return `${SUMMARY_COUNT(rows.length)}: ${named.join(', ')}${more > 0 ? ` ${SUMMARY_MORE(more)}` : ''}`;
 }
 
+/** The row of the open session's PR (desktop polish wave 216), as the card draws it: `null` for no PR, or a PR the line
+ *  does not hold. The one reader of "this session's entry" in a line; `LandingLine`'s mark and the summary both ask it. */
+export function landingRowOfPr(card: LandingLineCard, pr: number | null): LandingRow | null {
+  return pr === null ? null : card.rows.find((r) => r.pr === pr) ?? null;
+}
+
+/** The rolled-up summary with the open session's PR read out first (wave 216): its PR and its role's text, then the
+ *  card's summary unchanged. With no row of its own it is the card's summary exactly. */
+export function landingSummaryFor(card: LandingLineCard, mine: number | null): string | null {
+  const row = landingRowOfPr(card, mine);
+  return row === null || card.summary === null ? card.summary : `${SUMMARY_MINE(row.pr, row.text)} ${card.summary}`;
+}
+
 /** `null` when there is nothing to say: no open entry and no operator pause (Q2: main red alone says nothing). */
 export function landingCardOf(view: LandingLineView): LandingLineCard | null {
   const open = openOf(view);
@@ -218,23 +231,32 @@ export function sameLandingState(a: LandingCardState, b: LandingCardState): bool
   return sameJson(a.card, b.card) && sameJson(a.stale, b.stale) && sameJson(sentOf(a.view), sentOf(b.view));
 }
 
-const HOLD_LETTER: { readonly [K in LandingStatus['kind']]: (s: Extract<LandingStatus, { kind: K }>) => string } = {
-  running: (s) => (s.headPr === null ? 'n' : 'r'),
-  paused: (s) => (s.held ? 'q' : 'p'),
-  held: () => 'h',
-  'red-fixes-main': () => 'm',
-};
-/** The card's part of `FleetCards`' view-hold key (F8, R8): `''` for `none` or no state. Open, as before desktop polish
- *  wave 192: the row count, then the status kind's letter (`r` running with a head, `n` running with none ready, `p`
- *  paused, `q` paused and held, `h` held, `m` red with a fixing head), then `s` while the stale sentence shows. Rolled up
- *  (wave 192), what that block's height depends on: `c`, then how many entries the summary names (`0` when it draws none),
- *  `+` when it says how many more, then the same letter and `s`. Neither form holds wrapped text (a longer wait list, an
- *  ejection's reason, a short word in the summary, a different `by` list), as R8 ruled for the rows. */
-export function landingLineHoldPart(state: LandingCardState | undefined, open: boolean): string {
-  if (state === undefined || state.kind === 'none') return '';
-  const s = state.card.status;
-  const tail = `${(HOLD_LETTER[s.kind] as (x: LandingStatus) => string)(s)}${state.stale === null ? '' : 's'}`;
+/** The project card's one-line marker (desktop polish wave 216, the coordinator's ruling 4): `null` when the card draws
+ *  none (no read yet, or nothing to say), else how many entries the line holds, or that an operator paused a line with no
+ *  entry. The one reader of "this card has a line": the card draws it, and the no-sessions split reads it. */
+export function landingMarkerOf(state: LandingCardState | undefined): string | null {
+  if (state === undefined || state.kind === 'none') return null;
   const n = state.card.rows.length;
-  if (open) return `${n}${tail}`;
-  return `c${Math.min(n, LANDING_SUMMARY_NAMED)}${n > LANDING_SUMMARY_NAMED ? '+' : ''}${tail}`;
+  return n === 0 ? MARKER_PAUSED : MARKER_COUNT(n);
+}
+
+/** What the overview card's Landing section draws (desktop polish wave 218, plan wave E2; the coordinator's ruling A).
+ *  `line` while the project's line has something to say (the marker's own test, `landingMarkerOf`). Otherwise it turns on
+ *  whether the section has drawn a line in this card's visit (a fact the card holds across folds, closes and crossings,
+ *  `useLandingVisit`, fix round 1 F2): before, `nothing`, for a line not read yet or with nothing to
+ *  say; after, `emptied`: the section outlives the line for the rest of the visit, saying so, so a withdraw sheet open
+ *  over it stays mounted and the line's focus fallback is still in the card when the sheet closes. A project gone from the
+ *  poll's set after a draw (no read now) reads `emptied` too: the outliving rule, not a measured empty line; the open
+ *  session's own project stays in the set while its row does, so it is the rule's edge, not a path the card takes. */
+export type LandingSectionDraw = 'nothing' | 'line' | 'emptied';
+export function landingSectionDrawOf(state: LandingCardState | undefined, drewLine: boolean): LandingSectionDraw {
+  if (landingMarkerOf(state) !== null) return 'line';
+  return drewLine ? 'emptied' : 'nothing';
+}
+
+/** The card's part of `FleetCards`' view-hold key (F8, R8): `''` with no marker, `m` with one. Since wave 216 the card
+ *  draws one line for its landing line whatever the line holds, so its height depends on the marker's presence alone;
+ *  the row counts, status letters and fold of waves 5k and 192 measured a block the card no longer draws. */
+export function landingLineHoldPart(state: LandingCardState | undefined): string {
+  return landingMarkerOf(state) === null ? '' : 'm';
 }

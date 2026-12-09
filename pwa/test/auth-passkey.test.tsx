@@ -187,6 +187,24 @@ describe('enrollPasskey sends the EXTRACTED key, never the attestation object', 
     expect(pk.user.name).not.toContain('@');
   });
 
+  it('the rename to Overlord changes only what the browser shows: the rpId, the user handle and the user name stay', async () => {
+    // A credential is bound to its rpId and its user handle; a browser files a new key for the same account by them.
+    // The rebrand (phase 2) changes the display names alone, so every passkey enrolled before it keeps signing in.
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, _init?: RequestInit) =>
+      String(url).endsWith('/register/start')
+        ? json(200, { challengeB64url: 'QUJD', rpId: 'box.example.org', userHandleB64url: 'AQIDBA' })
+        : json(204)));
+    const create = vi.fn(async (_o: CredentialCreationOptions) => fakeCredential());
+
+    await enrollPasskey({ create, get: vi.fn() } as never);
+
+    const pk = (create.mock.calls[0]![0] as CredentialCreationOptions).publicKey!;
+    expect(pk.rp).toEqual({ id: 'box.example.org', name: 'Overlord' });
+    expect([...new Uint8Array(pk.user.id as ArrayBuffer)]).toEqual([...fromB64url('AQIDBA')]);
+    expect(pk.user.name, 'the user name a key was filed under stays as it was').toBe('ccrc operator');
+    expect(pk.user.displayName).toBe('Overlord operator');
+  });
+
   it('refuses when the browser cannot export the key — the failure stays at ENROLMENT', async () => {
     // `getPublicKey()` returns null for a key type the client cannot render as
     // SPKI. Sending something incomplete would produce a credential that exists
@@ -707,12 +725,12 @@ describe('Revoke asks first, and sign-in has left Accounts (settings Task R2d; D
     expect(f.mock.calls.some(([u]) => String(u) === '/api/auth/passkeys')).toBe(false);
   });
 
-  it('the unreadable-store sentence (D-153) and the ccrc passwd sentence are kept verbatim', async () => {
+  it('the unreadable-store sentence (D-153) and the overlord passwd sentence are kept verbatim', async () => {
     expect(STORE_UNREADABLE_TEXT).toBe(
       'This box\u2019s passkey file exists but cannot be read, so no passkey can sign in and enrolling is refused '
       + '\u2014 adding one would overwrite the keys that are already there. Fix the permissions on '
       + '~/.ccrc/passkeys.json (or wherever CCRC_PASSKEYS_PATH points on this box) and restart the server.');
-    expect(PASSWD_SENTENCE).toBe('To end every session at once, rotate the passphrase with ccrc passwd on the box.');
+    expect(PASSWD_SENTENCE).toBe('To end every session at once, rotate the passphrase with overlord passwd on the box.');
     supportBrowser();
     vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
       const u = String(url);

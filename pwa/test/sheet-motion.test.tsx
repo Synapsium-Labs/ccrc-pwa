@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Sheet } from '@ccrc/ui';
+import { Sheet } from '@overlord/ui';
 import { PALETTE_MOTION } from '../../ui/src/primitives/command-palette';
 import { PALETTE_MOTION_VARS, SHEET_MOTION_VARS, VAUL_MOTION } from '../../ui/src/lib/motion';
 

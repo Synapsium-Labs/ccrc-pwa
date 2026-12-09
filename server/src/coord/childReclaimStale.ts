@@ -189,7 +189,7 @@ export class ChildStaleArm {
     this.supersededSaid.set(id, key);
     notify({ notifyLog: j.notifyLog, coord: j.coord },
       { kind: 'run', sessionId: id, runId, title: CHILD_SUPERSEDED_WOULD_TITLE,
-        body: `${id}, review child of run #${runId}: the review in run #${sup.by} of the same run has closed, so this report is replaced; with the superseded release switched on ccrc would reclaim it and pin its work to the attic.` },
+        body: `${id}, review child of run #${runId}: the review in run #${sup.by} of the same run has closed, so this report is replaced; with the superseded release switched on Overlord would reclaim it and pin its work to the attic.` },
       'record-only', { degraded: 'review report would be reclaimed (superseded), feed archive degraded' });
   }
 
@@ -205,7 +205,7 @@ export class ChildStaleArm {
     this.shadowSaid.set(id, { runId, words });
     notify({ notifyLog: j.notifyLog, coord: j.coord },
       { kind: 'run', sessionId: id, runId, title: CHILD_STALE_WOULD_TITLE,
-        body: `${id}, child of run #${runId}: kept as "${word}" and idle for more than seven days; with stale reclaim switched on ccrc would reclaim it and pin its work to the attic.` },
+        body: `${id}, child of run #${runId}: kept as "${word}" and idle for more than seven days; with stale reclaim switched on Overlord would reclaim it and pin its work to the attic.` },
       'record-only', { degraded: 'child would be reclaimed (stale), feed archive degraded' });
   }
 }

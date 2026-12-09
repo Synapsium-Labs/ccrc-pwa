@@ -1,8 +1,11 @@
-// Refined's session (W2 Task S7c, D-5471; spec §5.3, Session, phone and laptop rows): the short header with ONE chip
-// rail, the reading column, and the keys under the composer (spoken only since desktop polish wave 205).
+// Refined's session (W2 Task S7c, D-5471; spec §5.3, Session, phone and laptop rows): the short header, one line since the
+// session overview card's wave D (the chip rail went: its facts are the card's), the reading column, and the keys under
+// the composer (spoken only since desktop polish wave 205).
 //
 // RED FIRST, and what each case catches:
-//   Refined's set without a chrome, or a chrome drawing the esc cap ....... "one chip rail from the view, no esc"
+//   Refined's set without a chrome, or a chrome drawing the esc cap ....... "one line from the view … no rail and no esc"
+//   the header drawing the chips, the rail or the details again (wave D) ... "one line from the view … no rail and no esc"
+//   the rail's or the meta row's rules left behind as dead CSS (wave D) ... "no stylesheet selects the chip rail…"
 //   the key-hint strip drawn again, or the sentence without its query ..... "no key-hint strip at any width or pointer…"
 //   the sentence gated by a desk width again (wave 210, review 4385 A1) .... "no key-hint strip at any width or pointer…"
 //   `escapeInterrupt` passed at the Overlord chat (wave 210, F5) ........... "the Overlord chat's spoken sentence has no Escape clause"
@@ -14,7 +17,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { CommandLayer } from '../src/command/CommandLayer';
 import { OverlordChat } from '../src/overlord/OverlordChat';
@@ -24,6 +27,7 @@ import { SessionFlows } from '../src/session/SessionFlows';
 import { SessionChromeInputs, type SessionHeaderProps } from '../src/session/SessionHeader';
 import { REFINED_SET } from '../src/skins/refined/parts';
 import { fleetSession } from './fleetFixture';
+import { sessionFacts } from '../src/fleet/sessionFacts';
 
 const SRC = path.join(import.meta.dirname, '..', 'src');
 
@@ -65,9 +69,8 @@ function chromeTree(inputs: SessionHeaderProps): ReactNode {
       <CommandLayer openNewSession={() => {}} />
       <SessionFlows
         session={inputs.session}
-        title="project-a"
         actions={{
-          changeModel: vi.fn(), changeEffort: vi.fn(), openBrowser: vi.fn(), openHistory: vi.fn(), moveAccount: vi.fn(), archive: vi.fn(),
+          changeModel: vi.fn(), changeEffort: vi.fn(), openHistory: vi.fn(), moveAccount: vi.fn(), archive: vi.fn(),
           restore: vi.fn(), openTerminal: vi.fn(), reapWorkspace: vi.fn(),
         }}
       >
@@ -100,36 +103,34 @@ describe("Refined's session chrome", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("Refined's chrome renders one chip rail from the view, and no esc keycap", () => {
+  // ONE LINE (session overview card, plan wave D): the crumb above the title, the status and the row's fault beside the
+  // title, then the doors. The chip rail is gone: the model, the effort and every other fact are the overview card's.
+  it("Refined's chrome renders one line from the view: the title with its status and fault, the doors, no rail and no esc keycap", () => {
     // A touch screen with a busy turn: exactly where the shared header draws `esc`. Refined's Stop is the send slot's.
     stubMedia({ wide: false, fine: false });
-    renderChrome();
-    const rails = document.querySelectorAll('.ref-chip-rail');
-    expect(rails).toHaveLength(1);
-    const rail = rails[0] as HTMLElement;
-    // The status, the model and the effort, in the one rail (spec §5.3's phone row). The crumb is no longer a rail
-    // chip: the project sits above the title (desktop polish T3c, D-6333).
-    expect(rail.querySelector('.status-line')?.textContent).toMatch(/^working/);
-    expect(within(rail).getByText('model-x')).toBeInTheDocument();
-    expect(within(rail).getByText('high')).toBeInTheDocument();
-    expect(rail.querySelector('.chat-crumb')).toBeNull();
+    const limited = { ...SESSION, limits: { five: 97, seven: 12 } };
+    renderChrome({ session: limited, facts: sessionFacts({ session: limited, now: Date.now() }) });
+    expect(document.querySelector('.ref-chip-rail'), 'no chip rail').toBeNull();
+    for (const gone of ['.chat-meta', '.chat-facts', '.chat-coord', '.metachip', '.keycap--goals']) {
+      expect(document.querySelector(`.chat-head ${gone}`), `${gone} in the header`).toBeNull();
+    }
+    expect(screen.queryByText('model-x'), 'the model is the card\'s').toBeNull();
     // The title row names the session (its row's label, here the branch it was born with), and the project is a small
-    // crumb above it; the branch chip would say the title again, so it is gone.
-    expect(rail.querySelector('.metachip--branch')).toBeNull();
+    // crumb above it; then the title line: the title, then the status and the fault (the row's marker, here the limit).
     const titleRow = document.querySelector('.ref-session-title')!;
     expect(titleRow.querySelector('.chat-crumb')?.textContent).toBe('project-a');
-    expect(titleRow.querySelector('.chat-title')?.textContent).toBe('feat/a-branch');
-    expect([...titleRow.children].map((n) => n.tagName)).toEqual(['SPAN', 'H1']);
-    expect(document.querySelectorAll('.chat-meta')).toHaveLength(1);
+    expect([...titleRow.children].map((n) => n.className)).toEqual(['chat-crumb ref-session-crumb', 'chat-title-wrap']);
+    const line = titleRow.querySelector('.chat-title-wrap')!;
+    expect(line.querySelector('.chat-title')?.textContent).toBe('feat/a-branch');
+    expect(line.querySelector('.chat-status .status-line')?.textContent).toMatch(/^working/);
+    expect(line.querySelector('.chat-status [data-marker="limit"]')?.textContent).toContain('limit 97%');
     expect(document.querySelector('.keycap--esc')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Esc (Stop)' })).toBeNull();
-    // ⋯ and the terminal stay, and Back on a phone.
-    expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument();
+    // The terminal stays, and Back on a phone; the ⋯ More door is gone (desktop polish wave 232).
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    expect(document.querySelector('.keycap--more')).toBeNull();
     expect(screen.getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to fleet' })).toBeInTheDocument();
-    // The model chip's glyph is the icon, never the emoji (D-5100's 🤖).
-    expect(rail.textContent).not.toContain('\u{1F916}');
-    expect(rail.querySelector('svg')).not.toBeNull();
   });
 });
 
@@ -223,7 +224,8 @@ describe('the keys under the composer, spoken only (desktop polish wave 205)', (
 
 describe('the reading column', () => {
   /** Every `@media (min-width: 900px)` block of chat.css, as its list of rules (selector list, body). The block may hold
-   *  more than the column's rule (D-8059 adds the chat prose measure and the user bubble beside it). */
+   *  more than the column's rule (D-8059 adds the user bubble beside it; the chat prose measure, which it also held, holds
+   *  at every width since desktop polish wave 228). */
   const deskBlocks = (): { selectors: string[]; body: string }[][] => {
     const css = readFileSync(path.join(SRC, 'session', 'chat.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const opener = '@media (min-width: 900px) {';
@@ -255,14 +257,17 @@ describe('the reading column', () => {
     expect(body).not.toMatch(/(^|[;\s])width:\s*var\(--measure-chat\)/);
   });
 
-  it('the prose rule sits inside the same ≥900 block family as the column rule', () => {
-    // D-8059: the chat prose measure applies where the column does, from 900 up, and never on a phone.
-    const prose = columnBlock()?.find((r) => r.selectors.some((s) => s.startsWith('.chat-item .msg-assist > :is(')));
-    expect(prose, 'the chat prose rule, in the column\'s ≥900 block').toBeDefined();
-    // The children read the registered length `.msg-assist` resolves from `--measure-chat-prose` (fix round 1, F3).
-    expect(prose?.body ?? '').toMatch(/max-width:\s*var\(--chat-prose-cap\)/);
-    const source = columnBlock()?.find((r) => r.selectors.includes('.chat-item .msg-assist'));
-    expect(source?.body ?? '', 'the length is set in the same block, from the token').toMatch(/--chat-prose-cap:\s*var\(--measure-chat-prose\)/);
+  it('the prose rule holds at every width, outside every ≥900 block; from 900 only its source is the skin\'s measure (desktop polish waves 228 and 237)', () => {
+    // Wave 228 (spec 2026-12-01 §3.1, R2-B): the transcript's prose rule holds at every width, and its children read the
+    // registered length `.msg-assist` resolves from `--chat-reading-edge` (fix round 1, F3). Wave 237 (D-9445) put
+    // D-8059's skin measure back from 900 for that source alone: the one ≥900 rule on `.chat-item .msg-assist` sets the
+    // cap from `--measure-chat-prose`, and no ≥900 block holds the prose children's rule.
+    const inDesk = deskBlocks().flat().filter((r) => r.selectors.some((s) => s.startsWith('.chat-item .msg-assist')));
+    expect(inDesk.map((r) => r.selectors.join(', ')), 'the chat prose rules inside a ≥900 block').toEqual(['.chat-item .msg-assist']);
+    expect(inDesk[0]!.body).toMatch(/^\s*--chat-prose-cap:\s*var\(--measure-chat-prose\);?\s*$/);
+    const css = readFileSync(path.join(SRC, 'session', 'chat.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.chat-item \.msg-assist > :is\([^)]*\)\s*\{\s*max-width:\s*var\(--chat-prose-cap\);?\s*\}/);
+    expect(css).toMatch(/\.chat-item \.msg-assist\s*\{\s*--chat-prose-cap:\s*var\(--chat-reading-edge\);?\s*\}/);
   });
 });
 
@@ -272,25 +277,20 @@ describe('the chrome holds no flow of its own', () => {
       .replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(src).not.toMatch(/\bSheet\b|Dialog|PickSheet|SwapSheet|ArchiveSheet|ReapSheet|TerminalDrawer/);
     expect(src).not.toMatch(/useEscapeInterrupt|keydown|addEventListener|['"]Escape['"]/);
-    expect(src).toMatch(/useSessionFlows\(\)/);
+    // Its doors are the shared `HeaderDoors`; since wave 232 it opens no flow itself (the ⋯ menu was its last one).
+    expect(src).toMatch(/<HeaderDoors \/>/);
+    expect(src).not.toMatch(/useSessionFlows\(\)|openMenu/);
   });
 });
 
-describe('the chip rail scrolls sideways on a phone only', () => {
-  it('every nowrap, overflow-x or scrollbar-hiding rail rule sits inside @media (max-width: 899px)', () => {
-    // At ≥900 a mouse wheel and Tab never reach a sideways-scrolled fact, so the desk rail wraps like the shared
-    // `.chat-meta` and the header stays a superset of the card (spec §5.3's laptop row asks for no scrolling rail).
-    const css = readFileSync(path.join(SRC, 'skins', 'refined', 'refined.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const phone = /@media \(max-width: 899px\) \{((?:[^{}]*\{[^}]*\})*)\s*\}/g;
-    const inside = [...css.matchAll(phone)].map((m) => m[1] ?? '').join('\n');
-    const outside = css.replace(phone, '');
-    const scrolling = /nowrap|overflow-x|scrollbar-width|::-webkit-scrollbar/;
-    const railRules = (sheet: string): string[] =>
-      [...sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)]
-        .filter((m) => (m[1] ?? '').includes('.ref-chip-rail'))
-        .map((m) => `${(m[1] ?? '').trim()} {${m[2] ?? ''}}`);
-    const leaks = railRules(outside).filter((r) => scrolling.test(r));
-    expect(leaks, 'rail rules that scroll or refuse to wrap at ≥900').toEqual([]);
-    expect(railRules(inside).some((r) => /overflow-x:\s*auto/.test(r)), 'the phone rail still scrolls').toBe(true);
+// The chip rail scrolled sideways on a phone only (its rules sat inside `@media (max-width: 899px)`); wave D removed the rail
+// with its rules, so the case that held that placement now holds that none of them is left behind: dead CSS goes.
+describe('the chip rail is gone with its rules (wave D)', () => {
+  it('no stylesheet selects the chip rail or the header\'s meta row any more', () => {
+    const sheets = ['skins/refined/refined.css', 'session/chat.css'].map((p) => readFileSync(path.join(SRC, p), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, ''));
+    for (const css of sheets) expect(css).not.toMatch(/\.ref-chip-rail|\.chat-meta\b|\.chat-details-toggle|\.chat-glance|\.keycap--goals/);
+    const src = readFileSync(path.join(SRC, 'skins', 'refined', 'SessionChrome.tsx'), 'utf8');
+    expect(src).not.toMatch(/ref-chip-rail|chat-meta|HeaderChips|HeaderCoordination|GoalsDoor/);
   });
 });

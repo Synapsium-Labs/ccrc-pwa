@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makeCcdHarness, ghContainedEnv, CCD, type CcdHarness } from './ccdWsHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
+import { mkTmp } from './tmpHelpers.js';
 import { encodeKitRoute } from '../src/kit/kitRoute.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import type { KitEntry } from '../../shared/kit.js';
@@ -42,7 +43,7 @@ interface Rig {
   seed: (wrapper?: string) => void;
   set: (f: string, v: string) => void;
   planted: (f: string) => void;
-  spawn: () => string[];
+  spawn: (pre?: string) => string[];
   swapLog: () => string;
   pin: () => string | null;
   lanes: () => Record<string, string>;
@@ -63,10 +64,10 @@ const rig = (): Rig => {
     },
     set: (f, v) => { h.sh(`_reg_set ${ID} ${f} '${v}'`); },
     planted: (f) => { fs.writeFileSync(reg(f), ''); },
-    spawn: () => {
+    spawn: (pre = '') => {
       h.sh('rm -f "$HOME/ccd-calls" "$HOME/pane-up"');
       spawnSyncGroup('bash', ['-c', 'a_src=$A_SRC a_snip=$A_SNIP; unset A_SRC A_SNIP; source "$a_src"; eval "$a_snip"'], {
-        env: ghContainedEnv(h.home, { ...h.env(), A_SRC: CCD, A_SNIP: `${RESUME_DIES} _spawn_start ${ID} new` }, { systemd: true, tmux: true, net: true }),
+        env: ghContainedEnv(h.home, { ...h.env(), A_SRC: CCD, A_SNIP: `${RESUME_DIES} ${pre} _spawn_start ${ID} new` }, { systemd: true, tmux: true, net: true }),
         cwd: h.home, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL',
       });
       return h.calls().filter((c) => c.startsWith('tmux new-session')).map(norm);
@@ -211,6 +212,65 @@ describe('_kit_spawn_compose: what the record says', () => {
       expect(k2.pin()!.trim()).toMatch(/ record=ok$/);
       expect(k2.swapLog()).toContain('settings: env 0 keys, statusLine, hooks 2 events');
     } finally { k2.h.cleanup(); }
+  });
+});
+
+// A2 (review 4464): the shadow first launch asks the live arm's own read-only rules (`_kit_live_compose … check`), so the line the
+// Live confirm tells the operator to read first predicts a live launch. It journals (and the pin records) the word a live launch
+// WOULD refuse with and still launches exactly as a no-kit spawn: shadow never refuses.
+describe('_kit_spawn_compose: a shadow first launch journals the word the live arm would refuse with, and still launches as PR A', () => {
+  const wouldRefuse = (word: string, setup: (r: Rig) => void, pre = ''): void => {
+    const a = rig(); const b = rig();
+    try {
+      for (const r of [a, b]) { stage(r, { wrapper: 'claude-a' }); setup(r); }
+      a.set('kit', ONE);
+      const aLines = a.spawn(pre), bLines = b.spawn(pre);
+      expect(bLines.length).toBeGreaterThan(0);
+      expect(aLines, a.swapLog()).toStrictEqual(bLines);
+      const refusedLines = a.swapLog().split('\n').filter((l) => l.includes(`kit-shadow-refused ${ID}:`));
+      expect(refusedLines, a.swapLog()).toHaveLength(1);
+      expect(refusedLines[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-shadow-refused ${ID}: ${word}`);
+      expect(a.swapLog()).not.toMatch(new RegExp(`kit-shadow ${ID}:`));
+      expect(a.swapLog()).not.toContain('kit-live-refused');
+      expect(a.pin()!.trim()).toMatch(new RegExp(`^v=1 mode=shadow .* record=${word}$`));
+      expect(fs.existsSync(path.join(a.h.home, '.cc-sessions', 'kit', 'run')), 'shadow writes no settings file').toBe(false);
+    } finally { a.h.cleanup(); b.h.cleanup(); }
+  };
+
+  it('12. an env whose value is not a string: lane-env-unreadable', () => {
+    wouldRefuse('lane-env-unreadable', (r) => {
+      fs.writeFileSync(path.join(r.h.home, '.claude-a', 'settings.json'), JSON.stringify({ env: { N: 1, OTHER: 'x' } }));
+    });
+  });
+
+  // Kit W3 (the coordinator's ruling on M8): a lane's own CLAUDE.md is carried by value now, so only one that cannot be read is
+  // a would-be refusal (a readable one is the next case's own composing launch, in ccd-kit-roles.test.ts section E).
+  it('13. a lane config directory whose own CLAUDE.md cannot be read: home-instructions-unreadable', () => {
+    wouldRefuse('home-instructions-unreadable', (r) => {
+      fs.mkdirSync(path.join(r.h.home, '.claude-a', 'CLAUDE.md'), { recursive: true });
+    });
+  });
+
+  it('14. a workdir outside $HOME while $HOME/.claude/CLAUDE.md exists: home-instructions-dropped:workdir-outside-home', () => {
+    const outside = mkTmp('ccrc-kit-pin-outside-');
+    wouldRefuse('home-instructions-dropped:workdir-outside-home', (r) => {
+      fs.mkdirSync(path.join(r.h.home, '.claude'), { recursive: true });
+      fs.writeFileSync(path.join(r.h.home, '.claude', 'CLAUDE.md'), 'my instructions\n');
+      r.set('workdir', outside);
+    });
+  });
+
+  it('15. a profile whose flags already choose the settings sources or plugin directories: kit-flags-conflict', () => {
+    wouldRefuse('kit-flags-conflict', () => { /* the flags come from the profile stub below */ },
+      '_profile_spawn_compose() { PROFILE_SPAWN_FLAGS="$2 --setting-sources user"; PROFILE_SPAWN_ENV=; };');
+  });
+
+  it('16. a lane that passes every rule journals kit-shadow as before (no word)', () => {
+    stage(k, { wrapper: 'claude-a' });
+    k.set('kit', ONE);
+    k.spawn();
+    expect(k.swapLog()).toMatch(new RegExp(`kit-shadow ${ID}: would carry 1 packages`));
+    expect(k.swapLog()).not.toContain('kit-shadow-refused');
   });
 });
 

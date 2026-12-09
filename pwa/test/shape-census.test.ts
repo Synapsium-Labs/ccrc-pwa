@@ -55,8 +55,8 @@
 //
 //   | mutation                                            | result     |
 //   |-----------------------------------------------------|------------|
-//   | a `@ccrc/ui` sheet dropped from the walk            | 1 red      |
-//   | a fifth eyebrow planted in @ccrc/ui                 | 1 red (*)  |
+//   | a `@overlord/ui` sheet dropped from the walk            | 1 red      |
+//   | a fifth eyebrow planted in @overlord/ui                 | 1 red (*)  |
 //   | a fifth eyebrow planted in the app                  | 1 red      |
 //   | the `.mail-strip + .task-strip` entry deleted       | 1 red      |
 //
@@ -71,19 +71,19 @@ import {
   ATTENTION_DOT, BARE_ROW, CONTROL_ROW, CONTROL_ROW_NOTE, COUNT_BADGE, COVER_SCREEN,
   EYEBROW, KEYCAP, LIST_ROW, MONO_PATH, RESET_LIST, TEXT_INPUT, TEXT_INPUT_INLINE,
   buttonVariants,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 
 const read = (...seg: string[]): string =>
   readFileSync(path.join(import.meta.dirname, '..', 'src', ...seg), 'utf8');
 
-/** BOTH PACKAGES' stylesheets. `@ccrc/ui`'s were deliberately out of scope
+/** BOTH PACKAGES' stylesheets. `@overlord/ui`'s were deliberately out of scope
  *  until this wave, on the argument that a duplicate THERE is a duplicate
  *  inside one package, which its own reviews see.
  *
  *  THAT ARGUMENT IS FALSIFIED, by the same measurement that falsified it for
  *  the markup census one file over. The EYEBROW — mono, 2xs, medium,
  *  uppercase, tracked out — was declared SEVEN times: three app rules, three
- *  `@ccrc/ui` rules and once inline in `sheet.tsx`'s own class string. Four
+ *  `@overlord/ui` rules and once inline in `sheet.tsx`'s own class string. Four
  *  of the seven were invisible here, because two of them are in this package
  *  and the pairs they would have clustered with were too. Nobody's review
  *  caught them in six waves of this branch; a census reading one package
@@ -91,7 +91,7 @@ const read = (...seg: string[]): string =>
  *
  *  The two kinds of finding are both worth having and are NOT the same kind:
  *  a cluster spanning the packages says the app re-invented the design
- *  system, and a cluster inside `@ccrc/ui` says the design system has two
+ *  system, and a cluster inside `@overlord/ui` says the design system has two
  *  names for one shape. Both are registered below, each with its own
  *  argument. */
 const uiRead = (...seg: string[]): string =>
@@ -217,7 +217,9 @@ const REGISTERED: Record<string, string> = {
   // blocks — see design/audit.mjs's `ruleKey`) or has a reason of its own.
 
   // ── DIFFERENT THINGS: these rules agree and will keep agreeing ──────────
-  ['chat.css .chat-meta + fleet.css .settings-release-actions, .settings-node-actions']:
+  // The session header's meta row (`.chat-meta`) seeded this entry until the session overview card's wave D took the row out
+  // of the header; the terminal's chip row, the next rule of the idiom in sheet order, seeds it now. Same argument.
+  ['chat.css .term-chips + fleet.css .settings-release-actions, .settings-node-actions']:
     'DIFFERENT THINGS. Five declarations — flex, centred, wrapping, one gap '
     + 'token, one row-gap — which is the most common five in the tree. This is '
     + 'a utility that these elements write as a rule because they already have '
@@ -231,21 +233,32 @@ const REGISTERED: Record<string, string> = {
   ['chat.css .compaction--sys .compaction-label + fleet.css .acct-card-label '
     + '+ ui/workbench-account-row.css .wb-acct-row .wb-acct-name '
     + '+ ui/workbench-sidebar.css .wb-side .wb-side-clip '
-    + '+ ui/workbench-sidebar.css .wb-side-agent .wb-side-name '
-    + '+ ui/workbench-tabs.css .wb-tabs-title']:
+    + '+ ui/workbench-sidebar.css .wb-side-agent .wb-side-name']:
     'DIFFERENT THINGS. Four declarations that spell `truncate`: min-width 0, '
     + 'hidden, ellipsis, nowrap. A component here would be a `<span>` with a '
     + 'utility on it. The workbench sheets joined it when they were enrolled '
-    + '(an account name, a chip\'s clipped text, an agent name, a tab title): '
+    + '(an account name, a chip\'s clipped text, an agent name): '
     + 'each sits on a ground of its own and carries the idiom because a long '
     + 'id must ellipsize there, not because they are one component. The '
     + 'Accounts card\'s label joined it with the state words (D-7718): a long '
-    + 'label gives way to the lamp on the card\'s first line.',
-  'ui/workbench-account-row.css .wb-acct-head .wb-acct-lead + ui/workbench-sidebar.css .wb-side-row .wb-side-word':
+    + 'label gives way to the lamp on the card\'s first line. The workbench '
+    + 'tab title left it for the shrinking-flex entry below when the session '
+    + 'header\'s title joined that one (desktop polish wave 229).',
+  // The clustering is greedy against a seed in sheet order: the session header's title (chat.css) sorts first and seeds this
+  // entry, and pulls the workbench tab title in from the entry above, one declaration closer to it.
+  ['chat.css .chat-title > .chat-title-text '
+    + '+ ui/workbench-account-row.css .wb-acct-head .wb-acct-lead '
+    + '+ ui/workbench-sidebar.css .wb-side-row .wb-side-word '
+    + '+ ui/workbench-tabs.css .wb-tabs-title']:
     'DIFFERENT THINGS. The same `truncate` idiom as a shrinking flex item '
     + '(`flex: 0 1 auto` beside the four). One is the folded account line\'s '
-    + 'lead, which yields so the off accounts after it never do; the other is '
-    + 'a session row\'s state word, the last thing on its line to yield. Their '
+    + 'lead, which yields so the off accounts after it never do; another is '
+    + 'a session row\'s state word, the last thing on its line to yield. The '
+    + 'session header\'s title (desktop polish wave 229) is one line at every '
+    + 'width and the one part of its heading that yields: the crumb, the '
+    + 'separator and a coordinator\'s badge keep their width (`.chat-title > *`), '
+    + 'and its `flex` undoes that rule for the title alone; its `nowrap` is the '
+    + 'heading\'s. The workbench tab title clips a long id on its own tab. Their '
     + 'shared part is the yield, and each sheet\'s yield order is its own.',
   'fleet.css .proj-card-last + shell.css .shell-accounts .account-gauge-label':
     'DIFFERENT THINGS. The same `truncate` idiom as a shrinking flex item '
@@ -266,8 +279,13 @@ const REGISTERED: Record<string, string> = {
   // and seeds the copies it is closest to, and the two it is not close enough
   // to cluster on their own. Same argument for both.
   // The theme picker's head left it when Theme became a preview grid (settings Task R2e, D-5503).
-  ['chat.css .term-confirm + fleet.css .acct-url-acts + fleet.css .child-reclaim-status '
-    + '+ fleet.css .settings-release-head']:
+  // Wave D of the session overview card: the header's status group (`.chat-status`, the lamp, the word and the row's fault
+  // beside the title) sorts before the terminal's confirm in chat.css and seeds two of this entry's former members.
+  'chat.css .chat-status + fleet.css .acct-url-acts + fleet.css .settings-release-head':
+    'DIFFERENT THINGS. Wrapping flex with a min-width floor and a centred cross axis, one gap token: the session '
+    + 'header\'s status group (the lamp, the status word and the row\'s fault, which drops under the status before it '
+    + 'squeezes it), the sign-in URL card\'s link row and the theme picker\'s head. Layout glue, nothing they mean.',
+  'chat.css .term-confirm + fleet.css .child-reclaim-status':
     'DIFFERENT THINGS. Wrapping flex with a min-width floor and a centred cross '
     + 'axis — the same idiom as the actions rows above, in three parts of the '
     + 'tree. The terminal drawer\'s ^C confirm (the consequence, then `send ^C` '
@@ -296,7 +314,7 @@ const REGISTERED: Record<string, string> = {
     + 'would be measured against a ground it never sits on: a false PASS in '
     + 'place of a duplicate, which is the worse of the two.',
   // ── Both packages, since this wave. Seven of the eight below are inside
-  // `@ccrc/ui` or span it, and none was visible to this file before.
+  // `@overlord/ui` or span it, and none was visible to this file before.
   'chat.css .compaction + ui/tool-card.css .toolcard':
     'GROUND, NOT CHROME. The same card shell, and it cannot move. Four declarations, identical: '
     + 'surface, hairline, --r-md, overflow hidden. What makes it immovable is '
@@ -370,7 +388,7 @@ describe('every duplicated shape in the app stylesheets is registered', () => {
     // migration, or these rules mean different things. "Leave it for now" is
     // still not a verdict.
     //
-    // The other two arrived with `@ccrc/ui`'s sheets, and neither could exist
+    // The other two arrived with `@overlord/ui`'s sheets, and neither could exist
     // while this census read one package. `SHAPE ALREADY MIGRATED` is a
     // cluster whose shape IS a component already — `CollapsibleStrip` owns
     // the strip, and its own header argues why the three skins stay in three
@@ -469,7 +487,7 @@ const MIGRATED: Record<string, string[]> = {
   // The eyebrow's four, as the three stylesheet copies spelled them. It is
   // the signature a FIFTH copy would carry however it is written: the size,
   // the caps tracking, the transform and the medium weight. Planting one in
-  // `@ccrc/ui` left the clustering above green — there is no partner left to
+  // `@overlord/ui` left the clustering above green — there is no partner left to
   // pair with, which is this half's whole reason for existing.
   'EYEBROW': [
     'var(--fs-2xs)',
@@ -505,7 +523,7 @@ const CARRIERS: Record<string, string> = {
 
 describe('no app rule re-implements a shape that has already migrated', () => {
   // THE APP'S SHEETS ALONE, unlike the clustering above. The question here is
-  // "did the app re-invent a component?", and `@ccrc/ui`'s own rules are the
+  // "did the app re-invent a component?", and `@overlord/ui`'s own rules are the
   // wrong place to ask it: `option-row.css .opt` carries `<ListRow>`'s
   // signature and `task-strip.css .task-line` carries `<BareRow>`'s, because
   // each is a SIBLING primitive built from the same four declarations in the

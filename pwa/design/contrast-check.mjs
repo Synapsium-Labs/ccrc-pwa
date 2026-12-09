@@ -131,10 +131,11 @@ const HOVER_INKS = [
 // A pressed primitive sinks to `--bg-pressed`. Only `ListRow`, `BareRow` and
 // the ghost, danger-ghost (D-5495) and quiet buttons press to a ground, and
 // what they draw is the neutral tiers plus one coloured ink: the session
-// menu's danger row (`.menu-item--danger .menu-label`) and the danger-ghost's
-// label, both --status-dead-text. The fleet row never
-// presses to a ground, and a chip inside a pressed row paints its own. The
-// danger row is the one ink beyond the plan's neutral list (D-5454).
+// menu's danger row (`.menu-item--danger .menu-label`, until desktop polish
+// wave 232 removed that menu) and the danger-ghost's label, both
+// --status-dead-text. The fleet row never
+// presses to a ground, and a chip inside a pressed row paints its own. That
+// danger ink is the one beyond the plan's neutral list (D-5454).
 const PRESSED_INKS = ['--ink-primary', '--ink-secondary', '--ink-tertiary', '--status-dead-text'];
 
 const rowPairs = (T, name) => [
@@ -164,7 +165,7 @@ const pairs = (T, name) => [
   // other raised+edge-subtle affordance in this file (.proj-search,
   // .account-gauge, .notice, the account picker's .acct-pick row) is exempt for the same
   // reason tokens.css gives hairlines: "decorative — no contrast claim".
-  // The back chevron on every detail screen. @ccrc/ui's `BackButton` paints
+  // The back chevron on every detail screen. @overlord/ui's `BackButton` paints
   // --ink-secondary and grounds on body's --bg-page, through a .shell-detail /
   // .*-head / .*-screen chain that paints nothing. FIVE stylesheet rules said
   // this before; only `.settings-back` was ever measured (an INHERITED_GROUNDS

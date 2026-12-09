@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import type { FleetSession, WsAudit } from '../../shared/api';
 import { parseReapCrumb } from '../../shared/reapcrumb';
 import { fleetSession } from './fleetFixture';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { ReapSheet } from '../src/session/ReapSheet';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -198,7 +198,7 @@ describe('the manifest', () => {
 
   it('says what is KEPT — the transcript and the attic', async () => {
     open();
-    expect(await screen.findByText(/transcript, and .* pinned in the attic \(ccd ws-attic\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/transcript, and .* pinned in the attic \(ovd ws-attic\)/)).toBeInTheDocument();
   });
 
   /* ── F5: the "kept" row may not promise a count nobody has taken ──────────

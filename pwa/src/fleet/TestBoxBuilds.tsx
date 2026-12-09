@@ -28,7 +28,7 @@
 // (full width on a phone, its own width otherwise, the card's `data-band`).
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, elapsedWords, useNow } from '@ccrc/ui';
+import { Button, elapsedWords, useNow } from '@overlord/ui';
 import {
   BUILD_CAPTURE_FAIL_CEILING, captureBlockedBy, captureStandingOf, readClaudeBuildRecords, type BuildCaptureNotSent, type ClaudeBuildRecord,
 } from '../../../shared/claudeBuildTrust';

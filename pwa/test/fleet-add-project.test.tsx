@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { FleetSession, UpdatesView } from '../../shared/api';
 import { api } from '../src/lib/api';
 import { resetAcks } from '../src/lib/seen';
@@ -122,7 +122,8 @@ describe('the Add project door', () => {
   it('is in the first-run panel too, beside Start a session, and only there', async () => {
     vi.spyOn(api, 'projects').mockResolvedValue({ roots: [], projects: [] });
     mount([]);
-    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
+    // The empty block is drawn once the first-run read settles (it fails here, so the plain block), never before.
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
     fireEvent.click(door());
     await waitFor(() => expect(sheetOpen()).toBe(true));
   });
@@ -135,7 +136,7 @@ describe('the Add project door', () => {
     const projects = vi.spyOn(api, 'projects').mockResolvedValue({ roots: [], projects: [] });
     const add = vi.spyOn(api, 'projectAdd').mockResolvedValue({ ok: true, name: 'repo', source: 'github' });
     mount(sessions);
-    fireEvent.click(door());
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_ADD_TEXT.open }));
     await waitFor(() => expect(sheetOpen()).toBe(true));
     const before = projects.mock.calls.length;
     fireEvent.change(screen.getByLabelText(PROJECT_ADD_TEXT.repo), { target: { value: 'example/repo' } });

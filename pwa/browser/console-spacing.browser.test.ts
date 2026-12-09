@@ -14,7 +14,7 @@
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/console-spacing.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type DistServer } from './app';
 import { withRunBinding } from '../test/runBindingFixture';
@@ -312,11 +312,12 @@ describe('Instrument at a desk: one inset and one head line in both panes (Accou
           expect(need(w, 'waitingSummary')[1] - head[3], 'head row to the first line: --sp-2').toBeCloseTo(sp2, 0);
           expect(need(w, 'waitingGrid')[1] - need(w, 'waitingSummary')[3], 'between groups: --sp-3').toBeCloseTo(sp3, 0);
           expect(need(w, 'firstGroup')[1] - need(w, 'headRow')[3], 'status mode: the list\'s head row to its first group: --sp-2 (ruling 4)').toBeCloseTo(sp2, 0);
-          // Pressing the switch moves nothing under the head row: Project mode's first line, the chooser, is --sp-2 down too.
+          // Pressing the switch moves nothing under the head row: Project mode's first line, which the chooser opens (the
+          // bucket counts' line since desktop polish wave 227), is --sp-2 down too.
           await page.click('.shell-nav .ins-head-row [role="radio"]:not([aria-checked="true"])');
-          await page.waitForSelector('.shell-nav .ins-chooser-line > *', { timeout: 20_000 });
-          await settle(page, ['.shell-nav .ins-head-row', '.shell-nav .ins-chooser-line > *']);
-          const p = await measure(page, { ...ANCHORS, chooser: '.shell-nav .ins-chooser-line > *' });
+          await page.waitForSelector('.shell-nav .bucket-bar > .class-chooser', { timeout: 20_000 });
+          await settle(page, ['.shell-nav .ins-head-row', '.shell-nav .bucket-bar > .class-chooser']);
+          const p = await measure(page, { ...ANCHORS, chooser: '.shell-nav .bucket-bar > .class-chooser' });
           expect(need(p, 'chooser')[1] - need(p, 'headRow')[3], 'project mode: the list\'s head row to the chooser: --sp-2 (ruling 4)').toBeCloseTo(sp2, 0);
           const a = await at(page, '/mail', ANCHORS.scaffoldTitle!);
           expect(need(a, 'scaffoldBody')[1] - need(a, 'scaffoldRow')[3], 'a page\'s head row to its first line: --sp-2').toBeCloseTo(sp2, 0);
@@ -532,23 +533,25 @@ describe("a session screen has one edge: its header, its transcript and its comp
   }
 });
 
-describe("Refined's desk runs line: the door and New project share it, the chooser has a line of its own (the ruling's point 5; ruling A, condition 3)", () => {
+describe("Refined's desk runs line: the count, the door and New project share it, the chooser opens the bucket counts' line under it (the ruling's point 5; ruling A, condition 3; desktop polish wave 227)", () => {
   for (const [width, height] of DESKS) {
     for (const [name, fixture] of [['first run', FIRST], ['busy', BUSY]] as const) {
-      it(`refined, ${width}x${height}, ${name}: the Runs door and New project on the runs line, the chooser on its own line under it on the inset and the column's gap, none overlapping, the door's words one line`, async () => {
+      it(`refined, ${width}x${height}, ${name}: the count, the Runs door and New project on the runs line, the chooser first on the bucket counts' line under it on the inset and the column's gap, none overlapping, the door's words one line`, async () => {
         const { ctx, page, errors } = await openApp(browser!, { skin: REFINED, theme: PHOSPHOR, width }, fixture);
         try {
           await page.setViewportSize({ width, height });
           await page.goto(server!.origin + '/fleet');
           await page.waitForSelector('.shell-nav .fleet-runs-line .fleet-new-project', { timeout: 20_000 });
-          await settle(page, ['.shell-nav .fleet-runs-line', '.shell-nav .fleet-runs-line > *', '.shell-nav .fleet-chooser-line']);
+          await page.waitForSelector('.shell-nav .bucket-bar > .class-chooser', { timeout: 20_000 });
+          await settle(page, ['.shell-nav .fleet-runs-line', '.shell-nav .fleet-runs-line > *', '.shell-nav .bucket-bar']);
           const m = await page.evaluate(() => {
             const line = document.querySelector('.shell-nav .fleet-runs-line')!;
             const boxes = [...line.children].map((k) => {
               const r = k.getBoundingClientRect();
               const c = k.getAttribute('class') ?? '';
               const cls = c.includes('fleet-runs-row') ? 'fleet-runs-row' : c.includes('fleet-new-project') ? 'fleet-new-project'
-                : k.querySelector('select[aria-label="Class"]') !== null || k.matches('select') ? 'chooser' : c;
+                : c.includes('fleet-count') ? 'fleet-count'
+                : k.matches('.class-chooser, select') || k.querySelector('.class-chooser, select') !== null ? 'chooser' : c;
               return { cls, l: r.left, t: r.top, r: r.right, b: r.bottom };
             });
             const row = line.querySelector<HTMLElement>('.fleet-runs-row')!;
@@ -556,14 +559,12 @@ describe("Refined's desk runs line: the door and New project share it, the choos
             range.selectNodeContents(row);
             const tops = [...new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))];
             const lr = line.getBoundingClientRect();
-            // The chooser: the one in the column, its own line (the column's child that holds it), and what is drawn next.
-            const choosers = [...document.querySelectorAll<HTMLElement>('.shell-nav select[aria-label="Class"]')];
+            // The chooser: the one in the column, the line it opens (the bucket counts'), and what is drawn under that line.
+            const choosers = [...document.querySelectorAll<HTMLElement>('.shell-nav .class-chooser, .shell-nav select[aria-label="Class"]')];
             const sel = choosers[0] ?? null;
             const sb = sel?.getBoundingClientRect() ?? null;
-            let own: Element | null = sel;
-            while (own !== null && own.parentElement !== line.parentElement) own = own.parentElement;
-            let next = own?.nextElementSibling ?? null;
-            while (next !== null && next.getBoundingClientRect().height === 0) next = next.nextElementSibling;
+            const bar = sel?.parentElement ?? null;
+            const bb = bar?.getBoundingClientRect() ?? null;
             const probe = document.createElement('div');
             probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--sp-3)';
             document.body.appendChild(probe);
@@ -572,20 +573,29 @@ describe("Refined's desk runs line: the door and New project share it, the choos
             return {
               boxes, lines: tops.length, words: row.textContent ?? '', line: { l: lr.left, r: lr.right, t: lr.top, b: lr.bottom },
               choosers: choosers.length, inLine: sel !== null && line.contains(sel),
+              opensBar: bar !== null && bar.classList.contains('bucket-bar') && bar.firstElementChild === sel,
+              newProject: ((d) => d === null ? null : {
+                name: d.getAttribute('aria-label'), title: d.getAttribute('title'), words: (d.textContent ?? '').trim(),
+              })(line.querySelector('.fleet-new-project')),
               chooser: sb === null ? null : { l: sb.left, t: sb.top, b: sb.bottom },
-              nextTop: next === null ? null : next.getBoundingClientRect().top, sp3,
+              bar: bb === null ? null : { t: bb.top, b: bb.bottom }, sp3,
             };
           });
-          expect(m.boxes.map((b) => b.cls), 'the runs line holds the door and New project').toEqual(['fleet-runs-row', 'fleet-new-project']);
+          expect(m.boxes.map((b) => b.cls), 'the runs line holds the count, the door and New project').toEqual(['fleet-count', 'fleet-runs-row', 'fleet-new-project']);
           expect(m.choosers, 'one chooser in the column').toBe(1);
           expect(m.inLine, 'the chooser is not on the runs line').toBe(false);
+          expect(m.opensBar, 'the chooser opens the bucket counts\' line').toBe(true);
           expect(m.chooser!.t, 'the chooser is under the runs line').toBeGreaterThanOrEqual(m.line.b - 0.5);
           expect(Math.abs(m.chooser!.l - m.line.l), 'the chooser starts on the runs line\'s inset').toBeLessThanOrEqual(0.5);
-          expect(m.chooser!.t - m.line.b, "the column's gap above the chooser").toBeCloseTo(m.sp3, 0);
-          expect(m.nextTop, 'something is drawn under the chooser').not.toBeNull();
-          expect(m.nextTop! - m.chooser!.b, "the column's gap under the chooser").toBeCloseTo(m.sp3, 0);
-          const [door, add] = [m.boxes[0]!, m.boxes[1]!];
-          expect(door.t < add.b && add.t < door.b, 'the door and New project share one line (their boxes overlap vertically)').toBe(true);
+          expect(m.bar!.t - m.line.b, "the column's gap above the chooser's line").toBeCloseTo(m.sp3, 0);
+          expect(m.chooser!.t >= m.bar!.t - 0.5 && m.chooser!.b <= m.bar!.b + 0.5, 'the chooser inside its line').toBe(true);
+          const [count, door, add] = [m.boxes[0]!, m.boxes[1]!, m.boxes[2]!];
+          expect(count.t < door.b && door.t < count.b, 'the count and the door share one line (their boxes overlap vertically)').toBe(true);
+          // New project is its "+" icon here, named and titled "New project" (the coordinator's ruling on a busy fleet's
+          // top). A quiet fleet's three share the line; a busy fleet's count and door fill it (about 287 of 287 px at
+          // 1280), so the icon may wrap under them, where the loop below still holds it inside the line and clear of both.
+          expect(m.newProject, 'New project is the "+" icon, named and titled').toEqual({ name: 'New project', title: 'New project', words: '' });
+          if (name === 'first run') expect(door.t < add.b && add.t < door.b, 'a quiet fleet: the door and New project share one line').toBe(true);
           for (let i = 0; i < m.boxes.length; i += 1) {
             for (let j = i + 1; j < m.boxes.length; j += 1) {
               const a = m.boxes[i]!;

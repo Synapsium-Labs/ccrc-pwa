@@ -3,8 +3,9 @@
 // open coordinator says what its fleet row says. Without that wiring the header reads the bucket's word; these cases red.
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import type { FleetSession, RunSummary } from '../../shared/api';
+import { CommandLayer } from '../src/command/CommandLayer';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { STATE_WORD, WAITING_ON_WORKERS } from '../src/fleet/sessionFacts';
 import { createFleetStore } from '../src/stores/fleet';
@@ -54,20 +55,34 @@ function open(id: string, f: { sessions: FleetSession[]; runs: RunSummary[] }): 
   act(() => fleet.setState({ sessions: f.sessions, runs: f.runs, conn: 'open', fleetFrameSeen: true, runsFrameSeen: true }));
   const row = f.sessions.find((s) => s.id === id)!;
   act(() => store.setState({ uuid: 'u1', status: row.status }));
-  return render(<SessionScreen id={id} store={store} fleet={fleet} />).container;
+  render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={id} store={store} fleet={fleet} /></>);
+  // Session overview card wave D: the coordination line (whose coordinator, with its state) is the overview card's, on a
+  // phone its sheet's, in a portal: the case opens it from the foot handle and reads the whole document.
+  const handle = document.querySelector<HTMLElement>('.chat .overview-handle');
+  expect(handle, 'the foot handle').not.toBeNull();
+  act(() => { fireEvent.click(handle!); });
+  return document.body;
 }
+
+/** The session header in `root` (the document, since `open` reads the card's portal too): the open coordinator's own state
+ *  is read here, in its header, never anywhere on the page (review 4558 F7). */
+const head = (root: HTMLElement): HTMLElement => {
+  const h = root.querySelector<HTMLElement>('.chat-head');
+  expect(h, 'the session header').not.toBeNull();
+  return h!;
+};
 
 describe('the open coordinator’s header (wave 173)', () => {
   it('says waiting on workers, and its lamp speaks it, while a worker is working', () => {
     const c = open('coord', fleetWith({ status: 'busy', bucket: 'working' }));
-    expect(c.querySelector('.status-line')?.textContent).toBe(WAITING_ON_WORKERS);
-    expect(c.querySelector(`[role="img"][aria-label="${WAITING_ON_WORKERS}"]`)).not.toBeNull();
+    expect(head(c).querySelector('.status-line')?.textContent).toBe(WAITING_ON_WORKERS);
+    expect(head(c).querySelector(`[role="img"][aria-label="${WAITING_ON_WORKERS}"]`)).not.toBeNull();
   });
 
   it('says done once its workers are quiet', () => {
     const c = open('coord', fleetWith({ status: 'idle', bucket: 'done' }));
-    expect(c.querySelector('.status-line')?.textContent).toMatch(new RegExp(`^${STATE_WORD.done}`));
-    expect(c.querySelector(`[role="img"][aria-label="${WAITING_ON_WORKERS}"]`)).toBeNull();
+    expect(head(c).querySelector('.status-line')?.textContent).toMatch(new RegExp(`^${STATE_WORD.done}`));
+    expect(head(c).querySelector(`[role="img"][aria-label="${WAITING_ON_WORKERS}"]`)).toBeNull();
   });
 });
 

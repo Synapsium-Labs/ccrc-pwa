@@ -46,7 +46,7 @@ export const LABEL_ANSWER_TEXT: Readonly<Record<LabelAnswerWord, string>> = {
 
 export const LABEL_WORDS = {
   /** The section's title, with the count `sectionView` decides. */
-  title: (n: number): string => `Help the Overlord learn (${n})`,
+  title: (n: number): string => `Help The Overlord learn (${n})`,
   /** The cards past the ten drawn, which the section reads again for after the last drawn card is answered. */
   heldBack: (n: number): string => `and ${n} more after these`,
   /** Cards the server could not read this time: a quiet line, never an error. */

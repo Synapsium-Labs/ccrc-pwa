@@ -14,7 +14,7 @@ import { renderFleet } from './fleetHost';
 import { SkinSetProvider } from '../src/skins/frame';
 import { REFINED_SET } from '../src/skins/refined/parts';
 import { AccountsStrip } from '../src/fleet/AccountsStrip';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { TEST_ROSTER } from './rosterFixture';
 import { activity, frame, lease, unowned } from './delegationFixture';
 import { clearScreenCache } from '../src/lib/screenCache';
@@ -397,12 +397,13 @@ describe('FleetScreen', () => {
     });
   });
 
-  it('renders the first-run block when the fleet is empty and connected', () => {
+  it('renders the first-run block when the fleet is empty and connected', async () => {
     const store = makeStore();
     renderFleet(<FleetScreen store={store} />);
     seed(store, { conn: 'open', sessions: [] });
 
-    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
+    // Drawn once the first-run read settles (fix round 2); it fails here, so the plain block.
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start a session' })).toBeInTheDocument();
   });
 
@@ -431,7 +432,7 @@ describe('FleetScreen', () => {
     renderFleet(<FleetScreen store={store} />);
     seed(store, { conn: 'open', sessions: [] });
 
-    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
     // With a lane to show, the strip is a group of lane doors (T2c, D-6329): found by its lane card. jsdom is a phone here,
     // where the bottom bar holds the Accounts place and the strip draws no All accounts (desktop-polish PL10, review 1466 F3).
     await waitFor(() => expect(document.querySelector('.accounts-strip .account-gauge')).not.toBeNull());
@@ -1694,7 +1695,9 @@ describe('FleetScreen', () => {
     first.unmount();
 
     renderFleet(<FleetScreen store={store} />);
-    expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument();
+    // The project's fold, by its name: the class chooser's trigger is a closed popover's button too (aria-expanded false,
+    // desktop polish wave 227).
+    expect(screen.getByRole('button', { name: /alpha/, expanded: false })).toBeInTheDocument();
   });
 
   // Whole-branch review, findings 2/3/5: the actions sheet used to be fed a
@@ -3582,5 +3585,93 @@ describe('the fleet list\'s delegation marks (delegation broker wave 4)', () => 
     act(() => latestFleetSocket().message({ type: 'fleet', sessions: [coordA] }));
     expect(list().getAttribute('data-delegation')).toBe('measured');
     none();
+  });
+});
+
+describe('the empty fleet and the first-run panel (effortless install wave 10)', () => {
+  const setupWire = (everRan: boolean) => ({
+    everRan, claude: 'open', project: 'open', session: 'open', claudeCommand: 'overlord setup --claude', signInArmed: false,
+  });
+  const stubSetup = (answer: () => Response): void => {
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
+      if (String(url).includes('/api/setup')) return answer();
+      return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+    }));
+  };
+  const mountEmpty = (): void => {
+    const store = createFleetStore({ makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close(): void {} }) as unknown as WebSocket });
+    renderFleet(<FleetScreen store={store} />);
+    act(() => { store.setState({ conn: 'open', sessions: [], roster: TEST_ROSTER }); });
+  };
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+  it('draws the panel, not "No sessions yet", while nothing has ever run', async () => {
+    stubSetup(() => json(setupWire(false)));
+    mountEmpty();
+    expect(await screen.findByText('Overlord is installed.')).toBeInTheDocument();
+    expect(screen.queryByText('No sessions yet')).toBeNull();
+  });
+  it('keeps "No sessions yet" once a session has run', async () => {
+    stubSetup(() => json(setupWire(true)));
+    mountEmpty();
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+  });
+  it('does not bring the panel back when the session that ran leaves the list', async () => {
+    let ever = false;
+    let reads = 0;
+    stubSetup(() => { reads += 1; return json(setupWire(ever)); });
+    const store = createFleetStore({ makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close(): void {} }) as unknown as WebSocket });
+    renderFleet(<FleetScreen store={store} />);
+    act(() => { store.setState({ conn: 'open', sessions: [], roster: TEST_ROSTER }); });
+    expect(await screen.findByText('Overlord is installed.')).toBeInTheDocument();
+    // A session appears (the person started one from the panel).
+    act(() => { store.setState({ conn: 'open', sessions: [session({ id: 'first-one', project: 'project-a', workdir: '/work/project-a' })], roster: TEST_ROSTER }); });
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+    // The session leaves the list while the server now says a session has run.
+    ever = true;
+    const readsBefore = reads;
+    act(() => { store.setState({ conn: 'open', sessions: [], roster: TEST_ROSTER }); });
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    await waitFor(() => expect(reads).toBeGreaterThan(readsBefore));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
+  });
+  // Fix round 2 (the merge queue's browser run): an empty block drawn before the read settles was replaced by the panel under
+  // a click on its New project door. While the read is in flight the list's loading cards stand instead, so whichever block
+  // the answer decides is the first and only one drawn.
+  it('draws the loading cards and no door while the first-run read is in flight, then one block with the New project door', async () => {
+    let settle: (r: Response) => void = () => undefined;
+    stubSetup(() => new Promise<Response>((done) => { settle = done; }) as unknown as Response);
+    mountEmpty();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getAllByRole('status', { name: 'Loading' })).toHaveLength(3);
+    expect(screen.queryByText('No sessions yet')).toBeNull();
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New project' })).toBeNull();
+    await act(async () => { settle(json(setupWire(false))); });
+    expect(await screen.findByText('Overlord is installed.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New project' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('status', { name: 'Loading' })).toHaveLength(0);
+  });
+  it('reads an answer that is not the wire as unavailable: the plain block, with its New project door', async () => {
+    stubSetup(() => json({}));
+    mountEmpty();
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'New project' })).toBeInTheDocument();
+  });
+  it.each([404, 500])('keeps "No sessions yet" when /api/setup answers %i', async (status) => {
+    stubSetup(() => json({ error: 'x' }, status));
+    mountEmpty();
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
   });
 });

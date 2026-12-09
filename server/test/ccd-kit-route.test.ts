@@ -47,6 +47,12 @@ const untouched = (): void => {
 
 describe('ws-add --route kit=<value> (the mint)', () => {
   it.each([['one entry', VALID], ['two entries, live', VALID2]])('%s: $REG/<id>.kit holds exactly the value', (_l, v) => {
+    // ws-add's spawn launches a live kit: the ccrc package and the store package it names must stand (`ccd-kit-live.test.ts`'s fixture).
+    const ccrcDir = path.join(h.home, '.cc-sessions', 'kit', 'ccrc');
+    fs.mkdirSync(path.join(ccrcDir, 'abcdef012345'), { recursive: true });
+    fs.writeFileSync(path.join(ccrcDir, 'current'), 'abcdef012345\n');
+    fs.writeFileSync(path.join(ccrcDir, 'abcdef012345', 'ccrc-launch-settings.json'), JSON.stringify({ hooks: { Stop: [] } }));
+    fs.mkdirSync(path.join(h.home, '.ccrc', 'kit', 'pkg-a@market-a', '1.2.0'), { recursive: true });
     const r = wsAdd(v);
     expect(r.status, r.out).toBe(0);
     expect(h.reg(ID, 'kit')).toBe(v);
@@ -75,6 +81,30 @@ describe('ws-add --route kit=<value> (the mint)', () => {
   });
 });
 
+describe('_route_valid kit has three answers (review 4464 A5)', () => {
+  it('rc 0 in the vocabulary, rc 1 not in it, rc 2 when the launch profiles cannot be read (absent, not JSON, not an object): never folded into rc 1', () => {
+    expect(h.sh(`_route_valid kit '${VALID}'; echo "rc=$?"`)).toBe('rc=0');
+    expect(h.sh(`_route_valid kit '${VALID.replace(':reviewer:', ':janitor:')}'; echo "rc=$?"`)).toBe('rc=1');
+    expect(h.sh(`_route_valid kit 'garbage'; echo "rc=$?"`)).toBe('rc=1');
+    fs.writeFileSync(path.join(h.home, 'not-json.json'), 'not json {');
+    fs.writeFileSync(path.join(h.home, 'an-array.json'), '[1,2]');
+    for (const f of ['$HOME/no-such.json', '$HOME/not-json.json', '$HOME/an-array.json']) {
+      expect(h.sh(`LAUNCH_PROFILES_JSON="${f}"; _route_valid kit '${VALID}'; echo "rc=$?"`), f).toBe('rc=2');
+      // a value that fails the shape never reaches the file: rc 1 whatever the file holds
+      expect(h.sh(`LAUNCH_PROFILES_JSON="${f}"; _route_valid kit 'garbage'; echo "rc=$?"`), f).toBe('rc=1');
+    }
+  });
+
+  it('ws-add --route kit= with the launch profiles unreadable dies naming them, not "bad value", and touches nothing', () => {
+    const r = shStatus(`LAUNCH_PROFILES_JSON="$HOME/no-such.json"; ${WS_ADD_REAL_SPAWN} CCD_WS_SLUG=quiet-mesa cmd_ws_add --no-rc --route 'kit=${VALID}' demo`);
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/launch profiles .*cannot be read/);
+    expect(r.out).not.toMatch(/bad value for kit/);
+    expect(r.out).not.toMatch(/subagent class list/);
+    untouched();
+  });
+});
+
 describe('ccd route refuses kit in every form', () => {
   const seedRow = (): void => {
     h.sh(`_reg_set ${ID} wrapper claude; _reg_set ${ID} uuid deadbeef-0000-4000-8000-000000000000; _reg_set ${ID} kit '${VALID}'`);
@@ -86,12 +116,30 @@ describe('ccd route refuses kit in every form', () => {
     expect(r.out).toMatch(/kit-mint-only/);
     expect(h.reg(ID, 'kit')).toBe(VALID);
   });
+
+  it('with the launch profiles unreadable it still dies kit-mint-only: `kit` never reaches `_route_valid`, so cmd_route\'s rc-2 arm names no kit (review 4491 F9)', () => {
+    seedRow();
+    const r = shStatus(`LAUNCH_PROFILES_JSON="$HOME/no-such.json"; cmd_route --session ${ID} --set 'kit=${VALID2}'`);
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/kit-mint-only/);
+    expect(r.out).not.toMatch(/launch profiles/);
+    expect(h.reg(ID, 'kit')).toBe(VALID);
+    // The live twin is `_route_argv_check`'s (the ws-add path, which mints a kit); cmd_route's own arm holds `profile` alone.
+    const arm = (fn: string): string[] => h.sh(`declare -f ${fn}`).split('\n').filter((l) => /^\s+\[\[ "\$f" == profile.*launch profiles/.test(l));
+    expect(arm('cmd_route')).toHaveLength(1);
+    expect(arm('cmd_route')[0]).not.toContain('kit');
+    expect(arm('_route_argv_check')).toHaveLength(1);
+    expect(arm('_route_argv_check')[0]).toContain('"$f" == kit');
+  });
 });
 
 describe('kit is mint-only: start and enable never write it, and a session never mints one (security review of the build)', () => {
   it.each([['start <id>', `cmd_start --route 'kit=${VALID2}' ${ID}`], ['start <wrapper> <project>', `cmd_start --route 'kit=${VALID2}' claude demo`]])(
     '%s --route kit=: kit-mint-only before any side effect, .kit unchanged', (_l, cmd) => {
-      h.sh(`_reg_set ${ID} wrapper claude; _reg_set ${ID} uuid deadbeef-0000-4000-8000-000000000000; _reg_set ${ID} kit '${VALID}'`);
+      // Kit W3 (open choice 3): `start <wrapper> <project>` takes `kit` when it CREATES the row, so this one names a row that stands
+      // (`claude-demo`, beside the `ID` row the one-positional form names); `ccd-kit-roles.test.ts` holds the creating form.
+      h.sh(`_reg_set ${ID} wrapper claude; _reg_set ${ID} uuid deadbeef-0000-4000-8000-000000000000; _reg_set ${ID} kit '${VALID}'
+            _reg_set claude-demo wrapper claude; _reg_set claude-demo uuid deadbeef-0000-4000-8000-000000000001`);
       const r = shStatus(cmd);
       expect(r.status).toBe(1);
       expect(r.out).toMatch(/kit-mint-only/);
@@ -110,5 +158,8 @@ describe('kit is mint-only: start and enable never write it, and a session never
 describe('ccd caps', () => {
   it('advertises kit-route-v1', () => {
     expect(h.sh('cmd_caps').split('\n')).toContain('kit-route-v1');
+  });
+  it('advertises kit-roles-v1 (Kit W3)', () => {
+    expect(h.sh('cmd_caps').split('\n')).toContain('kit-roles-v1');
   });
 });

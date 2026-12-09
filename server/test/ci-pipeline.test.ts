@@ -636,9 +636,45 @@ describe('ci.yml: modes, concurrency and the selection switch (design 2026-09-23
     expect(on).not.toMatch(/pull_request|merge_group/);
     expect(read(CI)).not.toMatch(/runs-on: macos/);
     expect(jobKey(job('macos'), 'if')).toContain("github.event_name != 'merge_group' && github.event_name != 'pull_request'");
-    // Dispatches coalesce: one group for every direct run, never cancelled.
+    // Dispatches on one ref coalesce, never cancelled (the group itself is pinned in the next case).
     expect(section(read(MACOS), 'concurrency')).toContain('cancel-in-progress: false');
-    expect(section(read(MACOS), 'concurrency')).toContain("github.workflow == 'macos' && 'main'");
+  });
+
+  it("macos.yml's group is keyed on the ref for a dispatch, so two branches' dispatches never replace each other, and a called run keeps a group of its own", () => {
+    // Found by run 4962: one group for every dispatch, with cancel-in-progress false, keeps one running and one
+    // pending run, and a newer dispatch replaces the pending one, so parallel branches' dispatches cancelled each
+    // other. The group is evaluated here for each kind of run, the way GitHub renders `format` and `&& ||`.
+    const g = /^ {2}group: (.*)$/m.exec(section(read(MACOS), 'concurrency'))?.[1] ?? '';
+    const m = /^ci-macos-\$\{\{ github\.workflow == 'macos' && (.+?) \|\| (format\(.+\)) \}\}$/.exec(g);
+    expect(m, `the group reads 'ci-macos-' + (direct ? A : B): ${g}`).not.toBeNull();
+    type Ctx = Record<string, string>;
+    const render = (expr: string, ctx: Ctx): string => {
+      const f = /^format\('([^']*)'((?:, [\w.]+)*)\)$/.exec(expr);
+      if (f) {
+        const args = f[2].split(', ').slice(1).map((a) => {
+          expect(a in ctx, `the context names ${a}`).toBe(true);
+          return ctx[a];
+        });
+        return f[1].replace(/\{(\d+)\}/g, (_, i: string) => args[Number(i)]);
+      }
+      const lit = /^'([^']*)'$/.exec(expr);
+      if (lit) return lit[1];
+      expect(expr in ctx, `the context names ${expr}`).toBe(true);
+      return ctx[expr];
+    };
+    const [, direct, called] = m!;
+    const dispatch = (ref: string): string =>
+      `ci-macos-${render(direct, { 'github.ref': ref, 'github.run_id': String(Math.random()) })}`;
+    const call = (runId: string): string =>
+      `ci-macos-${render(called, { 'github.ref': 'refs/heads/main', 'github.run_id': runId, 'inputs.tests': 'true', 'inputs.probe': 'true' })}`;
+    // Two branches' dispatches: two groups, so neither replaces the other's pending run.
+    expect(dispatch('refs/heads/ws/a')).not.toBe(dispatch('refs/heads/ws/b'));
+    // Two dispatches of one branch: one group, so they coalesce (and the run id does not split them).
+    expect(dispatch('refs/heads/ws/a')).toBe(dispatch('refs/heads/ws/a'));
+    // A dispatch on main and the daily run's call on main never share a group.
+    expect(dispatch('refs/heads/main')).not.toBe(call('4242'));
+    expect(call('4242')).not.toBe(call('4243'));
+    expect(section(read(MACOS), 'concurrency')).toContain('cancel-in-progress: false');
   });
 
   it('every job declares a deadline between 1 and 60 minutes (a call of a reusable workflow carries none: its jobs do)', () => {
@@ -681,7 +717,8 @@ describe('ci.yml: the map\'s inputs and outputs (design 2026-09-23 §5.3-§5.5)'
     // --map always names the fetch path, so select.mjs can say "no map restored at <path>" when none was fetched.
     // Outside the checkout (final review FR-4): a pull request can commit `.ci-cache/testmap.json` into the tree.
     expect(runScript(step(job('select'), 'Select'))).toContain('args=(--repo "$GITHUB_WORKSPACE" --event "$EVENT" --base "$BASE" --selection "$CCRC_SELECTION" --full-green "$FULL_GREEN" --map "$RUNNER_TEMP/ci-cache/testmap.json" --trace-list "$RUNNER_TEMP/ci-cache/traced.txt")\n');
-    expect(runScript(step(job('select'), 'Select'))).toContain('if [ -f "$RUNNER_TEMP/ci-cache/testtimes.json" ]; then args+=(--times "$RUNNER_TEMP/ci-cache/testtimes.json"); fi\n');
+    expect(runScript(step(job('select'), 'Select'))).toContain('if [ -f "$RUNNER_TEMP/ci-cache/testtimes.json" ]; then args+=(--times "$RUNNER_TEMP/ci-cache/testtimes.json"); fi\n'
+      + 'if [ -f "$RUNNER_TEMP/ci-cache/testtimes-macos.json" ]; then args+=(--macos-times "$RUNNER_TEMP/ci-cache/testtimes-macos.json"); fi\n');
     expect(step(job('select'), 'Hand the map to map-build')).toMatch(/^ {10}path: \|\n {12}\$\{\{ runner\.temp \}\}\/ci-cache\/testmap\.json\n {12}\$\{\{ runner\.temp \}\}\/ci-cache\/traced\.txt\n {12}\$\{\{ runner\.temp \}\}\/ci-cache\/testmap\.artifact$/m);
     // Handed over whenever anything is traced: a build needs the fetched map too, to tell news from old failures.
     expect(step(job('select'), 'Hand the map to map-build')).toMatch(/^ {8}if: steps\.select\.outputs\.trace != 'none'$/m);
@@ -758,6 +795,114 @@ describe('ci.yml: times-build reads a single-artifact pattern download too (D-67
     expect(r.status).toBe(1);
     expect(r.stdout).toContain('::error::no shard left a times.json');
     expect(r.argv, 'shards.mjs never ran').toBe('');
+  });
+});
+
+// D-9360, D-9361: the macOS shards record their own file times, macos.yml's times-macos-build merges them into
+// `testtimes-macos`, and both planners hand them to select.mjs.
+describe('macos.yml: the macOS shards record their times, and the plan reads them (D-9360)', () => {
+  const minutes = (block: string, indent: number): number => {
+    const m = new RegExp(`^ {${indent}}timeout-minutes: (\\d+)$`, 'm').exec(block);
+    expect(m, 'no timeout-minutes').not.toBeNull();
+    return Number(m![1]);
+  };
+  /** An upload-artifact `pattern:` as the anchored glob it is: `*` any run of characters, the rest literal. */
+  const globOf = (pattern: string): RegExp =>
+    new RegExp(`^${pattern.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+
+  it('the Test step\'s deadline is below the job\'s, so a long shard fails the step and is not cancelled', () => {
+    const jb = macJob('test-macos');
+    const stepMin = minutes(step(jb, 'Test'), 8);
+    expect(stepMin).toBeGreaterThan(0);
+    expect(stepMin, 'the setup and the upload must fit after a cut step').toBeLessThanOrEqual(minutes(jb, 4) - 10);
+  });
+
+  it('every shard keeps its times, whatever the Test step did, as macos-times-<shard>', () => {
+    const keep = step(macJob('test-macos'), 'Keep the durations');
+    expect(keep).toMatch(/^ {8}if: always\(\)$/m);
+    expect(keep).toMatch(/^ {8}uses: actions\/upload-artifact@v7$/m);
+    expect(keep).toMatch(/^ {10}name: macos-times-\$\{\{ matrix\.shard \}\}\n {10}path: \$\{\{ runner\.temp \}\}\/times\.json\n/m);
+  });
+
+  it('ci.yml\'s times-build pattern matches a Linux shard\'s upload and never a macOS one (D-9361)', () => {
+    // A called run uploads onto its caller's run, so the daily run carries both; a match would fold the Mac's times
+    // into the Linux durations.
+    const pattern = /^ {10}pattern: (\S+)\n {10}path: \$\{\{ runner\.temp \}\}\/times$/m.exec(job('times-build'))?.[1];
+    expect(pattern).toBe('times-*');
+    const linux = globOf(pattern!);
+    expect(linux.test('times-3')).toBe(true);
+    expect(linux.test('macos-times-3')).toBe(false);
+    const mac = /^ {10}pattern: (\S+)\n {10}path: \$\{\{ runner\.temp \}\}\/macos-times$/m.exec(macJob('times-macos-build'))?.[1];
+    expect(mac).toBe('macos-times-*');
+    expect(globOf(mac!).test('macos-times-3')).toBe(true);
+    expect(globOf(mac!).test('times-3')).toBe(false);
+  });
+
+  it('times-macos-build merges on a Mac, from the workspace root, whenever the tests ran, and publishes testtimes-macos', () => {
+    const b = macJob('times-macos-build');
+    expect(needs(b)).toEqual(['test-macos']);
+    expect(jobKey(b, 'if')).toBe("always() && (needs.test-macos.result == 'success' || needs.test-macos.result == 'failure')");
+    // The reports name files by their absolute path on the Mac; only a Mac's checkout makes them relative.
+    expect(jobKey(b, 'runs-on')).toMatch(/^macos-/);
+    expect(b, 'on any ref: the picker, not the job, is the trust gate').not.toMatch(/refs\/heads\/main/);
+    const merge = step(b, 'Merge the durations');
+    expect(merge, 'a working-directory would make every key server-relative').not.toMatch(/working-directory:/);
+    expect(runScript(merge)).toContain('if ! node .github/ci/shards.mjs times --out "$RUNNER_TEMP/ci-cache/testtimes-macos.json" "${reports[@]}"; then\n');
+    expect(step(b, 'Keep the durations as an artifact'))
+      .toMatch(/^ {10}name: testtimes-macos\n {10}path: \$\{\{ runner\.temp \}\}\/ci-cache\/testtimes-macos\.json\n {10}if-no-files-found: warn\n {10}retention-days: 14$/m);
+  });
+
+  it('the durations stay outside the gate: nothing in times-macos-build can red the call full-suite needs', () => {
+    // The coordinator's ruling (2026-12-04): a timing artifact never blocks full-suite or a stable promotion.
+    const b = macJob('times-macos-build');
+    expect(jobKey(b, 'continue-on-error'), 'a failed step would red the macos call').toBe('true');
+    expect(runScript(step(b, 'Merge the durations')), 'the merge warns, it never fails').not.toMatch(/exit [1-9]|::error::/);
+    expect(step(b, 'Keep the durations as an artifact')).not.toMatch(/if-no-files-found: error/);
+  });
+
+  it('the merge reads both download layouts, as times-build does (D-6740), and warns rather than fails', () => {
+    const run = (layout: Record<string, string>, node = 'printf "%s\\n" "$@" > "$NODE_LOG"') => {
+      const ws = mkTmp('ccrc-ci-mtimes-');
+      const rt = join(ws, 'rt');
+      mkdirSync(join(rt, 'macos-times'), { recursive: true });
+      for (const [rel, body] of Object.entries(layout)) {
+        mkdirSync(path.dirname(join(rt, 'macos-times', rel)), { recursive: true });
+        writeFileSync(join(rt, 'macos-times', rel), body);
+      }
+      const bin = fakeBin({ node });
+      const log = join(ws, 'node.log');
+      const r = runStep(step(macJob('times-macos-build'), 'Merge the durations'), ws, { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: rt, NODE_LOG: log });
+      return { status: r.status, stdout: r.stdout, argv: existsSync(log) ? readFileSync(log, 'utf8') : '', rt };
+    };
+    const head = (rt: string): string => `.github/ci/shards.mjs\ntimes\n--out\n${rt}/ci-cache/testtimes-macos.json\n`;
+    const one = run({ 'times.json': '{}' });
+    expect(one.status, one.stdout).toBe(0);
+    expect(one.argv).toBe(`${head(one.rt)}${one.rt}/macos-times/times.json\n`);
+    const two = run({ 'times.json': '{}', 'macos-times-1/times.json': '{}', 'macos-times-2/times.json': '{}' });
+    expect(two.status, two.stdout).toBe(0);
+    expect(two.argv).toBe(`${head(two.rt)}${two.rt}/macos-times/macos-times-1/times.json\n${two.rt}/macos-times/macos-times-2/times.json\n`);
+    const none = run({ 'macos-times-1/other.json': '{}' });
+    expect(none.status, 'no report is a warning, never a red call').toBe(0);
+    expect(none.stdout).toContain('::warning::no macOS shard left a times.json');
+    expect(none.argv, 'shards.mjs never ran').toBe('');
+    // shards.mjs refusing a report (one it cannot make relative) is a warning too.
+    const refused = run({ 'macos-times-1/times.json': '{}' }, 'printf "%s\\n" "$@" > "$NODE_LOG"; exit 1');
+    expect(refused.status, refused.stdout).toBe(0);
+    expect(refused.stdout).toContain('::warning::the macOS durations could not be merged');
+    expect(refused.argv).toBe(`${head(refused.rt)}${refused.rt}/macos-times/macos-times-1/times.json\n`);
+  });
+
+  it('a direct run\'s plan fetches testtimes-macos beside testtimes and hands it to select', () => {
+    const b = macJob('plan');
+    const fetch = runScript(step(b, 'Fetch the newest trusted durations'));
+    expect(fetch).toContain('for name in testtimes testtimes-macos; do\n');
+    expect(fetch).toContain('node .github/ci/main-artifact.mjs --repo "$REPO" --repo-id "$REPO_ID" --name "$name")\n');
+    expect(fetch).toContain('gh run download "$run_id" --repo "$REPO" -n "$name" -D "$RUNNER_TEMP/ci-cache" ||');
+    expect(runScript(step(b, 'Select'))).toBe(
+      'args=(--repo "$GITHUB_WORKSPACE" --event workflow_dispatch --input-mode full --selection enforce --full-green false)\n'
+      + 'if [ -f "$RUNNER_TEMP/ci-cache/testtimes.json" ]; then args+=(--times "$RUNNER_TEMP/ci-cache/testtimes.json"); fi\n'
+      + 'if [ -f "$RUNNER_TEMP/ci-cache/testtimes-macos.json" ]; then args+=(--macos-times "$RUNNER_TEMP/ci-cache/testtimes-macos.json"); fi\n'
+      + 'node .github/ci/select.mjs "${args[@]}"\n');
   });
 });
 
@@ -856,10 +1001,10 @@ describe('ci.yml: maps and durations come ONLY from trusted main artifacts (ruli
     expect(fetch).toContain('echo "$artifact_id" > "$RUNNER_TEMP/ci-cache/$name.artifact"\n');
   });
 
-  it('select fetches the newest trusted testmap and testtimes (main-artifact.mjs) and downloads them', () => {
+  it('select fetches the newest trusted testmap, testtimes and testtimes-macos (main-artifact.mjs) and downloads them', () => {
     const st = step(job('select'), 'Fetch the newest trusted map and durations');
     const s = runScript(st);
-    expect(s).toContain('for name in testmap testtimes; do');
+    expect(s).toContain('for name in testmap testtimes testtimes-macos; do');
     expect(s).toContain('node .github/ci/main-artifact.mjs --repo "$REPO" --repo-id "$REPO_ID" --name "$name"');
     expect(s).toContain('gh run download "$run_id" --repo "$REPO" -n "$name" -D "$RUNNER_TEMP/ci-cache"');
     // Run it with fakes: node answers run 77 / artifact 5 for testmap and nothing for testtimes; gh "downloads".
@@ -1231,10 +1376,11 @@ describe('ci.yml: the full-suite verdict and the legs it runs (design 2026-09-23
     // `continue-on-error: true` on the step (all three measured).
     const list = 'echo "$FILES" | tr \' \' \'\\n\' > "$RUNNER_TEMP/tests.txt"\n';
     const run = 'CCRC_TEST_LIST="$RUNNER_TEMP/tests.txt" ./node_modules/.bin/vitest run --config vitest.select.config.ts ${VITEST_SHARD:+--shard=$VITEST_SHARD} --maxWorkers="$WORKERS"';
-    // The shard also records each file's whole wall time (hooks and collection included) for the next plan.
-    expect(runScript(step(job('server-shard'), 'Test'))).toBe(
-      `${list}CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" ${run} --reporter=default --reporter=../.github/ci/file-times-reporter.mjs\n`);
-    expect(runScript(step(macJob('test-macos'), 'Test'))).toBe(`${list}${run}\n`);
+    // The shard also records each file's whole wall time (hooks and collection included) for the next plan; a macOS
+    // shard records its own for the macOS plan (D-9360).
+    const timed = `${list}CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" ${run} --reporter=default --reporter=../.github/ci/file-times-reporter.mjs\n`;
+    expect(runScript(step(job('server-shard'), 'Test'))).toBe(timed);
+    expect(runScript(step(macJob('test-macos'), 'Test'))).toBe(timed);
     for (const id of ['server-shard', 'test-macos']) {
       const jb = id === 'test-macos' ? macJob : job;
       const st = step(jb(id), 'Test');
@@ -1691,8 +1837,10 @@ describe('ci.yml: the browser leg (native Docs reader spec 2026-10-01 §5.7)', (
     // 1,211 s in the ten merge-queue runs created from 00:17Z to 01:58Z on 2026-11-25 and was cancelled twice at the
     // 20-minute limit while its tests still passed, with the file-time table 36 files behind and one file grown from
     // 360 s to 870 s. The count is a measured choice, and so is the limit (D-9055): a change to either is a deliberate
-    // edit with new times in the job's comment.
-    expect(Number(total), 'the browser leg runs as four shards (D-9026)').toBe(4);
+    // edit with new times in the job's comment. FIVE (Overlord wave 349): at four, a green queue run's fourth shard took
+    // 25.2 minutes of tests and the next run's was cancelled at 30 with every finished file green, the table 48 of 165
+    // files behind; refreshed and split in five, a shard simulates at about 875 s, the Docs drawer's own floor.
+    expect(Number(total), 'the browser leg runs as five shards (Overlord wave 349)').toBe(5);
     expect(b).toMatch(/^ {6}fail-fast: false$/m);
   });
 

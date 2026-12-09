@@ -1,15 +1,15 @@
 // The programme page's Runs section and its head's Resume at every width (the runs rebuild, Task 19, D-8075; spec 2026-11-04
-// §8.5, §9.5, o8), in a real Chrome over the production build: 360, 390, 1280, 1470 and 1920 wide, both skins, both themes.
+// §8.5, §9.5), in a real Chrome over the production build: 360, 390, 1280, 1470 and 1920 wide, both skins, both themes.
 // jsdom cannot lay a column out, so what the page FITS is measured here: no sideways page scroll, no row wider than its box,
-// Resume and the closed-waves fold at the tap floor, and the columns of o8, as WM4 amended them (D-8823): under 900 everything
-// stacks (Goals, Work, Waiting on you, then Runs); from 900 Goals and Work share the first column, and Waiting on you heads the
-// other, above Runs. This fixture's plan answers no work, so no Work card is drawn; `programme-work-page.browser.test.ts` draws it
-// and measures it. Names are neutral.
+// Resume and the closed-waves fold at the tap floor. Since desktop polish wave 234 (spec 2026-12-03 §2) the page is a header
+// and three tabs, so the columns of o8 are gone: the header's counters, Refresh and the tabs sit at the tap floor, the tabs
+// sit under the header, and the Runs section is the Runs & claims tab's panel, opened by its tab. This fixture's plan answers
+// no work; `programme-work-page.browser.test.ts` draws the Work map and measures it. Names are neutral.
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/programme-page.browser.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type DistServer } from './app';
 import { expectStampedTheme } from './stampedTheme';
@@ -91,16 +91,21 @@ for (const width of WIDTHS) {
   for (const skin of SKINS) {
     for (const theme of THEMES) {
       describe(`the programme page, ${skin} ${theme} at ${width}px`, () => {
-        it('fits its rows, keeps Resume and the fold at the tap floor, and lays the columns by o8', async () => {
+        it('fits its rows, keeps the header, the tabs, Resume and the fold at the tap floor, and opens Runs by its tab', async () => {
           const { ctx, page, errors } = await openApp(browser!, { skin, theme, width }, FIXTURE);
           try {
+            // The page's clock is the fixture's: "last seen 40m ago" is read against NOW, so a run that crosses a minute boundary
+            // after the module loaded (the 1920 cases run last) cannot read "41m" (review 4952 F1b).
+            await page.clock.setFixedTime(NOW);
             await page.goto(`${server!.origin}/programmes/prog-a`);
             await expectStampedTheme(page, theme);
-            await page.locator('[data-testid="programme-runs"] li.run-row').first().waitFor({ timeout: 30_000 });
+            await page.getByRole('tab', { name: /^Runs & claims/ }).click();
+            // Since wave 235 the Runs section is the tab's table: live rows `li.prc-row`, closed ones in the Finished fold.
+            await page.locator('[data-testid="programme-runs"] li.prc-row').first().waitFor({ timeout: 30_000 });
             await page.locator('[data-testid="programme-facts"] .pv-resume').waitFor({ timeout: 30_000 });
-            await page.locator('[data-fold="closed"] .programme-fold-toggle').waitFor({ timeout: 30_000 });
-            await page.locator('[data-fold="closed"] .programme-fold-toggle').click();
-            await page.locator('[data-fold="closed"] .rf-row').first().waitFor({ timeout: 30_000 });
+            await page.locator('[data-testid="programme-runs"] .prc-fold').waitFor({ timeout: 30_000 });
+            await page.locator('[data-testid="programme-runs"] .prc-fold').click();
+            await page.locator('[data-testid="programme-runs"] .prc-fold-body li.prc-row').first().waitFor({ timeout: 30_000 });
             const m = await page.evaluate(() => {
               const probe = document.createElement('div');
               probe.style.cssText = 'position:absolute;visibility:hidden;min-height:var(--tap-min);width:1px';
@@ -108,20 +113,23 @@ for (const width of WIDTHS) {
               const tap = probe.getBoundingClientRect().height;
               probe.remove();
               const box = (sel: string): DOMRect => document.querySelector(sel)!.getBoundingClientRect();
-              const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] li.run-row, [data-testid="programme-runs"] .rf-row')]
+              const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] li.prc-row')]
                 .map((li) => ({ overflow: li.scrollWidth - li.clientWidth, right: li.getBoundingClientRect().right, left: li.getBoundingClientRect().left }));
               // D-8285: each heartbeat inside its own row's box, its word whole.
-              const seen = [...document.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] li.run-row .run-seen')].map((el) => {
-                const row = el.closest('li.run-row')!.getBoundingClientRect();
+              const seen = [...document.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] li.prc-row .prc-seen')].map((el) => {
+                const row = el.closest('li.prc-row')!.getBoundingClientRect();
                 const r = el.getBoundingClientRect();
                 return { text: el.textContent ?? '', quiet: el.dataset['quiet'], inside: r.left >= row.left - 1 && r.right <= row.right + 1 };
               });
-              const goals = box('.pv-main > .pv-card'), waiting = box('.pv-side > section[aria-label="Waiting on you"]'), runs = box('[data-testid="programme-runs"]');
+              const heights = (sel: string): number[] => [...document.querySelectorAll<HTMLElement>(sel)].map((el) => el.getBoundingClientRect().height);
+              const head = box('.ph-head'), tabs = box('[role="tablist"]'), panel = box('[role="tabpanel"]');
+              const wide = [...document.querySelectorAll<HTMLElement>('.ph-head, [role="tablist"], [role="tabpanel"]')]
+                .map((el) => el.getBoundingClientRect().right).filter((r) => r > innerWidth + 1);
               return {
                 tap, vw: innerWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth, rows,
-                resume: box('[data-testid="programme-facts"] .pv-resume').height, fold: box('[data-fold="closed"] .programme-fold-toggle').height,
-                goals: { l: goals.left, r: goals.right, t: goals.top, b: goals.bottom }, waiting: { l: waiting.left, r: waiting.right, t: waiting.top, b: waiting.bottom },
-                runs: { l: runs.left, r: runs.right, t: runs.top },
+                resume: box('[data-testid="programme-facts"] .pv-resume').height, fold: box('[data-testid="programme-runs"] .prc-fold').height,
+                counters: heights('.ph-counter'), tabs: heights('[role="tab"]'), refresh: box('.ph-refresh').height,
+                order: { headB: head.bottom, tabsT: tabs.top, tabsB: tabs.bottom, panelT: panel.top }, wide,
                 rowCount: rows.length, seen,
               };
             });
@@ -136,17 +144,14 @@ for (const width of WIDTHS) {
             expect(m.seen.find((x) => x.quiet === 'true')?.text).toBe('last seen 3h ago · quiet');
             for (const x of m.seen) expect(x.inside, `${x.text} inside its row`).toBe(true);
             expect(m.resume, 'Resume at the tap floor').toBeGreaterThanOrEqual(m.tap - 1);
-            expect(m.fold, 'the closed waves fold at the tap floor').toBeGreaterThanOrEqual(m.tap - 1);
-            // Runs sits under Waiting on you in one column, always: the right column from 900, the stack below it.
-            expect(Math.abs(m.runs.l - m.waiting.l), 'Runs is in Waiting on you\'s column').toBeLessThanOrEqual(1);
-            expect(m.runs.t, 'Runs sits under Waiting on you').toBeGreaterThanOrEqual(m.waiting.b - 1);
-            if (width > 900) {
-              expect(m.waiting.l, 'Waiting on you is the other column').toBeGreaterThanOrEqual(m.goals.r - 1);
-              expect(Math.abs(m.waiting.t - m.goals.t), 'Waiting on you heads its column, level with Goals').toBeLessThanOrEqual(1);
-            } else {
-              expect(m.waiting.t, 'Waiting on you stacks after Goals').toBeGreaterThanOrEqual(m.goals.b - 1);
-              expect(Math.abs(m.waiting.l - m.goals.l), 'in the same column').toBeLessThanOrEqual(1);
-            }
+            expect(m.fold, 'the Finished fold at the tap floor').toBeGreaterThanOrEqual(m.tap - 1);
+            // The header, then the tabs, then the one panel, each inside the window; every control at the tap floor.
+            expect(m.counters, 'the four counters').toHaveLength(4);
+            for (const h of [...m.counters, ...m.tabs, m.refresh]) expect(h, 'a header control or tab at the tap floor').toBeGreaterThanOrEqual(m.tap - 1);
+            expect(m.tabs, 'three tabs').toHaveLength(3);
+            expect(m.order.tabsT, 'the tabs sit under the header').toBeGreaterThanOrEqual(m.order.headB - 1);
+            expect(m.order.panelT, 'the panel sits under the tabs').toBeGreaterThanOrEqual(m.order.tabsB - 1);
+            expect(m.wide, 'nothing ends past the window').toEqual([]);
             expect(errors.filter((e) => !e.includes('Transition was skipped'))).toEqual([]);
           } finally {
             await ctx.close();

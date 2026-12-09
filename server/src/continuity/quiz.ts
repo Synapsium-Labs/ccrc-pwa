@@ -300,9 +300,10 @@ export function quizWaitingStreakOf(i: {
 export const QUIZ_SINGLE_REPORT_KIND = 'ccrc-history-quiz-single-report';
 export const QUIZ_SINGLE_REPORT_V = 1;
 /** The report's fields, one by one (the plan's §4): the door refuses any other key, so a comparison figure (a lift, a delta, a
- *  verdict, a PASS) can never ride in. */
+ *  verdict, a PASS) can never ride in. `start_mode` (run 4809, fix round 1, M1: the mode step 0b started in) is the one field a
+ *  report may leave out, as one from before it does. */
 export const QUIZ_SINGLE_REPORT_KEYS = [
-  'kind', 'v', 'measured_ms', 'arm', 'pilot', 'settings_mode', 'frozen_sha256', 'n_questions', 'n_families', 'counts', 'share',
+  'kind', 'v', 'measured_ms', 'arm', 'pilot', 'settings_mode', 'start_mode', 'frozen_sha256', 'n_questions', 'n_families', 'counts', 'share',
   'interval', 'judge_model', 'ccrc_release', 'claude_code_versions', 'steer_armed', 'agents_on_armed', 'inputs',
 ] as const;
 /** The settings modes the single-arm setup takes, explicitly (OQ1 as restated). */
@@ -394,6 +395,10 @@ export function quizRecordVerdict(i: {
   if (b['pilot'] !== QUIZ_PILOT_SKIPPED) return no('pilot', 'pilot is skipped-by-ruling');
   const mode = b['settings_mode'];
   if (typeof mode !== 'string' || !(QUIZ_SETTINGS_MODES as readonly string[]).includes(mode)) return no('settings_mode', 'settings_mode is restricted or fallback');
+  const start = b['start_mode'];
+  if (start !== undefined && (typeof start !== 'string' || !(QUIZ_SETTINGS_MODES as readonly string[]).includes(start))) {
+    return no('start_mode', 'start_mode, when present, is restricted or fallback');
+  }
   const iv = asObject(b['interval']);
   if (iv === null || iv['ci'] !== QUIZ_BOOTSTRAP.ci || iv['method'] !== QUIZ_BOOTSTRAP.method || iv['B'] !== QUIZ_BOOTSTRAP.B) {
     return no('interval', `the interval is the bootstrap's (ci ${QUIZ_BOOTSTRAP.ci}, ${QUIZ_BOOTSTRAP.method}, B ${QUIZ_BOOTSTRAP.B})`);
@@ -451,8 +456,9 @@ export function quizRecordVerdict(i: {
  *  invariant monitor's items share). */
 export const QUIZ_ITEM_PROGRAMME = OVERLORD_ITEM_PROGRAMME;
 
-/** THE RECORD PATH'S GATE (ask 434; slug quiz-item-waits-for-the-record-path). The weekly item asks the operator to run the
- *  quiz and record it with `ccrc quiz-record`; while that verb and its door were absent the lane raised nothing. They ship
+/** THE RECORD PATH'S GATE (ask 434; slug quiz-item-waits-for-the-record-path). The weekly item once asked the operator to run
+ *  the quiz and record it with `ccrc quiz-record` (since run 4809 it only says what blocks the unattended run); while that
+ *  verb and its door were absent the lane raised nothing. They ship
  *  now (`quizRoutes.ts`, plan `2026-11-17-overlord-quiz-record.md` Task 8), so this is true, and
  *  `continuity-quiz-lane.test.ts` pins the two together. */
 export const QUIZ_RECORD_READY: boolean = true;
@@ -461,52 +467,126 @@ export const QUIZ_RECORD_READY: boolean = true;
  *  the week's start, so a week with no confirmed run by then is one it could not finish on its own. */
 export const QUIZ_UNATTENDED_GRACE_DAYS = 3;
 
-/** The item's words: what, how and why, the four conditions of the W0-28 ruling among them (its third superseded by the
- *  operator's ruling of 2026-11-22: ccrc's weekly timer runs the driver, and the operator may still run it by hand). Before a
- *  baseline exists the title says this run is the baseline. */
-export function quizItemText(weekKey: string, baselineExists: boolean, pendingWaits = false): { readonly title: string; readonly why: string; readonly how: readonly string[] } {
-  // The lane keys "once a week" on this exact title (`ledgersStore.ts#itemRaisedWithTitle`; `operator_items` has no other key
-  // for a plain item), so rewording it mid-week raises that week's item a second time (review 2121 F6).
-  const title = baselineExists
-    ? `Run this week's replay quiz (${weekKey})`
-    : `Run this week's replay quiz: the baseline (${weekKey})`;
-  const why = 'What: one run of the history programme\'s replay quiz over live coordinator families, recall on, no A/B window, '
-    + 'with the same questions, judge, judge model and scoring every week. Why: the scores show whether recall holds or drifts '
-    + 'over weeks (Overlord C52), and M13 compares later runs with the baseline. ccrc\'s weekly unattended run '
-    + '(ccd-quiz-weekly.timer on the fleet box) runs, records and confirms it on its own; this item is raised only when no run is '
-    + `confirmed ${QUIZ_UNATTENDED_GRACE_DAYS} days into the week. `
+/** Run 4809 (the operator's words of 2026-12-03 on two weekly "run the quiz" items: "you should be able to run and get replay
+ *  quiz results without me"): the words a tick of the unattended run stops on when it is PHYSICALLY blocked, each with what
+ *  blocks it, in the operator's words. Every other stop is the runner's to cure (it retries every six hours, and a closed week
+ *  is reopened on a changed key), so the lane raises an item for these alone, and the item says what blocks the run, never
+ *  that the operator should run it. */
+// Fix round 2, F3 (call 3181): each reason is true on every runner path that posts its word. `no-room`: a started week's own
+// account has no room it can measure (over the threshold, or a stale reading), or, before a week starts, no account the quiz
+// may use has room, or each one with room refused it. `no-account-admitted`: the roster cannot be read, names no eligible
+// account, or each eligible account with room refused the setup.
+export const QUIZ_BLOCKED_WORDS = {
+  'no-room': 'the account this week\'s run needs has no weekly room it can measure; before a week starts, none of the accounts '
+    + 'the quiz may use has, or each one with room refused it',
+  'no-account-admitted': 'the roster cannot be read, or no roster account is eligible for the quiz (an upstream or generated lane, '
+    + 'not hidden, switched on) and admits it',
+  'history-store-absent': 'the history store is absent on the fleet box',
+  'store-unreadable': 'the history store on the fleet box cannot be read',
+} as const;
+export type QuizBlockedWord = keyof typeof QUIZ_BLOCKED_WORDS;
+export const isQuizBlockedWord = (w: string | null): w is QuizBlockedWord => w !== null && Object.hasOwn(QUIZ_BLOCKED_WORDS, w);
+
+/** The unattended run's setup acts: they post their tick with no week of its own (the week is not chosen yet), and a latched
+ *  setup refusal (`history-store-absent` from the headless act, a setup-time `no-account-admitted` from the setup act) holds for
+ *  the rest of that ISO week. The lane counts such a tick for this week when it was posted inside it (`quizLaneVerdict`). */
+export const QUIZ_SETUP_ACTS = Object.freeze(['setup', 'source', 'freeze', 'marker', 'headless'] as const);
+
+/** The item's title for a week. The lane keys "once a week" on this exact title (`ledgersStore.ts#itemRaisedWithTitle`;
+ *  `operator_items` has no other key for a plain item), so it names the week and nothing that can change inside it (review
+ *  2121 F6). */
+export const quizBlockedTitle = (weekKey: string): string => `The weekly replay quiz is blocked (${weekKey})`;
+/** Every title the lane ever raised a quiz item under: today's, and the two "run this week's quiz" titles of the lane before
+ *  run 4809. The settle pass closes an open item under any of them; nothing raises the older two any more. */
+const QUIZ_ITEM_TITLE_RES = [/^The weekly replay quiz is blocked \(\d{4}-W\d{2}\)$/, /^Run this week's replay quiz(?:: the baseline)? \(\d{4}-W\d{2}\)$/] as const;
+export const isQuizItemTitle = (title: string): boolean => QUIZ_ITEM_TITLE_RES.some((re) => re.test(title));
+
+/** The store words on a week's own tick (ask 973 with F1, run 4809 fix round 1; fix round 2, F2, call 3181). The lane raises
+ *  only after the grace days, and by then a store that stayed unreadable has usually spent the week's one fresh attempt (the
+ *  runner decides `attempts-spent` first), so the sentence promises no retry: it says what the runner may do at most, and that
+ *  a spent week stays closed. True whether this tick is the first refusal or the closed week's done tick. */
+const QUIZ_STORE_NEXT = 'The run opens at most one fresh attempt a week on its own: after an attempt that stopped before it ran '
+  + 'anything, or when a new build or release changes what it runs. Once that is spent, this week stays closed. The next week '
+  + 'starts by itself once the store reads again';
+/** What the item says of what happens next, true for the path the tick took. A refused setup tick (no week of its own: the
+ *  runner's setup acts) is latched for the rest of its ISO week, so that week is closed and only the next one starts by itself.
+ *  Any other tick, a waiting setup tick included, is retried: `no-room` and `no-account-admitted` every six hours (a week already
+ *  started stays on its own account; one not started yet may start on any account the quiz may use that has room), and a store
+ *  word names both of its paths (QUIZ_STORE_NEXT), never promising that this week resumes. */
+const QUIZ_BLOCKED_NEXT: Record<QuizBlockedWord, string> = {
+  'no-room': 'It retries every six hours on its own. A week whose run has already started stays on its own account and resumes when '
+    + 'that account has room it can measure; a week that has not started yet starts on any account the quiz may use that has room '
+    + 'and admits it',
+  'no-account-admitted': 'It retries every six hours on its own and goes on once the roster reads and one account on it is eligible '
+    + 'and admits the run',
+  'history-store-absent': QUIZ_STORE_NEXT,
+  'store-unreadable': QUIZ_STORE_NEXT,
+};
+const QUIZ_BLOCKED_NEXT_SETUP = 'Its setup stopped on this for the rest of this ISO week, so this week is closed, and the next week starts by '
+  + 'itself once this clears';
+
+/** The item's words for a blocked week: what blocks the run (the tick's word, its reason and the runner's detail), what happens
+ *  next on the path the tick took (`setup`: a setup act's refused tick, latched, which closes the week), and what clears each block. It
+ *  never asks the operator to run the quiz. */
+export function quizBlockedItemText(weekKey: string, tick: { readonly word: QuizBlockedWord; readonly detail: string | null; readonly setup: boolean },
+  baselineExists: boolean, pendingWaits = false): { readonly title: string; readonly why: string; readonly how: readonly string[] } {
+  const why = `ccrc's weekly unattended replay quiz (ccd-quiz-weekly.timer on the fleet box) is blocked this week: ${QUIZ_BLOCKED_WORDS[tick.word]}`
+    + `${tick.detail === null ? '' : ` (${tick.detail})`}. ${tick.setup ? QUIZ_BLOCKED_NEXT_SETUP : QUIZ_BLOCKED_NEXT[tick.word]}; `
+    + 'nothing else waits on you. '
     + (baselineExists
-      ? 'The baseline is recorded; this run is one more point beside it.'
-      : 'No baseline is recorded yet: this run becomes it if every W1a shadow lane is still in shadow when it is confirmed, and '
-        + 'no W1a lane can go live until it exists.')
-    + ' Nothing waits on this week\'s run but the record itself.';
-  // The text is fixed when the lane raises the item (review 2449 F2, ruled: raise-time text is enough), so it always says what
-  // to do with a run recorded later in the week, and says exactly that one waits when one does at raise time.
-  const waiting = pendingWaits
-    ? 'A recorded run is waiting for your Confirm or Discard on the Shadow lanes card (Settings, Automation, Shadow lanes): '
-      + 'a pending run does not count, so this week stays open until you rule on it or record another.'
-    : 'If you recorded a run this week, Confirm or Discard it on the Shadow lanes card (Settings, Automation, Shadow lanes): '
-      + 'a pending run does not count, so this week stays open until you rule on it.';
+      ? 'The baseline is recorded; this week\'s run is one more point beside it.'
+      : 'No baseline is recorded yet, and no W1a lane can go live until one is.');
+  const clears: Record<QuizBlockedWord, string> = {
+    'no-room': 'It clears when the account the week runs on has room again, on a fresh limits reading; a week that has not started '
+      + 'yet can also start on another account the quiz may use (an upstream or generated lane, not hidden, switched on).',
+    'no-account-admitted': 'It clears when the roster reads and one account on it is eligible (an upstream or generated lane, not '
+      + 'hidden, with its lane switched on) and admits the run.',
+    'history-store-absent': 'It clears when the history store is back; doctor\'s history line on the fleet box says what it found.',
+    'store-unreadable': 'It clears when the history store reads again; doctor\'s history line on the fleet box says why it does not.',
+  };
   const how = [
-    waiting,
-    'See why the unattended run stopped on the same card, which shows its last word. Most stops cure themselves at its next '
-      + 'tick (a usage limit, no account with weekly room); a word that needs you names what, and doctor\'s quiz line on the '
-      + 'fleet box says more. Once the cause is gone, its next tick resumes the week.',
-    'To run it by hand instead: on the fleet box, in your own shell, never in a session\'s pane and never while a W2 window is '
-      + 'open, run history\'s single-arm quiz as its runbook says (quiz-record-runbook.md, in the Overlord programme\'s docs): '
-      + 'each week, arms (it runs step 0b\'s probes first and stops if one fails), judge and report, with node --no-warnings '
-      + '~/ccrc/deploy/history-quiz-single.mjs.',
-    `Record a hand run from the same shell, within ${QUIZ_RECORD_MAX_AGE_DAYS} days of the arms run: ccrc quiz-record --report <file> --sha <hex>, with `
-      + 'the week\'s single-report.json and the sha report printed. It refuses inside a session and a pane, and records the run '
-      + 'as pending. Then, on the card, find the pending run whose report sha starts as report and ccrc quiz-record printed, '
-      + 'and press Confirm, or Discard if it should not count; discard any run you did not record. Only a confirmed run counts: '
-      + 'the first one confirmed while every W1a lane is in shadow becomes the baseline.',
-    'The conditions this record keeps: the history store is opened read-only, and no session runs a writing form of `ccrc '
-      + 'history`; no history marker is written but headless-on, once, by the unattended run, listing exactly the frozen '
-      + 'families (steer, agents-on and the rest stay yours); the driver runs on ccrc\'s weekly timer, or by your hand; and the '
-      + 'baseline is never a W2 result, a PASS or a measured benefit of recall: a row holds the score and its interval only.',
+    clears[tick.word],
+    'The Shadow lanes card (Settings, Debug, Shadow lanes) shows the run\'s last word, and doctor\'s quiz line on the fleet box '
+      + 'says more. This item closes itself once a run is confirmed or the week ends.',
+    ...(pendingWaits ? ['A recorded run is waiting for your Confirm or Discard on the same card: a pending run does not count.'] : []),
   ];
-  return { title, why, how };
+  return { title: quizBlockedTitle(weekKey), why, how };
+}
+
+/** The newest confirmed run, as the settle pass reads it: its id, report sha, whether it is the baseline, and when it was
+ *  confirmed (its ruling's time, else its record's). */
+export interface QuizConfirmedRun {
+  readonly id: number; readonly reportSha: string; readonly baseline: boolean; readonly at: number;
+  /** When the run was recorded: the week it belongs to (`utcIsoWeek(recordedAt)`), whatever week it was ruled in. */
+  readonly recordedAt: number;
+}
+/** The ISO week key every quiz title carries in its closing parentheses (the blocked title and both older titles). */
+const QUIZ_ITEM_WEEK_RE = /\((\d{4}-W\d{2})\)$/;
+const QUIZ_BLOCKED_TITLE_RE = QUIZ_ITEM_TITLE_RES[0];
+/** Run 4809: the open quiz items the lane closes, with the note each carries. Two rules, each item settled once (the first wins):
+ *  (1) a confirmed run: every open item ccrc raised on the quiz's programme under a quiz title (isQuizItemTitle) at or before
+ *  the newest confirmed run, and of that run's ISO week or an earlier one (a run recorded in week N never closes week N+1's
+ *  item, even one raised before the run was ruled), citing that run (the baseline when it is it, so the first confirmed baseline
+ *  closes every "run the quiz" item standing); (2) a week that ended: every open blocked-title item (that title only, never the
+ *  older "run this week's quiz" titles) of a week earlier than `nowWeekKey`, with or without a confirmed run, since its block
+ *  belonged to its week and the next week's run starts by itself. ISO week keys compare as strings. Pure. */
+export function quizItemsToSettle(open: readonly { readonly id: number; readonly title: string; readonly raisedBy: string; readonly raisedAt: number }[],
+  latest: QuizConfirmedRun | null, nowWeekKey: string): { readonly id: number; readonly note: string }[] {
+  const runWeek = latest === null ? null : utcIsoWeek(latest.recordedAt).key;
+  const confirmedNote = latest === null ? '' : `Closed by ccrc: replay quiz run ${latest.id} (report sha ${latest.reportSha.slice(0, QUIZ_SHA_PREFIX)}) was confirmed`
+    + `${latest.baseline ? ' and is the baseline' : ''}, so nothing is left to do here.`;
+  const moves: { id: number; note: string }[] = [];
+  for (const i of open) {
+    if (i.raisedBy !== 'ccrc' || !isQuizItemTitle(i.title)) continue;
+    const itemWeek = QUIZ_ITEM_WEEK_RE.exec(i.title)?.[1] ?? null;
+    if (latest !== null && runWeek !== null && i.raisedAt <= latest.at && itemWeek !== null && itemWeek <= runWeek) {
+      moves.push({ id: i.id, note: confirmedNote });
+    } else if (QUIZ_BLOCKED_TITLE_RE.test(i.title) && itemWeek !== null && itemWeek < nowWeekKey) {
+      moves.push({ id: i.id, note: `Closed by ccrc: that week ended (${itemWeek}), its block belonged to it, and the next week's run starts by itself, `
+        + 'so nothing is left to do here.' });
+    }
+  }
+  return moves;
 }
 
 /** A read the lane made: its value, or why it failed (never folded into a value). */
@@ -514,7 +594,8 @@ export type QuizRead<T> = { readonly ok: true; readonly value: T } | { readonly 
 
 /** What the lane read before it decides: whether the record path ships, this week, when each CONFIRMED run was recorded
  *  (review 2442 F2: a pending run never silences the week, a discarded one counts for nothing), whether any run waits for the
- *  operator's ruling, whether a baseline exists, and whether this week's item was ever raised (in any state). */
+ *  operator's ruling, whether a baseline exists, whether this week's item was ever raised (in any state), and the unattended
+ *  run's last tick as it posted it (run 4809: none yet is null). */
 export interface QuizLaneFacts {
   readonly recordReady: boolean;
   /** The pass's wall ms, for the unattended run's grace (run 3212). */
@@ -524,24 +605,34 @@ export interface QuizLaneFacts {
   readonly pendingWaits: QuizRead<boolean>;
   readonly baseline: LaneArmBaseline;
   readonly itemRaised: QuizRead<boolean>;
+  readonly status: QuizRead<LaneArmQuizTick | null>;
 }
 
-/** Why a pass raised nothing: the record path is absent, a read failed, a run is already recorded this week, or this week's
- *  item was already raised. */
-export type QuizLaneHold = 'record-path-absent' | 'unmeasured' | 'recorded' | 'unattended-grace' | 'raised';
+/** Why a pass raised nothing: the record path is absent, a read failed, a run is already recorded this week, the unattended
+ *  run's grace has not passed, its last tick of this week is not physically blocked (run 4809), or this week's item was
+ *  already raised. */
+export type QuizLaneHold = 'record-path-absent' | 'unmeasured' | 'recorded' | 'unattended-grace' | 'not-blocked' | 'raised';
 export type QuizLaneVerdict =
   | { readonly kind: 'hold'; readonly why: QuizLaneHold }
-  | { readonly kind: 'raise'; readonly item: ReturnType<typeof quizItemText> };
+  | { readonly kind: 'raise'; readonly item: ReturnType<typeof quizBlockedItemText> };
 
 /** THE LANE'S RULE: one item a week, only while the record path ships, only when no run recorded this week was confirmed,
- *  the unattended run's grace has passed (`QUIZ_UNATTENDED_GRACE_DAYS` into the week, run 3212) and no item for this week was
- *  ever raised; the item says so when a recorded run waits for a ruling; any failed read raises
- *  nothing. */
+ *  the unattended run's grace has passed (`QUIZ_UNATTENDED_GRACE_DAYS` into the week, run 3212), its last tick is this week's
+ *  (keyed to it, or a setup act's tick with no week, posted inside it: `QUIZ_SETUP_ACTS`) and stopped on a word that physically blocks it (`QUIZ_BLOCKED_WORDS`, run 4809: the operator is never handed the quiz as a
+ *  chore), and no item for this week was ever raised; the item says what blocks the run, and says so when a recorded run waits
+ *  for a ruling; any failed read raises nothing. */
 export function quizLaneVerdict(f: QuizLaneFacts): QuizLaneVerdict {
   if (!f.recordReady) return { kind: 'hold', why: 'record-path-absent' };
-  if (!f.recordedAts.ok || !f.baseline.ok || !f.itemRaised.ok || !f.pendingWaits.ok) return { kind: 'hold', why: 'unmeasured' };
+  if (!f.recordedAts.ok || !f.baseline.ok || !f.itemRaised.ok || !f.pendingWaits.ok || !f.status.ok) return { kind: 'hold', why: 'unmeasured' };
   if (f.recordedAts.value.some((at) => at >= f.week.start)) return { kind: 'hold', why: 'recorded' };
   if (f.now < f.week.start + QUIZ_UNATTENDED_GRACE_DAYS * QUIZ_DAY_MS) return { kind: 'hold', why: 'unattended-grace' };
+  const tick = f.status.value;
+  // The runner's setup acts post a tick with no week of its own: such a tick counts for this week when it was posted inside it.
+  // A refused one is latched for the rest of that ISO week (the runner's setup_refused); a waiting one (no-room) is retried.
+  const setupTick = tick !== null && tick.week === null && (QUIZ_SETUP_ACTS as readonly string[]).includes(tick.act)
+    && utcIsoWeek(tick.at).key === f.week.key;
+  if (tick === null || (tick.week !== f.week.key && !setupTick) || !isQuizBlockedWord(tick.word)) return { kind: 'hold', why: 'not-blocked' };
   if (f.itemRaised.value) return { kind: 'hold', why: 'raised' };
-  return { kind: 'raise', item: quizItemText(f.week.key, f.baseline.exists, f.pendingWaits.value) };
+  const latched = setupTick && tick.outcome === 'refused';
+  return { kind: 'raise', item: quizBlockedItemText(f.week.key, { word: tick.word, detail: tick.detail, setup: latched }, f.baseline.exists, f.pendingWaits.value) };
 }

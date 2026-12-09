@@ -8,7 +8,7 @@
 // Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/browser-tools-card.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { BOX_SETTING_SPECS, BROWSER_MCP_SERVERS_DEFAULT, type BoxSettingName } from '../../shared/api';
 import { BROWSER_TEXT } from '../src/fleet/browserMcpWords';
 import { PANE_SCOPE_STOP_TEXT } from '../src/fleet/paneScopeStopWords';

@@ -6,17 +6,19 @@
 // 404 says no Overlord is bound.
 //
 // PAUSE sits here, drawn in every state: the brake never hides behind a failed read. One tap, no step-up (the doors are
-// `useLadderDoors`'s, called once by the place and handed to this part and the ladder part). The "taking effect" line follows it
+// `useLadderDoors`'s, called once by the Throne Room with no step-up; since Overlord wave 299 the part is a row of the place's header,
+// and the ladder part is drawn in Settings › The Overlord). The "taking effect" line follows it
 // until the ladder read says `done`, and its refusal is said beside it.
 //
 // Class hooks for the place's one stylesheet: `ovl-readiness` (the card), `ovl-readiness-head` (word row), `ovl-status` with
 // `ovl-status--ok|quiet|attention|dead` (the status label), `ovl-readiness-meta` (since, time left, last read),
 // `ovl-readiness-detail` (why, strand cause, where questions go), `ovl-pause` (the Pause button row) and `ovl-note` (a status line).
 import type { ReactNode } from 'react';
-import { Button, Chip, useNow } from '@ccrc/ui';
+import { Button, Chip, useNow } from '@overlord/ui';
 import { useLadder, useReadiness } from '../stores/overlord';
 import { takingEffectLine } from './ladderWords';
 import { DoorLines } from './LadderPart';
+import { useSavedName } from '../lib/character';
 import { READINESS_ABSENT, READINESS_LOADING, readinessUnmeasuredWords, readinessViewOf } from './readinessWords';
 import type { LadderDoors } from './useLadderDoors';
 
@@ -26,7 +28,7 @@ export function ReadinessPart({ doors }: { readonly doors: LadderDoors }): React
   const read = useReadiness();
   const ladder = useLadder();
   const now = useNow(NOW_TICK_MS);
-  const view = readinessViewOf(read, now);
+  const view = readinessViewOf(read, now, useSavedName());
   const line = doors.door === 'pause' ? takingEffectLine(doors.narrowing, ladder, doors.readSeq, doors.answeredSeq) : null;
   const said = doors.door === 'pause' ? doors.said : null;
   return (

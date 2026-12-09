@@ -21,7 +21,7 @@ const BOOT_OLD = 'boot-old';
 function view(over: Partial<AuthorityView> = {}): AuthorityView {
   return {
     designation: null, operatorRung: null, latches: new Map(), accountSet: null, modelClass: null, decisionRows: new Map(),
-    lastConfirm: null, ...over,
+    consent: null, lastConfirm: null, ...over,
   };
 }
 const confirm = (sequence: number, epochAtConfirm: number, privacySequenceAtConfirm: number | null): AuthorityView['lastConfirm'] =>

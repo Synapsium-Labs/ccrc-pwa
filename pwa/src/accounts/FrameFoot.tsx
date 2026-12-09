@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 
 /** One button of a frame's foot. */
 export interface FootAct {

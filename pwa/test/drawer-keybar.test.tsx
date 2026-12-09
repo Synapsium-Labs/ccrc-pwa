@@ -105,7 +105,7 @@ import {
   type KeyName,
 } from '../src/session/keyBar';
 import { KeyBar, useCtrlLatch, useExitGuard, useKeyInput } from '../src/session/KeyBarView';
-import { KEYCAP, Keycap } from '@ccrc/ui';
+import { KEYCAP, Keycap } from '@overlord/ui';
 import { readModel, rowText } from '../src/session/drawerModel';
 import { PINNED_WINDOW_COLS, PINNED_WINDOW_ROWS, TMUX_STATUS_ROWS } from '../../shared/api';
 import { SYNTHETIC_SCREENS } from './fixtures/drawer/synthetic';
@@ -927,7 +927,7 @@ describe('the bar wraps when it does not fit, at any width (D-5113)', () => {
     expect(oneLinePx(m)).toBe(550);
   });
 
-  // THE FLOOR IS @ccrc/ui's `Keycap`, NOT A chat.css RULE (#419). `KEYCAP`
+  // THE FLOOR IS @overlord/ui's `Keycap`, NOT A chat.css RULE (#419). `KEYCAP`
   // carries `min-w-tap min-h-tap`, which resolve through theme.css's
   // `--spacing-tap: var(--tap-min)` (pinned by `theme-bridge.test.ts`), and
   // `.term-keys .keycap` keeps only the well's ground — so the claim is read off

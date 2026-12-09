@@ -167,10 +167,9 @@ describe('D-8142, D-8817: the card wears the coordinator badge', () => {
 });
 
 // D-8834 (C51), after D-8817 (C50): in the session header the badge sits on the TITLE line, right after the session's name,
-// sized to the name's text and on its baseline; the details row no longer carries it, so the header loses the line the badge
-// stood on alone. It is taller than a worker's header only where the name's last line has no room for the glyph, and the
-// sweep below measures that (review 2995 F6). A coordinator that holds a programme's run, so its header draws the Goals door, is
-// opened at each width in each skin and theme.
+// sized to the name's text and on its baseline; the details row no longer carries it. Since wave D the header is one line and
+// the details row itself lives in the session overview card, so the header holds no details block at all. It is taller than a worker's header only where the name's last line has no room for the glyph, and the
+// sweep below measures that (review 2995 F6). A coordinator with an open programme is shown at each width in each skin and theme.
 const HEAD_NOW = Date.now();
 const headRow = (id: string, extra: object = {}): object => ({
   ...row(id, extra), id: `${PROJECT}-${id}`, statusUpdatedAt: HEAD_NOW - 60_000, bucketSince: HEAD_NOW - 60_000, started: true,
@@ -198,8 +197,8 @@ const HEAD_FIXTURE: AppFixture = {
 interface HeadMeasure {
   /** The badge is a node of the title (`.chat-title`) that follows the name's own node (`.chat-title-text`). */
   readonly inTitleAfterName: boolean;
-  /** The badge is the last child of `.chat-title-glue`, whose text before it is the name's last character, one box that cannot break. */
-  readonly glued: boolean;
+  /** The badge is the title's item right after the name's own box, and it never shrinks: the name is cut first (desktop polish wave 229). */
+  readonly nextToName: boolean;
   readonly badgesInHeader: number;
   /** A badge still inside the details (`.chat-facts`). */
   readonly inFacts: boolean;
@@ -211,13 +210,11 @@ interface HeadMeasure {
   /** What the badge's own carrier adds to the header: the height lost when the badge's nearest `.chat-fact` (the details row's
    *  cell, as C50 drew it) or, where it is in the title, the badge itself is hidden. */
   readonly carrierAdds: number | null;
-  /** The line the old placement costs: the header's height with the badge drawn as C50 drew it, as the FIRST cell of the
-   *  details row, less the header's own; the row's height and the gap above it; whether it stood alone on its line. */
-  readonly oldRowAdds: number;
-  /** The same growth of the text block (`.chat-title-wrap`, where the shared header draws it; the header itself where there is none):
-   *  the header's own growth can be held back by its other column, the doors, whose height is a floor at the desk. */
-  readonly oldBlockAdds: number;
-  readonly oldRow: { readonly h: number; readonly gap: number; readonly alone: boolean } | null;
+  /** The status line sits under the title with the badge drawn, and beside it with the badge hidden: the badge's width took
+   *  the status's room on the title's row (the sweep below calls it the status's own wrap). */
+  readonly statusWrap: boolean;
+  /** The header still holds a details block (`.chat-meta` or `.chat-facts`): it lives in the overview card now. */
+  readonly metaInHeader: boolean;
 }
 
 async function measureHead(page: Page): Promise<HeadMeasure> {
@@ -231,10 +228,8 @@ async function measureHead(page: Page): Promise<HeadMeasure> {
     const inTitleAfterName = badgeEl !== null && nameEl !== null
       && (nameEl.compareDocumentPosition(badgeEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     const inFacts = head.querySelector('.chat-facts ' + SEL) !== null;
-    const glue = badgeEl?.parentElement ?? null;
-    const glued = glue !== null && glue.classList.contains('chat-title-glue') && glue.lastElementChild === badgeEl
-      && glue.firstChild?.nodeType === Node.TEXT_NODE && Array.from(glue.firstChild.textContent ?? '').length === 1
-      && getComputedStyle(glue).whiteSpace === 'nowrap';
+    const nextToName = badgeEl !== null && nameEl !== null && badgeEl.parentElement === title
+      && nameEl.nextElementSibling === badgeEl && getComputedStyle(badgeEl).flexShrink === '0';
     const bsvg = badgeEl?.querySelector('svg')?.getBoundingClientRect();
     const br = badgeEl?.getBoundingClientRect();
     const badge = badgeEl === null || bsvg === undefined || br === undefined ? null
@@ -254,62 +249,22 @@ async function measureHead(page: Page): Promise<HeadMeasure> {
     }
     const headH = head.getBoundingClientRect().height;
     let carrierAdds: number | null = null;
+    let statusWrap = false;
     if (anyBadge !== null) {
       const carrier = anyBadge.closest<HTMLElement>('.chat-fact') ?? anyBadge;
+      const statusBelow = (): boolean => {
+        const s = head.querySelector<HTMLElement>('.chat-status');
+        return s !== null && title !== null && s.getBoundingClientRect().top >= title.getBoundingClientRect().bottom - 0.5;
+      };
+      const below = statusBelow();
       const saved = carrier.style.display;
       carrier.style.display = 'none';
       carrierAdds = headH - head.getBoundingClientRect().height;
+      statusWrap = below && !statusBelow();
       carrier.style.display = saved;
     }
-    // THE C50 COMPARISON IS A FROZEN COPY (review 2963 F8): the old placement is rebuilt here from C50's own rules, written into this test,
-    // not read from `main` or from a stylesheet that still holds them (C51 removed them). It matches C50 today (a row of 16.5 px and a 5 px
-    // gap, 21.5 px at 360, equal to the real difference between `main` and the first version of this change), and it exists to give
-    // "one line shorter" a figure that does not move when the header's own rules do. If the details row's rules change, this copy is
-    // not updated by itself and the figure it gives is C50's, not the new row's.
-    // The old placement, rebuilt from C50's own rules (`.chat-fact-role`: a flex line of 1lh at the row's font size, the glyph 1em of
-    // --fs-meta), as the FIRST cell of the details row, measured, then taken out again.
-    let oldRowAdds = 0;
-    let oldBlockAdds = 0;
-    const block = head.querySelector<HTMLElement>('.chat-title-wrap') ?? head;
-    const blockH = block.getBoundingClientRect().height;
-    let oldRow: { h: number; gap: number; alone: boolean } | null = null;
-    // The details row is not drawn for a coordinator with nothing else to show (`detailsHaveFacts`): the old placement is rebuilt as
-    // the row `SessionDetails` drew at C50, a full-width item at the end of the meta block, when there is none to put it in.
-    let facts = head.querySelector<HTMLElement>('.chat-facts');
-    let madeFacts = false;
-    if (facts === null) {
-      const meta = head.querySelector<HTMLElement>('.chat-meta');
-      if (meta !== null) {
-        facts = document.createElement('div');
-        facts.className = 'chat-facts';
-        meta.append(facts);
-        madeFacts = true;
-      }
-    }
-    if (anyBadge !== null && facts !== null) {
-      const row = document.createElement('span');
-      row.className = 'chat-fact';
-      row.style.cssText = 'display:flex;align-items:center;min-height:1lh';
-      const clone = anyBadge.cloneNode(true) as HTMLElement;
-      clone.className = 'inline-flex flex-none items-center justify-center';
-      clone.style.fontSize = 'var(--fs-meta)';
-      clone.querySelector('svg')!.style.cssText = 'width:1em;height:1em';
-      row.append(clone);
-      facts.prepend(row);
-      oldRowAdds = head.getBoundingClientRect().height - headH;
-      oldBlockAdds = block.getBoundingClientRect().height - blockH;
-      const rr = row.getBoundingClientRect();
-      // Alone on its line: nothing else of the meta block (its chips and facts, in either skin's rail) shares its rows.
-      const others = [...head.querySelectorAll<HTMLElement>('.chat-meta *')]
-        .filter((el) => !row.contains(el) && !el.contains(row) && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
-      const alone = others.every((el) => { const r = el.getBoundingClientRect(); return r.bottom <= rr.top + 0.5 || r.top >= rr.bottom - 0.5; });
-      // What stands above the row: the meta block's row gap, which every full-width row of it is set apart by.
-      const above = parseFloat(getComputedStyle(facts.parentElement!).rowGap);
-      oldRow = { h: rr.height, gap: Number.isFinite(above) ? above : 0, alone };
-      row.remove();
-    }
-    if (madeFacts) facts?.remove();
-    return { inTitleAfterName, glued, badgesInHeader: head.querySelectorAll(SEL).length, inFacts, badge, name, baseline, carrierAdds, oldRowAdds, oldBlockAdds, oldRow };
+    const metaInHeader = head.querySelector('.chat-meta, .chat-facts') !== null;
+    return { inTitleAfterName, nextToName, badgesInHeader: head.querySelectorAll(SEL).length, inFacts, badge, name, baseline, carrierAdds, statusWrap, metaInHeader };
   });
 }
 
@@ -349,7 +304,7 @@ describe('D-8834: the header\'s role badge sits on the title line, after the nam
       expect(m.badge, 'the title line draws the badge').not.toBeNull();
       expect(m.badgesInHeader, 'one badge in the whole header').toBe(1);
       expect(m.inTitleAfterName, 'inside the title line, after the name').toBe(true);
-      expect(m.glued, 'in one unbreakable box with the name\'s last character').toBe(true);
+      expect(m.nextToName, 'the title\'s item right after the name, which never shrinks').toBe(true);
       expect(m.inFacts, 'not in the details row').toBe(false);
       expect(m.badge?.text, 'no visible word').toBe('');
       expect(m.badge?.cls, 'the card\'s role rule is not on the header badge').not.toContain('sess-role');
@@ -371,43 +326,36 @@ describe('D-8834: the header\'s role badge sits on the title line, after the nam
       expect(m.badge!.bottom - m.baseline!, 'and drops no more than the icon rule').toBeLessThanOrEqual(name.fontPx * 0.125 + 0.5);
     });
 
-    it(`${at}: the badge adds no line, and the header is shorter by the line it stood alone on at C50`, async () => {
+    it(`${at}: the badge adds no line, and the header holds no details row for it to stand in`, async () => {
       const m = await measureView(skin, theme, width);
-      // At this view's name the glyph fits the name's last line: hiding the badge's carrier changes nothing, so a worker's
-      // header of the same name is as tall. (Where the last line has no room, it is taller: the sweep below, review 2995 F6.)
+      // The title is one line (desktop polish wave 229): hiding the badge's carrier changes nothing, so a worker's header of the
+      // same name is as tall, but for the status's own wrap, the one case the sweep below allows and caps: where the badge's
+      // width takes the status's room on the title's row, the status moves under the title. This fixture's name sits in that
+      // band in Refined at 360 since desktop polish wave 232, whose removed ⋯ door gave the title's row its 52 px back (with the
+      // badge the title and the status need 236 px of 233; without it, 217). The sweep below holds it at every name length.
       expect(m.carrierAdds, 'the badge has a carrier').not.toBeNull();
-      expect(Math.abs(m.carrierAdds!), 'the badge adds no height of its own').toBeLessThanOrEqual(0.5);
-      // The line saved: C50's placement, rebuilt as a cell of the details row, costs the row's height and the gap above it
-      // when it stands alone on its line, and nothing when it shares one.
-      expect(m.oldRow, 'the old row could be rebuilt').not.toBeNull();
-      const seen = `(row ${m.oldRow!.h}px, gap ${m.oldRow!.gap}px, text block grew ${m.oldBlockAdds}px, header grew ${m.oldRowAdds}px, alone ${m.oldRow!.alone})`;
-      if (m.oldRow!.alone) {
-        // The text block loses exactly the row and its gap. The header loses all of it unless the doors column, which sets a floor
-        // at the desk, is the taller of the two columns (the header then loses what the text block was above that floor).
-        expect(Math.abs(m.oldBlockAdds - (m.oldRow!.h + m.oldRow!.gap)), `one whole line, with its gap ${seen}`).toBeLessThanOrEqual(1.5);
-        expect(m.oldRowAdds, `the header never loses more than the text block ${seen}`).toBeLessThanOrEqual(m.oldBlockAdds + 0.5);
-        if (width < 900) expect(Math.abs(m.oldRowAdds - m.oldBlockAdds), `below the desk the header loses the whole line ${seen}`).toBeLessThanOrEqual(1.5);
-        else expect(m.oldRowAdds, `at the desk the header loses the line less the doors' floor ${seen}`).toBeGreaterThan(0);
-      } else expect(Math.abs(m.oldRowAdds), `a row that shared its line took no line of its own ${seen}`).toBeLessThanOrEqual(1);
-      // Instrument drew the badge alone on a line at both widths (the operator's look of 2026-11-20); Refined's rail drew it on the rail.
-      if (skin === INSTRUMENT) expect(m.oldRow!.alone, 'C50 drew the badge alone on its line in Instrument').toBe(true);
+      if (!m.statusWrap) expect(Math.abs(m.carrierAdds!), 'the badge adds no height of its own').toBeLessThanOrEqual(0.5);
+      else expect(m.carrierAdds!, 'taller by the status\'s row only, never by more than one status row').toBeLessThanOrEqual(24);
+      // The C50 comparison (the badge as the first cell of the header's details row) has no subject now: the header is one line and
+      // every fact, the details row included, lives in the overview card, so no row is left for the badge to stand alone in.
+      expect(m.metaInHeader, 'the header draws no details block: it lives in the overview card').toBe(false);
     });
   }
 });
 
-// D-8834, review 2963 F1: the badge is glued to the name's last character, so it never wraps alone onto a line of its own. The
-// first version drew it as a plain inline box after the name, which broke before it at the lengths where the name's last line
-// nearly filled the column (Refined at 360 and 390 px was taller than the header with no badge at about one length in five). A
-// sweep, not one name: in each view the name is replaced in place by names of 1 to 130 characters, as words and as one unbroken
-// token, and at each length two things must hold. The badge's centre is inside the box of the name's last line. And the header
-// is no taller than the same header with the badge hidden (which is a worker's header of that name: the badge is the only
-// difference on the title line, and a worker draws none) WHERE THE BADGE HAS ROOM: when the name's last line leaves less than the
-// glyph's width and gap before the column's edge, the glyph needs a line the worker's name did not, and the header is taller by
-// that one line; nothing can change that short of drawing the glyph over the doors. The text is replaced in the page (the
-// head text node and the glue's own character), so the markup around it is the app's own. THE RULE, as the coordinator ruled it
-// (2026-11-20, fix round 1): the badge never sits alone on a line, and a coordinator's header is taller than a worker's only where
-// the name's last line has no room for the glyph. The sweep asserts both halves.
-describe("D-8834: the badge never sits alone on a line, and a coordinator's header is taller than a worker's only where the name's last line has no room for the glyph (a name-length sweep)", () => {
+// D-8834, review 2963 F1, desktop polish wave 229: the title is one line, cut with an ellipsis, and the badge is the item after
+// the name, which never shrinks. So the badge never sits alone on a line, it is never cut, and a coordinator's header is never
+// taller than a worker's (the same header with the badge hidden: the badge is the only difference on the title line, and a
+// worker draws none). Before wave 229 the name wrapped and the badge was glued to its last character, so a header was taller
+// where the last line had no room for the glyph; the one-line title retires that case. A sweep, not one name: in each view the
+// name is replaced in place by names of 1 to 130 characters, as words and as one unbroken token, and at each length the title's
+// text sits on one line, the badge's centre is inside that line's box, the badge is drawn whole inside the title, and the
+// header is no taller than the worker's, but for the status line's own wrap: where the title's row is too narrow for the title
+// and the status, the status wraps under the title (`.chat-title-wrap`, unchanged by wave 229), and the badge's width moves
+// that point by a few name lengths. There the header is taller by the status's row, never by a line of the badge's; the sweep
+// measures that it is exactly that case and caps how many names it reaches. The text is replaced in the page (the name box's
+// own text node), so the markup around it is the app's own.
+describe("D-8834: the badge sits on the title's one line, whole, and a coordinator's header is never taller than a worker's (a name-length sweep)", () => {
   for (const { skin, theme, width } of [INSTRUMENT, REFINED].flatMap((skin) =>
     THEMES.flatMap((theme) => [360, 390, 1280].map((width) => ({ skin, theme, width }))))) {
     it(`${skin}, ${theme}, ${width}px: names of 1 to 130 characters, words and one token`, async () => {
@@ -421,13 +369,11 @@ describe("D-8834: the badge never sits alone on a line, and a coordinator's head
           const head = document.querySelector<HTMLElement>('.chat-head')!;
           const title = head.querySelector<HTMLElement>('.chat-title')!;
           const nameEl = title.querySelector<HTMLElement>('.chat-title-text')!;
-          const glue = nameEl.querySelector<HTMLElement>('.chat-title-glue');
           const badge = title.querySelector<HTMLElement>('[role="img"][aria-label="coordinator"]');
-          type Fail = { kind: string; len: number; inLine: boolean; extra: number; room: boolean; dbg: string };
+          type Fail = { kind: string; len: number; lines: number; inLine: boolean; whole: boolean; extra: number; dbg: string };
           const none = { drawn: false, checked: 0, fails: [] as Fail[], taller: 0 };
-          if (badge === null || glue === null) return none;
-          const headNode = nameEl.firstChild as Text;
-          const lastNode = glue.firstChild as Text;
+          if (badge === null || nameEl.childNodes.length !== 1 || nameEl.firstChild?.nodeType !== Node.TEXT_NODE) return none;
+          const nameNode = nameEl.firstChild as Text;
           const WORDS = 'garden stone silver harbor morning cedars quiet river nimble copper lantern meadow willow granite amber falcon ';
           const TOKEN = 'abcdefghijklmnopqrstuvwxyz0123456789';
           const make = (kind: string, n: number): string => {
@@ -437,53 +383,56 @@ describe("D-8834: the badge never sits alone on a line, and a coordinator's head
           const fails: Fail[] = [];
           let checked = 0;
           let taller = 0;
-          const textRects = (): DOMRect[] => [headNode, lastNode].flatMap((node) => {
+          const textRects = (): DOMRect[] => {
             const range = document.createRange();
-            range.selectNodeContents(node);
+            range.selectNodeContents(nameNode);
             return [...range.getClientRects()].filter((r) => r.width > 0);
-          });
+          };
           for (const kind of ['words', 'token']) {
             for (let len = 1; len <= 130; len += 1) {
-              const chars = Array.from(make(kind, len));
-              lastNode.data = chars.pop() ?? '';
-              headNode.data = chars.join('');
+              nameNode.data = make(kind, len);
               const br = badge.getBoundingClientRect();
               const rects = textRects();
               if (rects.length === 0) continue;
-              const lastTop = Math.max(...rects.map((r) => r.top));
-              const lastLine = rects.filter((r) => r.top >= lastTop - 1);
-              const top = Math.min(...lastLine.map((r) => r.top));
-              const bottom = Math.max(...lastLine.map((r) => r.bottom));
+              const tops = new Set(rects.map((r) => Math.round(r.top)));
+              const top = Math.min(...rects.map((r) => r.top));
+              const bottom = Math.max(...rects.map((r) => r.bottom));
               const centre = (br.top + br.bottom) / 2;
               const inLine = centre >= top - 0.5 && centre <= bottom + 0.5;
+              const tb = title.getBoundingClientRect();
+              // Whole: the glyph is inside the title's box, so the title's clip cuts none of it.
+              const whole = br.width > 0 && br.left >= tb.left - 0.5 && br.right <= tb.right + 0.5;
+              // The status line wraps under the title where the row is too narrow for both (`.chat-title-wrap`, unchanged): is it on a
+              // row of its own?
+              const statusBelow = (): boolean => {
+                const s = head.querySelector<HTMLElement>('.chat-status');
+                return s !== null && s.getBoundingClientRect().top >= title.getBoundingClientRect().bottom - 0.5;
+              };
               const h = head.getBoundingClientRect().height;
-              const tH = title.getBoundingClientRect().height;
+              const below = statusBelow();
               badge.style.display = 'none';
               const hNone = head.getBoundingClientRect().height;
-              const tHn = title.getBoundingClientRect().height;
-              // The worker's last line, with the badge gone: has the glyph room to its right before the column's edge?
-              const workerLast = textRects();
-              const wTop = Math.max(...workerLast.map((r) => r.top));
-              const wRight = Math.max(...workerLast.filter((r) => r.top >= wTop - 1).map((r) => r.right));
+              const belowNone = statusBelow();
               badge.style.display = '';
-              const need = br.width + parseFloat(getComputedStyle(badge).marginInlineStart);
-              const titleBox = title.getBoundingClientRect();
-              // Room means clearly: a glyph that fits to within a pixel is decided by sub-pixel widths, so it counts as no room.
-              const room = wRight + need + 1 <= titleBox.left + title.clientWidth;
               const extra = h - hNone;
+              // Taller is the status's own wrap, and only that: the badge's width took the status's room on the title's row, so
+              // the status moved under the title, where the worker's, a badge narrower, still fits beside it.
+              const statusWrap = below && !belowNone;
               checked += 1;
               if (extra > 0.5) taller += 1;
-              if (!inLine || (extra > 0.5 && room)) fails.push({ kind, len, inLine, extra: Math.round(extra * 100) / 100, room, dbg: `title ${tH} vs ${tHn}, worker right ${Math.round(wRight)}, limit ${Math.round(titleBox.left + title.clientWidth)}, need ${need}, head ${h} vs ${hNone}` });
+              if (tops.size !== 1 || !inLine || !whole || (extra > 0.5 && !statusWrap)) {
+                fails.push({ kind, len, lines: tops.size, inLine, whole, extra: Math.round(extra * 100) / 100, dbg: `badge ${Math.round(br.left)}..${Math.round(br.right)} in ${Math.round(tb.left)}..${Math.round(tb.right)}, head ${h} vs ${hNone}, status below ${below} vs ${belowNone}` });
+              }
             }
           }
           return { drawn: true, checked, fails, taller };
         });
-        expect(result.drawn, 'the header draws the badge, glued in its own box').toBe(true);
+        expect(result.drawn, 'the header draws the badge after a name box holding its text alone').toBe(true);
         expect(result.checked, 'every length was measured').toBe(260);
-        const shown = result.fails.slice(0, 10).map((f) => `${f.kind}:${f.len}(${f.inLine ? 'in line' : 'off the last line'}, +${f.extra}px, room ${f.room}, ${f.dbg})`).join(' | ');
-        expect(result.fails.length, `${result.fails.length} of 260 names put the badge off the name's last line or make the header taller with room to spare: ${shown}`).toBe(0);
-        // The cases where the glyph truly had no room are few: the sweep reports them, and they are bounded by one line each.
-        expect(result.taller, 'names whose last line leaves no room for the glyph').toBeLessThan(40);
+        const shown = result.fails.slice(0, 10).map((f) => `${f.kind}:${f.len}(${f.lines} line(s), ${f.inLine ? 'in line' : 'off the line'}, ${f.whole ? 'whole' : 'cut'}, +${f.extra}px, ${f.dbg})`).join(' | ');
+        expect(result.fails.length, `${result.fails.length} of 260 names wrap the title, put the badge off its line, cut it, or make the header taller than a worker's other than by the status's own wrap: ${shown}`).toBe(0);
+        // The status's wrap moves by the badge's width: a band of a few name lengths in a view, never more.
+        expect(result.taller, 'names where the badge moves the status under the title').toBeLessThanOrEqual(6);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
@@ -516,14 +465,11 @@ if (SHOTS !== '') describe('D-8834: the session header screenshots (opt in)', ()
           await page.waitForTimeout(300);
         }
         await page.locator('.chat-head').screenshot({ path: `${SHOTS}/${name}.png` });
-        // A long name that wraps in every view (review 2963: the first screenshots all used one 10-character name). The name's text
-        // is replaced in the page, in the app's own markup: the head's text node, and the glue's one character beside the badge.
+        // A long name, cut in every view (review 2963: the first screenshots all used one 10-character name; since desktop polish
+        // wave 229 the title is one line). The name's text is replaced in the page, in the app's own markup: the name box's text node.
         await page.evaluate(() => {
           const nameEl = document.querySelector<HTMLElement>('.chat-head .chat-title-text')!;
-          const chars = Array.from('garden stone silver harbor morning cedars quiet river nimble copper lantern meadow willow granite amber falcon');
-          const last = chars.pop() ?? '';
-          (nameEl.firstChild as Text).data = chars.join('');
-          (nameEl.querySelector('.chat-title-glue')!.firstChild as Text).data = last;
+          (nameEl.firstChild as Text).data = 'garden stone silver harbor morning cedars quiet river nimble copper lantern meadow willow granite amber falcon';
         });
         await page.waitForTimeout(200);
         await page.locator('.chat-head').screenshot({ path: `${SHOTS}/${name}-longname.png` });

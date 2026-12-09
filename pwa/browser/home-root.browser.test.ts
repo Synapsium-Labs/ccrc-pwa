@@ -42,6 +42,24 @@ const FIXTURE_OVERLORD: AppFixture = {
   },
 };
 
+// The start consent (auto-start PR 4, Task 13): with nothing bound, the consent unconfirmed (or on) makes the Throne Room the home,
+// which asks the one-time confirm; the consent off keeps the Fleet. The designation answer carries the consent beside the row.
+const LADDER_READ = {
+  ok: true, operatorRung: 'chat', operatorRungSource: 'set', effectiveRung: 'chat', binding: [], latches: [], conditions: [],
+  readBy: [], lastChange: null, rungs: [],
+};
+const CONSENT_VALUES = { model: 'opus', accountPools: { pools: ['pool-a'], untagged: false }, lanes: [] };
+const fixtureWithConsent = (read: unknown): AppFixture => ({
+  ...FIXTURE,
+  api: {
+    '/health': { ok: true, build: null, caps: ['overlord-v1'] },
+    '/api/overlord/designation': { ok: true, designation: null, consent: { read, proposal: { model: 'opus', accountPools: CONSENT_VALUES.accountPools }, startsWith: null } },
+    '/api/overlord/ladder': LADDER_READ,
+  },
+});
+const FIXTURE_CONSENT_UNCONFIRMED = fixtureWithConsent({ word: 'unconfirmed', why: 'never' });
+const FIXTURE_CONSENT_OFF = fixtureWithConsent({ word: 'off', values: CONSENT_VALUES });
+
 let dist: string | undefined;
 let server: DistServer | undefined;
 let browser: Browser | undefined;
@@ -85,7 +103,7 @@ describe('the bare origin is the home', () => {
       await page.goto(server!.origin + '/');
       await page.waitForFunction(() => location.pathname === '/overlord', undefined, { timeout: 20_000 });
       await page.waitForSelector('.shell-detail h1', { timeout: 20_000 });
-      expect(await page.evaluate(() => document.querySelector('.shell-detail h1')!.textContent)).toBe('Overlord');
+      expect(await page.evaluate(() => document.querySelector('.shell-detail h1')!.textContent)).toBe('Throne Room');
       expect(errors).toEqual([]);
       await page.goBack();
       expect(page.url(), 'Back leaves the app: the replace left no / entry').toBe('about:blank');
@@ -93,6 +111,37 @@ describe('the bare origin is the home', () => {
       await ctx.close();
     }
   }, 60_000);
+});
+
+describe('the start consent decides the home with nothing bound (auto-start PR 4)', () => {
+  for (const width of [390, 1280]) {
+    it(`refined, ${width}px, the consent unconfirmed and nothing bound: / replaces itself with /overlord, and the Throne Room asks the confirm`, async () => {
+      const { ctx, page, errors } = await openApp(browser!, { skin: REFINED, theme: 'light', width }, FIXTURE_CONSENT_UNCONFIRMED);
+      try {
+        await page.goto(server!.origin + '/');
+        await page.waitForFunction(() => location.pathname === '/overlord', undefined, { timeout: 20_000 });
+        await page.waitForSelector('[data-throne-consent-prompt] [data-consent-control="confirm"]', { timeout: 20_000 });
+        await page.waitForTimeout(500); // a late second replace, if any, would land here
+        expect(await page.evaluate(() => location.pathname)).toBe('/overlord');
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+
+    it(`refined, ${width}px, the consent off and nothing bound: / replaces itself with /fleet`, async () => {
+      const { ctx, page, errors } = await openApp(browser!, { skin: REFINED, theme: 'light', width }, FIXTURE_CONSENT_OFF);
+      try {
+        await page.goto(server!.origin + '/');
+        await page.waitForFunction(() => location.pathname === '/fleet', undefined, { timeout: 20_000 });
+        await page.waitForTimeout(500);
+        expect(await page.evaluate(() => location.pathname)).toBe('/fleet');
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
 });
 
 describe("the home's replace, held by its view transition, never lands over a tap made meanwhile (review 3319 F1)", () => {

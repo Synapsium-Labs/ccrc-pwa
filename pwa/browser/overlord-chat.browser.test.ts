@@ -21,7 +21,7 @@
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/overlord-chat.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type DistServer } from './app';
 import { fleetSession } from '../test/fleetFixture';
@@ -76,6 +76,27 @@ function threadOf(n: number): unknown {
     replies: { kind: 'read', value: { more: true } }, older: { before: FIRST_NEWEST, replyBefore: 101 },
   };
 }
+/** A thread whose one reply (101, with a response row) is followed by twelve long messages, so a thread pinned to its foot never
+ *  shows it at load (review 4725 F2's receipt pin). */
+function threadWithBuriedReply(): unknown {
+  const entries: unknown[] = [message(FIRST_NEWEST, NOW - 3_000_000), replyEntry(101, NOW - 2_999_000)];
+  for (let i = 1; i <= 12; i += 1) entries.push(message(FIRST_NEWEST + i, NOW - 2_990_000 + i * 1_000, { text: LONG }));
+  return {
+    v: 1, designation: 'designated', sessionId: SID, term: 1, entries,
+    messages: { kind: 'read', value: { more: false } }, generations: { kind: 'read', value: { count: 1 } }, readiness: { kind: 'read', value: { oldest: null } },
+    replies: { kind: 'read', value: { more: false } }, older: null,
+  };
+}
+/** A thread ending in one reply (101, with a response row) many times taller than a short thread (review 4741 F3's receipt pin). */
+function threadWithTallReply(): unknown {
+  const entries: unknown[] = [message(FIRST_NEWEST, NOW - 3_000_000), message(FIRST_NEWEST + 1, NOW - 2_999_000, { text: LONG }),
+    replyEntry(101, NOW - 2_998_000, { text: Array.from({ length: 16 }, () => LONG).join('\n\n') })];
+  return {
+    v: 1, designation: 'designated', sessionId: SID, term: 1, entries,
+    messages: { kind: 'read', value: { more: false } }, generations: { kind: 'read', value: { count: 1 } }, readiness: { kind: 'read', value: { oldest: null } },
+    replies: { kind: 'read', value: { more: false } }, older: null,
+  };
+}
 const OLDER_MESSAGE = 'an older message, from before the newest page';
 const OLDER_REPLY = 'an older reply of the Overlord, already handled';
 /** The second page, read by the cursor above: both generations' dividers, an older message and an older (handled) reply; nothing older. */
@@ -124,7 +145,7 @@ function fixtureFor(messages: number): AppFixture {
 
 const SKINS = [REFINED, INSTRUMENT] as const;
 const WIDTHS = [360, 390, 1280, 1920] as const;
-/** The light palette and the dark one, by the ids the app keeps (`@ccrc/ui`'s `THEMES`): `PHOSPHOR` is the dark palette. */
+/** The light palette and the dark one, by the ids the app keeps (`@overlord/ui`'s `THEMES`): `PHOSPHOR` is the dark palette. */
 const PALETTES = ['light', PHOSPHOR] as const;
 
 let dist: string | undefined;
@@ -143,8 +164,13 @@ afterAll(async () => {
   await server?.close();
 });
 
-async function open(skin: string, theme: string, width: number, messages = 4) {
-  const opened = await openApp(browser!, { skin, theme, width }, fixtureFor(messages));
+async function open(skin: string, theme: string, width: number, messages = 4, height?: number, thread?: unknown) {
+  const base = fixtureFor(messages);
+  const opened = await openApp(browser!, { skin, theme, width },
+    thread === undefined ? base : { ...base, api: { ...base.api, '/api/overlord/chat': thread } });
+  // A shorter screen, set before the page loads, for a case that needs the chat below the fold: since Overlord wave 299 the place
+  // draws the chat first, on the first screen of a desk.
+  if (height !== undefined) await opened.page.setViewportSize({ width, height });
   // The second page is read by its cursor (`?before=&replyBefore=`): the fixture's `/api` is keyed by pathname alone, so the
   // cursor's reads are answered here, ahead of it (the newest handler wins). Every POST the page makes is kept, for the receipts.
   const older: string[] = [];
@@ -209,7 +235,7 @@ async function check(page: Page, theme: string, width: number, errors: readonly 
   for (const r of m.inner) expect(r, 'a tick row, mark, text or server line ends inside the part').toBeLessThanOrEqual(m.chat.right + 0.5);
   for (const r of m.bubbleRights) expect(r, 'a bubble ends inside the part').toBeLessThanOrEqual(m.chat.right + 0.5);
   expect(m.pane, 'the pane turn is drawn').not.toBeNull();
-  expect(m.paneLabel).toBe("Typed in the Overlord's pane, not from the console");
+  expect(m.paneLabel).toBe("Typed in The Overlord's pane, not from the console");
   expect(m.paneGroundIsClear, 'a pane turn has no bubble ground').toBe(true);
   expect(m.pane!.left, 'a pane turn is set left, an operator bubble right').toBeLessThan(m.bubbleLeft!);
   // The Overlord's replies (PR B): drawn, inside the part's column and set left, with no bubble ground; the handled control only
@@ -303,10 +329,19 @@ describe.each(SKINS)('the Overlord chat in %s', (skin) => {
 
 describe('a reply on screen posts its opened receipt', () => {
   it('a reply seen for a second posts one receipt for { kind: reply, id }, once; none for a reply with no response row, nor one not on screen', async () => {
-    const { ctx, page, errors, posts } = await open('refined', 'light', 1280);
+    // A screen too short to reach the chat (wave 299 draws the chat first, under the place's header and its lines).
+    const { ctx, page, errors, posts } = await open('refined', 'light', 1280, 4, 240);
     try {
       const receipts = (): string[] => posts.filter((p) => p.url.endsWith('/api/responses/receipts')).map((p) => p.body);
       // The part sits below the fold of the Overlord's place: nothing is on screen, so nothing is posted, until it is scrolled to.
+      // Off screen: outside the viewport, or outside the thread's own scroller, which clips what it has scrolled past.
+      const shown = await page.evaluate(() => {
+        const t = document.querySelector('.oc-chat .oc-thread')!.getBoundingClientRect();
+        const top = Math.max(0, t.top); const bottom = Math.min(window.innerHeight, t.bottom);
+        return [...document.querySelectorAll('.oc-chat .oc-reply')].map((r) => r.getBoundingClientRect())
+          .filter((b) => b.bottom > top && b.top < bottom).length;
+      });
+      expect(shown, 'no reply is on screen').toBe(0);
       await page.waitForTimeout(1_500);
       expect(receipts(), 'a reply below the fold is not seen: nothing posted').toEqual([]);
       // Reply 101 has a response row; reply 102, at the foot, has none, so the server could attach its receipt to nothing and the
@@ -323,6 +358,70 @@ describe('a reply on screen posts its opened receipt', () => {
       expect(refs.filter((r) => r.ref.id === 101), 'once').toHaveLength(1);
       expect(refs.some((r) => r.ref.id === 102), 'the reply with no response row, seen for over two seconds: none').toBe(false);
       expect(refs.some((r) => r.ref.id === 80), 'the older page is not drawn, so none for its reply').toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+});
+
+// Review 4725 F2: on the place the chat is sized to the first screen and its thread scrolls inside it. A reply the thread has
+// scrolled past is inside the window's bounds but clipped by the thread, so the eye cannot see it: the receipt observer, rooted on
+// the viewport, still reads it as not seen, because an intersection is clipped by every scrolling ancestor. Pinned both ways.
+describe('a reply clipped by the thread\'s own scroller is not seen (review 4725 F2)', () => {
+  it.each([390, 1280] as const)('at %i: no receipt while the thread clips it, one once it is scrolled into view', async (width) => {
+    const { ctx, page, errors, posts } = await open('refined', 'light', width, 4, undefined, threadWithBuriedReply());
+    try {
+      const receipts = (): string[] => posts.filter((p) => p.url.endsWith('/api/responses/receipts')).map((p) => p.body);
+      // Scroll the thread so the reply sits just above the thread's top edge: inside the window, outside the thread's box.
+      const placed = await page.evaluate(() => {
+        const thread = document.querySelector<HTMLElement>('.oc-chat .oc-thread')!;
+        const reply = document.querySelector<HTMLElement>('.oc-chat .oc-reply')!;
+        thread.scrollTop += reply.getBoundingClientRect().bottom - thread.getBoundingClientRect().top + 8;
+        const t = thread.getBoundingClientRect();
+        const r = reply.getBoundingClientRect();
+        return { inWindow: r.bottom > 0 && r.top < window.innerHeight, clipped: r.bottom <= t.top };
+      });
+      expect(placed.inWindow, 'the reply is inside the window\'s bounds').toBe(true);
+      expect(placed.clipped, 'and wholly outside the thread\'s box').toBe(true);
+      expect(receipts(), 'nothing seen at load').toEqual([]);
+      await page.waitForTimeout(2_500);
+      expect(receipts(), 'a reply the thread clips is not seen, however long it stays').toEqual([]);
+      await page.locator('.oc-chat .oc-reply').scrollIntoViewIfNeeded();
+      const deadline = Date.now() + 20_000;
+      while (!receipts().some((b) => b.includes('"id":101')) && Date.now() < deadline) await page.waitForTimeout(250);
+      expect(receipts().some((b) => b.includes('"id":101')), 'once in view it is seen').toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+});
+
+// Review 4741 F3: a reply taller than twice its thread, read in a thread shorter than half the window, shows at most the thread's
+// height of itself: under half of the reply, and under half of the window. It is seen when it fills half of the box it is read in,
+// the thread, so it posts its receipt once; the clipped case above still posts none.
+describe('a reply taller than twice a short thread is still seen (review 4741 F3)', () => {
+  // A phone's own height, and a short desk window (720 px), where the thread is under half of the window.
+  it.each([[390, undefined], [1280, 720]] as const)('at %i: it fills the thread, and posts one receipt', async (width, height) => {
+    const { ctx, page, errors, posts } = await open('refined', 'light', width, 4, height, threadWithTallReply());
+    try {
+      const receipts = (): string[] => posts.filter((p) => p.url.endsWith('/api/responses/receipts')).map((p) => p.body);
+      const m = await page.evaluate(() => {
+        const thread = document.querySelector<HTMLElement>('.oc-chat .oc-thread')!;
+        const reply = document.querySelector<HTMLElement>('.oc-chat .oc-reply')!;
+        const t = thread.getBoundingClientRect();
+        const r = reply.getBoundingClientRect();
+        return { thread: t.height, reply: r.height, vh: window.innerHeight, filled: Math.min(t.bottom, r.bottom) - Math.max(t.top, r.top) };
+      });
+      expect(m.reply, 'the reply is more than twice the thread\'s height').toBeGreaterThan(2 * m.thread);
+      expect(m.thread, 'the thread is shorter than half the window').toBeLessThan(m.vh / 2);
+      expect(m.filled, 'the reply fills over half of the thread').toBeGreaterThan(m.thread / 2);
+      const deadline = Date.now() + 20_000;
+      while (!receipts().some((b) => b.includes('"id":101')) && Date.now() < deadline) await page.waitForTimeout(250);
+      await page.waitForTimeout(1_500);
+      const refs = receipts().flatMap((b) => (JSON.parse(b) as { receipts: { ref: { kind: string; id: number } }[] }).receipts);
+      expect(refs.filter((r) => r.ref.id === 101), 'one receipt for the tall reply').toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();

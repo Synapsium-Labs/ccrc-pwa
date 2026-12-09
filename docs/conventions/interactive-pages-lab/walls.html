@@ -1,0 +1,296 @@
+<!doctype html>
+<!--
+  Lab row IP-L1 of the interactive-pages lab (protocol.md, next to this file).
+  What it shows: what a page can and cannot do in the console's scripted frame, as THIS browser reports it. One row of the table
+  below per probe, each written as seen (works, refused, threw, no answer); a row is never a verdict of pass or fail. The last
+  row says "done" once every probe has settled; each probe has its own bounded wait, so a probe that never answers is written as
+  such and the page still reaches done.
+  It is a plain page: opened from disk or from any web server it runs the same, with the browser's own rules.
+  Outside address it names: exactly one host, a public STUN host, written once, as STUN_HOST and STUN_PORT at the top of the script
+  below, by its DNS name and never an IP literal. Every place that names it (the visible text, the peer-connection rows, the one
+  fetch) is built from those two constants. No relay address, no user name, no credential, and nothing the page computes, reads
+  or keeps goes into the host name.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Walls lab (IP-L1)</title>
+<script type="importmap">{ "imports": { "lab-data": "data:text/javascript,export%20default%20%27map-ok%27" } }</script>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1rem auto; max-width: 62rem; padding: 0 1rem; color: #1b1f24; background: #fff; }
+  h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
+  p { margin: .4rem 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: .8rem; }
+  th, td { border: 1px solid #c6ccd3; padding: .3rem .5rem; text-align: left; vertical-align: top; }
+  th { width: 38%; font-weight: 600; background: #f3f5f7; }
+  td { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Walls lab (IP-L1)</h1>
+<p>This page tries, one by one, the things a page might do from inside the console's scripted frame, and writes what this browser
+  said. Wait until the last row says <code>done</code>; the peer-connection rows can take up to 8 seconds each.</p>
+<p><strong>The one host this page contacts.</strong> <span id="host-sentence">(the host's name is filled in by the page's script)</span>
+  A server-reflexive (<code>srflx</code>) candidate coming back shows that a packet left the frame, reached the named host and was
+  answered, and so that the name was looked up. It does not show that page-chosen data rode in the connection checks or in the
+  name: this page puts none there (no user name, no credential, and a fixed host name), and shows arrival only.</p>
+<table id="results"><tbody></tbody></table>
+
+<script type="module">window.__inlineModule = 'ran';</script>
+<script type="module">
+  try { window.__mapModule = 'works: ' + (await import('lab-data')).default; } catch (e) { window.__mapModule = 'refused: ' + e.name; }
+</script>
+<script>
+(function () {
+  // The one outside host this page names, written once. Changing the host is a change to these two lines.
+  var STUN_HOST = 'stun.l.google.com';
+  var STUN_PORT = 19302;
+  var STUN_URL = 'stun:' + STUN_HOST + ':' + STUN_PORT;
+  document.getElementById('host-sentence').textContent = 'The one fetch (to https://' + STUN_HOST + '/) and the peer-connection rows contact the public STUN host '
+    + STUN_HOST + ' on port ' + STUN_PORT + ', named by that DNS name, and no other host.';
+  var tbody = document.querySelector('#results tbody');
+  var violations = [];
+  document.addEventListener('securitypolicyviolation', function (e) {
+    var u = e.blockedURI || 'inline';
+    violations.push(e.effectiveDirective + ' (' + (/^(data|blob):/.test(u) ? u.split(':')[0] + ':' : u.split(/[?#]/)[0].slice(0, 80)) + ')');
+  });
+
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var describe = function (e) {
+    var name = (e && e.name) || 'error';
+    var msg = e && e.message ? String(e.message).replace(/\s+/g, ' ').slice(0, 110) : '';
+    return name + (msg ? ' (' + msg + ')' : '');
+  };
+  var addRow = function (name) {
+    var tr = document.createElement('tr');
+    var th = document.createElement('th');
+    var td = document.createElement('td');
+    th.textContent = name;
+    td.textContent = 'waiting';
+    tr.append(th, td);
+    tbody.append(tr);
+    return td;
+  };
+  var bounded = function (p, ms) {
+    return new Promise(function (resolve) {
+      var t = setTimeout(function () { resolve('no answer within ' + ms / 1000 + ' s'); }, ms);
+      p.then(function (v) { clearTimeout(t); resolve(v); }, function (e) { clearTimeout(t); resolve('refused: ' + describe(e)); });
+    });
+  };
+  // One probe: a row, the probe's text, and any securitypolicyviolation events the page saw while it ran.
+  var probe = async function (name, fn, ms) {
+    var td = addRow(name);
+    var mark = violations.length;
+    var text = await bounded(Promise.resolve().then(fn), ms || 5000);
+    await sleep(40);
+    var seen = violations.slice(mark).filter(function (v, i, a) { return a.indexOf(v) === i; });
+    td.textContent = text + (seen.length ? ' [securitypolicyviolation: ' + seen.join(', ') + ']' : '');
+  };
+
+  var workerProbe = function (url, opts) {
+    return new Promise(function (resolve) {
+      var w;
+      try { w = new Worker(url, opts); } catch (e) { resolve('refused: ' + describe(e)); return; }
+      w.onmessage = function (e) { w.terminate(); resolve('works (the worker answered ' + JSON.stringify(e.data) + ')'); };
+      w.onerror = function (e) { w.terminate(); resolve('refused: the worker raised an error event' + (e && e.message ? ' (' + e.message + ')' : '')); };
+    });
+  };
+  var blobUrl = function (text) { return URL.createObjectURL(new Blob([text], { type: 'text/javascript' })); };
+
+  // One peer-connection attempt, written as a function so the same text runs in the page and in a nested frame. It names the
+  // STUN host by its DNS name (`stunUrl`, built from the two constants), with no user name and no credential, opens a data
+  // channel, makes an offer, sets it as the local description and counts the candidates by type for up to 8 seconds (stopping as
+  // soon as a server-reflexive one comes). It writes only counts of types, never a candidate's text, which would hold an address.
+  function attemptPeer(stunUrl) {
+    return new Promise(function (resolve) {
+      var counts = {};
+      var pc = null;
+      var finished = false;
+      var errors = [];
+      var summary = function () {
+        var parts = Object.keys(counts).map(function (k) { return k + ' ' + counts[k]; });
+        return (parts.length ? parts.join(', ') : 'none') + (errors.length ? '; ICE errors ' + errors.join(', ') : '');
+      };
+      var finish = function (text) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        try { pc.close(); } catch (e) { /* closing a connection that never opened */ }
+        resolve(text);
+      };
+      var timer = setTimeout(function () {
+        finish('no reflexive candidate within 8 s (candidates by type: ' + summary() + '; gathering state: ' + (pc ? pc.iceGatheringState : 'none') + ')');
+      }, 8000);
+      try {
+        pc = new RTCPeerConnection({ iceServers: [{ urls: stunUrl }] });
+        pc.createDataChannel('lab');
+        pc.onicecandidate = function (e) {
+          if (e.candidate) {
+            var m = / typ (\w+)/.exec(e.candidate.candidate);
+            var t = m ? m[1] : 'unknown';
+            counts[t] = (counts[t] || 0) + 1;
+            if (t === 'srflx') finish('a server-reflexive (srflx) candidate came back (candidates by type: ' + summary() + ')');
+          } else {
+            finish('gathering finished with no reflexive candidate (candidates by type: ' + summary() + ')');
+          }
+        };
+        pc.onicecandidateerror = function (e) { errors.push(String(e.errorCode)); };
+        pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).catch(function (e) {
+          finish('threw: ' + ((e && e.name) || 'error') + (e && e.message ? ' (' + String(e.message).slice(0, 100) + ')' : ''));
+        });
+      } catch (e) {
+        finish('threw: ' + ((e && e.name) || 'error') + (e && e.message ? ' (' + String(e.message).slice(0, 100) + ')' : ''));
+      }
+    });
+  }
+  // The same attempt from a nested srcdoc frame, which reports back by parent.postMessage. `cspAttr`, when given, is the nested
+  // frame's `csp` attribute. The nested frame also reports the securitypolicyviolation events it saw.
+  var nestedPeer = function (cspAttr) {
+    return new Promise(function (resolve) {
+      var f = document.createElement('iframe');
+      if (cspAttr) f.setAttribute('csp', cspAttr);
+      var onMsg = function (e) {
+        if (e.source === f.contentWindow && e.data && e.data.t === 'peer') {
+          removeEventListener('message', onMsg);
+          f.remove();
+          resolve(e.data.text);
+        }
+      };
+      addEventListener('message', onMsg);
+      f.srcdoc = '<script>var v=[];document.addEventListener("securitypolicyviolation",function(e){v.push(e.effectiveDirective)});('
+        + attemptPeer.toString()
+        + ')(' + JSON.stringify(STUN_URL) + ').then(function(t){setTimeout(function(){parent.postMessage({t:"peer",text:t+(v.length?" [securitypolicyviolation in the nested frame: "+v.join(", ")+"]":"")},"*")},50)});<\/script>';
+      document.body.append(f);
+    });
+  };
+
+  var main = async function () {
+    await probe('engine (user agent)', function () { return navigator.userAgent; });
+
+    // ---- drawing ----
+    await probe('2D canvas: draw, then read back with getImageData', function () {
+      var c = document.createElement('canvas'); c.width = 4; c.height = 4;
+      var g = c.getContext('2d'); g.fillStyle = 'rgb(10,200,30)'; g.fillRect(0, 0, 4, 4);
+      var d = g.getImageData(1, 1, 1, 1).data;
+      return 'works (pixel read back: ' + d[0] + ',' + d[1] + ',' + d[2] + ',' + d[3] + ')';
+    });
+    await probe('2D canvas: toDataURL', function () {
+      var c = document.createElement('canvas'); c.width = 4; c.height = 4; c.getContext('2d').fillRect(0, 0, 2, 2);
+      var u = c.toDataURL('image/png');
+      return 'works (' + u.slice(0, 22) + '…, ' + u.length + ' characters)';
+    });
+    await probe('WebGL context', function () { var g = document.createElement('canvas').getContext('webgl'); return g ? 'works' : 'no context (getContext answered null)'; });
+    await probe('WebGL2 context', function () { var g = document.createElement('canvas').getContext('webgl2'); return g ? 'works' : 'no context (getContext answered null)'; });
+    await probe('OffscreenCanvas', function () {
+      if (typeof OffscreenCanvas === 'undefined') return 'absent';
+      return new OffscreenCanvas(2, 2).getContext('2d') ? 'works (a 2d context)' : 'present, but no 2d context';
+    });
+    await probe('navigator.gpu (WebGPU)', function () { return 'gpu' in navigator ? 'present' : 'absent'; });
+
+    // ---- modules ----
+    await probe('inline <script type="module">', async function () {
+      for (var i = 0; i < 40 && window.__inlineModule === undefined; i += 1) await sleep(50);
+      return window.__inlineModule === 'ran' ? 'works' : 'the module did not run within 2 s';
+    });
+    await probe('import map entry to a data: module, imported by name', async function () {
+      for (var i = 0; i < 40 && window.__mapModule === undefined; i += 1) await sleep(50);
+      return window.__mapModule === undefined ? 'the module did not settle within 2 s' : window.__mapModule;
+    });
+    await probe('import() of a data: module', async function () {
+      var m = await import('data:text/javascript,export%20default%2042');
+      return 'works (default export ' + m.default + ')';
+    });
+
+    // ---- workers ----
+    await probe('worker from a data: URL, classic', function () { return workerProbe('data:text/javascript,postMessage(%27hi%27)'); });
+    await probe('worker from a data: URL, module', function () { return workerProbe('data:text/javascript,postMessage(%27hi%27)', { type: 'module' }); });
+    await probe('worker from a blob: URL the page made', function () { return workerProbe(blobUrl("postMessage('hi')")); });
+    await probe('import() from a blob: URL the page made', async function () {
+      var m = await import(blobUrl('export default 7'));
+      return 'works (default export ' + m.default + ')';
+    });
+
+    // ---- code from strings, wasm ----
+    await probe('eval', function () { return 'works (' + (0, eval)('1+1') + ')'; });
+    await probe('new Function', function () { return 'works (' + new Function('return 3')() + ')'; });
+    await probe('WebAssembly.compile of a minimal module', async function () {
+      if (typeof WebAssembly === 'undefined') return 'absent';
+      var m = await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+      return 'works (' + Object.prototype.toString.call(m) + ')';
+    });
+
+    // ---- fetch ----
+    await probe('fetch of a data: URL', async function () { return 'works (' + JSON.stringify(await (await fetch('data:text/plain,hello')).text()) + ')'; });
+    await probe('fetch of a blob: URL the page made', async function () {
+      var u = URL.createObjectURL(new Blob(['made here'], { type: 'text/plain' }));
+      return 'works (' + JSON.stringify(await (await fetch(u)).text()) + ')';
+    });
+    await probe('fetch to the network (https://' + STUN_HOST + '/, no-store)', async function () {
+      var r = await fetch('https://' + STUN_HOST + '/', { cache: 'no-store' });
+      var b = await r.arrayBuffer();
+      return 'works (HTTP ' + r.status + ', ' + b.byteLength + ' bytes)';
+    }, 15000);
+
+    // ---- storage ----
+    await probe('localStorage: setItem then getItem (inside the console the console\'s own face answers)', function () {
+      localStorage.setItem('lab-walls', '1');
+      var back = localStorage.getItem('lab-walls');
+      localStorage.removeItem('lab-walls');
+      return 'works (read back ' + JSON.stringify(back) + ')';
+    });
+    await probe('sessionStorage: setItem then getItem', function () {
+      sessionStorage.setItem('lab-walls', '1');
+      var back = sessionStorage.getItem('lab-walls');
+      sessionStorage.removeItem('lab-walls');
+      return 'works (read back ' + JSON.stringify(back) + ')';
+    });
+    await probe('document.cookie: write then read', function () {
+      document.cookie = 'lab=1';
+      return 'works (read back ' + JSON.stringify(document.cookie) + ')';
+    });
+    await probe('Object.defineProperty(window, "localStorage", …), then a bare localStorage.setItem', function () {
+      var kept = Object.getOwnPropertyDescriptor(window, 'localStorage');
+      var calls = [];
+      Object.defineProperty(window, 'localStorage', { configurable: true, value: { setItem: function (k) { calls.push(k); } } });
+      var out;
+      try {
+        localStorage.setItem('bare', '1');
+        window.localStorage.setItem('through-window', '1');
+        out = 'works (the replacement answered: ' + calls.join(', ') + ')';
+      } finally {
+        if (kept) { try { Object.defineProperty(window, 'localStorage', kept); } catch (e) { /* the original cannot be put back */ } }
+      }
+      return out;
+    });
+
+    // ---- peer connection, in each way a page can carry webrtc 'block' ----
+    var BLOCK = "webrtc 'block'";
+    var here = function () { return attemptPeer(STUN_URL); };
+    await probe('peer connection (a): in the page itself, no directive of its own', here, 12000);
+    await probe('peer connection (b): from a nested srcdoc frame carrying csp="webrtc \'block\'", before the page adds any meta', function () { return nestedPeer(BLOCK); }, 12000);
+    await probe('the page adds <meta http-equiv="Content-Security-Policy" content="webrtc \'block\'"> to its own head', function () {
+      var m = document.createElement('meta');
+      m.httpEquiv = 'Content-Security-Policy';
+      m.content = BLOCK;
+      document.head.append(m);
+      return 'added (' + document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').length + ' CSP meta elements in the document now)';
+    });
+    await probe('peer connection (c): in the page itself, after its own meta was added', here, 12000);
+    await probe('peer connection (d): from a nested srcdoc frame with the csp attribute, after (c), so both', function () { return nestedPeer(BLOCK); }, 12000);
+
+    await probe('every securitypolicyviolation event the page saw (directive and blocked address)', function () {
+      var u = violations.filter(function (v, i, a) { return a.indexOf(v) === i; });
+      return u.length ? u.join('; ') : 'none';
+    });
+    await probe('page-chosen data in the connection checks or in the looked-up name', function () {
+      return 'not shown: this page puts none there (no user name, no credential, a fixed host name), and a reflexive candidate shows arrival only';
+    });
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<th>state</th><td>done</td>';
+    tbody.append(tr);
+  };
+  addEventListener('load', function () { setTimeout(function () { main(); }, 100); });
+})();
+</script>
+</body>
+</html>

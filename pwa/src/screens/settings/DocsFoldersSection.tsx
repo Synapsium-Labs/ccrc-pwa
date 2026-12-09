@@ -16,7 +16,7 @@
 // word, `DOCS_FOLDER_TEXT.gateRefusal` for the account gate's own); the box's text never reaches the screen.
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { Button, Section, TextInput } from '@ccrc/ui';
+import { Button, Section, TextInput } from '@overlord/ui';
 import { DOCS_FOLDER_LABEL_RE, type DocsFolderListRow } from '../../../../shared/docs';
 import { ConfirmItsYou } from '../../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../../accounts/useStepUp';

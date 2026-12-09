@@ -117,7 +117,7 @@ export function asUpdatesView(raw: unknown): UpdatesView | null {
 }
 
 // THE ONE ARROW PREDICATE (`pendingTag`) and `nodeVersion` beside it now live
-// in L0 (`shared/update-arrow.ts`): BuildLine moved into @ccrc/ui, and a
+// in L0 (`shared/update-arrow.ts`): BuildLine moved into @overlord/ui, and a
 // design-system component cannot reach into this file — it owns the
 // `GET /api/updates` poll, and therefore the API client. They are re-exported
 // here, unchanged, so SettingsScreen, releaseWaiting.ts, movePlan and their tests

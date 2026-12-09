@@ -11,12 +11,15 @@
 // layer or the preview's expectation and the door answers. What is here is reading: the three answers whole or not at all, the rows'
 // order, the picker's choices and the sentences.
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
+import { GATEWAY_SERVICE_PACKAGES, isGatewayServicePackage } from '../../../shared/gateway';
+import { KIT_GATEWAY_OAUTH_LANE } from '../../../shared/lane-arm';
 import {
-  KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitPinView, roleLayersHeldOf, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
-  type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
-  type KitStoreAnswer, type SeedExpectation, type SeedPlan,
+  CATALOG_OUTCOME_PREFIX, CCRC_PACKAGE_STATES, KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, TOOL_ERROR_OUTCOME, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitLaunchView, reviveKitPinView, roleLayersHeldOf, type DriftCcrcPackage, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
+  type KitLaunchView, type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
+  type GatewayRecordRow, type GatewayRecordView, type KitStoreAnswer, type SeedExpectation, type SeedPlan, type KitServicesAnswer, type SignInService,
 } from '../../../shared/kit';
-import type { KitDoorRefusal } from '../../../shared/refusal';
+import { resetClock } from '../lib/clock';
+import type { KitDoorRefusal, KitOauthRefusal } from '../../../shared/refusal';
 import { ApiError } from '../lib/apiError';
 import { isCount, isOneOf, isRecord } from '../lib/wire';
 
@@ -56,6 +59,7 @@ export const KIT_WORDS = {
   untrustedSource: (source: string) => `Its source, ${source}, is not trusted yet: press Trust on that source below, or a session given this package is refused its kit.`,
   noMarketplace: 'It names no marketplace, so its source cannot be trusted from this screen, and a session given this package is refused its kit.',
   notTrustedMark: 'source not trusted',
+  gatewayServiceMark: 'gateway service',
   addChoose: 'Add a package…',
   add: 'Add',
   remove: 'Remove',
@@ -139,6 +143,9 @@ export const DOOR_REFUSAL_WORDS: Readonly<Record<KitDoorRefusal | GateWord, stri
   'census-unreadable': 'The fleet box could not read the account homes.',
   'ccd-too-old': "The fleet box's ccd is too old to read the account homes. Update the fleet box.",
   'fleet-unmeasured': 'The fleet could not be listed just now, so the sessions were not compared.',
+  // The hand run's kit read (`GET /api/kit/route`, Kit W3 PR B) is a box-token door this console never calls; the sentence is
+  // here because the map is keyed by every kit door word.
+  'kit-refused': 'The kit for that project could not be worked out from the stored layers.',
   'auth-off': 'Sign-in is off on this box, so the kit cannot be changed from here.',
   'insecure-origin': 'This console is not on a secure address, so the kit cannot be changed from here.',
   'unauthenticated': 'You are not signed in. Sign in, then try again.',
@@ -203,6 +210,21 @@ export function homeOnlyLinesOf(r: DriftRow): string[] {
   return lines;
 }
 
+// ── The ccrc package's state (review 4421 F4) ──
+
+/** Why a row names no ccrc skill of the home as its own, one sentence per state that is not read. */
+export const CCRC_PACKAGE_LINE_TEXT: Readonly<Record<Exclude<DriftCcrcPackage, 'read'>, string>> = {
+  absent: 'ccrc\'s own skills are not told apart: their package is not installed on the fleet box.',
+  unreadable: 'ccrc\'s own skills are not told apart: their package could not be read on the fleet box.',
+  unmeasured: 'ccrc\'s own skills are not told apart: the fleet box did not report their package.',
+};
+
+/** The one line a drift row shows when its ccrc package was not read, or null for a read package (and for a row built without
+ *  the field, which only a test does: the wire reader always sets it). */
+export function ccrcPackageLineOf(state: DriftCcrcPackage | undefined): string | null {
+  return state === undefined || state === 'read' ? null : CCRC_PACKAGE_LINE_TEXT[state];
+}
+
 // ── The pin (Kit W2) ──
 
 /** What ccd recorded at a pinned session's first launch, when it could not compose the kit, in words. */
@@ -212,14 +234,42 @@ export const KIT_LAUNCH_WORD_TEXT: Readonly<Record<KitLaunchWord, string>> = {
   'lane-env-unreadable': 'its lane\'s settings could not be read',
   'route-kit-malformed': 'the kit it was minted with could not be read',
   'kit-pin-mismatch': 'its pin no longer matches the kit it was minted with',
+  'kit-pin-unreadable': 'the pin that holds its kit could not be read',
+  'kit-pin-missing': 'the pin that holds its kit is gone',
+  'kit-vocab-unavailable': 'the fleet box could not read the kit vocabulary it checks a route against',
+  'kit-settings-unmergeable': 'the kit\'s settings could not be merged into its launch',
+  'kit-flags-conflict': 'its launch profile already sets where settings and plugins load from',
+  'home-instructions-dropped': 'its home\'s own instructions file would not be read, so it was not started',
+  'home-instructions-unreadable': 'its account\'s own instructions file could not be read whole, so it was not started',
+  'launch-credential-unwritten': 'the fleet box could not write its launch credential, so it was not started; the next start tries again',
 };
 
 /** The server's re-measure of a pin against the route it was minted from, in words; `holds` says nothing more. */
 export const KIT_PIN_CHECK_TEXT: Readonly<Record<Exclude<KitPinCheck, 'holds'>, string>> = {
   'digest-differs': 'The pinned kit was changed on the fleet box after its first launch',
   'route-differs': 'The pinned kit differs from the kit it was minted with',
+  'route-absent': 'The kit it was minted with is gone, so the pin stands alone',
   'route-unmeasured': 'The kit it was minted with could not be read, so the pin is not checked',
 };
+
+/** What a live pin makes of the session's launch (`kitPinComposeOf`, held against ccd's own check), one line per state that is not
+ *  quiet: `composes` says nothing beside the pin line. A refusal names ccd's word in words (`word[:detail]`, the detail in brackets). */
+export const KIT_LAUNCH_STATE_TEXT = {
+  refused: 'Its launch is refused',
+  unmeasured: 'Whether its pin can launch could not be measured: the kit it was minted with could not be read',
+} as const;
+
+/** The line a drift row shows for its live pin's launch, or null for a pin that composes (and for a row built without the field). */
+export function launchLineOf(launch: KitLaunchView | undefined): { text: string; tone: 'warn' } | null {
+  if (launch === undefined || launch.state === 'composes') return null;
+  if (launch.state === 'unmeasured') return { text: KIT_LAUNCH_STATE_TEXT.unmeasured, tone: 'warn' };
+  const word = launch.word ?? '';
+  const colon = word.indexOf(':');
+  const head = colon < 0 ? word : word.slice(0, colon);
+  const detail = colon < 0 ? '' : ` (${word.slice(colon + 1)})`;
+  const why = (KIT_LAUNCH_WORDS as readonly string[]).includes(head) ? `${KIT_LAUNCH_WORD_TEXT[head as KitLaunchWord]}${detail}` : 'for a reason this console does not list';
+  return { text: `${KIT_LAUNCH_STATE_TEXT.refused}: ${why}`, tone: 'warn' };
+}
 
 /** The one line a drift row shows for its session's pin, or null when there is none. A pin that holds and launched clean is
  *  quiet (its mode, its package count and the first 12 of its digest); a check that does not hold, or a launch word, warns. */
@@ -284,12 +334,17 @@ export function layerNoticesOf(names: readonly string[], store: readonly KitPack
 }
 
 /** The picker's choices: store packages not already in the layer, never the built-in `ccrc` and never a package that names no
- *  marketplace (its source can never be trusted from this screen), sorted. A package of an untrusted source is offered, marked. */
+ *  marketplace (its source can never be trusted from this screen), plus the gateway's service packages (built in, held by no store,
+ *  labelled "gateway service"), sorted. A package of an untrusted source is offered, marked. */
 export function addChoicesOf(store: readonly KitPackage[], inLayer: readonly string[], sources: readonly KitSource[]): { name: string; label: string }[] {
   const held = new Set(inLayer);
-  return store.filter((p) => p.name !== KIT_CCRC_PACKAGE && !held.has(p.name) && trustOf(p, sources) !== 'no-marketplace')
-    .map((p) => ({ name: p.name, label: trustOf(p, sources) === 'trusted' ? p.name : `${p.name} (${KIT_WORDS.notTrustedMark})` }))
-    .sort((a, b) => compare(a.name, b.name));
+  const services = GATEWAY_SERVICE_PACKAGES.filter((n) => !held.has(n)).map((n) => ({ name: n, label: `${n} (${KIT_WORDS.gatewayServiceMark})` }));
+  return [
+    // A service package is built in: the server reads its name before the store's, so a store row of the same name is not offered twice.
+    ...store.filter((p) => p.name !== KIT_CCRC_PACKAGE && !isGatewayServicePackage(p.name) && !held.has(p.name) && trustOf(p, sources) !== 'no-marketplace')
+      .map((p) => ({ name: p.name, label: trustOf(p, sources) === 'trusted' ? p.name : `${p.name} (${KIT_WORDS.notTrustedMark})` })),
+    ...services,
+  ].sort((a, b) => compare(a.name, b.name));
 }
 
 /** The roles whose stored layers the seed would not run over (A4). The preview's `roleLayersHeld` when it is in hand; else, while the
@@ -386,6 +441,105 @@ export function seedCountsLine(plan: SeedPlan): string {
   return `${read}, ${unread} ${unread === 1 ? 'home' : 'homes'} not read${unread > 0 ? ` (${plan.homesUnread.join(', ')})` : ''}`;
 }
 
+// ─── The credential gateway's record line (Kit W4) ─────────────────────────────────────────────────────────────────────
+
+const GATEWAY_REFUSALS_SHOWN = 3;
+
+/** What an outcome of the record is, as the line counts it: a failed catalog fetch of the tools door (`catalog:<word>`, no call),
+ *  a call the service answered (`pass`, and for a passthrough service `tool-error`: the tool's own error is an answer), or a
+ *  refusal. Linear's record never holds the first two kinds' passthrough words, so its line reads as it always has. */
+const outcomeKind = (outcome: string): 'catalog' | 'answered' | 'refused' =>
+  (outcome.startsWith(CATALOG_OUTCOME_PREFIX) ? 'catalog' : outcome === 'pass' || outcome === TOOL_ERROR_OUTCOME ? 'answered' : 'refused');
+
+/** One record's line under its own name. The lane is the newest row's, and every figure is that lane's alone (review 4650 m2), so
+ *  a flip never mixes shadow's would-pass with live's passed: N the sum of its call counts (a failed catalog fetch is no call), M
+ *  its answered count; the refusals are the distinct refused outcomes of its newest rows, most frequent first (ties in order of
+ *  first sight), at most three, left out when there are none; failed catalog fetches are counted apart, left out when none.
+ *  `since` is when the record began (its first call or first read). `now` makes the time line identical in every time zone. */
+function recordLineOf(name: string, answered: { live: string; shadow: string }, gateway: GatewayRecordView, now: Date): string {
+  const newest = gateway.last[0];
+  const counts = newest === undefined ? {} : gateway.counts[newest.lane];
+  let calls = 0;
+  let passed = 0;
+  let fetches = 0;
+  for (const [outcome, n] of Object.entries(counts)) {
+    const kind = outcomeKind(outcome);
+    if (kind === 'catalog') { fetches += n; continue; }
+    calls += n;
+    if (kind === 'answered') passed += n;
+  }
+  if (newest === undefined || calls + fetches === 0) return `${name}: no call recorded yet (a restart empties the record)`;
+  const tally = new Map<string, number>();
+  for (const r of gateway.last) if (r.lane === newest.lane && outcomeKind(r.outcome) === 'refused') tally.set(r.outcome, (tally.get(r.outcome) ?? 0) + 1);
+  const refusals = [...tally].sort((a, b) => b[1] - a[1]).slice(0, GATEWAY_REFUSALS_SHOWN).map(([w, n]) => `${w} ×${n}`);
+  const since = resetClock(gateway.since / 1000, now);
+  const head = `${name} (${newest.lane}): ${calls} ${calls === 1 ? 'call' : 'calls'}${since === null ? '' : ` since ${since}`}, ${passed} ${answered[newest.lane]}`;
+  const withRefusals = refusals.length === 0 ? head : `${head}; last refusals: ${refusals.join(', ')}`;
+  return fetches === 0 ? withRefusals : `${withRefusals}; ${fetches} tool-list ${fetches === 1 ? 'fetch' : 'fetches'} failed`;
+}
+
+/** The Kit page's gateway line for Linear (the `kit-gateway` row's record), from the record `GET /api/kit` answers as `gateway`,
+ *  or null when the server has none (an older server). */
+export function gatewayLineOf(gateway: GatewayRecordView | undefined, now: Date = new Date()): string | null {
+  return gateway === undefined ? null : recordLineOf('Gateway', { live: 'passed', shadow: 'would pass' }, gateway, now);
+}
+
+/** The Kit page's second gateway line (final review I1): the OAuth services' record (the `kit-gateway-oauth` row's, answered as
+ *  `gatewayOAuth`), the shadow record its Live confirm points at; null when the server has none. A tool's own error
+ *  (`tool-error`) counts as answered, and a failed catalog fetch is no call and is counted apart. */
+export function gatewayOAuthLineOf(gateway: GatewayRecordView | undefined, now: Date = new Date()): string | null {
+  return gateway === undefined ? null : recordLineOf('Gateway, Kit OAuth services', { live: 'answered', shadow: 'would pass' }, gateway, now);
+}
+
+/** The lines under the second gateway line (review 4749 F9b): one per service whose last tool-list fetch failed, naming the
+ *  service, the refusal word (shown as the record shows its refusals, the word itself) and when. The record keys a failure by the
+ *  gateway service, which is a Services row's `adapter`, not its `service` key (review 4749 m3); a row with no adapter has none.
+ *  Only a row the Services part reads as signed in is named: an expired or signed-out service's failure is not news. Empty when
+ *  the record holds none, or from a server older than the field. */
+export function gatewayCatalogFailedLines(
+  gateway: GatewayRecordView | undefined, services: readonly SignInService[] | null, now: Date = new Date(),
+): readonly string[] {
+  const failed = gateway?.catalogFailed;
+  if (failed === undefined || services === null) return [];
+  return services.flatMap((s) => {
+    if (s.state !== 'signed-in' || s.adapter === null || !Object.hasOwn(failed, s.adapter)) return [];
+    const f = failed[s.adapter]!;
+    const at = resetClock(f.at / 1000, now);
+    return [`${s.service}: the last tool-list fetch failed (${f.word})${at === null ? '' : ` at ${at}`}`];
+  });
+}
+
+const GATEWAY_LANES: readonly GatewayRecordRow['lane'][] = ['live', 'shadow'];
+
+/** The gateway record as read off the wire, or null for one this console cannot read (shown as no line, never as an empty record). */
+function gatewayOf(v: unknown): GatewayRecordView | null {
+  if (!isRecord(v) || !isRecord(v['counts']) || !Array.isArray(v['last']) || typeof v['since'] !== 'number') return null;
+  const counts: GatewayRecordView['counts'] = { live: {}, shadow: {} };
+  for (const lane of GATEWAY_LANES) {
+    const of = v['counts'][lane];
+    if (!isRecord(of)) return null;
+    for (const [k, n] of Object.entries(of)) { if (!isCount(n)) return null; counts[lane][k] = n; }
+  }
+  const last: GatewayRecordRow[] = [];
+  for (const r of v['last']) {
+    if (!isRecord(r) || typeof r['at'] !== 'number' || !isRecord(r['launch']) || typeof r['service'] !== 'string' || typeof r['tool'] !== 'string'
+      || !isOneOf(GATEWAY_LANES, r['lane']) || typeof r['outcome'] !== 'string') return null;
+    const l = r['launch'];
+    if ((l['kind'] !== 'fleet' && l['kind'] !== 'hand') || typeof l['id'] !== 'string') return null;
+    last.push({ at: r['at'], launch: { kind: l['kind'], id: l['id'] }, service: r['service'], tool: r['tool'], lane: r['lane'], outcome: r['outcome'] });
+  }
+  const record: GatewayRecordView = { counts, last, since: v['since'] };
+  // Review 4749 F9b: the last failed live catalog fetch per service. Absent from an older server (absence permits); an entry this
+  // console cannot read is left out, never shown as a failure of no word.
+  const failed = v['catalogFailed'];
+  if (isRecord(failed)) {
+    const entries = Object.entries(failed).flatMap(([service, f]): [string, { word: string; at: number }][] =>
+      (isRecord(f) && typeof f['word'] === 'string' && f['word'] !== '' && typeof f['at'] === 'number' ? [[service, { word: f['word'], at: f['at'] }]] : []));
+    if (entries.length > 0) record.catalogFailed = Object.fromEntries(entries);
+  }
+  return record;
+}
+
 // ─── The answers, read whole or not at all ─────────────────────────────────────────────────────────────────────────────
 
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
@@ -429,7 +583,13 @@ export function kitAnswerOf(body: unknown): KitStoreAnswer | null {
   const layers = listOf(body['layers'], layerOf);
   const seededAt = body['seededAt'];
   if (packages === null || sources === null || layers === null || !(seededAt === null || typeof seededAt === 'number')) return null;
-  return { ok: true, seeded: body['seeded'], seededAt, packages, sources, layers };
+  const gateway = body['gateway'] === undefined ? null : gatewayOf(body['gateway']);
+  // Kit W5 (final review I1): the OAuth services' record, read by the same reader, apart from Linear's.
+  const gatewayOAuth = body['gatewayOAuth'] === undefined ? null : gatewayOf(body['gatewayOAuth']);
+  return {
+    ok: true, seeded: body['seeded'], seededAt, packages, sources, layers,
+    ...(gateway === null ? {} : { gateway }), ...(gatewayOAuth === null ? {} : { gatewayOAuth }),
+  };
 }
 
 const DRIFT_STATES: readonly DriftRow['state'][] = ['same', 'differs', 'unmeasured'];
@@ -449,8 +609,14 @@ function driftRowOf(v: unknown): DriftRow | null {
   const why = v['why'];
   // Kit W2: the pin, through the shared reviver; absent (an older server) or a shape this console cannot read shows no pin line.
   const pin = v['pin'] === undefined ? null : reviveKitPinView(v['pin']);
+  // Kit W2 fix round 1: what a live pin makes of the launch, through the shared reviver; absent or unreadable shows no launch line.
+  const launch = v['launch'] === undefined ? null : reviveKitLaunchView(v['launch']);
+  // Review 4421 F4: the ccrc package's state; absent (an older server) or a word this console does not list is `unmeasured`.
+  const ccrcPackage: DriftCcrcPackage = isOneOf(CCRC_PACKAGE_STATES, v['ccrcPackage']) ? v['ccrcPackage'] : 'unmeasured';
   return {
     ...(pin === null ? {} : { pin }),
+    ...(launch === null ? {} : { launch }),
+    ccrcPackage,
     sessionId: v['sessionId'], account: v['account'], project: v['project'], role: v['role'], state: v['state'],
     // A reason this console does not list (a newer server's) is read as none, and `unmeasuredWords(null)` says the generic sentence.
     why: why === null ? null : (isOneOf(DRIFT_UNMEASURED_WORDS, why) ? why : null),
@@ -525,7 +691,7 @@ export const readKitDrift = (status: number, body: unknown): KitRead<KitDriftAns
 export const readKitSeed = (status: number, body: unknown): KitRead<KitSeedAnswer> => readKit(status, body, seedAnswerOf);
 
 /** The three parts a read can fail for, by the name the sentence uses. */
-export const KIT_PART_NAMES = { store: 'kit store', drift: 'drift', seed: 'seed preview' } as const;
+export const KIT_PART_NAMES = { store: 'kit store', drift: 'drift', seed: 'seed preview', services: 'service sign-ins' } as const;
 
 /** Why a read has no view, in words naming the part that failed; null for a read that has one. A refusal reads through
  *  `doorWordText`, so no raw word and no status is drawn. */
@@ -538,4 +704,209 @@ export function kitReadWords(part: keyof typeof KIT_PART_NAMES, read: KitRead<un
     case 'unreadable': return KIT_WORDS.unreadablePart(name);
     case 'no-answer': return KIT_WORDS.noAnswerPart(name);
   }
+}
+
+// ─── The services part: the console's sign-in to a remote OAuth service (Kit W5) ───────────────────────────────────────
+
+/** The words of the Services part, under the gateway line. Every figure and state is the server's reading; nothing here decides. */
+export const SERVICE_WORDS = {
+  title: 'Services',
+  signIn: 'Sign in',
+  signInPasted: 'Use a pasted address',
+  checkAgain: 'Check again',
+  signOut: 'Sign out',
+  finishPaste: 'Finish sign-in',
+  pasteLabel: 'The address the browser shows after you approve',
+  pasteHelp: 'Approve the sign-in on the service\'s page. The browser then lands on a page that does not load: copy that page\'s address and paste it here.',
+  pasteEmpty: 'Paste the address first.',
+  noAdapter: 'The gateway has no sign-in for this service yet.',
+  unreadableRow: 'The server sent a service this console cannot read.',
+  signInGoing: 'Opening the service\'s sign-in page…',
+  signInOpened: 'Open the service\'s sign-in page below and approve the sign-in there. Then paste the address it ends on.',
+  openSignIn: 'Open the service\'s sign-in page',
+  signInNoAddress: 'The server did not send a sign-in address. Try again.',
+  signedInNow: 'Signed in.',
+  signedOutNow: 'Signed out.',
+  nothingToSignOut: 'There was no sign-in to remove.',
+  revokeNotConfirmed: 'The service was not confirmed to have revoked the token. Remove ccrc\'s access on the service\'s own page too.',
+  toolListUnread: (why: string) => `Signed in, but the tool list could not be fetched: ${why}`,
+  checked: (tools: number, dropped: number) => `Checked: ${toolsWords(tools)}${dropped > 0 ? `, ${dropped} left out` : ''}.`,
+  droppedLine: (n: number) => `${n} ${n === 1 ? 'tool is' : 'tools are'} left out of the gateway's list.`,
+  notice: { ok: 'Signed in.', unknown: 'Sign-in did not finish.' },
+} as const;
+
+const toolsWords = (n: number): string => `${n} ${n === 1 ? 'tool' : 'tools'}`;
+const dayMonth = (ms: number): string => { const d = new Date(ms); return `${d.getDate()} ${d.toLocaleString('en', { month: 'short' })}`; };
+
+/** The words the sign-in doors and the return notice add to the kit doors' own: the gateway's answers about a service and the
+ *  sign-in's. Keyed by the OAuth vocabulary (`KIT_OAUTH_REFUSALS`), so a word added there without a sentence is a compile error. */
+type SignInExtraWord = 'service-unmeasured' | 'service-unreachable' | 'service-refused' | 'service-answer-too-large' | 'service-tools-unmeasured'
+  | 'service-signed-out' | 'service-sign-in-expired';
+export const SIGN_IN_REFUSAL_WORDS: Readonly<Record<KitOauthRefusal | SignInExtraWord, string>> = {
+  'origin-unset': "This console's public address is not set on the server, so the automatic return cannot work. Use a pasted address instead.",
+  'oauth-metadata-refused': "The service's sign-in details could not be fetched, or were refused. Try again later.",
+  'oauth-registration-unoffered': 'The service does not let this console register itself as a client, so it cannot be signed in to from here.',
+  'oauth-registration-refused': "The service refused ccrc's registration. Try again later.",
+  'oauth-state-unknown': 'That sign-in is not one this server started, or it has already finished. Start it again.',
+  'oauth-state-expired': 'That sign-in took too long and expired. Start it again.',
+  'oauth-state-used': 'That sign-in was already used. Start it again.',
+  'oauth-state-foreign': 'That sign-in was started from another console session. Start it again here.',
+  'oauth-denied': "The sign-in was denied on the service's page. Start it again if that was a mistake.",
+  'oauth-exchange-refused': 'The service refused to exchange the sign-in for access. Start it again.',
+  'oauth-busy': 'A sign-in, check or sign-out for this service is already running. Wait, then try again.',
+  'kit-service-unknown': 'This server does not know that service.',
+  'service-unmeasured': "The server could not read this service's stored sign-in, so nothing was changed.",
+  'service-unreachable': 'The service could not be reached. Try again.',
+  'service-refused': 'The service refused the request.',
+  'service-answer-too-large': "The service's answer was too large to use.",
+  'service-tools-unmeasured': "The service's tool list could not be read.",
+  'service-signed-out': 'You are not signed in to this service. Sign in first.',
+  'service-sign-in-expired': 'Your sign-in to this service has expired. Sign in again.',
+};
+
+/** A sign-in word in words: its own sentence, else the kit doors' and the gate's, else the generic one. The raw word is never drawn. */
+export function signInRefusalText(word: string | null): string {
+  const own: Readonly<Record<string, string>> = SIGN_IN_REFUSAL_WORDS;
+  return word !== null && Object.hasOwn(own, word) ? own[word]! : doorWordText(word);
+}
+
+/** A sign-in door's refusal in words. */
+export function signInRefusalOf(err: unknown): string {
+  return signInRefusalText(err instanceof ApiError ? bodyWordOf(err.body) : null);
+}
+
+/** The words the callback's account gate sends back when it refuses (final review M8: `oauthRoutes.ts#callbackGate`, the gate asked
+ *  with no cap and no step-up), each a sentence about the service's sign-in that could not finish, not the kit doors' one. */
+export const CALLBACK_GATE_WORDS: Readonly<Record<'auth-off' | 'unauthenticated' | 'insecure-origin', string>> = {
+  'auth-off': "Sign-in to this console is off, so the service's sign-in could not finish here. Start it again once the console's sign-in is on.",
+  'unauthenticated': "Your console session had ended when the service sent you back, so its sign-in could not finish. Sign in to the console, then start it again.",
+  'insecure-origin': "This console is not on a secure address, so the service's sign-in could not finish here.",
+};
+
+/** The return notice for the `signin` word the callback sent back: `signed-in`, a word of the sign-in vocabulary, a refusal of the
+ *  callback's account gate, or the generic line for anything else (including a value no server of ours sends). The raw value is
+ *  never drawn. */
+export function signInNoticeOf(word: string): { readonly tone: 'ok' | 'warn'; readonly text: string } {
+  if (word === 'signed-in') return { tone: 'ok', text: SERVICE_WORDS.notice.ok };
+  const own: Readonly<Record<string, string>> = SIGN_IN_REFUSAL_WORDS;
+  if (Object.hasOwn(own, word)) return { tone: 'warn', text: own[word]! };
+  const gate: Readonly<Record<string, string>> = CALLBACK_GATE_WORDS;
+  if (Object.hasOwn(gate, word)) return { tone: 'warn', text: gate[word]! };
+  // The callback also answers `store-unavailable`; the kit doors' sentence covers it.
+  const door: Readonly<Record<string, string>> = DOOR_REFUSAL_WORDS;
+  if (word === 'store-unavailable' && Object.hasOwn(door, word)) return { tone: 'warn', text: door[word]! };
+  return { tone: 'warn', text: SERVICE_WORDS.notice.unknown };
+}
+
+/** The `signin` parameter of a query string, taken once: its value and the query without it, or null when there is none. */
+export function takeSignInParam(search: string): { readonly word: string; readonly rest: string } | null {
+  const params = new URLSearchParams(search);
+  if (!params.has('signin')) return null;
+  const word = params.get('signin') ?? '';
+  params.delete('signin');
+  const rest = params.toString();
+  return { word, rest: rest === '' ? '' : `?${rest}` };
+}
+
+/** One service's state in words: "Signed in on 2 Dec, 18 tools", "Sign-in expired", "Not signed in", "Not measured: <why>". */
+export function serviceStateLine(s: SignInService): string {
+  switch (s.state) {
+    case 'signed-in': {
+      const on = s.signedInAt === null ? 'Signed in' : `Signed in on ${dayMonth(s.signedInAt)}`;
+      return s.tools === null ? `${on}, tools not measured` : `${on}, ${toolsWords(s.tools)}`;
+    }
+    case 'expired': return 'Sign-in expired';
+    case 'signed-out': return 'Not signed in';
+    case 'unmeasured': return `Not measured: ${s.detail === undefined || s.detail === '' ? 'no reason was given' : s.detail}`;
+  }
+}
+
+/** The fallback line: how many homes hold their own sign-in to the host. Shown for a service with no adapter and for one whose
+ *  gateway lane is not live, since the home's own sign-in is then what a session uses. Null when no home census was read. */
+export function serviceHomesLine(homes: SignInService['homes']): string | null {
+  if (homes === null) return null;
+  if (homes.m === 0) return 'No home was read';
+  if (homes.unmeasured >= homes.m) return 'Not measured on any home';
+  const base = `Signed in on ${homes.n} of ${homes.m} ${homes.m === 1 ? 'home' : 'homes'}`;
+  return homes.unmeasured > 0 ? `${base}, ${homes.unmeasured} not measured` : base;
+}
+
+/** The authorization address a sign-in answered, or null for an answer with none or one that is no web address. */
+export function authorizeUrlOf(answer: unknown): string | null {
+  if (!isRecord(answer) || typeof answer['authorizeUrl'] !== 'string') return null;
+  try {
+    const u = new URL(answer['authorizeUrl']);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+  } catch { return null; }
+}
+
+const isRevoked = (v: unknown): boolean => v === 'revoked' || v === 'skipped';
+
+/** The words of a sign-out answer. */
+export function signOutWords(body: unknown): readonly string[] {
+  if (!isRecord(body) || body['ok'] !== true) return [];
+  if (body['signedOut'] === false) return [SERVICE_WORDS.nothingToSignOut];
+  const r = body['revoked'];
+  const confirmed = isRecord(r) && isRevoked(r['refresh']) && isRevoked(r['access']);
+  return confirmed ? [SERVICE_WORDS.signedOutNow] : [SERVICE_WORDS.signedOutNow, SERVICE_WORDS.revokeNotConfirmed];
+}
+
+/** The words of a Check again answer. */
+export function checkWords(body: unknown): readonly string[] {
+  if (!isRecord(body) || body['ok'] !== true || !isCount(body['tools'])) return [];
+  return [SERVICE_WORDS.checked(body['tools'], isCount(body['dropped']) ? body['dropped'] : 0)];
+}
+
+/** The words of the paste door's answer: signed in, and the tool list's own state when it could not be fetched. */
+export function pasteFinishWords(body: unknown): readonly string[] {
+  if (!isRecord(body) || body['ok'] !== true) return [];
+  const c = body['catalog'];
+  if (isRecord(c) && c['ok'] === false) return [SERVICE_WORDS.toolListUnread(signInRefusalText(typeof c['word'] === 'string' ? c['word'] : null))];
+  return [SERVICE_WORDS.signedInNow];
+}
+
+function serviceOf(v: unknown): SignInService | null {
+  if (!isRecord(v) || !isStr(v['service']) || !isStr(v['host']) || !(v['adapter'] === null || isStr(v['adapter']))) return null;
+  if (!isOneOf(['signed-in', 'expired', 'signed-out', 'unmeasured'] as const, v['state'])) return null;
+  const at = (x: unknown): number | null | undefined => (x === null ? null : isCount(x) ? x : undefined);
+  const signedInAt = at(v['signedInAt']);
+  // Read by destructuring, not by a quoted key: the archived-work document's `expiresAt` has one reader (`archivedExpiry.ts`, a guard in
+  // `switches-history.test.ts`), and this is the sign-in answer's own field, a different fact.
+  const { expiresAt: rawExpiresAt } = v;
+  const expiresAt = at(rawExpiresAt);
+  const tools = at(v['tools']);
+  if (signedInAt === undefined || expiresAt === undefined || tools === undefined || !isCount(v['dropped'])) return null;
+  const h = v['homes'];
+  let homes: SignInService['homes'];
+  if (h === null) homes = null;
+  else if (isRecord(h) && isCount(h['n']) && isCount(h['m']) && isCount(h['unmeasured'])) homes = { n: h['n'], m: h['m'], unmeasured: h['unmeasured'] };
+  else return null;
+  const out: SignInService = { service: v['service'], host: v['host'], adapter: v['adapter'], state: v['state'], signedInAt, expiresAt, tools, dropped: v['dropped'], homes };
+  if (isStr(v['detail'])) out.detail = v['detail'].slice(0, 300);
+  return out;
+}
+
+/** `GET /api/kit/services`, or null for an answer this console cannot read (whole or not at all). */
+export function servicesAnswerOf(body: unknown): KitServicesAnswer | null {
+  if (!isRecord(body) || body['v'] !== 1) return null;
+  const services = listOf(body['services'], serviceOf);
+  return services === null ? null : { v: 1, services };
+}
+
+export const readKitServices = (status: number, body: unknown): KitRead<KitServicesAnswer> => readKit(status, body, servicesAnswerOf);
+
+/** Where the OAuth services' gateway lane stands, as the Services part reads it: `live` or `shadow` from the lane's row, `absent`
+ *  when the answer lists lanes but none is this one, `unread` when the read failed or its answer is not a list of lanes (an older or
+ *  shape-wrong answer, landing fix of #4090: the page threw on one), `pending` until it answers. Only `live` hides the fallback
+ *  line, so nothing is hidden on a guess. */
+export type OauthLane = 'pending' | 'live' | 'shadow' | 'absent' | 'unread';
+
+/** The lane-arm answer (`GET /api/coord/lane-arm`, read unchecked) as an {@link OauthLane}. Never throws on any input. */
+export function oauthLaneOf(body: unknown): Exclude<OauthLane, 'pending'> {
+  const lanes = isRecord(body) ? body['lanes'] : undefined;
+  if (!Array.isArray(lanes)) return 'unread';
+  const row: unknown = lanes.find((l: unknown) => isRecord(l) && l['lane'] === KIT_GATEWAY_OAUTH_LANE);
+  if (row === undefined) return 'absent';
+  const live = isRecord(row) ? row['live'] : undefined;
+  return live === true ? 'live' : live === false ? 'shadow' : 'unread';
 }

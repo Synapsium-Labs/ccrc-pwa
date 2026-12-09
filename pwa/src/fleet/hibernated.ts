@@ -5,7 +5,7 @@
 // surface that would call such a row dead (the line, the header, the screen, the actions and swap sheets, the
 // coordinator presence) asks here first, so a sleeping session reads as asleep and offers Wake, never as a death.
 import type { FleetSession } from '../../../shared/api';
-import { elapsedShort } from '@ccrc/ui';
+import { elapsedShort } from '@overlord/ui';
 import { paneGone } from './presence';
 
 /** When this row went to sleep (epoch MS), or `null` when it is not asleep.

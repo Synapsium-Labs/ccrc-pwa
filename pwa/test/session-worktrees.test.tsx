@@ -5,15 +5,18 @@
 // The cases that were about an UNOWNED row are gone with that row (no home in the PWA after C48; the coordinator raises the
 // follow-up). Fix rounds 1 and 2 (reviews 1615, 1623, 1624, 1626) keep their case names; F1's one-post rows are `worktree-confirm-close`'s.
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fleetSession } from './fleetFixture';
 import type { FleetSession } from '../../shared/api';
 import { frame, lease } from './delegationFixture';
-import { COORD_A, LEASE_ID, cardElement, okJson, renderCard, worldWithLease } from './leaseCardFixture';
+import { COORD_A, LEASE_ID, cardElement, okJson, renderCard, worldWithLease, type CardWorld } from './leaseCardFixture';
 import { clearAuthLost } from '../src/lib/auth';
 
 afterEach(cleanup);
+
+/** The heading the rows hand the focus to (wave 231): the Worktrees section's fold button, the section's own heading. */
+const HEADING = '[data-section="worktrees"] .insp-fold';
 
 describe('worktree controls on a project card (delegation broker wave 5, PR10)', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); clearAuthLost(); });
@@ -29,7 +32,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
   };
   const RESOLVE = new RegExp(`/api/leases/${LEASE_ID}/resolve$`);
   const rowOf = (container: HTMLElement, worktree = 'agent-a1'): HTMLElement =>
-    [...container.querySelectorAll<HTMLElement>('.proj-work')].find((r) => r.textContent?.includes(worktree))!;
+    [...container.querySelectorAll<HTMLElement>('.sess-worktree')].find((r) => r.textContent?.includes(worktree))!;
   /** F2: the focus sits on a live element in the row (never a disabled control). */
   const focusInRow = (row: HTMLElement): void => {
     const at = document.activeElement as HTMLElement | null;
@@ -37,13 +40,33 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     expect((at as HTMLButtonElement).disabled ?? false, 'focus is not on a disabled control').toBe(false);
   };
   const confirmButton = (dialog: HTMLElement, name: string): HTMLElement => within(dialog).getByRole('button', { name });
+  /** A row's controls (Keep, Attach, Not delegated), in order: its name is a button too since wave 231's fix round (F1), which
+   *  opens its details, so the controls are read in their own box. */
+  const controlButtons = (row: HTMLElement): HTMLButtonElement[] =>
+    [...row.querySelectorAll<HTMLButtonElement>('.proj-work-controls button')];
+  /** Review 4902 F8 (wave 232): the queries above read the controls' own box, so this keeps what the row-wide query held:
+   *  no button in a worktree row is drawn outside it, other than the row's name. */
+  const strayButtons = (root: ParentNode): string[] =>
+    [...root.querySelectorAll<HTMLButtonElement>('.sess-worktree button')]
+      .filter((b) => !b.matches('.sess-worktree-name') && b.closest('.proj-work-controls') === null)
+      .map((b) => b.textContent ?? '');
+  /** The text a reader gets, less what `skip` matches: `.sr-only` for what is drawn, `[aria-hidden="true"]` for what a screen
+   *  reader reads. */
+  const textLess = (el: HTMLElement, skip: string): string => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    for (const n of copy.querySelectorAll(skip)) n.remove();
+    return copy.textContent ?? '';
+  };
 
   it('W5-U4: an adopted row says it is kept until its date once, and Keep calls operator-retain, toasts its date and keeps the focus', async () => {
     const r = recorder();
     const { container, getByRole, getByText } = renderCard(worldWithLease({ disposition: 'adopted', expiresAt: '2026-11-17T12:00:00.000Z' }),
       { fetch: r.fetch });
     expect(getByText('worktree kept until 17 Nov')).toBeTruthy();
-    expect(container.textContent).not.toMatch(/kept\b.*\bkept until/);
+    // Once to the eye (the row's mark at rest, wave 231 fix round F1) and once to a screen reader (the row's words).
+    expect(textLess(container, '.sr-only'), 'drawn').toMatch(/kept until 17 Nov/);
+    expect(textLess(container, '.sr-only')).not.toMatch(/kept\b.*\bkept until/);
+    expect(textLess(container, '[aria-hidden="true"]'), 'read').not.toMatch(/kept\b.*\bkept until/);
     await userEvent.click(getByRole('button', { name: 'Keep worktree (agent-a1)' }));
     expect(r.calls.map((c) => c.url)).toEqual([expect.stringMatching(/\/api\/leases\/[0-9a-f-]{36}\/operator-retain$/)]);
     expect(await screen.findByText('Worktree kept until 24 Nov')).toBeTruthy();
@@ -81,12 +104,12 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     const gone = renderCard(worldWithLease({ sourceKind: 'raw', parentId: 'coord-gone', group: 'offline-coordinator' }));
     const row = rowOf(gone.container);
     expect(row.textContent).not.toContain('from coord-gone');
-    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Not delegated']);
+    expect(controlButtons(row).map((b) => b.textContent)).toEqual(['Keep worktree', 'Not delegated']);
     gone.unmount();
     // CONTROL: the same offline row whose own session (`via`) is listed live offers Attach to it.
     const live = renderCard(worldWithLease({ sourceKind: 'raw', parentId: 'coord-gone', via: 'worker-a', group: 'offline-coordinator' },
       [COORD_A, worker]));
-    expect(within(rowOf(live.container)).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
+    expect(controlButtons(rowOf(live.container)).map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
   });
 
   it('W5-U7 (F6): Not delegated asks first in the danger tone with Cancel focused, says what it means, and posts only after it', async () => {
@@ -108,7 +131,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     focusInRow(rowOf(container));
   });
 
-  it('F2: the last row leaving while it holds the focus hands it to the details region', async () => {
+  it('F2: the last row leaving while it holds the focus hands it to the overview card', async () => {
     const r = recorder();
     const world = worldWithLease({ disposition: 'adopted', expiresAt: '2026-11-17T12:00:00.000Z' });
     const { container, rerender } = renderCard(world, { fetch: r.fetch });
@@ -118,20 +141,23 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     focusInRow(rowOf(container));
     // The next frame carries no row for it.
     rerender(cardElement({ ...world, frame: { ...world.frame, leases: [] } }));
-    expect(container.querySelector('.proj-work')).toBeNull();
-    // The section went with its heading: the details region that held it takes the focus.
-    expect(document.activeElement).toBe(container.querySelector('.chat-facts'));
+    expect(container.querySelector('.sess-worktree')).toBeNull();
+    // The section went with its heading: the overview card that held it takes the focus (wave 231: the details region
+    // held it while the worktrees were the Session section's).
+    expect(document.activeElement).toBe(container.querySelector('#overview'));
   });
 
   it('W5-U8: a transferring row says "moving to a run" and offers no control; a promoted one offers only Not delegated', () => {
     const { container, unmount } = renderCard(worldWithLease({ disposition: 'transferring', expiresAt: '2026-11-17T12:00:00.000Z' }));
     expect(screen.getByText('moving to a run')).toBeTruthy();
-    expect(container.querySelector('.proj-work button')).toBeNull();
+    expect(container.querySelector('.sess-worktree .proj-work-controls button')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
     expect(container.textContent).not.toContain('kept until');
     unmount();
     const promoted = renderCard(worldWithLease({ disposition: 'promoted' }));
     expect(screen.getByText('moved to a run')).toBeTruthy();
-    expect([...promoted.container.querySelectorAll('.proj-work button')].map((b) => b.textContent)).toEqual(['Not delegated']);
+    expect([...promoted.container.querySelectorAll('.sess-worktree .proj-work-controls button')].map((b) => b.textContent)).toEqual(['Not delegated']);
+    expect(strayButtons(promoted.container), 'and no button outside the controls').toEqual([]);
   });
 
   it('W5-U9 (D-8097, F3): a refusal is said in worktree words in a region mounted empty, its detail never drawn, and nothing retries', async () => {
@@ -182,7 +208,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     let release: (r: Response) => void = () => {};
     const r = recorder(() => new Promise<Response>((res) => { release = res; }));
     const { container } = renderCard(worldWithLease({ sourceKind: 'raw', disposition: 'retained' }), { fetch: r.fetch });
-    const buttons = () => within(rowOf(container)).getAllByRole('button') as HTMLButtonElement[];
+    const buttons = () => controlButtons(rowOf(container)) as HTMLButtonElement[];
     await userEvent.click(screen.getByRole('button', { name: 'Keep worktree (agent-a1)' }));
     expect(buttons().map((b) => b.disabled)).toEqual([true, true, true]);
     focusInRow(rowOf(container));
@@ -248,7 +274,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
   it('F5 (review 1623): a session in the dead bucket is still listed, so its inferred worktree offers Attach to it', () => {
     const dead = fleetSession({ id: 'coord-a', project: 'project-a', workspace: null, workdir: '/work/project-a', name: 'coord-a', bucket: 'dead' });
     const { container } = renderCard(worldWithLease({ sourceKind: 'raw' }, [dead]));
-    expect(within(rowOf(container)).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
+    expect(controlButtons(rowOf(container)).map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
   });
 
   it('F4 (review 1623): Attach removed by its session leaving the list while its confirm is open closes it; Keep and Not delegated stay; nothing posts', async () => {
@@ -259,7 +285,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     expect(await screen.findByRole('dialog')).toBeTruthy();
     rerender(cardElement({ ...world, sessions: [] }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(within(rowOf(container)).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Not delegated']);
+    expect(controlButtons(rowOf(container)).map((b) => b.textContent)).toEqual(['Keep worktree', 'Not delegated']);
     rerender(cardElement(world));
     expect(screen.queryByRole('dialog'), 'the ask does not come back with the control').toBeNull();
     expect(r.calls).toEqual([]);
@@ -287,8 +313,9 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     await screen.findByText('Worktree kept until 24 Nov');
     expect(document.activeElement).toBe(container.querySelector('.proj-work-controls'));
     rerender(cardElement(world('transferring')));
-    expect(container.querySelector('.proj-work button')).toBeNull();
-    expect(document.activeElement).toBe(container.querySelector('.sess-worktrees > .sess-entries-note'));
+    expect(container.querySelector('.sess-worktree .proj-work-controls button')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
+    expect(document.activeElement).toBe(container.querySelector(HEADING));
     expect(within(rowOf(container)).getByRole('alert'), 'the region stays mounted while the row offers none').toBe(alert);
   });
 
@@ -314,17 +341,18 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     await userEvent.click(screen.getByRole('button', { name: 'Keep worktree (agent-a1)' }));
     await screen.findByText(/^Worktree kept/);
     rerender(cardElement(world('transferring')));
-    expect(document.activeElement).toBe(container.querySelector('.sess-worktrees > .sess-entries-note'));
+    expect(document.activeElement).toBe(container.querySelector(HEADING));
   });
 
   it('F3 (b) (review 1623): a row first drawn with none that later offers a control and loses it, focused, hands the focus over', () => {
     const world = (disposition: 'transferring' | 'promoted') => worldWithLease({ disposition });
     const { container, rerender } = renderCard(world('transferring'));
-    expect(container.querySelector('.proj-work button')).toBeNull();
+    expect(container.querySelector('.sess-worktree .proj-work-controls button')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
     rerender(cardElement(world('promoted')));
     act(() => { screen.getByRole('button', { name: 'Not delegated (agent-a1)' }).focus(); });
     rerender(cardElement(world('transferring')));
-    expect(document.activeElement).toBe(container.querySelector('.sess-worktrees > .sess-entries-note'));
+    expect(document.activeElement).toBe(container.querySelector(HEADING));
   });
 
   it('F3 (c) (review 1623): a refusal that settles while the row offers none is said then, in the same region, which never remounts', async () => {
@@ -355,7 +383,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     rerender(cardElement(world('retained')));
     expect(alert.textContent).toBe("This worktree's state does not allow that now.");
     rerender(cardElement(world('adopted')));
-    expect(within(rowOf(container)).getAllByRole('button').map((b) => b.textContent), 'the same two controls').toEqual(
+    expect(controlButtons(rowOf(container)).map((b) => b.textContent), 'the same two controls').toEqual(
       ['Keep worktree', 'Not delegated']);
     expect(within(rowOf(container)).getByRole('alert'), 'the region stays mounted').toBe(alert);
     expect(alert.textContent, 'its text emptied').toBe('');
@@ -386,7 +414,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
       const world = (disposition: 'retained' | 'promoted' | 'transferring') =>
         worldWithLease({ sourceKind: 'raw', disposition, expiresAt: '2026-11-17T12:00:00.000Z' });
       const { container, rerender } = renderCard(world('retained'), { fetch: r.fetch });
-      const toggle = container.querySelector<HTMLElement>('.sess-worktrees > .sess-entries-note')!;
+      const toggle = container.querySelector<HTMLElement>(HEADING)!;
       // The row's own script focuses: the box after Keep, after a confirmed Not delegated, and the hand-off below.
       const ours = (): unknown[] => focus.mock.calls.filter((_, i) => {
         const el = focus.mock.contexts[i] as HTMLElement;
@@ -400,7 +428,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
       // The focus on a button the row then removes, with no blur (as a removal fires none): the box still holds it.
       act(() => { screen.getByRole('button', { name: 'Attach to… (agent-a1)' }).focus(); });
       rerender(cardElement(world('promoted')));
-      expect(within(rowOf(container)).getAllByRole('button').map((b) => b.textContent)).toEqual(['Not delegated']);
+      expect(controlButtons(rowOf(container)).map((b) => b.textContent)).toEqual(['Not delegated']);
       expect(document.activeElement).toBe(document.body);
       rerender(cardElement(world('transferring')));
       expect(document.activeElement, 'the hand-off, as F3 (b) rules it').toBe(toggle);
@@ -440,9 +468,38 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     expect(await screen.findByRole('dialog')).toBeTruthy();
     rerender(cardElement(world('transferring')));
     expect(container.querySelector('.proj-work-controls'), 'the box stays, with no controls').not.toBeNull();
-    await vi.waitFor(() => expect(document.activeElement, 'the heading, never the empty box').toBe(container.querySelector('.sess-worktrees > .sess-entries-note')));
+    await vi.waitFor(() => expect(document.activeElement, 'the heading, never the empty box').toBe(container.querySelector(HEADING)));
     expect(r.calls).toEqual([]);
   });
+
+  // Review 4558's race (wave 217, fix round 1): on a phone the details are in the overview card's modal sheet. A row that leaves
+  // while its confirm is open hands the focus over once the confirm's trap has gone, but by then the sheet's own trap may have
+  // put the focus on its panel, because the element that held it left. The reader did not choose that place, so the hand-off
+  // still moves the focus, to the region inside that panel. A focus the reader put on a control stays theirs. RED FIRST: the
+  // panel kept it (measured in a real Chrome as a race, delegation-rows at 390).
+  for (const where of ['the open sheet\'s own panel', 'a control the reader chose'] as const) {
+    it(`R1 (review 4558): a row that leaves with its confirm open, the focus on ${where} before the hand-off runs`, async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => okJson({ error: 'unexpected-call' }, 500)));
+      const world = worldWithLease({ sourceKind: 'raw' });
+      const inSheet = (w: CardWorld) => (
+        <div role="dialog" aria-label="Overview" tabIndex={-1} data-testid="sheet-panel">
+          {cardElement(w)}
+          <button type="button">elsewhere</button>
+        </div>
+      );
+      const { rerender } = render(inSheet(world));
+      const panel = screen.getByTestId('sheet-panel');
+      await userEvent.click(screen.getByRole('button', { name: 'Attach to… (agent-a1)' }));
+      const confirm = (await screen.findAllByRole('dialog')).find((d) => d !== panel)!;
+      await vi.waitFor(() => expect(confirm.contains(document.activeElement), 'the focus is in the confirm').toBe(true));
+      rerender(inSheet({ ...world, frame: frame({ leases: [] }) }));
+      // Before the hand-off's task runs: the sheet's trap (or the reader) places the focus.
+      const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+      act(() => { (where === 'a control the reader chose' ? elsewhere : panel).focus(); });
+      await act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
+      expect(document.activeElement, where).toBe(where === 'a control the reader chose' ? elsewhere : panel.querySelector('#overview'));
+    });
+  }
 
   it('F3 (b) (review 1626): Cancel on a confirm with no opener to give back to leaves no hold, so a later change moves nothing', async () => {
     const world = (disposition: 'retained' | 'transferring') => worldWithLease({ sourceKind: 'raw', disposition });
@@ -455,7 +512,8 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(document.body);
     rerender(cardElement(world('transferring')));
-    expect(container.querySelector('.proj-work button')).toBeNull();
+    expect(container.querySelector('.sess-worktree .proj-work-controls button')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
     expect(document.activeElement, 'nothing moved').toBe(document.body);
   });
 
@@ -469,7 +527,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     await userEvent.click(screen.getByRole('button', { name: 'Keep worktree (agent-a1)' }));
     await vi.waitFor(() => expect(alert.textContent).toBe("This worktree's state does not allow that now."));
     rerender(cardElement(world([COORD_A])));
-    expect(within(rowOf(container)).getAllByRole('button').map((b) => b.textContent), 'Attach went; the state did not move').toEqual(
+    expect(controlButtons(rowOf(container)).map((b) => b.textContent), 'Attach went; the state did not move').toEqual(
       ['Keep worktree', 'Not delegated']);
     expect(within(rowOf(container)).getByRole('alert'), 'the region stays mounted').toBe(alert);
     expect(alert.textContent, 'its text emptied').toBe('');
@@ -477,29 +535,38 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
 
   it('W5-U10: an older server\'s rows (no disposition) add no word and no control to the row\'s own', () => {
     // Measured on the base (67121c031) with this fixture, before PR10's card change, and re-measured for H3 (D-8875): the
-    // row says what made it and its path, and its title is the path; it says no liveness word. Re-measured for HF2 (D-8877):
-    // the path is drawn as one box per piece, cut after each `/` (review 3123 F3), and the two chips are one box (F6).
-    const BASE = [
-    "<div class=\"proj-work\" title=\"/work/project-a/.claude/worktrees/agent-a1\"><span class=\"proj-work-parts\"><span class=\"proj-work-part\">agent worktree</span><span class=\"proj-work-part proj-work-name\"><span class=\"proj-work-name-text\"><span class=\"proj-work-seg\">/</span><span class=\"proj-work-seg\">work/</span><span class=\"proj-work-seg\">project-a/</span><span class=\"proj-work-seg\">.claude/</span><span class=\"proj-work-seg\">worktrees/</span><span class=\"proj-work-seg\">agent-a1</span></span></span></span></div>",
-    "<div class=\"proj-work\" title=\"/work/project-a/.claude/worktrees/agent-r1\"><span class=\"proj-work-parts\"><span class=\"proj-work-part\">worktree</span><span class=\"proj-work-part proj-work-name\"><span class=\"proj-work-name-text\"><span class=\"proj-work-seg\">/</span><span class=\"proj-work-seg\">work/</span><span class=\"proj-work-seg\">project-a/</span><span class=\"proj-work-seg\">.claude/</span><span class=\"proj-work-seg\">worktrees/</span><span class=\"proj-work-seg\">agent-r1</span></span></span></span><span class=\"proj-work-chips\"><span class=\"proj-work-chip\" title=\"linked by the worktree listing taken before and after Bash call toolu_test_0001, with no other session's listing overlapping it; no upstream id confirms it, and nothing acts on it automatically\">inferred</span><span class=\"proj-work-chip\" title=\"the Bash call that created this worktree: toolu_test_0001\">Bash call …est_0001</span></span></div>",
-    ];
+    // row says what made it and its path, and its title is the path; it says no liveness word. Since wave 231 (spec §2.8) a
+    // row is one line, its icon and short name, and every word the old line said, the chips' included, is its title and
+    // accessible name, in the old line's order; an older server's row still adds none and draws no control.
     const { container } = renderCard({ frame: frame({ leases: [lease({ leaseId: LEASE_ID }), lease({ leaseId: 'l-raw', sourceKind: 'raw',
       adminRecord: 'agent-r1', canonicalPath: '/work/project-a/.claude/worktrees/agent-r1' })] }), sessions: [COORD_A] });
-    expect([...container.querySelectorAll('.proj-work')].map((r) => r.outerHTML)).toEqual(BASE);
+    const rows = [...container.querySelectorAll<HTMLElement>('.sess-worktree')];
+    expect(rows.map((r) => [r.getAttribute('aria-label'), r.getAttribute('title')])).toEqual([
+      ['agent worktree · /work/project-a/.claude/worktrees/agent-a1', 'agent worktree · /work/project-a/.claude/worktrees/agent-a1'],
+      // The hover text explains each chip as the old line's chips did on hover (wave 231 fix round, F4): how the link was
+      // inferred, and the full Bash call id.
+      ['worktree · /work/project-a/.claude/worktrees/agent-r1 · inferred · Bash call …est_0001',
+        'worktree · /work/project-a/.claude/worktrees/agent-r1 · inferred: linked by the worktree listing taken before and '
+        + 'after Bash call toolu_test_0001, with no other session\'s listing overlapping it; no upstream id confirms it, and '
+        + 'nothing acts on it automatically · Bash call …est_0001: the Bash call that created this worktree: toolu_test_0001'],
+    ]);
+    expect(rows.map((r) => r.querySelector('.sess-worktree-name')?.textContent)).toEqual(['agent-a1', 'agent-r1']);
+    expect(container.querySelector('.sess-worktree .proj-work-controls button, .proj-work-controls')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
   });
 
   it('W5-U11 (F9 (f)): the three controls are buttons named by their words and their worktree, drawn by the design system\'s Button', () => {
     const { container } = renderCard(worldWithLease({ sourceKind: 'raw', disposition: 'retained', expiresAt: '2026-11-17T12:00:00.000Z' }));
     const row = rowOf(container);
-    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
-    expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label')))
+    expect(controlButtons(row).map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
+    expect(controlButtons(row).map((b) => b.getAttribute('aria-label')))
       .toEqual(['Keep worktree (agent-a1)', 'Attach to… (agent-a1)', 'Not delegated (agent-a1)']);
-    // `Button` (@ccrc/ui) carries its own tap floor, which is why control-census registers no `<Button>` call site.
-    for (const b of within(row).getAllByRole('button')) expect(b.className).toMatch(/\bmin-h-tap\b/);
+    // `Button` (@overlord/ui) carries its own tap floor, which is why control-census registers no `<Button>` call site.
+    for (const b of controlButtons(row)) expect(b.className).toMatch(/\bmin-h-tap\b/);
     expect(row.textContent).not.toMatch(/lease|adopt|retain|clean|spool|running/i);
     // F8 (c), (d) (review 1623): the controls carry no tooltip of the row's (an empty title ends its reach), and sit in a
     // group named by the row's worktree.
-    for (const b of within(row).getAllByRole('button')) expect(b.closest('[title]')?.getAttribute('title')).toBe('');
+    for (const b of controlButtons(row)) expect(b.closest('[title]')?.getAttribute('title')).toBe('');
     expect(within(row).getByRole('group', { name: 'Worktree agent-a1' })).toBe(row.querySelector('.proj-work-controls'));
   });
 });

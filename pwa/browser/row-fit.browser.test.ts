@@ -264,8 +264,16 @@ describe('D-5570: an account picker row fits the sheet body, ring and all', () =
         expect(await sideScroll(page)).toBe(0);
 
         await page.goto(`${server!.origin}/s/${SWAP_SESSION}`);
-        await page.getByRole('button', { name: 'More' }).click();
-        await page.getByRole('button', { name: 'Move to another account' }).click();
+        // The overview card's Move row (the ⋯ menu's item until desktop polish wave 232); on a phone the card is a sheet,
+        // opened by its handle.
+        await page.locator('.chat-head').first().waitFor({ timeout: 20_000 });
+        const move = page.locator('[data-section="overview"] [data-command="session-swap"] >> visible=true');
+        // The card's door: the handle on a phone, the header's Overview door at a desk, only while the card is not open.
+        const cardDoor = page.locator('.chat-head [data-command="toggle-overview"], .chat .overview-handle');
+        await cardDoor.first().waitFor({ state: 'attached', timeout: 20_000 });
+        if (await page.locator('#overview[data-open="true"]').count() === 0) await cardDoor.locator('visible=true').first().click();
+        await move.first().waitFor({ timeout: 20_000 });
+        await move.first().click();
         await page.locator('.sheet-body .acct-suggested').waitFor();
         const plain = await measureRows(page);
         expect(plain, 'the swap picker offers the one eligible lane, suggested').toMatchObject({ rows: 1, suggested: 1, pools: 0 });

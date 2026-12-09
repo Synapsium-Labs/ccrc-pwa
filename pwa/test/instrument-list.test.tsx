@@ -50,7 +50,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { INSTRUMENT, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, REFINED } from '@overlord/ui';
 import type { FleetSession, RunSummary, SessionBucket } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
 import { withRunBinding } from './runBindingFixture';
@@ -754,8 +754,8 @@ describe('dense rows at the desk (T2e, D-6335)', () => {
 // ---- Desk polish, T2f (D-6371) ----------------------------------------------------------------------------------
 
 describe("Instrument's desk column: no runs row, and the class chooser under the toggle's row in project mode (T2f; wave 182)", () => {
-  /** The class chooser, by its accessible name: every one in the document. */
-  const choosers = (): HTMLElement[] => screen.queryAllByLabelText('Class');
+  /** The class chooser, by its accessible name ("Class: <the choice>", desktop polish wave 227): every one in the document. */
+  const choosers = (): HTMLElement[] => screen.queryAllByRole('button', { name: /^Class: / });
   /** The fleet column in the frame's nav slot; asserted present first, so an absent column never passes as "no row". */
   const column = (): HTMLElement => {
     const el = document.querySelector<HTMLElement>('.shell-nav section[aria-label="Fleet"]');
@@ -773,7 +773,7 @@ describe("Instrument's desk column: no runs row, and the class chooser under the
     expect(document.querySelectorAll('[data-command="go-runs"]'), 'the rail\'s Runs door').toHaveLength(1);
   });
 
-  it("project mode at the desk: the chooser on a line of its own under the toggle's row (desktop polish wave 182, ruling A)", () => {
+  it("project mode at the desk: the chooser opens the bucket counts' line under the toggle's row (wave 182, ruling A; wave 227)", () => {
     mount();
     pick('Project');
     expect(column().querySelector('.fleet-runs-line'), 'the runs line').toBeNull();
@@ -781,16 +781,17 @@ describe("Instrument's desk column: no runs row, and the class chooser under the
     const chooser = choosers()[0]!;
     // Never inside the radiogroup (whose arrow keys would rove into it). Changed claim (wave 182, the coordinator's ruling
     // A): the chooser was beside the toggle on its row; New project now rides that row, the three do not fit one line,
-    // and the chooser has its own line directly under the row, so the row is the same in both modes.
+    // so the row is the same in both modes. Changed again (desktop polish wave 227): it had a line of its own directly
+    // under the row, and now opens the bucket counts' line there, so the column's top is two lines, not three.
     expect(toggle().contains(chooser), 'inside the radiogroup').toBe(false);
     const row = toggle().parentElement!;
     expect(row, 'the toggle sits on a row of its own').not.toBe(table());
     expect(row.contains(chooser), "on the toggle's row").toBe(false);
-    expect(row.nextElementSibling, "the chooser's line follows the toggle's row").toHaveClass('ins-chooser-line');
-    expect(row.nextElementSibling!.contains(chooser), "the chooser is on that line").toBe(true);
-    // It is the live chooser: the options and the value the fleet screen's had.
-    expect([...(chooser as HTMLSelectElement).options].map((o) => o.value)).toEqual(['', 'default', 'fable', 'opus', 'sonnet', 'haiku']);
-    expect((chooser as HTMLSelectElement).value).toBe('');
+    expect(row.nextElementSibling, "the counts' line follows the toggle's row").toHaveClass('bucket-bar');
+    expect(row.nextElementSibling!.firstElementChild, 'the chooser opens it').toBe(chooser);
+    // It is the live chooser: the choice the fleet screen's had, as tall as the toggle's options.
+    expect(chooser).toHaveAccessibleName('Class: Automatic');
+    expect(chooser).toHaveClass('min-h-row');
     // Back to status mode: the chooser leaves with project mode.
     pick('Status');
     expect(choosers(), 'class choosers in status mode').toHaveLength(0);

@@ -105,7 +105,7 @@ export type OpacityEntry =
   | { pairs: readonly (readonly [string, string, readonly string[], number])[] };
 
 export const PWA_ROOT: string;
-/** The @ccrc/ui package root. tokens.css and the design system's own
+/** The @overlord/ui package root. tokens.css and the design system's own
  *  stylesheets live there; `stylesheets()` walks both packages. */
 export const UI_ROOT: string;
 /** The body-text floor (4.5), which `audit()` uses for its `?? 4.5` defaults, and the non-text floor (3) the console gate

@@ -39,7 +39,7 @@ describe("the card's status line", () => {
     expect(githubStatus([ok(40)], ago)).toEqual({ state: 'answered', words: 'GitHub answered the fleet box 60m ago, so its sign-in worked then.', amber: false });
     expect(githubStatus([failed('unauthenticated', 70)], ago)).toEqual({
       state: 'refused', amber: true,
-      words: "GitHub refused the fleet box's sign-in 30m ago. Run gh auth login on the fleet box, then ccrc doctor to check it.",
+      words: "GitHub refused the fleet box's sign-in 30m ago. Run gh auth login on the fleet box, then overlord doctor to check it.",
     });
     expect(githubStatus([], ago)).toEqual({ state: 'unknown', words: GITHUB_TEXT.unknown, amber: false });
   });
@@ -54,15 +54,15 @@ describe("the card's status line", () => {
     expect(GITHUB_TEXT.answered('3h')).toContain('then');
   });
   it('says what is used today and that a stored key is coming', () => {
-    expect(GITHUB_TEXT.uses).toContain('ccrc holds no GitHub key');
+    expect(GITHUB_TEXT.uses).toContain('Overlord holds no GitHub key');
     expect(GITHUB_TEXT.uses).toContain('fleet box');
     // What the sign-in is used for, merging included, and the two facts a stored key is about: it can write, and it is shared.
     // The write access is said as what follows from the uses, not as a reading: the card has none of the sign-in's permissions.
-    expect(GITHUB_TEXT.uses).toBe('ccrc holds no GitHub key. It reaches GitHub through the GitHub CLI signed in on the fleet box. '
+    expect(GITHUB_TEXT.uses).toBe('Overlord holds no GitHub key. It reaches GitHub through the GitHub CLI signed in on the fleet box. '
       + 'That sign-in reads pull requests, their checks and repository visibility, opens pull requests and merges them, '
       + 'so it has to be able to write to the repositories. Every session on the fleet box uses the same one.');
     // The card's purpose line is the short one: the body carries the facts, said once.
-    expect(SETTINGS_CARDS.integrations.github.purpose).toBe('How ccrc reaches GitHub.');
+    expect(SETTINGS_CARDS.integrations.github.purpose).toBe('How Overlord reaches GitHub.');
     expect(GITHUB_TEXT.coming).toMatch(/is coming/);
   });
 });

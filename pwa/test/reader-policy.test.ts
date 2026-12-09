@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ts } from '../../server/test/scan/parse';
+import { isUiPackage, UI_PACKAGE, UI_PACKAGE_NAMES } from '../ui-package';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRIDGE_LIMITS } from '@synapsium-labs/pinax-lib/frame';
 import { DOC_SECTION_SLUGS } from '../../shared/docs';
@@ -17,7 +18,7 @@ import {
   isHostedMount, readerDocKey, readerMountFocusFor, readerMountPlan, readerPrefsOf, readerWatchdogMs, routeReaderLink,
   type ReaderBodyState, type ReaderChrome, type ReaderE17Reading, type ReaderLink,
 } from '../src/docs/reader/policy';
-import { THEMES } from '@ccrc/ui';
+import { THEMES } from '@overlord/ui';
 import { markHiddenText, READER_FALLBACK_NOTE, READER_SHEET_TEXT } from '../src/docs/reader/readerText';
 import { entry, treeOk } from './docsFixtures';
 
@@ -450,9 +451,9 @@ describe('the library 1.1 take-up: the reader\'s decisions (the take-up plan, Ta
 
 // The policy ring (the architecture spec's L1, completion plan Task 13): `policy.ts` is pure deciders, so nothing it reaches
 // at run time may be a `.tsx`, a module that imports `react` or `react-dom` (a hook module), a store, `lib/api.ts` or
-// `@ccrc/ui`. The walk follows every runtime import and re-export through relative specifiers, reading the declarations
+// `@overlord/ui`. The walk follows every runtime import and re-export through relative specifiers, reading the declarations
 // with the TypeScript compiler API; `import type` / `export type` declarations are erased and skipped. Bare package
-// specifiers are leaves, but `react`, `react-dom` and `@ccrc/ui` are each a break: `@ccrc/ui` is the design system,
+// specifiers are leaves, but `react`, `react-dom` and `@overlord/ui` are each a break: `@overlord/ui` is the design system,
 // consumed as source, and its one entry loads its React components (review 2480's A3). A declaration whose named
 // specifiers are all `type` is NOT erased: under the package's `verbatimModuleSyntax` it compiles to `import {} from` (or
 // `export {} from`), which still loads the module (review of Task 13, minor 2). `docLinkTarget` once lived in
@@ -519,7 +520,7 @@ function ringBreaks(entry: string, root: string, fs: { read(p: string): string |
       if (!spec.startsWith('.')) {
         if (spec === 'react' || spec === 'react-dom' || spec.startsWith('react/') || spec.startsWith('react-dom/')) {
           breaks.push(`${r} imports ${spec}, so it is a hook module (${via})`);
-        } else if (spec === '@ccrc/ui') {
+        } else if (isUiPackage(spec)) {
           breaks.push(`${r} imports ${spec}, the design system, whose one entry loads React components (${via})`);
         }
         continue;
@@ -546,7 +547,7 @@ function safeRead(p: string): string | null {
   }
 }
 
-describe('policy.ts stays ring L1: nothing it reaches at run time is a .tsx, a hook module, a store, lib/api.ts or @ccrc/ui', () => {
+describe('policy.ts stays ring L1: nothing it reaches at run time is a .tsx, a hook module, a store, lib/api.ts or @overlord/ui', () => {
   it('the real walk finds nothing', () => {
     expect(ringBreaks(POLICY_FILE, PWA_ROOT, diskFs)).toEqual([]);
   });
@@ -626,15 +627,24 @@ describe('policy.ts stays ring L1: nothing it reaches at run time is a .tsx, a h
     }
   });
 
-  it('a runtime import of @ccrc/ui, the design system consumed as source, is found with the chain; a type import of it is erased', () => {
+  // The design system is found under every name pwa links it by (`ui-package.ts`), read rather than spelled: a walk keyed on a
+  // name nothing imports would pass a runtime import of it (rebrand phase 2, ui-package-two-names).
+  it.each([...UI_PACKAGE_NAMES])('a runtime import of %s, the design system consumed as source, is found with the chain; a type import of it is erased', (name) => {
     const through = (line: string) => treeOf({
       'src/docs/reader/policy.ts': "import { a } from '../links';\nexport const x = a;",
       'src/docs/links.ts': `${line}\nexport const a = 1;`,
     });
-    expect(ringBreaks(entry, root, through("import { cn } from '@ccrc/ui';"))).toEqual([
-      'src/docs/links.ts imports @ccrc/ui, the design system, whose one entry loads React components (src/docs/reader/policy.ts -> src/docs/links.ts)',
+    expect(ringBreaks(entry, root, through(`import { cn } from '${name}';`))).toEqual([
+      `src/docs/links.ts imports ${name}, the design system, whose one entry loads React components (src/docs/reader/policy.ts -> src/docs/links.ts)`,
     ]);
-    expect(ringBreaks(entry, root, through("import type { SkinId } from '@ccrc/ui';"))).toEqual([]);
+    expect(ringBreaks(entry, root, through(`import type { SkinId } from '${name}';`))).toEqual([]);
+  });
+
+  it('a runtime import under the name of record, ui/package.json\'s, is found', () => {
+    const fs = treeOf({ 'src/docs/reader/policy.ts': `import { cn } from '${UI_PACKAGE}';\nexport const x = cn;` });
+    expect(ringBreaks(entry, root, fs)).toEqual([
+      `src/docs/reader/policy.ts imports ${UI_PACKAGE}, the design system, whose one entry loads React components (src/docs/reader/policy.ts)`,
+    ]);
   });
 
   it('a relative specifier that resolves to no file is reported, so the walk cannot go quiet on a typo', () => {

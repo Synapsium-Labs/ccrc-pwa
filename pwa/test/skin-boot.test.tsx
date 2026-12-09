@@ -1,6 +1,6 @@
 // THE SKIN'S APP HALF: storage -> document, at boot and on a choice (D-5093).
 //
-// `skin-catalogue.test.ts` covers @ccrc/ui's pure half. This covers what the
+// `skin-catalogue.test.ts` covers @overlord/ui's pure half. This covers what the
 // app owns: the stored choice and its fallbacks when storage throws, the
 // `useSkin()` subscription W2's shells will branch on, and the pre-paint
 // snippet in `index.html`, which runs before the bundle exists and so cannot
@@ -24,7 +24,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { AUTO, DEVICE_QUERY, INSTRUMENT, REFINED, SKINS, SKIN_STORAGE_KEY } from '@ccrc/ui';
+import { AUTO, DEVICE_QUERY, INSTRUMENT, REFINED, SKINS, SKIN_STORAGE_KEY } from '@overlord/ui';
 import { initSkin, setSkin, useSkin } from '../src/lib/skin';
 
 const INDEX = path.join(import.meta.dirname, '..', 'index.html');

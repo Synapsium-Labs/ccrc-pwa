@@ -8,20 +8,23 @@ import type { DatabaseSync } from 'node:sqlite';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FleetSession } from '../../shared/api.js';
-import type { FleetRole } from '../../shared/fleetRoles.js';
-import { CENSUS_PARTS, type CensusHome, type CensusLine, type KitPackage } from '../../shared/kit.js';
+import { FLEET_ROLE_NAMES, type FleetRole } from '../../shared/fleetRoles.js';
+import { CENSUS_PARTS, type CensusHome, type CensusLine, type KitPackage, type LaunchCensusEntry, type LaunchCensusLine } from '../../shared/kit.js';
 import { KIT_DOOR_REFUSALS, REFUSAL_STATUS } from '../../shared/refusal.js';
 import { gateActorOf } from '../src/accounts/audit.js';
 import type { AccountGate, AccountGateAsk } from '../src/accounts/gate.js';
 import { Bus } from '../src/bus.js';
-import { KIT_HOMES_CAP } from '../src/ccdargv.js';
+import { KIT_HOMES_CAP, KIT_LAUNCHES_CAP } from '../src/ccdargv.js';
 import { openCoordDb } from '../src/coord/db.js';
+import { MAIL_TOKEN_HEADER } from '../src/coord/token.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { CcdResult, RunCcd } from '../src/coord/ports.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
+import { OWN_HOOK_FINGERPRINT } from '../src/kit/driftOf.js';
 import { encodeKitRoute, type KitPinFacts } from '../src/kit/kitRoute.js';
-import { applySeed, kitEvents, kitStoreView, setLayer } from '../src/kit/kitStore.js';
+import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust } from '../src/kit/kitStore.js';
 import { registerKitRoutes, type KitProfileRoles, type KitRouteDeps } from '../src/kit/routes.js';
+import { GatewayShadowRing } from '../src/kit/gatewayRoutes.js';
 import { answerMasked, buildServer, MASKED_GET_ROUTES } from '../src/server.js';
 import { FleetWatcher } from '../src/watch.js';
 import { testDeps } from './helpers.js';
@@ -45,6 +48,12 @@ const CENSUS: CensusLine = {
     { ...homeOf('acct-c'), state: 'unreadable', detail: 'home-missing' },
   ],
 };
+/** `ccd kit-launches --all`'s one line (`LaunchCensusLine`, read by `server/src/kit/launchCensus.ts`): one entry per live launch. */
+const launchLineOf = (launches: LaunchCensusLine['launches']): LaunchCensusLine => ({ v: 1, verb: 'kit-launches', ok: true, launches });
+const launchEntryOf = (id: string, fingerprints: string[] = []): LaunchCensusEntry => ({
+  id, entries: [{ name: 'ccrc', version: 'builtin' }], record: null,
+  settings: { state: 'read', hooks: fingerprints.map((fingerprint) => ({ event: 'Stop', fingerprint })), statusLine: false, envKeys: 0 },
+});
 const ran = (stdout: string, over: Partial<{ ok: boolean; stderr: string }> = {}): CcdResult =>
   ({ ran: true, ok: over.ok ?? true, stdout, stderr: over.stderr ?? '', killed: false, signal: null });
 /** The store's view, which a case that reads it expects to parse. */
@@ -61,11 +70,16 @@ const PKG_H: KitPackage = { ...PKG_A, name: 'pkg-h@market-a', parts: { skills: [
 type Ask = AccountGateAsk;
 interface Rig {
   app: FastifyInstance; db: DatabaseSync; asks: Ask[]; runs: number; census: { value: CcdResult | (() => CcdResult) };
+  /** The `kit-launches --all` answer (Kit W3 PR B), asked only when the fleet state advertises `kit-launches-v1`; `launchRuns` counts its asks. */
+  launch: { value: CcdResult | (() => CcdResult) }; launchRuns: number;
   gate: { refuse: boolean; refuseStepUpOnly: boolean };
   fleet: { sessions: FleetSession[] | null }; roles: { value: KitProfileRoles | null }; wall: { value: number };
   pins: { value: ReadonlyMap<string, KitPinFacts> | null };
-  state: { value: { ccdVerbs: string[] | null } | undefined }; dbWired: { value: boolean };
+  state: { value: { ccdVerbs: string[] | null } | undefined }; dbWired: { value: boolean }; token: { value: string | null };
+  ring: GatewayShadowRing;
 }
+/** The box token the rig's server is given (`GET /api/kit/route`). */
+const BOX_TOKEN = 'b'.repeat(64);
 let apps: FastifyInstance[] = [];
 afterEach(async () => {
   for (const a of apps) await a.close();
@@ -81,8 +95,10 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   const db = openCoordDb(path.join(mkTmp('ccrc-kit-routes-'), '.ccrc', 'coord.db'));
   const r: Rig = {
     app: Fastify(), db, asks: [], runs: 0, census: { value: ran(JSON.stringify(over.line ?? CENSUS)) },
+    launch: { value: ran(JSON.stringify(launchLineOf([]))) }, launchRuns: 0,
     gate: { refuse: false, refuseStepUpOnly: false }, fleet: { sessions: [] }, roles: { value: null }, wall: { value: 5_000 },
-    pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true },
+    pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true }, token: { value: BOX_TOKEN },
+    ring: new GatewayShadowRing(() => 4_000),
   };
   const gate: AccountGate = (_req, reply, ask) => {
     r.asks.push(ask);
@@ -92,10 +108,15 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
     }
     return { pass: true, actor: ACTOR, sessionIdHash: 'h' };
   };
-  const runCcd: RunCcd = async () => { r.runs += 1; return typeof r.census.value === 'function' ? r.census.value() : r.census.value; };
+  const runCcd: RunCcd = async (argv) => {
+    r.runs += 1;
+    if (argv[0] === 'kit-launches') { r.launchRuns += 1; return typeof r.launch.value === 'function' ? r.launch.value() : r.launch.value; }
+    return typeof r.census.value === 'function' ? r.census.value() : r.census.value;
+  };
   const deps: KitRouteDeps = {
     gate, db: () => (r.dbWired.value ? db : undefined), runCcd, fleetState: () => r.state.value, fleet: () => r.fleet.sessions,
-    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value,
+    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value, gateway: () => r.ring.view(),
+    mailToken: () => r.token.value,
   };
   registerKitRoutes(r.app, deps);
   apps.push(r.app);
@@ -124,6 +145,17 @@ describe('GET /api/kit', () => {
     expect(body['layers']).toEqual([{ scope: 'project', key: 'project-a', packages: ['pkg-b@market-a'] }, { scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }]);
     expect(body['events'].map((e: { act: string }) => e.act)).toEqual(['layer', 'seed']);   // newest first
     expect(r.asks).toEqual([]);
+  });
+
+  it("carries the credential gateway's record (Kit W4): empty since the ring was made, then the verdicts newest first with counts", async () => {
+    const r = await rig({ seeded: true });
+    expect((await json(r, 'GET', '/api/kit')).body['gateway']).toEqual({ counts: { live: {}, shadow: {} }, last: [], since: 4_000 });
+    r.ring.record({ at: 4_100, launch: { kind: 'hand', id: 'hand-0123456789ab' }, service: 'linear', tool: 'linear_issue', lane: 'shadow', outcome: 'pass' });
+    r.ring.record({ at: 4_200, launch: { kind: 'fleet', id: 'lane-a-project-a' }, service: 'linear', tool: 'linear_create', lane: 'shadow', outcome: 'kit-lacks-service' });
+    const gw = (await json(r, 'GET', '/api/kit')).body['gateway'];
+    expect(gw.counts).toEqual({ live: {}, shadow: { pass: 1, 'kit-lacks-service': 1 } });
+    expect(gw.last.map((x: { at: number }) => x.at)).toEqual([4_200, 4_100]);
+    expect(gw.since).toBe(4_000);
   });
 
   it('is capped at the newest 50 events', async () => {
@@ -176,7 +208,8 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     const r = await rig();
     const { status, body } = await json(r, 'POST', '/api/kit/seed', { expect: await previewExpectation(r) });
     expect(status).toBe(200);
-    expect(body).toEqual({ ok: true, seeded: true, packages: 2, sources: 1, layers: 7 });
+    // One role layer per fleet role (`seedOf.ts`): the researcher's made it eight (W2r PR 2).
+    expect(body).toEqual({ ok: true, seeded: true, packages: 2, sources: 1, layers: FLEET_ROLE_NAMES.length });
     expect(r.asks).toEqual([{ cap: KIT_HOMES_CAP, stepUp: true }]);
     expect(kitEvents(r.db, 10)).toEqual([{ at: 5_000, actor: ACTOR_TEXT, act: 'seed', detail: { homesRead: 2, homesUnread: ['acct-c'], packages: 2 } }]);
     expect(storeOf(r.db).packages.size).toBe(2);
@@ -498,12 +531,96 @@ describe('GET /api/kit/drift', () => {
     expect(rows.map((x: { sessionId: string; pin: unknown }) => [x.sessionId, x.pin])).toEqual([
       [ids[0], { state: 'pinned', check: 'holds', pin }],
       [ids[1], { state: 'none' }],
-      [ids[2], { state: 'unreadable', detail: 'the pin on the fleet box could not be read' }],
-      [ids[3], { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' }]]);
+      [ids[2], { state: 'unreadable', detail: 'the pin on the fleet box could not be read', route: 'shadow' }],
+      [ids[3], { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar', route: 'shadow' }]]);
     // The port unmeasured: every row says so, never none.
     r.pins.value = null;
     const unmeasured = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
     expect(unmeasured.map((x: { pin: unknown }) => x.pin)).toEqual(ids.map(() => ({ state: 'unreadable', detail: 'the pins of this listing were not measured' })));
+  });
+
+  it('Kit W2 fix round 1: a live pin\'s launch answer rides its row (one answer per pin, kitPinComposeOf); a shadow pin and none carry none', async () => {
+    const r = await rig({ seeded: true });
+    const entries = [{ name: 'ccrc', version: 'builtin', builtin: true }];
+    const base = { role: 'reviewer' as const, digest: kitDigestOf(entries), entries, ccrcVersion: '0123456789ab', at: 9, recordDetail: null };
+    const liveRoute = encodeKitRoute({ mode: 'live', role: 'reviewer', digest: base.digest, entries })!;
+    const ids = ['acct-a-project-a', 'acct-b-project-a', 'acct-c-project-a', 'acct-d-project-a', 'acct-e-project-a'];
+    r.fleet.sessions = ids.map((id) => session(id, id.slice(0, 6), 'project-a'));
+    r.pins.value = new Map<string, KitPinFacts>([
+      [ids[0]!, { pin: { ...base, mode: 'live', record: 'ok' }, route: liveRoute, routeUnreadable: false }],
+      [ids[1]!, { pin: { ...base, mode: 'live', record: 'package-absent', recordDetail: 'pkg-b' }, route: liveRoute, routeUnreadable: false }],
+      [ids[2]!, { pin: { ...base, mode: 'live', record: 'ok' }, route: undefined, routeUnreadable: true }],
+      [ids[3]!, { pin: { ...base, mode: 'shadow', record: 'ok' }, route: liveRoute, routeUnreadable: false }],
+    ]);
+    const rows = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
+    expect(rows.map((x: { sessionId: string; launch?: unknown }) => [x.sessionId, x.launch])).toEqual([
+      [ids[0], { state: 'composes' }],
+      [ids[1], { state: 'refused', word: 'package-absent:pkg-b' }],
+      [ids[2], { state: 'unmeasured' }],
+      [ids[3], undefined],
+      [ids[4], undefined]]);
+  });
+
+  // Kit W3 PR B, review 4587 F4: the route's launch-census glue (`readLaunchCensus`, `launchOf`) end to end. Every row of the
+  // drift above advertises only the home census cap, so the launch census was never asked; these advertise `kit-launches-v1` too.
+  describe('the launch census (Kit W3 PR B, review 4587 F4)', () => {
+    const LIVE = ['acct-a-project-a', 'acct-b-project-a'] as const;
+    /** Two sessions of the worker role, each with a live pin that holds and composes, entries `ccrc` and the worker layer's package. */
+    const liveRig = async (): Promise<Rig> => {
+      const r = await rig({ seeded: true });
+      const entries = [{ name: 'ccrc', version: 'builtin', builtin: true }, { name: 'pkg-a@market-a', version: '1.0.0', builtin: false }];
+      const pin = { mode: 'live' as const, role: 'worker' as const, digest: kitDigestOf(entries), entries, ccrcVersion: '0123456789ab', at: 9,
+        record: 'ok' as const, recordDetail: null };
+      const route = encodeKitRoute({ mode: 'live', role: 'worker', digest: pin.digest, entries })!;
+      r.fleet.sessions = LIVE.map((id) => session(id, id.slice(0, 6), 'project-a'));
+      r.roles.value = { at: 4_000, roles: new Map(LIVE.map((id) => [id, 'worker' as FleetRole])) };
+      r.pins.value = new Map<string, KitPinFacts>(LIVE.map((id) => [id, { pin, route, routeUnreadable: false }]));
+      r.state.value = { ccdVerbs: [KIT_HOMES_CAP, KIT_LAUNCHES_CAP] };
+      return r;
+    };
+    const rowsOf = async (r: Rig): Promise<Record<string, any>[]> => (await json(r, 'GET', '/api/kit/drift')).body['rows'];
+
+    it('a read census names each live pin\'s own settings file: its state and its foreign hooks, and a foreign hook makes the row differ', async () => {
+      const r = await liveRig();
+      r.launch.value = ran(JSON.stringify(launchLineOf([launchEntryOf(LIVE[0], [OWN_HOOK_FINGERPRINT, 'f00f00f00f00']), launchEntryOf(LIVE[1], [OWN_HOOK_FINGERPRINT])])));
+      const rows = await rowsOf(r);
+      expect(r.launchRuns).toBe(1);   // one ask of `kit-launches --all` per drift read, beside the home census
+      expect(rows.map((x) => [x.sessionId, x.state, x.launchSettings])).toEqual([
+        [LIVE[0], 'differs', { state: 'read', foreignHooks: 1 }],
+        [LIVE[1], 'same', { state: 'read', foreignHooks: 0 }]]);
+      expect(rows[0]).toMatchObject({ missing: [], extra: [] });   // it differs by the foreign hook alone
+    });
+
+    it('a ccd without the launch census (the capability absent) is asked nothing and no row claims a launch file', async () => {
+      const r = await liveRig();
+      r.state.value = { ccdVerbs: [KIT_HOMES_CAP] };
+      const rows = await rowsOf(r);
+      expect(r.launchRuns).toBe(0);
+      expect(rows).toHaveLength(2);
+      for (const row of rows) { expect(row).not.toHaveProperty('launchSettings'); expect(row.state).toBe('same'); }
+    });
+
+    it.each([
+      ['ccd failed', ran('', { ok: false, stderr: 'ccd: kit-launches: boom' })],
+      ['not json', ran('not json')],
+      ['empty output', ran('')],
+      ['a line that fails the shape check', ran(JSON.stringify({ ...launchLineOf([]), ok: false }))],
+    ])('a census that cannot be read (%s) reads unmeasured on every live pin\'s row, never a clean file', async (_name, bad) => {
+      const r = await liveRig();
+      r.launch.value = bad;
+      const rows = await rowsOf(r);
+      expect(r.launchRuns).toBe(1);
+      expect(rows.map((x) => [x.sessionId, x.state, x.launchSettings])).toEqual(LIVE.map((id) => [id, 'same', { state: 'unmeasured', foreignHooks: 0 }]));
+    });
+
+    it('a read census that does not list a live session reads that session unmeasured, and the one it lists as read', async () => {
+      const r = await liveRig();
+      r.launch.value = ran(JSON.stringify(launchLineOf([launchEntryOf(LIVE[0], [OWN_HOOK_FINGERPRINT])])));
+      const rows = await rowsOf(r);
+      expect(rows.map((x) => [x.sessionId, x.launchSettings])).toEqual([
+        [LIVE[0], { state: 'read', foreignHooks: 0 }],
+        [LIVE[1], { state: 'unmeasured', foreignHooks: 0 }]]);
+    });
   });
 
   it('a session whose presence is doubt is still listed: unmeasured is never dropped (rowStanding, D-6908)', async () => {
@@ -648,7 +765,7 @@ describe('GET /api/kit/drift', () => {
       app = liveApp;
       const rows = (await liveApp.inject({ method: 'GET', url: '/api/kit/drift' })).json().rows;
       expect(rows.map((x: { sessionId: string; pin: unknown }) => [x.sessionId, x.pin])).toEqual([
-        ['acct-a-project-a', { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' }],
+        ['acct-a-project-a', { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar', route: 'other' }],
         ['acct-b-project-a', { state: 'none' }]]);
     } finally {
       await app?.close();
@@ -672,6 +789,62 @@ describe('GET /api/kit/drift', () => {
     await json(r, 'GET', '/api/kit/drift');
     expect(r.runs).toBe(2);
     expect(kitEvents(r.db, 10)).toHaveLength(events);
+  });
+});
+
+describe('GET /api/kit/route (Kit W3 PR B: the hand run\'s kit, a box-token read)', () => {
+  const routeOf = async (r: Rig, query: string, token: string | null = BOX_TOKEN): Promise<{ status: number; body: Record<string, any> }> => {
+    const res = await r.app.inject({ method: 'GET', url: `/api/kit/route${query}`, headers: token === null ? {} : { [MAIL_TOKEN_HEADER]: token } });
+    return { status: res.statusCode, body: res.json() as Record<string, any> };
+  };
+
+  it('answers the plain role\'s composed kit for the project, asks no account gate and writes nothing', async () => {
+    const r = await rig({ seeded: true });
+    setLayer(r.db, { scope: 'role', key: 'plain', packages: ['pkg-a@market-a'] }, 'actor-op', 2_000);
+    setLayer(r.db, { scope: 'project', key: 'project-a', packages: ['pkg-b@market-a'] }, 'actor-op', 2_001);
+    const events = kitEvents(r.db, 10).length;
+    const { status, body } = await routeOf(r, '?role=plain&project=project-a');
+    expect(status).toBe(200);
+    const entries = [{ name: 'ccrc', version: 'builtin', builtin: true }, { name: 'pkg-a@market-a', version: '1.0.0', builtin: false }, { name: 'pkg-b@market-a', version: '2.0.0', builtin: false }];
+    expect(body).toEqual({ ok: true, route: encodeKitRoute({ mode: 'live', role: 'plain', digest: kitDigestOf(entries), entries }) });
+    expect(r.asks).toEqual([]);
+    expect(r.runs).toBe(0);
+    expect(kitEvents(r.db, 10)).toHaveLength(events);
+  });
+
+  it.each([
+    ['no token', null],
+    ['a wrong token', 'c'.repeat(64)],
+  ] as const)('%s is 401 unauthenticated before anything is read', async (_w, token) => {
+    const r = await rig({ seeded: true });
+    r.dbWired.value = false;   // a read would answer store-unavailable: the refusal must come first
+    expect(await routeOf(r, '?role=plain&project=project-a', token)).toMatchObject({ status: 401, body: { ok: false, error: 'unauthenticated' } });
+  });
+
+  it('a server given no box token refuses unauthenticated: it fails shut', async () => {
+    const r = await rig({ seeded: true });
+    r.token.value = null;
+    expect(await routeOf(r, '?role=plain&project=project-a')).toMatchObject({ status: 401, body: { error: 'unauthenticated' } });
+  });
+
+  it.each(['worker', 'reviewer', 'overlord', 'coordinator', '', 'nope'])('role %j is 400 bad-role: a hand run is the plain role only', async (role) => {
+    const r = await rig({ seeded: true });
+    expect(await routeOf(r, `?role=${role}&project=project-a`)).toMatchObject({ status: 400, body: { error: 'bad-role' } });
+  });
+
+  it('a project off the registry grammar, or none, is 400 bad-project', async () => {
+    const r = await rig({ seeded: true });
+    expect(await routeOf(r, '?role=plain&project=..')).toMatchObject({ status: 400, body: { error: 'bad-project' } });
+    expect(await routeOf(r, '?role=plain')).toMatchObject({ status: 400, body: { error: 'bad-project' } });
+  });
+
+  it('a refused kit answers 409 kit-refused with the decider\'s word; no coordination store 503 store-unavailable', async () => {
+    const r = await rig({ seeded: true });
+    setSourceTrust(r.db, 'market-a', false, 'actor-op', 1_999);
+    setLayer(r.db, { scope: 'role', key: 'plain', packages: ['pkg-a@market-a'] }, 'actor-op', 2_000);
+    expect(await routeOf(r, '?role=plain&project=project-a')).toMatchObject({ status: 409, body: { error: 'kit-refused', refusal: 'untrusted-source' } });
+    r.dbWired.value = false;
+    expect(await routeOf(r, '?role=plain&project=project-a')).toMatchObject({ status: 503, body: { error: 'store-unavailable' } });
   });
 });
 

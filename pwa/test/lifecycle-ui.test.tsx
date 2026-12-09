@@ -7,12 +7,13 @@
 // model" sends the /model command; the resulting picker rides the normal
 // dialog stream). The overflow menu's "Change model"/"Change effort" now
 // write the routing record through `api.route` (routing spec §5.3, slice 4,
-// Task 5) rather than sending a slash command.
+// Task 5) rather than sending a slash command. The overflow menu itself is gone since desktop polish wave 232: the
+// cases press the overview card's controls that took its acts.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { AccountUsage, FleetSession } from '../../shared/api';
 import { fleetSession as baseSession, DEAD_LIFECYCLE } from './fleetFixture';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { api, ApiError } from '../src/lib/api';
 import { createFleetStore, useFleetStore, type FleetStore } from '../src/stores/fleet';
 import { createSessionStore } from '../src/stores/session';
@@ -709,9 +710,10 @@ describe('SwapSheet', () => {
   });
 });
 
-// — SessionScreen overflow menu (change model / move account / stop) —
+// — the session's acts (change model / move account / archive): the header's overflow menu until desktop polish wave 232,
+// the overview card's controls since —
 
-describe('SessionScreen overflow menu', () => {
+describe('SessionScreen: the session\'s acts on the overview card', () => {
   const makeStores = () => {
     const store = createSessionStore('claude:ProjectC', {
       makeSocket: fakeSocket,
@@ -736,6 +738,16 @@ describe('SessionScreen overflow menu', () => {
     return { store, fleet };
   };
 
+  /** The ⋯ menu is gone (desktop polish wave 232): each act is a control of the overview card (the model and effort
+   *  chips of its Session section, the closing rows of its Overview section), a sheet below the desk, opened by its
+   *  handle. Pressed by selector: an open sheet hides the rest of the page from the role queries. */
+  const press = (command: string): void => {
+    if (document.querySelector(`[role="dialog"] [data-command="${command}"]`) === null) {
+      fireEvent.click(document.querySelector<HTMLElement>('.chat .overview-handle')!);
+    }
+    fireEvent.click(document.querySelector<HTMLElement>(`[role="dialog"] [data-command="${command}"]`)!);
+  };
+
   // Routing spec 2026-09-14 §5.3, slice 4, Task 5: a picker tap no longer
   // sends a slash command — it writes the routing record through
   // `api.route` and ccd types it into the pane.
@@ -744,8 +756,7 @@ describe('SessionScreen overflow menu', () => {
     const prompt = vi.spyOn(api, 'prompt').mockResolvedValue(undefined);
     renderScreen();
 
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(screen.getByRole('button', { name: /Change model/ }));
+    press('session-model');
     // The chooser is open now — tap a model row.
     fireEvent.click(screen.getByRole('button', { name: /Opus class/ }));
     expect(route).toHaveBeenCalledWith('claude:ProjectC', 'class', 'opus');
@@ -757,8 +768,7 @@ describe('SessionScreen overflow menu', () => {
     const prompt = vi.spyOn(api, 'prompt').mockResolvedValue(undefined);
     renderScreen();
 
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(screen.getByRole('button', { name: /Change effort/ }));
+    press('session-effort');
     fireEvent.click(screen.getByRole('button', { name: /^Ultracode/ }));
     expect(route).toHaveBeenCalledWith('claude:ProjectC', 'effort', 'ultracode');
     expect(prompt).not.toHaveBeenCalled();
@@ -767,8 +777,7 @@ describe('SessionScreen overflow menu', () => {
   it('"Move to another account" opens the swap sheet for this session', () => {
     renderScreen();
 
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Move to another account' }));
+    press('session-swap');
     // The swap sheet lists target accounts, current excluded.
     expect(screen.getByRole('button', { name: /team·alt/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /team·max/ })).not.toBeInTheDocument();
@@ -782,16 +791,14 @@ describe('SessionScreen overflow menu', () => {
     renderScreen();
 
     // Cancel path: the sheet closes without archiving anything.
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    press('session-archive');
     expect(screen.getByText(
       'It goes offline and folds into Archived. Restore starts it again. It is never deleted.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(archive).not.toHaveBeenCalled();
 
     // Confirm path.
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    press('session-archive');
     // The archive confirm is the danger variant now (D-5099); its hook class follows (D-5449).
     fireEvent.click(document.querySelector('.sheet-footer .btn-danger')!);
     await waitFor(() => expect(archive).toHaveBeenCalledWith(fleetSession().id, {}));
@@ -803,14 +810,13 @@ describe('SessionScreen overflow menu', () => {
       { status: 'dead', lifecycle: DEAD_LIFECYCLE, bucket: 'dead', stoppedBy: { at: Date.now() - MIN, surface: 'pwa' } }],
     ['an archived workspace is RESTORED', 'restore',
       { workspace: 'quiet-basin', status: 'dead', lifecycle: DEAD_LIFECYCLE, archivedAt: 1785300000, bucket: 'archived', bucketSince: 1785300000_000 }],
-  ] as const)('Restore in the menu of a session already put away: %s', async (_label, verb, patch) => {
+  ] as const)('Restore on the card of a session already put away: %s', async (_label, verb, patch) => {
     const ensure = vi.spyOn(api, 'ensure').mockResolvedValue(undefined);
     const restore = vi.spyOn(api, 'restore').mockResolvedValue(undefined);
     const { fleet } = renderScreen();
     act(() => { fleet.setState({ sessions: [fleetSession(patch as Partial<FleetSession>)] }); });
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    press('session-restore');
+    expect(document.querySelector('[data-command="session-archive"]')).toBeNull();
     const [called, other] = verb === 'ensure' ? [ensure, restore] : [restore, ensure];
     await waitFor(() => expect(called).toHaveBeenCalledWith(fleetSession().id));
     expect(other).not.toHaveBeenCalled();

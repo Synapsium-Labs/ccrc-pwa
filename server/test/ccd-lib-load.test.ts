@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  CCD, CCD_LEASE_LIB, CCD_LEASE_LIB_PIN_PLACEHOLDER, CCD_LIBS, CCD_POOLSET_LIB, CCD_POOLSET_LIB_PIN_PLACEHOLDER, CCD_LONGLIVED_LIB, CCD_LONGLIVED_LIB_PIN_PLACEHOLDER, CCD_DOOR_LIB, CCD_DOOR_LIB_PIN_PLACEHOLDER, CCD_ALIASES_LIB, CCD_ALIASES_LIB_PIN_PLACEHOLDER, ccdSource, CCD_LIB_PIN_PLACEHOLDER, CCD_TRAIN_LIB, CCD_TRAIN_LIB_PIN_PLACEHOLDER, ghContainedEnv, installDirectEntry, installedCcdBody,
+  CCD, CCD_LEASE_LIB, CCD_LEASE_LIB_PIN_PLACEHOLDER, CCD_LIBS, CCD_POOLSET_LIB, CCD_POOLSET_LIB_PIN_PLACEHOLDER, CCD_LONGLIVED_LIB, CCD_LONGLIVED_LIB_PIN_PLACEHOLDER, CCD_DOOR_LIB, CCD_DOOR_LIB_PIN_PLACEHOLDER, CCD_ALIASES_LIB, CCD_ALIASES_LIB_PIN_PLACEHOLDER, CCD_PRIVATENODE_LIB, CCD_PRIVATENODE_LIB_PIN_PLACEHOLDER, ccdSource, CCD_LIB_PIN_PLACEHOLDER, CCD_TRAIN_LIB, CCD_TRAIN_LIB_PIN_PLACEHOLDER, ghContainedEnv, installDirectEntry, installedCcdBody,
   makeCcdHarness, type CcdHarness,
 } from './ccdWsHelpers.js';
 import { markGenerated } from '../../shared/mark.mjs';
@@ -51,6 +51,10 @@ const DOOR_VARS: string[] = [...fs.readFileSync(DOOR_LIB, 'utf8').matchAll(/^([A
 const ALIASES_LIB = CCD_ALIASES_LIB;
 const ALIASES_DEFINED: string[] = [...fs.readFileSync(ALIASES_LIB, 'utf8').matchAll(/^([A-Za-z_][A-Za-z0-9_]*)\(\) \{/gm)].map((m) => m[1]!);
 const ALIASES_VARS: string[] = [...fs.readFileSync(ALIASES_LIB, 'utf8').matchAll(/^([A-Z_][A-Z0-9_]*)=/gm)].map((m) => m[1]!);
+/** The eighth library (the private Node): NEW code too, read the same way. */
+const PRIVATENODE_LIB = CCD_PRIVATENODE_LIB;
+const PRIVATENODE_DEFINED: string[] = [...fs.readFileSync(PRIVATENODE_LIB, 'utf8').matchAll(/^([A-Za-z_][A-Za-z0-9_]*)\(\) \{/gm)].map((m) => m[1]!);
+const PRIVATENODE_VARS: string[] = [...fs.readFileSync(PRIVATENODE_LIB, 'utf8').matchAll(/^([A-Z_][A-Z0-9_]*)=/gm)].map((m) => m[1]!);
 const sha = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
 
 let h: CcdHarness;
@@ -58,13 +62,13 @@ let dir: string;
 beforeEach(() => { h = makeCcdHarness('ccrc-lib-load-'); dir = path.join(h.home, 'tree'); });
 afterEach(() => { h.cleanup(); });
 
-/** A copy of ccd and its libraries at `<home>/tree/{ccd,lib/disk-retention.sh,lib/train-proof.sh,lib/delegation-lease.sh,lib/pool-set.sh,lib/long-lived.sh,lib/door.sh,lib/model-aliases.sh}`, the first library
- *  through `mutate`, the second through `mutateTrain`, the third through `mutateLease`, the fourth through `mutatePoolset`, the fifth through `mutateLonglived`, the sixth through `mutateDoor` and the seventh through `mutateAliases` (`null` leaves one out). The body is the INSTALLED form by default
+/** A copy of ccd and its libraries at `<home>/tree/{ccd,lib/disk-retention.sh,lib/train-proof.sh,lib/delegation-lease.sh,lib/pool-set.sh,lib/long-lived.sh,lib/door.sh,lib/model-aliases.sh,lib/private-node.sh}`, the first library
+ *  through `mutate`, the second through `mutateTrain`, the third through `mutateLease`, the fourth through `mutatePoolset`, the fifth through `mutateLonglived`, the sixth through `mutateDoor`, the seventh through `mutateAliases` and the eighth through `mutatePrivatenode` (`null` leaves one out). The body is the INSTALLED form by default
  *  (its pins rendered to the shipped libraries, then stamped, as ccd-entry-install.py publishes it), so a mutation is a
  *  library changed after install; `body: 'source'` plants the committed file as it stands, every placeholder in place, and a
  *  function plants what it returns. */
 function plant(mutate: ((t: string) => string | null) = (t) => t, body: 'installed' | 'source' | ((src: string) => string) = 'installed',
-  mutateTrain: (t: string) => string | null = (t) => t, mutateLease: (t: string) => string | null = (t) => t, mutatePoolset: (t: string) => string | null = (t) => t, mutateLonglived: (t: string) => string | null = (t) => t, mutateDoor: (t: string) => string | null = (t) => t, mutateAliases: (t: string) => string | null = (t) => t): string {
+  mutateTrain: (t: string) => string | null = (t) => t, mutateLease: (t: string) => string | null = (t) => t, mutatePoolset: (t: string) => string | null = (t) => t, mutateLonglived: (t: string) => string | null = (t) => t, mutateDoor: (t: string) => string | null = (t) => t, mutateAliases: (t: string) => string | null = (t) => t, mutatePrivatenode: (t: string) => string | null = (t) => t): string {
   fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
   const ccd = path.join(dir, 'ccd');
   const src = fs.readFileSync(CCD, 'utf8');
@@ -83,6 +87,8 @@ function plant(mutate: ((t: string) => string | null) = (t) => t, body: 'install
   if (door !== null) fs.writeFileSync(path.join(dir, 'lib', 'door.sh'), door);
   const aliases = mutateAliases(fs.readFileSync(ALIASES_LIB, 'utf8'));
   if (aliases !== null) fs.writeFileSync(path.join(dir, 'lib', 'model-aliases.sh'), aliases);
+  const privatenode = mutatePrivatenode(fs.readFileSync(PRIVATENODE_LIB, 'utf8'));
+  if (privatenode !== null) fs.writeFileSync(path.join(dir, 'lib', 'private-node.sh'), privatenode);
   return ccd;
 }
 const MARK = (): string => path.join(h.home, 'lib-ran');
@@ -95,7 +101,7 @@ function driver(name: string, body: string): string {
   fs.writeFileSync(file, `${body}\n`, { mode: 0o644 });
   return file;
 }
-const SOURCED = `source "$1"; rc=$?; echo "rc=$rc"; for f in ${[...MOVED, ...TRAIN_MOVED, ...LEASE_MOVED, ...POOLSET_DEFINED, ...LONGLIVED_DEFINED, ...DOOR_DEFINED, ...ALIASES_DEFINED].join(' ')}; do declare -F "$f" >/dev/null && echo "has $f"; done; for v in ${[...POOLSET_VARS, ...LONGLIVED_VARS, ...DOOR_VARS, ...ALIASES_VARS].join(' ')}; do [[ -v $v ]] && echo "has $v"; done`;
+const SOURCED = `source "$1"; rc=$?; echo "rc=$rc"; for f in ${[...MOVED, ...TRAIN_MOVED, ...LEASE_MOVED, ...POOLSET_DEFINED, ...LONGLIVED_DEFINED, ...DOOR_DEFINED, ...ALIASES_DEFINED, ...PRIVATENODE_DEFINED].join(' ')}; do declare -F "$f" >/dev/null && echo "has $f"; done; for v in ${[...POOLSET_VARS, ...LONGLIVED_VARS, ...DOOR_VARS, ...ALIASES_VARS, ...PRIVATENODE_VARS].join(' ')}; do [[ -v $v ]] && echo "has $v"; done`;
 function sourced(ccd: string, extra: NodeJS.ProcessEnv = {}): { out: string; err: string } {
   const r = spawnSync('bash', [driver('sourced.sh', SOURCED), ccd],
     { encoding: 'utf8', cwd: h.home, env: ghContainedEnv(h.home, h.env(extra), { systemd: true, tmux: true, net: true }) });
@@ -176,8 +182,18 @@ describe('the library and the pin', () => {
     expect(bytes.includes(0), 'no NUL byte').toBe(false);
   });
 
-  it('ccd and its libraries are seven, and ccdSource() splices the keepawake region in place of its pointer (the Overlord W1 ccd arms)', () => {
-    expect(CCD_LIBS, 'seven libraries, in load order').toEqual([LIB, TRAIN_LIB, LEASE_LIB, POOLSET_LIB, LONGLIVED_LIB, DOOR_LIB, ALIASES_LIB]);
+  it('the eighth library\'s pin is a placeholder too, and the file has the same one shape (the private Node)', () => {
+    const ccdText = fs.readFileSync(CCD, 'utf8');
+    expect(ccdText.match(/^__CCD_LIB_PRIVATENODE_SHA256=.*$/gm), 'ccd/ccd carries exactly one private-node pin line, the placeholder')
+      .toEqual([CCD_PRIVATENODE_LIB_PIN_PLACEHOLDER]);
+    const bytes = fs.readFileSync(PRIVATENODE_LIB);
+    const text = bytes.toString('utf8');
+    expect(text.endsWith('\n') && !text.endsWith('\n\n'), 'exactly one trailing newline').toBe(true);
+    expect(bytes.includes(0), 'no NUL byte').toBe(false);
+  });
+
+  it('ccd and its libraries are eight, and ccdSource() splices the keepawake region in place of its pointer (the Overlord W1 ccd arms)', () => {
+    expect(CCD_LIBS, 'eight libraries, in load order').toEqual([LIB, TRAIN_LIB, LEASE_LIB, POOLSET_LIB, LONGLIVED_LIB, DOOR_LIB, ALIASES_LIB, PRIVATENODE_LIB]);
     expect(LONGLIVED_VARS, 'the library\'s stamp').toEqual(expect.arrayContaining(['KEEP_AWAKE_STAMP']));
     expect(LONGLIVED_DEFINED, 'the verb and its marker reader').toEqual(expect.arrayContaining(['cmd_keep_awake', '_keep_awake_ours']));
     const src = ccdSource();
@@ -223,7 +239,10 @@ describe('a test that scans ccd reads all of it', () => {
   // built on it passes over less than it did. These files read the FILE, not the program, on purpose.
   const FILE_READERS = new Set(['ccd-lib-load.test.ts', 'ccd-entry-install.test.ts', 'ownership.test.ts', 'ccrc-restamp.test.ts', 'ccd-install-stamp.test.ts', 'ccdWsHelpers.ts',
     // W5-B8 builds an older ccd from the FILE (its `--base` arm removed) and sources it beside copies of the libraries.
-    'ccd-ws-add-base.test.ts']);
+    'ccd-ws-add-base.test.ts',
+    // Kit W2 PR B fix round 1: the rig's kitLiveSettings row writes a mutated copy of the FILE into a tree beside links to
+    // the libraries, to prove the rig runs ccd's own composition.
+    'delegation-rig-w0.test.ts']);
 
   it('every region of every library is spliced back by a pointer line in ccd/ccd, and every marker is one region id', () => {
     // `ccdSource()` replaces each `# @ccd-lib:<id>` pointer in ccd/ccd with that library region and never reports a region
@@ -301,7 +320,8 @@ describe('installed or source checkout: only a body with BOTH placeholders skips
         .replace(CCD_POOLSET_LIB_PIN_PLACEHOLDER, `__CCD_LIB_POOLSET_SHA256=${sha(fs.readFileSync(POOLSET_LIB))}`)
         .replace(CCD_LONGLIVED_LIB_PIN_PLACEHOLDER, `__CCD_LIB_LONGLIVED_SHA256=${sha(fs.readFileSync(LONGLIVED_LIB))}`)
         .replace(CCD_DOOR_LIB_PIN_PLACEHOLDER, `__CCD_LIB_DOOR_SHA256=${sha(fs.readFileSync(DOOR_LIB))}`)
-        .replace(CCD_ALIASES_LIB_PIN_PLACEHOLDER, `__CCD_LIB_ALIASES_SHA256=${sha(fs.readFileSync(ALIASES_LIB))}`);
+        .replace(CCD_ALIASES_LIB_PIN_PLACEHOLDER, `__CCD_LIB_ALIASES_SHA256=${sha(fs.readFileSync(ALIASES_LIB))}`)
+        .replace(CCD_PRIVATENODE_LIB_PIN_PLACEHOLDER, `__CCD_LIB_PRIVATENODE_SHA256=${sha(fs.readFileSync(PRIVATENODE_LIB))}`);
     expect(sourced(plant((t) => t, pinnedOnly)).out).toContain('rc=0');
     const r = sourced(plant((t) => t + RAN, pinnedOnly));
     expect(r.err).toContain('ccd: refused (lib-digest)');
@@ -318,8 +338,9 @@ describe('installed or source checkout: only a body with BOTH placeholders skips
       (src: string): string => src.replace(CCD_LONGLIVED_LIB_PIN_PLACEHOLDER, `__CCD_LIB_LONGLIVED_SHA256=${sha(fs.readFileSync(LONGLIVED_LIB))}`),
       (src: string): string => src.replace(CCD_DOOR_LIB_PIN_PLACEHOLDER, `__CCD_LIB_DOOR_SHA256=${sha(fs.readFileSync(DOOR_LIB))}`),
       (src: string): string => src.replace(CCD_ALIASES_LIB_PIN_PLACEHOLDER, `__CCD_LIB_ALIASES_SHA256=${sha(fs.readFileSync(ALIASES_LIB))}`),
+      (src: string): string => src.replace(CCD_PRIVATENODE_LIB_PIN_PLACEHOLDER, `__CCD_LIB_PRIVATENODE_SHA256=${sha(fs.readFileSync(PRIVATENODE_LIB))}`),
     ]) {
-      const r = sourced(plant((t) => t + RAN, half, (t) => t + RAN, (t) => t + RAN, (t) => t + RAN, (t) => t + RAN, (t) => t + RAN, (t) => t + RAN));
+      const r = sourced(plant((t) => t + RAN, half, (t) => t + RAN, (t) => t + RAN, (t) => t + RAN, (t) => t + RAN, (t) => t + RAN, (t) => t + RAN, (t) => t + RAN));
       expect(r.err).toContain('ccd: refused (lib-digest)');
       expect(r.out).toContain('rc=125');
       expect(r.out).not.toContain('has ');
@@ -568,6 +589,36 @@ describe('a library that is not the pinned one refuses the start and runs nothin
       expect(r.stdout).toBe('');
     });
   }
+
+  // THE EIGHTH LIBRARY (the private Node) refuses as the seventh does, before ANY library is evaluated.
+  const privatenodeRefusals: Array<[string, (t: string) => string | null, string]> = [
+    ['one appended line', (t) => t + RAN, 'lib-digest'],
+    ['an empty file', () => '', 'lib-digest'],
+    ['no file at all', () => null, 'lib-missing'],
+  ];
+  for (const [name, mutate, word] of privatenodeRefusals) {
+    it(`the private-node library, ${name}: sourced, status 125 with the ${word} line, no library's names defined`, () => {
+      const r = sourced(plant((t) => t, 'installed', (t) => t, (t) => t, (t) => t, (t) => t, (t) => t, (t) => t, mutate));
+      expect(r.err).toContain(`ccd: refused (${word})`);
+      expect(r.err).toContain('private-node.sh');
+      expect(r.out).toContain('rc=125');
+      expect(r.out).not.toContain('has ');
+      expect(fs.existsSync(MARK())).toBe(false);
+    });
+    it(`the private-node library, ${name}: executed, exit 125 for a verb that never touches it`, () => {
+      const ccd = plant((t) => t, 'installed', (t) => t, (t) => t, (t) => t, (t) => t, (t) => t, (t) => t, mutate);
+      const r = spawnSync('bash', [ccd, 'version'], { encoding: 'utf8', cwd: h.home, env: ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }) });
+      expect(r.status).toBe(125);
+      expect(r.stderr).toContain(`ccd: refused (${word})`);
+      expect(r.stdout).toBe('');
+    });
+  }
+
+  it('with the rendered pin the private-node library loads and ccd resolves the box\'s Node once at start (the private Node)', () => {
+    const r = sourced(plant());
+    expect(r.out).toContain('rc=0');
+    expect(r.out).toContain('has _pn_resolve');
+  });
 
   it('a symbolic link in the library\'s place is refused, even to the right bytes', () => {
     const ccd = plant(() => null);

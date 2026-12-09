@@ -1,11 +1,11 @@
 # Native Docs reader: the session document drawer
 
-**Spec** · 2026-11-30 · Status: Draft, fix round 1 (native Docs reader wave 76, run 4461; review run 4470) · Owner: the operator · Linear: none · Related: docs/superpowers/plans/2026-11-30-docs-session-drawer.md, docs/superpowers/programs/native-docs-reader/x6-n1-open-in-browser.md, docs/superpowers/specs/2026-11-20-native-docs-reader-mode-design.md, docs/superpowers/programs/native-docs-reader.md
+**Spec** · 2026-11-30 · Status: Accepted by the coordinator with the design's last review's edits carried; those edits are made here by build wave 2 (2026-12-01) · Owner: the operator · Linear: none · Related: docs/superpowers/plans/2026-11-30-docs-session-drawer.md, docs/superpowers/programs/native-docs-reader/x6-n1-open-in-browser.md, docs/superpowers/specs/2026-11-20-native-docs-reader-mode-design.md, docs/superpowers/programs/native-docs-reader.md
 
 ## In short
 
 - **What this is.** Your request: a document link inside a session opens the document in a drawer that you pull up and down over the session, instead of leaving the session. Its first slice is on `main` (#3877): Docs links stay in the tab, and the reader's head has one explicit **Open in browser**. This spec designs the second slice, the drawer, and changes no code.
-- **What the drawer is.** A plain click (or Enter) on a Docs link in a session opens the same Docs reader you use today, in a bottom drawer over the session. It opens at about two thirds of the height (expanded on a short window). You resize it with Expand and Collapse, or by dragging its handle, and close it with Close, Escape, a drag down, or the browser's Back. Focus goes back to the link you came from. The drawer moves nothing in the session behind it: its address, its scroll, what you were typing and its mounted screen stay as they were. A link inside the drawer's document moves the drawer, never the session. **Open in browser** in the drawer's head opens the drawer's current document and place in a new tab.
+- **What the drawer is.** A plain click (or Enter) on a Docs link in a session opens the same Docs reader you use today, in a bottom drawer over the session. It opens at about two thirds of the height (expanded on a short window). You resize it with Expand and Collapse, or by dragging its handle, and close it with Close, Escape, a drag down, a tap on the dimmed session, or the browser's Back. Focus goes back to the link you came from. The drawer moves nothing in the session behind it: its address, its scroll, what you were typing and its mounted screen stay as they were. A link inside the drawer's document moves the drawer, never the session. **Open in browser** in the drawer's head opens the drawer's current document and place in a new tab.
 - **What is decided.** One reader, hosted twice (§4). The Docs screen gets one host seam, a port at the browser's edge: the page keeps a browser adapter that does what the reader does today, and the drawer gets an adapter that keeps the drawer's own addresses in memory. Opening the drawer adds exactly one browser history entry, so Back closes it, on a phone too; nothing inside the drawer adds another (§6.4). The drawer offers no reader mode. It is one new opt-in arm of the design system's Sheet, a bottom panel at every width; no other Sheet changes (§5).
 - **What changes, in three build waves (§11).** Wave 1 pins today's history and anchor behaviour with characterization tests and moves every Docs call to the browser behind the host seam, with no change in behaviour and no edit to a held file. Wave 2 brings the drawer, its adapter, its history entry and the link seam for document references and written root-relative links. Wave 3 brings pasted absolute links to this console, the session menu's Docs item and the palette's "Open this session's docs".
 - **What you must check.** Four product choices under "Waiting on you", each with the build's default: Back closes the drawer (the coordinator's amendment), a drawer-local Previous control, what Ctrl or Cmd+K does while the drawer is open, and whether the drawer has a third, low stop.
@@ -123,8 +123,8 @@ stateDiagram-v2
   Closed --> Expanded: the same, when the rest stop would be too short
   Rest --> Expanded: Expand, a tap on the handle, or the handle dragged up
   Expanded --> Rest: Collapse, a tap on the handle, or the handle dragged down
-  Rest --> Closed: Close, Escape, Back, or the handle dragged down past the rest stop
-  Expanded --> Closed: Close, Escape or Back
+  Rest --> Closed: Close, Escape, Back, a tap on the scrim, or the handle dragged down past the rest stop
+  Expanded --> Closed: Close, Escape, Back or a tap on the scrim
   Closed --> [*]
 ```
 *Figure 3. The drawer's stops. Two stops and closed. Expand and Collapse are the keyboard and screen-reader way to do what the handle does; a tap on the handle moves between the two stops and never closes. When the rest stop would be under 320 px tall (a landscape phone, a short window), the drawer opens expanded with no Collapse; a handle tap then does nothing and a drag only closes. A third, low stop is a choice for you (Waiting on you, item 4).*
@@ -140,7 +140,7 @@ This section lists every place a session draws a link that leads to a Docs page,
 | L1 | A document reference in an assistant message: a `docs/….md` mark drawn as a chip (`pwa/src/lib/markdown.tsx#ChatRef`, then `#ChatLink`) | `pwa/src/lib/chatRefs.ts#refHref` through `pwa/src/docs/docsLinks.ts#docHref` at the session's branch (`#sessionBranchRef`) | `useTabLink`, so `navigate` in this tab | Yes, at the branch already resolved | 2 |
 | L2 | The same mark in a user message (`pwa/src/session/MessageBubble.tsx#linkify`, then `ChatLink`) | As L1 | As L1 | Yes | 2 |
 | L3 | A written Markdown link with a root-relative address, `[x](/docs/…)` (`pwa/src/lib/markdown.tsx#CHAT_COMPONENTS`, its `a` arm) | `pwa/src/lib/routes.ts#routedHref` | `ChatLink`'s in-app arm: `navigate` | Yes, at the explicit destination it names (ref, `at`, fragment) | 2 |
-| L4 | A pasted absolute link to this console's own Docs, `https://<this origin>/docs/…`, written as a Markdown link or bare | `routedHref` refuses it (its pattern needs a leading `/`), so it is an external link | `pwa/src/lib/markdown.tsx#openExternal`: a new tab, even on a plain click; it has no modifier guard | Yes, once it is recognised as this origin's Docs address | 3 |
+| L4 | A pasted absolute link to this console's own Docs, `https://<this origin>/docs/…`, written as a Markdown link or bare | `routedHref` refuses it (its pattern needs a leading `/`), so it is an external link | `pwa/src/lib/markdown.tsx#openExternal`: a new tab, even on a plain click; it has no modifier guard | Yes, once it is recognised as this origin's Docs address. Recognised, it behaves as a root-relative Docs link on every surface: the drawer where a session offers one, the same tab elsewhere (a chat with no drawer included), as Docs links have done since the first wave of this feature | 3 |
 | L5 | The session menu's Docs item (`pwa/src/session/SessionFlows.tsx#DocsMenuItem`) | `pwa/src/docs/docsLinks.ts#sessionDocsHref`: the project's Docs page at the session's branch | Runs the `session-docs` command, which calls `useFollowLink`, so `navigate` | Yes, at that page | 3 |
 | L6 | The palette's "Open this session's docs" (`pwa/src/command/commands.ts`, the `session-docs` row), run through the session's flows (`pwa/src/session/SessionFlows.tsx#SessionFlows`) | As L5 | `useFollowLink`, so `navigate` | Yes, while a session screen is shown | 3 |
 | L6b | The overview card's Docs door (`pwa/src/inspector/OverviewDoorsSection.tsx#OverviewDoorsSection`, on `main` since `7b6874aa34`, not yet mounted by any screen there) | `commandDoor('session-docs')`: the same command as L6, run by the command layer through the session's flows | As L6 | Yes, through the same path as L6, once it is mounted | 3 |
@@ -202,7 +202,7 @@ This section reads how the reader takes its place and writes history today, then
 | Call site | What it does today | In the drawer |
 |---|---|---|
 | `DocsScreen` props `path`, `search` | The address the screen shows | The drawer host's current address |
-| `DocsScreen`, the mount effect reading `location.hash` | The incoming fragment, honoured once and taken as the first explicit place | The fragment the drawer was opened with |
+| `DocsScreen`, the mount effect reading `location.hash` | The incoming fragment, honoured once and taken as the first explicit place. Since wave 84 the drawer's Previous honours it again, by the same function, for the entry it stepped back to, so that entry's fragment is taken as an explicit place even when it is a scroll report's (the host writes every unpushed scroll-report hash into the entry; 2026-12-08, review 4643 m1) | The fragment the drawer was opened with |
 | `DocsScreen`, the redirect effect | Every redirect (canonical, ref, slash, owner) is `navigate(target + location.hash, { replace: true, from: here })`, checked against `location.pathname + location.search` | A replace in the drawer host, checked against its address |
 | `DocsScreen`, reader mode (`useReaderMode`, `setReaderModeHandle`) | Registers the reader place host and the outside door | None: the drawer offers no reader mode (§4.3) |
 | `pwa/src/docs/DocLink.tsx#DocLink`, the `in-app` arm | Reports the explicit place, hands over the fragment, `navigate(href)` | The drawer host's follow |
@@ -251,7 +251,7 @@ The port, declared by its consumer in `pwa/src/docs/docsHost.ts`, is the browser
 | `onMove(listener)` | `useReaderOnly` | `onPop` | The drawer's own move notifications |
 | `openVisit(input)` | `ReaderFrame`'s visit | `startPlaces` | A local visit (§4.4) |
 
-`DocsScreen` reads the context (none above it means the browser adapter) and provides the resolved host to everything below it, so a reader part never chooses an adapter. `useFollowLink` reads the same context, which is why the head's Up action needs no edit. A reader part rendered with no Docs screen above it sees no context and keeps the browser adapter.
+`DocsScreen` reads the context (none above it means the browser adapter) and provides the resolved host to everything below it, so a reader part never chooses an adapter. A provided host keeps one identity for the life of its screen: the screen's effects list the host among their dependencies, so a new object on every render would re-run them (the redirect, the visit, the day filter's subscription). `useFollowLink` reads the same context, which is why the head's Up action needs no edit. A reader part rendered with no Docs screen above it sees no context and keeps the browser adapter.
 
 **The layout choice.** `chooseReaderLayout(layout)` keeps its one argument: its callers are `DocsHead.tsx` and `commands.ts`, both held by other programmes this week (§11.2), and wave 1 edits neither. Instead `layoutPref.ts` gets the host's address the way `pwa/src/docs/readerLayoutHandle.ts` gets its handle: a module slot (`setReaderLayoutAddress`), set by the mounted Docs screen to its host's `here` and cleared on unmount only if still its own. Empty, it falls back to the inline `window.location` read the function has today, so `layoutPref.ts` imports no adapter. On the page the two agree. In the drawer no control makes a layout choice in this delivery; the slot keeps a palette Layout command opened over it (Waiting on you, item 3, if answered "the palette") from recording the session's address.
 
@@ -310,15 +310,16 @@ The `full` arm is not widened instead, because it is the terminal's chrome (the 
 
 The arm:
 
-- **Draws a bottom panel at every width.** Its one drag target is a real `Drawer.Handle`, at least 44 px tall, with `touch-action: none`. The handle is not a Tab stop and stays hidden from assistive technology, as vaul draws it (`aria-hidden`, no `tabindex`); Expand, Collapse and Close are its keyboard and screen-reader equivalents. A tap on the handle moves between the two stops and never closes; with no rest stop allowed it does nothing.
-- **Draws its controls.** The document's name first, then Expand (at rest) or Collapse (expanded), then Close, as buttons in its bar, in that focus order, before the body.
-- **Is sized by height.** The panel's height is the stop's height. Rest is 66 % of the visible height, rounded; expanded is the visible height less `--safe-top` and `--sp-6`, the top the `full` arm uses. Because the panel is never taller than what shows, the document scrolls to its end at either stop. vaul's snap points move a full-height panel down instead of resizing it, hiding the reader's lower third at rest, so they are not used. Without them vaul 1.1.2 (as its code reads, per review 4477) does nothing on a handle tap, snaps an upward drag back, and closes on a flick or a 25 % downward drag from any height: the arm keeps that close drag at the rest stop only (from expanded a downward drag goes to rest), and reads drags through vaul's root callbacks and the tap through the handle's click, never replacing the handle's pointer handlers, which a caller's props would override.
+- **Draws a bottom panel at every width.** Its one drag target is a real `Drawer.Handle`, at least 44 px tall, with `touch-action: none`. The handle is not a Tab stop and stays hidden from assistive technology, as vaul draws it (`aria-hidden`, no `tabindex`); Expand, Collapse and Close are its keyboard and screen-reader equivalents. A tap on the handle moves between the two stops and never closes; with no rest stop allowed it does nothing. A click that follows a movement past a small threshold is a drag's end, not a tap.
+- **Draws its controls.** The document's name first, then Expand (at rest) or Collapse (expanded), then Close, as buttons in its bar, in that focus order, before the body. *Amended by wave 93 (D-9286):* the arm also takes `bar: 'caller'`, which the drawer passes. With it the arm draws no visible bar: the document's name stays the dialog's name for assistive technology only, the padding around the handle goes (its 44 px hit area and third of the width stay), and the caller draws Expand or Collapse and Close itself, at the end of the head's first row (§7.1), wired to the same stop and close. A `stops` sheet without the option draws its bar as above, unchanged.
+- **Is sized by height.** The panel's height is the stop's height. Rest is 66 % of the visible height, rounded; expanded is the visible height less `--safe-top` and `--sp-6`, the top the `full` arm uses. Because the panel is never taller than what shows, the document scrolls to its end at either stop. vaul's snap points move a full-height panel down instead of resizing it (they write only a transform), hiding the reader's lower third at rest, so they are not used.
+- **Reads the handle itself, and leaves vaul the close at rest.** Without snap points vaul 1.1.2, as its code reads (build wave 2, Task 2.0), does nothing on a handle tap; never starts an upward drag on an untranslated panel, and calls neither of its root callbacks (`onDrag`, `onRelease`) for one; closes on a downward release whose average speed is over 0.4 px/ms or which covers a quarter of the height, calling `onOpenChange(false)` before its root `onRelease`, so a close cannot be turned into a move to rest without leaving the panel shifted and the page's pointer events on; refuses every drag in the first 500 ms after opening; and takes pointer capture on press, so a mouse drag that ends on the handle is followed by a click. The arm therefore reads the handle itself. Capture-phase pointer handlers on vaul's `Drawer.Handle` measure every gesture, and the handle's click, guarded by the movement measured, is the tap (the arm's `onClick` replaces vaul's, which does nothing here). At rest, and at a short window's single stop, the arm passes no press or move handler, so vaul keeps its own: an upward drag is the arm's alone and goes to expanded, and a downward one is vaul's close. At expanded the arm passes its own press and move handlers, which replace vaul's (the handle spreads a caller's props after its own), so vaul never presses there and cannot close; a downward release goes to rest. The height transition is carried so that vaul's inline `transition`, written from the first drag on, does not replace it.
 - **Opens expanded when rest is too short.** When 66 % of the visible height is under 320 px (a landscape phone, a short window), the drawer opens expanded and offers no Collapse.
 - **Dims the session at both stops.** The scrim stays at its opacity whatever the stop.
 - **Sits on the sheets' layer.** Its scrim and panel are on `z-sheet` (40), never `z-drawer` (50). A sheet opened from inside the drawer is also on `z-sheet` and is portalled to the body after the drawer, so it draws above the drawer by order. The Sheet's own comment records that mixing the two layer classes broke stacking once; the arm does not mix them.
 - **Follows the keyboard itself.** `repositionInputs` is off, and the panel follows the visual viewport (§8.2).
 
-Whether vaul's handle, close drag and modal behave this way with the panel sized by height is read in vaul's code at build wave 2's first step. If they do not, the arm sizes the panel from the handle's pointer events itself and keeps vaul for the modal, the portal and the close drag only. Either way the arm's contract above is what the tests pin.
+Build wave 2's first step read this in vaul's code; its task note records each answer with the function it is in. vaul keeps the modal, the portal and the close drag at rest; the arm's own pointer reading moves between the stops. The arm's contract above is what the tests pin.
 
 ### 5.3 The sizing chain and the sheets inside the drawer
 
@@ -350,7 +351,7 @@ Outside the frame, Escape closes the topmost layer first:
 
 ```mermaid
 flowchart TD
-  K["Escape, focus outside the frame"] --> A{"A sheet over the drawer?<br/>(the external-link, copy, mockup,<br/>Share or Export sheet)"}
+  K["Escape, focus outside the frame"] --> A{"A sheet over the drawer?<br/>(the external-link, copy, mockup,<br/>artifact launch, Share or Export sheet)"}
   A -- "yes" --> A1["That sheet closes (Radix, topmost first)"]
   A -- "no" --> B{"A figure open in the frame?"}
   B -- "yes" --> B1["The figure closes<br/>(the kept mount's closeOverlay)"]
@@ -377,7 +378,7 @@ The session screen's keyboard handling runs today whatever is open: `useKeyboard
 
 - **The dialog's name.** The Sheet names its dialog by its `title`. The drawer passes the name of the page it shows: a document's file name, or a listing's section or project, derived from the drawer's current address by a pure helper in `pwa/src/docs/docsDrawerWords.ts` over the screen's own parser (`parseDocsPage`). It changes as the drawer follows a link.
 - **Open.** Focus goes to the panel, so a screen reader hears that name.
-- **Inside.** Tab order: the drawer's bar (its controls; the handle is not a stop), then the Docs head, then the document. The trap holds focus in the drawer.
+- **Inside.** Tab order: the drawer's bar (its controls; the handle is not a stop), then Previous when it is shown (directly under the bar, D-9236), then the Docs head, then the document. The trap holds focus in the drawer.
 - **Close.** Focus returns to the element the seam handed over, if it is still in the document. A command (L5, L6, L6b) hands over no element: for it, and for a link whose element has gone (its transcript row left the virtual list), focus goes to the element that was focused when the drawer opened, if it is still in the document, else to the session screen's root region. That region is made focusable for this (`tabIndex={-1}`), with `role="region"` and an accessible name from the session's display name. The session's header is not used because another programme holds it this week (§11.2).
 - **Phone keyboard.** Returning focus never focuses the composer, so closing never opens the keyboard.
 
@@ -391,14 +392,17 @@ Opening the drawer adds exactly one browser history entry, the drawer entry, so 
 
 | The entry shown | The drawer | Answer | What the session screen does |
 |---|---|---|---|
-| Carries this opening's token | Open | Stay | Nothing (its own synthetic pop, or a Forward that returned to it while open) |
+| Any, when the pop is the push's own (heard while the opening's push runs) | Open | Stay | Nothing: a push that returned without writing an entry shows the session's own entry, and the drawer still opens (build wave 3) |
+| Carries this opening's token | Open | Stay | Nothing (a Forward that returned to it while open; the push's own synthetic pop is the row above, which answers first) |
 | Carries no drawer token | Open | Close | Closes the drawer without a history call: Back already left the entry |
 | Carries a token | Closed, or another token | Step off | One `history.back()`: a dead drawer entry, reached by Forward after a close or by a reload |
 | Carries no drawer token | Closed | Nothing | Nothing |
 
 **One close, latched.** The session screen has one close function, which clears the token ref on its first call, so two calls in one tick step back once. Closes that step off the entry with one `history.back()`: the control, Escape, a drag and the scrim. Closes that never do: a pop (Back already left it), a leave to a non-Docs page (which replaces it, §4.5), a suspension (§7.4) and an unmount. The entry stays as a dead forward entry; **Forward does not reopen**: Forward onto it is stepped off. **A reload** with the drawer entry on top loads the session at its address; the session screen, finding a token and no open drawer on mount, steps off it once, latched so a development double mount steps back once.
 
-**The router's duplicate entries.** `navigate` pushes even when the address does not change, so the session can stand on several entries with the same address. The decider never reads the address; it reads only the token, so Back from the drawer entry closes the drawer whatever lies beneath.
+**The router's duplicate entries.** `navigate` pushes even when the address does not change, so the session can stand on several entries with the same address. The decider never reads the address; it reads only the tokens and whether the pop is the push's own (the table's first row), so Back from the drawer entry closes the drawer whatever lies beneath.
+
+**A Close racing a Back.** The latch sees calls, not traversals. If a Back is still in flight when Close calls `history.back()`, both steps run and the session's own entry is passed over: the reader lands on the page before the session, and an unsent message is lost. It takes two acts inside one traversal, in a real browser only; no test can pin it reliably, so it is listed under Later.
 
 ```mermaid
 sequenceDiagram
@@ -415,9 +419,9 @@ sequenceDiagram
   D->>S: router pop, the entry has no token, so close
   S->>S: drawer closes, focus to the link
 ```
-*Figure 7. The drawer entry. One push at open, numbered by the one dispatcher; Back is heard as an ordinary router pop and read by the token alone. Closing by Close, Escape, a drag or the scrim ends with one latched `history.back()` instead.*
+*Figure 7. The drawer entry. One push at open, numbered by the one dispatcher; Back is heard as an ordinary router pop and read from the entry's token, with whether the pop is the push's own (never from the address). Closing by Close, Escape, a drag or the scrim ends with one latched `history.back()` instead.*
 
-Build wave 2 proves it in real Chrome: open, then Back; open, close, then Back; open, follow a link inside the drawer, then Back; a reload with the drawer entry on top. Each case reads the session's address, `history.length` and `history.state` before and after.
+Build wave 2 proves it in real Chrome: open, then Back; open, Close, then Back; open, follow a link inside the drawer, then Back; the scrim, Escape and a drag each; a double close in one tick; Back while suspended; a reload with the drawer entry on top. After each, the session's entry position (`docsIdx`) and address equal their values before the open, the forward entry still carries the dead token, and Forward from there is stepped off; the session is still mounted, except after "open, Close, then Back", whose Back leaves the session as it would without a drawer. `history.length` is never asserted after a close: an entry stepped off stays.
 
 ## 7. The head, Open in browser, sign-in and failures
 
@@ -425,8 +429,29 @@ This section says how the Docs head behaves at the drawer's widths and what the 
 
 ### 7.1 The head's row
 
-The head decides its layout as it does on the page: the compact head below the Docs compact width (`pwa/src/docs/DocsHead.tsx#DOCS_COMPACT_QUERY`, a media query on the window), and at a desk the row's stages (`useRowStage`, `pwa/src/docs/docsHeadWords.ts#ROW_STAGES`), which measure the row itself. The drawer spans the window's width at every size, so the window query and the row's own width agree with the page's and nothing in the head is told it is in a drawer.
-The drawer's own bar sits above the Docs head and takes no room from its row.
+*Amended by wave 93 (D-9286, D-9287, D-9288): the drawer's chrome on one or two lines. Where Figures 1 and 2's bar row and §6.3's tab order differ from this section, this section holds.*
+
+The head decides its layout as it does on the page: the compact head below the Docs compact width (`pwa/src/docs/DocsHead.tsx#DOCS_COMPACT_QUERY`, a media query on the window), and at a desk the row's stages (`useRowStage`, `pwa/src/docs/docsHeadWords.ts#ROW_STAGES`), which measure the row itself. The drawer spans the window's width at every size, so the window query and the row's own width agree with the page's.
+
+The drawer has no bar of its own above the head. The Sheet's `stops` arm takes `bar: 'caller'`: it draws no visible bar, keeps the document's name as the dialog's name for assistive technology only, and drops the padding around the handle, whose 44 px hit area and third of the width stay. The head's first row is the drawer's **line one**, and it draws the page's name once. For a document:
+
+| Width | Line one | Line two |
+|---|---|---|
+| 600 px and wider | Previous (when there is one), back, the crumbs, the page's actions, Page details, Expand or Collapse, Close | the branch, the short commit with its copy, the fresh chip, and the marks below |
+| Below 600 px | Previous as an icon, back, the label, the page's icons that fit, Page details, Expand or Collapse as an icon, Close | the same facts, copy as its icon, and a fresh read's chip as its refresh icon; further lines when they do not fit |
+
+*Table 7.1. The drawer's two lines. Below 600 px Previous (a step back through the drawer's documents, a curved arrow unlike back's chevron) and Expand or Collapse draw an icon, each with its word as its name and title; the label drops the served ref, which line two names.*
+
+- **The bar's three.** The drawer provides them through a context (`pwa/src/docs/drawerBar.tsx`), which is the one way a head learns it is in the drawer; the Docs page provides none and draws what it always drew. Every head form draws Previous first and Close last in its first row. An address the reader refuses draws no head, so the drawer draws that row itself (`pwa/src/docs/docsDrawerPolicy.ts#drawerBarHome`). There is one Close and one Expand or Collapse in every state, and the three never fold: when the row is short its existing stages give way (the action words, then the middle crumbs, then Open in browser).
+- **Previous and the place** (built in wave 84, D-9236; 2026-12-08, review 4643 m8). Previous runs the drawer's `goBack` and
+  raises an `arrival` count, which the drawer hands to the Docs screen as its optional `arrival` prop. At each rise the
+  screen honours the fragment the entry it stepped back to carries (`DocsScreen.tsx#honourIncoming`: the visit's
+  `setFragment` and `receivePlace`), as it honours a direct load's once.
+- **Only line one stays on screen.** Whenever the drawer body scrolls, line one sticks to its top on the sheet's own ground, including with a drawn reader and with Page details shut or open. The rest of the head stays in flow: line two and, on a listing, the crumbs and actions scroll behind the pinned row. The body's scroll padding clears the row for fragment and keyboard-focus targets when they can fit below it. A drawn reader normally scrolls in its frame. Its minimum is the smaller of 20rem and the body viewport height minus the pinned row and trailing padding, but never below 8rem. The frame top clears the pin at the end of body scrolling when at least 8rem fits below the row and padding. Below that, the pin can cover the frame top: with a 44 px pin, 8 px of padding and a 16 px root font, this is a body shorter than 180 px (for example, 172 px at 844×240 expanded). Only the open Page details panel is capped using the rest stop's height. The Docs page outside the drawer does not stick.
+- **The phone's give-way.** Below 600 px line one cannot always hold every control at a whole tap beside the title or label. Copy draws its icon on line two, its word as its name and title. When the one bar's title or the phone row's label would fall below a whole tap, the row's own icons (the reader's tools and Reader mode, or Share, Export and Reader mode) move into Page details, last first, and are drawn at its top in the row's order (`pwa/src/docs/docsDrawerPolicy.ts#drawerFold`). Back, the title or label, Page details and the drawer's three never move.
+- **Line two** (`pwa/src/docs/docsDrawerPolicy.ts#drawerLineTwo`) always draws the served branch, the short commit with its copy and the fresh chip, and whenever true: a draft's or a version's mark, a committed view the page asked for, the via sentence when it says something (a default other than origin/HEAD, local or origin when they disagree), every relation but agreement, the dangling-HEAD notice, a draft's entry mark and Open in browser at the row's last stage. It leaves out what says nothing new beside them (the default branch at origin/HEAD, exactly the ref asked for, local and origin agreeing, a plain committed source) and the details (the size, the time a range was read). Below 600 px a successful fetch younger than `DOCS_STALE_MS` shows only the refresh icon, with the age in its name and title. At the threshold or older, a successful fetch keeps the age in words. A stale lock is a failure, not an old successful fetch, and it also keeps its words. In the drawer, Page details draws the whole truth line, the age in words included, so each of those is one tap away: at a desk it is the first thing Page details draws; on a phone Page details opens with the icons the row moved (when any), then the whole path, then the whole truth line. The branch-fallback notice and "Updated to" stay directly under the head.
+- **Heights, by form.** The reader frame's top, from the panel's top, was 204 px at 1280 and 900 (256 with Previous) and 156 px at 390 (208). At 600 px and wider it is at most 136 px, Previous drawn or not. Below 600 px the plain committed state read fresh is at most 148 px, Previous drawn or not, at 320, 360 and 390 (`pwa/browser/docsHeadBudgets.ts#DRAWER_FRAME_TOP_MAX`). On a phone a state with more to say (a draft, a version page, a wordy chip including an old successful fetch, an asked ref that disagrees) takes further lines rather than clip a word or pan sideways, and the served branch keeps at least 12ch when the line is that wide; for those states 343 px is a ceiling, not a target (`pwa/browser/docsHeadBudgets.ts#DRAWER_FRAME_TOP_WORDY_MAX`).
+- **Tab order.** Line one from Previous to Close, then line two, then the document. Expand and Collapse are one button whose word changes, so a keyboard that pressed it keeps the focus.
 
 ### 7.2 Open in browser
 
@@ -438,7 +463,11 @@ While the Docs screen is mounted its print listeners are on the window. With the
 
 ### 7.4 Sign-in and failures
 
-- **Sign-in lost.** The app draws its sign-in cover (`pwa/src/components/LoginScreen.tsx#LoginScreen`) beside the shell. It is not a Radix layer, so under any open modal sheet it shows but cannot be reached: the modal has turned the page's pointer events off and holds focus. With the drawer open, a signed-out phone could not sign in. So when sign-in is lost (`pwa/src/lib/auth.ts#useAuthLost`), the drawer closes its Sheet, giving focus back to nothing so the sign-in field keeps it, and keeps its address, stop and drawer entry in the session screen's state; when sign-in comes back it reopens there and the Docs screen reads again. Build wave 2 proves it in real Chrome. The same trap exists today for every modal sheet; fixing it for the others is not this programme's work, and the plan files it as a follow-up.
+- **Sign-in lost.** The app draws its sign-in cover (`pwa/src/components/LoginScreen.tsx#LoginScreen`) beside the shell. It is not a Radix layer, so under any open modal sheet it shows but cannot be reached: the modal has turned the page's pointer events off and holds focus. With the drawer open, a signed-out phone could not sign in. So when sign-in is lost (`pwa/src/lib/auth.ts#useAuthLost`), the drawer renders **no Sheet at all**: the Sheet unmounts at once, with no exit animation, and the drawer keeps its address, stop and drawer entry (the drawer component stays mounted and holds its host; the session screen holds the rest). When sign-in comes back the Sheet mounts again there and the Docs screen reads again.
+
+  Closing the Sheet instead would not keep focus on the sign-in field. Sign-in is lost on any request answered 401, usually while focus is inside the drawer. The app mounts the cover, whose field takes focus as it mounts, in the same commit that closes the Sheet; the dialog's focus trap is still listening until that commit's passive cleanup, so it pulls focus back to the last element focused inside the drawer, and the exit animation keeps the content mounted while focus then falls to the page's body. Unmounting removes the trap before the cover's field can lose focus to it. The Sheet's own give-back (focus to the element active at open) runs when it unmounts too, so the arm reads `returnFocus` through a ref, never from the render that opened it, and gives focus back to nothing when it answers `'nothing'`, on an unmount as on a close.
+
+  Build wave 2 proves it in real Chrome and in jsdom, and each case first moves focus into the drawer (presses Expand, or clicks into the frame), then loses sign-in, waits for the Sheet to be gone, and only then reads that the sign-in field has focus. A case that opens and loses sign-in at once passes whatever the code does, because the trap has nothing to pull focus back to. The same trap exists today for every modal sheet; fixing it for the others is not this programme's work, and the plan files it as a follow-up.
 - **A read that fails.** The drawer shows the Docs screen's failure view (`pwa/src/docs/DocsFailureView.tsx`) with its Retry and its links, and those links follow inside the drawer. A document that is not found, a ref that does not resolve and a project that is owned elsewhere behave as on the page, through the drawer host.
 
 ## 8. Phone
@@ -477,7 +506,7 @@ The coordinator's private draft was written before #3877. Where it and the code 
 
 ## 10. Decisions
 
-The coordinator agreed D1 to D12 on review 4470, each with the conditions written into the sections cited. D13 to D16 are yours.
+The coordinator agreed D1 to D12 on the design's second review round, each with the conditions written into the sections cited, and accepted the design after its last review with that review's edits carried. D13 to D16 are yours.
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
@@ -514,24 +543,25 @@ flowchart LR
 | Wave | Proof |
 |---|---|
 | 1 | Characterization tests, green on `main` before any move: every call site in §4.1, through the page, including the complete history state (length, each entry's state with visit ids normalised, each address) across a reader mount, a jump, Back and Forward, a figure's open and close, a redirect, a layout choice and the day filter. The same tests green after the move. A source guard that goes red when a Docs file under the seam makes one of the moved calls directly, and green once every one is behind the port. |
-| 2 | In real Chrome at 390 and 1280 px: a document reference and a written link open the drawer at the right branch and fragment; the session's address, its scroll, the composer's text and its mounted screen are the same before opening and after closing; mounting, jumps, figures and links followed inside the drawer add no history entry; the drawer entry's four Back cases (§6.4); the stops, sized by height, at a normal and a short window; Escape's order; focus back on the link; Open in browser's new tab address; the handle against the document's scroll and selection, and a touch scroll of the frame; the external-link sheet over the drawer; sign-in lost and regained; a modified click and a middle click still the browser's. |
+| 2 | In real Chrome at 390 and 1280 px: a document reference and a written link open the drawer at the right branch and fragment; the session's address, its scroll, the composer's text and its mounted screen are the same before opening and after closing; mounting, jumps, figures and links followed inside the drawer add no history entry; the drawer entry's Back and close cases as §6.4 lists them, by position and address, never by `history.length` after a close; the stops, sized by height, at a normal and a short window; Escape's order; focus back on the link; Open in browser's new tab address; the handle against the document's scroll and selection, and a touch scroll of the frame; the external-link sheet over the drawer; sign-in lost with focus inside the drawer, and regained; a modified click and a middle click still the browser's. |
 | 3 | A pasted absolute link to this origin's Docs, a root-relative one and an absolute one to another origin, each plainly and modified; the session menu's item and the palette's command; the head's Up action inside the drawer staying in it; Previous if you said yes. |
 
 A phone gesture is not proved by jsdom or by an emulated touch. The device receipts (a real phone's handle drag against the document's scroll, the keyboard up in the frame's search, the safe areas) are one item the coordinator raises after build wave 2.
 
 ### 11.2 Files another programme holds
 
-A snapshot of the live claims, read on 2026-11-30 after review 4470; it drifts. The coordinator re-measures it before each dispatch and asks the holders first.
+A snapshot of the live claims, read on 2026-11-30 after the design's last review; it drifts, and the plan's table is the one a build reads. The coordinator re-measures it before each dispatch and asks the holders first.
 
 | File | Needed by | Held for |
 |---|---|---|
-| `pwa/src/screens/SessionScreen.tsx`, `pwa/src/command/useShortcuts.ts` | Wave 2 edits both (the opener, the drawer, the drawer entry, Ctrl or Cmd+K) | The overview card's wave B |
+| `pwa/src/screens/SessionScreen.tsx`, `pwa/src/command/useShortcuts.ts` | Wave 2 edits both (the opener, the drawer, the drawer entry, Ctrl or Cmd+K), from its Task 2.6; Tasks 2.0 to 2.5 touch neither and may start | The overview card's wave B |
 | `pwa/src/command/CommandLayer.tsx`, `pwa/src/inspector/OverviewDoorsSection.tsx` | Not edited (L6 and L6b run through `SessionFlows`) | The overview card's wave B |
 | `pwa/src/session/SessionHeader.tsx` | Not edited (§6.3) | The overview card's wave B |
+| `pwa/test/command-layer.test.tsx`, `pwa/test/docs-layout-row.test.tsx` | Run unchanged (wave 1: `docs-layout-row`; waves 2 and 3: `command-layer`) | The overview card's wave B |
 | `pwa/src/fleet/settingsText.ts` (`inAppClick`) | Not edited; the seam sits beside it | The rebrand |
 | `pwa/src/command/commands.ts` | Not edited (the layout choice keeps one argument, §4.2; the palette row's words do not change) | The rebrand |
 | `pwa/src/docs/DocsHead.tsx`, `pwa/src/docs/docs.css` | Not edited: the Up action goes through `useFollowLink`, the drawer's rules live in `docsDrawer.css` | The focus-carry fix of wave 75 |
-| `pwa/test/docs-desk-head.test.tsx`, `pwa/browser/docs-compact-head.browser.test.ts` | Run unchanged in waves 2 and 3 | The focus-carry fix |
+| `pwa/test/docs-desk-head.test.tsx`, `pwa/browser/docs-compact-head.browser.test.ts` | Run unchanged in every wave | The focus-carry fix |
 | `pwa/test/docs-own-tab.test.tsx`, `pwa/browser/docs-own-tab.browser.test.ts`, `pwa/test/docs-tab-rule.test.ts` | Run unchanged in every wave | The rebrand |
 | `pwa/test/fleet-characterization.test.tsx`, `pwa/test/instrument-shell.test.tsx` | Run unchanged in every wave | The rebrand |
 | `pwa/src/lib/routes.ts` | Not edited: absolute recognition goes in a new file | The Flows wave |
@@ -550,13 +580,14 @@ none - design of a reading surface of the native Docs reader programme; it ships
 ### Agreed
 
 - The coordinator's recorded decisions A1 to A9 (§1.2), with A2 and A6 as amended in fix round 1.
-- D1 to D12 (§10), agreed by the coordinator on review 4470 with the conditions written into their sections.
+- D1 to D12 (§10), agreed by the coordinator on the design's second review round with the conditions written into their sections.
+- The design, accepted after its last review with that review's edits carried: lost sign-in unmounts the Sheet (§7.4), what vaul really reports about a handle drag (§5.2), the proof lists (§6.4, §11.1), a Close racing a Back (§6.4) and the smaller words; build wave 2 made them.
 - Three build waves (§11), the first with no change in behaviour and no edit to a held file.
 
 ### Waiting on you
 
 1. **Back closes the drawer.** The coordinator amended its own decision: opening the drawer adds one history entry, so Back, and a phone's Back gesture, close the drawer and leave the session as it was, with its unsent message. Closing it any other way steps off the entry, and Forward does not reopen it. The alternative is a drawer with no history at all, where Back leaves the session. Recommended default, which the build takes if you do not answer: **Back closes the drawer**.
-2. **A Previous control in the drawer.** Following a link inside the drawer moves the drawer to another document. Should the drawer have its own Previous, which steps back through the documents opened in it and never touches the browser's history? Recommended default: **yes**, drawn in the drawer's bar, hidden when there is nothing to go back to.
+2. **A Previous control in the drawer.** Following a link inside the drawer moves the drawer to another document. Should the drawer have its own Previous, which steps back through the documents opened in it and never touches the browser's history? Recommended default: **yes**, drawn directly under the drawer's bar (D-9236), hidden when there is nothing to go back to.
 3. **Ctrl or Cmd+K while the drawer is open.** Inside the document it is the reader's own quick jump either way. With focus on the drawer's bar or head, should it open the console's palette (whose session commands would act on the session behind the drawer), or do nothing? Recommended default: **nothing**, so the palette never opens over the drawer.
 4. **A third, low stop.** Should the drawer also rest low (about a third of the height), so that you can read the session and keep the document open? Recommended default: **no**, two stops (rest and expanded, opening expanded on a short window); a drag down past rest closes.
 
@@ -566,6 +597,7 @@ none - design of a reading surface of the native Docs reader programme; it ships
 - Every modal sheet hides the sign-in cover the same way the drawer would (§7.4): a follow-up outside this programme.
 - `inAppClick` onto the shared plain-activation test, once its file is free (§3.2).
 - A Forward over a dead drawer entry cannot reach an entry above it (§6.4); that page is reached again the way it was first reached.
+- A Close made while a Back is still in flight steps back twice and leaves the session (§6.4); the latch cannot see a traversal in flight.
 - Device receipts on a real phone: the handle against the document's scroll, the keyboard up in the frame's search, the safe areas (raised by the coordinator after build wave 2).
 - Section comments in the drawer: designed by a separate wave, on the host this one builds.
 - The installed app's receipt that **Open in browser** in the drawer launches the browser once (the same device check #3877 left open).

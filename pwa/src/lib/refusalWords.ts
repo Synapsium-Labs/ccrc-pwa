@@ -409,7 +409,7 @@ export const LINKING_REFUSAL_TEXT: Readonly<Record<LinkingRefusal, string>> = {
   'bad-override': 'The server did not accept that visibility. Choose Automatic, Private or Public.',
   'no-project': 'The server does not know that project. Reload the list and try again.',
   'repo-public': 'This repository is public, so it takes no ticket id and no template pull request. Nothing was opened.',
-  'repo-unmeasured': "ccrc has not read this repository's visibility yet. Try again in a few minutes.",
+  'repo-unmeasured': "Overlord has not read this repository's visibility yet. Try again in a few minutes.",
   'template-exists': 'This repository already has a pull request template. Nothing was opened.',
   'no-team-key': "Set this project's Linear team key first, then open the template pull request.",
   'tracker-id-public': 'This repository is public: remove the ticket id from the title and body. Link the ticket from Linear instead.',
@@ -439,7 +439,7 @@ export const linkingErrorText = (err: unknown): string => refusalText(err, LINKI
 export const MIGRATE_REFUSAL_TEXT: Readonly<Record<'no-team-key' | 'migration-in-flight' | 'unreachable', string>> = {
   'no-team-key': "Set this project's Linear team key first, then reshape the team in Linear. Nothing was changed.",
   'migration-in-flight': 'Teams are reshaped one team at a time: another team\'s migration is still open, or this team is already migrated. Nothing was changed.',
-  unreachable: 'ccrc could not find a readable Linear key for this team, or could not measure its Linear owner, so nothing was asked of Linear. Check the workspace in Settings, then try again.',
+  unreachable: 'Overlord could not find a readable Linear key for this team, or could not measure its Linear owner, so nothing was asked of Linear. Check the workspace in Settings, then try again.',
 };
 /** The migration's refusal in its fixed sentence, or null for a word that is not one of its own. */
 export const migrateRefusalText = (err: unknown): string | null => refusalText(err, MIGRATE_REFUSAL_TEXT);
@@ -480,13 +480,13 @@ const LINKING_NAMED_TEXT: Readonly<Record<string, (body: Record<string, unknown>
     // sheet fixes it, so the sentence says what does.
     const unread = body['mode'] === 'unknown';
     if (body['in'] === 'branch') {
-      if (unread) return `ccrc has not read this repository's visibility yet, and this workspace's branch carries ${ids.join(', ')}, so it will not open the pull request. Try again in a few minutes, or set the visibility in Settings.`;
-      return `This repository is public and this workspace's branch is named for ${ids.join(', ')}, so ccrc will not open the pull request. Add a new workspace named in words and move the work there.`;
+      if (unread) return `Overlord has not read this repository's visibility yet, and this workspace's branch carries ${ids.join(', ')}, so it will not open the pull request. Try again in a few minutes, or set the visibility in Settings.`;
+      return `This repository is public and this workspace's branch is named for ${ids.join(', ')}, so Overlord will not open the pull request. Add a new workspace named in words and move the work there.`;
     }
     if (body['in'] === 'commits') {
-      return `${unread ? "ccrc has not read this repository's visibility yet, and a" : 'This repository is public and a'} commit on this branch names ${ids.join(', ')}, so ccrc will not open the pull request. Reword that commit first.`;
+      return `${unread ? "Overlord has not read this repository's visibility yet, and a" : 'This repository is public and a'} commit on this branch names ${ids.join(', ')}, so Overlord will not open the pull request. Reword that commit first.`;
     }
-    if (unread) return `ccrc has not read this repository's visibility yet, so ${ids.join(', ')} stays out of the pull request. Try again in a few minutes, or set the visibility in Settings.`;
+    if (unread) return `Overlord has not read this repository's visibility yet, so ${ids.join(', ')} stays out of the pull request. Try again in a few minutes, or set the visibility in Settings.`;
     return `This repository is public: remove ${ids.join(', ')} from the title and body. Link the ticket from Linear instead.`;
   },
 };
@@ -584,7 +584,7 @@ const UPDATE_ERROR_TEXT: Record<Exclude<UpdateRouteError, 'unauthenticated'> | '
   'floor-unread': 'That node’s floor has not been measured yet, so nothing can say whether the release is above it — nothing was requested.',
   // False on macOS, where `--detach` never exists: corrected to name both readings rather than the one that
   // assumes a Linux box behind an old ccrc.
-  'no-detach-cap': 'That node’s ccrc predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.',
+  'no-detach-cap': 'Overlord on that node predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.',
   'no-rollback-cap': 'That node cannot roll back on request yet — update it once from its own shell.',
   'no-bundle': noBundleRollbackText(null),
   'agent-predates-update-op': 'That node’s agent predates the update op — update the node once by hand, then it can be moved from here.',
@@ -669,7 +669,8 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   'programme-ended' | 'programme-unclaimed' | 'not-open' | 'duplicate' | 'programme-live' | 'use-secret-route'
   | 'not-a-secret-item' | 'bad-slot' | 'stored-not-ticked' | 'secret-not-one-line' | 'slot-busy' | 'secret-not-stored'
   | 'secrets-unreadable' | 'remove-failed' | 'secret-name-collides' | 'outside-doc-link' | 'bad-request' | 'too-large' | 'unknown-item' | 'not-big' | 'rank-changed' | 'goals-changed' | 'not-markable' | 'unknown-ask'
-  | 'ask-unreadable' | 'not-configured' | 'pair-changed' | 'pair-not-rulable' | 'pair-unreadable', string
+  | 'ask-unreadable' | 'not-configured' | 'pair-changed' | 'pair-not-rulable' | 'pair-unreadable'
+  | 'lane-already' | 'switch-item-open' | 'actor-not-entrusted', string
 >> = {
   'programme-ended': 'This programme has no open run, so no coordinator is waiting for this. Dismiss the item instead.',
   'programme-unclaimed': 'This programme has an open run, but no coordinator holds it, so nobody would see your tick. Abandon that run from the Runs screen first, or wait for a coordinator to take it.',
@@ -711,7 +712,24 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   'pair-changed': 'This conflict changed since this screen read it, so your ruling was not saved. It has been read again: check it and rule again.',
   'pair-not-rulable': 'This pair is not a goal conflict that can be ruled, so nothing was saved. The list will update.',
   'pair-unreadable': 'This pair is stored in a form this server cannot read, so your ruling was not saved. It cannot be ruled from here until that is fixed.',
+  // Switch items (overlord wave 311): the two raise refusals are the coordinator's, said here in case one reaches the console;
+  // the third is the tap's, for a caller the switch is not entrusted to.
+  'lane-already': 'That Shadow lanes row already reads what the item asked for, so no switch item was raised.',
+  'switch-item-open': 'Another open item already asks to switch that Shadow lanes row, so a second one was not raised.',
+  'actor-not-entrusted': 'Only the operator, signed in to this console, can switch a Shadow lanes row from an item, so nothing was changed.',
 };
+
+/** The account gate's three refusals of a switch item's tap (`POST /api/items/:id/act`, overlord wave 311, review 4828 C), in
+ *  the operator's words: the gate sends these codes with no detail, so the card reads this table first and never shows a code.
+ *  Each refusal changed nothing. */
+export const SWITCH_ITEM_GATE_TEXT: Readonly<Record<'auth-off' | 'unauthenticated' | 'insecure-origin', string>> = {
+  'auth-off': 'Sign-in is off on this console, and a Shadow lanes row is switched from an item only by a signed-in operator. Nothing was changed.',
+  'unauthenticated': 'Your sign-in has lapsed, so nothing was changed. Sign in again, then tap it again.',
+  'insecure-origin': 'This console is not served over HTTPS, and a Shadow lanes row is switched from an item only over HTTPS. Nothing was changed.',
+};
+
+/** What a switch item's "Not now" says when the server did not answer: the item may or may not have closed. */
+export const SWITCH_ITEM_DECLINE_UNANSWERED = 'The server did not answer, so the item may or may not have closed. The list will update.';
 
 /**
  * The interrupt route's refusals (`InterruptRefusal`, each a 409 with zero keys pressed), in the one sentence the
@@ -898,11 +916,11 @@ export const OVERLORD_PLACE_REFUSAL_TEXT: Readonly<Record<
   'overlord-sandbox-unmet': "The Overlord's sandbox check failed, so it was not started.",
   'overlord-body-alive': 'The Overlord session in place does not measure dead, so it was not replaced.',
   'overlord-attempt-pending': 'A start is already pending on the designation. Wait for it to go live or fail.',
-  'auth-off': 'Sign-in must be on to start the Overlord.',
+  'auth-off': 'Sign-in must be on to start The Overlord.',
   'not-found': 'No Overlord is designated, so there is nothing to act on.',
   // overlord-v1's guard (call 1887): Start and a Rebind that starts a body, while a lane the body needs is not live; and Restart,
   // while the anchor slot is not live (call 1941).
-  'overlord-lanes-unarmed': 'A lane the Overlord needs is not live, so it was not started. Set it live in Settings, on the Shadow lanes card.',
+  'overlord-lanes-unarmed': 'A lane The Overlord needs is not live, so it was not started. Set it live in Settings, on the Shadow lanes card.',
 };
 
 /** How a lane the refusal names reads, in the card's words (overlord-v1's guard): the server's three readings only. */
@@ -935,13 +953,13 @@ export type OverlordDoorAct = 'start' | 'rebind' | 'restart' | 'pause' | 'lower'
 const OVERLORD_ACT_TEXT: Readonly<Record<string, Readonly<Partial<Record<OverlordDoorAct, string>>>>> = {
   'auth-off': {
     start: OVERLORD_PLACE_REFUSAL_TEXT['auth-off'],
-    rebind: 'Sign-in must be on to rebind the Overlord.',
-    restart: 'Sign-in must be on to restart the Overlord.',
-    raise: "Sign-in must be on to raise the Overlord's rung.",
-    clear: "Sign-in must be on to clear a latch of the Overlord's ladder.",
-    retire: 'Sign-in must be on to retire the Overlord.',
-    model: "Sign-in must be on to change the Overlord's model class.",
-    'account-set': "Sign-in must be on to change the Overlord's account set.",
+    rebind: 'Sign-in must be on to rebind The Overlord.',
+    restart: 'Sign-in must be on to restart The Overlord.',
+    raise: "Sign-in must be on to raise The Overlord's rung.",
+    clear: "Sign-in must be on to clear a latch of The Overlord's ladder.",
+    retire: 'Sign-in must be on to retire The Overlord.',
+    model: "Sign-in must be on to change The Overlord's model class.",
+    'account-set': "Sign-in must be on to change The Overlord's account set.",
   },
   // A forced rebind whose pair (the session and term it was offered on) the designation no longer holds (home C, ruled calls
   // 1675 and 1685). Keyed by the act: the word is also the prompt route's and every write door's, whose screens say it their

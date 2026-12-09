@@ -25,9 +25,10 @@ function useHelpers(store: SessionStore) {
   const agentsUnmeasured = useSyncExternalStore(store.subscribe, () => store.getState().agentsUnmeasured);
   const readEvery = useSyncExternalStore(store.subscribe, () => store.getState().readEvery);
   const reports = useSyncExternalStore(store.subscribe, () => store.getState().reports);
-  const view = helpersView({ workflows, workflowsUnreadable, agents, agentsUnmeasured, readEvery });
+  const input = { workflows, workflowsUnreadable, agents, agentsUnmeasured, readEvery };
+  const view = helpersView(input);
   const onReport = (id: string): void => store.getState().requestHelperReport(id);
-  return { view, reports, onReport };
+  return { input, view, reports, onReport };
 }
 
 /** Under the transcript: the collapsible strip. */
@@ -37,7 +38,7 @@ export function HelpersStripFor({ store }: { store: SessionStore }): ReactNode {
 }
 
 function HelpersBody({ store, fold }: { store: SessionStore; fold: boolean }): ReactNode {
-  const { view, reports, onReport } = useHelpers(store);
+  const { input, view, reports, onReport } = useHelpers(store);
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
   if (view === null) return null;
@@ -48,20 +49,25 @@ function HelpersBody({ store, fold }: { store: SessionStore; fold: boolean }): R
       </InspectorSection>
     );
   }
-  // The card's fold slices the running rows only: the panel already folds the finished ones behind their own door.
+  // The card's fold slices the running rows only: the panel already folds the finished ones behind their own door. The
+  // words module draws the slice (`drawn`), so its "not known" notes count the drawn rows alone (B0, review 4450 F4).
   const rows = shownRows(view.main.length, expanded);
+  const drawnView = helpersView(input, rows.shown) ?? view;
   return (
-    <InspectorSection id="helpers" title="Helpers" count={view.main.length + view.finished.length}>
+    <InspectorSection id="helpers" title="Helpers" count={view.main.length + view.finished.length} fold="helpers">
       <div id={listId}>
-        <HelpersPanel view={{ ...view, main: view.main.slice(0, rows.shown) }} reports={reports} onReport={onReport} />
+        <HelpersPanel view={drawnView} reports={reports} onReport={onReport} oneLine />
       </div>
       <ShowMore more={rows.more} expanded={expanded} onToggle={() => setExpanded((v) => !v)} controls={listId} />
     </InspectorSection>
   );
 }
 
-/** In the rail: the same rows, always open, under the section's heading. `fold`: the overview card's section, with its
- *  count (every row, running and finished) and its fold of the running rows (A1). */
+/** Without `fold` (the suites' `InspectorSections()`): the same rows, always open, under the section's heading. `fold`: the
+ *  overview card's section, with its count (every row, running and finished), the heading's fold (wave H), its first
+ *  `OVERVIEW_ROWS` running rows then See all (A1), and each row on one line (`oneLine`, wave H): the glyph and label cut
+ *  with an ellipsis, line 2 visually hidden but read, the whole row in its `title`. Opening a row shows its report or
+ *  detail as before. */
 export function HelpersSection({ fold = false }: { fold?: boolean } = {}): ReactNode {
   const session = useInspectorSession();
   return session === null ? null : <HelpersBody store={session.store} fold={fold} />;

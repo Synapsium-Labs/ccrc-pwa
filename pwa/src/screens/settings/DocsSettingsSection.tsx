@@ -1,7 +1,7 @@
 // Docs settings are one server-owned row. The draft stays here until a whole-row write succeeds;
 // the account gate, not this form, decides whether that write needs a fresh check.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Section, TextInput } from '@ccrc/ui';
+import { Button, Section, TextInput } from '@overlord/ui';
 import type { DocsSettingsResponse, DocsSettings, TrackerRule } from '../../../../shared/docsTracker';
 import { ConfirmItsYou } from '../../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../../accounts/useStepUp';
@@ -21,6 +21,7 @@ const RULE_REASONS: Readonly<Record<string, string>> = {
   'pattern-invalid': 'The pattern is invalid.',
   'template-scheme': 'The URL template must use HTTPS.',
   'template-host': 'The URL template needs a fixed host; placeholders belong after the host.',
+  'template-href': 'The URL template holds something a link cannot: white space, a backslash, a user name before the host, or a hidden character.',
   'too-many': 'There are too many rules.',
   'settings-masked': 'Remove credential-like text or masked placeholders before saving.',
   'default-branch-name': 'Enter a valid bare branch name.',

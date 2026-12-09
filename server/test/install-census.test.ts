@@ -761,8 +761,43 @@ function deployPairBody(): string {
   return m[1]!;
 }
 
+// ── the second command names (rebrand phase 3 PR B) ──────────────────────
+// `ccd/ccrc-second-names` is the one decider that places, and removes, `overlord`, `ovd` and `overlord-api` as links to
+// `ccrc`, `ccd` and `ccrc-api`. It declares its pairs ONCE, as one `SECOND_NAMES=(old:new …)` line, and these readers
+// derive the names from that line, as `pairDecl` derives ccd's pair from its publisher: never a list typed here. A body
+// that runs the decider's `place` places every second name in `.local/bin`, and one that runs its `remove` removes them.
+const SECOND_NAMES_REL = 'ccd/ccrc-second-names';
+
+/** The `old:new` pairs the decider declares, read from its own text. */
+function secondNamesDecl(): Array<{ old: string; name: string }> {
+  const text = readFileSync(path.resolve(here, '..', '..', SECOND_NAMES_REL), 'utf8');
+  const all = [...text.matchAll(/^SECOND_NAMES=\(([^)\n]*)\)$/gm)];
+  if (all.length !== 1) {
+    throw new Error(`install-census.test.ts: expected exactly one \`SECOND_NAMES=(…)\` line in ${SECOND_NAMES_REL}, found ${all.length} — `
+      + 'this reader has gone stale; re-point it, do NOT retype the names here.');
+  }
+  return all[0]![1]!.split(/\s+/).filter((w) => w !== '').map((w) => {
+    const m = /^([A-Za-z0-9._-]+):([A-Za-z0-9._-]+)$/.exec(w);
+    if (m === null) throw new Error(`install-census.test.ts: ${SECOND_NAMES_REL}'s pair "${w}" is not old:new — teach this reader`);
+    return { old: m[1]!, name: m[2]! };
+  });
+}
+
+/** The second names `body` places (`verb` place) or removes (`verb` remove) through the decider, which it must run at
+ *  most once with that verb and `.local/bin`'s directory: a second run is a second act nobody ordered. */
+function secondNamesBins(body: string, verb: 'place' | 'remove', where: string): Set<string> {
+  const runs = [...body.matchAll(new RegExp(`ccrc-second-names['"]? ${verb} ("[^"\\n]*"|[^\\s'"]+)`, 'g'))];
+  if (runs.length === 0) return new Set();
+  if (runs.length !== 1) throw new Error(`install-census.test.ts: ${where} runs ${SECOND_NAMES_REL} ${verb} ${runs.length} times, not once`);
+  const dir = runs[0]![1]!;
+  if (!['"$bin"', '"$HOME/.local/bin"'].includes(dir)) {
+    throw new Error(`install-census.test.ts: ${where} runs ${SECOND_NAMES_REL} ${verb} over ${dir}, not .local/bin — teach this reader`);
+  }
+  return new Set(secondNamesDecl().map((p) => p.name));
+}
+
 /** Every name the destination argument of an `_inst_atomic` call in
- *  `_inst_bins` places in `$HOME/.local/bin`. */
+ *  `_inst_bins` places in `$HOME/.local/bin`, and the second names its decider places there. */
 function placedBins(): Set<string> {
   const fn = '_inst_bins';
   const body = fnBody(fn);
@@ -770,14 +805,16 @@ function placedBins(): Set<string> {
   bindsExactlyOnce(fn, local, 'bin', BIN_DIR);
   const placed = census(fn, 'placement', argAt(fn, '_inst_atomic', calls(body, '_inst_atomic'), 1), [BIN_DIR], local);
   for (const n of pairBin(body, '_inst_ccd_pair', fn)) placed.add(n);
+  for (const n of secondNamesBins(body, 'place', fn)) placed.add(n);
   return placed;
 }
 
-/** deploy.sh's `.local/bin` placements: its `install_atomic` destinations, and
- *  the launcher its pair publisher places. */
+/** deploy.sh's `.local/bin` placements: its `install_atomic` destinations, the
+ *  launcher its pair publisher places, and the second names. */
 function deployPlacedBins(): Set<string> {
   const placed = deployPlaced('install_atomic', DEPLOY_BIN_DIRS);
   for (const n of pairBin(deployCode(), 'install_ccd_pair', DEPLOY_WHERE)) placed.add(n);
+  for (const n of secondNamesBins(deployCode(), 'place', DEPLOY_WHERE)) placed.add(n);
   return placed;
 }
 
@@ -819,7 +856,9 @@ function placedLinkBins(): Set<string> {
 function removedBins(): Set<string> {
   const fn = '_uninst_tree_bins';
   const body = fnBody(fn);
-  return census(fn, 'removal', rmFOperands(body), [BIN_DIR], assignments(body));
+  const removed = census(fn, 'removal', rmFOperands(body), [BIN_DIR], assignments(body));
+  for (const n of secondNamesBins(body, 'remove', fn)) removed.add(n);
+  return removed;
 }
 
 /**
@@ -1492,6 +1531,32 @@ describe('ccd/ccrc: the install census and the uninstall census cannot drift apa
       + 'bodies, it moved somewhere this file does not read (header: STATED SCOPE), or the removal '
       + 'is stale.')
       .toEqual([]);
+  });
+
+  // REBRAND PHASE 3 PR B. The second names reach every census through the decider's one `SECOND_NAMES` line: placed by
+  // `_inst_bins` and by deploy.sh, removed by `_uninst_tree_bins`, and (being id-shaped) skipped by `_uninst_wrappers`'
+  // case and known to `TOOLCHAIN_EXECUTABLES`, which the id-shaped describe below holds equal. Anchored to the names
+  // `shared/api.ts#commandNames` lists, so a census that lost the decider's run in one body is red here by name.
+  it('the second command names are placed by both installers and removed by the uninstall, through the one decider', () => {
+    const decl = secondNamesDecl();
+    expect(decl.map((p) => `${p.old}:${p.name}`)).toEqual(['ccrc:overlord', 'ccd:ovd', 'ccrc-api:overlord-api']);
+    const placed = placedBins();
+    const removed = removedBins();
+    const deployed = deployPlacedBins();
+    for (const { old, name } of decl) {
+      expect(placed, `_inst_bins does not place ${name}`).toContain(name);
+      expect(placed, `${name} is a second name for ${old}, which _inst_bins must place too`).toContain(old);
+      expect(removed, `_uninst_tree_bins does not remove ${name}`).toContain(name);
+      expect(deployed, `deploy.sh does not place ${name}`).toContain(name);
+      expect(uninstWrappersCase(), `_uninst_wrappers' case does not skip ${name}`).toContain(name);
+    }
+    // The decider runs LAST in _inst_bins, after the `ccrc` launcher, so every link reaches a file already in place.
+    const body = fnBody('_inst_bins');
+    expect(body.indexOf('ccrc-second-names" place'), 'the decider\'s run in _inst_bins').toBeGreaterThan(body.indexOf('_inst_atomic "$gen" "$bin/ccrc" 755'));
+    // And in the uninstall it runs BEFORE the tree goes, from beside the running ccrc.
+    const un = fnBody('_uninst_tree_bins');
+    expect(un.indexOf('"$CCRC_HERE/ccrc-second-names" remove')).toBeGreaterThanOrEqual(0);
+    expect(un.indexOf('"$CCRC_HERE/ccrc-second-names" remove')).toBeLessThan(un.indexOf('rm -rf -- "$BOX_TREE_DIR"'));
   });
 
   it('every systemd unit file the install spine places is removed by the uninstall census', () => {
@@ -2204,15 +2269,16 @@ describe('the coordination snapshot helper: run from the installed tree, shipped
     return m[0].split('\n').map((l) => scanLine(l).code).join('\n');
   };
 
-  it('each caller runs it as `$CCRC_HERE/../deploy/coordination-snapshot.mjs` under `node --no-warnings`, and the file is tracked and rides the release', () => {
+  it('each caller runs it as `$CCRC_HERE/../deploy/coordination-snapshot.mjs` under the resolved Node with `--no-warnings`, and the file is tracked and rides the release', () => {
     for (const fn of callers) {
       expect(bodyOfFn(fn), fn).toMatch(/\$CCRC_HERE\/\.\.\/deploy\/coordination-snapshot\.mjs/);
     }
-    expect(bodyOfFn('_upd_backup'), '_upd_backup').toMatch(/node --no-warnings "\$CCRC_HERE\/\.\.\/deploy\/coordination-snapshot\.mjs"/);
-    // The three that name the path once, in a variable, and run `node --no-warnings "$helper"` (`_bak_thin` joined in wave 23, D-6353).
+    // The Node is `"$CCRC_NODE"`, the one `_pn_resolve` chose (effortless install wave 5), never a bare `node`.
+    expect(bodyOfFn('_upd_backup'), '_upd_backup').toMatch(/"\$CCRC_NODE" --no-warnings "\$CCRC_HERE\/\.\.\/deploy\/coordination-snapshot\.mjs"/);
+    // The three that name the path once, in a variable, and run `"$CCRC_NODE" --no-warnings "$helper"` (`_bak_thin` joined in wave 23, D-6353).
     for (const fn of ['_bak_snap_class', '_bak_thin', 'cmd_coordination_snapshot']) {
       expect(bodyOfFn(fn), fn).toMatch(/helper="\$CCRC_HERE\/\.\.\/deploy\/coordination-snapshot\.mjs"/);
-      expect(bodyOfFn(fn), fn).toMatch(/node --no-warnings "\$helper"/);
+      expect(bodyOfFn(fn), fn).toMatch(/"\$CCRC_NODE" --no-warnings "\$helper"/);
     }
     expect(trackedFiles(), `${HELPER_REL} must be tracked`).toContain(HELPER_REL);
     const spec = releasePathspec();
@@ -2462,7 +2528,7 @@ describe('the libexec census: what _inst_bins places under ~/.local/libexec/ccrc
     const ub = fnBody('_uninst_tree_bins');
     const removed = census('_uninst_tree_bins', 'removal', rmFOperands(ub), [LIBEXEC_DIR], assignments(ub));
     const deployed = deployPlaced('install_atomic', DEPLOY_LIBEXEC_DIRS);
-    for (const set of [placed, removed, deployed]) { set.delete('ccd'); set.delete('door-process.mjs'); }   // the body: the pair describe's (D-3696) and the door program's, published beside it by the same pair installer (not a launcher: `_inst_bins` never places it)
+    for (const set of [placed, removed, deployed]) { set.delete('ccd'); set.delete('door-process.mjs'); set.delete('ccrc-second-names'); }   // the body: the pair describe's (D-3696) and the door program's, published beside it by the same pair installer (not a launcher: `_inst_bins` never places it); the name decider likewise (rebrand phase 3, install-decider-beside-body)
     expect(placed.size, 'the _inst_bins reader found nothing under ~/.local/libexec/ccrc: it has gone stale').toBeGreaterThan(0);
     expect([...placed].filter((n) => !removed.has(n)).sort(), '_inst_bins places these and _uninst_tree_bins never removes them').toEqual([]);
     expect([...removed].filter((n) => !placed.has(n)).sort(), '_uninst_tree_bins removes these and _inst_bins never places them').toEqual([]);

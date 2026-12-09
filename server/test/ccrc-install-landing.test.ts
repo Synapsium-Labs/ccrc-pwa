@@ -3,14 +3,14 @@
 // LOAD-TIME INSTALLS in this file: `converged` and `skillBox`.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, chmodSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, lstatSync, readlinkSync, chmodSync, readdirSync, rmSync, renameSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { scaled } from './timeScale.js';
 import { itLinux, itDarwin, IS_DARWIN } from './platformFixtures.js';
 import { golden } from './authGolden.js';
 import { GPT_LANE_BINS } from './codexLaneFixture.js';
-import { here, REPO, BASH, PYTHON3, treeRoot, ccrcIn, treeFile, placed, FIXTURE_BINS, freshBox, freshBoxNoUpstream, ccrcEnv, replantDoctorStubs, runInstall, read, mtime, preexisting, strays, FIVE_ACCOUNT_ROSTER, gitInit, unitDir, UNIT_FILES, systemctlCalls, loginctlCalls, type Result } from './ccrc-installFixture.js';
+import { here, REPO, BASH, PYTHON3, treeRoot, ccrcIn, treeFile, placed, FIXTURE_BINS, freshBox, freshBoxNoUpstream, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, LANDING_TWO_INSTALL_MS, read, mtime, preexisting, strays, FIVE_ACCOUNT_ROSTER, gitInit, unitDir, UNIT_FILES, systemctlCalls, loginctlCalls, type Result } from './ccrc-installFixture.js';
 
 removeTmpFixturesEachTest();
 
@@ -35,14 +35,15 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
     expect(r.stdout).toMatch(/^install: linger: enabled for uid \d+ — this box's units survive logout$/m);
   });
 
-  itLinux('reports a linger it cannot enable and CONTINUES — doctor is what says so', () => {
+  itLinux('reports a linger it cannot enable and CONTINUES — doctor is what says so, as a WARN', () => {
     // THE ONE STEP THAT SURVIVES ITS OWN FAILURE. Enabling linger needs a
     // privilege the operator may not have (`sudo loginctl enable-linger` is the
     // remedy, and this process is not root). Dying here would abort an install
     // at its tenth step, on a box where everything before it converged, over a
     // thing one command fixes — so the step prints that command and returns 0,
     // and the four steps after it still run. The verdict comes from doctor,
-    // which is the last word by design: FAIL linger, exit 1.
+    // which is the last word by design: WARN linger with the same command, and
+    // exit 0, since a box set up without sudo keeps linger as a WARN (spec §2.4).
     const home = freshBox('ccrc-install-linger-refused-');
     writeFileSync(join(home, 'fixture-linger-refuse'), 'yes\n');
     const r = runInstall(home);
@@ -54,11 +55,11 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
       expect(r.stdout, `the install stopped at linger: no "install: ${step}" line`)
         .toMatch(new RegExp(`^install: ${step}`, 'm'));
     }
-    // …and the box is still reported honestly: doctor's own linger check FAILs,
+    // …and the box is still reported honestly: doctor's own linger check WARNs,
     // with the same remedy, and its exit code is the verb's.
-    expect(r.stdout).toMatch(/^FAIL linger: /m);
+    expect(r.stdout).toMatch(/^WARN linger: /m);
     expect(r.stdout).toMatch(/^ {2}remedy: run: sudo loginctl enable-linger \d+$/m);
-    expect(r.code).toBe(1);
+    expect(r.code).toBe(0);
   });
 
   // macOS's half of the same step. There is nothing to ask and nothing that
@@ -146,7 +147,9 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
         // commits that wrote them (fix round 1, Finding 1). NEVER `ccgpt`
         // (D-3478).
         // wave 17 (D-5313): `ccrc-api`, the closed client the role skills call, is on BOTH arms for every role but server.
-        ? ['ccd', 'ccd-account-auth', 'ccrc', 'ccrc-api', 'graphify', ...GPT_LANE_BINS].sort()
+        // Rebrand phase 3 PR B: `overlord`, `ovd` and `overlord-api` join BOTH arms — they are relative links to `ccrc`,
+        // `ccd` and `ccrc-api`, which are placed on both, and `ccd/ccrc-second-names` places them last.
+        ? ['ccd', 'ccd-account-auth', 'ccrc', 'ccrc-api', 'graphify', 'overlord', 'overlord-api', 'ovd', ...GPT_LANE_BINS].sort()
         // account-pool-membership wave 1, Task 4 fix round 1 (F1): `ccd-pool-sync`
         // joins the non-Darwin list on the timer-bound names' own terms. THIS
         // ASSERTION IS THE MUTATION SITE for that line in `_inst_bins`: it is
@@ -161,7 +164,34 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
         // D-7857: `ccd-carry-dedupe-sweep` joins on the same terms.
         : ['ccd', 'ccd-account-auth', 'ccd-account-health', 'ccd-cap-scopes', 'ccd-graph-sweep', 'ccd-history-sweep',
            'ccd-land-probe', 'ccd-pool-sync', 'ccd-carry-dedupe-sweep', 'ccd-scope-sweep', 'ccd-telemetry-keepalive', 'ccd-testbox-times', 'ccd-tmp-sweep', 'ccd-tool-adj', 'ccd-update-sync', 'ccd-usage-sweep',
-           'ccd-usage-sweep.py', 'ccrc', 'ccrc-api', 'graphify', ...GPT_LANE_BINS].sort());
+           'ccd-usage-sweep.py', 'ccrc', 'ccrc-api', 'graphify', 'overlord', 'overlord-api', 'ovd', ...GPT_LANE_BINS].sort());
+  });
+
+  it('the three second command names are RELATIVE links to the old names, and the decider says it placed them (rebrand phase 3 PR B)', () => {
+    // Rule 1 of the rebrand spec (§5): both names reach ONE file, so each second name is a symlink whose text is exactly
+    // the old name (relative, never a path under this HOME, so it follows a moved `$HOME`). A copy, an absolute link or
+    // a wrapper would pass the listing above and fail here.
+    const { home, r } = converged;
+    const bin = join(home, '.local', 'bin');
+    for (const [second, old] of [['overlord', 'ccrc'], ['ovd', 'ccd'], ['overlord-api', 'ccrc-api']] as const) {
+      expect(lstatSync(join(bin, second)).isSymbolicLink(), `${second} is not a symlink`).toBe(true);
+      expect(readlinkSync(join(bin, second)), `${second} does not link to ${old} by its bare name`).toBe(old);
+      expect(statSync(join(bin, second)).ino, `${second} does not reach ${old}'s file`).toBe(statSync(join(bin, old)).ino);
+      expect(r.stdout, `the transcript never says ${second} was placed`)
+        .toMatch(new RegExp(`^second-names: ${second} -> ${old} placed$`, 'm'));
+    }
+  });
+
+  it('a first install asks the decider again once it has placed the second names, so its closing line names ovd (rebrand phase 3 PR B, review 4877 F3)', () => {
+    // `cmd_install` asks on its first line, before anything is placed, where a first install's decider answers absent.
+    // It asks again once its spine has placed the links (`_inst_bins`), so the closing line and the doctor tail of the
+    // same run read the names it just placed: the decider's answer at the time of the line, not a run behind it.
+    const { r } = converged;
+    const placedAt = r.stdout.indexOf('second-names: ovd -> ccd placed');
+    expect(placedAt, 'this install placed ovd').toBeGreaterThan(-1);
+    expect(r.stdout).toMatch(/^install: next: add your first session with: ovd menu {3}\(and read .*\/\.ccrc\/ccrc\.env\)$/m);
+    expect(r.stdout).not.toContain('add your first session with: ccd menu');
+    expect(r.stdout.indexOf('install: next:'), 'the line that reads it comes after the placement').toBeGreaterThan(placedAt);
   });
 
   it('_inst_bins\' own closing line names every executable it placed', () => {
@@ -176,7 +206,9 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
     // by the same mechanism rather than by someone remembering this line —
     // `macos-platform.test.ts#shebangged`'s rule under D-1250. `graphify` is
     // excluded because `_inst_graphify_engine`'s symlink into the pinned venv
-    // is not one of `_inst_bins`' copies.
+    // is not one of `_inst_bins`' copies. Rebrand phase 3 PR B: `overlord`, `ovd` and `overlord-api` are excluded for
+    // the same reason — they are links `ccd/ccrc-second-names` places, not `_inst_bins`' copies, and that decider's own
+    // lines (`second-names: ovd -> ccd placed`) name them, which the loop after the exclusion asserts.
     //
     // Plan 2b-1 Task 2: the blanket `!b.endsWith('.py')` this line used to
     // carry is gone. A `.py` file is exempt only when a non-`.py` SIBLING
@@ -198,8 +230,13 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
     expect(line, 'no `install: bins:` line in the transcript at all').toBeDefined();
     const placed = readdirSync(join(home, '.local', 'bin'))
       .filter((b) => !FIXTURE_BINS.includes(b) && b !== 'graphify'
+        && !['overlord', 'ovd', 'overlord-api'].includes(b)
         && !PY_SIDECARS_COVERED_BY_SIBLING.includes(b))
       .sort();
+    for (const [second, old] of [['overlord', 'ccrc'], ['ovd', 'ccd'], ['overlord-api', 'ccrc-api']]) {
+      expect(r.stdout, `${second} is excluded from the echo's census, so the decider's own line must name it`)
+        .toContain(`second-names: ${second} -> ${old} placed`);
+    }
     // Fix round 1, Finding 5: the floor is the DARWIN-ARM minimum — `ccd`,
     // `ccd-account-auth`, `ccrc`, `ccrc-api` and the GPT lane's five, nine since
     // codex bridge Stage 1 Task 5 placed `ccgpt-auth.py` (seven since Plan 2b-2
@@ -402,7 +439,10 @@ describe('ccrc install: all four skills reach every rostered account', () => {
     }
   });
 
-  it('a second run rewrites neither skill — the installers converge, and so does the staging', () => {
+  // Two installs, through the family's wrapper (`itInstalls`, #3408), not the 20 s default it timed out on (medians of
+  // three on the fleet box, effortless install wave 5: 19.8 to 20.8 s across main and the wave's tip). Its bound is
+  // `LANDING_TWO_INSTALL_MS`, 1.7 times the hosted estimate (review 5250 F3).
+  itInstalls(2, it, LANDING_TWO_INSTALL_MS)('a second run rewrites neither skill — the installers converge, and so does the staging', () => {
     // Idempotence measured on the INODE, which is what the installers' own
     // `diff -r -q` check promises: a rewrite replaces the file rather than
     // leaving it. `_inst_tree_copy` owes the same on the staging side, and for
@@ -497,21 +537,21 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     // every clean install yellow and taught operators to skim the colour that
     // is supposed to mean something. It PASSes now, carrying the arming
     // instructions as next-steps text, and this line is back to `0 warned`.
-    // A macOS box closes green with EXACTLY ONE warn, and it is not a fault
-    // this verb could have avoided: `linger` has no counterpart on a platform
-    // where a LaunchAgent lives and dies with the login session. `0 failed` is
-    // the part that means "this install worked", and it holds on both.
+    // A macOS box closes green with no warn too: `linger` has no counterpart on
+    // a platform where a LaunchAgent lives and dies with the login session, so
+    // doctor SKIPs it there (wave 10). `0 failed` is the part that means "this
+    // install worked", and it holds on both.
     // The box-token arming (row 2a, 4553) keeps that: a fresh BOTH-role install has neither the server's token and state
     // files nor a fleet token file, and `box-token` reads PASS with its sentence (operator, D-139 over Decision 2 (a),
     // 2026-10-12): no value has been minted here yet and the server mints one at boot, or its log says why that mint
     // failed (a failed first mint leaves the same disk as a fresh box, so the sentence names it, review 391 F3). Only a
-    // box that once held a value and lost it is a FAIL. So the count is `0 warned` again (the one `linger` warn on macOS), and `0 failed`.
-    const warned = process.platform === 'darwin' ? 1 : 0;
+    // box that once held a value and lost it is a FAIL. So the count is `0 warned` again (macOS no longer warns on `linger`: it SKIPs, wave 10), and `0 failed`.
+    const warned = 0;
     expect(r.stdout).toMatch(new RegExp(
       `^summary: \\d+ checks \\(\\d+ skipped\\), \\d+ verdicts — \\d+ passed, ${warned} warned, 0 failed$`, 'm'));
     expect(r.stdout, 'box-token reads PASS on a fresh box, naming the fact').toMatch(
       /^PASS box-token: server: token-absent — .* no value has been minted here yet, and the server mints one at boot, or its log says why that mint failed; fleet: fleet-token-absent — .* no value has been handed to this box yet, and the server's next rotation hands one$/m);
-    expect(r.stdout.split('\n').filter((l) => /^WARN /.test(l)).filter((l) => !l.startsWith('WARN linger: '))).toEqual([]);
+    expect(r.stdout.split('\n').filter((l) => /^WARN /.test(l))).toEqual([]);
     // …and the gate check really RAN and really found the box uncredentialed:
     // `0 warned` must not be reachable by the check having vanished.
     expect(r.stdout).toMatch(/^PASS auth: no passphrase file at .*nothing is gated/m);
@@ -674,6 +714,13 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     expect(readFileSync(join(home, '.ccrc', 'installed'), 'utf8')).toBe(`${sha}\nunsigned\n`);
   });
 
+  // The proved command in the gate line (rebrand phase 3 PR B, review 4877 F3): every `freshBox` install places the second
+  // names as our links and asks the decider again after its spine, so the gate line, printed after the spine, names
+  // `overlord`. A gate block cut out of `cmd_install` and run with ccrc sourced asks nothing and keeps `ccrc` (the
+  // simulated Mac below). A negative pin refuses both names, so it cannot pass by the name alone.
+  const N = 'overlord';
+  const AUTH_ON = /\b(?:ccrc|overlord) auth on\b/;
+
   it('says, in one line, that it wrote no passphrase and what arming the gate takes', () => {
     // Three variables in one sentence, because `CCRC_AUTH=on` alone produces a
     // console that can read and cannot act: the same unvalidated `CCRC_ORIGIN`
@@ -688,25 +735,25 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     const r = runInstall(home);
     const line = r.stdout.split('\n').find((l) => l.startsWith('install: gate: ')) ?? '';
     expect(line, r.stdout).toContain('NO PWA passphrase');
-    expect(line).toContain('ccrc passwd');
+    expect(line).toContain(`${N} passwd`);
     expect(line).toContain('CCRC_AUTH=on');
     expect(line).toContain('CCRC_RP_ID');
     expect(line).toContain('CCRC_ORIGIN');
-    expect(line).not.toContain('ccrc auth on');
+    expect(line).not.toMatch(AUTH_ON);
     // …and the install really did not write one. A passphrase this run invented
     // would be a credential nobody chose, and one it PROMPTED for cannot be
     // read at all under `curl … | bash`, where stdin is the script itself.
     expect(existsSync(join(home, '.ccrc', 'auth.scrypt'))).toBe(false);
   });
 
-  it('wave 181: on a loopback-only server box the arming remedy is ccrc passwd, then ccrc auth on', () => {
+  it('wave 181: on a loopback-only server box the arming remedy is passwd, then auth on, by the proved command', () => {
     const home = freshBox('ccrc-install-gate-auth-verb-');
     const r = runInstall(home);
     const line = r.stdout.split('\n').find((l) => l.startsWith('install: gate: ')) ?? '';
     expect(line, r.stdout).toContain('NO PWA passphrase');
     // Wave 193: on a Mac the verb acts where it can prove the job, and install has just written that job, so the gate
     // line names the verb there too (review 3971's ruling B gave the hand route until then).
-    expect(line).toContain('To arm the gate: ccrc passwd, then ccrc auth on');
+    expect(line).toContain(`To arm the gate: ${N} passwd, then ${N} auth on`);
     expect(line).not.toContain('CCRC_RP_ID');
     expect(existsSync(join(home, '.ccrc', 'auth.scrypt'))).toBe(false);
   });
@@ -741,17 +788,17 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     expect(line).toContain(join(home, '.ccrc', 'ccrc.env'));
     expect(line).not.toContain('NO PWA passphrase');
     // Wave 181 (review of wave 180): a bare `ccrc expose` exits 2 (missing subcommand), so the remedy names the arms.
-    expect(line).toContain('(or run ccrc expose duckdns, or ccrc expose byo)');
-    expect(line).not.toMatch(/ccrc expose(?! (?:duckdns|byo|ip|status)\b)/);
+    expect(line).toContain(`(or run ${N} expose duckdns, or ${N} expose byo)`);
+    expect(line).not.toMatch(/(?:ccrc|overlord) expose(?! (?:duckdns|byo|ip|status)\b)/);
   });
 
-  it('G2b (wave 181): the same on a loopback-only server box — the OFF remedy is ccrc auth on, with no restart line', () => {
+  it('G2b (wave 181): the same on a loopback-only server box — the OFF remedy is auth on, by the proved command, with no restart line', () => {
     const home = freshBox('ccrc-install-gate-file-off-local-');
     preexisting(home, 'auth.scrypt', 'fixture-not-a-real-secret\n');
     const r = runInstall(home);
     const line = gateLine(r.stdout);
     expect(line, r.stdout).toContain('a PWA passphrase file is at');
-    expect(line).toContain('the gate is OFF. To arm it: ccrc auth on');
+    expect(line).toContain(`the gate is OFF. To arm it: ${N} auth on`);
     expect(line).not.toContain('systemctl');
   });
 
@@ -761,10 +808,11 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
   // command, so no key of the file is decided and the gate line says so, not measured; the verb is not offered on
   // either. The Linux answer (systemd decides CCRC_AUTH, the hand route) is unchanged.
   // Wave 204 (ticket auth-readers-one-reader): the path is asked first, so an undecided line is the path's not-measured line.
-  const NOT_PLAIN_GATE = /^install: gate: .*\/\.ccrc\/ccrc\.env line 1 is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so which passphrase file the server reads was not measured — ccrc doctor's auth check says what to do$/;
+  // `n` is the command the line names: the proved one after a whole install, `ccrc` from the cut-out block (see `N`).
+  const notPlainGate = (n: string): RegExp => new RegExp(`^install: gate: .*\\/\\.ccrc\\/ccrc\\.env line 1 is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so which passphrase file the server reads was not measured — ${n} doctor's auth check says what to do$`);
   it.each([
     ['CCRC_ROLE=fleet recorded in ccrc.env', 'CCRC_ROLE=fleet\n', null],
-    ['a CCRC_HOST the unit reader cannot decide', 'CCRC_HOST ="127.0.0.1"\n', NOT_PLAIN_GATE],
+    ['a CCRC_HOST the unit reader cannot decide', 'CCRC_HOST ="127.0.0.1"\n', notPlainGate(N)],
     ['a foreign CCRC_ORIGIN', 'CCRC_ORIGIN=https://box.example.com\n', null],
     ['a foreign CCRC_RP_ID', 'CCRC_RP_ID=example.com\n', null],
   ] as const)('wave 181: where ccrc auth refuses, the gate line does not offer it: %s', (_name, env, onMac) => {
@@ -779,7 +827,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
       expect(line, r.stdout).toContain('NO PWA passphrase');
       expect(line).toContain('CCRC_AUTH=on');
     }
-    expect(line).not.toContain('ccrc auth on');
+    expect(line).not.toMatch(AUTH_ON);
   });
 
   // Fix round 3 (ruling 2): the same answer on a simulated darwin, so a Linux run goes red where a Mac would. The gate
@@ -813,8 +861,8 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     });
     it('a CCRC_HOST the unit reader cannot decide: not measured, naming the line, and the verb not offered', () => {
       const line = gateDarwin('CCRC_HOST ="127.0.0.1"\n');
-      expect(line).toMatch(NOT_PLAIN_GATE);
-      expect(line).not.toContain('ccrc auth on');
+      expect(line).toMatch(notPlainGate('ccrc'));
+      expect(line).not.toMatch(AUTH_ON);
     });
     // Wave 207 (the coordinator's 44229, the Mac legs): I1's and I2's shapes, where a Mac answers from its own cause: the
     // line is not plain, so the path is not measured before the flag is asked. I1 and I2 below are Linux rows.
@@ -852,7 +900,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     const line = gateLine(r.stdout);
     expect(line, r.stdout).toMatch(/RELATIVE \(secrets\/gate\.scrypt\)/);
     expect(line).toContain('make it absolute');
-    expect(line).toContain("ccrc doctor's auth check");
+    expect(line).toContain(`${N} doctor's auth check`);
   });
 
   it('G2e: a passphrase present and the exposure file CCRC_AUTH=on — names the file that decided it, and never says "armed"', () => {
@@ -896,7 +944,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     const r = runInstall(home);
     const line = gateLine(r.stdout);
     expect(line, r.stdout).toBe(
-      `install: gate: ${exposure} is there and cannot be read, so the CCRC_AUTH_SECRET_PATH ccrc.service receives was not read, so which passphrase file the server reads was not measured — ccrc doctor's auth check says what to do`);
+      `install: gate: ${exposure} is there and cannot be read, so the CCRC_AUTH_SECRET_PATH ccrc.service receives was not read, so which passphrase file the server reads was not measured — ${N} doctor's auth check says what to do`);
     expect(line).not.toContain('To arm the gate');
     expect(line).not.toContain('NO PWA passphrase');
   });
@@ -969,16 +1017,18 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     const r = runInstall(home);
     const line = gateLine(r.stdout);
     expect(line, r.stdout).toMatch(new RegExp(
-      `^install: gate: this box has NO PWA passphrase — install never writes one\\. To arm the gate: ccrc passwd, then set CCRC_AUTH=on in ${
+      `^install: gate: this box has NO PWA passphrase — install never writes one\\. To arm the gate: ${N} passwd, then set CCRC_AUTH=on in ${
         exposure.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, which overrides ${
-        join(home, '.ccrc', 'ccrc.env').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(ccrc expose writes it with CCRC_RP_ID and CCRC_ORIGIN\\), then: .+$`));
+        join(home, '.ccrc', 'ccrc.env').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(${N} expose writes it with CCRC_RP_ID and CCRC_ORIGIN\\), then: .+$`));
     expect(line).not.toContain('together with CCRC_RP_ID and CCRC_ORIGIN in');
     expect(line).not.toContain('not measured');
   });
 
   // Wave 204 (ticket auth-readers-one-reader): a box in order prints byte for byte what main printed (e81212c826). The
   // gate line alone, the fixture home normalised, against `fixtures/auth-in-order/install-*.txt` recorded from main's
-  // `ccd/ccrc` over these same boxes (`authGolden.ts` says how).
+  // `ccd/ccrc` over these same boxes (`authGolden.ts` says how). Since rebrand phase 3 PR B the one difference from main
+  // is the command's name: each of these installs places the second names and asks again after its spine (review 4877 F3), so
+  // each recorded line names `overlord` where main's named `ccrc`.
   describe('a box in order prints what main printed (wave 204): the gate line', () => {
     const gate = (prefix: string, setup: (home: string) => void): void => {
       const home = freshBox(prefix);
@@ -1064,7 +1114,8 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     expect(r.code, r.stderr).toBe(0);
     expect(r.stdout).toMatch(
       /^install: PWA: http:\/\/localhost:8123\/ \(CCRC_HOST\/CCRC_PORT in .*\/\.ccrc\/ccrc\.env change this\)$/m);
-    expect(r.stdout).toMatch(/^install: next: add your first session with: ccd menu {3}\(and read .*\/\.ccrc\/ccrc\.env\)$/m);
+    // `ovd`: this install placed it as our link, and asked again after placing it (rebrand phase 3 PR B, review 4877 F3).
+    expect(r.stdout).toMatch(/^install: next: add your first session with: ovd menu {3}\(and read .*\/\.ccrc\/ccrc\.env\)$/m);
   });
 
   it('falls back to the documented default when the env file names neither key', () => {
@@ -1083,9 +1134,9 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     // FAIL, or a 1 with no record of what converged — leaves an operator with a
     // number and no way to tell which half of the run it is about.
     const home = freshBox('ccrc-install-doctor-fails-');
-    // THE LEVER IS PLATFORM-SPECIFIC, THE CONTRACT IS NOT. Linger is how a
-    // Linux box is made to fail doctor; on macOS linger is a standing WARN by
-    // construction and can never be a FAIL. The first cut's Darwin lever was
+    // THE LEVER WAS PLATFORM-SPECIFIC, THE CONTRACT IS NOT. Linger once made a
+    // Linux box fail doctor; it is a WARN now, on both platforms a WARN or a
+    // SKIP, never a FAIL. The first cut's Darwin lever was
     // a downed service (`fixture-unit-…` = inactive) — which stopped being a
     // doctor-only lever the day `_inst_enable_darwin` gained its stay-up
     // gate: ONE launchctl stub serves the install spine and the doctor tail
@@ -1094,15 +1145,16 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     // because the fix script asserted this block existed and forgot to
     // replace it). The lever is now a world-readable exposure.env: doctor's
     // exposure check FAILs on the mode, and no install step ever reads it.
-    const failing = process.platform === 'darwin' ? 'exposure' : 'linger';
-    if (failing === 'exposure') {
-      mkdirSync(join(home, '.ccrc'), { recursive: true });
-      writeFileSync(join(home, '.ccrc', 'exposure.env'),
-        'CCRC_ORIGIN=https://box.example.com\nCCRC_RP_ID=box.example.com\nCCRC_AUTH=on\n',
-        { mode: 0o644 });
-    } else {
-      writeFileSync(join(home, 'fixture-linger-refuse'), 'yes\n');
-    }
+    // Wave 10 made linger a WARN on Linux (spec §2.4), so a refused linger no
+    // longer fails doctor: the exposure lever serves both platforms. On Linux
+    // the refused linger stays planted as well, only so the closing line's
+    // "degraded step" half below still has a step to count.
+    const failing = 'exposure';
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'exposure.env'),
+      'CCRC_ORIGIN=https://box.example.com\nCCRC_RP_ID=box.example.com\nCCRC_AUTH=on\n',
+      { mode: 0o644 });
+    if (process.platform !== 'darwin') writeFileSync(join(home, 'fixture-linger-refuse'), 'yes\n');
     const r = runInstall(home);
     expect(r.code).toBe(1);
     expect(r.stdout).toMatch(new RegExp(`^FAIL ${failing}: `, 'm'));
@@ -1171,11 +1223,21 @@ describe('ccrc install: running the WHOLE verb twice', () => {
   // its fourteen steps, and the steps that arrived in Task 8 are the ones with
   // the most to damage — a settings.json an operator has customised, a wrapper
   // they wrote, a unit systemd is running out of right now.
-  it('changes nothing but the build stamp, and leaves no temp file anywhere', () => {
+  // Two installs, through the family's wrapper (`itInstalls`, #3408), not the 20 s default it timed out on (medians of
+  // three on the fleet box, effortless install wave 5: 20.2 to 21.3 s across main and the wave's tip). Its bound is
+  // `LANDING_TWO_INSTALL_MS`, 1.7 times the hosted estimate (review 5250 F3).
+  itInstalls(2, it, LANDING_TWO_INSTALL_MS)('changes nothing but the build stamp, and leaves no temp file anywhere', () => {
     const home = freshBox('ccrc-install-idem-whole-');
     gitInit(treeRoot(home));   // so the stamp step really writes, and rewrites
     const first = runInstall(home);
     expect(first.code, first.stderr).toBe(0);
+    // #4395: the first install armed every cleanup lane, right after its banner. The operator disarms one here; the re-run
+    // below must neither re-create it nor rewrite the others (assertion 7).
+    const reg = join(home, '.cc-sessions');
+    expect(first.stdout).toMatch(/^install: cleanup: first install — armed 16 cleanup lane\(s\);/m);
+    expect(first.stdout).toMatch(/^PASS cleanup-lanes: all 16 cleanup lanes are armed$/m);
+    rmSync(join(reg, 'expire-lane-live'));
+    const armMtime = mtime(join(reg, 'hibernate-live'));
 
     // Every `_inst_atomic` destination, plus the ccrc-owned file written by
     // other means. `build.json` is DELIBERATELY ABSENT from this list: its
@@ -1276,5 +1338,65 @@ describe('ccrc install: running the WHOLE verb twice', () => {
     // 6. And no run left a temp sibling behind, in any directory a step writes
     //    into — including the two drop-in dirs and the escaped one.
     expect(strays(home)).toEqual([]);
+    // 7. #4395: a re-install creates and removes no cleanup lane's arming file, and doctor names the one in shadow.
+    expect(r.stdout).toMatch(/^install: cleanup: unchanged — not a first install/m);
+    expect(existsSync(join(reg, 'expire-lane-live'))).toBe(false);
+    expect(mtime(join(reg, 'hibernate-live'))).toBe(armMtime);
+    expect(r.stdout).toMatch(/^WARN cleanup-lanes: 1 of 16 cleanup lanes are in shadow, .*: ~\/\.cc-sessions\/expire-lane-live$/m);
+  });
+
+  // Rebrand phase 3 PR B, rule 4 (spec 2026-11-29 §5): a second name that is not ccrc's own link is never replaced.
+  itInstalls(2)('a FOREIGN file at ovd is refused and left untouched, the other two links are placed, the install degrades one step (second-names), and once it is moved aside the install re-run places ovd', () => {
+    const home = freshBox('ccrc-install-second-foreign-');
+    const foreign = join(home, '.local', 'bin', 'ovd');
+    const body = '#!/bin/sh\n# the operator\'s own ovd\nexit 0\n';
+    writeFileSync(foreign, body, { mode: 0o750 });
+    const modeBefore = statSync(foreign).mode;
+    const r = runInstall(home);
+    // Measured: a degraded step does not fail the install, and doctor (which does not know this step) answers 0.
+    expect(r.code, r.stderr).toBe(0);
+    expect(lstatSync(foreign).isSymbolicLink(), 'the foreign ovd was replaced by a link').toBe(false);
+    expect(read(foreign)).toBe(body);
+    expect(statSync(foreign).mode).toBe(modeBefore);
+    for (const [second, old] of [['overlord', 'ccrc'], ['overlord-api', 'ccrc-api']] as const) {
+      expect(readlinkSync(join(home, '.local', 'bin', second)), `${second} was not placed beside the refused ovd`).toBe(old);
+    }
+    // The refusal goes to stderr (the decider's own stream); the install's transcript merges what the operator sees.
+    expect(r.stdout + r.stderr).toMatch(/^second-names: REFUSED ovd .* move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force \(/m);
+    expect(r.stdout).toMatch(/^install: done — converged with 1 degraded step \(second-names\)$/m);
+    expect(r.stdout).not.toMatch(/^install: done — every step above converged$/m);
+    // The ask after the spine, per name (review 4892 A5): overlord is ours, so the gate line names it; ovd is not, so the
+    // closing line keeps ccd. A run that wrote either second name without asking would turn one of these red.
+    expect(r.stdout).toMatch(/^install: next: add your first session with: ccd menu {3}\(and read .*\/\.ccrc\/ccrc\.env\)$/m);
+    expect(r.stdout).not.toContain('add your first session with: ovd menu');
+    const gate = r.stdout.split('\n').find((l) => l.startsWith('install: gate: ')) ?? '';
+    expect(gate, r.stdout).toContain('overlord passwd');
+    // THE INSTALL RE-RUN PLACES IT (reviews 4629 F1, 4649 F1). This case runs the install spine again, not the printed
+    // remedy: the remedy reinstalls the running version (`--to` it, `--downgrade --force`), which
+    // `ccrc-update-phases.test.ts` shows resolving a target and running the staged install on a managed converged box;
+    // that staged install is this spine, and moved aside, the next run places `ovd` with nothing degraded.
+    renameSync(foreign, `${foreign}.mine`);
+    const again = runInstall(home);
+    expect(again.code, again.stderr).toBe(0);
+    expect(readlinkSync(foreign)).toBe('ccd');
+    expect(again.stdout).toMatch(/^second-names: ovd -> ccd placed$/m);
+    expect(again.stdout).toMatch(/^install: done — every step above converged$/m);
+    expect(read(`${foreign}.mine`)).toBe(body);
+  });
+
+  itInstalls(2)('a second install over a converged box leaves the three links as they are: "already in place", same inode, same text', () => {
+    const home = freshBox('ccrc-install-second-idem-');
+    const first = runInstall(home);
+    expect(first.code, first.stderr).toBe(0);
+    const bin = join(home, '.local', 'bin');
+    const names = ['overlord', 'ovd', 'overlord-api'];
+    const before = names.map((n) => [readlinkSync(join(bin, n)), lstatSync(join(bin, n)).ino]);
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(names.map((n) => [readlinkSync(join(bin, n)), lstatSync(join(bin, n)).ino])).toEqual(before);
+    for (const [second, old] of [['overlord', 'ccrc'], ['ovd', 'ccd'], ['overlord-api', 'ccrc-api']]) {
+      expect(r.stdout).toMatch(new RegExp(`^second-names: ${second} -> ${old} already in place$`, 'm'));
+    }
+    expect(r.stdout).not.toMatch(/second-names: .* placed$/m);
   });
 });

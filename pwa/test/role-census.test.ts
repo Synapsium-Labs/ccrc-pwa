@@ -184,7 +184,8 @@ const NOT_ROLE_BEARING: Readonly<Record<string, string>> = {
   'text-link.tsx': 'an inline link inside a sentence: it inherits the type and colour of the text around it, and has no tap floor (the WCAG 2.5.8 in-text exemption)',
   'toast.tsx': 'a transient notice in sentence type over the page, not a row or a control of a sheet',
   'well.tsx': 'mono code in a dark well, sized by its content (the identity core)',
-  'wordmark.tsx': 'the ❯ ccrc wordmark: the identity core, fixed across skins',
+  'wordmark.tsx': 'the > Overlord_ wordmark: the identity core, fixed across skins',
+  'lockup.tsx': 'the character beside the wordmark: the identity core, fixed across skins, sized by where it stands (the rebrand to Overlord)',
 };
 
 /** The roles adopted, and the step each replaced. The census resolves both in
@@ -203,6 +204,7 @@ const APP_SHEETS: Readonly<Record<string, string>> = {
   'chat.css': 'pwa/src/session/chat.css',
   'tool-card.css': 'ui/src/components/tool-card.css',
   'models-sheet.css': 'pwa/src/accounts/models-sheet.css', // the Models sheet (model-class-advance R4)
+  'history-timeline.css': 'pwa/src/session/history-timeline.css', // the History sheet's timeline (desktop polish wave 230)
 };
 type TypeRole = '--fs-ui' | '--fs-meta';
 /** The step each type role replaced: its Refined value (ADOPTED holds that). */
@@ -301,8 +303,6 @@ const APP_ROLE_RULES: Readonly<Record<string, Readonly<Record<string, TypeRole>>
     '.reap-note': META,
     '.reap-sensitive': META,
     '.reap-children-list': META,
-    '.menu-item': UI,
-    '.menu-hint': META,
     '.chat-banner--offline': META,
     '.chat-banner--missing .banner-path': META,
     '.pending-error': META,
@@ -312,18 +312,12 @@ const APP_ROLE_RULES: Readonly<Record<string, Readonly<Record<string, TypeRole>>
     '.draft-cancel, .dlg-later': UI,
     '.opt-wait': META,
     '.slash-desc': META,
-    '.history-when': META,
-    '.history-outcome': META,
-    '.history-obs, .history-dec': META,
-    '.history-corr': META,
-    '.history-refusal': META,
-    '.history-row--gap, .history-gap': META,
     // The tool-activity row (desktop polish wave 168): a one-line summary of a stretch of tool calls, the same role as
     // the tool card's row it folds; and the wait line under it, the ask card's `.ask-answer` role.
     '.tool-activity-row': META,
     '.tool-activity-wait': META,
   },
-  // The transcript's tool rows live in @ccrc/ui's sheet, not chat.css (D-5463).
+  // The transcript's tool rows live in @overlord/ui's sheet, not chat.css (D-5463).
   'models-sheet.css': {
     // The advance note, a class's name, the facts under its model and a refusal.
     '.acct-models-note': META,
@@ -332,6 +326,14 @@ const APP_ROLE_RULES: Readonly<Record<string, Readonly<Record<string, TypeRole>>
     '.acct-models-class .acct-models-refusal': META,
     // The four class names the unreadable-files read draws.
     '.acct-models .acct-models-names li': META,
+  },
+  'history-timeline.css': {
+    // A row's control (its sentence) reads as a row's label; the day heading, the short time and an opened event's
+    // panel are the meta lines the old History rows were (desktop polish wave 230).
+    '.htl .htl-day': META,
+    '.htl .htl-head': UI,
+    '.htl .htl-ago': META,
+    '.htl .htl-detail': META,
   },
   'tool-card.css': {
     // The word `failed` on an errored call's row (T4a, D-6387): a status word beside the dot, the same role as the

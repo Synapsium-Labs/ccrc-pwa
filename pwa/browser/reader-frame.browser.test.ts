@@ -36,7 +36,7 @@ import path from 'node:path';
 import { crc32 } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Frame, type Page, type Route } from 'playwright-core';
-import { INSTRUMENT, REFINED, SKINS } from '@ccrc/ui';
+import { INSTRUMENT, REFINED, SKINS } from '@overlord/ui';
 import { FRAME_MANIFEST, frameCsp } from '@synapsium-labs/pinax-lib/frame';
 import {
   DOC_SECTION_SLUGS, DOCS_MAX_IMAGES_PER_PAGE, DOCS_RASTER_TYPES, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_RESPONSE_HEADERS, docsApi,
@@ -1795,6 +1795,13 @@ describe('W8a reader frame in Chrome', () => {
       expect(await activeOf(s.page), 'back still holds the focus at ready').toMatchObject({ onFrame: false, cls: 'docs-back' });
       await sleep(800);
       expect(await activeOf(s.page), 'and a moment later').toMatchObject({ onFrame: false, cls: 'docs-back' });
+      // The row settles only at ready: its Reader mode action is drawn then, and since SC5.2 (Page details' icon takes its room)
+      // that folds the middle crumbs at this width with seven directories, after the look above. Unfold them now, as above, and
+      // come back to back by keyboard, so the stop below is read on the settled row.
+      if (await more.count() > 0) {
+        await more.click({ timeout: 30_000 });
+        await tabTo(s.page, '.docs-full .docs-back', 'Shift+Tab');
+      }
       await s.page.keyboard.press('Tab');
       const first = await s.page.evaluate(() => {
         const a = document.activeElement as HTMLElement;

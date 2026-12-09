@@ -33,7 +33,8 @@
 //   the palette's close leaves focus where it fell ...... the palette's focus
 //   the frame drops focus when a replaced part held it .. the frame focus case
 //
-// W2 Task S2d adds "a switch keeps the ⋯ menu open", "a switch keeps the PR
+// W2 Task S2d adds "a switch keeps the ⋯ menu open" (the archive confirmation since
+// wave 232, when the menu went), "a switch keeps the PR
 // sheet open" and "Escape interrupts a busy turn in both skins". MEASURED:
 // all three are green on the task's base too, and the "menuOpen moved back
 // into SessionHeader" mutant leaves them green, because today both sets place
@@ -51,6 +52,7 @@ import { askFixture } from './askFixtures';
 import { pairedFrames } from './wirePairing';
 import { runRow } from './ledgersFixture';
 import { withRunBinding } from './runBindingFixture';
+import { api } from '../src/lib/api';
 
 const made = vi.hoisted(() => ({
   terms: [] as unknown[],
@@ -158,11 +160,10 @@ const WS: FleetSession = fleetSession({
   id: 'project-a-quiet-basin', wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: 'quiet-basin',
 });
 
-/** The session header's ⋯ menu, then one of its items. */
-function menu(item: string): void {
-  fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  const sheet = screen.getAllByRole('dialog').at(-1)!;
-  fireEvent.click(within(sheet).getByRole('button', { name: new RegExp(`^${item}`) }));
+/** Run one of the session's acts as its control on the overview card does (a door event the one command layer runs): the
+ *  header's ⋯ menu that drew them is gone since desktop polish wave 232. */
+function menu(command: string): void {
+  act(() => { window.dispatchEvent(new CustomEvent('ccrc:command', { detail: command })); });
 }
 
 // THE LAZY SCREENS, LOADED ONCE (console speed C1): the session screen, Runs and Settings load on demand (`app.tsx`),
@@ -263,7 +264,7 @@ describe('a skin switch keeps', () => {
 
   it("an open sheet: a session's swap sheet", () => {
     openSession();
-    menu('Move to another account');
+    menu('session-swap');
     const sheet = screen.getByRole('dialog');
     toInstrument();
     expect(screen.getByRole('dialog')).toBe(sheet);
@@ -308,7 +309,7 @@ describe('a skin switch keeps', () => {
 
   it('the history pane open', () => {
     openSession();
-    menu('History');
+    menu('open-history');
     const pane = screen.getAllByRole('dialog').at(-1)!;
     toInstrument();
     expect(pane.isConnected).toBe(true);
@@ -317,7 +318,7 @@ describe('a skin switch keeps', () => {
 
   it('the model picker open', () => {
     openSession();
-    menu('Change model');
+    menu('session-model');
     const picker = screen.getAllByRole('dialog').at(-1)!;
     toInstrument();
     expect(picker.isConnected).toBe(true);
@@ -340,12 +341,14 @@ describe('a skin switch keeps', () => {
     root.removeAttribute('data-theme');
   });
 
-  // W2 Task S2d (D-5466): the session's flows are `SessionFlows`', hosted by `SessionScreen`, never its chrome's.
-  it('a switch keeps the ⋯ menu open', () => {
+  // W2 Task S2d (D-5466): the session's flows are `SessionFlows`', hosted by `SessionScreen`, never its chrome's. The ⋯
+  // menu this case held open is gone (desktop polish wave 232); the archive confirmation its Archive row opens is the flow
+  // held open now.
+  it('a switch keeps the archive confirmation open', () => {
     openSession();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    menu('session-archive');
     const sheet = screen.getAllByRole('dialog').at(-1)!;
-    expect(within(sheet).getByRole('button', { name: /^Change model/ })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Cancel' })).toBeTruthy();
     toInstrument();
     expect(sheet.isConnected).toBe(true);
     expect(sheet).toHaveAttribute('data-state', 'open');
@@ -353,7 +356,8 @@ describe('a skin switch keeps', () => {
 
   it('a switch keeps the PR sheet open', () => {
     openSession(WS);
-    fireEvent.click(document.querySelector<HTMLButtonElement>('.keycap--pr')!);
+    // The command palette runs `session-pr` (no PR door in the header since desktop polish wave 229, nor in the card since 232).
+    act(() => { window.dispatchEvent(new CustomEvent('ccrc:command', { detail: 'session-pr' })); });
     const sheet = screen.getByRole('dialog', { name: /quiet-basin/ });
     toInstrument();
     expect(sheet.isConnected).toBe(true);
@@ -484,13 +488,12 @@ describe('a reader following a running turn', () => {
  *  More sheet, its quick bar's sheets and its inspector overlay if they close. */
 export const SWITCH_CLOSES: Readonly<Record<string, string>> = {};
 
-// Desktop polish T3e (D-6385): the inspector's hidden choice is the device's, kept in `inspectorShown.ts` and in
-// storage, never in a part a switch replaces. Red when the choice lives in the rail's own state: Instrument's set
-// places no rail, so the choice would be lost on the way there and back.
-describe('the inspector choice', () => {
-  it("the inspector's hidden choice survives a switch and a switch back", async () => {
-    const { INSPECTOR_STORAGE_KEY, resetInspectorChoiceForTests } = await import('../src/inspector/inspectorShown');
-    resetInspectorChoiceForTests();
+// Session overview card, wave B (B3; it replaces T3e's inspector choice case, D-6385): the card lives in the session
+// screen's pane, which a switch keeps, so a column folded for this visit stays folded across a switch and back, and the
+// composer keeps its node with the pane wrapped around the chat. Red when the card is mounted by a skin's part, or the
+// pane is keyed by the skin.
+describe("the overview card's fold", () => {
+  it('a folded column stays folded across a switch and a switch back, and the composer keeps its node', () => {
     vi.stubGlobal('matchMedia', (q: string) => {
       const min = /min-width:\s*(\d+)px/.exec(q);
       return {
@@ -499,23 +502,29 @@ describe('the inspector choice', () => {
         addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
       };
     });
+    // The pane measures as a column's (jsdom lays nothing out): its mount read. Set on HTMLElement over Element's own
+    // getter, and deleted after, so Element's answers again.
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true, get(this: HTMLElement) { return this.classList.contains('session-pane') ? 1400 : 0; },
+    });
     try {
       openSession(WS);
-      const rail = (): boolean => document.querySelector('.ref-inspector') !== null;
-      const door = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-command='toggle-inspector']");
-      expect(rail(), 'shown to begin with').toBe(true);
+      const open = (): string | null => document.getElementById('overview')?.getAttribute('data-open') ?? null;
+      const door = (): HTMLElement | null => document.querySelector<HTMLElement>(".chat-head [data-command='toggle-overview']");
+      const composer = document.querySelector('.composer-measure');
+      expect(open(), 'open to begin with').toBe('true');
       fireEvent.click(door()!);
-      expect(rail()).toBe(false);
+      expect(open()).toBe('false');
       toInstrument();
-      expect(door(), 'Instrument places none').toBeNull();
-      act(() => { setSkin(REFINED); });
-      expect(rail(), 'still hidden after the way back').toBe(false);
+      expect(open(), 'still folded in Instrument').toBe('false');
       expect(door()!.getAttribute('aria-expanded')).toBe('false');
-      expect(localStorage.getItem(INSPECTOR_STORAGE_KEY)).toBe('hidden');
+      act(() => { setSkin(REFINED); });
+      expect(open(), 'still folded after the way back').toBe('false');
+      expect(document.querySelector('.composer-measure'), 'the composer kept its node').toBe(composer);
       fireEvent.click(door()!);
-      expect(rail(), 'and it shows again').toBe(true);
+      expect(open(), 'and it opens again').toBe('true');
     } finally {
-      resetInspectorChoiceForTests();
+      Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
     }
   });
 });
@@ -523,7 +532,7 @@ describe('the inspector choice', () => {
 describe('SWITCH_CLOSES is exact', () => {
   it('every layer open before a switch is open after it, unless registered; every registered one closes', () => {
     openSession();
-    menu('History');
+    menu('open-history');
     const before = [...document.querySelectorAll('[role="dialog"][data-state="open"]')];
     expect(before.length).toBeGreaterThan(0);
     toInstrument();
@@ -534,18 +543,22 @@ describe('SWITCH_CLOSES is exact', () => {
   });
 });
 
-// W2 Task S7c (D-5471): SessionScreen mounts the skin's own chrome. Refined's is the short header (one chip rail, no
-// esc cap on a coarse pointer); Instrument's set places none, so the shared header comes back. Red when SessionScreen
-// ignores the set's `SessionChrome` and always draws the shared header.
+// W2 Task S7c (D-5471): SessionScreen mounts the skin's own chrome. Refined's is the short header (no esc cap on a coarse
+// pointer); Instrument's set places none, so the shared header comes back. Since wave D of the session overview card both are
+// ONE line (no chip rail, no `.chat-meta` row: the chips, details and coordination line live in the card). Red when
+// SessionScreen ignores the set's `SessionChrome` and always draws the shared header.
 describe("the session screen mounts the skin's chrome", () => {
-  it("Refined's short header, then the shared one after a switch, with the same composer", () => {
+  it("Refined's one-line header, then the shared one after a switch, with the same composer", () => {
     stubPointer(false);
     openSession(S, 'busy');
-    expect(document.querySelectorAll('.ref-chip-rail')).toHaveLength(1);
+    for (const gone of ['.ref-chip-rail', '.chat-meta', '.chat-facts', '.chat-coord']) {
+      expect(document.querySelectorAll(`.chat-head ${gone}, ${gone}`), `Refined: no ${gone} in the header`).toHaveLength(0);
+    }
     expect(document.querySelector('.keycap--esc')).toBeNull();
     const box = screen.getByRole('textbox', { name: 'Message' });
     toInstrument();
     expect(document.querySelectorAll('.ref-chip-rail')).toHaveLength(0);
+    expect(document.querySelectorAll('.chat-head .chat-meta')).toHaveLength(0);
     expect(document.querySelector('.chat-title-wrap')).not.toBeNull();
     expect(screen.getByRole('textbox', { name: 'Message' })).toBe(box);
   });
@@ -574,14 +587,9 @@ describe("the session screen mounts the skin's chrome", () => {
   });
 });
 
-// GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1, ruled in fix round 1): a session in a
-// programme shows a Goals icon in its chrome, in both skins, and it opens that programme's Goals page. The session's programme is
-// read off its fleet row and the runs the store holds (`sessionProgramme`), never a field of its own. A session in no programme
-// shows none. ONE door is drawn, in the slot the view gives it (`goals.slot`; goals-door-height.browser.test.ts measures what
-// it costs): in Instrument below 900 on Back's row, and from 900 on the coordination line, or after the last chip for a
-// coordinator, which has no coordination line of its own; in Refined on a phone first on the coordination line in its rail,
-// and at a desk the rail's last item (review 1548 F1). Its name names the programme (review 1537 A10).
-describe('the Goals icon in a session\'s chrome', () => {
+// The Programme section asks for the session's plan in both skins, using the existing worker or coordinator run binding.
+// Each case opens the card by its own control: the handle on a phone, the Overview button at a desk.
+describe('the programme plan in a session\'s overview card', () => {
   const COORDINATOR = fleetSession({ id: 'lane-a-project-a', wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: null });
   const RUNS = [runRow({ id: 7, program: 'prog-a', sessionId: WS.id, claimedBy: COORDINATOR.id, homeProject: 'project-a' } as never)];
   /** Open `session`, with the coordinator's row in the fleet too, so a worker's coordination line names it. */
@@ -601,61 +609,47 @@ describe('the Goals icon in a session\'s chrome', () => {
       addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
     }));
   };
-  /** The one Goals door in the header, and where it stands. */
-  const door = (skin: string): { el: HTMLElement; slot: string } => {
-    const head = document.querySelector<HTMLElement>('.chat-head')!;
-    const all = within(head).getAllByRole('button', { name: /^Goals: / });
-    expect(all, `${skin}: one door`).toHaveLength(1);
-    const el = all[0]!;
-    const slot = el.closest('.chat-coord') !== null ? 'coordination line' : el.closest('.chat-meta') !== null ? 'chip row'
-      : el.parentElement === head ? "Back's row" : 'elsewhere';
-    return { el, slot };
+  /** Open the overview card by its door: the foot handle below the desk, the header's Overview button at a desk. */
+  const openCard = (): HTMLElement => {
+    const handle = document.querySelector<HTMLElement>('.chat .overview-handle');
+    fireEvent.click(handle ?? document.querySelector<HTMLElement>(".chat-head [data-command='toggle-overview']")!);
+    return document.querySelector<HTMLElement>('#overview, [role="dialog"][aria-label="Overview"], [role="dialog"]')!;
   };
-  afterEach(() => { act(() => useFleetStore.setState({ runs: [], runsFrameSeen: false })); });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    act(() => useFleetStore.setState({ runs: [], runsFrameSeen: false }));
+  });
 
   for (const desk of [false, true]) {
-    it(`${desk ? 'at a desk' : 'on a phone'}: a session in a programme shows one Goals icon in both skins, named by its programme, and it opens that programme's Goals page`, () => {
-      stubWidth(desk);
-      for (const skin of ['Refined', 'Instrument']) {
-        if (skin === 'Instrument') toInstrument();
-        openIn(WS, RUNS);
-        const { el, slot } = door(skin);
-        // Refined at a desk: the last item of its one rail, where it can add no more than its own line (review 1548 F1).
-        expect(slot, skin).toBe(skin === 'Instrument' ? (desk ? 'coordination line' : "Back's row") : desk ? 'chip row' : 'coordination line');
-        if (skin === 'Refined' && desk) expect(document.querySelector('.ref-chip-rail')!.lastElementChild, skin).toBe(el);
-        expect(el.getAttribute('aria-label'), skin).toBe('Goals: prog-a');
-        expect(el.getAttribute('title'), skin).toBe('Goals: prog-a');
-        fireEvent.click(el);
-        expect(location.pathname, skin).toBe('/programmes/prog-a');
-        cleanup();
-        navigate('/');
-      }
-    });
-
-    // REVIEW 1537 A9: the door for a coordinator, whose programme is the run it claims (its runs bind its workers, not it).
-    it(`${desk ? 'at a desk' : 'on a phone'}: a coordinator shows the Goals icon of the programme whose run it claims, and it opens that Goals page`, () => {
-      stubWidth(desk);
-      for (const skin of ['Refined', 'Instrument']) {
-        if (skin === 'Instrument') toInstrument();
-        openIn(COORDINATOR, RUNS);
-        const { el, slot } = door(skin);
-        expect(slot, skin).toBe(skin === 'Instrument' ? (desk ? 'chip row' : "Back's row") : desk ? 'chip row' : 'coordination line');
-        if (skin === 'Refined' && desk) expect(document.querySelector('.ref-chip-rail')!.lastElementChild, skin).toBe(el);
-        fireEvent.click(el);
-        expect(location.pathname, skin).toBe('/programmes/prog-a');
-        cleanup();
-        navigate('/');
-      }
-    });
+    for (const [role, session] of [['worker', WS], ['coordinator', COORDINATOR]] as const) {
+      it(`${desk ? 'at a desk' : 'on a phone'}: the ${role}'s Programme section reads its own plan in both skins`, async () => {
+        const plan = vi.spyOn(api, 'plan').mockRejectedValue(new TypeError('offline'));
+        stubWidth(desk);
+        for (const skin of ['Refined', 'Instrument']) {
+          if (skin === 'Instrument') toInstrument();
+          plan.mockClear();
+          openIn(session, RUNS);
+          const card = openCard();
+          const section = card.querySelector<HTMLElement>('section[data-section="programme"]')!;
+          expect(await within(section).findByText('The plan could not be read.')).toBeInTheDocument();
+          expect(plan.mock.calls, skin).toEqual([['prog-a']]);
+          expect(screen.queryByRole('button', { name: /^Goals:/ }), skin).toBeNull();
+          cleanup();
+          navigate('/');
+        }
+      });
+    }
   }
 
-  it('a session in no programme shows no Goals icon', () => {
+  it('a session in no programme asks for no plan in either skin', () => {
+    const plan = vi.spyOn(api, 'plan');
     for (const desk of [false, true]) {
       stubWidth(desk);
       for (const skin of ['Refined', 'Instrument']) {
         if (skin === 'Instrument') toInstrument();
         openIn(WS, []);
-        expect(within(document.querySelector('.chat-head') as HTMLElement).queryByRole('button', { name: /^Goals/ }), skin).toBeNull();
+        expect(openCard().querySelector('section[data-section="programme"]'), skin).toBeNull();
+        expect(plan, skin).not.toHaveBeenCalled();
         cleanup();
         navigate('/');
       }

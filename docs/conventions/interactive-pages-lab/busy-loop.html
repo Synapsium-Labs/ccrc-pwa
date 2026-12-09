@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  Lab row IP-L5 of the interactive-pages lab (protocol.md, next to this file): the busy loop.
+  What it shows: a page that keeps its own thread busy for 2.5 seconds. The table says how long it ran. What a person watches is
+  whether the console's own buttons still answered while it ran (where the browser gives the frame a thread of its own they do;
+  where the frame shares the console's thread they do not).
+  A plain page: it runs the same from disk or any web server. It names no outside address.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Busy loop lab (IP-L5)</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1rem auto; max-width: 62rem; padding: 0 1rem; color: #1b1f24; background: #fff; }
+  h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
+  table { border-collapse: collapse; width: 100%; margin-top: .8rem; }
+  th, td { border: 1px solid #c6ccd3; padding: .3rem .5rem; text-align: left; vertical-align: top; }
+  th { width: 38%; font-weight: 600; background: #f3f5f7; }
+</style>
+</head>
+<body>
+<h1>Busy loop lab (IP-L5)</h1>
+<p>Half a second after it loads, this page keeps its own thread busy for 2.5 seconds. While it does, try the console's buttons.</p>
+<table id="results"><tbody></tbody></table>
+<script>
+(function () {
+  var tbody = document.querySelector('#results tbody');
+  var addRow = function (name, text) {
+    var tr = document.createElement('tr');
+    var th = document.createElement('th');
+    var td = document.createElement('td');
+    th.textContent = name;
+    td.textContent = text;
+    tr.append(th, td);
+    tbody.append(tr);
+    return td;
+  };
+  var cell = addRow('busy loop (2.5 s)', 'waiting');
+  addEventListener('load', function () {
+    setTimeout(function () {
+      var t0 = performance.now();
+      while (performance.now() - t0 < 2500) { /* the page's own thread, busy */ }
+      cell.textContent = 'ran for ' + Math.round(performance.now() - t0) + ' ms';
+      addRow('state', 'done');
+    }, 500);
+  });
+})();
+</script>
+</body>
+</html>

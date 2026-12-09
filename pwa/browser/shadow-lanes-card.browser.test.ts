@@ -1,4 +1,4 @@
-// Settings › Automation › Shadow lanes (D-8274; spec 2026-10-28 R-6), in a real Chrome over the production build, at 360, 390,
+// Settings › Debug › Shadow lanes (D-8274; spec 2026-10-28 R-6), in a real Chrome over the production build, at 360, 390,
 // 1280 and 1920 in both skins. `test/shadow-lanes-section.test.tsx` holds the card's behaviour in jsdom; this file holds what
 // only an engine can say: the roster card's row draws its two choices from the door's answer, nothing in it or on the page
 // overflows sideways, and Live is one tap then a confirm whose sheet fits, settling on the server's answer; and the continuity
@@ -89,7 +89,7 @@ const fits = (m: Measured): void => {
   }
 };
 
-describe('Settings › Automation › Shadow lanes at every width, in both skins (D-8274)', () => {
+describe('Settings › Debug › Shadow lanes at every width, in both skins (D-8274)', () => {
   for (const view of VIEWS) {
     it(named(view), async () => {
       const app = await openApp(browser!, view, FIXTURE);
@@ -112,7 +112,7 @@ describe('Settings › Automation › Shadow lanes at every width, in both skins
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(viewOf(stored, 5)) });
       });
       try {
-        await page.goto(server!.origin + '/settings/automation');
+        await page.goto(server!.origin + '/settings/debug');
         const section = page.getByRole('region', { name: T.title });
         const shadow = section.getByRole('radio', { name: T.shadow });
         const live = section.getByRole('radio', { name: T.live });
@@ -179,7 +179,7 @@ describe('the continuity row\'s longest line at every width, in both skins (revi
         }) });
       });
       try {
-        await page.goto(server!.origin + '/settings/automation');
+        await page.goto(server!.origin + '/settings/debug');
         const section = page.getByRole('region', { name: T.title });
         const shadow = section.getByRole('radio', { name: T.shadow });
         const live = section.getByRole('radio', { name: T.live });

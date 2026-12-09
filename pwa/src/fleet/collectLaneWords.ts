@@ -10,7 +10,7 @@ import {
   isCollectLaneChoice,
   type CollectArmedBy, type CollectLaneConfirmRequired, type CollectLaneRefusal, type CollectLaneView,
 } from '../../../shared/api';
-import { elapsedWords } from '@ccrc/ui';
+import { elapsedWords } from '@overlord/ui';
 import { COORD_UNCONFIRMED_TEXT } from './coordWords';
 
 export type CollectEffectiveState = CollectLaneView['effective']['state'];

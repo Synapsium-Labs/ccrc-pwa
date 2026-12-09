@@ -56,6 +56,18 @@ describe('the node floor', () => {
     expect(ok, `running ${process.version}, floor is ${enginesOf('server')}`).toBe(true);
   });
 
+  it('is at or below the Node a release pins (deploy/node-pin.conf): same major, version at or above the floor', () => {
+    const pin = /^CCRC_NODE_VERSION=(\d+)\.(\d+)\.(\d+)$/m.exec(readFileSync(path.join(root, 'deploy', 'node-pin.conf'), 'utf8'));
+    expect(pin, 'deploy/node-pin.conf has no CCRC_NODE_VERSION=x.y.z line').not.toBeNull();
+    const [pMaj, pMin, pPat] = [Number(pin![1]), Number(pin![2]), Number(pin![3])];
+    for (const p of PACKAGES) {
+      const [maj, min, pat] = floorOf(enginesOf(p)!);
+      expect(pMaj, `the pin's major differs from ${p}'s floor major`).toBe(maj);
+      const ok = pMin > min || (pMin === min && pPat >= pat);
+      expect(ok, `the pinned Node ${pMaj}.${pMin}.${pPat} is below ${p}'s floor ${enginesOf(p)}`).toBe(true);
+    }
+  });
+
   it('can import node:sqlite and construct a DatabaseSync — the reason the floor exists', async () => {
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(':memory:');

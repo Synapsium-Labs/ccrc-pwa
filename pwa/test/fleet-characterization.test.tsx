@@ -13,9 +13,16 @@
 // line of its own under the runs line, so the column's text reads New project before the chooser's options. The desk
 // `column` below is what this file's measuring code printed, unedited, on 9b5c885f1c (that wave's head, main 44f2b15a3b
 // absorbed), through the fleet test slice; every other field of both pictures is the base's, and still matched there.
+//
+// RE-MEASURED, BOTH COLUMNS AND THE DESK HEADERS (desktop polish wave 227; spec 2026-12-01 §3.1, R2-A). The class chooser
+// is the design system's popover, so a column's text holds the choice in force ("Automatic"), not the select's six
+// options. At a desk the count leaves the fleet head for the runs line (so the head's `header` is gone from `headers`),
+// New project there is its "+" icon, named "New project" (no words in the text), and the chooser opens the bucket counts'
+// line. The two `column` strings and the desk `headers` below are what this file's measuring code printed, unedited, on
+// this wave's working tree (base 2eb0bca69b), through the fleet test slice; every other field still matched.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
 import { App } from '../src/app';
 import { navigate } from '../src/lib/router';
 import { setSkin } from '../src/lib/skin';
@@ -79,14 +86,15 @@ async function drawFleetAt(path: string, width: number | null): Promise<FleetPic
 }
 // ---- end of the shared measuring code ----
 
-/** What the Fleet drew at `/` on the base, b33a9ae137 (see the header): the phone first, then the desk at 1280 px. */
+/** What the Fleet drew at `/` on the base, b33a9ae137 (see the header): the phone first, then the desk at 1280 px. One
+ *  intended change since: the mark reads `>Overlord_`, where the base drew `❯ccrc` (the rebrand to Overlord, design §2.1). */
 const BASE_PICTURE: Readonly<Record<'phone' | 'desk', FleetPicture>> = {
   phone: {
     "view": "fleet",
     "headers": [
-      "❯ccrc2 sessions · 1 waiting"
+      ">Overlord_2 sessions · 1 waiting"
     ],
-    "column": "❯ccrc2 sessions · 1 waitingLast known state — connecting…Runs · —AutomaticDefaultFableOpusSonnetHaikuNew projectNeeds you1Idle1▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···New",
+    "column": ">Overlord_2 sessions · 1 waitingLast known state — connecting…Runs · —AutomaticNew projectNeeds you1Idle1▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···New",
     "rows": [
       "▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···"
     ],
@@ -106,10 +114,9 @@ const BASE_PICTURE: Readonly<Record<'phone' | 'desk', FleetPicture>> = {
   desk: {
     "view": "fleet",
     "headers": [
-      "❯ccrcWaiting on youInbox 1RunsFlowsAccountsDocs⌘KSettings+New sessionchecking accounts…",
-      "2 sessions · 1 waiting"
+      ">Overlord_Waiting on youInbox 1RunsFlowsAccountsDocs⌘KSettings+New sessionchecking accounts…"
     ],
-    "column": "2 sessions · 1 waitingRuns · —New projectAutomaticDefaultFableOpusSonnetHaikuNeeds you1Idle1▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···",
+    "column": "2 sessions · 1 waitingRuns · —AutomaticNeeds you1Idle1▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···",
     "rows": [
       "▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···"
     ],

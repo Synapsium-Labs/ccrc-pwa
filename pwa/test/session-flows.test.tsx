@@ -1,6 +1,7 @@
 // The session's flows, lifted above its chrome (W2 Task S2d, D-5466).
 //
-// The ⋯ menu and the PR sheet are `SessionFlows`', hosted by `SessionScreen`; the desktop Escape interrupt is
+// The session's sheets (the ⋯ menu until desktop polish wave 232, and the PR sheet) are `SessionFlows`' or the screen's,
+// hosted by `SessionScreen`; the desktop Escape interrupt is
 // `useEscapeInterrupt`, called once by `SessionScreen`. So a skin switch that replaces the session's chrome keeps an
 // open sheet, a skin whose chrome is not `SessionHeader` still interrupts on Escape, and neither holds behaviour.
 //
@@ -13,14 +14,16 @@
 //
 // MUTATION TABLE (plan Task S2d Step 3; RUN, each mutant applied to a git-archive copy, this suite run alone):
 //   the Escape effect left inside SessionHeader ........ "Escape interrupts a busy turn with no SessionHeader mounted"
-//   menuOpen moved back into SessionHeader ............. "the ⋯ menu stays open when the header unmounts"
+//   menuOpen moved back into SessionHeader ............. "the ⋯ menu stays open when the header unmounts" (that case
+//                                                         is the swap sheet's since wave 232, when the menu went)
 //   the open-dialog guard dropped from the hook ........ "Escape does nothing while a dialog is open…"
-//   a menu item with its own onClick ................... "every ⋯ menu item carries data-command…"
+//   a menu item with its own onClick ................... "every ⋯ menu item carries data-command…" (every act's
+//                                                         control since wave 232)
 //   (extra) the target's run-time gate re-check dropped . "a command run from a stale list still meets the gate…"
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
-import { Sheet } from '@ccrc/ui';
+import { Sheet } from '@overlord/ui';
 import type { FleetSession } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
 
@@ -41,6 +44,7 @@ const { baseCommands } = await import('../src/command/commands');
 const { DOOR_EVENT } = await import('../src/command/door');
 const { SessionScreen } = await import('../src/screens/SessionScreen');
 const { useSessionCommandTarget } = await import('../src/session/SessionFlows');
+const { sessionMenu } = await import('../src/session/sessionMenu');
 const { createFleetStore } = await import('../src/stores/fleet');
 const { createSessionStore } = await import('../src/stores/session');
 
@@ -82,9 +86,6 @@ function unmountChrome(r: { rerender: () => void }): void {
   r.rerender();
 }
 
-const menuSheet = (): HTMLElement =>
-  screen.getAllByRole('dialog').find((d) => within(d).queryByText('Change model') !== null)!;
-
 afterEach(() => {
   cleanup();
   chrome.mounted = true;
@@ -93,25 +94,31 @@ afterEach(() => {
 });
 
 describe('the session flows outlive the chrome that opened them', () => {
-  it('the ⋯ menu stays open when the header unmounts', () => {
+  // The chrome's absence is read from the mount itself (`.chat-head`), never through a role query: an open modal
+  // sheet hides the rest of the page from the accessibility tree, so a role query answers null with the header
+  // still mounted (desktop polish wave 229, review fix round 1). Each case checks the header is there first.
+  // The ⋯ menu is gone (desktop polish wave 232); its last flows open from the overview card's rows, and the sheet they open
+  // is the screen's, so it outlives the chrome as the menu did.
+  it('the swap sheet, opened by the card\'s Move row\'s command, stays open when the header unmounts', () => {
     const r = mount();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    const sheet = menuSheet();
+    expect(document.querySelector('.chat-head'), 'the chrome is mounted').not.toBeNull();
+    act(() => { window.dispatchEvent(new CustomEvent(DOOR_EVENT, { detail: 'session-swap' })); });
+    const sheet = screen.getByRole('dialog', { name: /Move/ });
     expect(sheet).toHaveAttribute('data-state', 'open');
     unmountChrome(r);
-    expect(screen.queryByRole('button', { name: 'More' }), 'the chrome is gone').toBeNull();
-    expect(sheet.isConnected, 'the menu is the same node').toBe(true);
+    expect(document.querySelector('.chat-head'), 'the chrome is gone').toBeNull();
+    expect(sheet.isConnected, 'the sheet is the same node').toBe(true);
     expect(sheet).toHaveAttribute('data-state', 'open');
   });
 
   it('the PR sheet stays open when the header unmounts', () => {
     const r = mount();
-    const cap = document.querySelector<HTMLButtonElement>('.keycap--pr')!;
-    expect(cap).not.toBeNull();
-    fireEvent.click(cap);
+    expect(document.querySelector('.chat-head'), 'the chrome is mounted').not.toBeNull();
+    // The command palette runs `session-pr` (no PR door in the header since desktop polish wave 229, nor in the card since 232).
+    act(() => { window.dispatchEvent(new CustomEvent(DOOR_EVENT, { detail: 'session-pr' })); });
     const sheet = screen.getByRole('dialog', { name: /quiet-basin/ });
     unmountChrome(r);
-    expect(document.querySelector('.keycap--pr'), 'the chrome is gone').toBeNull();
+    expect(document.querySelector('.chat-head'), 'the chrome is gone').toBeNull();
     expect(sheet.isConnected).toBe(true);
     expect(sheet).toHaveAttribute('data-state', 'open');
   });
@@ -183,36 +190,39 @@ describe('the Escape interrupt is the session screen\'s', () => {
   });
 });
 
-describe('the ⋯ menu\'s items are registry commands', () => {
-  it('every ⋯ menu item carries data-command and runs the same command as the palette', () => {
+describe('the session\'s acts are registry commands', () => {
+  // The ⋯ menu is gone (desktop polish wave 232): each act the menu held is a control in the header or the overview card
+  // (`SESSION_ACT_HOMES`), and each is still a command door. Below the desk the card is a sheet, opened by its handle.
+  it('every act the session offers is a control carrying data-command, and runs the same command as the palette', () => {
     mount();
     const ids = new Set(baseCommands().map((c) => c.id));
+    const offered = sessionMenu(S).map((e) => e.id);
+    expect(offered.length, 'the session offers acts').toBeGreaterThanOrEqual(5);
     const doors: string[] = [];
     const heard = (e: Event): void => { doors.push((e as CustomEvent<string>).detail); };
+    const control = (id: string): HTMLButtonElement | null => {
+      if (document.querySelector(`[data-command="${id}"]`) === null) {
+        fireEvent.click(document.querySelector<HTMLElement>('.chat .overview-handle')!);
+      }
+      return document.querySelector<HTMLButtonElement>(`[data-command="${id}"]`);
+    };
     window.addEventListener(DOOR_EVENT, heard);
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'More' }));
-      const items = [...menuSheet().querySelectorAll<HTMLButtonElement>('.menu-item')];
-      expect(items.length, 'the menu has items').toBeGreaterThanOrEqual(5);
-      const commands = items.map((b) => b.getAttribute('data-command'));
-      for (const [i, id] of commands.entries()) {
-        expect(id, `${items[i]!.textContent} carries data-command`).not.toBeNull();
-        expect(ids.has(id!), `${id} is a registry command`).toBe(true);
-      }
-      // Each enabled item's click is its command's door: the layer hears exactly that id, and nothing else runs it.
-      for (const id of commands) {
-        // By selector: a follow-up sheet the previous item opened hides the page from the role queries.
-        fireEvent.click(document.querySelector<HTMLButtonElement>('.keycap--more')!);
-        const item = document.querySelector<HTMLButtonElement>(`.menu [data-command="${id}"]`)!;
-        if (item.disabled) continue;
+      for (const id of offered) {
+        expect(ids.has(id), `${id} is a registry command`).toBe(true);
+        // By selector: a follow-up sheet the previous act opened hides the page from the role queries.
+        const c = control(id);
+        expect(c, `${id} is drawn`).not.toBeNull();
+        if (c!.disabled) continue;
         doors.length = 0;
-        fireEvent.click(item);
+        fireEvent.click(c!);
         expect(doors, `${id}: its click asked the layer to run it`).toEqual([id]);
       }
     } finally {
       window.removeEventListener(DOOR_EVENT, heard);
     }
-  });
+    // Every act opens its own flow on the real screen, one after another: measured at about 5 s under the slice's load.
+  }, 20_000);
 
   it('the palette offers the menu\'s commands on a session and runs the same flow: History opens the history pane', () => {
     mount();
@@ -234,21 +244,22 @@ describe('the ⋯ menu\'s items are registry commands', () => {
     expect(offered.some((t) => t.includes('Archive this session'))).toBe(false);
   });
 
-  it('a main checkout has no PR: the palette does not offer "Open the pull request" where the header has no PR cap', () => {
+  it('a main checkout has no PR: the palette does not offer "Open the pull request"', () => {
     const store = createSessionStore(ID, { makeSocket: fakeSocket, api: { prompt: vi.fn().mockResolvedValue(undefined) } });
     const fleet = createFleetStore({ makeSocket: fakeSocket });
     act(() => { fleet.setState({ sessions: [{ ...S, workspace: null, branch: 'main' }], conn: 'open' }); });
     render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={ID} store={store} fleet={fleet} /></>);
-    expect(document.querySelector('.keycap--pr'), 'the header shows no PR cap on a main checkout').toBeNull();
     fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
     const offered = screen.getAllByRole('option').map((o) => o.textContent ?? '');
     expect(offered.some((t) => t.includes('Show history')), 'the control: a session command is offered').toBe(true);
     expect(offered.some((t) => t.includes('Open the pull request'))).toBe(false);
   });
 
-  it('a workspace session offers "Open the pull request" in the palette, as its header shows the PR cap', () => {
+  // The header draws no PR door (desktop polish wave 229), nor the overview card (wave 232); the palette offers the sheet for
+  // a workspace (`hasPrCap`, the one gate), its one door.
+  it('a workspace session offers "Open the pull request" in the palette, and its header draws no PR door', () => {
     mount();
-    expect(document.querySelector('.keycap--pr')).not.toBeNull();
+    expect(document.querySelector('.chat-head .keycap--pr, .chat-head [data-command="session-pr"]')).toBeNull();
     fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
     const offered = screen.getAllByRole('option').map((o) => o.textContent ?? '');
     expect(offered.some((t) => t.includes('Open the pull request'))).toBe(true);

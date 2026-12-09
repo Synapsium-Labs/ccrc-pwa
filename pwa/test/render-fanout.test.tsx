@@ -10,7 +10,8 @@
 // absent node cannot read as "no re-render".
 import { Profiler, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { CommandLayer } from '../src/command/CommandLayer';
 import type { FleetSession, RunSummary } from '../../shared/api';
 import { api } from '../src/lib/api';
 import { navigate } from '../src/lib/router';
@@ -24,7 +25,7 @@ import { App } from '../src/app';
 import { fleetSession } from './fleetFixture';
 import { serverBinding } from './runBindingFixture';
 
-// Only ToastHost is replaced: the real @ccrc/ui is spread, so every other export is the shipped one.
+// Only ToastHost is replaced: the real @overlord/ui is spread, so every other export is the shipped one.
 const toastCount = vi.hoisted(() => ({ renders: 0 }));
 // SessionScreen's OWN renders are counted through a stand-in for one of its always-mounted children: `HistoryTab`
 // takes an inline `onClose` and has no store subscription of its own, so it renders exactly when SessionScreen does.
@@ -37,8 +38,8 @@ vi.mock('../src/session/HistoryTab', () => ({
     return null;
   },
 }));
-vi.mock('@ccrc/ui', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@ccrc/ui')>();
+vi.mock('@overlord/ui', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@overlord/ui')>();
   const { createElement } = await import('react');
   return {
     ...real,
@@ -158,11 +159,16 @@ describe('a fleet frame reaches only what reads a changed row (C6, D-6438)', () 
       api: { prompt: vi.fn().mockResolvedValue(undefined) },
     });
     screenCount.renders = 0;
-    render(<SessionScreen id={A} store={session} fleet={d.store} />);
+    render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={A} store={session} fleet={d.store} /></>);
     const screen = { count: () => screenCount.renders };
     // The mount is real: the counter fired and the header is in the DOM.
     expect(screen.count()).toBeGreaterThan(0);
     expect(document.querySelector('.chat-head')).not.toBeNull();
+    // Session overview card wave D: the coordinator line is the overview card's (on a phone its sheet's), so the card is
+    // opened from the foot handle before any count is taken.
+    const handle = document.querySelector<HTMLElement>('.chat .overview-handle');
+    expect(handle, 'the foot handle').not.toBeNull();
+    act(() => { fireEvent.click(handle!); });
     return { d, screen };
   };
 

@@ -31,11 +31,11 @@ import {
   rollbackTargetRefusal, settledDoneDetail,
 } from '../../../shared/api';
 import { compareReleaseTags, isNewerTag } from '../../../shared/semver';
-import { Button, RESET_LIST, elapsedWords } from '@ccrc/ui';
+import { Button, RESET_LIST, elapsedWords } from '@overlord/ui';
 
 // Re-exported for `SettingsScreen`'s box-token card, which reads the same two
 // clocks this surface does. One import of the clock vocabulary per screen,
-// rather than two screens reaching separately into `@ccrc/ui` and `./updates`.
+// rather than two screens reaching separately into `@overlord/ui` and `./updates`.
 export { elapsedWords };
 import {
   isManagedNode, rollbackBlockers, type MoveIntent,
@@ -61,8 +61,8 @@ export function clockTime(ms: number): string {
 
 /** The amber line's clock (D-3306): bare on the viewer's own local day, dated off it, because
  *  lastOkAt freezes at the last success while a failure may recur for days — "since 14:02" alone would read as
- *  today's 14:02 and shrink the outage. The dated shape is the one lib/clock.ts's resetClock and HistoryTab
- *  already print ("14:02 · 22 Sep"); resetClock itself is not reused because it reads epoch SECONDS and has no
+ *  today's 14:02 and shrink the outage. The dated shape is the one lib/clock.ts's resetClock already prints
+ *  ("14:02 · 22 Sep"); resetClock itself is not reused because it reads epoch SECONDS and has no
  *  '—' arm for an instant Date cannot place. */
 export function dayClock(ms: number, now: number): string {
   if (!isPlaceableInstant(ms)) return '—';
@@ -995,7 +995,7 @@ export function NodeList({ nodes, releases, now, catalogueLastOkAt, haltedBy = n
   );
 }
 // ── Appearance ───────────────────────────────────────────────────────────────
-// THE PICKER ENUMERATES NOTHING. `THEMES` comes from @ccrc/ui, which is bound
+// THE PICKER ENUMERATES NOTHING. `THEMES` comes from @overlord/ui, which is bound
 // to the `[data-theme]` blocks in tokens.css by `theme-catalogue.test.ts` in
 // both directions — so a palette cannot ship without a row here, and a row
 // here cannot name a palette that does not exist.

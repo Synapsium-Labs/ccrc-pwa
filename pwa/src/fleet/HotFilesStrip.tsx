@@ -9,28 +9,23 @@
 // and a 30 s poll is plenty for a 45-minute lease).
 //
 // READ-ONLY BY DESIGN: no release, no break. Release is the holding
-// SESSION's own door, and the break door is the operator's, deliberately
-// unnamed everywhere — a strip that could break a claim from a phone tap
-// would be an enforcement surface for a mechanism D12 rules advisory.
+// SESSION's own door, and the break door is the operator's: this strip never
+// offers it, because a strip that could break a claim from a glance at the
+// fleet would be an enforcement surface for a mechanism D12 rules advisory.
+// The operator's Break lives on the programme screen's Runs & claims tab
+// (desktop polish wave 235, by the approved spec 2026-12-03 §4), behind a
+// confirmation that names the holder and the path.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ClaimSummary } from '../../../shared/api';
 import { api } from '../lib/api';
 import { usePoll } from '../lib/usePoll';
 import { isRecord } from '../lib/wire';
-import { CollapsibleStrip, Icon, MONO_PATH, useNow } from '@ccrc/ui';
+import { CollapsibleStrip, Icon, MONO_PATH, useNow } from '@overlord/ui';
+import { expiresIn } from './claimWords';
 import './fleet.css';
 
 export const CLAIMS_POLL_MS = 30_000;
-
-/** 'expires in 12m' | 'expires in <1m' | 'expires in 2h' — local, like
- *  lifecycleWords' elapsed: there is still no shared time-formatting module
- *  to import from. */
-function expiresIn(at: number, now: number): string {
-  const m = Math.floor((at - now) / 60_000);
-  if (m < 1) return 'expires in <1m';
-  return m < 60 ? `expires in ${m}m` : `expires in ${Math.floor(m / 60)}h`;
-}
 
 export function HotFilesStrip(): ReactNode {
   const [claims, setClaims] = useState<readonly ClaimSummary[]>([]);

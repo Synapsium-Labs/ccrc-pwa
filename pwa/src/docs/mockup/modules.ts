@@ -15,6 +15,7 @@
 // quotes with `#mockup/<n>`, and the policy, not this scan, is what stops a page reaching anything.
 import { resolveDocRef, type DocSectionSlug } from '../../../../shared/docs';
 import { utf8Bytes } from '../../../../shared/utf8';
+import { listedDirectoryOf, listedFileOf } from './libraries';
 import { MOCKUP_FETCH_MIME, MOCKUP_IMPORT_MAP_MAX_ENTRIES, MOCKUP_SCRIPT_MAX_REFS, MOCKUP_SCRIPT_SCAN_BYTES } from './policy';
 import type { MockupBase, MockupRef } from './ports';
 
@@ -330,6 +331,16 @@ export function mapNames(keys: readonly string[], name: string): boolean {
   return keys.some((k) => k === name || (k.endsWith('/') && name.startsWith(k)));
 }
 
+/** The key an import map resolves `name` by, as a browser does (interactive pages plan, LIB.2): the key equal to the name,
+ *  else the LONGEST key ending in `/` that the name starts with, else null. `mapNames` answers only whether some key maps a
+ *  name; this answers which. */
+export function longestMapKey(keys: readonly string[], name: string): string | null {
+  if (keys.includes(name)) return name;
+  let best: string | null = null;
+  for (const k of keys) if (k.endsWith('/') && name.startsWith(k) && (best === null || k.length > best.length)) best = k;
+  return best;
+}
+
 /** Whether a string literal names a sibling the fetch shim may answer (spec 4.8): a relative path, with no scheme, no
  *  leading `/`, `#` or `?`, no backslash, quote, angle bracket or whitespace, at most 1024 characters, whose final
  *  extension (before any `?` or `#`) is in `MOCKUP_FETCH_MIME`. Only a candidate: the planner decides what it is. */
@@ -361,6 +372,8 @@ export function scriptRefs(
   scan: ScriptScan, opts: {
     readonly module: boolean; readonly inline: boolean; readonly base: MockupBase; readonly page: MockupBase; readonly depth: number;
     readonly mapKeys: readonly string[]; readonly key: (tag: string, index: number) => string;
+    /** LIB.2: each map key's value, so an import through a prefix key is resolved to the address it names. */
+    readonly mapValues?: ReadonlyMap<string, string>;
   },
 ): { refs: MockupRef[]; sites: (ScriptString | null)[] } {
   const refs: MockupRef[] = [];
@@ -391,10 +404,27 @@ export function scriptRefs(
       }
       const form = specifierForm(s.raw);
       if (form === 'bare') {
-        if (!mapNames(opts.mapKeys, s.raw)) push({ key: k, raw: s.raw, basePath: base, kind: 'module', depth, spec: 'import', unread: 'bare' }, null);
+        const by = longestMapKey(opts.mapKeys, s.raw);
+        if (by === null) {
+          push({ key: k, raw: s.raw, basePath: base, kind: 'module', depth, spec: 'import', unread: 'bare' }, null);
+          return;
+        }
+        // LIB.2, the prefix form: a name the map resolves through a prefix key names the address that key's value and the
+        // rest of the name make. A listed one is a reference of its own, its site rewritten to the file's map name; an
+        // unlisted one under a listed directory is one too, offered by Load external on its own (the directory's entry is not).
+        // A name the map's own entry resolves exactly is loaded by that entry's reference, as before.
+        const value = by === s.raw ? undefined : opts.mapValues?.get(by);
+        if (value !== undefined && /^https:\/\//i.test(value)) {
+          const address = value + s.raw.slice(by.length);
+          // `bare`: the name as the page wrote it, which the build keys the frame's import map by (F5, closeout wave 115).
+          if (listedFileOf(address) !== null) push({ key: k, raw: address, basePath: base, kind: 'module', depth, spec: 'import', bare: s.raw }, s);
+          else if (listedDirectoryOf(value) !== null) push({ key: k, raw: address, basePath: base, kind: 'module', depth, spec: 'import' }, null);
+        }
         return;
       }
-      if (form === 'url' && opts.inline && /^https:/i.test(s.raw)) return;
+      // An inline page module's `https` import is the script-text census's (it offers the origin), as before this loader; a
+      // listed address is a reference, written in from the console's own copy (LIB.2).
+      if (form === 'url' && opts.inline && /^https:/i.test(s.raw) && listedFileOf(s.raw) === null) return;
       push({ key: k, raw: s.raw, basePath: base, kind: 'module', depth, spec: 'import' }, s);
     });
   }
@@ -403,10 +433,30 @@ export function scriptRefs(
     // loader; in a sibling script, which that census does not read, it is a reference the planner offers through Load
     // external (review finding 4).
     if (d.literal !== null && specifierForm(d.literal) === 'url' && /^https:/i.test(d.literal)) {
-      if (!opts.inline) push({ key: key('d', i), raw: d.literal, basePath: base, kind: 'module', depth, spec: 'import' }, null);
+      // LIB.2: a literal dynamic import of a listed address is a reference in an inline script too; the build names it in the
+      // frame's import map by the address itself, since its argument is not rewritten (`dynamic`).
+      const listed = listedFileOf(d.literal) !== null;
+      if (!opts.inline || listed) {
+        push({ key: key('d', i), raw: d.literal, basePath: base, kind: 'module', depth, spec: 'import', ...(listed ? { dynamic: true as const } : {}) }, null);
+      }
       return;
     }
-    if (d.literal !== null && specifierForm(d.literal) === 'bare' && mapNames(opts.mapKeys, d.literal)) return;
+    if (d.literal !== null && specifierForm(d.literal) === 'bare' && mapNames(opts.mapKeys, d.literal)) {
+      // Closeout wave 115 (the open item of LIB-1's note): a literal dynamic import of a bare name that a PREFIX key of the page's
+      // map resolves to a listed address is a listed reference, as the static one is: no site (the argument is never rewritten),
+      // `dynamic`, and `bare` the name as written, which the build keys the frame's import map by, so the name resolves to the
+      // console's copy and not through the page's prefix to the CDN. An exact entry stays the page's (its own reference loads it),
+      // and any other name stays as before: nothing here, and the frame's policy decides what the browser does with it.
+      const by = longestMapKey(opts.mapKeys, d.literal);
+      const value = by === null || by === d.literal ? undefined : opts.mapValues?.get(by);
+      if (by !== null && value !== undefined && /^https:\/\//i.test(value)) {
+        const address = value + d.literal.slice(by.length);
+        if (listedFileOf(address) !== null) {
+          push({ key: key('d', i), raw: address, basePath: base, kind: 'module', depth, spec: 'import', dynamic: true, bare: d.literal }, null);
+        }
+      }
+      return;
+    }
     push({ key: key('d', i), raw: d.literal ?? d.text, basePath: base, kind: 'module', depth, spec: 'import', unread: 'dynamic' }, null);
   });
   scan.literals.forEach((l, i) => {
@@ -454,33 +504,39 @@ export function fileBaseOf(parent: MockupRef): MockupBase {
  *  `>d<n>` a dynamic import, `>f<n>` a fetch name, `>o0` an over-long text. `refs[i]`'s site in the bytes is `sites[i]` (an
  *  import the build may rewrite), or null. */
 export function scriptChildRefs(
-  bytes: Uint8Array, parent: MockupRef, page: MockupBase, mapKeys: readonly string[],
+  bytes: Uint8Array, parent: MockupRef, page: MockupBase, mapKeys: readonly string[], mapValues?: ReadonlyMap<string, string>,
 ): { refs: MockupRef[]; sites: (ScriptString | null)[] } {
   return scriptRefs(scanScriptBytes(bytes), {
     module: parent.kind === 'module', inline: false, base: fileBaseOf(parent), page, depth: parent.depth + 1, mapKeys,
-    key: (tag, index) => `${parent.key}>${tag}${index}`,
+    ...(mapValues === undefined ? {} : { mapValues }), key: (tag, index) => `${parent.key}>${tag}${index}`,
   });
 }
 
 /** An import map's entries in order, or a refusal of the whole map (spec 4.8: "A map naming anything else is refused as
- *  now"). Refused: text that is not JSON, anything but one top-level `imports` object (a `scopes` or `integrity` key
- *  included), more than `MOCKUP_IMPORT_MAP_MAX_ENTRIES` entries, a value that is not a string, a value that is neither a
- *  path (`./`, `../`, `/`) nor an `https:` URL, and a key ending in `/` whose value is a path (a sibling directory cannot be
+ *  now"). Refused: text that is not JSON, a top-level key other than `imports` and `integrity` (a `scopes` key included), no
+ *  `imports` object, more than `MOCKUP_IMPORT_MAP_MAX_ENTRIES` entries, a value that is not a string, a value that is neither
+ *  a path (`./`, `../`, `/`) nor an `https:` URL, and a key ending in `/` whose value is a path (a sibling directory cannot be
  *  inlined file by file). Whether a path value names a sibling is the planner's to decide, and a value it refuses refuses
- *  the map whole too (D-9152, `plan.ts#importMapRefusedBy`, `load.ts#planMockupPage`). */
-export function readImportMap(text: string): { ok: true; entries: [string, string][] } | { ok: false } {
+ *  the map whole too (D-9152, `plan.ts#importMapRefusedBy`, `load.ts#planMockupPage`).
+ *
+ *  `integrity` (interactive pages plan, LIB.2; design §3.2's own example map carries one) is admitted beside `imports` when it
+ *  is an object whose values are all strings, at most `MOCKUP_IMPORT_MAP_MAX_ENTRIES` of them; anything else there refuses the
+ *  map whole. Its entries are answered as written (empty when the map has none). The build writes them back, less the entries
+ *  for the addresses it replaced with the console's own copies, and only those (`load.ts#buildMockupSrcdoc`). */
+export function readImportMap(text: string): { ok: true; entries: [string, string][]; integrity: [string, string][] } | { ok: false } {
   let v: unknown;
   try {
     v = JSON.parse(text);
   } catch {
     return { ok: false };
   }
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return { ok: false };
+  const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+  if (!isObject(v)) return { ok: false };
   const keys = Object.keys(v);
-  if (keys.length !== 1 || keys[0] !== 'imports') return { ok: false };
-  const imports = (v as { imports: unknown }).imports;
-  if (typeof imports !== 'object' || imports === null || Array.isArray(imports)) return { ok: false };
-  const entries = Object.entries(imports as Record<string, unknown>);
+  if (!keys.includes('imports') || keys.some((k) => k !== 'imports' && k !== 'integrity')) return { ok: false };
+  const imports = v.imports;
+  if (!isObject(imports)) return { ok: false };
+  const entries = Object.entries(imports);
   if (entries.length > MOCKUP_IMPORT_MAP_MAX_ENTRIES) return { ok: false };
   const out: [string, string][] = [];
   for (const [k, val] of entries) {
@@ -493,7 +549,17 @@ export function readImportMap(text: string): { ok: true; entries: [string, strin
     }
     out.push([k, val]);
   }
-  return { ok: true, entries: out };
+  const integrity: [string, string][] = [];
+  if (keys.includes('integrity')) {
+    if (!isObject(v.integrity)) return { ok: false };
+    const all = Object.entries(v.integrity);
+    if (all.length > MOCKUP_IMPORT_MAP_MAX_ENTRIES) return { ok: false };
+    for (const [k, val] of all) {
+      if (typeof val !== 'string') return { ok: false };
+      integrity.push([k, val]);
+    }
+  }
+  return { ok: true, entries: out, integrity };
 }
 
 /** `value` as JSON for the text of a script element the build writes (an import map, the fetch shim's table): every `<`,
@@ -507,3 +573,41 @@ export function scriptJson(value: unknown): string {
 /** The characters `scriptJson` escapes: `<`, `>`, `&`, U+2028 and U+2029. Built from code points, so no line separator
  *  stands in this file's source. */
 const SCRIPT_UNSAFE = new RegExp(`[<>&${String.fromCharCode(0x2028, 0x2029)}]`, 'g');
+
+/** A listed module's own static imports, with their sites (interactive pages plan, LIB.2): the build rewrites each relative
+ *  one to the map name of the file it names (`libraries.ts#listedImportOf`), since a `data:` module cannot resolve a relative
+ *  import. Called only on text whose digest was checked, so the text is the pinned file and is scanned whole, with no bound
+ *  (Mermaid's build is longer than `MOCKUP_SCRIPT_SCAN_BYTES`, the bound for a page's own untrusted text). */
+export function listedImportSites(text: string): readonly ScriptString[] {
+  return lex(text).specifiers.filter((s) => !s.raw.startsWith('\\'));
+}
+
+/** The import map name a frame gives Mermaid's digest-checked build (LIB.2; the coordinator's ruling of 2026-12-05 on
+ *  Mermaid's defaults, condition 5). It is under the build's own `#mockup/` prefix, so no listed address equals it (each is
+ *  an `https` address or a package's name), and no page asset can take it: the build names those `#mockup/<n>`, digits only
+ *  (`load.ts#MOCKUP_MODULE_ID_PREFIX`). A page that imports it directly gets the same build. */
+export const MOCKUP_MERMAID_BUILD_KEY = '#mockup/mermaid-build';
+
+/** The console's own front module for Mermaid (LIB.2; the coordinator's ruling of 2026-12-05, its seven conditions). A frame's
+ *  import map names it by every Mermaid address the page writes, and it imports the checked build by
+ *  `MOCKUP_MERMAID_BUILD_KEY`. The build the reader library ships sets its default layout to ELK, which it leaves out, and
+ *  turns drawing on load off; this module changes those two things only:
+ *    - it sets `layout` and `state.layout` to `dagre` where the page names none, at import and in every `initialize` the page
+ *      makes (the page's own options keep every key; a page that names `elk` gets the build's own error);
+ *    - it sets the export's `startOnLoad` back to Mermaid's default, true, so drawing on load is decided by the configuration
+ *      as in Mermaid itself (a page that initializes with `startOnLoad: false` draws only when it calls `run`).
+ *  It sets no theme and no security level, makes no call but that `initialize`, and words no error. Every other property is
+ *  the build's own, through a Proxy over its default export (the build has no other export). Plain ASCII with no `<`, so it
+ *  can never end the element it is written in. */
+export const MOCKUP_MERMAID_FRONT = `import m from '${MOCKUP_MERMAID_BUILD_KEY}';\n`
+  + "const fill = (o) => { const c = o ?? {}; return { ...c, layout: c.layout ?? 'dagre', state: { ...(c.state ?? {}), layout: c.state?.layout ?? 'dagre' } }; };\n"
+  + 'm.initialize(fill({}));\n'
+  + 'm.startOnLoad = true;\n'
+  + 'const initialize = (o) => m.initialize(fill(o));\n'
+  + "export default new Proxy(m, { get: (t, k) => (k === 'initialize' ? initialize : Reflect.get(t, k)) });\n";
+
+/** The front module's length in characters, derived from its one definition (the coordinator's ruling of 2026-12-05,
+ *  condition 4, as corrected: the frame's cap is unchanged in wave LIB-1, and this length is exported for the cap's
+ *  derivation, which wave LIB-2 builds). Today the build charges the written module against the cap as it charges a listed
+ *  file's text. */
+export const MOCKUP_MERMAID_FRONT_CHARS = MOCKUP_MERMAID_FRONT.length;

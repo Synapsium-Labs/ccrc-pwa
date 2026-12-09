@@ -18,12 +18,13 @@ const u = (why: string): { kind: 'unmeasured'; why: string } => ({ kind: 'unmeas
 // ── The dead push ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('readinessPushOf: the dead push\'s payload', () => {
-  it('with Restart: the title, the restart body, the home url, the tag, the one Restart action and the key of the row', () => {
+  it('with Restart: the title, the restart body, the settings url, the tag, the one Restart action and the key of the row', () => {
+    // Overlord wave 299: Restart is a control of Settings › The Overlord, so the push names that screen and opens it.
     expect(readinessPushOf(7, true)).toEqual({
       title: 'The Overlord has stopped',
-      body: 'Questions go to you as usual. Restart it from the Overlord place.',
+      body: 'Questions go to you as usual. Restart it in Settings › The Overlord.',
       tag: 'overlord-readiness',
-      url: '/',
+      url: '/settings/overlord',
       actions: [{ action: 'overlord-restart', title: 'Restart' }],
       dedupeKey: 'overlord-dead:7',
     });
@@ -32,7 +33,7 @@ describe('readinessPushOf: the dead push\'s payload', () => {
   it('without Restart: the restarting-repeatedly body and no action', () => {
     expect(readinessPushOf(7, false)).toEqual({
       title: 'The Overlord has stopped',
-      body: 'Questions go to you as usual. It is restarting repeatedly: open the Overlord place.',
+      body: 'Questions go to you as usual. It is restarting repeatedly: open the Throne Room.',
       tag: 'overlord-readiness',
       url: '/',
       actions: [],
@@ -40,12 +41,14 @@ describe('readinessPushOf: the dead push\'s payload', () => {
     });
   });
 
-  it('the dedupe key is per episode row, and the Restart action is the only thing withRestart changes besides the body', () => {
+  it('the dedupe key is per episode row, and the Restart action is the only thing withRestart changes besides the body and url', () => {
     expect(readinessPushOf(8, true).dedupeKey).toBe('overlord-dead:8');
     expect(readinessPushOf(8, true).dedupeKey).not.toBe(readinessPushOf(9, true).dedupeKey);
     const a = readinessPushOf(3, true); const b = readinessPushOf(3, false);
-    expect({ ...a, body: '', actions: [] }).toEqual({ ...b, body: '', actions: [] });
+    // Overlord wave 299: the url follows the body, to the screen that holds Restart or to the home.
+    expect({ ...a, body: '', url: '', actions: [] }).toEqual({ ...b, body: '', url: '', actions: [] });
     expect(a.body).not.toBe(b.body);
+    expect([a.url, b.url]).toEqual(['/settings/overlord', '/']);
   });
 });
 
@@ -72,7 +75,7 @@ const textOf = (item: 'stranded' | 'count' | 'hold', key: string, c: ReadinessIt
 const STRANDED: Record<StrandCause, { title: string; why: string; how: string[] }> = {
   limited: {
     title: 'The Overlord cannot run: every account in its set is limited',
-    why: 'Every account in the Overlord\'s set is at its limit, so no session of it can run until one resets.',
+    why: 'Every account in The Overlord\'s set is at its limit, so no session of it can run until one resets.',
     how: ['Wait for the earliest reset.'],
   },
   projection: {
@@ -206,7 +209,7 @@ describe('the earliest reset, three arms', () => {
 
 describe('readinessItemTextOf: the count and hold items', () => {
   const COUNT = { title: 'The Overlord has fewer than two accounts',
-    how: ['Widen its account set in Settings, or bring an account back.', 'Retiring the Overlord is the other way.'] };
+    how: ['Widen its account set in Settings, or bring an account back.', 'Retiring The Overlord is the other way.'] };
   const COUNT_WHY = 'With fewer than two accounts that can serve it, a failing account leaves it nowhere to move.';
 
   it('the count item names the count, singular and plural', () => {

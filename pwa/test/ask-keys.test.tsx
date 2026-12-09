@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Dialog } from '../../shared/api';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { ApiError } from '../src/lib/api';
 import { DialogSheet } from '../src/session/DialogSheet';
 import { answerSeam, type AnswerSeamMocks } from './answerSeam';

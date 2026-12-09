@@ -32,7 +32,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { INSTRUMENT, REFINED, SKINS } from '@ccrc/ui';
+import { INSTRUMENT, REFINED, SKINS } from '@overlord/ui';
 import { colourLiteralsIn, filesUnder, parseCss, stripCss, stripJs, type Decl } from './sourceScan';
 
 const REPO = path.join(import.meta.dirname, '..', '..');
@@ -88,7 +88,8 @@ type BarRegistry = Readonly<Record<string, string | readonly string[]>>;
 
 const BAR_MODULES: BarRegistry = { [REFINED]: ['AppBar.tsx', 'PhoneHeader.tsx'], [INSTRUMENT]: ['TopBar.tsx'] };
 
-const RENDERS_WORDMARK = /<Wordmark\b/;
+/** The mark, drawn bare or as the `Lockup` that holds the one `Wordmark` beside the face (the rebrand to Overlord). */
+const RENDERS_WORDMARK = /<(?:Wordmark|Lockup)\b/;
 
 function wordmark(tree: string, registry: BarRegistry = BAR_MODULES): string[] {
   const out: string[] = [];

@@ -12,7 +12,7 @@
 // vitest.browser.config.ts browser/reader-mode-head.browser.test.ts )`, through `ccrc test`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
-import { INSTRUMENT, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, REFINED } from '@overlord/ui';
 import { DOCS_RESPONSE_HEADERS } from '../../shared/docs';
 import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';

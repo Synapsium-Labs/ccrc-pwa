@@ -3,7 +3,7 @@
 // `coordCalls.ts`), the SQL is `coordCallsStore.ts`'s, ownership is `claimsProgramme`'s. A lane source of its own for
 // `box-token-census.test.ts`, registered from `registerCoordRoutes` (its handler lives here so `routes.ts` does not grow).
 //
-// THE ORDER: not configured (501); the box token, before any await; the slug (`isSlotSlug`); `byId`/`byUuid`; the body
+// THE ORDER: not configured (501); the box token, before any await; the slug (`isProgramSlug`); `byId`/`byUuid`; the body
 // (`callBodyOf`); attribution (`requireAttribution`); ownership (`claimsProgramme(byId, slug)`: a throw is 503
 // `run-unreadable`, else 403 `not-your-programme`); a body naming a run must name one of this programme; the insert; for
 // a `big` call one `record-only` feed notice; the answer. A refusal at any step writes nothing and notifies nothing.
@@ -15,8 +15,8 @@ import type { Bus } from '../bus.js';
 import type { NoticeSink } from '../notice.js';
 import { refuseRoute } from '../refuse.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
-import type { CallRecordAnswer } from '../../../shared/api.js';
-import { isSlotSlug } from '../../../shared/ledgers.js';
+import { PROGRAM_SLUG_MAX_CHARS, type CallRecordAnswer } from '../../../shared/api.js';
+import { isProgramSlug } from '../../../shared/ledgers.js';
 import { callBodyOf, type NewCall } from './coordCalls.js';
 import type { CoordStore } from './store.js';
 
@@ -54,7 +54,7 @@ export function registerCoordCallsRoute(app: FastifyInstance, deps: CoordCallsRo
     if (!deps.requireMailToken(req, reply, 'POST /api/coord/programmes/:slug/calls')) return;
     if (!coord) return refuseRoute(reply, 'not-configured');
     const slug = (req.params as { slug: string }).slug;
-    if (!isSlotSlug(slug)) return bad(reply, 'the programme is a lower-case slug of at most 40 characters');
+    if (!isProgramSlug(slug)) return bad(reply, `the programme is a slug of letters, digits, '_' and '-', at most ${PROGRAM_SLUG_MAX_CHARS} characters`);
     const body = req.body;
     const byId = isObject(body) ? body['byId'] : undefined;
     const byUuid = isObject(body) ? body['byUuid'] : undefined;

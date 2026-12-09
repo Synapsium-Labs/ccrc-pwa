@@ -74,7 +74,7 @@ describe('the answers\' words', () => {
 
 describe('the section\'s sentences', () => {
   it('the title carries its count', () => {
-    expect(LABEL_WORDS.title(3)).toBe('Help the Overlord learn (3)');
+    expect(LABEL_WORDS.title(3)).toBe('Help The Overlord learn (3)');
   });
 
   it('the held-back sentence', () => {

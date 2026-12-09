@@ -58,6 +58,9 @@ import { swJs } from './swFixtures.js';
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
 
+/** `deploy/sizing-op.mjs` and its import closure (`shared/sizing.mjs`), which `_check_sizing` runs through `node`. */
+export const SIZING_OP_CLOSURE = ['deploy/sizing-op.mjs', 'shared/sizing.mjs'] as const;
+
 export const REPO = path.resolve(here, '..', '..');
 export const CCRC_SRC = join(REPO, 'ccd', 'ccrc');
 export const CHECKS_SRC = join(REPO, 'ccd', 'ccrc-doctor-checks');
@@ -127,6 +130,8 @@ export function installCcrc(home: string): void {
   symlinkSync(join(REPO, 'ccd', 'graph-build'), join(ccd, 'graph-build'));
   // D18 (box settings wave 2): doctor's `_check_box-settings` calls `_set_libs`, which loads `testbox-knobs` beside ccrc.
   symlinkSync(join(REPO, 'ccd', 'testbox-knobs'), join(ccd, 'testbox-knobs'));
+  // Rebrand phase 3 PR B: `_check_second-names` asks the second names' decider beside ccrc, as a real tree carries it.
+  symlinkSync(join(REPO, 'ccd', 'ccrc-second-names'), join(ccd, 'ccrc-second-names'));
   // ── the `auth` check's two artifacts (Task 9) ──────────────────────────
   // `_check_auth` measures `~/.ccrc/auth.scrypt` by running
   // `deploy/gen-auth-hash.mjs --check`, which imports the compiled reader out
@@ -159,6 +164,12 @@ export function installCcrc(home: string): void {
   mkdirSync(join(home, 'ccrc', 'shared'), { recursive: true });
   for (const f of ['roster-json.mjs', 'base-url.mjs']) {
     copyFileSync(join(REPO, 'shared', f), join(home, 'ccrc', 'shared', f));
+  }
+  // Effortless install wave 2: `_check_sizing` runs `node "$CCRC_HERE/../deploy/sizing-op.mjs" derive`, whose import
+  // closure is `shared/sizing.mjs` alone. COPIED, for the helper above's reason: node resolves imports from the real path.
+  for (const rel of SIZING_OP_CLOSURE) {
+    mkdirSync(path.dirname(join(home, 'ccrc', rel)), { recursive: true });
+    copyFileSync(join(REPO, rel), join(home, 'ccrc', rel));
   }
   // The shipped timers (W8 Task C8b, D-7054): the doctor reads each cadence from `$BOX_TREE_DIR/deploy/systemd/<unit>`,
   // never the installed copy, and both deploy lanes place `deploy/` whole. COPIES, so a row may replace one
@@ -1494,6 +1505,8 @@ export function healthy(prefix: string): string {
   // object, so this stub cannot drift from ccd.
   writeFileSync(join(home, '.local', 'bin', 'ccd'),
     docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY)), { mode: 0o755 });
+  // …and its second name (rebrand phase 3 PR B): `ovd`, the relative link `ccrc install` places beside `ccd`.
+  symlinkSync('ccd', join(home, '.local', 'bin', 'ovd'));
   // …and its PWA bundle carries the service worker every browser installs (spec 2026-10-01 §7.2): `docs-sw` is a
   // check, and healthy()'s contract is that every check PASSES. `swJs()` is the default-denylist worker in the
   // one-line shape a build emits, the same text `TREE_STUBS` and `ccrc-updateFixture.ts`'s tree plant.
@@ -1713,8 +1726,8 @@ export const anyVerdictFor = (out: string, name: string): string | undefined =>
  *  throttling is a Linux mechanism, so a Darwin box has no such fault to
  *  find. Both answer SKIP rather than PASS deliberately — a PASS there would
  *  be a verdict nobody measured, which is the forgery class this repo bans
- *  by name. The same shape as the standing `linger` WARN the summary test
- *  below already accounts for.
+ *  by name. `linger` is the same shape on macOS: it SKIPs there as not
+ *  applicable (effortless install wave 10, spec §2.4), where it once WARNed.
  *
  *  RAISED BY ONE (item 4, wave-1 fix round A): `pool-sync` SKIPs on every
  *  platform too — `healthy()` never installs `ccd-pool-sync.timer` (only
@@ -1746,6 +1759,9 @@ export const anyVerdictFor = (out: string, name: string): string | undefined =>
  *  there, as `scopes` does — pane scopes are a Linux mechanism. On Linux
  *  `healthy()` plants a fresh verdict record, so it PASSes and this count is
  *  unchanged there.
+ *
+ *  RAISED BY ONE ON macOS ONLY (effortless install wave 10): `linger` SKIPs there, as not applicable. It WARNed
+ *  before, and on Linux it still PASSes on the healthy fixture, so the Linux count is unchanged.
  *
  *  RAISED BY ONE AGAIN (ccrc history W1-B1, spec 2026-10-05 §9.6): `history`
  *  SKIPs on every platform — `healthy()` places no
@@ -1839,8 +1855,18 @@ export const anyVerdictFor = (out: string, name: string): string | undefined =>
  *  RAISED BY ONE AGAIN, on every platform (Overlord W2, act journal A): `overlord-journals` SKIPs - `healthy()` places no
  *  deploy/overlord-journals-verify.mjs, so nothing in the fixture tree reads an Overlord journal. Measured the same way: with
  *  the check in the table and this `+ 1` absent, `ccrc-doctor-core.test.ts` reds in 2 cases (26 skipped measured where 25 was
- *  pinned, and 25 where 24). `ccrc-doctor-overlord-journals.test.ts` plants the helper and drives every grade. */
-export const HEALTHY_SKIPS = (process.platform === 'darwin' ? 3 : 0) + 25;
+ *  pinned, and 25 where 24). `ccrc-doctor-overlord-journals.test.ts` plants the helper and drives every grade.
+ *
+ *  RAISED BY ONE AGAIN, on every platform (Kit W3 PR B): `kit-launch` SKIPs - `healthy()`'s ccd lists no `kit-launches-v1`
+ *  cap, so there is no launch census to read. Measured the same way: with the check in the table and this `+ 1` absent,
+ *  `ccrc-doctor-fleet.test.ts` reds (26 skipped measured where 25 was pinned) and so does `ccrc-doctor-core-state.test.ts`.
+ *  `ccrc-doctor-kit-launch.test.ts` plants the cap and the census.
+ *
+ *  RAISED BY ONE AGAIN, on every platform (#4395): `cleanup-lanes` SKIPs - `healthy()` makes no `~/.cc-sessions`, so no
+ *  cleanup lane has a registry to clean. Measured the same way: with the check in the table and this `+ 1` absent,
+ *  `ccrc-doctor-core.test.ts` reds (30 skipped measured where 29 was pinned, on macOS), and so do the fleet, exposure and
+ *  core-state suites. `ccrc-cleanup-lanes.test.ts` plants the registry and drives every verdict. */
+export const HEALTHY_SKIPS = (process.platform === 'darwin' ? 4 : 0) + 27;
 
 // ── the session gate: the flag, and the passphrase it needs ───────────────
 // Stage 3a, Task 9. TWO FACTS, ONE VERDICT — `CCRC_AUTH` (out of `ccrc.env`,

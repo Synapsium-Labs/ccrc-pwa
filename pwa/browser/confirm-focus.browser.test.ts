@@ -55,7 +55,8 @@ const where = (page: Page): Promise<string> => page.evaluate(() => {
   return `${a.tagName}${a.getAttribute('role') ? `[${a.getAttribute('role')}]` : ''}:${(label ?? '').trim().slice(0, 30)}`;
 });
 
-async function app(view: AppView) {
+/** Each card on its own page: Worktrees left behind on Automation, Shadow lanes on Debug (polish wave 214). */
+async function app(view: AppView, card: 'adopt' | 'lanes' = 'adopt') {
   const opened = await openApp(browser!, view, FIXTURE);
   await opened.ctx.route('**/api/coord/delegation-adopt', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...SHADOW }) }));
@@ -64,7 +65,7 @@ async function app(view: AppView) {
     return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'confirm-required',
       lane: 'roster-card', confirmKey: 'k', facts: { stored: 'shadow', updatedAt: 0, shadowLog: ROSTER_CARD_SHADOW_LOG } }) });
   });
-  await opened.page.goto(server!.origin + '/settings/automation');
+  await opened.page.goto(server!.origin + (card === 'adopt' ? '/settings/automation' : '/settings/debug'));
   return opened;
 }
 
@@ -92,7 +93,7 @@ describe('a switch card\'s confirm, closed without a write (Task C38)', () => {
     for (const card of ['adopt', 'lanes'] as const) {
       for (const how of ['Cancel', 'Escape', 'scrim'] as const) {
         it(`${named}: ${card === 'adopt' ? 'Worktrees left behind' : 'Shadow lanes'}, ${how}: the focus is back on the group's checked radio, and the page was announced while the sheet closed`, async () => {
-          const { page, ctx, errors } = await app(view);
+          const { page, ctx, errors } = await app(view, card);
           try {
             await openFromKeyboard(page, card);
             await close(page, how);

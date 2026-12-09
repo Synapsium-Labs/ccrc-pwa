@@ -57,13 +57,11 @@ export const OVERLORD_SETTINGS_WORDS = {
   absent: 'This server has no Overlord.',
   loading: 'Loading…',
   unmeasured: (error: string) => `The Overlord's designation could not be read (${error}), so nothing here can change it until it can be.`,
-  none: 'Start the Overlord first.',
-  startOnPlace: 'Start it on the Overlord place',
-  openPlace: 'Open the Overlord place',
-  rebindOnPlace: 'Rebind it on the Overlord place',
+  none: 'Start The Overlord first.',
+  openPlace: 'Open the Throne Room',
   stale: (at: number) => `Last read at ${clockOf(at)}: this may be out of date.`,
   owedStops: (ids: readonly string[]) => `Still owed a stop: ${ids.join(', ')}. Retire sends the stop again.`,
-  retire: 'Retire the Overlord',
+  retire: 'Retire The Overlord',
   retiring: 'Retiring…',
   save: 'Save',
   saving: 'Saving…',
@@ -71,7 +69,7 @@ export const OVERLORD_SETTINGS_WORDS = {
   saveAgain: 'Save again',
   saveAgainWhy: 'Save again sends the saved set unchanged, which rewrites it on every Overlord session.',
   modelLegend: 'Model class',
-  modelLater: "A new model class takes effect at the Overlord's next renewal.",
+  modelLater: "A new model class takes effect at The Overlord's next renewal.",
   setLegend: 'Accounts it may use',
   untagged: 'Untagged accounts',
   notRostered: (pool: string) => `${pool} (no account carries this pool)`,
@@ -176,8 +174,8 @@ export function settingsWarningText(w: unknown): string {
   if (r === null || typeof r.warning !== 'string') return 'A warning this console could not read.';
   if (r.warning === 'overlord-single-account') {
     return typeof r.count === 'number'
-      ? `Only ${r.count} account${r.count === 1 ? '' : 's'} can serve it: the Overlord needs at least two.`
-      : 'Fewer than two accounts can serve it: the Overlord needs at least two.';
+      ? `Only ${r.count} account${r.count === 1 ? '' : 's'} can serve it: The Overlord needs at least two.`
+      : 'Fewer than two accounts can serve it: The Overlord needs at least two.';
   }
   return designateWarningText({ warning: r.warning, ...(typeof r.pool === 'string' ? { pool: r.pool } : {}) });
 }

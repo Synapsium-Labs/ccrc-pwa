@@ -1,0 +1,85 @@
+/* The console's first-run panel and the `/setup` page (effortless install wave 10). Tokens only, no colour of its own:
+   the contrast gate measures each ink against a ground: the page's --bg-page for the `/setup` heading, and a step
+   card's --bg-surface for the step's title and state. The base `.first-run-state` rule sets both ink and ground; its
+   data-state variants set `color` only and the gate recovers their ground from that base rule. A new sheet, not fleet.css,
+   which is capped (growth-caps). */
+
+/* The `/setup` page: one wrapper in every state, headed by its own h1 (like `.digest-title`). */
+.setup-page {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+}
+.setup-page .setup-title {
+  font: var(--weight-medium) var(--fs-base) / var(--lh-tight) var(--family-mono);
+  color: var(--ink-primary);
+  background: var(--bg-page);
+  margin: 0;
+}
+/* The three first-run steps: a plain list, left-aligned inside the centred card. */
+.first-run-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+  width: 100%;
+  max-width: 420px;
+  text-align: left;
+}
+.first-run-step {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--edge-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+}
+.first-run-step[data-current='true'] {
+  border-color: var(--accent);
+}
+.first-run-step > :not(.first-run-step-title):not(.first-run-state) {
+  grid-column: 1 / -1;
+}
+.first-run-step-title {
+  font: var(--weight-medium) var(--fs-base) / var(--lh-tight) var(--family-ui);
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  margin: 0;
+}
+/* The state is words first; the data-state marks only add a weight and a glyph, never colour alone. This base rule sets
+   both ink and ground; the `done` and `unmeasured` variants below set `color` only, and take their ground from here. */
+.first-run-state {
+  font: var(--weight-medium) var(--fs-xs) / var(--lh-tight) var(--family-ui);
+  color: var(--ink-secondary);
+  background: var(--bg-surface);
+}
+.first-run-state[data-state='done'] {
+  color: var(--ink-primary);
+}
+.first-run-state[data-state='done']::before {
+  content: '✓ ';
+}
+.first-run-state[data-state='open']::before {
+  content: '○ ';
+}
+.first-run-state[data-state='unmeasured'] {
+  color: var(--status-attention-text);
+}
+.first-run-state[data-state='unmeasured']::before {
+  content: '? ';
+}
+.first-run-step .first-run-copy {
+  max-width: none;
+  margin: 0;
+}
+.first-run-step code {
+  font-family: var(--family-mono);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  user-select: all;
+  -webkit-user-select: all;
+}

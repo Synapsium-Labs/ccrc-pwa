@@ -1,5 +1,6 @@
 // Browser MCP servers, off by default (D-8121): the words and the readers the Browser tools card, the session's Browser
-// sheet and the New session sheet share. Pure, no React, no fetch: L1.
+// tools switch (the overview card's Overview section, desktop polish wave 232; a sheet until then) and the New session
+// sheet share. Pure, no React, no fetch: L1.
 //   * `browserMcpView` is a session's ONE reader: what it asked for (`route.fields.browser`), what its running pane's
 //     spawn applied (`FleetSession.browserMcp`, optional on the wire), and whether the two differ until its next start.
 //   * `browserBoxOf` reads the fleet node's two box settings off the one `/api/updates` poll (`boxSettingsOf`, the field's
@@ -40,20 +41,27 @@ export function browserMcpView(s: Pick<FleetSession, 'route' | 'browserMcp'>, bo
   const asked = isBrowserWord(raw) ? raw : null;
   const applied: BrowserApplied = s.browserMcp === undefined ? 'unknown' : s.browserMcp === null ? 'none' : s.browserMcp;
   const next = askedUnreadable ? null : asked ?? boxDefault;
-  const queued = next !== null
+  return { asked, askedUnreadable, applied, next, queued: queuedOf(applied, next) };
+}
+
+/** Whether the next start applies something the running pane does not have (`BrowserMcpView.queued`): one rule for the
+ *  record and for a held write over it (`browserHeldView`). */
+function queuedOf(applied: BrowserApplied, next: BrowserWord | null): boolean {
+  return next !== null
     && (((applied === 'on' || applied === 'off') && next !== applied) || (applied === 'none' && next === 'off'));
-  return { asked, askedUnreadable, applied, next, queued };
 }
 
 export const BROWSER_APPLIED_TEXT: Readonly<Record<BrowserApplied, string>> = {
   on: 'Browser tools are on in this run.',
   off: 'Browser tools are off in this run.',
-  none: 'This run started before ccrc managed browser tools, so it has what its account enables.',
+  none: 'This run started before Overlord managed browser tools, so it has what its account enables.',
   unreadable: "This run's browser record could not be read.",
   unknown: 'This server does not report browser tools.',
 };
 
-/** The sheet's and the inspector's one line about a session. */
+/** The one line about a session: what its run has, then what it asked or the box default it follows, and a change waiting
+ *  for its next start. The Browser tools switch's note says it when it says something the switch does not
+ *  (`browserSwitchNote`). */
 export function browserLine(v: BrowserMcpView): string {
   const head = BROWSER_APPLIED_TEXT[v.applied];
   if (v.askedUnreadable) return `${head} What it asked for could not be read.`;
@@ -113,8 +121,8 @@ export const BROWSER_TEXT = {
   serversLegend: 'Servers it turns off',
   countLegend: 'Running sessions',
   serversCustom: 'The fleet box sets its own list (CCRC_BROWSER_MCP_SERVERS).',
-  perSession: 'A session turns its own on or off from its menu (Browser tools), a coordinator with a dispatch route of '
-    + 'browser=on, and a session itself with ccd route --set browser=on. A running session keeps what it has until its next start.',
+  perSession: 'A session turns its own on or off from its overview card (the Browser tools switch), a coordinator with a dispatch route of '
+    + 'browser=on, and a session itself with ovd route --set browser=on. A running session keeps what it has until its next start.',
   parking: 'Hibernation ends the pane; with Stop leftovers on, it also stops the server processes a pane leaves behind.',
   stopLeftovers: 'Go to Stop leftovers',
   restartLimit: 'There is no restart-now control yet: a change reaches a running session when it next starts.',
@@ -125,14 +133,18 @@ export function browserCountLine(c: BrowserFleetCount): string {
   const head = `${c.using} of ${c.running} running session${c.running === 1 ? '' : 's'} ${c.using === 1 ? 'uses' : 'use'} a browser.`;
   const parts = [head];
   if (c.unrecorded > 0) {
-    parts.push(`${c.unrecorded} more started before ccrc managed browser tools and ${c.unrecorded === 1 ? 'runs' : 'run'} what ${c.unrecorded === 1 ? 'its' : 'their'} account enables.`);
+    parts.push(`${c.unrecorded} more started before Overlord managed browser tools and ${c.unrecorded === 1 ? 'runs' : 'run'} what ${c.unrecorded === 1 ? 'its' : 'their'} account enables.`);
   }
   if (c.queued > 0) parts.push(`${c.queued} will change at ${c.queued === 1 ? 'its' : 'their'} next start.`);
   return parts.join(' ');
 }
 
-/** The session sheet's words. */
-export const BROWSER_SHEET_TEXT = {
+/** The session's Browser tools switch's words (desktop polish wave 232, spec 2026-11-29 §2.8: the switch in the overview
+ *  card's Overview section replaced the sheet whose words these were). `title` is the row's name and the switch's; `label`
+ *  says the switch's state in words beside it; `sublabel` and `foot` are its hover text; `saved` and `unsupported` are the
+ *  write's toasts, and `unsupported` stays under the switch after a 501; `noRow` is why it is disabled before the
+ *  session's first fleet frame. */
+export const BROWSER_SWITCH_TEXT = {
   title: 'Browser tools',
   label: { on: 'On', off: 'Off' } satisfies Record<BrowserWord, string>,
   sublabel: {
@@ -145,4 +157,53 @@ export const BROWSER_SHEET_TEXT = {
     off: 'Browser tools off — from its next start.',
   } satisfies Record<BrowserWord, string>,
   unsupported: "This fleet box's ccd does not take a browser choice yet; update it first.",
+  noRow: 'It can be set once the session has been read.',
 } as const;
+
+/** Whether the switch reads On: what the session's next start applies (its own field, else the box default), else, when
+ *  neither is known, what its running pane has. */
+export function browserSwitchOn(v: BrowserMcpView): boolean {
+  return v.next !== null ? v.next === 'on' : v.applied === 'on';
+}
+
+/** A write that landed, which the switch draws until the record shows it (desktop polish wave 240, review 5188 B3): the
+ *  route door answers without a fleet frame, so until the next one the record still carries what it did. `word` is what the
+ *  write set; `stale` is the record's own field as the write landed (null when it had none, or it could not be read). */
+export interface BrowserHold { readonly word: BrowserWord; readonly stale: BrowserWord | null }
+
+/** The hold a landed write of `word` leaves over the record read as `v` at that moment: none when the record carries the
+ *  word already (a frame came before the answer), or there is no record to read. */
+export function browserHoldOf(v: BrowserMcpView | null, word: BrowserWord): BrowserHold | null {
+  return v === null || v.asked === word ? null : { word, stale: v.asked };
+}
+
+/** Whether a hold still stands over the record `v`: until the record carries a word, the one written or a different one,
+ *  other than the one it carried as the write landed. A record that carries no word, or one it could not read, holds it. */
+export function browserHoldStands(h: BrowserHold, v: BrowserMcpView): boolean {
+  return v.asked === null || v.asked === h.stale;
+}
+
+/** The view the switch, its note and its queued mark are drawn from, and a tap works from: while a hold stands, the record
+ *  as it will read once it carries the written word (its own field the written word, and whether that waits for the next
+ *  start), else the record. One view for all three, so the note never speaks for the old word beside a switch that shows
+ *  the new one. */
+export function browserHeldView(v: BrowserMcpView, hold: BrowserHold | null): BrowserMcpView {
+  if (hold === null || !browserHoldStands(hold, v)) return v;
+  return { ...v, asked: hold.word, askedUnreadable: false, next: hold.word, queued: queuedOf(v.applied, hold.word) };
+}
+
+/** What a tap on the switch writes: the other word. */
+export function browserSwitchWrite(v: BrowserMcpView): BrowserWord {
+  return browserSwitchOn(v) ? 'off' : 'on';
+}
+
+/** The small line under the switch, only when it says something the switch does not: why it is disabled before the first
+ *  frame (`v` null), a box whose ccd refused the field (`unsupported`, after a 501), and else `browserLine` when the run's
+ *  state is not a plain on or off, what it asked could not be read, it follows the box default, or a change waits for its
+ *  next start. A session that asked for what its run has says nothing: the switch says it. */
+export function browserSwitchNote(v: BrowserMcpView | null, unsupported: boolean): string | null {
+  if (v === null) return BROWSER_SWITCH_TEXT.noRow;
+  if (unsupported) return BROWSER_SWITCH_TEXT.unsupported;
+  const plain = (v.applied === 'on' || v.applied === 'off') && !v.askedUnreadable && !v.queued && v.asked !== null;
+  return plain ? null : browserLine(v);
+}

@@ -1,5 +1,5 @@
 // How a tool card's wells are drawn on the code palette (T4a, D-6387): `renderToolWell(use)` is the `renderWell` that
-// `ChatList` hands `ToolCard` (`@ccrc/ui`, which cannot import this). It reads each well through `toolWellPlan` and draws
+// `ChatList` hands `ToolCard` (`@overlord/ui`, which cannot import this). It reads each well through `toolWellPlan` and draws
 // the plan: a `plain` well keeps today's single text node; `code` and `diff` are coloured by the highlight worker through a one-block
 // store per well on chat's highlighter, plain first, and drawn by `lib/markdown.tsx#HighlightedCode`, the one sink (W5h-a,
 // the plan's refinement (a)); `ansi` draws `lib/ansi.ts`'s runs as hue classes.

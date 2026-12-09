@@ -38,17 +38,21 @@ export const UNCONFIRMED_TEXT = "Saved — the server's answer could not be read
  *  in a nav row's `title`; and the one line an unknown section id says, above the index (§4.1, D-5504). */
 export const SETTINGS_INDEX_TEXT = {
   purpose: {
-    updates: 'Which ccrc release the fleet runs, and how new releases reach it.',
-    appearance: 'How ccrc looks: the layout and theme on this device, and your character on every device.',
+    updates: 'Which Overlord release the fleet runs, and how new releases reach it.',
+    appearance: 'How Overlord looks: the layout and theme on this device, and your character on every device.',
     notifications: 'What this browser is told, and which releases the server announces to everyone.',
     automation: 'What the server does to the fleet by itself: checking on quiet workers, abandoning dispatches that never '
       + 'came back, and clearing what dead sessions leave behind.',
     security: 'Who can open this console, and the key the fleet box uses to call this server.',
     integrations: 'Linear keys and project linking, GitHub, and the folders, item links and default branches used by Docs.',
-    overlord: 'The Overlord: retire it, its model class and accounts, when it renews, and the facts it reads about each account.',
+    overlord: 'The Overlord: start, rebind, restart or retire it, how far it acts alone, its model class and accounts, when it '
+      + 'renews, and the facts it reads about each account.',
+    // Polish wave 214: the Debug section's purpose line, the design note's (§2.3) words.
+    debug: 'Measurements, test lanes and raw readings for developing ccrc. Nothing here is needed to run the fleet.',
   } satisfies Record<SettingsSectionId, string>,
-  /** The diagnostic rows under the sections (library 1.1 take-up, Task 9; the Kit place, Kit W1 B1): pages that are not
-   *  sections, so they are not `purpose` keys. */
+  /** The diagnostic-style doors (library 1.1 take-up, Task 9; the Kit place, Kit W1 B1): pages that are not sections, so they
+   *  are not `purpose` keys. Reader lab and Measure highlighting are doors on the Debug page (polish wave 214); Kit is
+   *  the index's one door under the sections. */
   diagnosticPurpose: {
     'reader-lab': 'Measure reader responsiveness and sandbox checks on this device.',
     'measure-highlighting': 'Measure code-highlighting performance on this device.',
@@ -79,7 +83,7 @@ export const UPDATES_TEXT = {
   whatsNewWhen: 'A release is waiting and you want to know what it brings.',
   checkNowNote: 'Asks GitHub for new releases now, instead of waiting for the next check.',
   checkNowWhen: 'You know a release just shipped.',
-  nodesLead: "Each machine ccrc runs on. A node's Update and Roll back move that node only.",
+  nodesLead: "Each machine Overlord runs on. A node's Update and Roll back move that node only.",
   channelPurpose: "Sets which release the fleet treats as newest. That drives the update line, each node's → arrow, "
     + 'the release window and, with auto-install on, what installs.',
   channelWhen: 'Once, at set-up. Choose Dev only if you want fixes as they merge and accept less tested builds.',
@@ -114,8 +118,8 @@ export function autoGateNoteText(labels: readonly string[]): string {
 
 /** Settings › Notifications (spec §5.3). */
 export const NOTIFICATIONS_TEXT = {
-  browserPurpose: "Lets this browser show ccrc's alerts, such as a session asking for you or a release being announced, "
-    + 'even when ccrc is closed. Other browsers and devices are turned on separately.',
+  browserPurpose: "Lets this browser show Overlord's alerts, such as a session asking for you or a release being announced, "
+    + 'even when Overlord is closed. Other browsers and devices are turned on separately.',
   browserWhen: 'On each device where you want to be told.',
   announceLegend: 'Announce new releases',
   announcePurpose: 'Chooses which new releases the server pushes about, to every browser that has push turned on, not '
@@ -325,11 +329,11 @@ export const SETTINGS_CARDS = {
   appearance: {
     look: {
       scope: SETTINGS_SCOPE.device, title: 'Layout and theme',
-      purpose: 'How ccrc looks on this device. Other devices keep their own choice.',
+      purpose: 'How Overlord looks on this device. Other devices keep their own choice.',
     },
     character: {
       scope: SETTINGS_SCOPE.you, title: 'Character',
-      purpose: 'The face the console wears. Your choice follows you to every device.',
+      purpose: 'The face the console wears, and the name it speaks under. Your choices follow you to every device.',
     },
   },
   notifications: {
@@ -359,7 +363,7 @@ export const SETTINGS_CARDS = {
     },
     roll: {
       scope: SETTINGS_SCOPE.fleet, title: 'Roll idle sessions',
-      purpose: 'Restarts an idle session onto the current ccrc release and the newest Claude Code build, resuming its '
+      purpose: 'Restarts an idle session onto the current Overlord release and the newest Claude Code build, resuming its '
         + 'conversation, once it has been quiet for 90 minutes. One session at a time, and never one that is working.',
     },
     /** Overlord W1a launch profiles PR B (H14): auto memory for plain sessions, after Roll idle sessions. */
@@ -408,7 +412,7 @@ export const SETTINGS_CARDS = {
     /** Test box plan TB10 (D-7412): the section's last card (D-7418). */
     testbox: {
       scope: SETTINGS_SCOPE.fleet, title: 'Test box',
-      purpose: 'Whether ccrc test runs on the test box instead of the fleet host, and how that box is doing: its tools, '
+      purpose: 'Whether overlord test runs on the test box instead of the fleet host, and how that box is doing: its tools, '
         + 'its runs and queue, and why runs fell back here in the last day.',
     },
   },
@@ -448,7 +452,7 @@ export const SETTINGS_CARDS = {
     // box holds, so its scope is the box's. Its body, the state sentences and the controls are `LinearSection.tsx`'s.
     linear: {
       scope: SETTINGS_SCOPE.box, title: 'Linear',
-      purpose: 'Linear keys let every session on this fleet read and write Linear through ccrc, and show real ticket titles. Add one key for each Linear workspace. Sessions never see a key.',
+      purpose: 'Linear keys let every session on this fleet read and write Linear through Overlord, and show real ticket titles. Add one key for each Linear workspace. Sessions never see a key.',
     },
     // The Project linking card (the linking standard, D-8147) follows Linear: a private repository carries the ticket id
     // in its branch, pull request and commits; a public one never does. Its rows and controls are
@@ -461,14 +465,14 @@ export const SETTINGS_CARDS = {
     // `githubWords.ts`). The sign-in is the fleet box's, and every session and every project rides it.
     github: {
       scope: SETTINGS_SCOPE.fleet, title: 'GitHub',
-      purpose: 'How ccrc reaches GitHub.',
+      purpose: 'How Overlord reaches GitHub.',
     },
     // The Docs folders card (X2 P2.4, spec 4.1 "Settings"): the folders outside the projects that Docs may read. They are
     // registered on the fleet box and apply to the whole console, so the scope is the box's. Its body is
     // `DocsFoldersSection.tsx`'s.
     docsFolders: {
       scope: SETTINGS_SCOPE.box, title: 'Docs folders',
-      purpose: 'Folders outside your projects that Docs may read: only the six docs sections of each, read-only.',
+      purpose: 'Folders outside your projects that Docs may read: only the docs sections of each, read-only.',
     },
     docsSettings: {
       scope: SETTINGS_SCOPE.box, title: 'Docs settings',
@@ -480,23 +484,32 @@ export const SETTINGS_CARDS = {
   overlord: {
     designation: {
       scope: SETTINGS_SCOPE.fleet, title: 'The Overlord',
-      purpose: 'Which session is the Overlord, and Retire. Start, Open and Rebind are on the Overlord place.',
+      purpose: 'Which session is The Overlord, the way to its Throne Room, and Retire.',
+    },
+    // Overlord wave 299: the controls that left the Throne Room, each card under the section's one step-up.
+    session: {
+      scope: SETTINGS_SCOPE.fleet, title: 'Its session',
+      purpose: 'Start The Overlord by itself or now, open its session, rebind it to a new session, or restart it.',
+    },
+    ladder: {
+      scope: SETTINGS_SCOPE.fleet, title: 'Autonomy ladder',
+      purpose: 'How far The Overlord may act without you, and the latches that hold it lower. Pause stays in the Throne Room.',
     },
     model: {
       scope: SETTINGS_SCOPE.fleet, title: 'Model class',
-      purpose: 'The model class the Overlord runs on.',
+      purpose: 'The model class The Overlord runs on.',
     },
     accountSet: {
       scope: SETTINGS_SCOPE.fleet, title: 'Account set',
-      purpose: 'The pools whose accounts the Overlord may use, in the order it tries them.',
+      purpose: 'The pools whose accounts The Overlord may use, in the order it tries them.',
     },
     backstop: {
       scope: SETTINGS_SCOPE.fleet, title: 'Renewal backstop',
-      purpose: 'The hour of the day the Overlord renews at the latest, in the time zone you pick.',
+      purpose: 'The hour of the day The Overlord renews at the latest, in the time zone you pick.',
     },
     retention: {
       scope: SETTINGS_SCOPE.fleet, title: 'Response retention',
-      purpose: 'How many days the record of how you answered the Overlord is kept.',
+      purpose: 'How many days the record of how you answered The Overlord is kept.',
     },
     accounts: {
       scope: SETTINGS_SCOPE.fleet, title: 'Account facts',
@@ -505,7 +518,7 @@ export const SETTINGS_CARDS = {
     // Overlord W2 Settings: the decision model's host and rows, and the private-name list. Each writes through its own door.
     decisionHost: {
       scope: SETTINGS_SCOPE.fleet, title: 'Decision model host',
-      purpose: 'Where the Overlord asks its small questions, and the key it asks with. The key is never shown back.',
+      purpose: 'Where The Overlord asks its small questions, and the key it asks with. The key is never shown back.',
     },
     decisionRows: {
       scope: SETTINGS_SCOPE.fleet, title: 'Decision model rows',
@@ -516,6 +529,10 @@ export const SETTINGS_CARDS = {
       purpose: 'Names the relay checks outgoing text for. The list is never shown back.',
     },
   },
+  /** Polish wave 214: Settings › Debug holds cards moved from Automation (shadowLanes, testbox, transcripts), Updates
+   *  (boxSettings) and Security (approvalCensus). Each keeps its head under the key above that its component reads, so this
+   *  list is empty: the page's order is `DebugSection.tsx`'s. */
+  debug: {},
 } as const satisfies Record<SettingsSectionId, Record<string, SettingsCardText>>;
 
 /** Security's pointer for a link that still opens it for Linear (D-8932): a Waiting on you item

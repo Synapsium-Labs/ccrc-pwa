@@ -18,7 +18,7 @@
         "status": 200,
         "headers": {
           "cache-control": "no-store",
-          "content-length": "1510",
+          "content-length": "1522",
           "content-security-policy": "default-src 'none'; style-src 'sha256-CfAsZMRpFi3TVta5OnEc27MdVORs98YywMg6wiXJIBc='; img-src data:; frame-src {{CONTENT_ORIGIN}}/c/golden-fixture-token-0123456789-abcdefghijk/ {{CONTENT_ORIGIN}}/clear; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
           "content-type": "text/html; charset=utf-8",
           "cross-origin-opener-policy": "same-origin-allow-popups",
@@ -26,7 +26,7 @@
           "x-content-type-options": "nosniff",
           "x-robots-tag": "noindex, nofollow"
         },
-        "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Artifact · project-a · specs/x/page.html · at abcdef0</title><style>:root{color-scheme:light dark}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;font:14px/1.4 system-ui,sans-serif;background:#fff;color:#111}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:6px 12px;background:#fff4c2;color:#3b2a00;border-bottom:2px solid #b45309}.warn{font-weight:600}.bar a{color:#7c2d12}iframe{flex:1 1 auto;width:100%;border:0;background:#fff}@media (prefers-color-scheme:dark){body{background:#111;color:#eee}.bar{background:#3b2a00;color:#ffedb3;border-bottom-color:#f59e0b}.bar a{color:#fcd34d}}</style></head><body><div class=\"bar\"><span class=\"what\">Artifact · project-a · specs/x/page.html · at abcdef0</span><span class=\"warn\">Runs its own code · This is not ccrc: never type your ccrc passphrase here</span><a class=\"clear\" href=\"{{CONTENT_ORIGIN}}/clear\" target=\"artifact\">Clear this host's data</a><span class=\"hint\">Close this tab when you are done; Revoke in ccrc ends the link.</span></div><iframe name=\"artifact\" src=\"{{CONTENT_ORIGIN}}/c/golden-fixture-token-0123456789-abcdefghijk/page.html\" sandbox=\"allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-pointer-lock\" allow=\"fullscreen; clipboard-write\" referrerpolicy=\"no-referrer\" title=\"The artifact's page\"></iframe></body></html>",
+        "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Artifact · project-a · specs/x/page.html · at abcdef0</title><style>:root{color-scheme:light dark}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;font:14px/1.4 system-ui,sans-serif;background:#fff;color:#111}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:6px 12px;background:#fff4c2;color:#3b2a00;border-bottom:2px solid #b45309}.warn{font-weight:600}.bar a{color:#7c2d12}iframe{flex:1 1 auto;width:100%;border:0;background:#fff}@media (prefers-color-scheme:dark){body{background:#111;color:#eee}.bar{background:#3b2a00;color:#ffedb3;border-bottom-color:#f59e0b}.bar a{color:#fcd34d}}</style></head><body><div class=\"bar\"><span class=\"what\">Artifact · project-a · specs/x/page.html · at abcdef0</span><span class=\"warn\">Runs its own code · This is not Overlord: never type your Overlord passphrase here</span><a class=\"clear\" href=\"{{CONTENT_ORIGIN}}/clear\" target=\"artifact\">Clear this host's data</a><span class=\"hint\">Close this tab when you are done; Revoke in Overlord ends the link.</span></div><iframe name=\"artifact\" src=\"{{CONTENT_ORIGIN}}/c/golden-fixture-token-0123456789-abcdefghijk/page.html\" sandbox=\"allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-pointer-lock\" allow=\"fullscreen; clipboard-write\" referrerpolicy=\"no-referrer\" title=\"The artifact's page\"></iframe></body></html>",
         "encoding": "utf8"
       }
     },
@@ -79,14 +79,14 @@
         "headers": {
           "cache-control": "no-store",
           "clear-site-data": "\"cache\", \"storage\"",
-          "content-length": "115",
+          "content-length": "119",
           "content-security-policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors {{ARTIFACT_ORIGIN}}",
           "content-type": "text/html; charset=utf-8",
           "referrer-policy": "no-referrer",
           "x-content-type-options": "nosniff",
           "x-robots-tag": "noindex, nofollow"
         },
-        "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>ccrc artifacts</title></head><body></body></html>",
+        "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Overlord artifacts</title></head><body></body></html>",
         "encoding": "utf8"
       }
     },

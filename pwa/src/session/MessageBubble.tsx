@@ -3,7 +3,7 @@
 // output: full-width flush prose with rendered markdown (code blocks in dark
 // wells that scroll inside the bubble). System events are centered dividers.
 import { memo, useContext, useState, type ReactNode } from 'react';
-import { Prose } from '@ccrc/ui';
+import { Prose } from '@overlord/ui';
 import type { ChatEvent } from '../../../shared/api';
 import { isImageClip } from '../../../shared/api';
 import { clipUrl } from '../lib/api';
@@ -13,6 +13,7 @@ import { markRuns } from '../lib/chatMarks';
 import { refHref, type ChatRefContext } from '../lib/chatRefs';
 import { messageRepos, type MessageRepos } from '../lib/chatRepoEvidence';
 import { ChatLink, ChatMarkdown, openExternal } from '../lib/markdown';
+import { sameOriginDocsHref } from '../lib/sameOriginDocs';
 import { ChatRefsContext } from './chatRefsContext';
 import { partsText, userTurnView } from './pastedTurn';
 import { TurnParts } from './PastedTextChip';
@@ -23,16 +24,22 @@ export type MessageEvent = Extract<ChatEvent, { kind: 'user' | 'assistant' | 'sy
 const URL_SPLIT = /(https?:\/\/[^\s]+)/g;
 const isUrl = (s: string): boolean => /^https?:\/\//.test(s);
 
-/** Make bare URLs in plain user text tappable (they open externally). With a context (chat reading Task L, D-8062; spec
- *  R9), the text between them is read by `markRuns`, and each name `refHref` resolves, with what the whole `text` says about
- *  repositories (Task C21), becomes a link through `ChatLink`; every other run, a status word included, stays text, because
- *  user text carries no labels. Without a context, today's output. `turn` is the evidence of the whole turn `text` is a
- *  part of (desktop-polish wave 194: a turn with a pasted-text chip is linked part by part, each with the turn's
+/** Make bare URLs in plain user text tappable (they open externally, except an absolute link to this origin's Docs page, which
+ *  moves in the app by its root-relative address with the URL as its text; drawer wave 3, Task 3.1). With a context (chat
+ *  reading Task L, D-8062; spec R9), the text between them is read by `markRuns`, and each name `refHref` resolves, with
+ *  what the whole `text` says about repositories (Task C21), becomes a link through `ChatLink`; every other run, a status
+ *  word included, stays text, because user text carries no labels. Without a context, today's output. `turn` is the
+ *  evidence of the whole turn `text` is a part of (desktop-polish wave 194: a turn with a pasted-text chip is linked part
+ *  by part, each with the turn's
  *  evidence, so a repository named before a chip still qualifies a reference after it); without one, `text`'s own. */
 export function linkify(text: string, ctx: ChatRefContext | null = null, turn?: MessageRepos): ReactNode[] {
   const said = ctx === null ? null : (turn ?? messageRepos(text));
   return text.split(URL_SPLIT).flatMap((part, i): ReactNode[] => {
-    if (isUrl(part)) return [<ChatLink key={i} target={{ href: part, external: true }}>{part}</ChatLink>];
+    if (isUrl(part)) {
+      const docs = sameOriginDocsHref(part, location.origin);
+      const target = docs === null ? { href: part, external: true } : { href: docs, external: false };
+      return [<ChatLink key={i} target={target}>{part}</ChatLink>];
+    }
     if (ctx === null || said === null) return [part];
     return markRuns(part).map((run, j) => {
       if (run.kind !== 'mark') return run.text;

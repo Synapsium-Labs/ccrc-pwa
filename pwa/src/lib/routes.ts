@@ -22,10 +22,10 @@ export interface Route {
   readonly accepts?: (param: string) => boolean;
 }
 
-/** Settings' seven sections, in the index's order (D-5503): each is its own route, `/settings/<id>` (D-5504). The one
+/** Settings' eight sections, in the index's order (D-5503): each is its own route, `/settings/<id>` (D-5504). The one
  *  list: the route entries below, the index rows and the section pages all read it. Integrations (D-8932: Linear, project
- *  linking and GitHub, which sat on Security) comes before the Overlord's, which is last and drawn only under `overlord-v1`
- *  (Overlord W1 home C). */
+ *  linking and GitHub, which sat on Security) comes before the Overlord's, which is drawn only under `overlord-v1`
+ *  (Overlord W1 home C); Debug (polish wave 214) is the last, always drawn. */
 export const SETTINGS_SECTIONS = [
   { id: 'updates', title: 'Updates' },
   { id: 'appearance', title: 'Appearance' },
@@ -35,7 +35,10 @@ export const SETTINGS_SECTIONS = [
   { id: 'integrations', title: 'Integrations' },
   // Settings › Overlord (Overlord W1 home C, slug `settings-gains-an-overlord-section`): its index row, its page and its "Go to"
   // entry are drawn only while the server advertises `overlord-v1`; without the word `/settings/overlord` draws the index.
-  { id: 'overlord', title: 'Overlord' },
+  { id: 'overlord', title: 'The Overlord' },
+  // Settings › Debug (polish wave 214): measurements, test lanes and raw readings for developing ccrc, and the doors to
+  // Reader lab and Measure highlighting, which keep their own routes below. Its "Go to" is derived like the others'.
+  { id: 'debug', title: 'Debug' },
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
@@ -48,7 +51,7 @@ export const ROUTES: readonly Route[] = [
   { id: 'home', pattern: /^\/$/, title: 'Home', top: false, path: '/' },
   // The Overlord's place (spec 2026-11-09 §4, C8): drawn only while the server advertises `overlord-v1`; without the word the
   // route replaces to the Fleet (`OverlordRoute`).
-  { id: 'overlord', pattern: /^\/overlord\/?$/, title: 'Overlord', top: true, path: '/overlord' },
+  { id: 'overlord', pattern: /^\/overlord\/?$/, title: 'Throne Room', top: true, path: '/overlord' },
   // The Fleet keeps a path of its own (slug `fleet-and-place-take-paths`): every go-fleet door names `FLEET_PATH`, below.
   { id: 'fleet', pattern: /^\/fleet\/?$/, title: 'Fleet', top: true, path: '/fleet' },
   { id: 'session', pattern: /^\/s\/([^/]+)\/?$/, title: 'Session', top: false, path: null },
@@ -71,7 +74,7 @@ export const ROUTES: readonly Route[] = [
   { id: 'docs', pattern: /^\/docs(?:\/|$)/, title: 'Docs', top: true, path: '/docs' },
   { id: 'archive', pattern: /^\/archive\/?$/, title: 'Archive', top: true, path: '/archive' },
   { id: 'settings', pattern: /^\/settings\/?$/, title: 'Settings', top: true, path: '/settings' },
-  // The seven section pages (D-5504): pages under Settings, so not `top`; each has its own path, so "Go to" offers
+  // The section pages (D-5504): pages under Settings, so not `top`; each has its own path, so "Go to" offers
   // "Go to Settings › Updates" and the others (`command/commands.ts`).
   ...SETTINGS_SECTIONS.map((s): Route => ({
     id: `settings-${s.id}`, pattern: new RegExp(`^/settings/${s.id}/?$`), title: s.title, top: false, path: `/settings/${s.id}`,
@@ -86,6 +89,10 @@ export const ROUTES: readonly Route[] = [
   // composed from. Not `top` and not under Settings' path, so "Go to" offers no row for it: its door is Settings' index row, a
   // diagnostic-style link beside Reader lab's (no counted section), and the page itself says where Back goes.
   { id: 'kit', pattern: /^\/kit\/?$/, title: 'Kit', top: false, path: '/kit' },
+  // The first-run steps (effortless install wave 10): sign in to Claude, add a project, start a session. Not `top`: a page
+  // reached from the Fleet's empty state and the console's help, so "Go to" offers no row for it; it stays reachable after
+  // a session has run.
+  { id: 'setup', pattern: /^\/setup\/?$/, title: 'Set up this box', top: false, path: '/setup' },
   // Any other id under Settings (D-5504): still Settings, which says "That section does not exist." above its index,
   // never the fallback, except a malformed escape (`/settings/%zz`), which is outside the table (`matchRoute`). No path, so
   // "Go to" leaves it out.

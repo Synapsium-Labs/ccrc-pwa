@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect } from 'vitest';
 import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { createSessionStore } from '../src/stores/session';
-import { TaskStrip, orderTasks, summarize } from '@ccrc/ui';
+import { TaskStrip, orderTasks, summarize } from '@overlord/ui';
 import { applySessionMsg } from '../src/stores/session';
 import { staleFor } from '../src/session/taskStaleness';
 import type { SessionSnapshot } from '../src/stores/session';
@@ -180,7 +180,8 @@ describe('SessionScreen shows the plan', () => {
     render(<SessionScreen id="claude:demo" store={store} />);
     expect(screen.getByText('Building claude_spend_reader')).toBeTruthy();
     expect(screen.getByText('2/5')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    // The task strip's own head: on a phone the overview card's handle is a collapsed button too (wave C).
+    fireEvent.click(screen.getByRole('button', { expanded: false, name: /Building claude_spend_reader/ }));
     expect(screen.getByText('Task 1: least-priv CH user')).toBeTruthy();
   });
   it('a frame whose touchedAt is days old paints the plan headline (D-5372)', () => {

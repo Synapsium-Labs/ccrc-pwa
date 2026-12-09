@@ -220,12 +220,12 @@ export function notesCases(m: Notes): Record<string, Case> {
     },
     'noteKeyFact: a programme, an item and a run, for the caller': () => {
       const f = m.noteKeyFact;
-      expect([true, false, 'unmeasured'].map((claims) => f({ kind: 'programme', claims: claims as boolean | 'unmeasured' }, CALLER)))
+      expect([true, false, 'unmeasured'].map((claims) => f({ kind: 'programme', claims: claims as boolean | 'unmeasured' }, CALLER, 'thread')))
         .toEqual(['live', 'not-yours', 'unmeasured']);
       const it = (state: string, raisedBy: string, claimsProgramme: boolean | 'unmeasured') =>
-        f({ kind: 'item', item: { state: state as 'open', raisedBy, program: 'prog-a', claimsProgramme } }, CALLER);
-      expect(f({ kind: 'item', item: 'absent' }, CALLER)).toBe('gone');
-      expect(f({ kind: 'item', item: 'unmeasured' }, CALLER)).toBe('unmeasured');
+        f({ kind: 'item', item: { state: state as 'open', raisedBy, program: 'prog-a', claimsProgramme } }, CALLER, 'thread');
+      expect(f({ kind: 'item', item: 'absent' }, CALLER, 'thread')).toBe('gone');
+      expect(f({ kind: 'item', item: 'unmeasured' }, CALLER, 'thread')).toBe('unmeasured');
       for (const state of ['open', 'checking']) {
         expect(it(state, CALLER, false), state).toBe('live');
         expect(it(state, CALLER, 'unmeasured'), state).toBe('live');
@@ -234,9 +234,12 @@ export function notesCases(m: Notes): Record<string, Case> {
         expect(it(state, 'lane-b', 'unmeasured'), state).toBe('unmeasured');
       }
       for (const state of ['done', 'withdrawn', 'dismissed']) expect(it(state, CALLER, true), state).toBe('gone');
-      const run = (state: string, claimedByCaller: boolean | 'unmeasured') => f({ kind: 'run', run: { state: state as 'working', claimedByCaller } }, CALLER);
-      expect(f({ kind: 'run', run: 'absent' }, CALLER)).toBe('gone');
-      expect(f({ kind: 'run', run: 'unmeasured' }, CALLER)).toBe('unmeasured');
+      // A caution note never takes the worker arm, so these rows do not read the worker binding (`workedByCaller` throws if asked).
+      const noWorker = (): never => { throw new Error('the worker binding was read'); };
+      const run = (state: string, claimedByCaller: boolean | 'unmeasured') =>
+        f({ kind: 'run', run: { state: state as 'working', claimedByCaller, workedByCaller: noWorker } }, CALLER, 'caution');
+      expect(f({ kind: 'run', run: 'absent' }, CALLER, 'caution')).toBe('gone');
+      expect(f({ kind: 'run', run: 'unmeasured' }, CALLER, 'caution')).toBe('unmeasured');
       for (const state of ['planned', 'dispatched', 'working', 'awaiting-review', 'merging', 'closing', 'unknown']) {
         expect([run(state, true), run(state, false), run(state, 'unmeasured')], state).toEqual(['live', 'not-yours', 'unmeasured']);
       }
@@ -246,7 +249,7 @@ export function notesCases(m: Notes): Record<string, Case> {
       const f = m.noteKeyFact;
       type D = 'live' | 'pending' | 'none' | 'unmeasured';
       const msg = (message: 'absent' | 'unmeasured' | { sessionId: string }, callerDesignation: D) =>
-        f({ kind: 'message', message, callerDesignation }, CALLER);
+        f({ kind: 'message', message, callerDesignation }, CALLER, 'miss');
       const row = { sessionId: 'lane-b-project-a' };
       const ds: D[] = ['live', 'pending', 'none', 'unmeasured'];
       // A pending body is not the designated session yet: it reads as `designationFactOf` does (N2).

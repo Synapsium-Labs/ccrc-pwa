@@ -32,7 +32,7 @@ describe('raised', () => {
     expect(step(NONE, owe(2)).notices).toEqual([]);
     const r = step(NONE, owe(3));
     expect(r.notices).toEqual([{ mode: 'push', key: 'anthropic', dedupeKey: `provider-outage:anthropic:${NOW}`, title: 'Anthropic is returning errors',
-      body: '3 or more sessions stopped on a provider error within 10 minutes, or one has got past none for 60 minutes. ccrc keeps telling each one to continue. To stop waiting, move a session to another account.' }]);
+      body: '3 or more sessions stopped on a provider error within 10 minutes, or one has got past none for 60 minutes. Overlord keeps telling each one to continue. To stop waiting, move a session to another account.' }]);
     expect(r.next).toEqual(new Map([['anthropic', { since: NOW, lastOwedAt: NOW, name: 'Anthropic', offered: true }]]));
   });
   it('only failures inside the window count', () => {

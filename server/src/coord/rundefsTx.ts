@@ -94,7 +94,8 @@ export function queueSystemMail(
  * each caller's own rule.
  */
 export function insertSystemMailTx(
-  coord: WatcherCoordPort,
+  // The three members it uses, and no more (review 4899 F3): a caller may hand it a port that reaches no run writer.
+  coord: Pick<WatcherCoordPort, 'insertMail' | 'queueDelivery' | 'setDeliveryEnvelope'>,
   run: (Pick<RunRow, 'program'> & Partial<Pick<RunRow, 'wave' | 'waveOf'>>) | null,
   m: { fromId: SystemMailSender; toId: string; runId: number | null;
        kind: MailKind; subject: string; body: string;
@@ -134,7 +135,10 @@ export function insertSystemMailTx(
   // (the merge queue's two landing notices, landing-order wave 2, which
   // catches the throw per row). The second is `queueStallNotice`
   // below, the stall watch's notices on a run; its run-less arm is the third, `queueRunlessNotice`,
-  // which the delegation lane's lease notices call too. Every caller's false arm already means
+  // which the delegation lane's lease notices call too. Kit wave 15 adds `flows/flowsStore.ts`'s `recordFlowEntry`, the
+  // Flows engine's step mail, inside the transaction that also writes its outcome row, so a throw withdraws both. Later
+  // lanes call it too and are not all listed here (the doc-comment lane, for one): this list is the run-mail story, not a
+  // census. Every caller's false arm already means
   // "declined", a different and true statement a failure must not borrow.
   //
   // THAT LIST NAMES ITS CALLERS, and carries no line numbers, deliberately.

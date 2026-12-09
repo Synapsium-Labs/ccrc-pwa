@@ -125,20 +125,22 @@ describe('the child\'s workspace deny (D-8978)', () => {
     };
     const [mergeRe, cut, wsRe] = run('printf "%s\\0%s\\0%s" "$GH_MERGE_RE" "$CCD_DOOR_CUT" "$CCD_WSADD_RE"').split('\0') as [string, string, string];
     expect(mergeRe.split(cut).length, 'the cut occurs once in GH_MERGE_RE').toBe(2);
-    const headEnd = wsRe.indexOf('ccd[ \t]+ws-add');
+    const headEnd = wsRe.indexOf('(ccd|ovd)[ \t]+ws-add');   // both of ccd's names (rebrand phase 3)
     expect(headEnd, 'the verb tail follows the head').toBeGreaterThan(0);
     expect(mergeRe.startsWith(wsRe.slice(0, headEnd)), 'CCD_WSADD_RE\'s head is GH_MERGE_RE\'s, character for character').toBe(true);
     const verdicts = (cmds: string[]): boolean[] =>
       run('for c in "$@"; do if [[ "$c" =~ $CCD_WSADD_RE ]]; then echo 1; else echo 0; fi; done', ...cmds).trim().split('\n').map((x) => x === '1');
     const yes = ['ccd ws-add x', 'HOME=/tmp/x ccd ws-add x', 'env ccd ws-add x', 'echo ok; ccd ws-add x', 'x=$(ccd ws-add y)',
-      'timeout 60 ccd ws-add x', '~/.local/bin/ccd ws-add x', 'ccd ws-add;echo', 'ccd\tws-add'];
-    const no = ['ccd ws-addx', 'echo ccd ws-add', 'xccd ws-add', 'ccd ws-list', 'ccd ws-ad', 'gh pr merge 42'];
+      'timeout 60 ccd ws-add x', '~/.local/bin/ccd ws-add x', 'ccd ws-add;echo', 'ccd\tws-add',
+      'ovd ws-add x', 'env ovd ws-add x', '~/.local/bin/ovd ws-add x'];   // ccd's second name (rebrand phase 3)
+    const no = ['ccd ws-addx', 'echo ccd ws-add', 'xccd ws-add', 'ccd ws-list', 'ccd ws-ad', 'gh pr merge 42', 'xovd ws-add', 'ovd ws-list'];
     expect(verdicts(yes), `matched: ${yes.join(' | ')}`).toEqual(yes.map(() => true));
     expect(verdicts(no), `matched: ${no.join(' | ')}`).toEqual(no.map(() => false));
   });
 
   it('the deny file layer: CHILD_DENY_RULES names `ccd ws-add`, so Claude Code\'s own matcher stops the plain form too', () => {
     expect(CHILD_DENY_RULES).toContain('Bash(ccd ws-add:*)');
+    expect(CHILD_DENY_RULES).toContain('Bash(ovd ws-add:*)');
   });
 
   describe('the arm\'s budget', () => {

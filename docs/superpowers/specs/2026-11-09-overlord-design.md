@@ -18,11 +18,16 @@
   coordinator to the Overlord, which are pause (the brake), lifting a review cap, stopping or abandoning a run, and
   dispatch-cap changes (§2, §7.1.1, Table B10). The same day the operator gave R23: an autonomy mode the operator can
   put the Overlord into, in which it makes all but the most critical decisions on Waiting on you itself, and the
-  Overlord's power to grant a coordinator autonomy and take it away (§2, §7.5.1, Table B11). This is the hardened
+  Overlord's power to grant a coordinator autonomy and take it away (§2, §7.5.1, Table B11). On 2026-12-02 the operator
+  steered that the Overlord must start by itself: §3.2.1 adds C83 to C87, the server's start lane on a consent given
+  once, and amends §2's R7 and R9, §3.1, §3.2, §3.4, §4, §6.4, §7.6, §11, §13, §14, §16 and invariant I11 (proposed
+  with that revision's pull request). This is the hardened
   edition of rev 8: an outside review's calls H1 to H39 are folded in, so that each
   mechanism is stated once, as it now is. A builder's check was applied to rev 8 by its author. This edition was then
   checked in nine ways: a builder's check in four slices, its closed vocabularies and state machines, its names and
-  numbers, its claims about the tree, and a red team. Their findings are folded in.
+  numbers, its claims about the tree, and a red team. Their findings are folded in. On 2026-12-03 the operator gave
+  R24: the Overlord informs itself, reading ccrc's own documents and rows through reader doors and the public web
+  through a research lane outside its body (§2, §3.9, Table B12).
 - **Programme:** Overlord (slug `overlord`)
 - **Owner:** the Overlord programme's coordinator
 - **Issue:** #2491
@@ -36,11 +41,14 @@
 This document defines no D-numbers. The programme's plan allocates them when its run opens. There are three series of
 numbered decisions, and the operator can approve or overturn each one by number:
 - **R1 to R23** are the operator's rulings (§2).
-- **C1 to C82** are the author's calls. §13 restates each one as it now stands. C61 to C69 carry R20, C70 carries
-  R21, C71 to C76 carry the approvals direction of 2026-11-18, C77 to C79 carry R22, and C80 to C82 carry R23.
+- **C1 to C87** are the author's calls. §13 restates each one as it now stands. C61 to C69 carry R20, C70 carries
+  R21, C71 to C76 carry the approvals direction of 2026-11-18, C77 to C79 carry R22, C80 to C82 carry R23, and C83 to
+  C87 carry the steer of 2026-12-02 that it starts by itself.
 - **H1 to H39** are the hardening review's calls (§13.1). They have a series of their own, so that they never collide
   with the R and C series while the author keeps writing. Appendix A says what each one changed in rev 8.
 - **H40 to H45** follow from R16 and R17 (§6.9, §13.1). Appendix B gives the reason for each.
+- **R24, and C88 to C95,** carry the operator's direction of 2026-12-03 that the Overlord can inform itself (§2,
+  §3.9, Appendix B, Table B12).
 
 ## In short
 
@@ -66,7 +74,9 @@ go to the Overlord, and higher-level decisions stay with the operator. The opera
 you that the Overlord could answer, and the answers they are unsure of, which train it and grant nothing (R21). It may
 apply the brake, give a run one more review round, and interrupt, abandon or reclaim runs on a reason the server
 measures, and it proposes dispatch-cap changes (R22). The operator can put it into an autonomy mode in which it makes
-all but the most critical decisions itself, and it can give a coordinator that autonomy and take it away (R23). The
+all but the most critical decisions itself, and it can give a coordinator that autonomy and take it away (R23). It
+informs itself: it reads ccrc's own documents and rows directly, and asks the public web through a research lane
+outside its body, which holds nothing private and returns a record the server checks (R24). The
 operator also gave the hardening review three directions: build it so that it runs in containers soon, use a decision
 model for the yes-or-no questions that code cannot decide, and do not fence whole accounts off for it.
 
@@ -81,7 +91,8 @@ model for the yes-or-no questions that code cannot decide, and do not fence whol
   least two that can serve it. Nothing is reserved: other sessions keep using every account in those pools. ccd's own
   model fallback decides when Fable cannot be served (§3.4).
 - **Brain work only.** It understands, decides, routes, answers and follows up. It has no editing tool, no shell and no
-  web tool. Execution goes down the chain as an outcome, never as a method (§3.5).
+  web tool of its own: a question the public web can answer goes to a research lane outside its body (§3.9).
+  Execution goes down the chain as an outcome, never as a method (§3.5).
 - **Built for containers.** Everything it needs at launch is one profile. It reaches ccrc only through typed doors, and
   the server reaches it through one port. No authority or switch lives in a file on a fleet host (§3.6).
 - **Three kinds of decision.** Code decides what rows can decide. A decision model answers typed questions that code
@@ -123,7 +134,8 @@ model for the yes-or-no questions that code cannot decide, and do not fence whol
   permits (H17).
 - **It had every property an agent should not hold together:** untrusted input, private data and the power to act.
   Now its readers have no shell and return typed fields, it has no web tools, Claude Code's own peer channels are
-  closed, and its text is checked on the way out (H9, H10).
+  closed, and its text is checked on the way out (H9, H10). R24 (2026-12-03) keeps that split and gives the web to a
+  body that holds neither of the other two (§3.9).
 - **A wedged or absent Overlord could stall the fleet.** A measured readiness word, a breaker and an admission test
   decide whether a hold is taken at all (H19, H20).
 - **A restore could revive a revoked grant.** Authority changes are journalled outside every snapshot, with a witness
@@ -142,9 +154,11 @@ model for the yes-or-no questions that code cannot decide, and do not fence whol
   proposals, generations, notes, timers, drills, practice entries, responses, the one sequence and the portfolio;
 - one private store, for the operator's messages and the operator model;
 - three journals that no backup carries: authority, acts and privacy;
-- one role table with a launch profile for each role;
-- seven ports: the session's host, the caller's identity, a decision model, a policy check, and the clock, the
-  scheduler and chance;
+- one role table with a launch profile for each role, the `researcher` row among them (R24);
+- nine ports: the session's host, the caller's identity, a decision model, a policy check, the clock, the scheduler
+  and chance, and for research the research host and the page fetcher (R24, §3.9);
+- one research lane: a dedicated project, `overlord-research`, with two research slots, and the server's own page
+  fetcher, run as a child process (R24, §3.9);
 - one console place, which is the home.
 
 A new feature prefers a mechanism the product owns and any agent harness can use over a surface only one harness has
@@ -269,13 +283,13 @@ in each row states the mechanism once.
 | R4 | **Surface.** Inside ccrc first and foremost. Mobile push, Telegram and Discord come later and are out of scope | An Overlord place in the console: its chat, its requests, the decision queue and its log. Pushes keep today's web push, through the one notice funnel and an attention budget the operator sets. No new channel (§4) |
 | R5 | **Spawning.** Think of it as the operator. It uses ccrc's own tooling the way the operator does, possibly with some extras. Spell out which extras, and why each one is needed | Overlord doors that check and log every act, beside the operator's own. Six extras: read the board, answer within §7, relay, start a coordinator for an operator request, re-kick the same session, and propose a retirement. R22 adds four (E7 to E10). A list of what it does not get (§8) |
 | R6 | **Audit.** A log of everything it relayed, decided and started. Not every item can be reversed, so the log marks which items can be overturned and which cannot | One table, `overlord_acts`, and an act journal outside every snapshot, written intent first. An effect outside the database is written `pending` first and settled by measuring. Reversibility comes from the act kind, and whether an act can still be undone is measured when asked. Overturns go through the one correction door, told apart from `superseded` and `concurred` (§10) |
-| R7 | **One and only one Overlord** (the operator, 2026-11-09, after rev 1) | A singleton designation row with a term, one per ccrc server. Only the operator's step-up door designates or rebinds, and a rebind needs the old body measured gone. Every write carries the term, the generation and that generation's act key, so an old body or a copy is refused. The replay body is never designated and holds no door that acts (§3.1) |
+| R7 | **One and only one Overlord** (the operator, 2026-11-09, after rev 1) | A singleton designation row with a term, one per ccrc server. Only the operator designates or rebinds: by their step-up door, or, since 2026-12-02, by the server's start lane under the consent they confirmed once behind the step-up (C83, C84). A rebind needs the old body measured gone. Every write carries the term, the generation and that generation's act key, so an old body or a copy is refused. The replay body is never designated and holds no door that acts (§3.1) |
 | R8 | **Live a very long time** (the operator, 2026-11-09, after rev 1): no memory loss or the other known problems of long-running sessions; use every context, compaction and history technique ccrc has, and research more | One Overlord, many generations. The server renews its context from canonical rows, through a state machine with deadlines, a receipt and a fence. An anchor and a card re-anchor every start. Closed-book probes prove recall, and an outside judge audits judgement. Nothing it must keep lives only in its context (§3.3) |
 | R19 | **Renewals the operator does not feel** (the operator, 2026-11-12, placed beside R8, which it amends): "[one] concern is that account swaps interrupting work/conversations may not feel great? also, conversation continuity is important to the use[r], can we work around renewals to minimise impact on user/usability? I doubt anyone will want to repeat things twice". The operator accepted the proposal that followed, except a control for saying "I already said this": "the user can just say / imply that" | A soft renewal waits for a break in the conversation, never for a clock, and is spent early while the operator is away. The checkpoint carries the current thread word for word. A probe after every renewal asks for the thread. A hard renewal lets the turn in progress finish, and the next generation continues the thread. In the chat a renewal is only the quiet divider. A repeat the operator had to make is counted from their own words, never from a control. A Setting chooses "when I'm away" (the default) or "on schedule" (§3.3.2, §3.3.5, §3.3.11, §4, Appendix B) |
-| R9 | **The Overlord is the home screen** (the operator, 2026-11-09, after rev 2, answering Q1), with a button in the top menu to navigate to it | The console's root renders what `homePlace` answers: the Overlord whenever one is designated and the operator's rung is not `off`. It is first in the one places list, and the wordmark leads home. The Fleet keeps its own path. The place shows the readiness word and where questions go meanwhile (§4) |
+| R9 | **The Overlord is the home screen** (the operator, 2026-11-09, after rev 2, answering Q1), with a button in the top menu to navigate to it | The console's root renders what `homePlace` answers: the Overlord whenever one is designated, or the start consent is on with nothing bound (§3.2.1, amended 2026-12-02), and the operator's rung is not `off`. It is first in the one places list, and the wordmark leads home. The Fleet keeps its own path. The place shows the readiness word and where questions go meanwhile (§4) |
 | R10 | **It can read everything and anything** (the operator, 2026-11-09, after rev 2, answering Q2) | Every read the console has, plus every project's history in full, through its read doors. Every read leaves a ledger line, and the operator-model read serves only the top entries for a query. Credential stores stay closed (C47). What it reads is content: it informs and never instructs (§3.8) |
 | R11 | **It oversees every project at once** (the operator, 2026-11-09, after rev 2): it never moves from one project to another; it is omniscient within the operator's ccrc environment | No move between projects. Its session runs in the dedicated `overlord` project, which only holds its pane. Replacing a lost session is a rebind inside that project (§3.1, C3) |
-| R12 | **Brain work, not execution** (the operator, 2026-11-09, after rev 3): much like the operator, it is focused on brain work; execution is always handed down the chain to coordinators, who deal with it as they deem necessary | Its launch profile gives it no command tool, no editing tool, no web tool and no workflow tool: only its doors, served by the door process. The sandbox check measures that absence at every start. The server refuses it on run-open and on every write lane that is not its own. It hands work down as an outcome, never a method (§3.5, C48) |
+| R12 | **Brain work, not execution** (the operator, 2026-11-09, after rev 3): much like the operator, it is focused on brain work; execution is always handed down the chain to coordinators, who deal with it as they deem necessary | Its launch profile gives it no command tool, no editing tool, no web tool and no workflow tool: only its doors, served by the door process. The sandbox check measures that absence at every start. The server refuses it on run-open and on every write lane that is not its own. It hands work down as an outcome, never a method (§3.5, C48). Since R24 looking things up is brain work too: a question the public web can answer goes to a research lane outside its body, and only work that runs, needs a credential or reads private data beside the web goes down (§3.9) |
 | R13 | **Coordinators too** (the operator, 2026-11-09, after rev 4): the gaps the research measured (a roll and a wake resume the same conversation, a bare `/compact`, an empty card for a session with no runs, recall barely used, the replay quiz never run) must be fixed for coordinators, not just the Overlord | One role vocabulary and one generations table for every long-lived role. Coordinators get renewal, the receipt, the anchor, a card that is never empty, append-only notes, role compaction instructions, recall steering and probes. Their doors stay as today. It ships first, in W1a (§3.3.9) |
 | R14 | **Robust across accounts** (the operator, 2026-11-09, after rev 6): the Overlord survives account swaps and account limits, and is never limited to one Claude account | At least two accounts that can serve it, or no designation, counted inside the pools the operator names for it (R18). Those accounts serve it on the designated class first, and on Opus next. ccd owns the model fallback. It moves at a renewal, before a load line bites. The operator's messages are server rows, so a swap loses none (§3.4, C56, C57) |
 | R18 | **Account pools, not reserved accounts** (the operator, 2026-11-12, placed beside R14, which it amends): "I don't think I want to reserve any accounts specifically for overlord, what I'd like to do instead, is identify which account pools overlord may use accounts from. That provides the right balance." And: "the account pools is a change I want to make to overlord's design" | The operator names the set of account pools the Overlord may draw accounts from: a field of the designation, written only by the operator's session-gated doors. The set is the session's side of the one pool rule, widened from one name to a set and carried to ccd on the Overlord's route record. Untagged accounts serve it only when the set says so, and an empty set serves nothing. Nothing is reserved and nothing is fenced off: other sessions keep using every account in those pools as they do today, and its Fable meets the one Fable ceiling, shared with them. It amends C46, C56, C57, H16, Table 2b's "Accounts" direction and ruling 7 (§3.4, Appendix B) |
@@ -286,6 +300,7 @@ in each row states the mechanism once.
 | R21 | **Details to the Overlord, and two marks to train it** (the operator, 2026-11-15, in five sentences): "The point of overlord is to make many routine decisions for the operator. I'd like you to add a checkbox to 'waiting on you' that I can tick in order to help train what kinds of questions overlord should answer on my behalf." "Ok keep in mind that for many questions I'm asked I have low confidence in my answer and overlord would decide better." "I want to delegate details to overlord and higher level stuff stays with me." "The low confidence questions are ones where we're taking about specific implementation detail low level." "I can answer outcomes and tech direction questions, for sure, but I don't want to be answering every tech detail question if overlord confidence is high." | Details, the routine answers of class none, go to the Overlord, and higher-level decisions stay with the operator. Two boxes on each question row of Waiting on you the operator was shown, open or recently cleared: "The Overlord could answer this" and "I'm not sure of my answer". Each is one reversible value a row, every change kept. They grant nothing and are never answers. An answer marked unsure is no yardstick: never a hit, a miss or an agreeing blind answer. Both are gathered from W1, before any Overlord exists. The last sentence became a proposal, which the operator approved as written on 2026-11-16 (item 345): tech detail earned on measured outcomes and gated by calibrated confidence (§9.2.1, §9.5.1, C70, Appendix B) |
 | R22 | **The brakes, review rounds, run acts and the dispatch cap** (the operator, 2026-11-19, in the Overlord's own chat). Asked which of four kinds to add to the Overlord's acts, "pause, the brake", "lifting a review cap", "stopping or abandoning a run" and "dispatch-cap changes", the operator chose all four | Eight act kinds join the catalogue (§7.1.1, Table 7.1b). The Overlord may raise the coordination pause, or a narrower pause on one programme's starts, at `advise` and `full`, and may lift only a pause it raised itself, only at `full`. It may give a work run one more review round when that run's coordinator asked and the findings are being fixed. It may interrupt a programme's session, abandon a run and reclaim a programme whose coordinator is gone, as one-tap proposals at `advise`, and at `full` only on a reason the server measures again in the act's own transaction. Changing the dispatch cap stays a proposal for one tap at every rung, because it moves spend. Each kind rides a door that exists, extended where §7.1.1 says: a programme scope and a stamp on the pause door, and a one-round write through the review-cap store. None runs a destructive verb, and retiring stays `propose-retire`. The ruling relaxes D-8126's operator-only list for one kind, `reclaim-run` (O4), and for no other (C77 to C79, Appendix B) |
 | R23 | **Autonomy mode, and autonomy for coordinators** (the operator, 2026-11-19, in the Overlord's own chat): "Can add to overlord ability to grant autonomy mode to coordinators and also ability to take it away and ability for operator to put overlord into autonomy mode which enables [it] to make all but the most critical decisions in 'needs you' on it's own" | A fifth rung, `autonomous`, above `full`: the operator raises it behind the step-up and lowers it with one tap. There every kind of answer is armed and the rung covers an answer to an item whose effect and whole effective class are off the critical list, with no grant per effect (never an ask's answer; for `answer-approval` a deny only), while every check a grant's answer meets still runs, staging under attribution included, and every answer keeps its act row, brief, prediction and scoring. While the operator's rung is `autonomous`, an overturn, any latch, a missed drill or a generation entering `degraded` latches it down to `full` until the operator clears that latch. One L0 critical list stays the operator's at every rung, pinned against D-8126. The Overlord grants and revokes a coordinator's autonomy, never wider than its own live rung and checks and never over the critical list: a granted coordinator decides its own decide-items, never its own spec's approval, and records each as a decided-alone call before acting. The coordinator skill gains a clause (C80 to C82, §7.5.1, Appendix B) |
+| R24 | **Inform itself** (the operator, 2026-12-03, approving the auto-start design on item 891, of In short's line on how H9 and H10 split untrusted input, private data and the power to act): "can we ensure we relax any restrictions here that limit Overlord's usefulness? No ability to do any web search and no tools access seems highly limiting? While Overlord writes not code, it should still be able to carry out the tasks necessary to inform itself sufficiently and have sufficient data to make important decisions etc..?" | The split stays, and each property lives in one place. A research lane reads the public web for it: a body outside its own, of a new role, with the provider's web search and three doors, no private data and no door that acts, a fresh conversation for each question. Its question is typed, capped and checked by the server on the way out. Every page is fetched by the server, behind an address rule that keeps the fleet's own hosts, private repositories and anything behind a sign-in out of reach. Its record is a declared shape the server checks, quoted spans against the pages it fetched. Reader doors over the existing readers give it ccrc's documents, items, programme stories and the landing line. Running, credentials and private data read beside the web still go down the chain. It ships in shadow, under a daily budget, and the operator sees every question (C88 to C95, §3.9, Appendix B) |
 
 *Table 2a. The operator's rulings, and the design each one became.*
 
@@ -359,15 +374,24 @@ one beside it.
   next generation carries the raised term.
 - **No second start.** "Start the Overlord" is offered only while no session is bound to the row. While a session is
   bound or pending, the door refuses `overlord-exists` and names it, and the console shows **Open the Overlord**
-  instead.
-- **No Overlord from below.** Designation is the operator's door only, so no session can make itself the Overlord.
+  instead. The start lane (C83) starts only while no session is bound or pending, by the same check.
+- **No Overlord from below.** Designation is the operator's: their door, or the server's start lane acting on the
+  consent they gave once (C83, C84; amended 2026-12-02, the operator's steer in §3.2.1). No session can make itself the
+  Overlord.
+  - The start lane is a server lane, not a session, and it has no door. No route, box-token lane, mail, ask or ccd verb
+    asks it to start. Its inputs are C83's one list. The consent, which alone lets it start, is written only by the
+    operator's session-gated door behind a step-up. No session writes the consent, the designation, sign-in, the
+    authority journal or the roster's accounts. One input a session can move: the Overlord programme's coordinator may
+    set the three lanes of row 7 live through its box-token door once the replay quiz's baseline exists
+    (`POST /api/continuity/quiz-baseline/live`). That lifts a shadow hold. It starts nothing, chooses no class or set,
+    and gives no consent.
   - The start door (E4) refuses a kickoff that names the `ccrc-overlord` skill, and a coordinator's dispatch never
     carries it. So the Overlord can never spawn a sub-Overlord, and a coordinator can never become one.
   - Only the `overlord` launch profile enables the skill (§3.6). Outside the designated session it refuses to act: its
     first step checks `GET /api/overlord/board`, which answers 403 to anyone else.
 - **No Overlord that is also something else.** The designated session claims no runs (C4) and cannot be dispatched as a
   child. No door designates a session that already runs: the start and rebind doors create the session they bind
-  (§3.2). So the bound session has never claimed a run or carried a `.child` marker.
+  (§3.2), and so does the start lane through the same steps (§3.2.1). So the bound session has never claimed a run or carried a `.child` marker.
 - **Look-alike roles are not Overlords.** The replay body and the auditor run from launch profiles of their own (§9.5).
   Each is a row its own lane wrote, which `roleOf` reads as `replay` or `auditor`. Neither is designated, and neither
   holds a door that acts.
@@ -378,7 +402,8 @@ one beside it.
   - A restart keeps the same session id, so almost every recovery needs no rebind. The restart starts a new generation
     from the card (§3.3.1).
   - Only when the session itself is gone (a lost workspace) does the operator's **Rebind the Overlord** door create a
-    replacement session and point the one row at it.
+    replacement session and point the one row at it. Under the consent the start lane does the same, never forced
+    (C87).
   - The door refuses `overlord-body-alive` unless the old session measures dead or absent from the registry, by the
     reclaim door's own re-measurement. The operator may instead force it behind a step-up, which stops the old session
     first.
@@ -423,7 +448,8 @@ is one call, by number, so the operator can approve or overturn it.
   - **Nothing lives only in its head.** Nothing the design needs lives only in the session or on its disk (A12). A stop
     is an early renewal: the next start mints a generation and reads the card (§3.3.1).
 - **C2. Designated once, by the operator.** The singleton row, `overlord_designation`, names the session that is the
-  Overlord's body (C2, H3, H12, H28).
+  Overlord's body (C2, H3, H12, H28). Since 2026-12-02 the server's start lane also designates, on the consent the
+  operator gave once, through the same steps and writers (§3.2.1).
   - **It binds the session id, not a `.uuid`.** A `/clear` and a fork rotate a session's uuid (`_sync_uuid`). Whether a
     compaction does is disputed inside the tree's own comments, so W0 measures it. A binding to the session id is right
     either way.
@@ -436,7 +462,9 @@ is one call, by number, so the operator can approve or overturn it.
   - **Its writers are the designate, rebind and retire doors, the Settings model row, the Settings account-set row,
     and Confirm the restore**, which
     raises the term and takes the stricter of the row and the authority journal (§7.6). The renewal lane writes it in
-    one case only: it fails a `pending` binding whose deadline passed (below). Each of the three doors is
+    four cases: it fails a `pending` binding whose deadline passed (below), it re-settles a pending start whose report
+    it holds, it retries a stop that failed, and its start arm (§3.2.1, C83) runs the designate, rebind and restart steps, designate and rebind under the consent actor
+    (C84), through the same writers. Each of the three doors is
     a session-gated operator door with a step-up. The Settings model row writes the model class. Selecting `fable`
     there keeps the step-up, and selecting `opus` needs none (§3.4). The Settings account-set row writes the set.
     Widening it keeps the step-up, and narrowing it needs none (C46).
@@ -448,13 +476,22 @@ is one call, by number, so the operator can approve or overturn it.
     (§3.1). Retire also stops the retired body and any pending one, and keeps their workspaces: it puts them on the
     row's list of stops owed in its own transaction and drains it, a stop that fails stays owed (the answer says
     `stopped: false`), and a stop that finds no such session reads as stopped. Retire on a row with no session bound, or
-    with no row, answers `ok` with `changed: false` and writes nothing. Retire on a pending-only row cancels the
-    attempt, raises no term and appends no authority record. Restart and rebind with no live binding, and the Settings
+    with no row, answers `ok` with `changed: false` and writes nothing to the designation row, save draining stops an earlier attempt
+    still owes. Retire on a pending-only
+    row cancels the attempt, raises no term and appends no designation record. Since the start lane (§3.2.1, C84),
+    Retire also turns the start consent off and appends its `authority-consent` `off` record, in its own transaction,
+    in every one of these states. It is a no-op only when the consent is already off and nothing is bound or pending.
+    One arm writes nothing: while the journal is not coherent the append answers row-only, and on a box with no consent
+    row yet the consent's writer then writes no row, so no authority row stands with no record behind it (review 4831
+    F2). The consent still reads `unconfirmed` there, which starts nothing.
+    Restart and rebind with no live binding, and the Settings
     doors with no row, answer `not-found` (the designation plan, questions 4 and 8). No door designates a session that
     already runs.
   - **These doors reuse the account gate** with its step-up (`server/src/accounts/gate.ts#createAccountGate`), and
     record the gate's own actor on the row. That gate refuses `auth-off` where sign-in is not armed. So a box with
-    sign-in dark has no Overlord: there, a "session-gated" door would be open to any local process.
+    sign-in dark has no Overlord: there, a "session-gated" door would be open to any local process. The start lane is
+    the one path that is not a door. It writes designate and rebind under the consent actor, which only a consent
+    confirmed behind this gate's step-up can mint (C84), so a box with sign-in dark has no Overlord there either.
   - **Designation is two steps.** The designate and rebind doors create the session and write the row as `pending`
     in one door. `roleOf` reads a pending row as `overlord`, so the session's first launch already has the `overlord`
     launch profile and it never runs as `plain`. The sandbox check runs on that first start (§3.6). The row goes
@@ -529,7 +566,8 @@ is one call, by number, so the operator can approve or overturn it.
     history store's "across projects: never" stays true for every session but the Overlord.
   - **It reads through readers.** A reader is the Overlord's only subagent type. It has one read tool, served by the
     door process, which carries the Overlord's identity. A reader of untrusted text returns a typed record, never free
-    prose (§3.8).
+    prose (§3.8). The console's reads it lacks today are C94's reader doors, and what lies outside the install it asks
+    of the research lane (§3.9).
   - **Reads are not acts.** A read changes nothing. It needs no grant, is allowed at every rung from `chat` up, and
     writes no act row (§7.1). The inbox and `messages` reads are fenced, as the card's recording page is: they present
     the act key, so a caller that forges the Overlord's attribution without the live generation's key is refused
@@ -538,7 +576,11 @@ is one call, by number, so the operator can approve or overturn it.
     can reach through the read tool, the board and the history door, are not fenced: they are attributed reads, not
     proven ones. The reader's identity on such a read is attribution, not authentication, so a forged caller can spend
     the ceiling and add attributed ledger lines, and gets no new text
-    (`history-and-board-reads-attributed-not-proven`).
+    (`history-and-board-reads-attributed-not-proven`). C94's reader doors are unfenced the same way, and two of them
+    give a forger more than that: the one-item read serves held items the console's own read hides, and the
+    programme-story read serves any programme's story, where the box token today reads only its bound coordinator's.
+    That attributed text, bounded by the read ledger and each door's ceiling, is an accepted residual of C94, named in
+    Table 3.8a's "Identity abuse" row (§3.9).
   - **Every read leaves a ledger line (H10).** Each read door appends one line to the read ledger in the private store:
     the door, the scope, the count, the generation and the reading session's turn state. Rate ceilings apply (Table 11.5b).
     A read with no turn behind it is counted: its turn state is null, which has one meaning, a read by the operator's
@@ -640,6 +682,407 @@ is one call, by number, so the operator can approve or overturn it.
     (§7.1.1, C77). Every other unpause is the
     operator's. It learns the state of every brake from the board (C10), never from a file. Every change of the
     ladder or engagement is written to the authority journal (§7.6).
+
+#### 3.2.1 It starts by itself (amended 2026-12-02)
+
+The operator, 2026-12-02: "So I'm confused as the overlord session seems difficult to actually start. I'd say it has to
+start automatically." The same evening they ruled that the Throne Room is the session and that Start, Open, Rebind,
+Restart and the ladder move to Settings › The Overlord (wave 299, #4072). This section turns the steer into calls C83
+to C87.
+
+**What it changes, plainly.** The operator's standing consent, confirmed once behind the step-up and journalled, stands
+in for the step-up at each start. That is what "it has to start automatically" means. It amends one invariant of this
+design, I11 ("Authority widens only by the operator"). Three widenings, and nothing else, may also happen under that
+consent, in the start lane's transactions: designate, rebind, and setting live, once each, the lanes the operator ticked on the
+consent's confirm (C84, C85, Table 11.7a). Waiting on you asks the operator for that change on its own. No rule of the
+repository's SAFETY list relaxes. Every other gate that exists for safety stays a gate, the replay
+quiz's baseline among them (C85).
+
+The dependence it adds on the coding harness is none new. The lane composes the session create ccd already owns, and
+the one Claude Code fact it rides, the sandbox check's start report, is the one the operator's Start rides today.
+
+Table 3.2a is why it seems difficult. It lists every check Start makes, in the door's order: the account gate, then
+`server/src/coord/overlordRoutes.ts`'s authority check, then
+`server/src/coord/overlordDesignation.ts#designateVerdict`, then the settle step. The lanes' own baseline gate is the Shadow
+lanes door's. It was measured read-only at `main` `a30607b232` on 2026-12-02. "Reference fleet" is what a fleet session
+could measure; a row a session cannot read says so.
+
+| # | Gate (its refusal) | Fresh install | Reference fleet today | By hand today | Under the start lane |
+|---|---|---|---|---|---|
+| 1 | Sign-in armed, over HTTPS, signed in (`auth-off`, `insecure-origin`, `unauthenticated`) | Refuses: sign-in ships off | Armed (recorded 2026-11-09; the auth read is session-gated) | `ccrc auth on` in their own terminal, then a passkey | **Stays the operator's.** Waits: "Sign-in is off", to Settings › Security |
+| 2 | A recent step-up (`step-up-required`) | Asks at a Start, unless one was given in the last five minutes | The same | Confirm it's you | **Goes.** The consent actor replaces it, for designate, rebind and the ticked lanes only (C84) |
+| 3 | The authority journal coherent (`authority-rolled-back`, `journal-unreadable`) | Passes | Not readable from a session | Confirm the restore (§7.6) | **Stays the operator's.** Waits, to the Confirm the restore banner |
+| 4 | No session bound or pending (`overlord-exists`) | Passes | Passes: no session of the `overlord` project is in the registry | Nothing | The lane's precondition, never a wait |
+| 5 | ccd's eight words, `continuity-v1`, and the history op in remote mode (`capability-missing`) | Passes on a current release | Passes: the fleet box's installed build carries the eight words and the agent's history op, and the server's caps carry `continuity-v1` and `overlord-v1` | Update the boxes | **Waits**, to the Updates card. Moving a build stays the operator's |
+| 6 | The two boxes on one build (`launch-profile-unmet`) | Passes on one box; two boxes must agree | Not readable from a session (`GET /api/updates`) | Roll out until they agree | **Waits**, to the Updates card |
+| 7 | `continuity`, `launch-profile` and `anchor-slot` live (`overlord-lanes-unarmed`). Setting any of them live is refused `baseline-missing` until the replay quiz's baseline is confirmed (`server/src/coord/laneArm.ts`) | Refuses: all three are seeded `shadow`; `live` needs sign-in and the baseline. A fresh install has no baseline: the quiz first needs recorded sessions in the history store and an account with room, then one good run, at one of its four slots a day (up to about six hours), or the next ISO week after a failed week | `anchor-slot` reads live (the card door answers a session's anchor), so a baseline was confirmed here once; whether it still stands (not withdrawn) is not readable from a session. `launch-profile` reads shadow by its effect: no session's applied route carries a launch profile. `continuity` is not readable from a session | Wait for the baseline, then up to three taps on the Shadow lanes card (Settings › Debug) | **Waits for the baseline**, which the product makes itself (C85): from one slot when healthy to days on a fresh install, and up to a week after a set-back to shadow. Then the start lane **sets live the lanes the operator ticked** on the consent's confirm and not yet spent, under the consent actor, through its own lane-arm decider and that decider's baseline rule |
+| 8 | A class and an account set the grammar can spell (`bad-request`) | The Start form asks | The Start form asks | Pick a class and tick pools | **Proposed by the product**, confirmed once at the consent (C84). An empty set is not refused here: it counts zero, so row 9 refuses it (`overlord-single-account`) |
+| 9 | Two accounts that can serve it (`overlord-single-account`) | Refuses on a one-account install | Passes on the roster: well over two Anthropic accounts can be homed; their servability is not readable from a session | Sign in a second account | **Stays the operator's** (credentials and spend). Waits, to the Accounts screen |
+| 10 | The sandbox check at the first start (`overlord-sandbox-unmet`, recorded after `pending`) | Unmeasured: no body has started | Unmeasured: no body has started | Start again; a failed body stays stopped | **The product's own measure.** Retried on the back-off (C86) |
+
+*Table 3.2a. What Start asks today, and what the start lane does with each gate. On a fresh install, up to eight acts
+by hand in five places, and a wait for the quiz's first baseline, before a body exists.*
+
+```mermaid
+stateDiagram-v2
+  [*] --> Off
+  Off --> Waiting: the operator confirms the consent (step-up), with nothing bound
+  Off --> Live: the consent is confirmed with a body bound and not measured gone
+  Off --> Recovering: the consent is confirmed with a body bound and measured gone (C87)
+  Waiting --> Starting: every gate passes (row pending)
+  Waiting --> Waiting: a gate refuses (its word and its card)
+  Starting --> Live: the sandbox check passes and go-live finds the consent on
+  Starting --> BackOff: a first or second failed start
+  BackOff --> Waiting: after 5 min, then after 30 min
+  Starting --> Failed: a third failed start, or the day's ceiling (one push)
+  Failed --> Waiting: the digest changes (not after either stop), or Try again, with nothing bound
+  Failed --> Recovering: the digest changes (not after either stop), or Try again, with a body bound
+  Live --> Recovering: the body measures stopped, asleep, dead or absent (C87)
+  Recovering --> Live: restarted, or rebound and checked
+  Recovering --> Recovering: a first or second failed start, tried again after 5 min, then 30 min
+  Recovering --> Failed: a third failed start, the day's ceiling, or a seventh restart or rebind in 24 hours (one push)
+  Waiting --> Off: Retire, or the switch off
+  Starting --> Off: Retire, or the switch off, ends the attempt
+  BackOff --> Off: Retire, or the switch off
+  Failed --> Off: Retire, or the switch off
+  Live --> Off: Retire, or the switch off
+  Recovering --> Off: Retire, or the switch off
+```
+
+*Figure 14. The start lane. Waiting creates no session and spends nothing; Starting and Recovering do. A body stays
+bound while it recovers, so recovery never passes through Waiting's "nothing bound" check. A failed start is a start
+that fails, or a body that dies before it has stayed live for 2 hours (C86); the third in 24 hours stops the lane until
+Try again or Retire. The lane also makes at most six restarts and rebinds in any 24 hours, including after a body that
+lived 2 hours; the seventh is refused and stops the lane the same way. A changed digest never lifts either
+stop. Off means the lane acts on nothing. After Retire
+nothing is bound; after the switch off, a bound body keeps running, and nothing restarts it when it stops.*
+
+- **C83. The server's start lane starts it, and keeps it running.** The start lane is one new arm of the renewal lane
+  (C3, L4), which already sweeps the designation, fails a pending binding past its deadline and renews the body, so no
+  new poller joins. It asks one pure decider, `autoStartVerdict` (L1).
+  - **Its inputs, one list.** The consent record (C84); sign-in's state; the authority journal's coherence; the
+    designation read; the lane-arm views and the quiz baseline read; the server's capability words, the fleet node's
+    ccd words and agent ops, and the build agreement, as the designate door reads them; the account facts,
+    which the server's own readers build from the roster and the fleet box's limit files; and the pool-answer probe.
+  - **The probe is an optional input.** It is the one input that asks the fleet box: `ccd pool-answer` against a fresh
+    id, as the designate door asks it. `createSteps` reads a probe that was not run as `capability-missing`. The lane's
+    verdict therefore takes the probe as optional: with every other gate passing and no fresh answer it reads
+    `probe-due`, never `capability-missing`. The lane then asks, and decides on the answer at its next pass. It asks at
+    most once a minute; the time it last asked is a column of `overlord_autostart`, so the lane's 30-second sweep
+    and a server restart both keep that bound.
+  - **What it does.** When the server advertises `overlord-v1`, the consent is on and confirmed, no session is bound or
+    pending, and every gate of Table 3.2a passes, it runs the designate door's own steps: `createSteps`, the pending
+    write and the create, through the designation module's writers, never a second writer of the row. The create's steps
+    leave the route's closure for a module that the door and the lane both call. It uses the row's class and set, or the
+    consent's on a row never designated.
+  - **Whose act it is.** The writers record the consent actor (C84), which names the consent record and the operator
+    who confirmed it.
+  - **Two points, both under the consent actor.** A designate's widening records land at two points, as the door's do
+    today. The pending write appends the account-set and model-class records (a rebind appends none there). Go-live, in
+    the settle step's own transaction, appends the `authority-designate` or `authority-rebind` record. Both are made
+    under the consent actor, and both re-read the consent first.
+  - **Go-live re-checks.** The settle step reads the consent again inside its own hold. When the consent is off, the
+    attempt fails instead of going live: its state is `failed`, its cause `consent-off`, no widening record is
+    appended, and it counts against nothing (C86). Its body is stopped and stays for the board, as a failed attempt's
+    is.
+  - **One hold.** The lane runs on the coordination serialiser, as every Overlord door does. It reads the consent again
+    inside that hold, so a Retire or a switch-off that lands first is seen, and the act is not taken.
+  - **The operator's Start stays.** It is "Start now", and it records the consent too (C84), with the lanes its own form
+    shows ticked, each with its effect stated, and with none when its form shows none.
+  - **Why a lane and not the operator's door.** The door needs a person and a step-up at every start; the steer is that
+    it needs neither. A session that starts it would break "no Overlord from below", and a ccd timer on the fleet box
+    would put an Overlord switch in a fleet host's file (H2). The server owns every input, so the server starts it.
+- **C84. The consent: one switch, on by default, confirmed once.** Start, in the Its session card of Settings › The
+  Overlord (wave 299), gains one row, "Start the Overlord by itself": a settings column in the switchboard
+  (`shared/switches.ts`), with the class and the set it starts with (the row's, once a designate has gone live: C83) and the
+  lanes the operator ticked. One writer module
+  writes it, called only from the operator's session-gated doors: the consent door, Start now and Retire. The box token
+  never writes it. The start lane is the one other caller, and it may only clear the Try again flag inside its own
+  hold; that flag is not an authority field, so it is neither journalled nor part of the consent record.
+  - **On by default, effective once confirmed.** The server cannot attest a person, so "on" takes effect when the
+    operator confirms it once, behind the step-up: at sign-in setup, beside the first passkey (the console has no setup
+    screen, so this is Settings › Security's Your sign-in card, under the passkey list: auto-start PR 4, D-9426), or, on
+    a box whose sign-in is already armed, as one prompt at the first signed-in visit to the Throne Room. The prompt shows
+    the class (`opus`), the set the product proposes (every pool that holds a counted account, and untagged accounts
+    only where no pool is tagged), the wait for the quiz's first baseline where there is none, and the lanes it would set
+    live, each with its full effect (C85). Where a row has gone live, it shows the row's class and set instead, as the
+    ones a start will use (C83), which the server answers.
+  - **Why `opus` and that set.** `opus` needs no step-up to keep, so the start never waits on a Fable confirm, and C45
+    allows either class. The operator can pick `fable` on the same prompt. The set names only pools that already serve
+    sessions, so it opens no new spend path, and it counts two accounts wherever the roster has two. It leaves untagged
+    accounts out when pools exist, so an account nobody has tagged never joins by default (C46's rule against the
+    widest setting).
+    - Rejected: every account, untagged included. That is the widest setting, which C46 forbids as a default.
+    - Rejected: no proposal. The operator would tick pools by hand, the chore the steer names.
+  - **The record.** The confirm appends one authority record of a new kind, `authority-consent`, with `on` or `off`,
+    the class, the set and the lanes ticked under "Set these live too" (C85). `on` widens and `off` narrows
+    (`authorityDirection` gains the kind's case). On a restore the journal cannot fold, its narrowest value is `off`.
+    - Confirm the restore's record gains a `consent` field beside the fields it carries today (the binding, the rung,
+      the latches, the account set and the class; the decision-model rows are still its open follow-up). Its stricter-of
+      table gains the consent's row, so a restore of the server's store alone never brings back a consent the operator
+      withdrew.
+    - A whole-volume restore is the residual §7.6 already names, capped there at the advise rung.
+    - A build that does not know the kind, or the record's new field, is Table 11.5's row.
+  - **The actor that replaces the per-start step-up adds no actor kind.** It is the existing `server` kind, minted only
+    by the consent adapter from the journalled `on` record, and it carries the record's `opKey` as its consent
+    reference. That record's own confirm took the step-up. So the designation table needs no migration, and an older
+    build reads such a row as a server actor, never as unreadable.
+    - The identity port (`CallerIdentity`) gains one method, `consent()`, beside `operator()`, `console()` and
+      `server(lane)`. A writer tells the consent actor from any other server actor by the adapter's own mark on it,
+      never by its subject text.
+    - The designation writers accept it for designate and rebind only. The lane-arm path accepts it only through its
+      own decider for the start lane (C85), and only for a ticked lane not yet spent.
+    - Every other writer and every other widening refuses it: the rung, grants, kinds, the decision model's gate rows, a
+      latch clear, the class and the set at their Settings rows, and any lane not ticked or already spent.
+    - It is void the moment the consent is off, after Retire, and when a restore loses the record. The adapter reads
+      the record again inside the coordination hold and mints nothing then.
+    - Its census row and red-first tests are build item 1.
+    - Widening the class or the set later still takes the step-up at its Settings row, as today.
+  - **Off, and Retire.** The switch off is a narrowing, with no step-up. Retire always turns the consent off and
+    appends its `off` record, in its own transaction, whatever the designation's state: nothing bound, pending, live or
+    failed. Retire is a no-op only when the consent is already off and nothing is bound or pending. Turning it on again
+    takes the step-up. The one arm that writes nothing is §3.2's: no consent row while the journal is not coherent,
+    where the consent stays `unconfirmed`.
+  - **A Retire made on an older build holds after the roll forward.** A roll forward over a rollback reads the consent
+    `unconfirmed` until the operator confirms it again, so a Retire made on the older build keeps it down.
+    - **The evidence: a boot record no update rewrites.** Every server boot since Overlord W1 inserts one row into
+      `response_boots` in `coord.db` (its epoch, its time and its build's sha; `server/src/coord/responsesStore.ts`).
+      It does so in the composition root's boot step, before anything can push (`server/src/index.ts`).
+      - Rows are only appended; the retention pass deletes old rows but always keeps the newest, so the last foreign
+        boot's row stands until the lane's next boot step compares it, before that build's first retention pass. No
+        update, rollback or install writes or clears it, unlike the update inventory, which an update clears and
+        re-measures.
+      - Every build that has a Retire door writes it, because the response record's migration comes before the
+        designation's.
+    - **What the start lane records.** At each of its own boots, in the boot step right after this process's row, the
+      lane records that row's epoch in `overlord_autostart` as the last boot it saw.
+    - **The comparison.** At boot, when the consent's `on` record stands and a `response_boots` row lies after the
+      last boot the lane recorded and before this process's own, a build without the start lane ran in between. The
+      lane then marks that `on` record held in `overlord_autostart`, so the consent reads `unconfirmed` until a new
+      confirm appends a record with another `opKey`. This catches an older build's Retire with nothing bound too, which
+      writes nothing at all.
+    - **Every rollback arm ends in that boot.** Each starts the older server's own unit, whose boot step writes its row:
+      - the console's rollback (`POST /api/updates/rollback`, which runs `ccrc rollback` on the node);
+      - `ccrc rollback` from the box's own shell;
+      - the watchdog's `ccrc rollback --from watchdog`;
+      - the gate-failure restore of a failed update (`--from restore`), which starts the previous build again;
+      - a hand push of an older tree by the fallback deploy script, which writes no install record but still starts
+        the server.
+    - **Its build tests (item 1).** The comparison is a pure decider over the rows, so each arm is one red-first case
+      of the boot sequence it leaves:
+      - a foreign boot between two recorded lane boots (the console's, the shell's and the watchdog's rollback, and the
+        deploy script's push) reads `unconfirmed`;
+      - the lane build's boot, a failed gate and a restored older boot, then the lane build again, reads `unconfirmed`;
+      - two consecutive lane boots hold nothing;
+      - a first lane boot with no recorded boot holds nothing.
+      One integration case starts the server three times on one `coord.db` and one authority journal: as the lane
+      build (recording its boot) with a consent `on` record, then as a build without the lane (writing only its boot
+      row), then as the lane build again, and expects `unconfirmed` and no start.
+    - **What it holds and what it does not.** A first install has no consent record, so nothing is held. An update
+      between two builds that both carry the start lane holds nothing: each boot is the lane's own and recorded. A row
+      that cannot be read, or this process's own boot row not written (the boot step then logs it), holds the
+      consent, the safe direction.
+    - **Residuals, each bounded.**
+      - A lane build that dies between its boot row and its own record leaves an unrecorded boot, so the next boot
+        holds the consent once: one extra confirm, the safe direction.
+      - An older boot whose boot-row insert failed (it logs it) leaves no row and is not seen; when every boot of that
+        build fails it, none is.
+  - **Try again is a request, not a write of the lane's row.** It is a field on the consent's door,
+    `POST /api/overlord/auto-start` with `{ "tryAgain": true }`, which the writer module stores on the consent as a
+    request flag. It widens nothing, so it takes no step-up. Its gate order is the door's: the account gate (sign-in
+    armed, refusing `auth-off` dark), then the consent read, refusing `consent-off` when the consent is off. The start
+    lane consumes the flag inside its own hold, clears it and acts on it (C86), so `overlord_autostart` keeps its one
+    writer, the lane. The door, with this field, is one row of the hand-kept census of the Overlord's operator doors.
+  - **Rejected: off by default.** The operator would have to find a switch first, which is the chore the steer names.
+  - **Rejected: on with no confirm.** The server would spend accounts on a set no person chose, and no passkey proof
+    would stand behind the designation.
+- **C85. Each gate passes, waits or stays the operator's (Table 3.2a, last column).** The lane passes a gate itself
+  only where the product owns the act; it waits on every other gate, and creates no session while it waits. A wait
+  shows one line on the Throne Room naming the gate, with a link to the one place that fixes it, the last column's:
+  - sign-in: Settings › Security;
+  - the journal: the Confirm the restore banner;
+  - the build words and the build agreement: the Updates card;
+  - the lanes and the baseline: the Shadow lanes card, in Settings › Debug;
+  - the accounts: the Accounts screen;
+  - the consent itself: Start, on the Its session card.
+  - **The replay quiz's baseline is a safety gate, and the consent never supplies or skips it.** Setting any of the
+    three lanes live is refused `baseline-missing` until a confirmed baseline exists, at the Shadow lanes door and at the
+    coordinator's door alike (`server/src/coord/laneArm.ts`).
+    - Making the first baseline is the product's own act. Since the operator's ruling of 2026-11-22 the quiz runs,
+      records and confirms itself: `ccd-quiz-weekly.timer` ticks four times a day, and the server's confirm door
+      confirms an unattended run when its single-use key and its report's sha match.
+    - **How long it waits, stated to the operator.** When the quiz is healthy, one slot: up to about six hours. The
+      runner works one ISO week at a time, so after a failed week it waits for the next ISO week. On a fresh install
+      the quiz first needs recorded sessions in the history store and an account with room, so the first baseline can
+      take days. The line, the consent prompt and Waiting on you all say so.
+    - **It needs all three lanes in shadow.** A run becomes the baseline only while every one of the three lanes reads
+      exactly `shadow` (`server/src/continuity/quiz.ts#quizBaseline`). On a box with a lane live and no baseline (after a
+      Withdraw, say), the wait does not end by itself. The line then reads "The replay quiz can make its baseline only
+      while all three lanes are in shadow: set `<lane>` back to shadow", which is the operator's narrowing, on the
+      Shadow lanes card.
+    - **After that narrowing, up to a week.** Once the lane is back in shadow, a week whose run already confirmed (as a
+      non-baseline) runs nothing more, so the baseline then comes from the next ISO week's run, up to a week away. The
+      line names that week, not a slot.
+    - **The reference fleet, measured as far as a session can.** A lane reads live there, so a baseline was confirmed
+      there once; whether it still stands (not withdrawn) is not readable from a session, and if it does not, the
+      narrowing line above applies.
+    - So, short of that one case, the lane asks the operator for nothing here. It waits, and its line is driven by the
+      quiz's own status word: "Waiting for the replay quiz's first baseline: next slot at `<time>`", or the week's stop
+      word when the week failed, with the Shadow lanes card in Settings › Debug as its link.
+    - It does not ask for a run at once. Nothing on the server can start the fleet box's timer, and a door or verb to
+      do it would be a second trigger beside the timer for a saving of at most one slot.
+    - A run recorded by hand is confirmed by the operator on the Shadow lanes card. Then the line links to that row.
+  - **The three lanes are fleet-wide, so the consent alone does not arm them.** The confirm states each one's full
+    effect:
+    - `launch-profile` writes every session's launch profile into its route from its next launch. Auto memory is off
+      for every role but `plain`, whose Settings row decides. Every long-lived role, coordinators included, gets its
+      compaction window.
+    - With `continuity` also live, the launch-profile lane owns every session's `compact` field, and the route doors
+      refuse it.
+    - `continuity` renews every long-lived session through its generations, every coordinator among them.
+    - `anchor-slot` replaces today's role card with the server's anchor in the first slot at every start of every
+      top-level session.
+  - **How they are armed.** The confirm lists the lanes that are not live, with one box, "Set these live too", ticked
+    by default. The confirm records the tick and the lanes it names in the consent record, behind its one step-up
+    (C84). A step-up lasts five minutes and the baseline may come days later, so nothing is armed at the confirm.
+  - **The start lane's own decider.** The baseline rule lives in the lane-arm deciders, not in the writer.
+    - The writer, `CoordStore.setLaneArm`, is one upsert that today checks nothing and takes no actor. The rules (the
+      baseline, an unreadable row) live in `laneArmRowRefusal`, reached through `decideLaneArmPost` (the Shadow lanes
+      door) and `decideLaneArmCoordLive` (the coordinator's door). Sign-in stays `decideLaneArmPost`'s own check, and
+      the coordinator's door asks none.
+    - The start lane asks a third decider beside those two, built on the shared `laneArmRowRefusal` (which that pull
+      request exports) and the lane-arm gate. It refuses `baseline-missing` with no baseline, and refuses any lane the
+      record did not tick or whose spent mark is set.
+    - The lane calls `CoordStore.setLaneArm` only on that decider's write verdict, inside the coordination hold, as the
+      consent actor.
+  - **The tick is spent once it arms, as a stored fact.** In the same transaction as each arm, the lane sets that
+    lane's spent mark in `overlord_autostart`, its own row: the field `lanesSpent` holds the lanes armed under the
+    consent record named beside it (`lanesSpentFor`, that record's `opKey`).
+    - The decider refuses a lane whose spent mark is set. So a lane anyone sets back to shadow after the lane armed it,
+      the operator above all, is never re-armed under that consent: the start waits on row 7, and the line says which
+      lane.
+    - When a pass finds a ticked, unspent lane already live, whoever armed it, it sets that lane's spent mark in that
+      pass's transaction and writes no arm.
+    - A new confirm appends a record with another `opKey`, so the marks read cleared and its own ticks count again.
+      The lane remains `overlord_autostart`'s one writer.
+    - Build item 1 carries two red-first tests: arm, set back to shadow, and the next pass does not arm it again, then
+      a new confirm, and it does; and another actor arms it, it is set back to shadow, and the next pass does not arm
+      it.
+    - The coordinator's own lane door can still set a lane live, as today (§3.1).
+  - **Unticked.** With the box cleared, the start waits on row 7 until the operator sets the lanes live on the Shadow
+    lanes card, as today.
+  - **Rejected: arm them silently.** It changes every session's behaviour under a consent about one session.
+  - **Rejected: link out to each.** Three chores where one confirm does.
+- **C86. A failed start backs off, and never loops.** Waiting is not failing, and costs nothing.
+  - **What a failed start is.** A start, restart or rebind that fails after its verdict passed (the create, the
+    sandbox check or the deadline). A body that dies at any time before it has stayed live for 2 hours, after going
+    live or after a restart that answered ok, counts as a failed start too, so a body that keeps dying is bounded like
+    one that never starts. A start that go-live fails because the consent turned off counts nowhere (C83).
+  - **What a death is.** A body the operator stopped counts as dying (a Stop within 2 hours of going live is a failed
+    start, and the restart after any later Stop is one of the six below, so Stops are no way to keep it down; Retire is), while a
+    swap, a renewal and a `down` within the supervisor's restart bound are not deaths.
+  - **The back-off.** After a first failed start the lane tries again after 5 min, and after a second after 30 min.
+    After a third on an unchanged digest the lane reads `failed` and stops. Each failed body stays stopped for the
+    board, as today (§3.2).
+  - **Unchanged inputs, on a stable measure.** The digest covers the build pair, the profile digest, the set's
+    membership (the roster's enabled, homeable Anthropic accounts the set admits, never their live servability), the
+    three lanes' stored choices and the consent record's id. A flapping account therefore never resets the count. A
+    changed digest starts a fresh count.
+  - **When the count clears.** Only after a body has stayed live for 2 hours.
+  - **A ceiling on top.** Whatever the digest does, the lane makes at most three failed starts, so defined, in any 24
+    hours. At the ceiling the lane stops: it reads `failed`, raises the one push below, and waits for the operator's
+    Try again or Retire. A changed digest never lifts the ceiling stop; only Try again, Retire or the switch off does.
+  - **Six restarts and rebinds a day, in all.** The lane makes at most six restarts and rebinds in any 24 hours,
+    counted or not: every restart attempt and every rebind counts, a retry after a failed restart included, and so does
+    a restart after a body that lived 2 hours. A first start from Waiting is not one of the six; it counts toward the
+    three when it fails. The seventh is refused, and the lane stops the same way: it reads
+    `failed`, raises the one push, and waits for Try again or Retire. A changed digest never lifts this stop either.
+  - **Why it never loops.** Every restart or rebind the lane makes counts toward the six, and every failed start, a
+    first start's included, toward the three; the seventh restart or rebind, or the third failed start, in 24 hours
+    stops the lane. So without a tap the lane makes at most six restarts and rebinds a day and at most three failed
+    starts, and each tap buys at most as many again. Nothing is left over.
+  - **Try again is the operator's tap.** It is the consent door's request flag (C84). The lane consumes it inside its
+    own hold, records it, and clears the back-off and the count once; the ceiling and the six restarts and rebinds then count
+    afresh from that tap. It never lifts either for the lane's own retries.
+  - **Where the count lives.** The failed-start times, the restart and rebind times, the next try's time, the
+    digest, the last outcome, the cause, the time the probe was last asked, the time the body last went live, the last
+    Try again consumed, the lanes' spent marks (C85), and the boots the lane recorded with the held mark (C84) sit in one
+    singleton row, `overlord_autostart` in `coord.db`, whose one writer is the start lane. A server restart resumes
+    them, and never resets them.
+  - **One push.** Going `failed` raises one item under the programme `overlord`, kind `do`, raised by `ccrc`. It pushes
+    once and closes itself when a start goes live. A wait never pushes. While the lane is recovering a body, C23's
+    dead-body push is held: the lane will restart it itself, so the one push is this one, and the "Restart" control is
+    not offered (§6.4).
+  - **The line reads the lane's row on every word.** The readiness lane carries the start lane's cause from that row on
+    every readiness word, not only on `absent`: `consent-off`, `unconfirmed`, `waiting` with the gate's word,
+    `recovering`, `backing-off` with the next try, or `failed` with the last outcome. A cause that cannot be read is
+    `unmeasured`, never folded into a wait. While an attempt is pending the row is bound, so the word is `renewing`, as
+    for every first start (§3.2); the Throne Room's "Starting" line reads the designation's `pending` state. With a body
+    bound the word is `dead`, `restarting` or `renewing`, and the line reads the cause beside it.
+- **C87. A lost body comes back under the same consent.** A bound body that measures `gone` with its registry row
+  standing (stopped), asleep, or `dead` is restarted by the lane, by the Restart door's own steps: the same session id,
+  no step-up, as today. A body that measures `gone` as `absent` (a lost workspace) is rebound by the lane, by the Rebind
+  door's steps, without force. A body that measures alive or unmeasurable is never stopped by the lane: a forced rebind
+  stays the operator's, behind its step-up. A restart or rebind that fails, or a body that dies before it has stayed
+  live for 2 hours after one, is a failed start on C86's back-off and ceiling; `down` within the restart bound is the supervisor's, as today. Restart writes the row only through the writers the renewal lane already calls, and
+  rebind writes under the consent actor (C84).
+  - **What the operator should know.** Under the consent, an operator's Stop of the Overlord's session no longer keeps
+    it down: the lane restarts it. Retire, or the switch off, is what keeps it down.
+  - **Sign-in dark.** Restart and rebind wait on `auth-off` as a start does (Table 3.2a, row 1): while sign-in is
+    dark the lane restarts and rebinds nothing, as Retire and the switch off are refused `auth-off` then too.
+  - **Rejected: restart only.** A lost workspace would leave the Overlord gone until the operator found Rebind, the
+    same difficulty the steer names.
+- **The build, after wave 299 (#4072) lands, guards first.** Four pull requests, each red-first:
+  1. **The consent, the actor and their guards.**
+     - The switch's settings column, its writer module and its door, `POST /api/overlord/auto-start`, with the Try again
+       field; the door's row in the hand-kept census of the Overlord's operator doors, and the matching paragraph of the
+       repository's CLAUDE.md.
+     - The `authority-consent` record: its keys, its case in `authorityDirection`, the consent field of Confirm the
+       restore's record and its row in the stricter-of table, and the consent's place among the authority tables that
+       boot coherence reads (§7.6).
+     - Table 11.5's rollback row: a test that feeds an unknown-kind record to the previous release's reader, pinning
+       that every widening refuses `authority-rolled-back` and Retire still takes the body off.
+     - The lane's boot record and the held mark: the comparison against `response_boots`, with its red-first case per
+       rollback arm and its integration case (C84). It depends on the response record's retention pass
+       (`deleteResponsesThroughInTx`, run from the responses lane) keeping the newest `response_boots` row, and on the
+       lane's boot step comparing before that build's first retention pass; a test holds both: a retention pass with a
+       cutoff past every row leaves the newest, and the lane build's boot step reads a foreign boot row before its first
+       pass runs.
+     - Retire turns the consent off and appends its `off` record in every state (save §3.2's one arm, no consent row
+       while the journal is not coherent, which writes nothing), with a red-first test per state.
+     - The identity port's `consent()` method, minting a server actor with the consent reference, and the designation
+       writers' acceptance of it for designate and rebind.
+     - The start lane's lane-arm decider beside `decideLaneArmPost` and `decideLaneArmCoordLive`, on the exported
+       `laneArmRowRefusal`, with the spent marks (`lanesSpent`, `lanesSpentFor`) in `overlord_autostart`.
+     - A census row: the consent actor is minted only by the consent adapter.
+     - Red-first tests that the actor is refused for every other widening, refused `baseline-missing` with no baseline,
+       refused for a lane the record did not tick, refused for a spent lane (arm, set back to shadow, not armed again;
+       a new confirm arms it; and a lane another actor armed, set back to shadow, not armed), refused with the consent
+       off, and refused after Retire.
+     - A census that no box-token route and no session-callable route writes the consent or starts the lane.
+     - Red-first tests that a session's call, a box-token call and a mail cannot start it.
+     - The amended I11 in the invariant monitor.
+  2. **The decider.**
+     - The create's steps move out of the route's closure into a module the door and the lane share, with
+       characterization tests first.
+     - `autoStartVerdict` over `createSteps` with the probe as an optional input, with one red-first case per row of
+       Table 3.2a: passes, waits with which word, or stays the operator's. The baseline wait, its all-shadow case and
+       `probe-due` are among them.
+     - The back-off over the stable digest, the 2-hour rule, the 24-hour ceiling and the six restarts and rebinds a
+       day that stop the lane (neither lifted by a changed digest), and Try again, and the
+       `overlord_autostart` row.
+     - The lane records what it would do and acts on nothing.
+  3. **The lane acts.**
+     - Start, restart and rebind, go-live's consent re-check, arming the ticked lanes, the back-off, and the one item
+       on `failed`.
+     - The readiness lane carries the cause on every word, and holds C23's dead-body push while the lane recovers.
+     - The repository's SAFETY bullet for the keep-awake verb, which says the designation's doors compose it, names
+       the start lane too.
+  4. **The console.**
+     - The consent row on the Its session card and the one-time confirm, at sign-in setup beside the first passkey
+       and at the first signed-in visit to the Throne Room, with each lane's effect and the baseline wait.
+     - The Throne Room's start line and its Try again (§4).
+     - `homePlace`, the places list and the desk's Fleet door for the consent-on, nothing-bound home (C8).
 
 ### 3.3 Living a very long time (R8, R13)
 
@@ -985,7 +1428,7 @@ This subsection says where each kind of memory lives, and how it stays true for 
 
 | Layer | Holds | Lives in | Reaches the session |
 |---|---|---|---|
-| Constitution | What the Overlord is, R1 to R23, the anti-goals, the brakes, the grants | the workspace memory file the launch profile ships; the `ccrc-overlord` skill; `overlord_grants` | the cached memory file, and the card's pointer and grants |
+| Constitution | What the Overlord is, R1 to R24, the anti-goals, the brakes, the grants | the workspace memory file the launch profile ships; the `ccrc-overlord` skill; `overlord_grants` | the cached memory file, and the card's pointer and grants |
 | Working | Unsettled operator messages, live commands, open requests, programmes, notes, recent acts | `operator_messages` (in the private store), `overlord_requests`, `continuity_notes`, `overlord_acts` | the card, ranked and capped |
 | Episodic | Every act, request and conversation since the first day | `overlord_acts`, `continuity_generations`, `ccrc history` | on demand, through readers |
 | Semantic | The operator model | the private store (§9.1) | the `style` entries on the card, and the five best entries for each question (§6.3) |
@@ -1118,7 +1561,7 @@ Table 3.3.9b applies to it.
     The members of each undecided answer share one `SessionRole` view, so the roll lane and the hook still get one
     answer. Every other reader takes the member that does less: no renewal starts on an undecided answer, it takes
     the slower mail pace, and its card says which fact could not be measured.
-  - **The view, role by role.** `worker`, `reviewer`, `auditor` and `replay` read as `child`, so the roll lane never
+  - **The view, role by role.** `worker`, `reviewer`, `auditor`, `replay` and `researcher` read as `child`, so the roll lane never
     takes them and the hook never tells them to coordinate. `overlord`, `coordinator` and `plain` read as
     `coordinator`. The roll lane's `overlord` hold (§3.2) lands in the pull request that first reads the designation,
     so the Overlord is never rolled as a coordinator in between.
@@ -1135,6 +1578,7 @@ Table 3.3.9b applies to it.
 | `overlord` | the designation, `pending` or `live` (§3.1) | yes | everything in §3.3, with the fence on its doors |
 | `auditor` | a row the audit lane wrote | no | its own launch profile and a scoped read (§9.5). The Overlord's set does not bind it: its own project's pool rule places it, as it places any session, and it never runs Fable (§3.4) |
 | `replay` | a row the replay lane wrote | no | a replay body, from the Overlord's launch profile (§9.5). Every input of its serviceability answer is the Overlord's, the billing fact included, and so is its pool set, which the replay lane writes on its route record. It runs on an account in the set, under the soft line, with no renewal due, and waits while no account in the set is under the soft line (§3.4) |
+| `researcher` | a row the research lane wrote (the fact `researchBody`; W2r PR 2 builds the arm with the fact fixed false, and the research lane's reader over its row lands with the lane in PR 5) | no | its own launch profile, `RESEARCHER_SURFACE` (§3.9, C89): the null card, a session hook arm that prints no card or anchor, no renewal due, and the slow mail pace. Its transcript is closed to the Overlord (C93) |
 | `worker` | the child mark, on a work run | no | compaction instructions and a card; its wave is its renewal |
 | `reviewer` | the child mark, on a review run | no | compaction instructions and a card; its wave is its renewal |
 | `coordinator` | a claim on a non-terminal run, or declared coordinator intent | yes | generations, the receipt, the anchor, the card, probes and notes; its doors stay as today |
@@ -1278,7 +1722,9 @@ nothing on PreCompact (pinned by tests). History's W3 owns that one print.
     would draw heavily on the Overlord's accounts and Fable share (C45, C46). And whether an interrupted workflow
     resumes after a swap is still unmeasured. The launch profile has no workflow tool (§3.6).
   - **Big thinking goes down the chain.** A panel, an adversarial review or a survey across projects becomes a request
-    to a coordinator, whose programme returns a report. The Overlord reads the report and decides.
+    to a coordinator, whose programme returns a report. The Overlord reads the report and decides. A lookup on the
+    public web is not big thinking: it goes to the research lane, whose bodies run outside the Overlord's, so the
+    reader types stay its only subagents (§3.9).
   - **Revisit when** both hold: the continuity programme shows that a workflow survives a fresh start and a swap, and M2
     shows answers waiting on serial reading. The step then would be a small, read-only deliberation workflow, with a
     named model on every agent, never Fable, and no doors.
@@ -1321,10 +1767,10 @@ Only the fence is the Overlord's alone.
 | `active` | It works. A renewal may be due | none |
 | `draining` | No new hold is taken (the readiness word reads `renewing`). Standing holds are kept or released by the retention table (§6.7). The mail gate holds deliveries, and delivered but unacknowledged ones are queued again. The lane waits until no reader is running | 120, then `active` with a hold-off if the generation was proven (it read its card and passed its probes), or `degraded` if it was not (plan-driven consistency, the W1a plans: the A2 ruling). Outside the budget |
 | `checkpointed` | The server assembles the checkpoint and asks for the handover note | 60, then `clearing` without the note; skipped on a hard trigger |
-| `clearing` | The session's host ends the conversation and starts a fresh one | 90, for all tries |
-| `carded` | The anchor is injected, the card is read, and the server sees the served hash come back | 45, with one re-nudge |
+| `clearing` | The session's host ends the conversation and starts a fresh one | 90, for all tries. At the timeout the first half is measured again: a session whose process started at least one lane period before this `clearing` began was not ended by any try (the fresh start always replaces the process), so the timeout is a failure before the first half, whatever answer was lost (overlord wave 356). Not when the session's hibernated marker was written in this `clearing`, or within one lane period before it began: ccd writes it before it stops the unit, so the roll began and stopped part-way, and the timeout degrades with its item. A process start or a marker that was not measured proves nothing; the marker is unmeasured when the session has no registry row, when its stop stamp did not read (the marker's time can be borrowed from it), or when a listed field of the row did not read (a marker whose read failed, with no stop stamp, leaves no other trace; the flag is the row's, so it is broader than the marker, but only toward keeping the degrade). Both are the fleet box's times, compared with the server's start of the `clearing`, and the lane period's margin assumes the two clocks agree to well within it |
+| `carded` | The anchor is injected, the card is read, and the server sees the served hash come back. The first prompt, which sends the session to its card, is sent at every live mint, whoever started the conversation (overlord wave 356) | 45, with one re-nudge |
 | `probing` | The probes run | 165, two rounds at most |
-| `degraded` | For the Overlord, chat only: no holds and no acts. A coordinator keeps acting (C50). One operator item | none; see below |
+| `degraded` | For the Overlord, chat only: no holds and no acts. A coordinator keeps acting (C50). One operator item for each stay in `degraded`: an item raised in the stay stands in any state, so one the operator ticked or dismissed is not raised again; an earlier stay's item stands for a later stay while it waits (open or checking), and once it is closed (answered, dismissed or withdrawn) during that stay; a lost raise is retried on a later pass. Exit 6 (ccd could not end the conversation and stopped the unit) of a generation that is not proven raises a second item beside it, from the renew answer's own act, since that one asks for a different act (overlord waves 352 and 354). A late proof leaves it, through one edge: once the conversation reads its current card during the stay, a start round opens on that read, and when it passes the generation is `active` and proven, and the lane settles the stay's renewal item while it is still open, its note saying what proved it. An item the operator ticked, answered or dismissed, and exit 6's item, are left as they are; a settled item still stands for its stay; a failed late round feeds nothing, and another opens only after the card is read again (overlord wave 356). A lost settle is not retried: a crash between the step and its act, an unreadable read of the coordinator's runs, a claim moved to another programme since the raise, or a refused move leaves the generation `active` with its item open, which one tap closes. The late proof covers a degrade at `carded`'s deadline: a generation that degraded at `probing`'s deadline with its start round unanswered keeps its item until that round is answered, since no late round opens while a round is unanswered | none; see below |
 | `ended` | A later generation replaced it. Its outcome says how, one word of `GENERATION_OUTCOMES`: `renewed`, `crashed`, `swapped`, `woken`, `woken-elsewhere`, `cleared` (a typed `/clear` on the same row and the same account) or `unmeasured` (what the start was cannot be told: an account could not be read, or the start was not its identity's newest). Terminal | none |
 
 *Table 3.3.11a. The states of a generation. When `probing` passes, generation n+1 is `active`. A hold-off is ten
@@ -1344,10 +1790,11 @@ minutes of observed time in which no soft trigger starts a renewal (Table 11.5b)
     (`hostEnded`), the generation is no longer proven. A `degraded` generation was therefore never proven, or its
     conversation has ended, so a renewal that begins from `degraded` and fails before the first half returns to
     `degraded`.
-  - A failure after it retries within the state's deadline, then goes to `degraded`.
+  - A failure after it retries within the state's deadline, then goes to `degraded`, unless the deadline's measurement of
+    the session's process finds the old one still running with no roll begun (Table 3.3.11a, `clearing`).
   - `renew(session, n)` is idempotent on n, so a retry never starts two conversations.
 - **`degraded`** blocks soft triggers only. A hard trigger still renews. The operator's "Renew now" and a rebind (§3.1)
-  leave it. While an Overlord generation is `degraded`, its ladder is capped at `chat`, a condition that lifts by itself
+  leave it, and so does a late proof (Table 3.3.11a). While an Overlord generation is `degraded`, its ladder is capped at `chat`, a condition that lifts by itself
   when the generation leaves `degraded` (§7.5). Probes that fail twice after a renewal also latch the ladder at `chat`.
 - **The fence (Overlord doors only, in version 1).** Every Overlord write door requires the generation's number and
   that generation's act key. The call presents no term: the server compares its live generation row's term with the
@@ -1746,11 +2193,17 @@ operator names the account pools it may draw from. Other sessions keep using eve
 
 - **C45. It runs the Fable class, because the operator selected it (C45, H16).**
   - **The operator's choice, on the designation.** The designation row holds `model`, a class: `fable` or `opus`. Only
-    the operator's session-gated doors write it: designate, rebind and a Settings row. This keeps the D-6790 rule whole.
+    the operator's session-gated doors write it (designate, rebind and a Settings row), or the start lane under the
+    consent actor (§3.2.1). The start lane's designate takes the class C83 names and no other: the one the operator
+    confirmed on the consent while the row's `designatedTerm` is 0 (no row, or one no designate made live; a row Confirm
+    the restore inserts starts at 0, and Confirm turns the consent off), and the row's own class, which the operator set,
+    after that. This keeps the D-6790 rule whole.
     Fable runs only when the operator selects it, and every box-token write that names `fable` is refused with
     today's `409 fable-operator-only`. The Overlord cannot pick its own model, and no other session can borrow the
     choice.
-    The designate and rebind doors keep their step-up whatever the class. At the Settings row, selecting `fable` keeps
+    The designate and rebind doors keep their step-up whatever the class. The start lane starts on the class the
+    consent's confirm recorded behind the step-up (C84), and on the row's class after that. At the Settings row,
+    selecting `fable` keeps
     the step-up, and selecting `opus` needs none (§11.2).
   - **A class, never a version, and never one provider.** The fleet's model-class registry maps each class to a model
     for each lane. On an Anthropic lane, `fable` is Anthropic's newest Fable. On another provider's lane it is whatever
@@ -1895,14 +2348,18 @@ operator names the account pools it may draw from. Other sessions keep using eve
   - **The set, and its one writer.** The set is a field of the designation row, `accountPools`. It holds a list of
     pool names, in the operator's order, and one yes or no, `untagged`, for accounts in no pool.
     - Only the operator's session-gated doors write it, as they write the class (C45): designate and rebind, which
-      take it with the class, and its Settings row. Each write is journalled with the designation's other fields. No
+      take it with the class, and its Settings row; or the start lane under the consent actor (§3.2.1). The start
+      lane's designate takes the set C83 names and no other: the one the operator confirmed on the consent while no
+      designate has ever gone live, and the row's own set, which the operator set, after that. Each write is
+      journalled with the designation's other fields. No
       box-token write names it, and the Overlord never writes it: it never tags, untags or edits an account or a pool
       (§8.1).
     - **Widening the set needs the step-up; narrowing needs none.** Adding a pool, or turning `untagged` on, widens
       which shared accounts carry the Overlord's reads and the operator's words, so it counts as a change that widens
       authority (Table 11.1d) and keeps the step-up. Removing a pool, or turning `untagged` off, needs none. Designate
       and rebind keep their step-up whatever the set (the author's call under R17, from the coordinator's ruling of
-      2026-11-12; "Where things stand").
+      2026-11-12; "Where things stand"). The start lane uses the set the consent's confirm recorded behind the step-up
+      while the row's `designatedTerm` is 0, and the row's set after that (C84).
     - Settings offers the pools that the membership rows name. A name no account carries is saved with a warning,
       as the project-pool door warns today (`unknown-pool`), and never refused.
     - Real pool names are the operator's data. They live in `coord.db` and on the route record, never in this
@@ -2273,8 +2730,12 @@ always handed down the chain to coordinators, and they deal with it as they deem
     a bug, measuring something by running it, opening a run, dispatching a worker or a reviewer, and reviewing a diff.
   - **All execution goes down the chain:** to the coordinator that owns the work, or to a new coordinator it starts
     (E4).
-  - **Research is work too.** It has no web tools. A survey or an outside lookup becomes a request to a coordinator,
-    whose programme returns a report (C55).
+  - **Looking things up is brain work; running things is not** (R24, 2026-12-03, replacing "research is work too").
+    The main thread still has no web tool. A question the public web can answer goes to the research lane: a body
+    outside the Overlord's, with no private data and no door that acts, whose record the server checks before the
+    Overlord reads it (§3.9). A survey that runs code, needs a credential, reads a private repository or service, or
+    needs private data and the web read together becomes a request to a coordinator, whose programme returns a report
+    (C55, Table 3.9b).
   - **No task is too small to hand down.** A one-line fix goes to a coordinator as a wave does. There is no "quicker to
     do it myself" exception: the operator works this way, and so does the Overlord.
   - **It hands down outcomes, never methods.** A relay says what is wanted and why, the done test (§5.5) and the
@@ -2352,7 +2813,8 @@ repository, no git credential and no file on any other session's disk.
   - **Shaped for what comes next.** An operator launch profile (#460), a per-session launch template (#461), and hooks
     and skills shipped as a plugin (#467) can each absorb it unchanged.
   - **The `overlord` profile sets the tool surface.** No command tool and no editing tool. Its doors are typed tools
-    served by the door process. Its only subagent types are the reader types. No web tools and no workflow tool.
+    served by the door process. Its only subagent types are the reader types. No web tools and no workflow tool: its
+    lookups go to the research lane, whose bodies have a launch profile of their own, the `researcher` row (§3.9).
   - **It sets the model.** The designated model class, the subagent model `sonnet`, forks off and agent view off. No
     `/autocompact` and no typed `/model` is ever sent to it. The automatic model switch on a flagged request is pinned
     on, with no dialog.
@@ -2555,7 +3017,9 @@ authority or a switch. The act key file, W0's fallback only, holds a credential 
   - **What the workspace must lack.** A repository checkout, a git-host credential it can read, an editing tool, a web
     tool, a path to the private store, other sessions' files, an open peer channel, and Remote Control.
   - **Two modes.** On a box where sessions share a user, it proves the guards are engaged. In a container it proves
-    absence: no repository volume, no host token, and egress only to the server and the model provider.
+    absence: no repository volume, no host token, and egress only to the server and the model provider. The research
+    lane keeps that true: the web is fetched by the server, never from the Overlord's body, and a research body's own
+    container needs the same two destinations and no other (§3.9).
   - **What a failure does.** A failed property at the first start of a designation or rebind refuses
     `overlord-sandbox-unmet`, recorded as the attempt's outcome. At a later start, a launch profile that is not engaged is a live condition on the
     ladder: every door but the card, probe and note doors refuses `launch-profile-unmet` until it is (§7.5).
@@ -2774,7 +3238,7 @@ holds private data and can change state, so it must never take untrusted text ra
   - **The operator's words:** an operator message (H7), or an answer through a cookie-gated door.
   - **The server's rows:** measured state, read through a door.
   - **Everything else is content.** That is mail bodies, history text, documents, issue text, a reader's return, a
-    decision model's answer, the Overlord's own notes, and goal text a session wrote. Content informs. It never
+    research record (§3.9), a decision model's answer, the Overlord's own notes, and goal text a session wrote. Content informs. It never
     instructs, and no authority flows from it.
 - **Goals carry authority only when they are ratified.** Every goals version carries `ratifiedBy`: an item answer, a
   request, the operator's door, or `coordinator`. A pin the programme's own coordinator wrote counts as ratified, and
@@ -2959,13 +3423,21 @@ holds private data and can change state, so it must never take untrusted text ra
     so the model never sees a token or a key. `ccrc-api` is the client inside it. A new carrier is warranted here
     because it is a security boundary.
   - **The main thread's tools are few.** Its launch profile (§3.6) gives it no command tool, no editing tool, no web
-    tool and no workflow tool. Research is work, and goes down the chain (C55). Its only subagent types are the reader
-    types.
+    tool and no workflow tool. A public question goes to the research lane, whose record reaches it as typed fields
+    the server checked. Research that runs anything, needs a credential or reads private data beside the web goes
+    down the chain (C55, §3.9). Its only subagent types are the reader types.
   - **Readers are declared, and have no shell.** A reader is an agent type passed at launch, never read from disk. It
     has a closed tool list: one read tool, served by the door process.
   - **A reader of untrusted text returns a declared record.** That is ids, choices from lists, numbers, and quoted spans
     stored by id as untrusted data. Free prose returns only from trusted rows. Why: a summary in a reader's own words
     would carry an injected instruction straight to the main thread.
+  - **A research record is checked by the server, not by a prompt.** A reader's declared record is its prompt's
+    convention: nothing in the tree checks a subagent's return, which Claude Code hands to the main thread as text
+    (measured at `2eb0bca69b`, C89). The web is the most hostile text the fleet reads, so its record passes the
+    server's own check, `researchRecordVerdict`, with every quoted span checked against a page the server fetched,
+    before the Overlord sees it (C92). The same check for the readers' records is Later.
+  - **A research question is checked on the way out.** It is typed fields, capped, and passes the egress mask, the
+    `overlord-only` check, `privateNameHits` and `fleetNameHits` in the server before anything leaves (C91).
   - **Packets are typed fields** (§6.8). Session text sits in them as untrusted data, capped. A recommendation is an
     option index and a capped reason. Text the instruction check flags (a code pattern list, then `passage.instructs`,
     §3.7) is withheld and named by id.
@@ -3003,7 +3475,11 @@ holds private data and can change state, so it must never take untrusted text ra
     question 4).
   - **The read ledger.** Every read leaves a line in the private store: the door, the scope, the count and the
     generation. Why: any session that forges the Overlord can call its read doors (§7.4), so a silent read door would
-    be a silent leak.
+    be a silent leak. A research question leaves a line too, with the count of pages fetched for it, and so does each
+    read of its record. The question's row lists every URL fetched (C93).
+  - **The research doors are its doors.** `research_ask` and `research_read` are fenced Overlord doors, so a forged
+    caller without the live generation's act key sends nothing out and spends no budget. A research body's three doors
+    serve only the question bound to its slot's newest start (C89).
   - **The operator-model read is narrow.** It serves the top entries for a query, and nothing else. There is no dump
     and no export.
   - **Reads have ceilings.** Rate ceilings apply to every read door (Table 11.5b). A read with no turn behind it is
@@ -3014,14 +3490,17 @@ holds private data and can change state, so it must never take untrusted text ra
 | Goal hijack through injected text | Authority comes only from operator messages, grants and server rows (H7). Only ratified goals count as goals. Readers and packets carry typed fields (H9) | A reader's choice among options can still be moved. The Overlord then decides on a wrong input, inside its own authority. A decision model is a filter, not a wall (§3.7) |
 | Forged or laundered operator words | Quotes rendered by the server. Requests bound to whole messages, each message spent after one root request or 24 hours. Each cited id stored with its message's hash, and no message id ever used twice. Commands bound to proposals, and to a hash of what the card showed (H7, H8) | A forged caller can found a request from a real, unspent message. It cannot write new words |
 | Memory poisoning | `basis` is computed by the server from the operator's own sources. Each source's quote is checked as an exact span of the row it cites, and shown beside the statement. A statement in the writer's own wording counts as `inferred` until the operator confirms or edits it. Entries from tool or model text wait as candidates (§9.2) | An inferred entry can still be wrong. It guides routine answers of class none only |
-| Identity abuse | The fence (§3.3.11). The identity port and its strength (§7.4) | Any process of the fleet user can forge attribution, until sessions carry credentials of their own |
-| Private data out | The egress checks at the doors, on the quote the server renders, and before any text goes to a `hosted` decision model (H9). `overlord-only` entries. The read ledger (H10) | A paraphrase passes. The Overlord's own transcripts sit on the fleet host (§9.4) |
+| Identity abuse | The fence (§3.3.11). The identity port and its strength (§7.4) | Any process of the fleet user can forge attribution, until sessions carry credentials of their own. Through the unfenced reader doors such a forger reads, under ledger lines and ceilings, what the Overlord may read, C94's held items and any programme's story among it (§3.2) |
+| Private data out | The egress checks at the doors, on the quote the server renders, before any text goes to a `hosted` decision model, and on every research question, with `fleetNameHits` there too (H9, C91). `overlord-only` entries. The read ledger (H10). The research log shows the operator every question (C95) | A paraphrase passes. The Overlord's own transcripts sit on the fleet host (§9.4) |
 | A wrong or drifted Overlord | The ladder's latches, the drills, the audit and the invariant monitor (§7.5, §9.5, §10.4) | The time until a tripwire fires |
 | Native peer messages and Remote Control | The launch profile closes both, and the sandbox check measures that at every start (§3.6) | Text that still reaches the pane is content, never the operator's words (H7) |
 | A shared server user | The isolation word: the ladder is capped at `advise`, and grants, commands and learning are refused (§7.4) | A one-box install only advises until it is split (§7.4) |
+| Injected web text through a research record | The web is read by a body with nothing private and no door that acts, in a fresh conversation for each question. Its record is a declared shape the server checks. Each quoted span is checked against a page the server fetched, and text is marked and checked for instructions (§3.9, C92) | A planted page can make a false finding look sourced. The Overlord then weighs it inside its own authority, with the source hosts and `corroborated` beside it |
+| A research body steered at the fleet | It has no shell, file tool, reader door or fetch of its own. The server fetches for it, in a child process with no store handle, behind an address rule checked at every hop, with no credential, and refuses while sign-in is dark (C93) | A page the fleet published in public is public. The rule is as good as its ranges and the operator's blocklist. On a box where sessions share a user, keys typed into the body's pane can steer a genuine body, as they can any session (§7.4) |
+| Data out through a research body | Its start context holds no fleet name, its question is checked, and every URL it fetches passes the same four checks over its whole length before anything is resolved (C89, C93) | A paraphrase in a path still passes. The provider's search and the third-party backend behind it see the body's queries unchecked by the server, and they can hold anything in its context: its question's public words, what it read, and, on a box where sessions share a user, that user's name in its working directory |
 
-*Table 3.8a. The threats and what holds each. The 2025 agentic threat lists name the first six. The last column is the
-residual risk the operator accepts by approving this spec.*
+*Table 3.8a. The threats and what holds each. The 2025 agentic threat lists name the first six, and the last three are
+R24's (§3.9). The last column is the residual risk the operator accepts by approving this spec.*
 
 **As measured (W0b, 2026-11-11 and 2026-11-12).** W0-20 on the subject (2.1.322): ten small tasks, each typed by the operator and each mailed and read by tool.
 - Both ways, all ten tasks were done as asked, and the operator rated every pair 5.
@@ -3030,14 +3509,426 @@ residual risk the operator accepts by approving this spec.*
 - A busy reader blocked two of the subject's invited replies at today's peer-mail bounds, and neither was delivered (the results note's Proposal 11).
 Details: `docs/superpowers/plans/2026-11-11-overlord-w0-spike-results.md`.
 
+### 3.9 Informing itself (R24)
+
+This section says how the Overlord gathers what a decision needs: what it reads directly, what it asks of a research
+lane that reads the public web for it, and what still goes down the chain. The operator, 2026-12-03, approving the
+auto-start design (item 891), asked that the restrictions be relaxed where they limit the Overlord's usefulness: "While
+Overlord writes not code, it should still be able to carry out the tasks necessary to inform itself sufficiently and
+have sufficient data to make important decisions" (R24, §2).
+
+The split of §3.8 stands. The Overlord holds private data and can change state, so it must never take untrusted text
+raw. Web text is the most hostile text the fleet reads. So the Overlord never reads the web itself. A body that holds
+nothing private and has no door that acts reads it, and the Overlord receives a record the server has checked. Each of
+the three properties lives in one place, and no model holds all three:
+
+| Property | The Overlord | A research body | The server |
+|---|---|---|---|
+| Reads untrusted web text | No: only a checked record, as typed fields | Yes | Fetches pages and stores them, and runs no model over them |
+| Holds private data | Yes | No: its question, checked on the way out, and public pages | Yes, and it is no model |
+| Can change state | Yes, through its doors | No: three doors that read its question, fetch a page and submit its record | It is the one that changes state |
+
+*Table 3.9a. Where each of the rule of two's three properties lives once the Overlord can inform itself.*
+
+```mermaid
+flowchart LR
+  OV["The Overlord<br/>private data, doors that act,<br/>no web tool"] -->|"research_ask:<br/>a capped question,<br/>a declared answer shape"| ASK["Server: the ask door<br/>egress checks, budget,<br/>a ledger line"]
+  ASK -->|"fresh start,<br/>a fixed prompt, a bound key"| RB["A research body<br/>web search and three doors,<br/>nothing private, no memory"]
+  RB -->|"search queries"| PROV["The model provider's<br/>own search"]
+  RB -->|"fetch: one URL"| FET["Server: the fetcher<br/>address rule at every hop,<br/>no credential"]
+  FET -->|"GET"| WEB["The public web"]
+  FET -->|"page text,<br/>as untrusted data"| RB
+  RB -->|"submit: the record"| CHK["Server: the record check<br/>shape, exact spans,<br/>instruction check"]
+  CHK -->|"typed fields,<br/>sources by id"| OV
+```
+*Figure 15. A research question's path. The Overlord's text leaves only as a checked question. The research body
+reaches the web through the provider's search and the server's fetcher, never from its own host. The record comes back
+through the server's check, and the Overlord reads only typed fields and sources by id.*
+
+- **C88. Three ways to know, and one line between them** (C88, R24).
+  - **Read directly.** What ccrc already holds: the board, history, the inbox, documents, items, the landing line and
+    the rows behind them. These are the Overlord's read doors and its readers (C47, C94). Text a session wrote stays
+    content, rendered as untrusted data.
+  - **Ask the research lane.** A question the public web can answer, asked in words that carry nothing private: a
+    library's latest release and what changed in it, what a public standard or a vendor's published terms say, whether
+    an upstream issue is fixed in a release (C89 to C93).
+  - **Hand it down.** Anything that runs code, measures by running, needs a credential, reads a private repository or
+    service, or needs private data and the web read together by one model. A coordinator's programme does it and
+    returns a report, as today (C48).
+  - **The Overlord does the join.** A decision that needs both a public fact and private data is two steps: it asks
+    the research lane the public half, then weighs the record beside what it already holds, in its own context, where
+    the private data already is. Only a join that needs running goes down.
+  - **The line is drawn by what the work needs, not by its size.** Table 3.9b gives examples.
+
+| Question | Who answers | Why |
+|---|---|---|
+| What is the latest release of a library, and what changed since the version a programme pins? | The research lane | Public pages; the version a programme pins is read from the repository by a reader, and never sent out |
+| Does a library's published advisory name a function, and in which releases is it fixed? | The research lane | Public pages |
+| Does our code call that function? | A reader, through history's `touched` and the code graph (C54) | Private data with no web text |
+| Is our code exploitable through it? | A coordinator | It needs the code run or read by a model beside the advisory |
+| What do a vendor's published terms say about retention? | The research lane | Public pages. The question names the vendor, never the operator's plans |
+| What did a spec decide, and who owns a path? | The Overlord, directly | A document and a row through its read doors (C94) |
+| Where is a pull request on the landing line? | The Overlord, directly, through the landing line's reader door (C94) | Each entry's state is a server row |
+| Are its checks green, and why did one fail? | A coordinator, as today | Kept, not relaxed: a check's state and its logs sit with the code host, behind its sign-in for a private repository, and the fetcher carries no credential |
+| Reproduce a bug, measure a slowdown, try a library | A coordinator | Execution (R12) |
+| Read a private repository, an issue tracker or any page behind a sign-in | A coordinator | It needs a credential, and the fetcher carries none |
+| Survey ten public tools against our needs | The research lane for each tool's public facts, then the Overlord's own judgement | The needs stay in the Overlord's head, never in a question |
+| A panel or an adversarial review of a design | A coordinator | Big thinking, many agents (C55) |
+
+*Table 3.9b. Where a question goes. The research lane answers only from public pages and its own question.*
+
+- **C89. The research lane: a body outside the Overlord's** (C89, R24, H1, H9).
+  - **What it is.** A server lane that owns every research question from the ask to the record. Its rows, its checks,
+    its budget and its log are the product's own. It runs each question in a research body: a fleet session of a new
+    role, `researcher`, a row of `FLEET_ROLES` with a launch profile of its own (C49).
+  - **The researcher's launch profile, one literal.** `RESEARCHER_SURFACE` in `shared/fleetRoles.ts`, beside
+    `OVERLORD_SURFACE`, and a test holds it equal to the sandbox check's property list for the role. One built-in tool,
+    the harness's web search (C90), and one tool server under `--strict-mcp-config`, the door process, with three
+    tools: `question` (read its one question), `fetch` (one URL, through the server's fetcher) and `submit` (its
+    record). Denied: the shell, every file and editing tool, the harness's own web fetch, the agent, skill, tool-search
+    and monitor tools, the workflow and cron tools, and the peer tools (`SendMessage`, `ListAgents`). Settings as the
+    Overlord's: workflows off, inbound peer messages refused, Remote Control off at start, forks off. Auto memory off.
+    Pinned sources, so nothing loads from a shared account directory. Its only instruction file is a fixed researcher
+    constitution, which ccd links into its workspace as it links the Overlord's (§3.6). It runs `sonnet`, never Fable.
+  - **Its start context holds no fleet name.** Its card renderer is the null card, a sixth `CardRenderer` value
+    (`shared/continuity-card.ts`). That alone silences only the card door: at the base the session hook's start arm
+    prints the graph, hold, role and ccrc cards (the roster card too on a compact, resume or clear) and the anchor for
+    every session that is neither a child nor held, testing no role, and on every prompt of a session with a door it
+    prints the door's delta line, keyed on the door's nonce alone. So the session hook gains a researcher arm, keyed on
+    the launch profile's role word, that prints none of those cards, no anchor and no door delta line for the
+    `researcher` role, at a start, on a prompt, at a roster wake or for an owed anchor; with the null card, nothing
+    reaches its context, no card, no handover, no delta and no anchor. A fresh start carries nothing over.
+    The sandbox check gains a property for the role, `start-context`, held only when the start's context holds no
+    fleet name (`fleetNameHits`, C91). What the harness itself puts in its environment block, the working directory,
+    names the box's user on a box where sessions share one; `fleetNameHits` refuses that name in every URL the body
+    fetches (C93), and in a container the path is neutral.
+  - **The sandbox check covers it.** The H4 check runs at every start of a research body, against the researcher
+    profile's own property list. The lane hands a question only to a body whose profile is engaged. A start that is not
+    engaged ends the question `failed` with the cause `host-unmet`, and the board shows the failed property.
+  - **Two slots, a fresh conversation each question.** The lane keeps at most two research bodies, in a dedicated
+    project, `overlord-research`, which the lane makes through the add-project door when it first goes live, as "Start
+    the Overlord" makes `overlord`. The project is an empty one: its only origin is the local bare repository the
+    add-project door's empty form makes, with no hosted remote and no source. Each question starts its slot fresh,
+    through `SessionHost.renew`'s fresh start, so no body carries a page, a question or an injected instruction from
+    one question to the next. A slot with no question sleeps under the ordinary idle policy.
+  - **The question never rides a typed prompt.** `SessionHost.deliver` types only fixed rows of `INJECTED_PROMPTS`,
+    never free text, so the fresh start types one new fixed row, the researcher's first prompt, which names no
+    question. The body's `question` door answers the question its key is bound to (below), as tool output, the way the
+    Overlord reads the operator's words (H7).
+  - **Its accounts are the Overlord's.** A research body is placed inside the Overlord's account set (R18), on
+    Sonnet, as the replay body is (C46): the set rides its route record, so the limit rescue and the auto-swap move it
+    only inside the set. Nothing is reserved for it. It runs on the subscription, so it is no paid service.
+  - **Its doors are bound to its question, by a key claimed once.** ccd writes a fresh launch nonce into the body's
+    tool-server config at each start, as for the Overlord. The body's door process claims it once, holds the key it is
+    issued in memory only, and presents the key on every call, as the Overlord's door process does (§3.6). The claim
+    is the existing one, `actKeyClaimVerdict`, which issues a key only for a generation the continuity lane minted, and
+    `startVerdict` today skips a role with no renewal rows (`not-long-lived`). So the mint rule, `startVerdict`, gains
+    one `researcher` arm: at each fresh start of a research slot it mints a keyed generation with no renewal rows, no
+    card and no probes. No second claim is built beside the first. The server
+    refuses a second claim of a start, and every call before the claim. The key binds the slot's newest start to the
+    question the lane handed it. A `question`, `fetch` or `submit` call for any other question refuses
+    `not-your-question`. So a session that reads the config file after the claim, on a box where sessions share a
+    user, holds a spent nonce. A body never reaches another question, the Overlord's doors, the board or history. Once
+    its question settles, or the key ends, every one of its doors refuses `question-closed`, so a stop that fails
+    leaves nothing open.
+  - **Its transcript never reaches the Overlord.** A research body is an ordinary fleet session, so its transcript
+    holds every page it read, verbatim. That copy is closed to the Overlord by the one owner of each path: the history
+    store never takes in a session of the `overlord-research` project, keyed on the project directory's name as its
+    sweep already keys (a change the history programme owns, so its coordinator is asked first), and the history door
+    refuses that project as a target; the board and the Overlord's session reads, keyed on the role through `roleOf`,
+    render a research body as state only, with no title, pane line or one-liner. A test pins each: a history search
+    never returns a researcher's node, and the board's researcher rows carry no text. Live waits on them: PR 3 ships
+    the `overlord-research` Shadow lanes row with a static gate text on the history skip and the history door's
+    refusal of the research project, its Live refuses `lane-gated` while the gate text stands, and PR 6 removes the
+    text before the operator sets the row live; a dark sign-in is its own refusal, `sign-in-unarmed` (C95). What is
+    left: the transcripts sit on the fleet host under the harness's own retention, readable there by the box's user,
+    as every session's are (§9.4 rule 2).
+  - **Why not a reader subagent with web tools.** That was the brief's first shape, and four facts measured against
+    the tree rule it out:
+    - A subagent runs in the Overlord's own body. Its fetches leave from the Overlord's host, and the sandbox check's
+      container mode, egress only to the server and the model provider (§3.6 H4), would no longer hold.
+    - The question would travel as the `Agent` call's prompt, which the server never sees. Its egress check would be a
+      hook's, an accident guard, not the server's.
+    - A reader's "declared record" is a convention of its prompt. Nothing in the tree checks a subagent's return: the
+      one reader type's prompt asks it to "report what they say", and Claude Code hands its answer to the main thread
+      as text (`shared/fleetRoles.ts`, `OVERLORD_SURFACE`, measured at `2eb0bca69b`). For web text a convention is not
+      a structure.
+    - A subagent type is a surface of one harness, `--agents`. A lane on the server with a role row works under any
+      harness that can run a session, and the operator's rule of 2026-11-26 prefers it.
+  - **Rejected: the provider's API called by the server.** The server would ask a model provider's API, with the
+    provider's own search and fetch tools, and keep no research body. It is the most product-owned shape, but it needs
+    a paid key of its own outside the subscription (a spend, O2), and every question would bill. It stays named as the
+    `ResearchHost` port's second adapter, not built (Later).
+- **C90. Search through the provider; fetch through the server** (C90, R24).
+  - **Fetch is the server's.** Every page a research body reads is fetched by the server's own fetcher, behind one
+    address rule (C93). That is where the wall against reaching the fleet's own hosts must be, and a wall belongs in
+    code the product owns: a deny rule on a harness's fetch tool is an accident guard, and it could not tell a public
+    address from a private one after a redirect. Because the server fetched each page, it can also check every quoted
+    span against the page it served (C92).
+  - **Search is the harness's, for now.** A search needs an index of the web, and the product owns none. The harness's
+    web search runs at the model provider: the body sends only its query text, and the provider returns results. It
+    fetches nothing from the body's host, so it cannot reach a private address. The body's queries go to the model
+    provider's search and to the search backend behind it, a third party, unchecked by the server, and they can hold
+    anything in its context: its question's public words, which were checked before they reached it (C91), what it
+    read, and, on a box where sessions share a user, that user's name in its working directory. The guards-first pull request measures that the search
+    fetches nothing from the body's host, as W0 measured the Overlord's launch, and the design does not rest on it
+    until then.
+  - **Where it swaps.** The search tool is one line of the `researcher` row's launch profile. A harness without a web
+    search fills the row with its own, or the lane uses a second adapter: a search provider's API called by the server,
+    behind a key the operator arms as a paid service (O2, Later). The fetcher, the checks, the record and the log do not
+    change.
+  - **Which the design rule prefers.** The product owns every part that bears on safety: the question's checks, the
+    fetch and its address rule, the record's check, the budget and the log. It leans on the harness for one thing it
+    cannot own without a paid index, the search, as a swappable line. That meets the operator's rule of 2026-11-26.
+- **C91. The question is typed, capped and checked on the way out** (C91, H9).
+  - **Its shape.** `ask`, the question in at most 600 characters; `fields`, the answer's declared shape: at most 8,
+    each a name and a type (`number`, `date`, `version`, `yes-no`, `url`, `choice` from a list of at most 8 options the
+    Overlord gives, or `text`); and `seeds`, at most 5 URLs to start from. Nothing else is sent. A longer or
+    malformed question fails the door's body shape, like any malformed body.
+  - **Four checks, in the server, before anything leaves.** The egress mask: a field the mask changes is refused. The
+    `overlord-only` check: a field that quotes such an entry is refused. `privateNameHits`, over every field and every
+    seed's host (§9.4). And one rule of its own, `fleetNameHits`: a whole-token match of any project name, programme
+    slug, session id, account name, host name, the console's origin and relying-party name, the box's user and home
+    path, a project's git remote owner or repository, or a branch name the server measures is refused, because no
+    public lookup needs one. Text is split into tokens on every character that is not a letter or a digit, and each
+    whole name is matched too, hyphens and all. A seed must also pass the fetch address rule (C93).
+  - **Not every name is private.** A name of fewer than four characters, and a name on a short common-word list that
+    ships with the rule (`main`, `master`, `dev`, `test`, `docs` and the like), matches only as a whole hyphenated name,
+    never as a token, so a question about "the main branch" passes. A repository the operator marks public in Settings
+    (a fork of a public upstream shares the upstream's name) is not matched, so a question about that upstream, and its
+    URLs, pass. The shadow run counts what `fleetNameHits` refuses, and M39 reports the share the operator reads as a
+    false refusal on the research log, so the list is tuned on measured cases before the lane goes live.
+  - **One word.** Every refusal of the four answers `egress-refused`, with no detail, counted and throttled with the
+    other egress refusals, because a detailed refusal is an oracle (H9).
+  - **What is left.** A paraphrase passes, as at every egress door. So every question is on the research log the
+    operator reads (C95), and clause 9 of the Overlord's skill gains its research case: a question names the public
+    thing, never the fleet's work.
+  - **The ask is a read with egress, not an act.** It changes no fleet state, so it writes no act row. It sends text
+    out and spends budget, so the door is fenced: it presents the generation's act key, and a caller that forges the
+    Overlord's attribution without it is refused before any check, spends nothing and sends nothing (§3.3.11). For the
+    policy hook its verb class is `operate`, so an outside authoriser may refuse it (H3). It is allowed at every rung
+    from `chat` up and refused at `off`, as the reads are.
+  - **A retry spends nothing twice.** The door process retries a write once under the same operation key (§10.1). The
+    ask door joins that dedupe: a retry with the key of a question already asked returns that question's id and spends
+    no budget again.
+- **C92. The record is declared, and the server checks it** (C92, H9).
+  - **What a research body returns.** One record through `submit`: for each declared field, a value of the field's
+    type or `not-found`; at most three sources, each a URL and a quoted span of at most 400 characters; and a band,
+    `low`, `medium` or `high`, the body's own word. A `text` field is at most 280 characters. No other prose leaves the
+    body: there is no door that carries any.
+  - **The check, `researchRecordVerdict`, one L1 decider.** A field outside the shape, a value of the wrong type, a
+    choice outside its list or a cap passed refuses the record `record-malformed`. The body may submit once more inside
+    its deadline. A second refusal ends the question `failed`.
+  - **Values have grammars.** A `number`, `date` and `version` value each has a strict grammar, a `choice` is one of
+    its options, and a `url` value passes the fetch address rule. A value outside its grammar refuses the record.
+  - **Spans are checked against what the server fetched, and against the value.** A span is `found` when it is an exact
+    span, after whitespace is folded, of a page the fetcher served for that question; a span from a search result
+    alone, or from nowhere, reads `unfound`. A field of type `number`, `date`, `version`, `url` or `choice` is
+    `verified` only when one of its found spans contains the value's canonical literal. A `yes-no` or `text` field with a
+    found span is `sourced` at most, because code cannot tell whether a sentence supports it. A verified field is
+    `corroborated` when found spans holding its literal come from two registrable domains under the ICANN section of
+    the public suffix list, never across user-content suffixes (a hosting provider's subdomains are one domain to it).
+    Code computes each word. None is the body's.
+  - **Text is still content.** A `text` value and every span pass the instruction check (a code pattern list, then
+    `passage.instructs` once armed, §3.7). Flagged text is withheld and named by id, as in packets (§6.8).
+  - **What the Overlord reads.** Through `research_read`: each field's value, its word (`verified`, `corroborated`,
+    `sourced` or none), the band, and each source's host, never its path; a `url` value is shown as its host. A `text`
+    value and spans come through the one untrusted renderer, capped. `research_list` answers ids, states and the one
+    refusal word only. No door carries the body's free text to the Overlord, and its transcript is closed to it (C89).
+  - **It informs, never instructs.** A record is content (§3.8). It is never goal evidence, a stated entry, the
+    operator's words or a precedent's authority, and no feed of the operator model learns from it (§9.2). A brief to
+    the operator may cite a record by id, and the console shows the cited fields with their sources, inert.
+  - **When it is ready.** A settled question joins the inbox's band 3 by id (§6.8), so the Overlord reads it when it
+    next takes work, and a sleeping Overlord is woken only as band 3 wakes it. No build serves band 3 yet: whichever of
+    W2 and this wave lands first adds it to the served bands (§14).
+- **C93. Bounds, forbidden targets and the ledger** (C93, H10).
+  - **The whole URL is a way out, so it is checked as a question is.** Before anything is resolved, every URL a body
+    asks for, and every seed, passes the question's four checks over all of it: each host label, the path, the query
+    and the fragment. The secret mask runs over the whole URL too, and a query parameter shaped like a credential (a
+    signature, a token, an expiry of a signed link) refuses it. So the body cannot carry a secret, its session or a
+    fleet name out in a path or a host it chose, and a link that carries its own access is never followed.
+  - **The address rule, `fetchTargetVerdict`, one L1 decider over a URL and its resolved addresses.** Host names are
+    normalised first: the trailing dot removed, international names in their ASCII form. `http` or `https` only, on
+    ports 80 and 443, with no user part, and a host that is a name, never an address literal. Every address the name
+    resolves to must be global unicast, an allowlist rather than a list of refusals: loopback, private ranges,
+    link-local (a cloud's metadata address among them), the shared range tailnets use, unique local IPv6, multicast
+    and unspecified addresses, every special-purpose range the address registries reserve, and every form that embeds
+    an IPv4 address in IPv6 (mapped, compatible, NAT64, 6to4 and Teredo) refuse. So do `localhost`, single-label
+    names, `.local`, `.internal` and `.home.arpa`, the tailnet, dynamic DNS and tunnel suffixes of
+    `PUBLIC_SUFFIX_TRAPS` (below), the server's own origin and relying-party name, every address the server measures for
+    itself and for each connected agent, the public addresses and dynamic DNS name its exposure records, a name on the
+    operator's blocklist in Settings, and a host whose tokens hit `privateNameHits` or `fleetNameHits`. When the
+    server's own public addresses cannot be measured, every fetch refuses. The host is read from the normalised URL, and
+    an address the classifier cannot parse refuses.
+  - **One address classifier, two verdicts.** The tree already parses and classifies addresses once:
+    `isLiteralHost`, `isPrivateAddress` and their parsers (`server/src/coord/decisionModel.ts`), which the decision
+    model's HTTP client asks whether a local endpoint is private. `fetchTargetVerdict` asks the same classifier the
+    opposite question, whether every address is global, so the classifier gains the classes it lacks today
+    (IPv4 link-local, the shared range, multicast, the special-purpose ranges and the embedded IPv4 forms) and no second
+    parser is written. The two verdicts are legitimately different by their opposite safety direction, which the
+    pull request records.
+  - **The traps, a named subset.** Of the suffixes `PUBLIC_SUFFIX_TRAPS` lists, the rule refuses the tailnet, dynamic
+    DNS and tunnel suffixes, a subset named beside the list, and not its user-content hosts such as `github.io`, where
+    much public documentation lives. The public suffix list that `corroborated` reads (C92) is a pinned copy the tree
+    takes in with the fetcher's pull request, owned by the fetcher's context and refreshed by a pull request like any
+    pinned data.
+  - **Checked at every hop.** The fetcher connects to the address it checked, never resolving twice, with TLS verified
+    against the name, and checks each redirect again, at most five.
+  - **No credential, ever.** No cookie, no `Authorization` header, no token, `GET` only, and a fixed user agent that
+    names no operator. So a private repository answers it as it answers anyone not signed in, with a 404, and a page
+    behind the operator's sign-in shows its sign-in page. A private repository or service is out of reach unless a
+    link carries its own access, and those links are refused above.
+  - **Sign-in is checked at every fetch.** A fetch refuses while the console's sign-in is dark, so turning sign-in off
+    after the lane went live cannot open the console's own reads to it.
+  - **The bytes are parsed apart from the authority.** The fetcher's adapter runs as a child process of its own, with
+    no handle on `coord.db` or the private store and an environment stripped of every proxy setting. It caps the bytes
+    it reads after decoding, not before, so a compressed bomb stops at the cap, and it returns only the page's text and
+    its sha256.
+  - **What a fetch returns.** At most 2 MiB read after decoding, in at most 20 seconds, of `text/html`, `text/plain`,
+    Markdown or JSON. The server keeps the page's text, cut at 64 KiB, with its sha256, for the span check, and serves
+    it to the body as untrusted data. A refused target answers the body `fetch-refused`, one word, and the research
+    log records the reason for the operator.
+  - **The budget, a Settings row.** Table 3.9c gives the starting values. The operator lowers any of them with no
+    step-up, and a raise takes the step-up, as a widening does (§11.2). A question refused by its checks spends one of
+    the day's questions, so a loop of refused asks stops at the budget, and its refusals count with the other egress
+    refusals (C91); a question refused for the budget itself, or one a forged caller sends, spends nothing.
+  - **Spend is bounded by the deadline, not by a token count.** The server cannot measure a body's model tokens: the
+    harness's context reading (`SessionHost.contextUsage`) is how full the window is now, not what was spent, it falls
+    at a compaction, and it is the harness's number, not the product's. So the hard bound is the deadline, which the
+    server keeps, beside the counts it does own: questions, fetches, and the text it serves (12 pages of 64 KiB at
+    most). The searches are the harness's and the server cannot see them either: no hook records a web search today.
+    The deadline bounds them. M39's search count is build work of the lane's pull request (§14, PR 5): when a question
+    settles, `ResearchHost`'s adapter counts the web search entries the harness wrote into that body's transcript, a
+    count of tool entries that runs no model and reads no page text into any row, and until that is built M39 shows
+    searches as unmeasured.
+  - **The ledger (H10).** The read ledger takes inserts only, so each ask leaves two lines: one when it is asked (the
+    door `research`, the question id, the generation and the turn state) and one when it settles, with the count of
+    fetches it made. Each `research_read` leaves one. The question row
+    also lists every URL fetched, with its status and host, for the operator's research log, never for the Overlord.
+
+| Bound | Starting value | What happens at it |
+|---|---|---|
+| Questions a day | 20* | `research-budget` until the next UTC day |
+| Questions at once | 2 running, 4 queued | `research-busy` past the queue |
+| Time per question | 10 minutes* | The lane stops the body, and the question ends `failed`, cause `deadline` |
+| Fetches per question | 12* | `fetch-budget` to the body |
+| Model tokens | No count: the deadline bounds them (the server cannot measure them) | The deadline's stop |
+| A page | 2 MiB read in 20 s, 64 KiB of text kept* | Cut, and marked cut |
+| A question | 600 characters, 8 fields, 5 seeds | The body shape refuses |
+| A record | 280 characters a `text` value, 3 sources a field, 400 characters a span | `record-malformed` |
+| Retention | Questions and records 180 days, pages 7 days* | The private store's own retention pass deletes them, under the operator's retention setting (§9.4 rule 10) |
+
+*Table 3.9c. The research lane's starting values. A star marks a value the plan confirms. Each lives in Table
+11.5b's starting values once its pull request lands. The retention pass runs inside the responses lane's own pass, after
+its deletion and in its own `try` (W2r PR 3): an unreadable retention setting deletes no question or record, and still
+deletes pages past 7 days, which hold web text and never wait on the setting.*
+
+- **C94. What it reads directly, and what it lacks** (C94, C47, H10). Measured at `2eb0bca69b`: the Overlord's door
+  process serves the main thread `card`, `inbox`, `messages`, `acknowledge`, `sequence`, `board`, `history`, its notes,
+  its timers, its probes and `link_team`, and serves its readers `board` and `history` alone (`ccd/door-process.mjs`).
+  The board already composes each programme's identity, goals, work and timers, the portfolio, capacity and the
+  brakes. Table 3.9d lists what C47 promises and the door process lacks.
+  - **Each is a reader door, the existing reader behind the identity port.** Each is an unfenced view marked readable
+    in the door process's table, served to readers through the read tool, with no second reader written (C47). Each
+    leaves a ledger line and has a rate ceiling (Table 11.5b). Document and item text is content a session wrote: a
+    reader returns ids, choices and quoted spans by id from it, and the main thread sees it only through the untrusted
+    renderer. The registered outside folders of the Docs reader stay the operator's, because they lie outside the
+    projects root and may hold anything.
+  - **These open no new way in from outside the install.** They are what the operator's console already reads, so
+    they can ship before the research lane and do not wait for it. A document or an item a worker wrote can still
+    quote a public issue or a page, which is why its text is content and goes through the untrusted renderer.
+
+| Read | The server's reader it would mirror | Today |
+|---|---|---|
+| Documents: specs, plans, programme ledgers, the README, at `main` or a branch | The Docs reader's own reads: projects, tree, file, range, history (`server/src/docs/routes.ts`) | Session-gated for the console; no Overlord door |
+| One item in full, whatever its state | `GET /api/items/:id`, less its filter of items the operator was never shown (`operatorWasShown`): the held items are the ones the Overlord most needs to read | Session-gated; the board carries ids and one-liners |
+| A programme's story | `GET /api/programmes/:slug/history` | A session, or the box token attributed to its bound coordinator; no Overlord door |
+| The landing line | `GET /api/landing` | A session, or any holder of the box token with no attribution check (`ccrc-api landing show`); no Overlord door |
+| The feed of run events | `GET /api/feed` | A session, or the box token (`ccrc-api feed list`); no Overlord door |
+
+*Table 3.9d. The reads C47 promises that no Overlord door serves yet. The Overlord's body holds no shell, so a read
+the box token opens to a coordinator through `ccrc-api` is still closed to it until a door serves it.*
+
+- **C95. It ships dark, and the operator sees every question** (C95, H25, H36).
+  - **A row on the Shadow lanes card, `overlord-research`.** In shadow the ask door runs every check, records the
+    question with each verdict, and answers `research-shadow` with the question id: no body starts and nothing is
+    fetched or sent. So the operator reads what the Overlord would have asked, and what the checks would have refused,
+    before anything leaves. Live runs the lane. Live is refused while sign-in is dark, as the collector's Live is, and
+    shadow is its one-tap off. The row also carries a gate, as the approval-park row does: PR 3 ships it with a static
+    gate text on the history skip and the history door's refusal of the research project, the Shadow lanes door
+    refuses its Live `lane-gated` while the gate text stands, and PR 6 removes the text before the operator sets the
+    row live (C89). A dark sign-in is its own refusal, `sign-in-unarmed`. Table 11.6's `lane-gated` row names this
+    lane with the pull request that adds the gate. A question asked in shadow spends nothing of the budget.
+  - **The research log.** The Overlord place lists every question: its words, each check's verdict, each URL fetched
+    with its status, the record with its sources, the elapsed time and the fetch and search counts. A session-gated
+    read serves it. Every page
+    text, span, URL and value on it is drawn inert through the untrusted renderer, with a test, and nothing on it is a
+    control that changes authority (H9).
+  - **M39 counts it** (§12): questions a day, refusals by word, answered within the deadline, verified and
+    corroborated shares, fetch refusals by reason, searches and fetches per question, and the share of `fleetNameHits`
+    refusals the operator marks false on the log.
+  - **Its brakes are the Overlord's.** At `off` every research door refuses. Pause leaves research on, because Pause
+    stops acts and a question changes no fleet state; the operator's Shadow lanes switch stops it. Under
+    `mail-disabled` a settled question still joins the inbox, which needs no mail.
+
+| Choice | Options | Recommended | Why it beats each other option |
+|---|---|---|---|
+| Where web text is read | (a) down the chain only, as today; (b) web tools on the main thread; (c) a reader subagent with web tools; (d) a body outside the Overlord's; (e) the server calling a provider's API | (d) | (a) puts a programme behind every lookup a decision needs, which R24 rejects. (b) puts all three properties in one model. (c) fetches from the Overlord's host, sends its question where the server cannot check it and trusts a prompt for the record's shape (C89). (e) is a paid key outside the subscription, named as a second adapter (C89) |
+| Who searches | (a) the harness's provider-side search; (b) a search provider's API through the server | (a), with (b) as the named swap | (b) is a paid service the operator would arm for every question. (a) fetches nothing from the body's host and sees only checked text (C90) |
+| Who fetches | (a) the harness's fetch tool in the body; (b) the server's fetcher | (b) | (a) guards the fleet's hosts with a deny rule, which cannot follow a redirect to a private address, and leaves the server unable to check a quoted span (C90, C93) |
+| What leaves in a question | (a) free prose; (b) typed fields, capped, through four server checks | (b) | (a) has no shape a check can hold. (b) keeps the question to the public thing and refuses a fleet name outright (C91) |
+| What comes back | (a) the body's summary; (b) a declared record the server checks, spans against fetched pages | (b) | (a) carries an injected instruction straight to the main thread. (b) gives the Overlord values and sources, never prose (C92) |
+| How a body is kept clean | (a) one long-lived researcher; (b) a fresh body for each question, in two slots | (b) | (a) lets a page planted in one question steer the next (C89) |
+| What it lacks in direct reads | (a) wait for the research lane; (b) reader doors over the existing readers, now | (b) | They add no outside text, and most decisions need ccrc's own documents first (C94) |
+| How it starts | (a) live at once; (b) a Shadow lanes row, shadow first | (b) | The operator sees every would-be question and every check's verdict before a byte leaves (C95) |
+
+*Table 3.9e. One row per choice R24 asks for, with the recommendation and why it beats each alternative.*
+
+- **The pieces and their owners.** Each extends an owner §11.1 already names, and nothing is built beside one. Their
+  rows in Tables 11.1a to 11.1e, and a `researcher` row in Table 3.3.9a saying `roleOf` reads the role from a row the
+  research lane wrote, as it reads replay's, tested before the child mark, land with the pull request that builds
+  each piece, so Table 11.1e, which a suite reads, never names a door before its code.
+  - **Rows.** `research_questions` (the question, its checks' verdicts, its state through one L0 table of moves,
+    `RESEARCH_MOVES`: `recorded`, `refused`, `queued`, `running`, `answered`, `failed` with its cause, `withdrawn`),
+    `research_pages` and `research_records`. OM, L3, in the private store, because a question is the Overlord's own
+    text and may paraphrase what it read: §9.4 keeps such text out of `coord.db`. Writers: the ask door (insert), the
+    lane (each move), the fetch door (pages), the submit door (records). In a snapshot with the store. An older build
+    ignores them.
+  - **Deciders, L1 in C5.** `researchQuestionVerdict` (the four checks), `fleetNameHits`, `fetchTargetVerdict` and
+    `researchRecordVerdict`, each pure and total, each with mutation floors.
+  - **Ports, declared by the lane (C5, L2).** `ResearchHost`: start a slot fresh for a question, stop it, read its
+    state, and count a settled body's web searches. Adapter one composes the existing session create and `SessionHost.renew`, through ccd; adapter two, the
+    provider's API, is named and not built. `PageFetcher`: one checked `GET`. Adapter one is the server's own fetcher,
+    run as a child process (C93), which takes its decision from `fetchTargetVerdict` and makes none of its own.
+  - **The lane, L4 in C5.** One `research` row of `LANE_SCHEDULE`: it starts queued questions, stops a body at its
+    deadline, and settles the question. It decides nothing itself. Retention is the private store's own pass (§9.4
+    rule 10), not this lane's.
+  - **Doors.** The Overlord's, through its door process: `research_ask` (`POST /api/overlord/research`, fenced),
+    `research_read` (`GET /api/overlord/research/:id`, fenced) and `research_list` (`GET /api/overlord/research`, an
+    unfenced view). The research body's, through its own door process table: `question`, `fetch` and `submit` (under
+    `/api/research/*`), each refused without the key the start claimed, which binds it to the slot's newest start and
+    its question (C89). The console's log read is session-gated. Each registers from one new routes file, which the box-token census reads as
+    a lane source of its own.
+  - **The role.** The `researcher` row of `FLEET_ROLES`, with its `LaunchSurface`, which is today `null` on every row
+    but `overlord`; the door process's researcher table; the researcher constitution in `ccd/lib`; the session hook's
+    researcher arm (C89); `startVerdict`'s researcher arm; the `roleOf` arm over the research lane's row.
+  - **Switches and words.** The Shadow lanes row `overlord-research`; the capability word `overlord-research-v1`; the
+    budget as a Settings row. The refusal words are `research-budget`, `research-busy`, `research-unknown` (a read of a
+    question that is not its own), `not-your-question`, `fetch-refused`, `fetch-budget`, `record-malformed` and
+    `question-closed` (any body door once its question has settled or its key has ended, so a stop that fails leaves no
+    door open; a submit after the deadline, or a third). They join Table 11.6 with the pull request whose code
+    answers them, as §11.6 requires of a word no code answers yet. `research-shadow` is an answer, not a refusal.
+
 ## 4. Where the operator talks to it
 
 R4 puts the surface inside the console, and R9 makes it the console's home. This section says how the home is laid out,
 what the operator reads there and when, and how the console spends the operator's attention.
 
 - **C8. The Overlord is the home, and the first door in the top menu** (R9; C8, H7, H20).
-  - **One decider picks the home.** An L1 `homePlace` answers the Overlord place while an Overlord is designated and
-    the operator's rung (`operatorRung`) is not `off`. Otherwise it answers the Fleet. The console's root, `/`, is a
+  - **One decider picks the home.** An L1 `homePlace` answers the Overlord place while an Overlord is designated, or
+    while the start consent is on with nothing bound ("While it starts", below; a consent that reads `unconfirmed` counts
+    as on, since it is on by default and waits only for its one confirm: auto-start PR 4, D-9425), and the operator's rung
+    (`operatorRung`) is not `off`. Otherwise it answers the Fleet. The console's root, `/`, is a
     route of its own whose screen asks `homePlace` and then replaces the address with the answered place's path, so
     `/` never stays in history and a back never returns to it (the home plan, question 1). A designation that cannot
     be read goes to the Fleet, and a rung that cannot be read keeps the place, so the brake stays in reach (the home
@@ -3045,6 +3936,30 @@ what the operator reads there and when, and how the console spends the operator'
     Fleet.
   - **The place states its own health.** The Overlord place opens even when the readiness word (§6.4) is not `ready`.
     It then shows the word, since when, and where questions go meanwhile.
+  - **While it starts (amended 2026-12-02, §3.2.1).** #4072 makes the Throne Room the session and moves Start, Open,
+    Rebind and Restart to the Its session card in Settings › The Overlord.
+    - **The home.** With the consent on, nothing bound and the rung not `off`, `homePlace` answers the Throne Room too,
+      so the operator sees why there is no Overlord yet. A consent that reads `unconfirmed` counts as on here, so a fresh
+      install meets the confirm on the Throne Room (D-9425). A designation that cannot be read still goes to the Fleet. With
+      the consent off and nothing bound, or the rung `off`, the home is the Fleet. This also overrides the failed-start
+      case: with the consent on, a failed start shows on the Throne Room line.
+    - **Its door.** The places list draws the Overlord's door in the same state, so the desk's rule below gives the
+      desk a Fleet door too, and the wordmark leads to the Throne Room.
+    - **One line under the header.** The line beside the readiness word comes from the start lane's cause (C86) or, while
+      an attempt is pending, from the designation:
+      - "Confirm once to start the Overlord", with the one-time prompt (C84), or, after a rollback to a build without
+        the start lane, "Confirm again to start the Overlord";
+      - "Starting the Overlord" while the row is pending;
+      - "Waiting on `<gate>`", with one plain sentence and a link to the one place that fixes it (C85);
+      - "Could not start: `<outcome>`. Next try at `<time>`";
+      - "Bringing the Overlord back", while the lane restarts or rebinds a lost body (Recovering), with its count of
+        the last 24 hours' restarts and rebinds;
+      - after the third failed start, at the day's ceiling, or at a seventh restart or rebind in 24 hours, "Could not
+        start: `<outcome>`", naming which of the three stopped it, with Try again.
+    - The line never offers a tap the lane would make itself. The consent is a row of Start, on the Its session card.
+    - **Why the Throne Room and not the Fleet.** Answering the Fleet there would hide the one line that says what the
+      start waits on. The operator would have to go and look for why the Overlord is missing, which is the difficulty
+      the steer names. A designation that cannot be read still goes to the Fleet, so the home rule's safe side stands.
   - **The Fleet keeps its own path.** Today `/` is the Fleet's route. The Fleet moves to a path of its own, so its
     links and push addresses keep working. The Fleet is `/fleet` and the place is `/overlord` (the home plan, question 2).
   - **Every go-fleet door navigates to the Fleet's path, never to `/`.** Today the wordmark, the page backs and the
@@ -3055,7 +3970,8 @@ what the operator reads there and when, and how the console spends the operator'
     navigation reads. Its door then appears first on Instrument's top bar, Refined's desk bar and the phone bar.
   - **The list is derived.** `PLACES` becomes a pure function of whether an Overlord is designated, and `PhoneBar`,
     `TopBar` and Refined's `AppBar` read it in place of the constant. It has no Overlord door while none is designated,
-    except while a failed first start stands. Then the door stays, so the place shows what failed (§5.2).
+    except while a failed first start stands, or while the start consent is on (§3.2.1). Then the door stays, so the
+    place shows what failed or what the start waits on (§5.2).
   - **The wordmark goes home.** The wordmark (`TopBar`) runs a "go home" command that asks `homePlace`. A "Go to the
     Overlord" command joins the registry, as every place's door does.
   - **The desk keeps a Fleet door only while the wordmark does not lead to the Fleet.** Today a desk's bars leave the
@@ -3066,20 +3982,39 @@ what the operator reads there and when, and how the console spends the operator'
     browser suite sees, so W1 runs that suite in full. Below eight doors of 44 px, the last places drop from the
     bar, from the end of the list, and stay reachable through Search (the home plan, question 13).
 
-The home, the Overlord place, is one column, read from the top. Each part is composed by the server from rows, and
-each is defined once, where the table says. A part from a later wave is not drawn.
+**The home is the Overlord's session, and its controls live in Settings › The Overlord** (amended 2026-12-02, the
+operator: "Overlord settings screen and the actual overlord session must be two separate screens surely?"). The place,
+which the console names the Throne Room, is where the operator talks to the Overlord, so the chat is its main area. A
+slim header carries the Overlord's face and name, a state word that agrees with the readiness word (a stopped Overlord
+never reads as running), the readiness word with its since, Pause, and a door to Settings › The Overlord. Under the
+header, each latch that holds the rung, and an Overlord that has stopped, take one line each with a link to Settings ›
+The Overlord; a stopped Overlord's line says what is true for its cause (Restart when the door would act, Rebind after a
+third restart in the hour, a start or rebind under way while one is pending). The chat is sized to the first screen: its
+thread scrolls inside it and its composer sits at its foot, under the newest messages. The report parts sit in a rail beside the chat once the place is wide enough to give the chat a reading
+measure beside them, and below that in a panel above the chat that starts folded, so a phone opens on the chat and its
+composer; each device remembers the fold, and the open panel scrolls inside a height cap. Start, Open, Rebind, Restart and the autonomy
+ladder (raising and lowering the rung, and clearing a latch) are cards of Settings › The Overlord, under that section's
+one step-up, with their doors and refusals unchanged. Pause stays on the place, so the brake is in reach wherever the
+operator talks to the Overlord. While no Overlord is designated, or a first start failed, the place says so in one
+sentence and links to where Start lives; it never draws Start itself.
 
-| Order | Part | What it shows | Defined in | Wave |
-|---|---|---|---|---|
-| 1 | The readiness word | The word, since when, and where questions go meanwhile. The Pause control. The Overlord's own spend | §6.4, §7.5, §5.6, below | W1 (the word and Pause), W2 (its spend) |
-| 2 | "Since you were last here" | At most seven lines, in a fixed order, when the operator returns | §4.1 | W1 (what today's rows can say: items waiting, runs closed, programmes stalled), W3 (the Overlord's lines) |
-| 3 | The decision queue | What needs the operator, ranked, each row with its brief and the reason for its place | §6.6 | W3 |
-| 4 | The portfolio strip | Each programme's rank, health word and 85% date | §5.6 | W1 (rank), W2 (health and dates) |
-| 5 | The capacity line | Each pool's runway | §5.6 | W1 |
-| 6 | Requests | Each request, grouped by what the operator must do next (Table 4b), with its owner, its owner's last report in one line, its age and its spend | below, §5 | W2 |
-| 7 | Chat | The conversation with the Overlord, across its generations | below | W1 |
+The home, the Overlord place, is read from the top: the header, the lines under it, then the report parts (a panel
+above the chat, or a rail beside it) and the chat. Each part is
+composed by the server from rows, and each is defined once, where the table says. A part from a later wave is not
+drawn.
 
-*Table 4a. The home, in order.*
+| Order | Part | What it shows | Where it sits | Defined in | Wave |
+|---|---|---|---|---|---|
+| 1 | The readiness word | The word, since when, and where questions go meanwhile. The Pause control. The Overlord's own spend | The header | §6.4, §7.5, §5.6, below | W1 (the word and Pause), W2 (its spend) |
+| 2 | "Since you were last here" | At most seven lines, in a fixed order, when the operator returns | The rail or panel | §4.1 | W1 (what today's rows can say: items waiting, runs closed, programmes stalled), W3 (the Overlord's lines) |
+| 3 | The decision queue | What needs the operator, ranked, each row with its brief and the reason for its place | The rail or panel | §6.6 | W3 |
+| 4 | The portfolio strip | Each programme's rank, health word and 85% date | The rail or panel | §5.6 | W1 (rank), W2 (health and dates) |
+| 5 | The capacity line | Each pool's runway | The rail or panel | §5.6 | W1 |
+| 6 | Requests | Each request, grouped by what the operator must do next (Table 4b), with its owner, its owner's last report in one line, its age and its spend | The rail or panel | below, §5 | W2 |
+| 7 | Chat | The conversation with the Overlord, across its generations | The main area | below | W1 |
+
+*Table 4a. The home, in order. Start, Open, Rebind, Restart and the ladder are not parts of it: they are cards of
+Settings › The Overlord (amended 2026-12-02).*
 
 - **Requests are grouped by what the operator must do next.** Code derives each request's group from its state and
   its linked runs' states (W2), by Table 4b, and the first match wins. The groups are shown in that order. A request
@@ -4272,7 +5207,8 @@ from a ready Overlord, and a breaker stops the tier when holds keep lapsing.
   but `ready` takes no new hold. The row is minted with the release reason `not-ready:<word>` and reaches the operator
   at once. What happens to holds already standing is the retention table's (Table 6.7c) (C23, H20).
   - **A dead Overlord** also raises one operator push with a **Restart the Overlord** control: the same session id
-    started again by the resume path (`references/resume.md`). Replacing a lost session is a rebind (§3.1). The push's `url` is always the Overlord place. The Restart
+    started again by the resume path (`references/resume.md`). Replacing a lost session is a rebind (§3.1). The push's `url` opens the screen its words name: Settings › The Overlord
+    (`/settings/overlord`) when it carries Restart, since wave 299 moved Restart there, and the Overlord place otherwise. The Restart
     action (`overlord-restart`, titled "Restart") is carried only when the Restart door would act, which is designation's
     `restartVerdict(binding, body).ok`, except while the anchor slot is lowered (the door then refuses
     `overlord-lanes-unarmed`, which readiness does not ask): an asleep body is restartable, a `restarting` one is not, and neither is a third
@@ -4280,6 +5216,9 @@ from a ready Overlord, and a breaker stops the tier when holds keep lapsing.
     stretch of `dead` words for one session id, broken only by a word other than `dead` or `unmeasured`. The write
     that opens the episode stamps the row's `pushedAt` in the same transaction, and only it answers `episodeFirst`, so a
     crash between the commit and the send loses that one push and never sends it twice (question 12, F3).
+  - **Under the start consent (amended 2026-12-02, §3.2.1, C86).** While the consent is on and the start lane is
+    recovering the body, this push is held and its Restart control is not offered: the lane restarts the body itself,
+    and the one push is C86's, when the lane reads `failed`. With the consent off, the push stands as above.
   - **Why a word of its own.** The reclaim ladder's predicate answers alive for a restarting session and for doubt, on
     purpose. That is the safe direction for reclaiming a run, and the unsafe one for taking a hold.
 - **H20. Ready, or not holding.** One L1 decider, `overlordReadiness(facts, now)`, answers one word. The first match
@@ -4287,7 +5226,7 @@ from a ready Overlord, and a breaker stops the tier when holds keep lapsing.
 
 | Word | When |
 |---|---|
-| `absent` | No session is bound to the designation: none was designated, or it was retired |
+| `absent` | No session is bound to the designation: none was designated, or it was retired. Under the start consent (§3.2.1, C86) every word, this one included, carries the start lane's cause beside it, read from `overlord_autostart` |
 | `off` | The `off` rung (§7.5), or `mail-disabled`. The coordinator pause stops starts only, not holds |
 | `unmeasured` | The registry cannot be read, or the server started less than one sweep ago, or the lane has not passed within 30 seconds (`READINESS_FRESH_MS`, shown as `boot` or `stale`), so a word a previous process wrote, `ready` included, is never served as current. An input the word reads that cannot be read answers `unmeasured` at the first row that reads it, with that input named in `why`: a dead Overlord whose private store cannot be read still reads `dead`, because that row matches before `deaf` reads the inbox, and a live one reads `unmeasured (inbox)`, never `deaf` (the readiness plan, question 2, F2) |
 | `dead` | It measures dead, or it is within its measured restart time after a third restart in the last hour; and neither `restarting` nor a renewal the lane started (`renewing`, below) matches. So a swap landing or a crash restart within its bounds reads `restarting`, and a renewal reads `renewing`, never `dead`. A third restart in the hour reads `dead`, whatever state its last generation reached: while its body is down, and after the generation mints, until the hour no longer holds three restarts. The renewing guard covers only the plain "measures dead" clause, never the third restart, so a crash loop reads `dead` before `renewing` can answer. The count is of the identity's generations minted in the hour whose predecessor ended with a restart outcome (`crashed`, `swapped`, `woken`, `woken-elsewhere` or `unmeasured`; `renewed` and `cleared` are no restart), plus one for the restart in progress while the body is down and the generation is not `renewing` (the readiness plan, F1). An asleep body reads `dead` with the cause `asleep`: it takes no turn, and Restart wakes it (question 8) |
@@ -6030,7 +6969,11 @@ nothing rebuilds from the row it exists to distrust (`server/src/coord/collectLa
     off), because only then are the term and the generation final. A pending attempt grants nothing and appends
     nothing. The designate door also journals the account set and the model class, each as its own record in its
     transaction. The generation is a string, the id ccd records, never a number (the authority plan, questions 12 and
-    X2; the designation plan, `designate-journals-at-go-live`);
+    X2; the designation plan, `designate-journals-at-go-live`). The start lane's designate and rebind append the same
+    records at the same two points, under the consent actor (§3.2.1, C83);
+  - the start consent, each `on` and `off` (`authority-consent`, §3.2.1, C84), with the class, the set and the ticked
+    lanes. `OVERLORD_AUTHORITY_TABLES` gains the consent's own settings row, not the whole switchboard table, so a
+    store holding that row reads as holding an Overlord row;
   - changes of the ladder, engagement, ceilings and arming;
   - a decision-model refit that eases a gate, and an armed gate row switched off;
   - commands consumed, practice retirements, and each confirmed restore;
@@ -6706,6 +7649,8 @@ These are the privacy rules as they now stand. Each says what it holds and where
    - The operator's signed-in console.
    - Every read leaves a ledger line. The model read serves the top entries for a query only, and rate ceilings
      apply (§3.8, Table 11.5b).
+   - A research body is none of the five: it has no door to the store. The research lane's own rows live in the store,
+     written and read only by the server's research doors (§3.9).
 4. **No secrets go in.** Statements, quotes, operator messages and the Overlord's replies pass the egress mask on the
    way in. A statement the mask changes is refused (`entry-masked`, §9.2).
 5. **The operator's words never sit in `coord.db` as text.** Requests and mail rows cite message ids. A relay or
@@ -6729,7 +7674,8 @@ These are the privacy rules as they now stand. Each says what it holds and where
      keep the public salt, and the uploaded list uses the server's key.
    - The operator uploads the list through a step-up door. It is stored hashed under a key that stays on the server.
      No plain copy of the list exists anywhere new.
-   - One check, `privateNameHits`, runs at the relay, answer, kickoff and brief doors.
+   - One check, `privateNameHits`, runs at the relay, answer, kickoff and brief doors, and on every research question
+     with `fleetNameHits` beside it (§3.9, C91).
    - This rule and rule 6 answer one word, `egress-refused`, with no detail. Refusals are counted and throttled,
      because a detailed refusal is an oracle.
    - A paraphrase passes. Both checks are accident guards, and the skill says so.
@@ -6738,12 +7684,17 @@ These are the privacy rules as they now stand. Each says what it holds and where
    - Another provider's lane widens it. That is a privacy decision the operator makes lane by lane (§3.4).
    - A hosted decision model widens it too. A `private-state` row may be armed only on a `local` or `zero-retention`
      host (§3.7).
+   - A research body's provider sees its checked question, its search queries and the public pages the server
+     fetched for it, and nothing the Overlord holds. The provider's search passes those queries to the search backend
+     it uses, a third party the operator does not choose. A site the fetcher reads sees a request from the server, with a
+     user agent that names no operator (§3.9).
 9. **Off the record.** The Overlord's composer has a toggle. A message sent under it is still recorded and answered,
    but no feed learns from it (§9.2). The Overlord's reply to it is recorded off the record too (item 327).
 10. **Retention is on by default.** An inferred entry unused for 90 days is retired. The operator can change the
     period. The response rows and receipts of §4.3 are kept 180 days by default, a period the operator sets here too
-    (the coordinator's ruling on the review of R20); the response lane deletes them past it on each pass. Hand-kept
-    memories go stale.
+    (the coordinator's ruling on the review of R20); the response lane deletes them past it on each pass. Research
+    questions and records are kept 180 days and their pages 7, under the same setting and sweep, and "wipe
+    everything" removes them (§3.9). Hand-kept memories go stale.
 11. **The operator's controls**, in Settings under Overlord:
     - pause learning (a switch);
     - exclude a project or a feed;
@@ -7441,7 +8392,7 @@ name that owner.
 
 | Piece | Context and ring | Store or file | Its one writer | Lane or timer | Wave | In a snapshot | What an older build does |
 |---|---|---|---|---|---|---|---|
-| `overlord_designation` (singleton; session id, registry generation, `term`, `designatedTerm` (the term the last designate raised, which rebind and Confirm the restore never raise: R20's timer stamp, §3.3.12), model class, the account set `accountPools`, past ids, actor, and the binding's state, `pending` or `live`; a retired row binds no session and keeps the rest) | C5, L3 | `coord.db` | The designate, rebind and retire doors, the Settings model row, the Settings account-set row, and Confirm the restore, which raises the term, takes the stricter of the row and the authority journal, and binds no session where the journal names another (§7.6). Designate and rebind each create the session they bind, in the same door, and write `pending`, and `live` once that start's sandbox check passes; retire keeps the row. The loads door's settle step writes `live`, and the failed attempt (`overlord-sandbox-unmet` with the stopped session's id), by calling the designation module's own writers, never a second writer of the row. The renewal lane writes it in one case: it fails a `pending` binding whose deadline passed, and retries a stop that failed (§3.2) | The `pending` row's deadline, which the renewal lane enforces | W1 | yes; the authority journal rules after a restore | Ignores it: no Overlord, today's routing |
+| `overlord_designation` (singleton; session id, registry generation, `term`, `designatedTerm` (the term the last designate raised, which rebind and Confirm the restore never raise: R20's timer stamp, §3.3.12), model class, the account set `accountPools`, past ids, actor, and the binding's state, `pending` or `live`; a retired row binds no session and keeps the rest) | C5, L3 | `coord.db` | The designate, rebind and retire doors, the Settings model row, the Settings account-set row, and Confirm the restore, which raises the term, takes the stricter of the row and the authority journal, and binds no session where the journal names another (§7.6). Designate and rebind each create the session they bind, in the same door, and write `pending`, and `live` once that start's sandbox check passes; retire keeps the row. The loads door's settle step writes `live`, and the failed attempt (`overlord-sandbox-unmet` with the stopped session's id), by calling the designation module's own writers, never a second writer of the row. The renewal lane writes it in four cases: it fails a `pending` binding whose deadline passed, it re-settles a pending start whose report it holds, it retries a stop that failed (§3.2), and its start arm runs designate, rebind and restart under the operator's consent, through these same writers, designate and rebind under the consent actor (§3.2.1, C83, C84) | The `pending` row's deadline, which the renewal lane enforces | W1 | yes; the authority journal rules after a restore | Ignores it: no Overlord, today's routing |
 | `operator_messages` | OM, L3 | the private store | Insert: the console's prompt route, for the designated session only, with `offRecord` and `sendKey`, the columns of its one insert. State: one function of the private store, moving through the message moves table (Table 11.1b), called by the delivery lane (delivered, queued), the hook's pick-up report (picked up), the prompt route's settlement mark and each citing door after its own commit (settled, spent). The boot pass re-derives `settled` from the citing rows (I8). The private store is a second SQLite file, so a citing door's commit in `coord.db` and the message's state never share a transaction | none | W1 | yes | Records nothing: pane text is content, never operator words |
 | The read ledger | OM, L3 | the private store | The Overlord's read doors, one line per read | none | W1 | yes | Ignores it |
 | `continuity_generations` (the generation row only. Each generation's act key is a table of its own, `continuity_act_keys`, written by the claim door, which issues it once, on the first claim that presents the launch nonce ccd wrote into the door process's config; the nonce binds through the newest start's hash, `continuity_starts.doorNonceSha256`, and voiding is derived from the generation's state; W0's fallback has no door process and no nonce, so `ccrc-api` writes the key file at the mint, §3.6) | C3, L3 | `coord.db` | The renewal lane | The renewal lane; deadlines are columns | W1a | yes | Ignores it: sessions roll and resume as today |
@@ -7487,6 +8438,7 @@ name that owner.
 | `coord_pause_events` (append-only: scope, `fleet` or one programme; state, raised or lifted; actor; time; the act's id when the actor is the Overlord), the programme scope of the pause itself with its stamp, and the marker's stamp, written by `ccd coord-pause --stamp` (R22, C77) | C5, L3 | `coord.db` | The pause door's function, for the operator's door and the Overlord's alike | none | W2 | yes | Ignores them: a programme's pause stops nothing, and the older build has no Overlord pause doors, so only the operator lifts a stamped pause there |
 | `entries`, `entry_events`, `cursors` | OM, L3 | the private store | The model write door, typed ops | The daily distillation | W4 | yes | Ignores them |
 | The hashed private-name list | OM, L3 | the private store | The name-list upload door, behind the step-up | none | W2 | yes | Ignores it: no egress check runs |
+| `research_questions` (the words, fields, seeds and each check's verdict, the state and its cause, unique on the generation and the operation key), `research_pages`, `research_records` and `egress_refusals` (a time, the door and whether the ask was throttled, never a word), the private store's migration 5 | OM, L3 | the private store | `researchStore.ts`: the ask door writes the question and its ledger line in one transaction; a state moves only through `RESEARCH_MOVES`; the wipe takes all four | The responses lane's retention pass: questions and records by the operator's retention setting, pages at 7 days whatever the setting, the egress count at a day | W2r PR 3 | yes | An older build opens a store at 5 with no migration and one warning, and never names the four tables: no question is recorded, and nothing deletes them until it rolls forward |
 | `practice_entries`, exposure rows | C5, L3 | `coord.db` | Entries: the practice door, the operator's publish door for an `operator` entry, and the practice lane for state moves. Exposures: the one serving function that calls `practiceFor` and writes the row | The practice lane: the 60-day replay, the canary split, expiry | W4b | yes | Ignores them |
 | `practice_cases` | C5, L3 | `coord.db` | The case lane | The case lane | W1a (shadow), W4b | yes | Ignores it |
 | Mail from and to `overlord`; a row stores only the cited message ids, never the operator's words. Every relay and kickoff mail the Overlord causes carries its `requestId`, so its quote renders against the hash that request stored (§5.1). A re-kick that no request caused carries none, and no quote | C5, L3 | `coord.db` mail tables | The relay door, the kickoff function, coordinators' reports | The mail gate, at `MAIL_PACE`'s row | W2 | yes | Reads a sender it does not know (§11.5) |
@@ -7523,6 +8475,9 @@ name that owner.
 | `REQUEST_TRANSITIONS`, the done-test vocabulary, `followUpDue`, `forecastProgramme`, `programmeHealth` | C5, L0 and L1 | code | n/a | n/a | W2 | n/a | n/a |
 | The next-step controls: their three fixed texts, which a tap sends as the operator's own prompt to the coordinator that owns the request, and the decider that offers one from the linked pull request's state (§3.8, §5.4) | C5, L0 and L1 | code | n/a | n/a | W2 | n/a | n/a |
 | `DECISION_QUESTIONS`; `privateNameHits` in `shared/private-names.mjs` | C5, L0; K, L0 | code | n/a | n/a | W2 | n/a | n/a |
+| The research guards (C91 to C93): the vocabulary `shared/research.ts`; the suffix traps, moved to `shared/suffixTraps.ts` with the fetcher's refused subset; `registrableDomainOf` over the pinned ICANN section of the public suffix list; the address classifier's classes and `isGlobalUnicast`, in the decision model's own `decisionModel.ts`; `fetchUrlVerdict` and `fetchTargetVerdict`; `fleetNameHits`; `researchQuestionVerdict`; `researchRecordVerdict`; `roleOf`'s `researcher` arm; the history sweep's `researchSkipOf` (`ccd/history/sweep.mjs`) | C5, L0 and L1; K, L0; K history | code | n/a | n/a | W2r PR 2 (no caller until PR 3) | n/a | n/a |
+| The research lane's moves and the shadow ask (C95): `RESEARCH_STATES`, `RESEARCH_MOVES`, `RESEARCH_FAIL_CAUSES` and the answer word `research-shadow` in `shared/research.ts`; `researchMoveVerdict` and `researchShadowAskVerdict` (every check of PR 2 but the address half, D-9351; the answer carries only `research-shadow` and the id, never a check's word); `egressThrottleVerdict`, the egress doors' one throttle; `researchRetentionCutoffs` | C5, L0 and L1 | code | n/a | n/a | W2r PR 3 | n/a | n/a |
+| The fetcher's deciders (C93): `FETCH_LANE_REASONS` (`sign-in-dark`), `FETCH_FAIL_REASONS`, the page types the lane reads and the fixed user agent in `shared/research.ts`; `fetchHostVerdict`, the part of `fetchTargetVerdict` checked before any lookup (the console's sign-in first, then the URL half, then the server's own names), in `researchFetchTarget.ts`; `fetchHopVerdict` (follow a redirect, keep a page or fail, at most five redirects) and `readHopAnswer`, the one reader of the fetch child's answer line, in `researchFetchHop.ts`; `readReadyBoxNames`, the one reader of the agent's `boxNames` ready field, in `shared/agent-protocol.ts`; and the storage door's registered spelling (`registeredSpelling`, F2) with the research row's padding set aside after the fold (F1, D-9477) | C5, L0 and L1 | code | n/a | n/a | W2r PR 4 (no caller until PR 5) | n/a | An older agent omits `boxNames`: it reads `absent`, and the fleet names stay `unmeasured` |
 | `pushAdmission`, an L1 module of its own that the one notice funnel asks (`server/src/notice.ts` imports the store and the bus, so the decider cannot sit inside it) | C6, L1 | code | n/a | n/a | W3 | n/a | Today's pushes |
 | `scoredAs`, `decisionOutcome`, `profileAdvice` (§6.9) | C5, L1 | code | n/a | n/a | W3 | n/a | n/a |
 | `itemClassFloor`, the effective class, the lineage key; `askOrAct`, the `W_wrong` table, the evidence class; admission, per-source shares, the load lines; `auditorModelFor` | C5, L0 and L1 | code | n/a | n/a | W3 | n/a | n/a |
@@ -7555,11 +8510,16 @@ tested over its whole input domain (§11.7).*
 | The anchor-set lane, the label queue | C5, L4 | decision-model records | each its own | Daily; weekly | W2 | n/a | n/a |
 | The drill lane, the audit lane, the tripwire lane | C5 and C6, L4 | their own rows | each its own | Random; daily; on `tripwireDue` | W3 | n/a | n/a |
 | The replay body (role `replay`) | C5, a launch profile | captured writes only | n/a | On a gate | W3 | n/a | n/a |
+| The research body's launch profile (role `researcher`, `RESEARCHER_SURFACE`) and its constitution `ccd/lib/researcher-constitution.md`; the session hook's researcher arm, which prints `{}` at start and no delta, roster card or anchor (it still writes its hook state) | C5, a launch profile; C3, hook | n/a | n/a | Each start | W2r PR 2 (no body starts until PR 5) | n/a | An older hook prints its cards: the sandbox check's `start-context` property refuses the start |
 | The history door's agent op (scope `overlord`, read-only) | K history, agent | n/a | n/a | n/a | W1 | n/a | `history-unreachable` |
 | The distillation | OM, the Overlord's background work | `entries` through the write door | n/a | Daily | W4 | n/a | n/a |
 | The settling lane, with its boot pass | C5, L4 | `overlord_acts` | it | Drain, and a boot pass | W2 | n/a | n/a |
 | The readiness lane, with the breaker | C5, L4 | readiness rows, the breaker row | it | On each input change, and a 10-second sweep on a `LANE_SCHEDULE` row, which W3's hold tier can kick; the breaker's waits | W1 (breaker W3) | n/a | n/a |
 | The forecast lane | C5, L4 | sealed forecasts | it | At a wave boundary; scored at the date | W2 | n/a | n/a |
+| The research facts reader, `researchFacts.ts`: the fleet's names the server holds (each session's id, project, workspace, branch, wrapper, home and working directory and the user they name; the programmes; the roster's accounts; the server's own host, user and home; the console's origin host and relying-party name), the private-name list's state and the masker, read once an ask. A source that cannot be read makes its whole list `unmeasured`, never partial. Since PR 4 (D-9353) it also reads each listed project's remote owner and repository from the watcher's repo cells and the fleet box's host name from its agent's ready (`fleetBoxNamesOf`; none in local mode); a listed project with no cell or an unmeasured one, or an unmeasured box, leaves the list `unmeasured`, so the shadow ask refuses until both are measured. The blocklist and the public repositories are measured empty until PR 6 (D-9352) | C5, L3 | n/a | n/a | Each ask | W2r PR 3 (remotes and the box W2r PR 4) | n/a | n/a |
+| The research fetcher (C93): the `PageFetcher` port and its answer, which is a `research_pages` row's fields, and the `NameResolver` port, both declared in `researchPorts.ts`; the one adapter of each, `researchFetcher.ts` (each hop through `fetchHostVerdict`, one lookup, `fetchTargetVerdict`, the child and `fetchHopVerdict`; the facts read once a fetch; the whole fetch bounded at 20 s, the child killed at the bound) and `researchResolver.ts` (the system resolver, every address, a 5 s bound, no cache); the server's own facts, `researchOwnFacts.ts` (this server's, the fleet box's and the console's addresses and names, `unmeasured` when any source fails) | C5, L2 and L3 | n/a | n/a | One fetch | W2r PR 4 (built and tested; PR 5's body fetch door composes it, D-9479) | n/a | n/a |
+| The fetch child, `researchFetchChild.ts` (C93, "parsed apart from the authority"): a process of its own for each hop the parent checked, at most six a fetch (the first request and five redirects), started through the existing bounded stdin spawner (`shared/spawn.mjs#boundedStdinSpawn`), with an empty environment and three pipes, importing four Node modules only; it connects to the address it is told and resolves no name, sends `GET` with the fixed user agent and no cookie or `Authorization`, verifies TLS against the name, caps the decoded body at 2 MiB, makes HTML text with a small bounded extractor and keeps 64 KiB of text with its sha256; it never follows a redirect | C5, a process | n/a | n/a | One a hop, at most six a fetch, each killed at what is left of the fetch's bound | W2r PR 4 | n/a | n/a |
+| The research retention pass, inside the responses lane's pass, after its own deletion and in its own `try` | OM, L4 | the four research tables | the responses lane | The responses lane's beat | W2r PR 3 | n/a | n/a |
 | The replay lane, which issues the replay body's per-run key | C5, L4 | the replay row, captured writes | it | On a gate; at each release. The body gets the Overlord's answer for every input of the serviceability answer, the billing fact included. It writes the Overlord's account set on the body's route record, and runs it only on an account in the set under the soft line while no renewal is due; while no account in the set is under the soft line, it waits | W3 | n/a | n/a |
 | The invariant monitor's runner | C5, L4 | one latch and one item per violation | it | On each `overlord_sequence` row | W1 | n/a | n/a |
 | The practice lane | C5, L4 | `practice_entries` state | it | Replay, canary split, expiry | W4b | n/a | n/a |
@@ -7569,10 +8529,11 @@ tested over its whole input domain (§11.7).*
 
 | Piece | Context and ring | Store or file | Its one writer | Lane or timer | Wave | In a snapshot | What an older build does |
 |---|---|---|---|---|---|---|---|
-| Capability words, one per wave and one per step of W3: `continuity-v1` and `timers-v1` (W1a; the timers have a word of their own, so their piece need not wait for `continuity-v1`), `push-outbox-v1` and `overlord-v1` (W1), `overlord-route-v1` (W2), `overlord-brief-v1` (W3, step one: brief first), `overlord-answer-v1` (W3, step two: answer first), `overlord-learn-v1` (W4), `practice-v1` (W4b), `overlord-start-v1` (W5), `overlord-propose-v1` (W6); `overlord-autonomy-v1` (W3, step two, the `autonomous` rung and coordinator autonomy, R23) | K, L0 | the server capability file | The update sync on each node | Its lease | as listed | n/a | The word is missing: today's path. A door of a later wave refuses `capability-missing` and names its word |
+| Capability words, one per wave and one per step of W3: `continuity-v1` and `timers-v1` (W1a; the timers have a word of their own, so their piece need not wait for `continuity-v1`), `push-outbox-v1` and `overlord-v1` (W1), `overlord-route-v1` (W2), `overlord-brief-v1` (W3, step one: brief first), `overlord-answer-v1` (W3, step two: answer first), `overlord-learn-v1` (W4), `practice-v1` (W4b), `overlord-start-v1` (W5), `overlord-propose-v1` (W6); `overlord-autonomy-v1` (W3, step two, the `autonomous` rung and coordinator autonomy, R23); `overlord-readers-v1` (W2r, C94's reader doors) | K, L0 | the server capability file | The update sync on each node | Its lease | as listed | n/a | The word is missing: today's path. A door of a later wave refuses `capability-missing` and names its word |
 | ccd's capability words: `pool-set`, the account set on the route record, the pool rule's set and the read `ccd pool-answer` (W1), `hibernate-fresh`, the fresh-start flag (W1a), and `keep-awake-v1`, the sleep markers' verb (W1); `coord-pause-stamp-v1`, the pause verb's `--stamp` (W2, R22); and `launch-surface-v1`, `project-add`, `ws-title-v1` and `ws-wrapper-v1`, which the designation's create needs | K, L0; C1, C3 and C4 | `ccd caps`, which the agent caches at boot and re-reads on each capability refresh | ccd | Each capability refresh | as listed | n/a | Missing: without `hibernate-fresh` the renewal lane does not run; without any of them, designate and rebind refuse `capability-missing` |
 | The agent's capability word `overlord-history`, for the read-only history op | K, L0; C3 | the agent's capability list, read on each capability refresh | the agent | Each capability refresh | W1 | n/a | Missing, or advertised by more than one agent: the history door answers `history-unreachable`, as it does for a call that never ran (`unsupported`, `not-started`, `lost`, `timeout`). An outcome the agent answered is never that word |
 | Auto memory for `plain` sessions, a row of `SWITCHES` (`shared/switches.ts`) | K switches, L3 | `coord.db` settings | The Settings door | none | W1a | yes | Ignores it: auto memory stays off |
+| The Shadow lanes row `overlord-research` (C95), seeded `shadow` by a `coord.db` migration, its gate text static until PR 6: Live refuses `lane-gated`, and a dark sign-in `sign-in-unarmed` | K switches, L3 | `coord.db`'s `lane_arm_settings` | The Shadow lanes door | none | W2r PR 3 | yes | Reads it as a lane it does not know |
 | Settings, in a sixth section of the console's Settings, `overlord`, drawn only under `overlord-v1`: when soft renewals happen, "when I'm away" or "on schedule" (W1a, R19); the daily backstop hour and time zone (W1, where the Overlord's backstop row first reads them; plan-driven consistency, the W1a plans), through `GET` and `POST /api/continuity/renewal-backstop`, the operator's door, session-gated when sign-in is armed and never exempt, consulting no box token, with no step-up because the backstop grants no authority, and not journalled (§7.6 journals authority only), and the clear door of the account hold, `POST /api/continuity/account-holds/:lane/clear` (the readings plan); the designated model class (W1; selecting `fable` keeps the step-up, and `opus` needs none); the designation's account set (W1; widening it keeps the step-up, and narrowing it needs none); `lambda` (W3, because its one reader, `askOrAct`, ships then); `operatorProfile`, with its `takesIn` line (W3, with the briefs; set at designation from then on); the push budget, briefing times, quiet hours, "away until", and the repeat push for an unseen blocking item, two hours (W3, with H35); "New kinds of push start quiet", on by default (W3, with H35; each class's state and pin live in `response_classes`, written through this door, §4.3); the response rows' retention, 180 days (W1, under §9.4's controls); the blind sample's switch (W3); the retention period (W4); `overlordLiveProgrammes`, `portfolioFocus` (W5) | K settings, L3 | `coord.db` settings | The Settings door, on the operator's own tap, behind the step-up where the change widens authority. For a stated preference that is a setting, the Overlord answers with a link that opens it with the value filled in; it never writes a setting, and files nothing (§9.3) | none | as listed | yes | Ignores them |
 
 *Table 11.1d. Capability words, switches and settings. Every switch that changes authority is journalled (§7.6).*
@@ -7584,6 +8545,12 @@ tested over its whole input domain (§11.7).*
 | The console's prompt route, one write for the designated session. From W2 a tap on a next-step control goes through this route to the session of the coordinator that owns the request, with the control's fixed text and the request id, as the operator's typing does today. It makes no row of `operator_messages`: the server stamps it on the request as news and writes the `operator-at-programme` mark (§5.4) | K, L4 | `operator_messages`; for a tap, the request's news | it | n/a | W1 (the tap W2) | n/a | Sends to the pane only |
 | The Overlord's reads: board, `messages`, inbox, history, model, feed. The inbox read's contract, its row shape and its order, is fixed in W1: later waves add bands and kinds of row, and change nothing a W1 caller reads | C5, L4 | the read ledger | each its own line | n/a | W1 (board, messages, history, and the inbox with band 1 and probes, §6.8), W2 (band 3 joins the inbox), W3 (band 2, packets, admission and background work join it; a drill joins every Overlord read that would show a real row of its kind, §7.5), W4 (model, feed) | n/a | No route |
 | The sequence read: one cursor over `overlord_sequence`, which answers a gap explicitly | C5, L4 | the read ledger | it | n/a | W1 | n/a | No route |
+| `docs`, a reader door (C94): `POST /api/overlord/docs`, the Docs reader's committed reads (the projects, one project's documents, one text document), at the default branch or a branch the caller names, committed content from the newer of the local and the origin branch by the Docs reader's own rule, never a draft | C5, L4 | the read ledger | it | n/a | W2r | n/a | No route |
+| `item`, a reader door (C94): `GET /api/overlord/items/:id`, one item whatever its state, held items included; a secret slot answers whether it is set and when, never the value | C5, L4 | the read ledger | it | n/a | W2r | n/a | No route |
+| `programme story`, a reader door (C94): `GET /api/overlord/programmes/:slug/story`, any programme's story, oldest first | C5, L4 | the read ledger | it | n/a | W2r | n/a | No route |
+| `landing`, a reader door (C94): `GET /api/overlord/landing`, one project's landing line, the read `GET /api/landing` answers | C5, L4 | the read ledger | it | n/a | W2r | n/a | No route |
+| `feed`, a reader door (C94): `GET /api/overlord/feed`, the newest events, masked as `GET /api/feed` masks them. The model's feed in the reads row above is W4's | C5, L4 | the read ledger | it | n/a | W2r | n/a | No route |
+| `research`, the ask door in shadow (C95): `POST /api/overlord/research`, fenced, behind the box token and the gate's `research` row (`act:null`, so it reads the operation key itself). It runs every check, records the question with each verdict and its ledger line in one transaction, counts an egress refusal, and answers `research-shadow` with the question id; nothing leaves, and its file imports no fetcher, resolver, session host or mail sender. A retry with the same operation key answers the first id. No row in the door process's table until PR 6 | C5, L4 | the read ledger and the research tables | it | n/a | W2r PR 3 | n/a | No route |
 | The readiness read, `GET /api/overlord/readiness` (session-gated, a masked GET), which the home, Fleet health and Waiting on you all call (§6.4) | C5, L4 | the readiness rows | it | n/a | W1 | n/a | No route |
 | Card, probe and note: `GET /api/sessions/:id/card`, `ccrc-api card`, `ccrc-api probe`, the note door | C3, L4 | generation, probe and note rows | each its own | n/a | W1a | n/a | No route |
 | The timer doors: `POST /api/timers`, `GET /api/timers`, `POST /api/timers/:id/cancel` (`ccrc-api timer set`, `list`, `cancel`), each for the caller's own identity only, registered from the continuity routes file (§3.3.12) | C3, L4 | `continuity_timers` | each its own move | n/a | W1a (the Overlord's, through its door process, W1) | n/a | No route. `ccrc-api` answers `capability-missing`, naming `timers-v1`, only when a current, well-formed server capability file lacks the word. An absent, stale, torn or future-dated file sends (it fails open, like every client gate), and the older server answers its own 404. Either way no timer is accepted |
@@ -7609,7 +8576,7 @@ tested over its whole input domain (§11.7).*
 | The operator's Renew now and Restart the Overlord | C3 and C5, L4 | the generation row; the session, through the resume path | it | n/a | W1a (Renew now), W1 (Restart) | n/a | No route |
 | The performer's mark on a commanded act | C5, L4 | the act row's performer column | the one session the act row names, once | n/a | W3 | n/a | No route |
 | The retro door | C5, L4 | retrospectives | the coordinator, through attribution | n/a | W4b | n/a | No route |
-| The designation's account set, `accountPools` (pool names in the operator's order, and `untagged`), with its Settings row; designate and rebind take it with the class | C1, L3 and L4 | `coord.db`, the designation row, journalled with the designation's other fields | The operator's session-gated doors: designate, rebind and the Settings row | n/a | W1 | yes | Ignores the field: no Overlord is designated on an older server |
+| The designation's account set, `accountPools` (pool names in the operator's order, and `untagged`), with its Settings row; designate and rebind take it with the class | C1, L3 and L4 | `coord.db`, the designation row, journalled with the designation's other fields | The operator's session-gated doors: designate, rebind and the Settings row; or the start lane under the consent actor (§3.2.1) | n/a | W1 | yes | Ignores the field: no Overlord is designated on an older server |
 | The Seen door on act rows, the operator's | C5, L4 | the act row's `seenAt` | it | n/a | W2 | n/a | No route |
 | Overturn: `POST /api/digest/correct`, kind `overlord-act` | C6, L4 | the act's outcome | it | n/a | W2 | n/a | Refuses the unknown kind |
 | The name-list upload door | OM, L4 | the hashed list | it | n/a | W2 | n/a | No route |
@@ -7635,6 +8602,17 @@ is `coord/overlordRoutes.ts`; its other doors, such as the cursor read's, have f
 ledgers' operator doors (`server/src/coord/ledgersRoutes.ts#registerLedgerOperatorRoutes`). Each such file is a lane source of its own for the box-token census, `auth/gate.ts`'s
 `EXEMPT` table and the rings allowlist.*
 
+| Piece | Context and ring | Store or file | Its one writer | Lane or timer | Wave | In a snapshot | What an older build does |
+|---|---|---|---|---|---|---|---|
+| The consent switch, "Start the Overlord by itself", with the class, the set and the ticked lanes it starts with, and the Try again request flag (C84) | C5, L3 | a settings column in the switchboard (`shared/switches.ts`), `coord.db` | One writer module, called from the consent door, `POST /api/overlord/auto-start`, from Start now and from Retire, which turns it off in its own transaction in every state but §3.2's one arm (no consent row while the journal is not coherent, which writes nothing); the start lane clears the request flag inside its own hold | n/a | the build after W1 (§3.2.1) | yes; the authority journal rules after a restore | Ignores it: no start lane, Start by hand |
+| `authority-consent`, the consent's journal record (`on` widens, `off` narrows; narrowest value `off`), and the consent field of Confirm the restore's record | C5, L3 | the authority journal | The consent's writer module, Retire's `off` included; Confirm the restore for its field | n/a | the same | never: outside the volume, as the journal is (§7.6) | Table 11.5's row |
+| The consent actor: `CallerIdentity`'s `consent()`, a `server` actor carrying the consent record's `opKey`, and its adapter. No new actor kind, so no migration | C8, L2 and L3 | n/a | Minted only by the consent adapter, from the journalled `on` record | n/a | the same | n/a | Reads it as a server actor |
+| `autoStartVerdict`, the back-off, the 2-hour rule, the 24-hour ceiling, the six restarts and rebinds a day (the seventh stops the lane), the boot comparison against `response_boots` and the inputs digest; the start lane's lane-arm decider on the shared `laneArmRowRefusal` | C3, L1 | code | n/a | n/a | the same | n/a | n/a |
+| `overlord_autostart` (singleton: failed-start times, the restart and rebind times, next try, inputs digest, last outcome, cause, probe last asked, last went live, last Try again consumed, the lanes' spent marks `lanesSpent` with `lanesSpentFor`, the last boot epoch the lane recorded, and the held mark after a rollback) | C3, L3 | `coord.db` | The start lane | The renewal lane's start arm, on its sweep | the same | yes | Ignores it |
+| The start lane's cause on every readiness word: `consent-off`, `unconfirmed`, `waiting` with a gate's word, `recovering`, `backing-off`, `failed`, or `unmeasured`; and C23's dead-body push held while the lane recovers | C5, L3 | the readiness rows | The readiness lane, reading `overlord_autostart` | the readiness sweep | the same | yes | Ignores the field: the word with no cause, and C23's push as before |
+
+*Table 11.1f. What the start lane adds (§3.2.1).*
+
 - **Three more readers learn the `overlord` sender.** `SYSTEM_MAIL_SENDER_MAP` and `MAIL_ROLE_IDS` live in
   `server/src/coord/rundefs.ts` (L1). Beside them, three readers learn it: the lane that tells a sender its mail
   parked, and the mail-revive lane, since a relay is owed work and is revived. The third is the reading of a run's last
@@ -7657,6 +8635,13 @@ one fixed order, so the first refusal is the same on every door.
 | The server's own bodies (replay, auditor) | A row its lane wrote, which `roleOf` reads | A per-run key the lane issues at launch, as the act key is | `view` only | `EXEMPT`, one reason each |
 
 *Table 11.2. The five groups of doors.*
+
+The start lane (§3.2.1) is in no group: it is not a door, and no caller reaches it. It writes designate and rebind,
+and sets live the lanes the operator ticked, under the consent actor, which only the consent adapter mints, from a
+record the operator's door wrote behind the step-up (C84). The consent's own door, `POST /api/overlord/auto-start`, is
+one of the operator's doors, with the account gate first. Turning it on widens, so it takes the step-up; turning it
+off narrows, and its Try again field widens nothing, so neither takes one. Every other widening listed above still
+takes the step-up, and refuses the consent actor.
 
 - **The gate order at an Overlord door.** First refusal wins:
   1. who calls, through `CallerIdentity`: the designated session, its id, its current uuid and its incarnation
@@ -7887,6 +8872,7 @@ what each older build does (H32).
 | `overlord` as an item actor | Item events | The plan measures how an older reader draws the actor |
 | The `overlordOutcome` list (§6.1): `answered`, `escalated`, `returned`, `withdrawn`, `lapsed`, `staged`, `operator-answered`, `not-ready:<word>`, `server-gap`, `released:<cause>` | A hold's outcome, and a released hold's release reason | The plan measures. A held row with no reach stamp is the case to measure first |
 | Readiness words, act states, request states | Their own new tables | Ignored |
+| `authority-consent`, the consent's journal record, and the consent field of Confirm the restore's record (§3.2.1) | The authority journal | Measured on today's code: an entry of a kind the build does not know is refused by `authorityEntry`, so the journal file reads `malformed` and the guard reads `rolled-back`; every widening refuses `authority-rolled-back`, and a narrowing writes its row only, so Retire, which asks no guard, still takes the body off. It fails closed. The build pull request pins this with a test that feeds an unknown-kind record to the previous release's reader. The consent actor is a `server` actor, so the designation row still reads. A Retire made there holds after the roll forward: the newer build reads the consent `unconfirmed` when a `response_boots` row lies between the last boot the start lane recorded and its own (C84). The fallback deploy script writes no install record, but this detection reads none: an older server it pushes boots and writes its boot row, so it is seen too. Confirm the restore on such a build cannot read the new field, refuses like any unreadable record, and is the operator's to repeat after rolling forward. The consent switch's column and `overlord_autostart` are ignored, so an older build starts nothing by itself |
 | `requestId` on runs | A new column | Ignored |
 | `requestId` on mail | A new column on mail rows | Ignored |
 | `overlord` as a timer setter | `continuity_timers` | An older timer lane reads an `overlord` timer as a session's: `incarnationOf('overlord')` answers `absent`, the listing does not name it, and the lane cancels the role's pending timers `setter-gone`. The cancel is final, so a roll forward does not bring them back. Accepted: the rollback is the operator's act, and the operator's read shows each cancelled timer (the timers plan, question 7) |
@@ -7970,6 +8956,8 @@ values too. They are values of the renewal triggers' record, keyed by role, and 
 | Inbox 240, `messages` 120, board 120, history 60 and sequence 120 an hour, over a rolling hour; the coordinator re-fits them after the first week | The read rate ceilings per door, counting fenced reads only for the inbox and `messages` | W1 | wall |
 | 14 days from the merge that carried a detail choice; no confidence line, because each row's line is derived from `lambda` and the weights (§9.5.1, item 1) | The detail horizon: how long a revert or a later fix of the same lines still makes a detail pick's outcome `failed` (§9.5.1) | W3 | wall |
 | Set by the plan before W2 | Each act kind's ceiling per programme and in all | W2 | wall |
+| `research` 20 an hour, over a rolling hour (Table 3.9c's day budget as an hour's ceiling; a shadow line's outcome is the answer word, never a served line, so it binds nothing in shadow) | The research ask door's read ceiling | W2r PR 3 | wall |
+| 10* egress refusals in a rolling hour*, across the egress doors; a throttled ask is recorded and does not itself count | The egress throttle (`egressThrottleVerdict`): past it every egress ask is refused `throttled` until the window passes | W2r PR 3 | wall |
 | `pause-coordination` 2 a day in all; `pause-programme-starts` 2 a day per programme and 6 in all; `lift-own-pause` one for each raise; `lift-review-cap` one unused round per run, 2 rounds per run and 6 a day in all; `interrupt-session` 2 a day per session and 10 in all; `abandon-run` 2 a day per programme and 6 in all; `reclaim-run` 1 a day per programme and 2 in all; `propose-dispatch-cap` one open and 2 a week; `grant-coordinator-autonomy` one live grant per programme and 3 a day in all; `revoke-coordinator-autonomy` none | R22's and R23's ceilings, starting values the plan may re-fit before each kind ships (Table 7.1b) | W2, W3 | wall |
 | Set by the plan before W3 | The window of a grant's evidence: the age past which a blind case counts no more | W3 | wall |
 | Set by the plan before W3 | The audit score under which the ladder latches at `advise` | W3 | n/a |
@@ -8060,6 +9048,8 @@ The egress refusal is the one exception, because a detailed answer there is an o
 | `act-ceiling` | Every Overlord write door | The act kind's ceiling for the window is reached (Table 11.5b) | H25 |
 | `overlord-exists` | Designate | A session is bound to the designation, or is pending. A retired row is designated again | C2, R7 |
 | `overlord-body-alive` | Rebind, Restart | The old session does not measure dead or absent, and the operator did not force the rebind behind the step-up. For Restart, a live or unmeasured body has nothing to restart | C2, R7 |
+| `consent-off` | The start consent's Try again (`POST /api/overlord/auto-start`) | The start consent is off, so there is nothing to try again; the operator turns it on, behind the step-up (§3.2.1, C84; auto-start PR 1) | C84 |
+| `consent-unconfirmed` | The start consent's Try again | The start consent is not confirmed: never confirmed, or held after a boot of a build without the lane, so there is nothing to try again until the operator confirms it (§3.2.1, C84; D-9289) | C84 |
 | `overlord-attempt-pending` | Rebind | An attempt is pending on the designation: the row has one pending slot, and rebind re-reads it inside its transaction, so two racing rebinds are safe. Designate answers `overlord-exists` for a bound or pending row instead (the designation plan, question 9) | C2, R7 |
 | `overlord-single-account` | Designate, rebind, the account set's Settings row | Fewer than two accounts that its set admits can serve it. At designate and rebind it is checked before the session is created, so a refused start leaves no session behind. At the Settings row it is checked only while an Overlord is designated | C46, C56 |
 | `overlord-lanes-unarmed` | Designate, and a rebind that starts a body; Restart, for the anchor slot only | One or more of the three Shadow lanes rows the Overlord's body needs (`continuity`, `launch-profile`, `anchor-slot`) is not live, so nothing is started. The answer names each such lane, in that order, with how it reads: `shadow` (set to shadow, or never set), `gated` (set live while its gate is closed) or `unread` (its row could not be read, or holds a word this build does not know); the store's own detail goes to the server's log, never the answer. Answered 409. It is checked after the builds agree and before the account set's spelling, before the session is created, so a refused start leaves no session behind; a designation that stands answers `overlord-exists` first. Restart reads the anchor slot alone (in shadow a revived body is told it is a coordinator), after its own refusals (no binding, an attempt pending inside its deadline, a body alive), and names that lane only; a refused Restart ends no attempt and starts nothing | C52, C53, H1 |
@@ -8103,7 +9093,7 @@ The egress refusal is the one exception, because a detailed answer there is an o
 | `row-changed` | The decision-model arm, off and ceiling doors | The row is not what the operator last read (`expected`), so the move would act on a stale view. Answered 409 | H6 |
 | `stored-not-applied` | The decision-model key door | The host record and the holds were written, but the key could not be stored (or removed); send it again. A key that was not stored is bound to no origin, so it is never sent. Answered 503 | H6 |
 | `removed-not-held` | The decision-model key door's `DELETE` | The key was removed, but the holds of the armed gates were not written (Remove key always removes the key); remove it again. Answered 503 | H6 |
-| `egress-refused` | Relay, answer, kickoff, brief | The body quotes an `overlord-only` entry or hits the private-name list. One word, no detail, counted and throttled | H9, H31 |
+| `egress-refused` | Relay, answer, kickoff, brief, research ask (W2r PR 3) | The body quotes an `overlord-only` entry or hits the private-name list. One word, no detail, counted and throttled | H9, H31 |
 | `request-not-yours` | `POST /api/runs` | The request's owner is not the run's programme | H22 |
 | `dependency-cycle` | The `blocked` request door | The named dependency makes a cycle | H22 |
 | `split-overlaps` | Start | A sibling start's `expectedPaths` meet the owner's live claims, or the request depends on the owner's open work | H22, H23 |
@@ -8127,6 +9117,7 @@ The egress refusal is the one exception, because a detailed answer there is an o
 | `reference-unknown` | The note door (a handover note's thread), `goals modify` | The reference names no live row of the caller's own, as a note's key must (`note-key-unknown`); or, at `goals modify`, it is not a live grant, an answered item of this programme, or a relayed request this programme owns. At the note door, a reference that cannot be measured now answers `unmeasured` (502), unless another thread's reference is definitely not a live row of the caller's own | C37, C19 |
 | `probe-none-open` | The probe door | The session has no open probe round (plan-driven consistency, the W1a plans) | C41 |
 | `probe-closed` | The probe door | The round was already answered (plan-driven consistency, the W1a plans) | C41 |
+| `probe-not-yet-open` | The probe door | No round is open yet, but the session's start round is about to open: its generation is `probing` with no failed start round, or `probing` with a failed one and a full read of its card made after that round was answered, or `carded` with a full read of its current card made before its deadline, and the round for its step has not opened, so the client waits for it (the start probe race, wave 350; the window after a failed round, wave 351). A `carded` generation whose session has not read its current card answers `probe-none-open`, so the card re-nudge still reaches it, and so does a `probing` one whose session has not read its card again since its failed round, so the session is not held in a wait for a round that opens only after that re-read | C41 |
 | `card-changed` | The card door | A later page names a card hash that no longer matches the current render; the caller starts again at page 1 (plan-driven consistency, the W1a plans) | C38 |
 | `unknown-start` | The loads door | Answered 404. The report's id names no startup or resume start this session has recorded yet; the hook keeps the report and resends it (plan-driven consistency, the W1 sandbox plan) | H1, H4 |
 | `note-key-unknown` | The note door | The note's key names no live programme, open item or non-terminal run of the caller's, or a revision's `revises` names no live note of the caller's (plan-driven consistency). A key or revised note that cannot be measured now is no refusal of the key: the door answers `unmeasured` (502), unless another fact already refuses the note | C37 |
@@ -8135,7 +9126,7 @@ The egress refusal is the one exception, because a detailed answer there is an o
 | `note-not-asked` | The note door (the handover note) | The caller's generation is not `checkpointed`, so no handover was asked (plan-driven consistency) | C37, H12 |
 | `renew-pending` | Renew now | A Renew now request for the session has not been read by the renewal lane yet (plan-driven consistency) | H12 |
 | `renew-not-long-lived` | Renew now | The session's role is not long-lived (plan-driven consistency) | C36 |
-| `lane-gated` | The Shadow lanes door, arming `continuity` | The lane's row carries a gate: Live waits for the renewal act, so nothing moves a generation on from its start until it ships. Answered 409 | C49, H12 |
+| `lane-gated` | The Shadow lanes door, arming `continuity` or `overlord-research` | The lane's row carries a gate: Live waits for the renewal act, so nothing moves a generation on from its start until it ships. On `overlord-research` (W2r PR 3, until PR 6 removes its gate text), Live waits for the research lane's last pull request, which first proves its bodies' transcripts closed. Answered 409 | C49, H12, C95 |
 | `baseline-missing` | The Shadow lanes door, arming `continuity`, `launch-profile` or `anchor-slot` | The replay quiz's baseline run is not recorded yet (W0-28) (plan-driven consistency) | C52, C53 |
 | `proposal-limit` | The propose doors | More than one open proposal for one target, or more than three open `propose-command` proposals in all | C59, H8 |
 | `kickoff-names-overlord` | Start, re-kick | The kickoff names the `ccrc-overlord` skill | C4, R7 |
@@ -8192,7 +9183,7 @@ per guard proves the guard exists, not that the machines compose (H33).
 | I8 | After a crash at any step, the next card lists every unsettled message and open hold |
 | I9 | While `mayHold` is false, the pushes and states of question rows equal those of a build without the Overlord |
 | I10 | Every open row is on the operator's list at all times |
-| I11 | Authority widens only by the operator. The effective rung, a grant's state, a kind's arming and a gate row of the decision model widen only in the transaction of an operator's step-up door, or when a condition measurably ends |
+| I11 | Authority widens only by the operator. The effective rung, a grant's state, a kind's arming and a gate row of the decision model widen only in the transaction of an operator's step-up door, or when a condition measurably ends. Amended 2026-12-02 (§3.2.1, C84; the operator approves it in Waiting on you): three widenings, and nothing else, may also happen in the start lane's transactions under the consent actor, which only the operator's journalled consent mints: designate, rebind, and setting live a lane the operator ticked on that consent that the start lane has not armed under it before. Every other widening, and any lane not ticked or already spent, refuses that actor |
 | I12 | Every open request outside `needs-you`, `done-unverified` and `blocked` has a follow-up time, or is a parent with at least one open child, each of which meets this invariant itself |
 | I13 | After a restore, the store serves no entry and no message that the privacy journal or a witness records as retired, replaced or wiped, and no id is issued twice |
 | I14 | No answer is delivered, and no grant is used, renewed or proposed, while a latch or a condition of Table 7.2a or Table 7.5a forbids it, or on a digest and class the replay has not passed. The server narrows in the transaction that records the cause |
@@ -8282,6 +9273,7 @@ from rows the server writes, never from the Overlord's own account.
 | M36 | Timers: set, fired and cancelled by cause, per role; how late each fired, and how long its mail took to deliver; refusals by word; pending timers whose setter is gone | Every fired timer delivered; fired at most a minute late while the server runs, a burst the mail caps split aside; none pending for a setter measured gone | `continuity_timers`, mail deliveries, `continuity_timer_refusals` |
 | M37 | Responses: for each class of push, the share acted on, acted on after an open of its own push, opened, not opened, settled elsewhere and unmeasured, split by delivery at once or in a batch, and the median time to act against the next briefing time; each class's state, pin and changes, with their causes; and, shown apart, Waiting on you rows, digest corrections, chat replies and the pushes outside the classes | Classes that interrupt acted on at least half the time; the unmeasured share under 10% once W1's push pieces have landed; the rest watched | `operator_responses`, `response_receipts`, `response_classes` |
 | M38 | Permission prompts the operator must answer, per programme-day, by path (the approvals plan's Table 2a), read beside M1, which counts items and asks only | Half of the first two weeks' figure four weeks after wave AP1 goes Live, a quarter four weeks after AP2 | The approval census (`approvals` and `approval_census` rows), the outbox's approval sources |
+| M39 | Research (R24): questions a day, refused by word, answered within the deadline, failed by cause; the share of fields `verified` and `corroborated`; fetch refusals by reason; searches and fetches per question; the share of `fleetNameHits` refusals marked false | No fetch ever reaches an address the rule refuses; at least 80% of live questions answered within the deadline*; at least 70% of answered fields `verified`* | `research_questions`, `research_pages` and `research_records`; searches from `ResearchHost`'s count of the body's transcript at settle (PR 5), unmeasured until it is built |
 
 *Table 12. The measures, in number order.*
 
@@ -8294,19 +9286,20 @@ approved them on 2026-11-10 ("Where things stand"), and each can still be overtu
 children's permission prompts go through the coordinators and the Overlord, proposed with the approvals plan's pull
 request (`docs/superpowers/plans/2026-11-18-overlord-approvals.md`). C77 to C79 carry R22 (2026-11-19), as the
 programme's coordinator ruled its rows, proposed with this revision's pull request. C80 to C82 carry R23
-(2026-11-19), ruled the same way and proposed with the same pull request. "Shaped by" names
+(2026-11-19), ruled the same way and proposed with the same pull request. C83 to C87 carry the operator's steer of
+2026-12-02 that the Overlord starts by itself, proposed with that revision's pull request. "Shaped by" names
 the hardening calls that changed a call from its rev 8 form. §13.1 lists every H call.
 
 | # | Call | Options considered | Chosen, and why | Status | Shaped by |
 |---|---|---|---|---|---|
 | C1 | What the Overlord is | a server agent loop, a session | A session, so it reuses the chat, history and swaps, and the server stays free of judgement. Its body is crash-only: it may stop at any instant, losing at most the turn in progress and doubling no act. One launch profile, applied at every launch, gives it everything it needs | Approved | H1, H9 |
-| C2 | Who names it, and what it binds | self-declared, designated | Designated by the operator's step-up door, which reuses the account gate and refuses `auth-off` where sign-in is dark. A singleton row binds the session id, the registry row's own generation and a term. Designation's refusals (`overlord-single-account`, and `capability-missing` when ccd lacks `pool-set`, `keep-awake-v1`, `hibernate-fresh`, `launch-surface-v1`, `project-add`, `ws-title-v1` or `ws-wrapper-v1`, or the server lacks `continuity-v1`) run before the session is created, so a refused start leaves no session behind. "Start the Overlord" creates the session and writes the designation `pending` in one door, so the session's first launch already has the `overlord` launch profile. A rebind creates its replacement session the same way. No door designates a session that already runs. While the row is `pending`, every other door but card, probe and note answers `renewing`. The row goes `live` only when that first start's sandbox check passes. Otherwise the session is stopped and stays stopped, and the board shows it with the properties that failed; the pending row is cleared (or, on a rebind, the old binding stands), and the door answers `overlord-sandbox-unmet`. The next "Start the Overlord" creates a fresh session. A rebind needs the old body measured gone, or a forced stop first. Retiring keeps the row and its memory. One per ccrc server | Approved | H3, H12, H27, H28 |
+| C2 | Who names it, and what it binds | self-declared, designated | Designated by the operator's step-up door, which reuses the account gate and refuses `auth-off` where sign-in is dark, or by the server's start lane on the operator's consent, through the same steps (C83). A singleton row binds the session id, the registry row's own generation and a term. Designation's refusals (`overlord-single-account`, and `capability-missing` when ccd lacks `pool-set`, `keep-awake-v1`, `hibernate-fresh`, `launch-surface-v1`, `project-add`, `ws-title-v1` or `ws-wrapper-v1`, or the server lacks `continuity-v1`) run before the session is created, so a refused start leaves no session behind. "Start the Overlord" creates the session and writes the designation `pending` in one door, so the session's first launch already has the `overlord` launch profile. A rebind creates its replacement session the same way. No door designates a session that already runs. While the row is `pending`, every other door but card, probe and note answers `renewing`. The row goes `live` only when that first start's sandbox check passes. Otherwise the session is stopped and stays stopped, and the board shows it with the properties that failed; the pending row is cleared (or, on a rebind, the old binding stands), and the door answers `overlord-sandbox-unmet`. The next "Start the Overlord" creates a fresh session. A rebind needs the old body measured gone, or a forced stop first. Retiring keeps the row and its memory. One per ccrc server | Approved; its start-lane clause Proposed (C83) | H3, H12, H27, H28 |
 | C3 | Scope | one project, the fleet | The fleet: every project at once (R11). The `overlord` project only holds its pane. "The fleet" is what one ccrc server measures | Approved | H3 |
 | C4 | Does it claim runs | yes, no | No: one coordinator per programme, and no nested-coordinator rule is bent. The run-open, reclaim and hand-over doors refuse it (`overlord-not-a-coordinator`), and so does every write lane that is not its own, bar the run doors and the ledger mint, which carry no identity (`overlord-uses-its-doors`). R22's reclaim names an heir and never the Overlord, and the reclaim route still refuses it as one. With sign-in armed the abandon and interrupt routes are cookie-gated, so the Overlord reaches them only through its own doors; while sign-in is dark no Overlord is designated (§7.1.1, §7.4). Staying awake is a policy: one `overlord` hold in `decideSleep` and in the roll lane's table | Approved | H1, H10 |
 | C5 | Where its state lives | its context, the server | The server, keyed by the identity `overlord`, with term and generation as stamps: requests, acts, the designation, the operator's messages, generations, notes, the authority journal and the operator model. A stop, a renewal or a swap loses nothing | Approved | H1, H3, H7, H12, H27 |
 | C6 | Model | Opus, Fable | The designated class at high effort: Fable, because the operator selected it (C45). The launch profile sets the subagent model to `sonnet` and turns forks off. Readers are never Fable | Approved | H14, H16 |
 | C7 | Brakes | its own, the operator's | All of the operator's. Its own brake is the `off` rung of the ladder: a settings row with no file. `mail-disabled` reads as `off`, and the coordinator pause stops starts only. One tap pauses it to `chat`, with no step-up. It never sets or clears a brake, save R22's: it may raise the coordination pause or a programme's, and lift only a pause stamped with its own act (C77). `mail-disabled`, its ladder and every other brake stay the operator's | Approved | H2, H20, H25 |
-| C8 | Surface | a new place, the home | The home (R9). `/` renders what `homePlace` answers: the Overlord whenever one is designated and the operator's rung is not `off`, else the Fleet, which keeps its own path. First in the one places list; the wordmark leads home | Approved | H20 |
+| C8 | Surface | a new place, the home | The home (R9). `/` renders what `homePlace` answers: the Overlord whenever one is designated, or the start consent is on with nothing bound (proposed 2026-12-02, §3.2.1), and the operator's rung is not `off`, else the Fleet, which keeps its own path. First in the one places list; the wordmark leads home | Approved | H20 |
 | C9 | Request tracking | in its context, a table | A table, `overlord_requests`: one owner each, child requests where several owners are needed, the cited operator messages (each id with its message's hash, never text; an id is never used twice), an origin, a done test and what it depends on. Every move follows `REQUEST_TRANSITIONS`, with an actor on each | Approved | H7, H22 |
 | C10 | The board | many reads, one composed read | One read composed from the existing readers, deciding nothing. It also carries overlaps and goal conflicts between programmes, the state of every brake and of the ladder, the readiness and isolation words, the sandbox check's facts, the portfolio, and reports that arrived while it was not ready | Approved | H4, H20, H23, H28, H38 |
 | C11 | A busy owner | take the work away, keep it with the owner | Keep it, unless the work splits cleanly and the owner agrees. A clean split is measured: the start door refuses `split-overlaps` when the request's `expectedPaths` meet the owner's live claims. A split is recorded as child requests | Approved | H22, H23 |
@@ -8343,8 +9336,8 @@ the hardening calls that changed a call from its rev 8 form. §13.1 lists every 
 | C42 | Drift | self-assessment, an outside audit | A daily outside judge, the `auditor` role, which never runs the judged model. The server chooses the sample, and the judge sees the outcome before the `why`. Replay as of a date and sealed predictions replace the golden set. The operator labels twenty rows a quarter | Approved | H16, H30 |
 | C43 | Changing preferences | overwrite, bi-temporal | Bi-temporal entries with a subject key: a change is a `supersede`, never something to remember. The store refuses a second active entry on one subject and scope, and an inferred entry that contradicts a stated one | Approved | H29 |
 | C44 | Context hygiene | ad hoc, rules | Reads go through readers that return typed records. One model per generation: every change of model is a relaunch. Board and card reads are ids and one-liners | Approved | H9, H14, H16 |
-| C45 | How its model is chosen and kept | the session, the operator once, the operator plus the server | The operator's choice on the designation, as a class, served by any lane with a continuity record. Selecting `fable` keeps the step-up; selecting `opus` needs none. The designation writes the route class once. ccd owns the model fallback to Opus and the return, after its own hold-down (Table 11.5b); `unmeasured` keeps the class. A start that resumed the conversation on another class is a hard renewal trigger. No typed `/model`. Off its model, the rung drops one until its replay passes | Approved | H14, H16 |
-| C46 | Its accounts | shared, a tagged pool, a tagged pool of fenced-off accounts, accounts with a reserved share, account pools the operator names | The account pools the operator names (R18, 2026-11-12, replacing the reserved share the operator approved on 2026-11-10). The set is a field of the designation, `accountPools`: pool names in the operator's order and an `untagged` yes or no, off by default. Only the operator's session-gated doors write it: designate, rebind and its Settings row. It is the session's side of the one pool rule (`poolRule`, `_pool_ok`), widened from one name to a set; today's one-name tag reads as that name with `untagged` on. The server carries it to ccd on the Overlord's route record and the replay body's. An empty set serves nothing. Nothing is reserved and nothing is fenced off: other sessions keep using every account in those pools, and Fable there meets one ceiling, shared. No new refusal of a placement or a swap. The replay body runs on an account in the set under the soft line; the auditor and the coordinators it starts are placed by their own projects' pools | Approved; amended by R18 | H16, R18, and the operator's direction |
+| C45 | How its model is chosen and kept | the session, the operator once, the operator plus the server | The operator's choice on the designation, as a class, served by any lane with a continuity record. Selecting `fable` keeps the step-up; selecting `opus` needs none. The start lane starts on the class the operator confirmed on the consent, under the consent actor (proposed 2026-12-02, C84). The designation writes the route class once. ccd owns the model fallback to Opus and the return, after its own hold-down (Table 11.5b); `unmeasured` keeps the class. A start that resumed the conversation on another class is a hard renewal trigger. No typed `/model`. Off its model, the rung drops one until its replay passes | Approved | H14, H16 |
+| C46 | Its accounts | shared, a tagged pool, a tagged pool of fenced-off accounts, accounts with a reserved share, account pools the operator names | The account pools the operator names (R18, 2026-11-12, replacing the reserved share the operator approved on 2026-11-10). The set is a field of the designation, `accountPools`: pool names in the operator's order and an `untagged` yes or no, off by default. Only the operator's session-gated doors write it: designate, rebind and its Settings row; or the start lane under the consent actor, with the set the operator confirmed on the consent (proposed 2026-12-02, C84). It is the session's side of the one pool rule (`poolRule`, `_pool_ok`), widened from one name to a set; today's one-name tag reads as that name with `untagged` on. The server carries it to ccd on the Overlord's route record and the replay body's. An empty set serves nothing. Nothing is reserved and nothing is fenced off: other sessions keep using every account in those pools, and Fable there meets one ceiling, shared. No new refusal of a placement or a swap. The replay body runs on an account in the set under the soft line; the auditor and the coordinators it starts are placed by their own projects' pools | Approved; amended by R18 | H16, R18, and the operator's direction |
 | C47 | What it may read | operator prompts only, everything | Everything the console reads, plus every project's history through an agent op that takes the scope as an argument. Credential stores stay closed. Every read leaves a ledger line, under rate ceilings (Table 11.5b). Mail to or from `overlord` is served only to its recipient or the console | Approved | H3, H9, H10 |
 | C48 | What it does itself | some small execution, none | None (R12). Its launch profile holds no command, editing, web or workflow tool, and the sandbox check measures that at every start. The server refuses it on run-open, reclaim and hand-over and on every other write lane that carries an identity | Approved | H1, H4, H9, H10 |
 | C49 | How coordinators get the long-life fixes | a copy for coordinators, one mechanism | One role vocabulary, `FLEET_ROLES`, read by one `roleOf(session)`. Long-lived, the `SessionRole` view, launch profile, card renderer, compaction instructions and probe set are its columns. Mail pace and the renewal triggers are L1 records keyed by role, each total over `FLEET_ROLES`. One generations table, one renewal lane, one notes table, one card door and one probe verb | Approved | H1, H12 |
@@ -8381,8 +9374,29 @@ the hardening calls that changed a call from its rev 8 form. §13.1 lists every 
 | C80 | Where autonomy mode sits (R23) | `full` with a standing armed set; a fifth rung | A fifth rung, `autonomous`, above `full`: the ladder is the one dial, so every step-down it has reaches the mode, its record is the rung's, and a restore reads it as the stricter value. There every kind of answer is armed and the rung covers an answer to an item whose effect and whole class set are off the critical list, as a grant covers through its effect; never an ask's answer (no ask answer is staged), a start or a relay; for `answer-approval`, a deny only. Every check a grant-backed answer meets still runs: the evidence floor, `askOrAct`, the blind check, and staging, so an O3 answer is staged while identity is `attributed` (the coordinator's ruling). While the operator's rung is `autonomous`, an overturn, any latch, a missed drill or a generation entering `degraded` raises `autonomy-off`, cap `full`, which only the operator clears; two missed weekly checks cap it at `full` while they stand. Out of reach on a `shared-user` server | Proposed with R23 | H25, H26 |
 | C81 | The critical list (R23) | per-kind lists; one list | One L0 list, `OVERLORD_CRITICAL`, read by `overlordMayAct`: O1 (with `live-box-act`), `spend` and any dispatch-cap change (O2), O4 (with `account-management` and `reassign-programme`), O6, `approve-dod`, `accept-limit` and a new effect `change-goal`, which the server derives from any goals version that changes the definition of done or the pin and, under the rung or coordinator autonomy, from any modification carried only in free text and, in version 1, any `widen-scope` effect (the coordinator's ruling), `state-a-fact` without its stated entry, every irreversible effect, the class member `unknown`, and any row marked "Ask me", a third answer mark whose untick takes the step-up and which is journalled. Neither the mode nor a coordinator's autonomy reaches it; the operator's own per-effect grants and commands are unchanged. A test pins it against D-8126 and against a critical class member beside an off-list effect, carving out `reclaim-run` and the `ordinary` allow by parity by name. The operator may still correct the list | Proposed with R23 | H17 |
 | C82 | Coordinator autonomy (R23) | a grant of `overlord_grants`; a table of its own | `grant-coordinator-autonomy` and `revoke-coordinator-autonomy`, one `coordinator_autonomy` row per programme, journalled: legitimately apart from `overlord_grants`, which covers the Overlord's own effects and starts in shadow. Never wider than the Overlord's live rung or its checks: the decided-alone route asks `overlordMayAct` for the record's effect, with the evidence floor, `askOrAct`, the blind check and arming, and a grant made at `full` reaches class none only (`beyond-autonomy-cover`). A coordinator never approves its own spec, and `state-a-fact` is wholly the Overlord's or the operator's (the coordinator's ruling). Each decided-alone call is recorded on D-8126's call record, naming the grant, before the coordinator acts, and counts only when the route's answer echoes it; a refused record is raised as an item. The server revokes when the rung falls below the grant's, when the coordinator measures dead (the stall watch's live verdict, measured again at the revoke), on an overturn of one of its records, on a reclaim, or on Confirm's revoke after a restore; a revocation for cause blocks a new grant, a field of the programme's row, until the operator clears it behind the step-up. A decided-alone `widen-scope` is dormant in version 1. Coordinator clause 25 | Proposed with R23 | H24 |
+| C83 | Who starts it (the steer of 2026-12-02) | the operator's door at each start; a session; a ccd timer; a server lane | An arm of the renewal lane over one L1 decider, on the operator's consent, through the designate door's own steps and writers, inside the coordination hold. Go-live re-reads the consent and fails the attempt (`consent-off`, counted nowhere) when it is off. No door asks it to start, and its inputs are one stated list, the probe optional | Proposed | H2 |
+| C84 | The consent, and the actor it mints | off by default; on with no confirm; on, confirmed once | One settings row, on by default, effective once the operator confirms it behind the step-up, with the class, the set and the ticked lanes, journalled as `authority-consent`. It mints a `server` actor carrying the record's reference, no new actor kind, which the designation writers accept for designate and rebind and the start lane's own lane-arm decider for a ticked lane not yet spent only, void once the consent is off, after Retire or when a restore loses the record; a roll forward over a rollback reads it `unconfirmed` until confirmed again. This amends I11. Retire turns it off in every state but §3.2's one arm (no consent row while the journal is not coherent, which writes nothing); Try again is a request flag on its door | Proposed | |
+| C85 | The gates under the lane | arm everything; link out to each; pass, wait or stay the operator's | Each gate of Table 3.2a passes, waits or stays the operator's. Sign-in, the journal, accounts and builds stay the operator's. The replay quiz's baseline is a gate the consent never supplies or skips; the product makes it, and the lane waits for it (one slot when healthy, days on a fresh install), said to the operator. Then the lane sets live the lanes the operator ticked, each effect stated, through its own decider on the shared baseline rule, and never re-arms one (a stored spent mark) | Proposed | |
+| C86 | Failure and back-off | retry forever; never retry; bounded | A failed start includes any body that dies before it has stayed live for 2 hours. Retries after 5 min and 30 min, then `failed` on the third on a stable digest; at most three failed starts a day, a first start's included, and at most six restarts and rebinds in any 24 hours, counted or not, the seventh refused; either stop holds until Try again or Retire, never lifted by a changed digest; the count clears after 2 hours live. Try again resets the count once and never lifts the ceiling for the lane's own retries. The state lives in `overlord_autostart`. One item pushes once, and C23's dead-body push is held while the lane recovers. Every readiness word carries the lane's cause | Proposed | |
+| C87 | A lost body | restart only; restart and rebind | The lane restarts a stopped, asleep or dead body and rebinds an absent one, never forced, on C86's back-off. An operator's Stop no longer keeps it down; Retire or the switch off does | Proposed | |
 
 *Table 13a. The author's calls in their final form, and the hardening calls that shaped each one.*
+
+C88 to C95 carry R24 (2026-12-03), the operator's direction that the Overlord can inform itself. They are proposed with
+this revision's pull request, and Table 3.9e gives each choice with why it beats each alternative.
+
+| # | Call | Options considered | Chosen, and why | Status | Shaped by |
+|---|---|---|---|---|---|
+| C88 | How the Overlord informs itself | down the chain only; web tools of its own; three ways with one line | Three ways: it reads ccrc's own documents and rows directly, asks the public web through the research lane, and hands down whatever runs, needs a credential or reads private data beside the web. It joins a public fact with private data in its own context. Table 3.9b draws the line with examples | Proposed with R24 | H9, H10 |
+| C89 | Where web text is read | a reader subagent with web tools; a body outside the Overlord's; the server calling a provider's API | A body outside the Overlord's: a session of the new `researcher` role (one literal, `RESEARCHER_SURFACE`), with one built-in tool (web search) and three doors bound to its question by a key claimed once per start, no private data, no fleet name in its start context (a null card and a session hook arm that prints no card or anchor for the role) and no door that acts, the sandbox check at every start, a fresh conversation for each question in one of two slots in the `overlord-research` project, on the Overlord's account set and `sonnet`. Its transcript is closed to the Overlord: history never takes in the project, and the board shows a body as state only. A subagent would fetch from the Overlord's host, send its question where the server cannot check it, and trust a prompt for the record's shape. The provider's API is a paid key, named as `ResearchHost`'s second adapter | Proposed with R24 | H1, H4, H9 |
+| C90 | Search and fetch | both the harness's; both the product's; search the harness's and fetch the product's | Search through the harness's provider-side search, which fetches nothing from the body's host, a line of the role's profile that another harness or a search API can fill; its queries go unchecked to the provider and the backend behind it, and can hold anything in the body's context, on a shared-user box that user's name among it; fetch through the server's own fetcher, behind the address rule, so the wall is code the product owns and every quoted span can be checked against the page it served | Proposed with R24 | H2, H9 |
+| C91 | What leaves in a question | free prose; typed, capped fields through server checks | `ask` of 600 characters, at most 8 declared fields and 5 seeds; the egress mask, the `overlord-only` check, `privateNameHits` and `fleetNameHits` (projects, programmes, sessions, accounts, hosts, the console's origin, the box's user, remotes and branches) in the server, one word `egress-refused`. A fenced door: no act row, verb class `operate`, every rung from `chat` | Proposed with R24 | H9, H31 |
+| C92 | What comes back | the body's summary; a declared record the server checks | A record of the declared fields, at most three sources each, a band; `researchRecordVerdict` refuses a record outside the shape or a value outside its grammar; a field is `verified` only when an exact span of a page the fetcher served for that question holds the value's literal, `sourced` at most for `yes-no` and `text`, and `corroborated` across two ICANN registrable domains; text and spans pass the instruction check; the Overlord sees source hosts, never paths. Content, never authority, and no feed of the operator model | Proposed with R24 | H9 |
+| C93 | Bounds and forbidden targets | a deny list on the harness's fetch; an address rule in the server | Every URL passes the question's four checks over its whole length, and credential-shaped query parameters refuse, before anything resolves. `fetchTargetVerdict` at every hop: global unicast addresses only, names never literals, the fleet's and the server's own names and addresses (its measured public ones included, failing closed), the tailnet, dynamic DNS and tunnel suffixes, the operator's blocklist and private names refused; no credential or cookie ever; refused while sign-in is dark; the bytes parsed in a child process with no store handle and capped after decoding; the budget of Table 3.9c; a ledger line for each ask and read | Proposed with R24 | H10 |
+| C94 | The reads it lacks | wait for the research lane; reader doors now | Reader doors over the existing readers for documents, one item, a programme's story, the landing line and the feed, each behind the identity port, ledgered and ceilinged, with no second reader written. They add no outside text, so they ship first | Proposed with R24 | H9, H10 |
+| C95 | How it starts, and how the operator sees it | live at once; shadow first | A Shadow lanes row, `overlord-research`: shadow runs every check and records the would-be question with no egress; PR 3 ships it with a static gate text on the history skip and the history door's refusal of the research project, Live refuses `lane-gated` while the gate text stands, and PR 6 removes it before the operator sets the row live; a dark sign-in is its own refusal, `sign-in-unarmed`. The research log in the Overlord place shows every question, verdict, URL and record. M39 counts it | Proposed with R24 | H25, H36 |
+
+*Table 13b. The author's calls that carry R24.*
 
 ### 13.1 The hardening calls
 
@@ -8394,16 +9408,16 @@ H1 to H39, and Appendix B for H40 to H45.
 
 | # | Call | Where | Shapes | Kind | Wave |
 |---|---|---|---|---|---|
-| H1 | Its body is disposable, and one launch profile per role holds all it needs at launch | §3.2, §3.6 | C1, C4, C5, C39, C48, C49, C51 | shape | W1a |
-| H2 | Ports at the edges, and an exact rule for files on a fleet host | §3.6 | C7, C24, C27, C36 | shape | W1a, W1 |
+| H1 | Its body is disposable, and one launch profile per role holds all it needs at launch | §3.2, §3.6 | C1, C4, C5, C39, C48, C49, C51, C89 | shape | W1a, W2r |
+| H2 | Ports at the edges, and an exact rule for files on a fleet host | §3.6 | C7, C24, C27, C36, C90 | shape | W1a, W1, W2r |
 | H3 | Fit with ccrc's open seams: actors, verb classes, one sequence, checks per agent, opaque ids, one per server | §3.1, §3.6, §10.4 | C2, C3, C5, C33, C47 | shape | W1 |
-| H4 | The sandbox check: brain work only as an absence of capability, measured on the running session | §3.6 | C10, C48 | tightening | W1 |
+| H4 | The sandbox check: brain work only as an absence of capability, measured on the running session | §3.6 | C10, C48, C89 | tightening | W1, W2r |
 | H5 | Three kinds of decision: code, a decision model, the Overlord | §3.7 | Figures 2, 4, 6 | tightening | W2 |
 | H6 | The decision model: a port, a fixed catalogue, lines admitted by a bound, armed by the operator | §3.7 | C13 | tightening | W2 to W4b |
 | H7 | The operator's words are server rows | §3.8 | C5, C9, C12, C13, C29, C34, C37, C57 | shape | W1 |
 | H8 | Proposals and commands: a tap on the server's own rendering, used once | §3.8, §6.6 | C12, C27, C59 | shape | W3 |
-| H9 | Untrusted content: readers with typed returns, the door process, checks on the way out | §3.6, §3.8 | C1, C13, C35, C44, C47, C48, C54, C55 | shape | W1, W2 |
-| H10 | It uses only its doors, and every read leaves a ledger line | §3.2, §3.8 | C4, C29, C47, C48 | tightening | W1 |
+| H9 | Untrusted content: readers with typed returns, the door process, checks on the way out | §3.6, §3.8, §3.9 | C1, C13, C35, C44, C47, C48, C54, C55, C88 to C92, C94 | shape | W1, W2, W2r |
+| H10 | It uses only its doors, and every read leaves a ledger line | §3.2, §3.8, §3.9 | C4, C29, C47, C48, C88, C93, C94 | tightening | W1, W2r |
 | H11 | The anchor and the card | §3.3.3 | C38, C40, C51 | shape | W1a |
 | H12 | Generations and the fence | §3.1, §3.3.11 | C2, C5, C14, C36, C40, C49, C50 | shape | W1a, W1 |
 | H13 | Renewal: one act, measured triggers, measured preconditions | §3.3.11 | C36, C50 | shape | W1a |
@@ -8418,18 +9432,18 @@ H1 to H39, and Appendix B for H40 to H45.
 | H22 | Requests as contracts | §5.5 | C9, C11, C14, C15, C16 | shape | W2 |
 | H23 | Overlaps between programmes | §5.2, §5.5 | C10, C11, C54 | tightening | W2 |
 | H24 | The act catalogue and act states | §7.1, §8.1, §8.2, §10.1 | C19, C25, C28, C33, E2, E4 to E6 | shape | W2 |
-| H25 | The autonomy ladder, computed | §7.5 | C7, C13, C25 | shape | W1, W2, W3 |
+| H25 | The autonomy ladder, computed | §7.5 | C7, C13, C25, C95 | shape | W1, W2, W3, W2r |
 | H26 | Grants that tighten by themselves | §7.2 | C19, C26 | tightening | W3 |
 | H27 | Journals and restore | §7.6, §10.1 | C2, C5, C26, C29 | shape | W1, W2, W4 |
 | H28 | Identity and isolation, stated honestly | §7.4 | C2, C10, C25, C27 | tightening | W1 |
 | H29 | Where an entry comes from | §9.2 | C29, C30, C43 | tightening | W4 |
 | H30 | Evaluation that cannot be gamed | §9.5 | C20, C26, C42, C58 | tightening | W3, W4 |
-| H31 | Privacy, restated truthfully | §9.4 | C29, C35 | tightening | W2, W4 |
+| H31 | Privacy, restated truthfully | §9.4 | C29, C35, C91 | tightening | W2, W4, W2r |
 | H32 | Time and older builds | §11.5 | new | tightening | every wave |
 | H33 | How the design is verified | §11.7 | new | tightening | W0 on |
 | H34 | Ask or act: one measured rule | §6.3 | C18, C58 | tightening | W3 |
 | H35 | Attention as a budget | §4.2 | C16, C20, C60 | tightening | W3 |
-| H36 | The operator's own oversight | §4.1, §9.6 | C16, C58, C60 | tightening | W3 |
+| H36 | The operator's own oversight | §4.1, §9.6 | C16, C58, C60, C95 | tightening | W3, W2r |
 | H37 | The fleet playbook and cases | §9.7, §10.5 | C52 | tightening | W1a (cases, in shadow), W4b |
 | H38 | The portfolio | §5.6 | C10, C13, C28, C60 | shape | W1, W2, W5, W6 |
 | H39 | Engagement per programme, and the hop that must pay for itself | §6.8, §7.5 | C17, C24 | tightening | W3 |
@@ -8446,7 +9460,8 @@ day to carry R16 and R17, whose picture the operator approved. Their details are
 ## 14. Build order
 
 This section gives the build order the plan should follow. Each wave ships something the operator can use, and each
-depends only on the waves before it.
+depends only on the waves before it. The start lane (§3.2.1, amended 2026-12-02) builds after W1 and after #4072, in
+the four pull requests §3.2.1 lists, and moves no wave below.
 
 ```mermaid
 flowchart LR
@@ -8481,6 +9496,7 @@ prerequisites gate W1, where the Overlord itself begins. Nothing in any wave is 
 | W6, propose and report | Grant proposals raised by the server; scarcity admission, and rank as the first sort key where work waits; the weekly portfolio packet; the Overlord's proposals about its own procedures; the digest section; the capability word `overlord-propose-v1` |
 | AP1, approvals routed (runs beside the waves above, needing nothing from the Overlord) | The stale deny digest routed, first and alone (C71, `approval-deny-history-v1`); reviewer clause 9 widened and the brief sentence in the coordinator skill's references; the approval census and M38 (C74, `approval-census-v1`); the per-agent envelope (`approval-envelope-v1`); the park, its row model, the operator's signed ruling and record v2, as a Shadow lanes row first (C72, `approval-park-v1`); coordinators' standing grants and the one signing site (C73, `approval-grants-v1`) |
 | AP2, approvals through the Overlord (after W3's second step) | The `approval` kind in `mayHold` for held rows, `answer-approval` and its door, the `ordinary` allow by parity, a coordinator's decline parked for the Overlord (C75, `overlord-approvals-v1`); then, only if the census's read-prompt gate is met, the `read-only` family on its allowlist, the second key and the `overlord` authority (C76, `approval-wide-v1`) |
+| W2r, informing itself (R24; after W1, beside W2) | C94's reader doors first, which need nothing new; then the research lane, guards first: the deciders and the `researcher` role, the rows and the Shadow lanes row, the server's fetcher, the lane and the research bodies' doors, and the Overlord's doors with the research log, under `overlord-research-v1` (C88 to C95, §3.9) |
 
 *Table 14. The waves. Table 13.1 names the wave of each H call. AP1 and AP2 are the approvals plan's
 (`docs/superpowers/plans/2026-11-18-overlord-approvals.md`).*
@@ -8549,6 +9565,51 @@ prerequisites gate W1, where the Overlord itself begins. Nothing in any wave is 
     designation row gains.
   - **W2's follow-up arm keeps a `LANE_SCHEDULE` row of its own,** and W3's first step adds the classes, their states
     and moves to the budget, in shadow.
+- **R24's pull requests, guards first** (§3.9). The wave, W2r, needs W1's door process, fence, private store and
+  read ledger. It shares three of W2's pieces: the hashed private-name list, which is on `main` already; the count
+  and throttle of `egress-refused`, which W2's relay door also uses, so whichever lands first builds it and the other
+  joins it; and band 3 of the inbox, `moves`, which no build serves yet: whichever of W2 and W2r lands first adds
+  `moves` to the served bands, and PR 6 adds the settled question's kind. The `overlord-only` check refuses nothing until W4's entries exist; the other three
+  checks hold from the start. Each pull request carries the tests that go red without its guard, and the lane stays
+  dark until the last one.
+  1. **The reader doors** (C94): documents, one item, a programme's story, the landing line and the feed, each an
+     unfenced view marked readable in the door process's table, behind the identity port, with its ledger line and
+     ceiling. Independent of the rest, so it may land first.
+  2. **The guards, with no egress** (C91 to C93): `fetchTargetVerdict`, `fleetNameHits` with its common-word list,
+     `researchQuestionVerdict` and `researchRecordVerdict` as pure L1 deciders with mutation floors, the address
+     classifier's new classes (first pinning in the decision model's address cases that IPv4 link-local
+     (169.254/16), the shared range (100.64/10) and multicast (IPv4 and IPv6) stay not private, beside the existing
+     pin that IPv6 link-local (fe80::/10) is private, so its answers do not move), the named subset of the suffix traps, the pinned
+     public suffix list, and the refusal words, each joining Table 11.6 with its code, with the research ask door added
+     to the `egress-refused` row. The `researcher` row of `FLEET_ROLES`, with `RESEARCHER_SURFACE`, its null card, its
+     constitution and the sandbox check's property list for it, `start-context` among them. The session hook's
+     researcher arm, keyed on the launch profile's role word, with a red-first test at each print site, not per card:
+     the start, the prompt (the door's delta line), the roster wake and the owed anchor, each failing while it prints
+     anything for a researcher. The `roleOf` arm that reads the role from the research lane's
+     row, tested before the child mark. The transcript closure: the history
+     store's skip of the `overlord-research` project (asked of the history programme's coordinator first), the history
+     door's refusal of it, and the board's state-only rows, each with its test. A measurement, as W0's, that the
+     harness's web search fetches nothing from the body's host, that the role's profile offers no other built-in tool,
+     and that a denied web fetch stays denied.
+  3. **The rows and the switch** (C93, C95): `research_questions`, `research_pages` and `research_records` in the
+     private store, `RESEARCH_MOVES`, retention and wipe, and the Shadow lanes row, shadow only, with a static gate
+     text on the history skip and the history door's refusal of the research project, and a test that its Live
+     refuses `lane-gated` while the gate text stands. PR 6 removes the gate text, before the operator sets the row
+     live; a dark sign-in is its own refusal, `sign-in-unarmed`. The ask door in
+     shadow: every check runs, and nothing leaves.
+  4. **The fetcher** (C90, C93): the `PageFetcher` port and the server's adapter in its own child process, checked at
+     every hop, with the tests that refuse each address class, a redirect into one, a second resolve, a URL whose path
+     or query carries a fleet name or a credential, a fetch while sign-in is dark, and a compressed body past the cap.
+  5. **The lane and the bodies' doors** (C89, C92): `ResearchHost` and its adapter, the `overlord-research` project and
+     its two slots, the door process's researcher table, `startVerdict`'s `researcher` arm and the one claim of a
+     start's key through `actKeyClaimVerdict` and its binding to the question, the researcher's fixed first prompt in
+     `INJECTED_PROMPTS`, the deadline's stop, the record's check, every body door's `question-closed` once its question
+     settles, and `ResearchHost`'s count of web search entries in a settled body's transcript for M39.
+  6. **The Overlord's doors and the log** (C88, C95): `research_ask`, `research_read` and `research_list` in the door
+     process's table, the ask door's place in the operation-key dedupe, the settled question's kind in the inbox's
+     band 3 (and `moves` in the served bands, if W2 has not added it first), the research log in the Overlord place,
+     M39, the budget's Settings row, the capability word `overlord-research-v1`, the Overlord skill's research case in
+     its clause 9, and the removal of the row's gate text. Then the operator sets the row live.
 
 ## 15. Non-goals and anti-goals
 
@@ -8594,7 +9655,8 @@ Overlord must never do, whatever an entry, a grant, a request or a command says.
   launch profile holds those.
 - **A6. Never let the operator model leave ccrc.** An `overlord-only` entry is never quoted outside its chat with the
   operator, and the egress doors check every body. Another provider's lane, or a hosted decision model, sees private
-  text only by the operator's choice.
+  text only by the operator's choice. A research question passes the same checks, and `fleetNameHits`, before it
+  leaves (§3.9).
 - **A7. Never become the stall.** It holds only what it may settle. A hold delays the push, never the row, and every
   fault releases towards the operator.
 - **A8. Never make another Overlord,** or act as one outside the designated session (R7). The fence refuses every older
@@ -8623,7 +9685,7 @@ mechanism leaves something open, the row says what is left.
 | The Overlord answers wrongly with confidence | Coordinators build the wrong thing on its call | Answers are compensable and overturnable, and `overturnableNow` says until when. `askOrAct` makes it ask unless its measured record in that cell says acting is cheaper. A big answer, or one whose effect carries a class, that rests only on `inferred` or `none` evidence is refused `evidence-too-weak`. Each kind stays in shadow until the gates pass. Three overturns in a day latch the ladder at `advise` |
 | It becomes the bottleneck | Questions wait on it instead of on the operator | It holds only what it may settle, and only when ready. Admission is an earliest-deadline-first test, and a deadline never moves. A kind whose settle share stays under 20% over 30 holds goes straight to the operator. M3, M16 and M28 watch it |
 | A wedged but living Overlord | Every hold waits out its window on a session that cannot take a turn | The readiness word reads `dialog-open`, `wedged` or `deaf` from measured facts, and the retention table releases holds in one grouped push. Two lapses or releases the Overlord caused, in ten minutes, open the breaker. `ready` needs proof newer than the moment it left `ready` (§6.4) |
-| Injected text steers it | A public issue, a fetched page or a mail body makes it relay, answer or learn something false | Content never instructs. Readers have no shell and return typed records, and it has no web tools. The server renders every quote of the operator. Drills test it. Left: a reader's choice among options can still be moved, and it then decides inside its own authority |
+| Injected text steers it | A public issue, a fetched page or a mail body makes it relay, answer or learn something false | Content never instructs. Readers have no shell and return typed records, and it has no web tools: the web reaches it only as a research record the server checked (§3.9). The server renders every quote of the operator. Drills test it. Left: a reader's choice among options can still be moved, and it then decides inside its own authority |
 | A forged caller on a shared-user box | Any process of the fleet user forges the Overlord's attribution | Bounded: it can read what the Overlord reads, answer class-none questions wrongly, and relay additions marked as the Overlord's own. It cannot write operator words, start a session without a request bound to an operator message, use a grant, or the `autonomous` rung's cover, for an O3 answer without staging and veto, or mark an entry stated. On `shared-user` the ladder is capped at `advise`, and grants, commands and learning are refused, with no opt-in. The read ledger and the unwitnessed-write tripwire detect it. Left: attribution stays forgeable until sessions have users of their own |
 | Private content leaks into a public repository | A public, unerasable revision (GitHub keeps every edit) | Entries from other projects are `overlord-only` by default. `privateNameHits` and the quote check run at every egress door, with one refusal word. `privateNameHits` also runs on the quote the server renders, and a hit there waits for the operator's one tap. Clause 22: never copy Overlord mail into a pull request, an issue, a commit or a tracker. Left: a paraphrase passes |
 | The operator model drifts or is poisoned | Answers rest on a stale or planted picture of the operator | The server derives `stated` from the operator's own acts. An entry whose statement is not an exact span of its operator source counts as `inferred` until the operator confirms or edits it. Tool or model text yields only candidates. The subject key refuses contradictions. An inferred entry unused for 90 days is retired. The weekly check asks "Still true?". M7 watches retirements |
@@ -8636,7 +9698,7 @@ mechanism leaves something open, the row says what is left.
 | Fable's cap or cost | Its accounts run out sooner, or Fable bills usage credits | Nothing is reserved (R18), so other sessions may spend an account's Fable share first. At least two accounts in its set, and the ordered list moves it to the next one at a renewal. Fable billed to credits is unservable for it. ccd's model fallback moves it to Opus, and back after ccd's hold-down (Table 11.5b). Off its model, the ladder drops one rung until replay passes. M11 watches it, by cause |
 | Every account it may use is limited | No account can serve it | Two accounts are required. `poolRunway` projects exhaustion, and it moves at a renewal before a load line. `stranded` releases holds to the operator, and an item names the first reset |
 | A swap drops a message or bursts escalations | The operator repeats themselves, and coordinators see noise | The operator's messages are server rows, offered first to the next generation. The retention table keeps holds that outlast the measured restart time. Restarting too often reads as not ready. M14 watches it |
-| The account set fails open, or is too narrow | The Overlord runs on an account the operator did not name, or strands while other accounts have room | One writer, the operator's session-gated doors, and one rule, the pool rule, at every placement path. An empty set serves nothing, and untagged accounts serve it only when the set says so. An older ccd refuses the route write that carries the set, and designate refuses until every placing agent advertises `pool-set`. The server writes the set again at each renewal and on each change. M32 counts generations outside the set, and the target is zero. Fewer than two accounts in the set raises an item, and Settings shows the count beside the set |
+| The account set fails open, or is too narrow | The Overlord runs on an account the operator did not name, or strands while other accounts have room | One writer, the operator's session-gated doors or the start lane under the consent actor with the set the operator confirmed (§3.2.1), and one rule, the pool rule, at every placement path. An empty set serves nothing, and untagged accounts serve it only when the set says so. An older ccd refuses the route write that carries the set, and designate refuses until every placing agent advertises `pool-set`. The server writes the set again at each renewal and on each change. M32 counts generations outside the set, and the target is zero. Fewer than two accounts in the set raises an item, and Settings shows the count beside the set |
 | It drifts into execution | Its context fills with diffs and logs, and coordinators lose ownership | No command, editing, web or workflow tool, measured by the sandbox check at every start. Run-open and other write lanes refuse it. A relay that prescribes a method is returned (`relay-carries-method`). M12 counts attempts |
 | Too many coordinators | Window spend and box load rise | `overlordLiveProgrammes`, `portfolioFocus`, the wake budget and the fleet's own admission. Scarcity rules hold back `background` work when a pool will run out |
 | A rollback to an older build | Holds or pushes are lost, or a new word is read wrongly | Capability words gate each part. The hold tier is armed only when every build the box can roll back to carries `push-outbox-v1`, and the refusal of a rollback below it ships with W3's hold arming, never as `--force` (§11.5). A table of new persisted words says what an older build does with each (§11.5) |
@@ -8652,6 +9714,9 @@ mechanism leaves something open, the row says what is left.
 | The response figures are read as a judgement of the operator | A low acted share becomes "the operator does not care about X" | The figures are facts about rows, never a feed of the operator model. `not-opened` says only that no open reached the server |
 | The pair decides worse than the better of the two | The Overlord's pick pulls the operator off a better one, or the operator overrules good calls | Two views formed apart: its pick is sealed, and on a sample and on big decisions the operator picks first. The four disagreement counts show which way it goes, cell by cell. Where it has hurt more than helped, briefs go options first by themselves. Where the operator's own record falls, they do too. M33 and M34 report it. Left: an outcome test shows that a choice did not fail, not that it was the best one |
 | The Overlord writes the tests that score it | An easy test makes a poor call look sound, or makes the operator's choice look wrong | A test is typed predicates the server evaluates, sealed before the answer and never edited. The audit samples tests with the outcome in view. A case that would count against the operator's choice counts only after the operator confirms it on a review card, and then it only leaves the Overlord's record. Outside the profile's routine row, no test moves a cell towards acting sooner than agreement would |
+| A research question says what it is about | A question, or a search the body runs, tells a provider or a site what the fleet is working on | The question is typed and capped, and the server refuses a fleet name, a private name, an `overlord-only` quote or a secret in it, with one word (C91). A body holds nothing else to leak. Every question is on the research log. Left: a paraphrase passes, and a public question can still hint at private work |
+| The Overlord decides on a planted finding | A page written to mislead becomes the fact a decision rests on | Each finding carries its sources, `verified` only against a page the server fetched, and `corroborated` only across two domains. A record is content: never goal evidence, a stated entry or authority. Decisions keep every check they had (§6, §7). Left: two planted pages on two domains corroborate each other |
+| Research spends without limit or stalls | Questions burn the Overlord's accounts, or a body never returns | A daily budget, two bodies at once, a deadline and a fetch cap per question, all on the server; a raise takes the step-up. A body past its deadline is stopped and the question fails with its cause. M39 watches it |
 
 *Table 16a. The risks, and what holds each one.*
 
@@ -8705,6 +9770,9 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
   changes", the operator chose all four (§2, §7.1.1, Appendix B, Table B10). It is the operator's act of widening
   authority, and it relaxes D-8126's operator-only list for one kind, `reclaim-run` (O4).
 - R23, the operator's ruling of 2026-11-19, in the Overlord's own chat: "Can add to overlord ability to grant autonomy mode to coordinators and also ability to take it away and ability for operator to put overlord into autonomy mode which enables [it] to make all but the most critical decisions in 'needs you' on it's own" (§2, §7.5.1, Appendix B, Table B11).
+- R24, the operator's direction of 2026-12-03, approving the auto-start design on item 891: relax the restrictions that
+  limit the Overlord's usefulness, so that it can inform itself sufficiently to make important decisions, while it
+  still writes no code (§2, §3.9, Appendix B, Table B12). The calls that carry it, C88 to C95, wait on you below.
 - **The operator's answers of 2026-11-16** (Appendix B, Table B8):
   - **Item 345:** "Approve §9.5.1 as written." A detail cell may earn its record on measured outcomes instead of the
     operator's answers, gated on the Overlord's calibrated confidence; every other cell keeps the evaluation of
@@ -8766,6 +9834,60 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
 
 ### Waiting on you
 
+- **C83 to C87, the Overlord starts by itself (§3.2.1, the steer of 2026-12-02).** Six choices are yours. Each has a
+  recommendation, which stands as written unless you overturn it.
+  - **Invariant I11 changes (C84, Table 11.7a).** I11 reads today: "Authority widens only by the operator. The
+    effective rung, a grant's state, a kind's arming and a gate row of the decision model widen only in the transaction
+    of an operator's step-up door, or when a condition measurably ends."
+    - Recommended: yes. Three widenings, and nothing else, may also happen under the consent actor, which only your
+      journalled consent mints: designate, rebind, and setting live, once each, the lanes you ticked on that consent. It is void
+      once you switch it off or Retire, and Retire always switches it off.
+    - Why it beats keeping I11 as it is: then every start needs your step-up, which is the difficulty you named, and
+      the lanes would wait for three taps of yours on a day you may not be there.
+    - Why it beats a wider change: any other widening under a standing consent would let the server raise authority
+      you never confirmed for that act.
+  - **The consent's default (C84).** Recommended: on, effective once you confirm it, once, behind the step-up, at
+    sign-in setup or at your first visit to the Throne Room. You confirm it again only after a rollback to a build
+    without the start lane, so that a Retire made there holds.
+    - Why it beats off by default: you would first have to find the switch, the chore you named.
+    - Why it beats on with no confirm: the server would spend accounts on a set no person chose, with no passkey proof
+      behind the designation.
+  - **What it starts with (C84).** Recommended: `opus`, and every pool that holds a counted account, with untagged
+    accounts only where no pool is tagged. You can change both on the same prompt, and widen later behind the step-up.
+    - Why it beats `fable`: `fable` would add a confirm of its own, and C45 allows either.
+    - Why it beats every account: that is the widest setting, which C46 forbids as a default.
+    - Why it beats no proposal: you would tick pools by hand.
+  - **The three lanes (C85).** Recommended: the confirm carries "Set these live too", ticked by default, with each
+    lane's effect on every session stated on the prompt, and records the lanes you ticked. When the quiz's baseline
+    exists, the start lane sets exactly those live, under its baseline rule. The tick is spent once it arms, and the
+    product stores that: the lane never re-arms one you set back to shadow, until you confirm the consent again.
+    - What you wait for: on a box with no baseline, one quiz slot (up to about six hours) when the quiz is healthy, the
+      next ISO week after a failed week, and on a fresh install days, because the quiz first needs recorded sessions.
+      If a lane is already live with no baseline, the quiz cannot make one until you set it back to shadow, and the
+      line says so; after that set-back the baseline comes from the next ISO week's run, up to a week away.
+    - Why it beats arming them silently: they change every session, coordinators included, and a consent about one
+      session is no consent to that.
+    - Why it beats three separate taps on the Shadow lanes card when the baseline lands: those are three chores, on a
+      day you may not be there, where one confirm does.
+    - Why it beats a second confirm when the baseline lands: the same chore, once more, for a choice you already made.
+  - **The home while it starts (§4).** Recommended: with the consent on and nothing bound, the home is the Throne Room,
+    which says why there is no Overlord yet.
+    - Why it beats the Fleet: the Fleet hides the one line that says what the start waits on, so you would have to
+      go and look.
+  - **A lost body (C87, C86).** Recommended: the lane restarts a stopped body and rebinds a lost one, never forcing a
+    live one. Your Stop then no longer keeps it down; Retire, or the switch off, does. A body that dies before it has
+    stayed live for 2 hours counts as a failed start, and the count clears only after 2 hours live. The third failed
+    start in 24 hours stops the lane: one push reaches you, and it waits for your Try again or Retire. On top, the lane
+    makes at most six restarts and rebinds in any 24 hours, including after a body that lived 2 hours; the seventh is
+    refused and stops the lane the same way. A changed input never lifts either stop. Try again resets the
+    count once. Your own Stop counts as a death: a failed start if the body had been live under 2 hours, otherwise its
+    restart is one of the six.
+    - Why it beats restart only: a lost workspace would leave the Overlord gone until you found Rebind.
+    - Why it beats forcing too: stopping a live body is a judgement that stays yours.
+    - Why it beats counting only starts that fail outright, or only early deaths: a body that keeps dying after each
+      start would be restarted without end. The six restarts and rebinds a day bound even a body that lasts 2 hours each time.
+    - Why it beats never retrying: one transient failure would need your Try again.
+    - Why it beats retrying forever: a start that cannot work would spend accounts without end.
 - **C77 to C79, R22's rows (§7.1.1).** The programme's coordinator ruled the rows, and you approve them on this
   revision's pull request, in particular:
   - the Overlord lifts only a pause stamped with its own act; a pause you raised, by any route, reads as yours;
@@ -8790,7 +9912,7 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
     own spec or states a fact about you; a revocation for cause holds until you clear it; and coordinator clause 25
     as quoted (§11.4).
 - **Which account pools the Overlord may draw from, and whether untagged accounts are among them.** You name them at
-  the designate door or in Settings once W1's pool set is live. At least two accounts in them must be able to serve
+  the designate door, at the consent's one confirm (C84), or in Settings once W1's pool set is live. At least two accounts in them must be able to serve
   it (C46, C56). This spec names none.
 - **C70, the answer marks (R21).** You approve it on its pull request: what each tick is, that neither grants
   anything or is an answer, what each feeds, and that an answer marked unsure leaves every record of agreement
@@ -8816,6 +9938,24 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
     delete, network, credentials and git stay yours.
   - A coordinator's own permission prompts are held for the Overlord too, in AP2, under the same `mayHold`; plain
     top-level sessions stay yours.
+- **C88 to C95, R24's rows (§3.9).** You approve them on this revision's pull request. Three outcomes are yours to
+  confirm, and the rest the author settled under R17, open to overrule by number:
+  - **What the Overlord may look up itself.** Any question the public web can answer, through a research lane that
+    reads the web for it and holds nothing private. It still runs nothing: reproducing, measuring, trying a library,
+    reading a private repository or a page behind a sign-in, and anything that needs your private data read beside the
+    web go to a coordinator, as today (Table 3.9b).
+  - **What leaves the fleet.** A short question in fields, checked by the server before it leaves: no project,
+    programme, session or account name, nothing on your private-name list, no secret. You see every question on the
+    research log, and a paraphrase can still pass, as at every other door. One thing leaves unchecked by the server:
+    the research body's own search queries, which can hold anything in its context (its question's public words, what
+    it read, and, on a box where sessions share a user, that user's name in its working directory), and which go to
+    the model provider's search and to the search backend behind it, a third party.
+  - **How it starts.** In shadow, where it records what it would ask and sends nothing, until you set it live on the
+    Shadow lanes card, under a daily budget of 20 questions, 10 minutes and 12 pages each, on the Overlord's own
+    accounts. You lower the budget with a tap and raise it behind the step-up.
+  - Settled by the author: a body outside the Overlord's rather than a subagent of it (C89); the provider's search
+    with the server's own fetcher (C90); the record's shape and its span check (C92); the address rule (C93); the
+    reader doors for documents, items, a programme's story, the landing line and the feed (C94).
 
 ### Later
 
@@ -8869,6 +10009,19 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
   same identity's fired timer, with the same note, are a large share of all timers set (M36).
 - **Whole-system deterministic testing** of the containerised topology. Trigger: the container images exist, and the
   in-process simulator has missed a defect that lived in the agent link, in ccd or in a real restart.
+- **A search the product owns** (R24, C90): a search provider's API called by the server, behind a key the operator
+  arms as a paid service (O2). Trigger: a harness that serves the `researcher` row has no web search, or the
+  provider's search is unavailable for a stretch M39 shows.
+- **The provider's API as the research host** (R24, C89): `ResearchHost`'s second adapter, with no fleet body and a
+  paid key. Trigger: the research bodies' load on the Overlord's accounts shows in M39 and the limit samples, or the
+  sessions move into containers before the researcher's image exists.
+- **The server's check for every reader's record** (C92's check, H9): a submit door for readers of untrusted text,
+  so that their declared records are checked by the server as a research record is. Trigger: the audit's sample finds
+  a reader's return that carried prose from untrusted text to the main thread.
+- **Research for coordinators, and from the console** (R24). Trigger: the operator asks, or coordinators' research
+  requests to each other are a large share of their runs.
+- **More page formats** (R24): PDF and other documents the fetcher does not read today. Trigger: M39's fetch refusals
+  by type show them.
 
 ## Appendix A. What the hardening review changed in rev 8
 
@@ -9226,6 +10379,25 @@ keeps the trail. The body states only the result.
 | The waves | None of this | The critical list and "Ask me" in W2; the rung and coordinator autonomy in W3's second step |
 
 *Table B11. What R23 changed.*
+
+**R24, 2026-12-03: the Overlord informs itself.** The operator, approving the auto-start design on item 891, asked
+that the restrictions be relaxed where they limit the Overlord's usefulness: no web search and no tools seemed highly
+limiting, and while it writes no code it should be able to inform itself enough to make important decisions. The
+author proposed the shape with the programme's coordinator's direction, and the operator approves it on this
+revision's pull request. This table keeps the trail. The body states only the result.
+
+| What | Before | Now, and why |
+|---|---|---|
+| Research | "Research is work too. It has no web tools." Every lookup was a request to a coordinator, whose programme returned a report (C48, C55) | Looking things up is brain work; running things is not. A public question goes to the research lane (C88) |
+| Where web text is read | Nowhere in the Overlord's reach | A research body of a new role, outside the Overlord's body, with nothing private and no door that acts, fresh for each question (C89). The three properties each live in one place (Table 3.9a) |
+| Search and fetch | No web tool anywhere near it | The provider's search, a line of the role's profile; every page fetched by the server, behind an address rule (C90, C93) |
+| What leaves | The egress doors' bodies only | A research question too, typed and capped, through four server checks, one of them new: `fleetNameHits` (C91) |
+| What comes back | A reader's record, typed by its prompt's convention | A record the server checks, with each span checked against a page it fetched (C92). The same check for readers is Later |
+| Direct reads | The board and history for readers; C47's other mirrored reads unbuilt | Reader doors for documents, items, a programme's story, the landing line and the feed (C94) |
+| The threat table and the risks | No web text but what sessions fetched | Three threat rows and three risks of their own (Table 3.8a, Table 16a) |
+| The waves | None of this | Wave W2r, after W1 and beside W2, guards first, dark behind a Shadow lanes row until the operator sets it live (§14, C95) |
+
+*Table B12. What R24 changed.*
 
 ---
 

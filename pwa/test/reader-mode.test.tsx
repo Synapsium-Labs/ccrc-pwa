@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { Fragment, StrictMode, useContext, useEffect, useState, type ReactNode } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { flushSync } from 'react-dom';
-import { CommandPalette, Sheet } from '@ccrc/ui';
+import { CommandPalette, Sheet } from '@overlord/ui';
 import { DocsReading } from '../src/docs/DocsReading';
 import { readerModeHandle } from '../src/docs/readerModeHandle';
 import {
@@ -38,7 +38,7 @@ import { declValue, ruleIn } from './cssRule';
 vi.mock('../src/docs/ReaderFrame', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../src/docs/ReaderFrame')>();
   const { ReaderModeContext: Ctx } = await import('../src/docs/useReaderMode');
-  const { Sheet: BodySheet } = await import('@ccrc/ui');
+  const { Sheet: BodySheet } = await import('@overlord/ui');
   // It also holds one `Sheet` in the Docs body, as the real frame's external-link sheet is: opened and closed by a document event.
   function FakeReaderFrame(): ReactNode {
     const ctx = useContext(Ctx);
@@ -305,6 +305,33 @@ describe('reader mode: the fill, the request and the exits (X6 XR1.2)', () => {
     expect(places.stepBack).toHaveBeenCalledTimes(1);
     expect(places.markExitPending).toHaveBeenCalledWith(true);
     expect(fs.exitFullscreen, 'the browser took full screen away: nothing to leave').not.toHaveBeenCalled();
+  });
+
+  it('reader mode: an earlier exit\'s fullscreenchange dispatched after a new entry\'s request leaves the new entry on, and the grant takes full screen', async () => {
+    vi.useFakeTimers();
+    const { fs, frame, places } = setup();
+    act(() => { latest.enter('button'); });
+    await act(async () => { fs.grant(); });
+    act(() => { latest.exit('exit-tap'); });
+    expect(attr(), 'CONTROL: the exit left reader mode').toBeNull();
+    act(() => { places.land(); });
+    // Entered again before the exit's own change was dispatched: the request is pending, so no element holds full screen.
+    act(() => { latest.enter('button'); });
+    expect(fs.calls).toHaveLength(2);
+    expect(attr()).toBe('fill');
+    // The late change of the exit, with no element in full screen.
+    await act(async () => { document.dispatchEvent(new Event('fullscreenchange')); });
+    expect(attr(), 'the late change of an earlier exit ended the new entry').toBe('fill');
+    expect(latest.state.on).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(READER_EXIT_SETTLE_MS + 50); });
+    expect(places.stepBack, 'only the first exit stepped back').toHaveBeenCalledTimes(1);
+    await act(async () => { fs.grant(); });
+    expect(attr()).toBe('full-screen');
+    expect(frame.setReading.mock.calls.map(([m]) => m)).toEqual(['screens', 'off', 'screens']);
+    // The opposite case: once this entry was granted full screen, losing it still leaves reader mode.
+    await act(async () => { fs.lose(); });
+    expect(attr(), 'a granted full screen, lost, left reader mode on').toBeNull();
+    expect(latest.state.on).toBe(false);
   });
 
   it('reader mode: exitFullscreen is called only when the container is the full-screen element', async () => {

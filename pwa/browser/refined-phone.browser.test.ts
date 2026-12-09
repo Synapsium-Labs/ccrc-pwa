@@ -28,6 +28,10 @@
 // thirteen scrolls: at 844 it fits Instrument's room, review 1142 measured). A tap outside the strip and the panel, Escape
 // and a second tap on the control close it; closing leaves focus on the control, on screen.
 //
+// A SESSION'S OVERVIEW HANDLE (session overview card, wave C): at 360, 390 and 438 over the home indicator, the handle
+// above the composer is at least 44 x 44, the composer stays in the viewport, the header draws no Overview button, and
+// nothing scrolls sideways (`overview-phone.browser.test.ts` drives the handle and its sheet).
+//
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/refined-phone.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
@@ -278,11 +282,14 @@ describe("Refined's phone header is one row of finger-sized doors, and `+ New` c
 // centred on the wordmark, so it is level with the wordmark on the head's first row at 360, 390 and 438 in each palette (R2-1:
 // centred on the whole wrapped head it hung 22 px low at 360 and 18 px at 390). The wordmark stays one line and the face a
 // whole 32 px cell. Where the right group cannot fit beside them (390: 76 px against 48 px) it takes a second row and the head
-// grows by one 32 px cell, as it already did at 360; at 438 it fits and the head does not grow. The "without" column hides
-// the face in the page, so the same CSS and fixture give the base height.
+// grows by one 32 px cell, as it already did at 360; from `FITS_PX` it fits and the head does not grow. The "without" column
+// hides the face in the page, so the same CSS and fixture give the base height. Since the rebrand to Overlord the group is
+// the lockup, the face LEFT of `> Overlord_`, which is 60 px wider than `❯ ccrc` was, so the width where the right group
+// fits moved from 438 px (measured before the rebrand) to `FITS_PX`; 438 is now a wrapped case.
+const FITS_PX = 500;
 describe("the face on Instrument's phone head keeps its place", () => {
   for (const theme of THEMES) {
-    for (const width of [360, 390, 438]) {
+    for (const width of [360, 390, 438, FITS_PX]) {
       it(`${theme}, ${width}px: the wordmark stays on one line and the face costs at most its own cell`, async () => {
         const { ctx, page, errors } = await openApp(browser!, { skin: INSTRUMENT, theme, width }, FIXTURE);
         try {
@@ -292,7 +299,7 @@ describe("the face on Instrument's phone head keeps its place", () => {
           await page.waitForTimeout(300);
           const m = await page.evaluate(() => {
             const head = document.querySelector<HTMLElement>('.fleet-head')!;
-            const word = head.querySelector<HTMLElement>('.wordmark')!;
+            const word = head.querySelector<HTMLElement>('[data-wordmark]')!;
             const face = head.querySelector<SVGElement>('.face-mark')!;
             const read = () => {
               const w = word.getBoundingClientRect();
@@ -302,7 +309,8 @@ describe("the face on Instrument's phone head keeps its place", () => {
             const f = face.getBoundingClientRect();
             const w = word.getBoundingClientRect();
             const h = head.getBoundingClientRect();
-            const place = { faceW: f.width, faceH: f.height, gap: f.left - w.right, centre: (f.top + f.bottom) / 2 - (w.top + w.bottom) / 2, inHead: f.top >= h.top - 0.5 && f.bottom <= h.bottom + 0.5 };
+            // The lockup (the rebrand to Overlord, design §2.2): the face stands LEFT of the wordmark.
+            const place = { faceW: f.width, faceH: f.height, gap: w.left - f.right, centre: (f.top + f.bottom) / 2 - (w.top + w.bottom) / 2, inHead: f.top >= h.top - 0.5 && f.bottom <= h.bottom + 0.5 };
             face.style.display = 'none';
             const without = read();
             face.style.display = '';
@@ -313,13 +321,14 @@ describe("the face on Instrument's phone head keeps its place", () => {
           expect(m.withFace.wordH, 'the wordmark is one line with the face').toBeLessThanOrEqual(m.withFace.line * 1.5);
           expect(m.without.wordH, 'the wordmark is one line without the face').toBeLessThanOrEqual(m.without.line * 1.5);
           expect(m.withFace.head, "the face costs the head at most its own 32 px cell").toBeLessThanOrEqual(m.without.head + 32 + 0.5);
-          // At 438 the right group fits beside the wordmark and the face, so the head does not grow at all (R2-1).
-          if (width >= 438) expect(m.withFace.head, 'the head does not grow where the right group fits').toBeLessThanOrEqual(m.without.head + 0.5);
+          // From FITS_PX the right group fits beside the wordmark and the face, so the head does not grow at all (R2-1).
+          if (width >= FITS_PX) expect(m.withFace.head, 'the head does not grow where the right group fits').toBeLessThanOrEqual(m.without.head + 0.5);
           // Level with the wordmark on the head's FIRST row, wrapped or not: not centred on the whole wrapped head (R2-1).
           expect(Math.abs(m.place.centre), "the face's centre is the wordmark's centre").toBeLessThanOrEqual(3);
           expect(m.place.faceW, 'the face keeps its 32 px cell').toBeGreaterThanOrEqual(31.5);
           expect(m.place.faceH, 'the face keeps its 32 px cell').toBeGreaterThanOrEqual(31.5);
-          // The gap is the group's own 8 px (`--sp-2`); round 1's mid-gap defect sat the face 14 px off the wordmark's edge.
+          // The gap is the lockup's own 8 px (0.4 times the 20 px type); round 1's mid-gap defect sat the face 14 px off the
+          // wordmark's edge.
           expect(m.place.gap, 'the face sits beside the wordmark').toBeGreaterThanOrEqual(6);
           expect(m.place.gap, 'the face sits beside the wordmark, not mid-gap').toBeLessThanOrEqual(10);
           expect(m.place.inHead, 'the face is inside the head').toBe(true);
@@ -886,6 +895,42 @@ describe("the phone's panel", () => {
         if (m.sideways.length > 0) out.push(`${m.sideways.join(', ')} scrolls sideways`);
         if (!m.ownHit) out.push('the element at the panel\'s middle is not the panel');
         expect(out).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});
+
+// THE SESSION'S OVERVIEW HANDLE (session overview card, plan wave C; the coordinator's rulings on C2, wave 215): on a phone
+// a session draws a handle above its composer, the overview card's one door there (the header draws no Overview button).
+// Under the touch screen, at 360, 390 and 438 over a 34 px home indicator, it is a finger-sized door, the composer under it
+// stays inside the viewport, and nothing scrolls sideways.
+describe("a phone session's overview handle is a finger-sized door above the composer", () => {
+  for (const view of PHONES) {
+    it(named(view), async () => {
+      const { ctx, page, errors } = await openApp(browser!, view, FIXTURE);
+      try {
+        await insetHomeIndicator(ctx, page);
+        await page.goto(server!.origin + '/s/s1');
+        await page.waitForSelector('.chat .overview-handle', { timeout: 20_000 });
+        await page.waitForSelector('.composer textarea', { timeout: 20_000 });
+        await page.waitForTimeout(200);
+        const faults = await page.evaluate(() => {
+          const out: string[] = [];
+          if (!matchMedia('(pointer: coarse)').matches) out.push('the coarse pointer was not emulated');
+          const handle = document.querySelector<HTMLElement>('.chat .overview-handle')!.getBoundingClientRect();
+          const composer = document.querySelector<HTMLElement>('.composer')!.getBoundingClientRect();
+          if (handle.width < 43.5 || handle.height < 43.5) out.push(`the handle is ${Math.round(handle.width)} x ${Math.round(handle.height)}`);
+          if (handle.bottom > composer.top + 0.5) out.push('the handle reaches into the composer');
+          if (composer.bottom > window.innerHeight + 0.5) out.push('the composer ends below the viewport');
+          if (document.querySelector('.chat-head [data-command="toggle-overview"]') !== null) out.push('the header draws an Overview button');
+          const side = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+          if (side !== 0) out.push(`the page scrolls ${side} px sideways`);
+          return out;
+        });
+        expect(faults).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

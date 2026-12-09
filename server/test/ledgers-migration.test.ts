@@ -88,7 +88,11 @@ describe('the programme ledgers’ tables are one new entry that seeds nothing (
       // The reach stamp a later entry adds (the push outbox, Overlord W1; its own pin is coord-db.test.ts).
       ['reachedOperatorAt', 'INTEGER', 0, null, 0],
       // The row revision a later entry adds (Overlord W2 row revisions; its own pin is row-revisions.test.ts).
-      ['revision', 'INTEGER', 1, '0', 0]]);
+      ['revision', 'INTEGER', 1, '0', 0],
+      // The class and its proof a later entry adds (the ask list, overlord wave 320; its own pin is coord-db.test.ts).
+      ['operatorClass', 'TEXT', 0, null, 0], ['classProof', 'TEXT', 0, null, 0],
+      // The effect a later entry adds (delegated rulings PR 2, migration 160; its own pin is coord-db.test.ts).
+      ['effect', 'TEXT', 0, null, 0]]);
     expect(colsOf(db, 'operator_item_events')).toEqual([
       ['id', 'INTEGER', 0, null, 1], ['itemId', 'INTEGER', 1, null, 0], ['at', 'INTEGER', 1, null, 0],
       ['act', 'TEXT', 1, null, 0], ['actor', 'TEXT', 1, null, 0], ['note', 'TEXT', 0, null, 0]]);
@@ -101,8 +105,9 @@ describe('the programme ledgers’ tables are one new entry that seeds nothing (
     // The definition of done is a later entry's column (D-8126; its own pin is the describe below).
     // The plan model's six columns come after it (D-8181, migration 59; its own pin is plan-store.test.ts), then the
     // goals versions' four ratification columns (Overlord W1, portfolio B; its own pin is coord-db.test.ts), then the
-    // programme lifecycle's five (W1, D-8985: the binding and the placeholder; its own pin is programme-lifecycle-migration).
-    expect(programs.slice(-19, -15)).toEqual([
+    // programme lifecycle's five (W1, D-8985: the binding and the placeholder; its own pin is programme-lifecycle-migration),
+    // then the flow pin's two (Flows wave 2, migration 147; its own pin is flows-pin.test.ts).
+    expect(programs.slice(-21, -17)).toEqual([
       ['specPath', 'TEXT', 0, null, 0], ['inShort', 'TEXT', 0, null, 0], ['inShortAt', 'INTEGER', 0, null, 0],
       ['doneWhen', 'TEXT', 0, null, 0]]);
     db.close();

@@ -49,7 +49,7 @@ export const UNTRUSTED_BUILD_ITEM_CASES: readonly UntrustedBuildCase[] = [
   } },
   { name: 'its steps link the Settings section holding the build\'s row and name the act only the operator can do, Capture again', run: (m) => {
     const how = m.untrustedBuildItemOf(NONE, rec('2.1.330', 'fail', 4))!.how;
-    expect(how[0]).toBe('Open /settings/automation and find Claude Code 2.1.330 in the Test box\'s build list: its replay output says what failed.');
+    expect(how[0]).toBe('Open /settings/debug and find Claude Code 2.1.330 in the Test box\'s build list on the Debug page: its replay output says what failed.');
     expect(how.join(' ')).toContain('choose Capture again. Only you can');
   } },
   { name: 'NOTHING WAITS WHILE CCRC HANDLES IT: a build with no verdict, one being captured again, or a trusted one raises none', run: (m) => {
