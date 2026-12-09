@@ -93,6 +93,16 @@ describe('renewedBindingOf', () => {
       .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 2, toN: 3 });
   });
 
+  it('the span starts at the stored uuid\'s first generation, not at its newest (wave 357, fix D)', () => {
+    // Generation 1 under the stored uuid with no row; 2 under another uuid on R1, ended; 3 under the stored uuid again with no
+    // row (a resume); 4, the live one, under that other uuid on R2. From generation 3 alone the chain reads one row; from the
+    // stored uuid's first generation it holds R1 and R2.
+    const V = U2;
+    expect(renewedBindingOf(bound, [g({}), g({ n: 2, uuid: V, rowIncarnation: R1 }), g({ n: 3 }),
+      g({ n: 4, live: true, uuid: V, rowIncarnation: R2 })]))
+      .toEqual({ kind: 'leave', why: 'row-changed' });
+  });
+
   it('the span counts the bound identity only: another identity\'s generation on another row between them does not block (R2-F3)', () => {
     // The Overlord's generation in the same session, on another row, between the coordinator's two on one row.
     expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ identity: 'overlord', n: 2, uuid: U3, rowIncarnation: R2 }),

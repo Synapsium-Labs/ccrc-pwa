@@ -15,18 +15,20 @@
 // id reused by a new registry row (a workspace removed and added again under the same id). Each generation carries the row
 // incarnation it was minted on (`continuity_generations.rowIncarnation`, the row's `CCRC_SESSION_GENERATION`, which ccd mints
 // once when the row is created and keeps across every respawn, swap and wake of it). The carry moves the binding only when
-// every generation under the stored uuid, the live one and every generation of the identity between them agree on it: two
-// different values are `row-changed` (fix round 2, R2-F1: the stored uuid's older generations count too, so a null on the
-// newest of them never hides an older recorded row). A NULL row incarnation never blocks a carry: a start reported without one
-// (a pane spawned without the variable, or a generation recorded before the field existed) is read as "not recorded", not as
-// another row. That is this rule's residual, exactly: the chain compared (every generation under the stored uuid, the live one
-// and every generation of the identity between them) carries when its recorded row incarnations are all one value, or all
-// null, so a re-created row is still carried by the line alone when that chain records no second value. A generation before
-// the stored uuid's first is not in it: a null renewal carried earlier ends the compared chain there (review 5468, L1-2).
+// every generation of the identity from the stored uuid's FIRST generation to the live one agrees on it: two different values
+// are `row-changed` (fix round 2, R2-F1: the stored uuid's older generations count too, so a null on the newest of them never
+// hides an older recorded row; wave 357, fix D: the span itself starts at that first generation, so a generation on another
+// row between two resumes of the stored uuid counts as well). A NULL row incarnation never blocks a carry: a start reported
+// without one (a pane spawned without the variable, or a generation recorded before the field existed) is read as "not
+// recorded", not as another row. That is this rule's residual, exactly: the chain compared (every generation of the identity
+// from the stored uuid's first generation to the live one) carries when its recorded row incarnations are all one value, or
+// all null, so a re-created row is still carried by the line alone when that chain records no second value. A generation
+// before the stored uuid's first is not in it: a null renewal carried earlier ends the compared chain there (review 5468, L1-2).
 //
 // A resume keeps Claude Code's conversation id and still mints a generation (an account swap, a wake), so the stored uuid may
-// begin more than one ended generation of the identity (F2): `from` is the newest of them, and only the stored uuid under two
-// identities, or under two non-null row incarnations, is `ambiguous`.
+// begin more than one ended generation of the identity (F2): `from` is the newest of them. A value that differs across the
+// stored uuid's own generations is `ambiguous`: the stored uuid under two identities, or under two different non-null row
+// incarnations.
 //
 // A compaction keeps Claude Code's conversation id, so it keeps the uuid and mints no generation: the binding is already the
 // live incarnation's, and nothing moves.
@@ -65,7 +67,7 @@ export type RenewedBindingLeave =
   /** More than one live generation of that identity, or the stored uuid under more than one identity or more than one
    *  non-null row incarnation: the record is not one line, and nothing is guessed. */
   | 'ambiguous'
-  /** A generation under the stored uuid, the live one or one between them was minted on another registry row of the session id: the id
+  /** A generation of the identity from the stored uuid's first to the live one was minted on another registry row of the session id: the id
    *  was reused by a re-created row, not continued by the bound seat (F1). */
   | 'row-changed';
 
@@ -97,8 +99,8 @@ const rowsOf = (gs: readonly GenerationFact[]): number =>
  * - the stored uuid began one or more ended generations run in the bound session, all of one identity and at most one non-null
  *   row incarnation, and `from` is the newest of them (a resume keeps the uuid and mints again);
  * - that identity has exactly one live generation in the bound session, later in the line than `from`;
- * - every generation under the stored uuid, the live generation and every generation of the identity between `from` and it
- *   agree on the row incarnation (null agrees with any); and
+ * - every generation of that identity from the stored uuid's first generation to the live one agrees on the row incarnation
+ *   (null agrees with any); and
  * - the live generation's uuid differs from the stored one.
  * Anything else is `leave` with its reason. A row of another session never counts, whatever its uuid.
  */
@@ -117,8 +119,10 @@ export function renewedBindingOf(binding: BindingFact, generations: readonly Gen
   if (live.length > 1) return leave('ambiguous');
   const to = live[0]!;
   if (!before(from, to)) return leave('no-live-generation');
-  const span = own.filter((g) => g.identity === from.identity && !before(g, from) && !before(to, g));
-  // The stored uuid's own generations join the span, so a null on `from` never hides an older recorded row (R2-F1).
-  if (rowsOf([...earlier, ...span]) > 1) return leave('row-changed');
+  // The compared chain reaches back to the stored uuid's FIRST generation (wave 357, fix D: the header, the task note and §9
+  // of the programme lifecycle spec say so), so a generation on another row between two resumes of the stored uuid counts.
+  const first = earlier.reduce((a, b) => (before(b, a) ? b : a));
+  const span = own.filter((g) => g.identity === from.identity && !before(g, first) && !before(to, g));
+  if (rowsOf(span) > 1) return leave('row-changed');
   return { kind: 'rebind', from: stored, to: to.uuid, identity: from.identity, fromN: from.n, toN: to.n };
 }
