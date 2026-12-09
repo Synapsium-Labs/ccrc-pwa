@@ -67,7 +67,10 @@ Each mutant was made alone with the file tools, the named test file run through 
   the door still queues no notice for words nobody can read. Residual: the commenter's own list keeps the state word it had
   (Queued, or Read if a read stamped it before this wave), beside "Its words were erased.", for a comment that can no longer be
   answered; the console already hides Notify for an erased row and the door now refuses it, so the reader is offered no act on
-  it.
+  it. Amended 2026-12-08 (native Docs reader wave 116, review 4805 F1): the transaction's own ask is pinned. A case erases the
+  comment while the door reads the registry, after the door's check passed: Notify answers `not-queued`, and no mail and no
+  recipient field moves. With the transaction's ask (`renotifyVerdict`) deciding without `erasedAt`, that case alone is red
+  (1 of 10).
 - **D-9285** (wave 92) — the fallback read is a page change only, and the head names no section. Review 4621's first
   observation found that when the envelope's `path:` line prints `(not a document path)` the page gave a coordinator no way to
   read the document. Measured first: the pin's commit is always a full hex id (40 or 64, parsed with the Docs pin grammar at the
@@ -82,3 +85,17 @@ Each mutant was made alone with the file tools, the named test file run through 
   `server/test/doc-comments-envelope.test.ts` types both from the page's own text on a fixture whose section holds a space, a
   single and a double quote, `$(`, a backtick and an emoji in names, plus a link and a nested repository entry: every
   document's bytes come back and nothing else runs or is created.
+  Amended 2026-12-08 (native Docs reader wave 116, review 4805): the checkout rule is said once, for every command on the page,
+  right after the paragraph that introduces `git show '<version>:<path>'` and before the page's `ls-tree` and `cat-file`. It
+  quotes what git prints when the checkout lacks the commit, and tells two stops apart (review 5530 F2). When `git fetch
+  origin` itself fails (it exits non-zero: no network, no sign-in, no `origin`), the session builds no other command, does not
+  answer or decline, leaves the comment open, says in its closing turn text which document's version could not be fetched and
+  why, and tries again when next woken about that comment. When the fetch worked and the command still fails, it builds no
+  other command, and answers or declines the comment saying that version could not be read. The page says the two stops again
+  where its list and read commands are. The page also says to type every command from it, filling only the three
+  values, and that `comments list` leaves out comments whose words were erased. Three cases pin it: the checkout sentence with
+  both stops, in order, and the two stops said again beside the list command; a fixture where the page's commands fail as
+  quoted and a commit no fetch brings still fails after a `git fetch origin` that worked; and a fixture where `git fetch
+  origin` itself fails (`origin` names no repository). The last two run git with `LC_ALL=C`, since the first of them compares
+  git's own error text (review 5530 F7). Red first 3 of 57. With the failed fetch's stop removed, 2 of 57 are red; with the worked fetch's stop
+  removed, 2 of 57.

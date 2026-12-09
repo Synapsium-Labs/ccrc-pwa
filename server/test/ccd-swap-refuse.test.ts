@@ -114,6 +114,11 @@ const plantTranscript = (account: string, munge: string, uuid: string): string =
   return f;
 };
 
+/** The uuid's transcript under ANOTHER account (#4536): a conversation exists, just not under `claude`, so the swap
+ *  still refuses. With no transcript under any account there is nothing to carry, and the swap moves the session
+ *  (`ccd-swap-never-started.test.ts`). */
+const elsewhere = (uuid = UUID_A): string => plantTranscript('.claude-b', '-x-projects-demo', uuid);
+
 const plantNotify = (): void => {
   fs.writeFileSync(path.join(h.home, '.cc-sessions', 'notify.sh'),
     '#!/bin/sh\nprintf \'%s\\n\' "$1" >> "$HOME/notify-log"\n', { mode: 0o755 });
@@ -131,6 +136,7 @@ describe('a swap that cannot carry the conversation', () => {
     // which turned a miss into a session that was dead AND historyless. The
     // glob is a read, so it costs nothing above the teardown.
     const id = seed();
+    elsewhere();
     plantNotify();
     const r = shFail(`${SWAP_STUBS} cmd_swap ${id} claude-a`);
     expect(r.code).not.toBe(0);
@@ -144,10 +150,11 @@ describe('a swap that cannot carry the conversation', () => {
     // Mutant killed: "the stderr line is enough". It is not — the detached
     // self-swap path has already returned 0 to a caller it then kills.
     const id = seed();
+    elsewhere();
     plantNotify();
     shFail(`${SWAP_STUBS} cmd_swap ${id} claude-a`);
     expect(h.reg(id, 'swapblocked'))
-      .toMatch(new RegExp(`^\\d{10} no transcript found for ${UUID_A} under claude$`));
+      .toMatch(new RegExp(`^\\d{10} no transcript found for ${UUID_A} under claude; one is under claude-b$`));
     expect(notices()).toContain(`cc swap BLOCKED: ${id} stays on claude`);
     expect(swapLog()).toContain(`swap-refused ${id}: claude -> claude-a`);
   });
@@ -158,6 +165,7 @@ describe('a swap that cannot carry the conversation', () => {
     // from summary", which auto-compacts — a refusal that stamped lastswap
     // would compact the very history it refused in order to protect.
     const id = seed();
+    elsewhere();
     shFail(`${SWAP_STUBS} cmd_swap ${id} claude-a`);
     expect(h.reg(id, 'lastswap')).toBeNull();
   });
@@ -171,6 +179,7 @@ describe('a swap that cannot carry the conversation', () => {
     // computation (ccd:8638-8640) verbatim: with a stale/absent lastswap, a resume
     // must not read as a swap landing and auto-compact.
     const id = seed();
+    elsewhere();
     h.sh(`_reg_set ${id} lastswap "$(date +%s)"`);   // what _auto_swap_check already did
     shFail(`${SWAP_STUBS} cmd_swap ${id} claude-a`);
     expect(h.reg(id, 'lastswap')).toBeNull();

@@ -136,6 +136,52 @@ export function feedCases(m: FeedModule): Record<string, SuiteCase> {
       expect(feed(m, { state: 'clearing', deadlineAt: T0 + 1, unansweredClaimAt: T0 - 50 })).toEqual([]);
       expect(feed(m, { state: 'carded', deadlineAt: T0 + RENEWAL_LANE_PERIOD_MS + 1, unansweredClaimAt: T0 - 50 })).toEqual([]);
     },
+    'wave 356: at the clearing deadline, a process that ran a lane period before the episode began is fed host-kept, after every answer and before the deadline': () => {
+      const ep = T0 - 90_000;
+      const asleepNever = { kind: 'measured', value: null } as const;
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: ep - RENEWAL_LANE_PERIOD_MS, episodeFrom: ep, hibernatedAt: asleepNever }))
+        .toEqual([{ kind: 'host-kept' }, { kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, unansweredClaimAt: T0 - 50, processStartedAt: ep - 3_600_000, episodeFrom: ep, hibernatedAt: asleepNever }))
+        .toEqual([{ kind: 'host-failed', afterEnd: true }, { kind: 'host-kept' }, { kind: 'deadline' }]);
+      // Not before the deadline, never in another state, and never on a process a lane period young, unmeasured or unread.
+      expect(feed(m, { state: 'clearing', deadlineAt: T0 + 1, processStartedAt: ep - 3_600_000, episodeFrom: ep, hibernatedAt: asleepNever })).toEqual([]);
+      for (const s of GENERATION_STATES.filter((x) => x !== 'clearing')) {
+        expect(feed(m, { state: s, deadlineAt: T0, processStartedAt: ep - 3_600_000, episodeFrom: ep, hibernatedAt: asleepNever }).some((e) => e.kind === 'host-kept'), s).toBe(false);
+      }
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: ep - RENEWAL_LANE_PERIOD_MS + 1, episodeFrom: ep, hibernatedAt: asleepNever })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: null, episodeFrom: ep, hibernatedAt: asleepNever })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, episodeFrom: ep, hibernatedAt: asleepNever })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: 1, hibernatedAt: asleepNever })).toEqual([{ kind: 'deadline' }]);
+    },
+    'wave 356 fix round 1 (F1): a hibernated marker from the episode means ccd stopped the roll part-way, so a kept process is not fed host-kept': () => {
+      const ep = T0 - 90_000;
+      const old = ep - 3_600_000;
+      const at = (value: number | null) => ({ kind: 'measured', value }) as const;
+      // A marker written in the episode (or within the clock margin before it): the roll began, so the item is raised.
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: at(ep + 20_000) })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: at(ep) })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: at(ep - RENEWAL_LANE_PERIOD_MS) })).toEqual([{ kind: 'deadline' }]);
+      // An unmeasured marker proves nothing, as an unmeasured process start does; an unread one (absent) feeds nothing either.
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: { kind: 'unmeasured', why: 'no registry row' } }))
+        .toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep })).toEqual([{ kind: 'deadline' }]);
+      // Control: a marker from before the episode (beyond the margin) is an earlier sleep, and the kept process is fed host-kept.
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: at(ep - RENEWAL_LANE_PERIOD_MS - 1) }))
+        .toEqual([{ kind: 'host-kept' }, { kind: 'deadline' }]);
+    },
+    'wave 356: a late proof plans the settle with its proof in words, and nothing else does': () => {
+      const proof = { kind: 'late-proof', readAt: Date.UTC(2026, 11, 8, 18, 55, 32), passedAt: Date.UTC(2026, 11, 8, 18, 56, 10) } as const;
+      expect(m.actsOfStep(['settle-item'], 'degraded', proof)).toEqual([{ kind: 'settle-item',
+        why: 'The server proved the session itself after the renewal degraded: its conversation read its current card by 2026-12-08T18:55:32.000Z and passed a start round at 2026-12-08T18:56:10.000Z, so it is working again.' }]);
+      expect(m.actsOfStep(['settle-item'], 'degraded', { kind: 'deadline' })).toEqual([]);
+    },
+    'wave 356: itemsToSettle takes the stay\'s degraded items still open, and no other': () => {
+      const p = m.renewalItemPrefix('s-a', 3);
+      const it = (title: string, state: ItemState) => ({ title, state, raisedAt: T0, closedAt: null });
+      const items = [it(`${p}: x`, 'open'), it(`${p}: y`, 'checking'), it(`${p}: z`, 'done'), it(`${p}: w`, 'dismissed'),
+        it(`${p}: v`, 'withdrawn'), it(`${m.renewalItemPrefix('s-a', 3, 'kill-failed')}: u`, 'open'), it(`${m.renewalItemPrefix('s-a', 4)}: t`, 'open')];
+      expect(m.itemsToSettle(items, p)).toEqual([items[0]]);
+    },
     'a disarmed live walk is fed disarmed alone in every renewing state, and nothing at rest (review 2149 F13)': () => {
       for (const s of GENERATION_STATES) {
         const renewing = ['draining', 'checkpointed', 'clearing', 'carded', 'probing'].includes(s);
@@ -383,6 +429,35 @@ export function cardReadEventCases(m: FeedModule): Record<string, SuiteCase> {
   };
 }
 
+// ------------------------------------------------------------------------------------------------------ hibernatedReadingOf
+
+/** The registry row's hibernated marker as the generations lane's gather reads it (wave 356 fix round 2, F1 and F2): measured
+ *  only when the row's read of the marker was measured, so a roll ccd stopped part-way is never read as "no marker". */
+export function hibernatedReadingCases(m: FeedModule): Record<string, SuiteCase> {
+  const clean = { hibernatedAt: null, lifecycleUnmeasured: [] } as const;
+  return {
+    'no registry row is unmeasured': () => {
+      expect(m.hibernatedReadingOf(undefined)).toEqual({ kind: 'unmeasured', why: 'no registry row' });
+    },
+    'a stop stamp that did not read is unmeasured, whatever time the row carries': () => {
+      expect(m.hibernatedReadingOf({ ...clean, lifecycleUnmeasured: ['stopped'] })).toEqual({ kind: 'unmeasured', why: 'stop stamp unreadable' });
+      expect(m.hibernatedReadingOf({ hibernatedAt: T0, lifecycleUnmeasured: ['started', 'stopped'] }).kind).toBe('unmeasured');
+    },
+    'a listed marker that did not read, with no stop stamp, is unmeasured, never "no marker" (F1)': () => {
+      expect(m.hibernatedReadingOf({ ...clean, plainFieldUnreadable: true }))
+        .toEqual({ kind: 'unmeasured', why: 'a listed field unreadable, the marker possibly among them' });
+      expect(m.hibernatedReadingOf({ hibernatedAt: T0, lifecycleUnmeasured: [], plainFieldUnreadable: true }).kind).toBe('unmeasured');
+    },
+    'a listed marker with a time is measured with that time': () => {
+      expect(m.hibernatedReadingOf({ hibernatedAt: T0, lifecycleUnmeasured: [] })).toEqual({ kind: 'measured', value: T0 });
+      expect(m.hibernatedReadingOf({ hibernatedAt: T0, lifecycleUnmeasured: ['started'] })).toEqual({ kind: 'measured', value: T0 });
+    },
+    'no marker is a measured null': () => {
+      expect(m.hibernatedReadingOf(clean)).toEqual({ kind: 'measured', value: null });
+    },
+  };
+}
+
 // ------------------------------------------------------------------------------------------- raiseDegraded's own re-check
 
 const ACT_COORD = 'lane-a-project-a';
@@ -420,6 +495,66 @@ export function raiseActCases(m: ActsModule): Record<string, SuiteCase> {
   };
 }
 
+/** Wave 356: the late proof's settle act, on a real store. */
+export function settleActCases(m: ActsModule): Record<string, SuiteCase> {
+  const N = 2;
+  const target = { genId: 1, identity: ACT_COORD, sessionId: ACT_COORD, role: 'coordinator' as const, n: N, startId: 1, cls: null, episode: 5_000 };
+  const WHY = 'proved late';
+  const setUp = () => {
+    const s = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-settle-act-'), '.ccrc', 'coord.db')));
+    s.db.exec("INSERT INTO programs (slug, title, createdAt, state) VALUES ('prog-a', 'P', 1, 'active')");
+    s.db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind) VALUES ('prog-a', 1, 2, 'project-a', 'working', ?, 1, 'work')").run(ACT_COORD);
+    const raise = (title: string) => s.raiseItem({ program: 'prog-a', runId: null, raisedBy: ACT_COORD, kind: 'do', title, why: 'w', how: ['h'],
+      options: null, neededBy: 'soon', soonLabel: 'renewal', secretSlot: null, operatorClass: 'O5' }, 5_000, 'ccrc');
+    const logs: string[] = [];
+    const run = (role: 'coordinator' | 'overlord' = 'coordinator') => m.runRenewalActs({ coord: s, host: {} as SessionHost, mail: () => true,
+      now: () => 9_000, log: (line: string) => { logs.push(line); }, memo: new Set() }, [{ target: { ...target, role }, act: { kind: 'settle-item', why: WHY } }]);
+    const rows = () => s.db.prepare('SELECT state FROM operator_items ORDER BY id').all();
+    return { s, raise, run, rows, logs };
+  };
+  const DEGRADED = `Renewal of ${ACT_COORD} (generation ${N}) degraded: x`;
+  const UNIT = `Renewal of ${ACT_COORD} (generation ${N}) stopped its unit: x`;
+  return {
+    'an open degraded item is settled by the server, once, with the proof as its note': async () => {
+      const f = setUp();
+      f.raise(DEGRADED);
+      expect((await f.run()).settled).toBe(1);
+      expect((await f.run()).settled).toBe(0);
+      expect(f.rows()).toEqual([{ state: 'done' }]);
+      expect(f.s.db.prepare("SELECT act, actor, note FROM operator_item_events WHERE act = 'settle'").all()).toEqual([{ act: 'settle', actor: 'ccrc', note: WHY }]);
+    },
+    'an item the operator ticked is left checking': async () => {
+      const f = setUp();
+      const id = f.raise(DEGRADED);
+      expect(f.s.moveItem(id, 'tick', 'operator', { answer: null }, 6_000, { programmeHasOpenRun: true }).ok).toBe(true);
+      expect((await f.run()).settled).toBe(0);
+      expect(f.rows()).toEqual([{ state: 'checking' }]);
+    },
+    'exit 6\'s item and another generation\'s item are left open': async () => {
+      const f = setUp();
+      f.raise(UNIT);
+      f.raise(`Renewal of ${ACT_COORD} (generation ${N + 1}) degraded: x`);
+      expect((await f.run()).settled).toBe(0);
+      expect(f.rows()).toEqual([{ state: 'open' }, { state: 'open' }]);
+    },
+    'a role with no programme settles nothing': async () => {
+      const f = setUp();
+      f.raise(DEGRADED);
+      expect((await f.run('overlord')).settled).toBe(0);
+      expect(f.rows()).toEqual([{ state: 'open' }]);
+    },
+    'a settle that finds no open item says so, naming the programme and the prefix (fix round 1, m2)': async () => {
+      const f = setUp();
+      f.raise(UNIT);
+      expect((await f.run()).settled).toBe(0);
+      const said = f.logs.filter((l) => l.includes('holds no open item titled'));
+      expect(said, f.logs.join('\n')).toHaveLength(1);
+      expect(said[0]).toContain('programme prog-a');
+      expect(said[0]).toContain(`"Renewal of ${ACT_COORD} (generation ${N}) degraded`);
+    },
+  };
+}
+
 // --------------------------------------------------------------------------------------------------------------- the sets
 
 const FEED_TS = path.join(SRC, 'renewalFeed.ts');
@@ -444,8 +579,9 @@ const PERMIT_SET: MutantSet<FeedModule> = {
 const FEED_SET: MutantSet<FeedModule> = {
   modulePath: FEED_TS,
   mutants: [
-    { id: 'F1 the deadline fed first', old: '  const events = stamped.filter((s) => beforeDeadline(s.at, f.deadlineAt)).sort((a, b) => a.at - b.at).map((s) => s.event);\n  if (f.deadlineAt !== null && f.now >= f.deadlineAt) events.push({ kind: \'deadline\' });',
-      new: '  const events: GenEvent[] = [];\n  if (f.deadlineAt !== null && f.now >= f.deadlineAt) events.push({ kind: \'deadline\' });\n  events.push(...stamped.filter((s) => beforeDeadline(s.at, f.deadlineAt)).sort((a, b) => a.at - b.at).map((s) => s.event));' },
+    // Wave 356 moved the deadline's push below the clearing re-measure, so the deadline is put first by `unshift`.
+    { id: 'F1 the deadline fed first', old: "  if (f.deadlineAt !== null && f.now >= f.deadlineAt) events.push({ kind: 'deadline' });",
+      new: "  if (f.deadlineAt !== null && f.now >= f.deadlineAt) events.unshift({ kind: 'deadline' });" },
     { id: 'F2 a late fact fed', old: 'const events = stamped.filter((s) => beforeDeadline(s.at, f.deadlineAt))', new: 'const events = stamped.filter(() => true)' },
     { id: 'F3 the boundary inclusive', old: 'return deadlineAt === null || at < deadlineAt;', new: 'return deadlineAt === null || at <= deadlineAt;' },
     { id: 'F4 a soft due from degraded', old: "(f.state === 'degraded' && f.due.cls === 'hard')", new: "f.state === 'degraded'" },
@@ -459,6 +595,16 @@ const FEED_SET: MutantSet<FeedModule> = {
     { id: 'F13 an unanswered try read as before the first half', old: "event: { kind: 'host-failed', afterEnd: true } });", new: "event: { kind: 'host-failed', afterEnd: false } });" },
     { id: 'F14 an unanswered try ignored', old: "  if (f.state === 'clearing' && f.unansweredClaimAt !== null", new: "  if (false && f.state === 'clearing' && f.unansweredClaimAt !== null" },
     { id: 'F15 a disarmed walk walks on', old: "  if (f.disarmed && RENEWING_STATES.has(f.state)) return [{ kind: 'disarmed' }];\n", new: '' },
+    // Wave 356, cause B: the clearing deadline's re-measure.
+    { id: 'F16 the re-measure dropped', old: "events.push({ kind: 'host-kept' });", new: '' },
+    { id: 'F17 no margin on the process start', old: 'processStartedAt <= episodeFrom - RENEWAL_LANE_PERIOD_MS', new: 'processStartedAt <= episodeFrom' },
+    { id: 'F18 an unmeasured process read as kept', old: "return typeof processStartedAt === 'number' && episodeFrom !== undefined &&", new: "return processStartedAt == null || episodeFrom !== undefined &&" },
+    { id: 'F19 the re-measure before the deadline', old: "if (f.state === 'clearing' && f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(", new: "if (f.state === 'clearing' && processKept(" },
+    // Wave 356 fix round 1 (F1): a hibernated marker from the episode keeps the degrade.
+    { id: 'F21 the hibernated marker ignored', old: " && hibernatedAt?.kind === 'measured' && (hibernatedAt.value === null || hibernatedAt.value < episodeFrom - RENEWAL_LANE_PERIOD_MS)", new: '' },
+    { id: 'F22 an unmeasured marker read as none', old: "hibernatedAt?.kind === 'measured' && (hibernatedAt.value === null ||", new: "(hibernatedAt?.kind !== 'measured' || hibernatedAt.value === null ||" },
+    { id: 'F23 no margin on the marker', old: 'hibernatedAt.value < episodeFrom - RENEWAL_LANE_PERIOD_MS', new: 'hibernatedAt.value < episodeFrom' },
+    { id: 'F20 the re-measure in every state', old: "if (f.state === 'clearing' && f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(", new: "if (f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(" },
     { id: 'F11 the seal window a lane period short', old: 'return handoverAt >= episode - (STATE_DEADLINE_S.checkpointed * 1_000 + RENEWAL_LANE_PERIOD_MS);', new: 'return handoverAt >= episode - STATE_DEADLINE_S.checkpointed * 1_000;' },
   ],
   suite: allFeed,
@@ -491,6 +637,10 @@ const ANSWER_SET: MutantSet<FeedModule> = {
       new: "if (a === 'assemble-checkpoint' || a === 'ask-handover' || a === 'renudge-card' || a === 'set-hold-off') out.push({ kind: a });\n    else if (a === 'renew') out.push({ kind: 'renew', try: 1 });" },
     { id: 'S2 the hold-off dropped', old: "a === 'renudge-card' || a === 'set-hold-off')", new: "a === 'renudge-card')" },
     { id: 'S3 a degraded generation sets no hold-off', old: "  if (actions.includes('raise-item') && !actions.includes('set-hold-off'))", new: "  if (false && actions.includes('raise-item') && !actions.includes('set-hold-off'))" },
+    // Wave 356, the late proof's settle.
+    { id: 'S5 the settle ignores the item\'s state', old: "i.title.startsWith(prefix) && i.state === 'open'", new: 'i.title.startsWith(prefix)' },
+    { id: 'S6 the settle takes any title', old: "i.title.startsWith(prefix) && i.state === 'open'", new: "i.state === 'open'" },
+    { id: 'S7 the settle not planned', old: "    else if (a === 'settle-item' && event.kind === 'late-proof') out.push", new: '    else if (false) out.push' },
     { id: 'S4 the item forgets the last answer', old: "out.push(about === undefined ? { kind: 'raise-item', why: degradeWhy(from, event) } :", new: "out.push(true ? { kind: 'raise-item', why: degradeWhy(from, event) } :" },
   ],
   suite: allFeed,
@@ -558,16 +708,49 @@ const RAISE_ACT_SET: MutantSet<ActsModule> = {
   modulePath: path.join(SRC, 'renewalActs.ts'),
   mutants: [
     { id: 'R1 the act raises without asking the store', old: 'if (renewalItemStanding(', new: 'if (false && renewalItemStanding(' },
+    // Wave 356: a second decider of standing beside `renewalItemStanding` (the settle's open-only rule read as standing).
+    { id: 'R2 a second decider of standing', old: 'if (renewalItemStanding(deps.coord.itemsTitledFrom(program, t.sessionId, prefix), prefix, stay))',
+      new: 'if (itemsToSettle(deps.coord.itemsTitledFrom(program, t.sessionId, prefix), prefix).length > 0)' },
   ],
   suite: raiseActCases,
+};
+
+const SETTLE_ACT_SET: MutantSet<ActsModule> = {
+  modulePath: path.join(SRC, 'renewalActs.ts'),
+  mutants: [
+    { id: 'D1 exit 6\'s item settled too', old: '  const prefix = renewalItemPrefix(t.sessionId, t.n);\n  const now = deps.now();\n  for (const item of itemsToSettle(',
+      new: '  const prefix = `Renewal of ${t.sessionId} (generation ${t.n}) `;\n  const now = deps.now();\n  for (const item of itemsToSettle(' },
+    { id: 'D2 the settle ignores the item\'s state', old: 'for (const item of itemsToSettle(deps.coord.itemsTitledFrom(program, t.sessionId, prefix), prefix)) {',
+      new: 'for (const item of deps.coord.itemsTitledFrom(program, t.sessionId, prefix)) {' },
+    { id: 'D3 the settle in the coordinator\'s name', old: "moveItem(item.id, 'settle', 'ccrc',", new: "moveItem(item.id, 'withdraw', 'coordinator'," },
+    { id: 'D4 the proof dropped from the note', old: "{ note: a.why }, now, { programmeHasOpenRun: true });\n    if (res.ok) { r.settled", new: "{ note: null }, now, { programmeHasOpenRun: true });\n    if (res.ok) { r.settled" },
+    { id: 'D5 the settle never taken', old: "    case 'settle-item': return settleDegraded(deps, t, a, r, say);\n", new: "    case 'settle-item': return;\n" },
+    // Fix round 1 (m2), committed in fix round 2 (F3): the empty settle's log line.
+    { id: 'M2 the empty settle says nothing', old: '  if (found === 0) say(', new: '  if (false) say(' },
+  ],
+  suite: settleActCases,
+};
+
+// Wave 356 fix round 2 (F1, F2): each unmeasured arm of the marker's reading.
+const HIBERNATED_READING_SET: MutantSet<FeedModule> = {
+  modulePath: FEED_TS,
+  mutants: [
+    { id: 'H1 no registry row read as no marker', old: "if (row === undefined) return { kind: 'unmeasured', why: 'no registry row' };",
+      new: "if (row === undefined) return { kind: 'measured', value: null };" },
+    { id: 'H2 an unreadable stop stamp ignored', old: "  if (row.lifecycleUnmeasured.includes('stopped')) return { kind: 'unmeasured', why: 'stop stamp unreadable' };\n", new: '' },
+    { id: 'H3 an unreadable marker read as no marker', old: "  if (row.plainFieldUnreadable === true) return { kind: 'unmeasured', why: 'a listed field unreadable, the marker possibly among them' };\n", new: '' },
+  ],
+  suite: hibernatedReadingCases,
 };
 
 export const RENEWAL_ACT_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'server/src/continuity/renewalFeed.ts#renewalPermit': PERMIT_SET as MutantSet<never>,
   'server/src/continuity/renewalFeed.ts#renewalFeed': FEED_SET as MutantSet<never>,
+  'server/src/continuity/renewalActs.ts#settleDegraded': SETTLE_ACT_SET as MutantSet<never>,
   'server/src/continuity/renewalFeed.ts#renewAnswerEvent': ANSWER_SET as MutantSet<never>,
   'server/src/continuity/renewalFeed.ts#renewalHoldsMail': HOLDS_MAIL_SET as MutantSet<never>,
   'server/src/continuity/renewalFeed.ts#cardReadEventOf': CARD_READ_EVENT_SET as MutantSet<never>,
+  'server/src/continuity/renewalFeed.ts#hibernatedReadingOf': HIBERNATED_READING_SET as MutantSet<never>,
   'server/src/continuity/renewalOrder.ts#overlordFirst': ORDER_SET as MutantSet<never>,
   'server/src/continuity/renewalDrain.ts#drainVerdict': DRAIN_SET as MutantSet<never>,
   'server/src/continuity/compactOwner.ts#compactRefusal': COMPACT_SET as MutantSet<never>,

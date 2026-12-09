@@ -218,6 +218,9 @@ describe('settings: PUT', () => {
 
   it.each([
     ['host placeholder', rule({ template: 'https://tracker.example{1}/x' }), 'template-host'],
+    // Wave 117 (ticket `x2-fu-tracker-links-residuals`): a template the frame cannot draw is refused at Save.
+    ['user name before the host', rule({ template: 'https://user@tracker.example/{0}' }), 'template-href'],
+    ['white space in the path', rule({ template: 'https://tracker.example/a b/{0}' }), 'template-href'],
     ['http', rule({ template: 'http://tracker.example/{0}' }), 'template-scheme'],
     ['empty match', rule({ pattern: 'a*' }), 'pattern-empty-match'],
     ['invalid pattern', rule({ pattern: '(' }), 'pattern-invalid'],

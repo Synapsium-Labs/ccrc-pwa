@@ -208,6 +208,8 @@ _session_hard_blocked -> _tmux_t
 _session_probe -> _tmux_t
 _session_state -> _sup_fresh
 _spawn_mode -> _reg_get
+_spawn_mode -> _reg_get_to
+_spawn_mode -> _transcript_absent_all
 _spawn_settle -> _accept_first_run_prompts
 _spawn_settle -> _authdead_clear_on_spawn
 _spawn_settle -> _lc_done
@@ -694,6 +696,7 @@ cmd_ws_restore -> _reg_claim
 cmd_ws_restore -> _reg_generation_init
 cmd_ws_restore -> _reg_get
 cmd_ws_restore -> _reg_id_ok
+cmd_ws_restore -> _spawn_mode
 cmd_ws_restore -> _spawn_settle
 cmd_ws_restore -> _spawn_start
 cmd_ws_restore -> _ws_supervise

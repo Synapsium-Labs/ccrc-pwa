@@ -363,18 +363,18 @@ export function itemRaisedWithTitle(db: DatabaseSync, program: string, raisedBy:
 }
 
 /** Every item this raiser raised on this programme whose title starts with `prefix`, in ANY state and held or not, oldest first:
- *  its title, state, raise time, close time and origin (the actor of its `raise` event, read as `raiseOriginOf` reads it). The
+ *  its id, title, state, raise time, close time and origin (the actor of its `raise` event, read as `raiseOriginOf` reads it). The
  *  renewal lane (overlord wave 352) reads a generation's renewal items with it, so an item the operator answered stands for its
  *  stay (`continuity/renewalFeed.ts#renewalItemStanding` decides; this only reads), and the item for a binding a renewal left
  *  behind stands only when the server raised it (`renewalFeed.ts#strandedItemStands`, D-9495 review H2). It is not
  *  `itemRaisedWithTitle`: a renewal item's title carries its reason after the prefix, which differs between stays, and whether
  *  an item stands turns on when it was raised and closed, not only on whether it exists. */
 export function itemsTitledFrom(db: DatabaseSync, program: string, raisedBy: string, prefix: string):
-  { title: string; state: ItemState; raisedAt: number; closedAt: number | null; origin: ItemActor | null }[] {
-  const rows = db.prepare('SELECT i.title AS title, i.state AS state, i.raisedAt AS raisedAt, i.closedAt AS closedAt, '
+  { id: number; title: string; state: ItemState; raisedAt: number; closedAt: number | null; origin: ItemActor | null }[] {
+  const rows = db.prepare('SELECT i.id AS id, i.title AS title, i.state AS state, i.raisedAt AS raisedAt, i.closedAt AS closedAt, '
     + "(SELECT e.actor FROM operator_item_events e WHERE e.itemId = i.id AND e.act = 'raise' ORDER BY e.id LIMIT 1) AS actor "
     + 'FROM operator_items i WHERE i.program = ? AND i.raisedBy = ? AND substr(i.title, 1, ?) = ? ORDER BY i.raisedAt, i.id')
-    .all(program, raisedBy, prefix.length, prefix) as { title: string; state: ItemState; raisedAt: number; closedAt: number | null; actor: unknown }[];
+    .all(program, raisedBy, prefix.length, prefix) as { id: number; title: string; state: ItemState; raisedAt: number; closedAt: number | null; actor: unknown }[];
   return rows.map(({ actor, ...r }) => ({ ...r, origin: raiseOriginWord(actor) }));
 }
 

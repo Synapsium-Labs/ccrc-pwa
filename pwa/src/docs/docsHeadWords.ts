@@ -3,45 +3,54 @@
 // order. Pure: each answers from its arguments, and DocsHead.tsx measures and renders. The trial render that finds a
 // row's stage (`useRowStage`) and the two DOM readers it uses (`nameCut`, `rowFits`) stay in DocsHead.tsx, because they
 // read the laid-out page; this module only names the order they try.
-import { DOCS_CLASS_CAP, pdfVerdict, type DocContentClass, type DocsPageLocation } from '../../../shared/docs';
+import { DOCS_CLASS_CAP, pdfVerdict, type DocContentClass, type DocsFailureBody, type DocsPageLocation } from '../../../shared/docs';
+import { rangeOfTooLarge } from './range/rangePolicy';
 
-/** Why a desk Page details holds no Print and no Comment yet (native Docs reader wave 91, review 4676 R2): one sentence each, the
- *  coordinator's words. They live here, not in `docsText.ts`, while another wave holds that file. */
+/** Why a desk Page details holds no Print and no Comment (native Docs reader wave 91, review 4676 R2; review 4822 F1, F2, F3, F4,
+ *  F8): one sentence each (`opening` and `failed` are the coordinator's words of wave 91; the rest were reworded or added by
+ *  review 4822's carries, x6-f1-fu-desk-note-positive-evidence). They claim nothing of how the page is shown, only that the document is over
+ *  the size limit, did not open, or is still opening; Comment is named only in the ones said where it would be offered. They live
+ *  here, not in `docsText.ts`, while another wave holds that file. */
 export const DESK_DETAILS_TEXT = {
   opening: 'Still opening. Print and Comment appear when the document is here.',
   failed: 'This document did not open, so there is nothing to print or comment on.',
-  'too-large': 'This document is too large to show here, so Print and Comment are not offered.',
-  'too-large-print': 'This document is too large to show whole here, so Comment is not offered.',
+  'failed-no-comment': 'This document did not open, so there is nothing to print.',
+  'too-large': 'This document is over the size limit here, so Print and Comment are not offered.',
+  'too-large-print': 'This document is over the size limit here, so Comment is not offered.',
+  'too-large-no-print': 'This document is over the size limit here, so Print is not offered.',
 } as const;
 export type DeskDetailsNote = keyof typeof DESK_DETAILS_TEXT;
 
-/** What the decider reads of the leaf's file slot (`useDocsVisit.ts#FileSlot`): its `s` word, and the listed size a range slot
- *  carries. */
-export interface DeskDetailsFile { readonly s: string; readonly size?: number }
+/** What the decider reads of the leaf's file slot (`useDocsVisit.ts#FileSlot`): its `s` word, the listed size a range slot
+ *  carries, and the failure body of a `failed` slot (a version page's too-large answer names the size). */
+export interface DeskDetailsFile { readonly s: string; readonly size?: number; readonly body?: DocsFailureBody }
 
-/** The sentence a desk Page details says for the leaf's file slot, or null when there is nothing to explain (review 4798 F1, the
- *  coordinator's ruling: no sentence says a document is still opening or too large while the page shows it whole). The panel is
- *  drawn only over a listing that is here, so:
- *  - `ok`, or `none`: null. `none` there is a settled page with no read: an image (its own route), a class with no preview within
- *    its cap, a link or a nested repository entry. Nothing it could promise is still to arrive.
- *  - being read, or re-read after its pin moved (`loading`, `changing`): `opening`.
- *  - read by range, too large for the file route (`too-large`) or a draft pinned by its stat (`stat-pinned`): a sentence only
- *    where the bytes are over the class cap (`DOCS_CLASS_CAP`) and the page does not draw them whole, which a PDF up to the
- *    inline ceiling (`pdfVerdict`) it does. A Markdown or text file within the cap is shown whole, and any other class within it is
- *    a settled page that is not Markdown: none. Comment is never offered there, and Print may be (a Markdown file over the cap is
- *    shown by parts, which publish a print source, review 4775 F1), so the sentence names Print only when no print control is
- *    drawn (`printDrawn` false: `too-large`; true: `too-large-print`). It changes when Print arrives on a large Markdown file.
- *  - every other word is a failure (a docs word or a client slot): `failed`. */
-export function deskDetailsNoteFor(file: DeskDetailsFile, cls: DocContentClass, printDrawn: boolean): DeskDetailsNote | null {
-  if (file.s === 'ok' || file.s === 'none') return null;
-  if (file.s === 'loading' || file.s === 'changing') return 'opening';
-  if (file.s === 'too-large' || file.s === 'stat-pinned') {
-    const size = file.size ?? Number.NaN;
+/** The sentence a desk Page details says for the leaf's file slot, or null (review 4798 F1; review 4822 F1, F2, F3, F4, F8, the
+ *  coordinator's rule: chosen from positive evidence only, silent where nothing is proved). The panel is drawn only over a
+ *  listing that is here. `commentable` is whether the page would offer Comment were the document here: Markdown, in a section that
+ *  takes comments (`docSectionTakesComments`). Comment is named only then, since no other page ever offers it. So:
+ *  - `ok`, `none` (a settled page with no read), `changing` (the page itself says its listing changed and offers Retry; nothing
+ *    is opening): null.
+ *  - `loading`: `opening` where commentable; else null, since nothing is proved of what will appear.
+ *  - over the size limit: a `too-large` or `stat-pinned` slot, or a `failed` slot whose body is the file route's too-large answer
+ *    (a version page reads it by range, `rangeOfTooLarge`), with a size past the class cap (`DOCS_CLASS_CAP`) that is not a PDF up
+ *    to the inline ceiling (`pdfVerdict`). Commentable: `too-large-print` when a print control is drawn (`printDrawn`), else
+ *    `too-large`. Not commentable: null when Print is drawn, else `too-large-no-print`.
+ *  - any other word is a failure (a docs word or a client slot): `failed`, or `failed-no-comment` where not commentable. */
+export function deskDetailsNoteFor(
+  file: DeskDetailsFile, cls: DocContentClass, printDrawn: boolean, commentable: boolean,
+): DeskDetailsNote | null {
+  if (file.s === 'ok' || file.s === 'none' || file.s === 'changing') return null;
+  if (file.s === 'loading') return commentable ? 'opening' : null;
+  const size = file.s === 'too-large' || file.s === 'stat-pinned' ? file.size ?? Number.NaN
+    : file.s === 'failed' && file.body !== undefined ? rangeOfTooLarge(file.body)?.size : undefined;
+  if (size !== undefined) {
     const whole = size <= DOCS_CLASS_CAP[cls] || (cls === 'pdf' && pdfVerdict(size) === 'inline');
     if (whole) return null;
-    return printDrawn ? 'too-large-print' : 'too-large';
+    if (commentable) return printDrawn ? 'too-large-print' : 'too-large';
+    return printDrawn ? null : 'too-large-no-print';
   }
-  return 'failed';
+  return commentable ? 'failed' : 'failed-no-comment';
 }
 
 /** Which header a page draws. */
@@ -105,8 +114,8 @@ export const ROW_OPEN_MOVE_STAGE: RowStage = 3;
  *  pointer's list alone holds it. */
 export const ROW_GITHUB_MOVE_STAGE: RowStage = 4;
 
-/** Whether the pointer's row has the stage that moves View on GitHub out of it: the one answer the panel's link and the row's
- *  own-move mark both read (review 4798 F9), so a later change to the lists moves both together. */
+/** Whether the pointer's row has the stage that moves View on GitHub out of it: the one answer the panel's link reads (review
+ *  4798 F9), so a later change to the lists moves it with them. */
 export function githubLeavesRowFor(coarse: boolean): boolean {
   return rowStagesFor(coarse).includes(ROW_GITHUB_MOVE_STAGE);
 }

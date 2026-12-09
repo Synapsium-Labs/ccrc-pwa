@@ -193,7 +193,7 @@ import { gatherGenerationReadings, generationsPass, renewalInputsOf, type Compac
 import { renewalHeadroom } from './continuity/renewalDue.js';
 import type { GenerationHeadroom } from '../../shared/sessionGeneration.js';
 import { iso } from './continuity/card.js';
-import { renewalHoldsMail } from './continuity/renewalFeed.js';
+import { hibernatedReadingOf, renewalHoldsMail } from './continuity/renewalFeed.js';
 import { renewalActsOf } from './continuity/renewalWiring.js';
 import { runOverlordAttempt, runOverlordStartPass, type OverlordLanePort } from './continuity/renewalActs.js';
 import { renewalReadingsOf } from './continuity/renewalReadingsWiring.js';
@@ -6472,6 +6472,9 @@ export class FleetWatcher {
         compactions: (id) => readCompactionsMeasured(io, cfg.registryDir, id),
         turnMark: async (id) => { const r = rec(id); return r === undefined ? { ok: false, reason: 'unmeasured' } : turnMarkFor(reads, r); },
         processStartedAt: async (id) => { const r = rec(id); return r === undefined ? null : processStartedAtFor(reads, r); },
+        // Wave 356 fix rounds 1 and 2 (F1): the row's hibernated marker, decided by `hibernatedReadingOf` (L1), which lists
+        // the conditions it answers unmeasured, never as "no marker".
+        hibernatedAt: async (id) => hibernatedReadingOf(rec(id)),
         release: () => this.nodeRelease(),
         drainOf: acts.drainOf, w1: w1.w1,
       }, this.generationsCompactions);

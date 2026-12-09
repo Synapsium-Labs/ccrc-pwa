@@ -49,6 +49,23 @@ describe('startNoticeOf and emptyRoundFeed (wave 350)', () => {
     for (const s of ['active', 'carded', 'degraded', 'draining'] as const) expect(schedule.startNoticeOf(s, [round({})], 1_000 + P), s).toBeNull();
   });
 
+  it('wave 356: a degraded generation\'s start round of its stay is announced too; one asked before the stay never is', () => {
+    expect(schedule.startNoticeOf('degraded', [round({ askedAt: 5_000 })], 5_000 + P, 5_000)).toBe('r-1');
+    expect(schedule.startNoticeOf('degraded', [round({ askedAt: 5_000 })], 5_000 + P - 1, 5_000)).toBeNull();
+    expect(schedule.startNoticeOf('degraded', [round({ askedAt: 4_999 })], 5_000 + P, 5_000)).toBeNull();
+    expect(schedule.startNoticeOf('degraded', [round({ askedAt: 5_000, answeredAt: 6_000, verdict: 'failed' })], 5_000 + P, 5_000)).toBeNull();
+    // The stay does not narrow `probing`'s notice.
+    expect(schedule.startNoticeOf('probing', [round({ askedAt: 1_000 })], 1_000 + P, 5_000)).toBe('r-1');
+  });
+
+  it('wave 356: a passed start round is `probes` passed, and in degraded with its proof, the late proof', () => {
+    const proof = { readAt: 10, passedAt: 20 };
+    expect(schedule.startPassedEvent('probing', proof)).toEqual({ kind: 'probes', passed: true });
+    expect(schedule.startPassedEvent('probing', undefined)).toEqual({ kind: 'probes', passed: true });
+    expect(schedule.startPassedEvent('degraded', proof)).toEqual({ kind: 'late-proof', readAt: 10, passedAt: 20 });
+    expect(schedule.startPassedEvent('degraded', undefined)).toEqual({ kind: 'probes', passed: true });
+  });
+
   it('an empty start round over a measured snapshot feeds passed; unmeasured, or any other kind, feeds nothing', () => {
     expect(schedule.emptyRoundFeed('start', false)).toEqual({ kind: 'pass' });
     expect(schedule.emptyRoundFeed('start', true)).toEqual({ kind: 'wait-unmeasured' });

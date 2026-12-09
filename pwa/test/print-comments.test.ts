@@ -1,0 +1,423 @@
+// Which parts of a Markdown text in parts print as their plain text because of a comment (ticket x2-fu-plain-view-print-comments,
+// `printComments.ts#partsInComment`). The rule fails closed, and the cases hold it to its invariant end to end: cut by the real
+// cutters (the line cutter at every fourth part size from 24 to 160 bytes, or at one size; the block cutter for its case), or by
+// hand in three cases (an inline opener and its closer, `<!-->` after a false opener, and two lone carriage return shapes), every
+// part prepared by the real print render job (the shared library's render in print mode), planned by `printPlanFor`, no part the
+// plan prints as a tree shows a word that the whole text's print hides. Each hazard case is also checked to be one: at least one of
+// its parts, printed alone, shows such a word, so a case that passes is one the rule had to decide. Three cases are no hazard check:
+// the block-cutter case (it guards that the block cutter closes and reopens a comment, and that nothing leaks), the opener that no
+// closer follows (nothing is hidden), and the class 5 case (not a comment). The three pins of the line cutter's added lines assert
+// today's leak, so the cutter's fix flips them.
+import { render } from '@synapsium-labs/pinax-lib/render';
+import { describe, expect, it } from 'vitest';
+import type { PrintNode, PrintTree } from '../src/lib/printAllow';
+import { answerRenderJob, type ReaderRenderReply } from '../src/lib/readerRenderJob';
+import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
+import { partsInComment } from '../src/docs/print/printComments';
+import type { PrintPart } from '../src/docs/print/preparePrint';
+import { printPlanFor } from '../src/docs/print/printPlan';
+import { PRINT_NOT_READY, PRINT_PART_IN_COMMENT } from '../src/docs/print/printWords';
+import { partText, splitMarkdownParts, splitMarkdownPartsAt } from '../src/docs/range/mdParts';
+import { blocksOf } from './mdPartsJudge';
+
+/** The print tree the render job answers for a Markdown source (its print job, as Print asks it). */
+function printOf(md: string): PrintTree {
+  let reply: ReaderRenderReply | null = null;
+  answerRenderJob({ id: 1, kind: 'render', src: md, print: true }, (r) => { reply = r; });
+  const out = (reply as ReaderRenderReply | null)?.outcome;
+  if (out?.kind !== 'rendered' || out.printTree === undefined) throw new Error(`no print tree: ${JSON.stringify(out).slice(0, 200)}`);
+  return out.printTree;
+}
+
+/** The marker words a case plants (`sec` and a number). */
+const WORD = /sec\d+/g;
+
+/** The marker words a print tree shows, in its text nodes (iterative: a tree can be deep). */
+function treeWords(tree: PrintTree): Set<string> {
+  const out = new Set<string>();
+  const stack: PrintNode[] = [...tree.nodes];
+  for (let x = stack.pop(); x !== undefined; x = stack.pop()) {
+    if (x.t === 'text') for (const w of x.v.match(WORD) ?? []) out.add(w);
+    else for (const c of x.c) stack.push(c);
+  }
+  return out;
+}
+
+/** The marker words the library's own render of the whole text shows, in print mode. The library, not the render job: the job
+ *  refuses a source above the render gate, and a text in parts is above it. */
+function wholeWords(text: string): Set<string> {
+  const r = render(text, { highlight: false, print: true });
+  if (r.outcome !== 'rendered') throw new Error(`the whole did not render: ${r.outcome}`);
+  return new Set(r.html.match(WORD) ?? []);
+}
+
+/** The print of `text` cut into `texts` (each part's own text, reopen and close lines included), against the whole text's render:
+ *  `leaks`, each word a part the plan prints as a tree shows and the whole hides; `alone`, the same for every part printed alone,
+ *  whatever the plan does (the hazard the cut makes). */
+function judge(text: string, texts: readonly string[]): { leaks: string[]; alone: string[] } {
+  const whole = wholeWords(text);
+  const hidden = new Set([...(text.match(WORD) ?? [])].filter((w) => !whole.has(w)));
+  const prepared: PrintPart[] = texts.map((t) => ({ kind: 'tree', tree: printOf(t) }));
+  const plan = printPlanFor({ kind: 'markdown-parts', parts: texts, complete: true, at: 0 }, prepared);
+  expect(plan?.notice ?? null, 'the plan prints every part').toBeNull();
+  expect(plan?.parts.length).toBe(texts.length);
+  const leaks: string[] = [];
+  const alone: string[] = [];
+  prepared.forEach((p, k) => {
+    if (p.kind === 'tree') for (const w of treeWords(p.tree)) if (hidden.has(w)) alone.push(`part ${k}: ${w}`);
+  });
+  plan?.parts.forEach((p, k) => {
+    if (p.kind === 'tree') for (const w of treeWords(p.tree)) if (hidden.has(w)) leaks.push(`part ${k}: ${w}`);
+  });
+  return { leaks, alone };
+}
+
+/** The line cutter (`splitMarkdownParts`) at every fourth part size from 24 to 160 bytes (35 sizes), each cut judged: the leaks with their size, and how
+ *  many cuts were a hazard. */
+function lineSweep(text: string): { cuts: number; hazards: number; leaks: string[] } {
+  let cuts = 0;
+  let hazards = 0;
+  const leaks: string[] = [];
+  for (let max = 24; max <= 160; max += 4) {
+    const { parts } = splitMarkdownParts(text, max);
+    if (parts.length < 2) continue;
+    cuts += 1;
+    const j = judge(text, parts.map((p) => partText(text, p)));
+    if (j.alone.length > 0) hazards += 1;
+    for (const l of j.leaks) leaks.push(`${max} bytes, ${l}`);
+  }
+  return { cuts, hazards, leaks };
+}
+
+/** Each lineSweep holds: some cut is a hazard (the shape needs a decision), and no cut leaks. */
+function holdsOnLineCuts(text: string): void {
+  const s = lineSweep(text);
+  expect(s.cuts, 'the line cutter cuts the shape').toBeGreaterThan(0);
+  expect(s.hazards, 'CONTROL: a part printed alone shows a word the whole hides').toBeGreaterThan(0);
+  expect(s.leaks, `${s.cuts} cuts`).toEqual([]);
+}
+
+/** Paragraphs of filler, each a numbered line and a blank line (a cut candidate between them). */
+const filler = (n: number, word = 'filler'): string => Array.from({ length: n }, (_, i) => `${word} ${i}\n\n`).join('');
+
+describe('partsInComment: the rule, unit cases (no grammar is read: no fence, no line, no code)', () => {
+  it('marks nothing with no comment, no parts or one part', () => {
+    expect(partsInComment(['# A\n', 'text\n', 'more\n'])).toEqual([false, false, false]);
+    expect(partsInComment([])).toEqual([]);
+    expect(partsInComment(['<!-- open forever\n'])).toEqual([false]);
+    expect(partsInComment(['<!-- a -->\n'])).toEqual([false]);
+  });
+
+  it('marks a first part that holds a whole comment (it starts where the document does, but alone it can end in another context: a code span)', () => {
+    expect(partsInComment(['a\n<!--\nhidden\n-->\nb\n', 'c\n', 'd\n'])).toEqual([true, false, false]);
+  });
+
+  it('marks a later part that holds a whole comment (alone, its start may be read in another context: a fence, a list, a code span)', () => {
+    expect(partsInComment(['a\n', 'b <!-- c -->\n', 'd\n'])).toEqual([false, true, false]);
+  });
+
+  it('marks the part that holds the opener, every part inside the comment and the part that holds the closer', () => {
+    expect(partsInComment(['a\n', '<!--\nhidden\n', 'still hidden\n', '-->\nvisible\n', 'after\n'])).toEqual([false, true, true, true, false]);
+    expect(partsInComment(['a <!-- sec1\n', 'more --> b\n'])).toEqual([true, true]);
+  });
+
+  it('marks nothing for an opener no closer follows anywhere (the whole text shows it as text too)', () => {
+    expect(partsInComment(['a\n', '<!--\nhidden\n', 'x\n', 'y\n'])).toEqual([false, false, false, false]);
+    expect(partsInComment(['Use `<!--` to open.\n\n', 'prose\n', 'more prose\n'])).toEqual([false, false, false]);
+  });
+
+  it('reads no fence: an opener inside one counts, and a closer inside one ends a comment', () => {
+    expect(partsInComment(['```\n<!--\n```\n', 'x\n', '```\n-->\n```\n', 'y\n'])).toEqual([true, true, true, false]);
+  });
+
+  it('a closer that overlaps an opener (`<!-->`, `<!--->`) never ends the comment that opener may begin', () => {
+    // The first opener is inline code, so the library hides nothing from it; the second, `<!-->`, opens an inline comment that runs
+    // to the closer three lines on. Ending the scan at `<!-->`'s own dashes would leave part 2 unmarked, inside that comment.
+    expect(partsInComment(['x `<!--` y\n', 'z <!--> sec2\n', 'w sec3\n', 'v -->\n', 'u\n'])).toEqual([true, true, true, true, false]);
+    expect(partsInComment(['<!---> a\n', 'b\n', 'c -->\n', 'd\n'])).toEqual([true, true, true, false]);
+  });
+
+  it('a `-->` after a run of three backticks or tildes on its line ends nothing (a cutter\'s reopen line copies the info string)', () => {
+    expect(partsInComment(['<!--\n', '``` x-->\n', 'y\n', '-->\n', 'after\n'])).toEqual([true, true, true, true, false]);
+    expect(partsInComment(['<!--\n', '~~~ -->\n', 'y\n', '-->\n', 'after\n'])).toEqual([true, true, true, true, false]);
+    // A fence line earlier, on a line of its own, stops no closer.
+    expect(partsInComment(['<!--\n```\n', '-->\n', 'y\n'])).toEqual([true, true, false]);
+  });
+
+  it('reads an opener and a closer cut in the middle of their own characters', () => {
+    expect(partsInComment(['a <!', '-- b\n', 'c\n', 'd -', '-', '> e\n', 'f\n'])).toEqual([true, true, true, true, true, true, false]);
+  });
+
+  it('does not read `--` and `>` split by a line break as a closer', () => {
+    expect(partsInComment(['<!--\n--\n', '>\n', 'x\n', '-->\n', 'y\n'])).toEqual([true, true, true, true, false]);
+  });
+
+  it('reads no line end: a lone carriage return is text to it', () => {
+    expect(partsInComment(['a\r<!-- b\r', 'c\r', '--> d\r', 'e\r'])).toEqual([true, true, true, false]);
+  });
+
+  it('reads the rest of a line after a closer for another opener, and ignores a closer with no opener', () => {
+    expect(partsInComment(['<!-- a\n--> x <!-- b\n', 'z\n', 'w -->\n', 'q\n'])).toEqual([true, true, true, false]);
+    expect(partsInComment(['a --> b\n', '-->\n', 'c\n'])).toEqual([false, false, false]);
+  });
+
+  it('a comment the block cutter closes at a part\'s end and reopens at the next part\'s start: each of the two parts holds a whole comment', () => {
+    expect(partsInComment(['a <!--\nx\n-->\n', '<!--\ny\n-->\nb\n', 'c\n'])).toEqual([true, true, false]);
+  });
+
+  it('reads `<!` then `--` with a character between as no opener', () => {
+    expect(partsInComment(['<! --\n', '<!-\n', 'x -->\n'])).toEqual([false, false, false]);
+  });
+});
+
+describe('the print plan prints a marked part as its plain text (printPlanFor), the others as the render job prints them', () => {
+  const parts = ['# A\n\n<!-- hidden from here\n', 'hidden text\n-->\n\nshown\n', 'more shown\n'];
+
+  it('the part holding the opener and the part inside the comment are plain, prepared or not; the third prints its real tree', () => {
+    const prepared: PrintPart[] = parts.map((t) => ({ kind: 'tree', tree: printOf(t) }));
+    // What part 0 printed alone shows: the opener's line as text, which the whole hides.
+    expect(treeWords(printOf('sec4 <!-- sec5\n'))).toEqual(new Set(['sec4', 'sec5']));
+    const plan = printPlanFor({ kind: 'markdown-parts', parts, complete: true, at: 0 }, prepared);
+    expect(plan?.parts).toEqual([
+      { kind: 'plain', text: parts[0], why: PRINT_PART_IN_COMMENT },
+      { kind: 'plain', text: parts[1], why: PRINT_PART_IN_COMMENT },
+      prepared[2],
+    ]);
+    const notYet = printPlanFor({ kind: 'markdown-parts', parts, complete: true, at: 0 }, [prepared[0]!, null, null]);
+    expect(notYet?.parts).toEqual([
+      { kind: 'plain', text: parts[0], why: PRINT_PART_IN_COMMENT },
+      { kind: 'plain', text: parts[1], why: PRINT_PART_IN_COMMENT },
+      { kind: 'plain', text: parts[2], why: PRINT_NOT_READY },
+    ]);
+  });
+
+  it('a document whose only comment is closed in its first part prints that part plain and the others as before (the cost)', () => {
+    const clean = ['# A\n\n<!-- closed -->\n', 'text\n'];
+    const prepared: PrintPart[] = clean.map((t) => ({ kind: 'tree', tree: printOf(t) }));
+    expect(printPlanFor({ kind: 'markdown-parts', parts: clean, complete: true, at: 1 }, prepared)?.parts).toEqual([
+      { kind: 'plain', text: clean[0], why: PRINT_PART_IN_COMMENT },
+      prepared[1],
+    ]);
+  });
+
+  it('a document with no comment prints every part as before', () => {
+    const clean = ['# A\n\ntext <!- not one -\n', 'more -> text\n'];
+    const prepared: PrintPart[] = clean.map((t) => ({ kind: 'tree', tree: printOf(t) }));
+    expect(printPlanFor({ kind: 'markdown-parts', parts: clean, complete: true, at: 1 }, prepared)?.parts).toEqual(prepared);
+  });
+
+  it('a Markdown text in one part is never marked', () => {
+    const prepared: PrintPart[] = [{ kind: 'tree', tree: printOf(parts.join('')) }];
+    expect(printPlanFor({ kind: 'markdown', text: parts.join(''), ready: true }, prepared)?.parts).toEqual(prepared);
+  });
+});
+
+describe('end to end: no part the plan prints as a tree shows what the whole text hides', { timeout: 600000 }, () => {
+  it('F1: the part that holds the opener, at the real part size (a comment of 2.2 MiB, the line cutter)', () => {
+    const head = '# Head\n\n';
+    const open = '<!--\n';
+    const body = 'sec10 line\n'.repeat(Math.ceil((2.2 * 1024 * 1024) / 'sec10 line\n'.length));
+    const tail = '-->\n\nvisible sec11\n';
+    const text = head + open + body + tail;
+    const { parts } = splitMarkdownParts(text, DOCS_RENDER_GATE_BYTES);
+    expect(parts.length).toBeGreaterThanOrEqual(2);
+    const texts = parts.map((p) => partText(text, p));
+    const j = judge(text, texts);
+    expect(j.alone.length, 'CONTROL: the part with the opener, alone, prints the hidden lines').toBeGreaterThan(0);
+    expect(j.leaks).toEqual([]);
+    // Every part that touches the comment, from its opener to its closer, is marked; any other is not.
+    const openAt = head.length;
+    const closeEnd = head.length + open.length + body.length + 3;
+    expect(partsInComment(texts)).toEqual(parts.map((p) => p.start < closeEnd && p.end > openAt));
+  });
+
+  it('F1: an inline opener in the first part, its closer in the next', () => {
+    const texts = ['a <!-- sec12\n', 'more --> b\n'];
+    const j = judge(texts.join(''), texts);
+    expect(j.alone.length, 'CONTROL').toBeGreaterThan(0);
+    expect(j.leaks).toEqual([]);
+  });
+
+  it('F2: a false opener (inline code) and a fence holding `<!-- c -->` before a real comment', () => {
+    holdsOnLineCuts('Use `<!--` to open.\n\n```html\n<!-- c -->\n```\n\n<!--\n' + filler(8, 'sec20') + '-->\n' + filler(4));
+  });
+
+  it('F2: a paragraph `<!--` with no closer, then a fence holding `-->`, before a real comment', () => {
+    holdsOnLineCuts('text <!--\n\n```\n-->\n```\n\n<!--\n' + filler(8, 'sec21') + '-->\n' + filler(4));
+  });
+
+  it('F2: `<!-->`, then a fence holding `-->`, before a real comment', () => {
+    holdsOnLineCuts('<!-->\n\n```\n-->\n```\n\n<!--\n' + filler(8, 'sec22') + '-->\n' + filler(4));
+  });
+
+  it('F2: `<!--` in indented code, then a fence holding `-->`, before a real comment', () => {
+    holdsOnLineCuts('    <!--\n\n```\n-->\n```\n\n<!--\n' + filler(8, 'sec23') + '-->\n' + filler(4));
+  });
+
+  it('F2: a fence in a quote holding `<!--`, then a fence holding `-->`, before a real comment', () => {
+    holdsOnLineCuts('> ```\n> <!--\n> ```\n\n```\n-->\n```\n\n<!--\n' + filler(8, 'sec24') + '-->\n' + filler(4));
+  });
+
+  it('F2: `<!-->` after a false opener opens an inline comment the scan must not take as closed', () => {
+    const texts = ['x `<!--` y\n', 'z <!--> sec25\n', 'w sec26\n', 'v -->\n', 'u\n'];
+    const j = judge(texts.join(''), texts);
+    expect(j.alone.length, 'CONTROL').toBeGreaterThan(0);
+    expect(j.leaks).toEqual([]);
+  });
+
+  it('F3: a fence under a list item, which the item\'s end closes', () => {
+    holdsOnLineCuts('- a\n  ```\nb\n\n<!--\n' + filler(8, 'sec30') + '-->\n' + filler(4));
+  });
+
+  it('F3: a list item\'s fence whose closer is indented four or five spaces', () => {
+    holdsOnLineCuts('- item\n  ```\n  code\n     ```\n\n<!-- hidden\n' + filler(8, 'sec31') + '-->\n' + filler(4));
+  });
+
+  it('F3: an unclosed fence that ends with its list item', () => {
+    holdsOnLineCuts('- item\n  ```\n  code\n\nnext para\n\n<!--\n' + filler(8, 'sec32') + '-->\n' + filler(4));
+  });
+
+  it('F3: front matter holding a fence-looking line', () => {
+    holdsOnLineCuts('---\nx: |\n  ```\n---\n\n<!--\n' + filler(8, 'sec33') + '-->\n' + filler(4));
+  });
+
+  it('F4: a lone carriage return ends a line for the library (a fence closed, then the opener)', () => {
+    for (const texts of [['~~~\r~~~\r<!--\n', 'sec40\n', '--> ok\n'], ['~~~\r~~~\r<!--\r', 'sec41\r', '--> ok\r']]) {
+      const j = judge(texts.join(''), texts);
+      expect(j.alone.length, `CONTROL ${JSON.stringify(texts)}`).toBeGreaterThan(0);
+      expect(j.leaks, JSON.stringify(texts)).toEqual([]);
+    }
+    holdsOnLineCuts('```\nx\n```\r<!--\n' + filler(8, 'sec42') + '-->\n' + filler(4));
+  });
+
+  it('a part read alone in another context than the whole: a fence opened inside a comment, which the cutter reopens after it', () => {
+    holdsOnLineCuts('<!--\n```\nx\n-->\n\n' + filler(8) + '<!-- sec50 -->\n\n' + filler(8));
+  });
+
+  it('a part read alone in another context: a list item\'s comment indented four columns, which alone is indented code', () => {
+    holdsOnLineCuts('- item\n\n' + Array.from({ length: 10 }, (_, i) => `  para ${i}\n\n`).join('') + '    <!-- sec51 -->\n\n'
+      + Array.from({ length: 10 }, (_, i) => `  more ${i}\n\n`).join(''));
+  });
+
+  it('a part read alone in another context: a code span across a cut, which alone pairs its backticks around a comment', () => {
+    holdsOnLineCuts('a `x\n' + Array.from({ length: 10 }, (_, i) => `line ${i}\n`).join('') + 'y` b <!-- sec52 --> `c\n'
+      + Array.from({ length: 10 }, (_, i) => `tail ${i}\n`).join(''));
+  });
+
+  it('a part read alone in another context: a fence a lone carriage return closed, which the cutter reopens', () => {
+    holdsOnLineCuts('```\nx\n```\rafter\n' + filler(8) + '<!-- sec53 -->\n\n' + filler(8));
+  });
+
+  it('a reopened fence whose info string holds `-->`, inside a real comment', () => {
+    holdsOnLineCuts('```-->\nx\n```\r<!--\n' + filler(8, 'sec54') + '-->\n' + filler(4));
+    holdsOnLineCuts('<!--\n```x-->\n\n<!--\n' + filler(8, 'sec55') + '-->\n' + filler(4));
+  });
+
+  it('review 5555 F3: a first part that ends inside a backtick run, whose cut-off backtick pairs with an earlier one around a comment', () => {
+    const text = '`a <!-- sec70 --> b ```\n\n' + filler(4);
+    const texts = splitMarkdownParts(text, 21).parts.map((p) => partText(text, p));
+    expect(texts[0], 'the cut takes one backtick of the run').toBe('`a <!-- sec70 --> b `');
+    const j = judge(text, texts);
+    expect(j.alone, 'CONTROL: the first part alone is a code span showing the comment').toContain('part 0: sec70');
+    expect(j.leaks).toEqual([]);
+  });
+
+  it('review 5555 F3: a first part cut at a line end inside a paragraph, alone a code span around a comment', () => {
+    const text = 'a [`<!-- sec71 -->`\nb ```\n\n' + filler(8);
+    const texts = splitMarkdownParts(text, 24).parts.map((p) => partText(text, p));
+    expect(texts[0], 'the cut ends the first part at the paragraph\'s first line').toBe('a [`<!-- sec71 -->`\n');
+    const j = judge(text, texts);
+    expect(j.alone, 'CONTROL: the first part alone is a code span showing the comment').toContain('part 0: sec71');
+    expect(j.leaks).toEqual([]);
+  });
+
+  it('through the block cutter, which closes a comment larger than a part at the part\'s end and reopens it at the next part\'s start', async () => {
+    const text = '# Head\n\n' + filler(3) + '<!--\n' + filler(12, 'sec60') + '-->\n\n' + filler(3) + 'x <!-- sec61 --> y\n\n' + filler(3);
+    const { blocks, tailFrom } = await blocksOf(text);
+    let pairs = 0;
+    for (const max of [60, 80, 120, 160]) {
+      const parts = splitMarkdownPartsAt(text, max, blocks, tailFrom).parts;
+      expect(parts.length).toBeGreaterThan(1);
+      const texts = parts.map((p) => partText(text, p));
+      for (let k = 1; k < texts.length; k += 1) if (texts[k - 1]!.endsWith('-->\n') && texts[k]!.startsWith('<!--\n')) pairs += 1;
+      expect(judge(text, texts).leaks, `${max} bytes`).toEqual([]);
+    }
+    expect(pairs, 'the cutter closed and reopened the comment').toBeGreaterThan(0);
+  });
+});
+
+describe('what the rule leaves unmarked, read from the render', { timeout: 600000 }, () => {
+  it('an opener that no closer follows marks nothing: the whole text\'s render shows its text too, as each part alone does', () => {
+    const texts = ['a\n\n<!-- sec80 opened\n\n', 'sec81 after it\n\n', 'end sec82\n'];
+    const text = texts.join('');
+    expect(partsInComment(texts)).toEqual([false, false, false]);
+    expect(wholeWords(text), 'the whole shows the opener\'s line and what follows').toEqual(new Set(['sec80', 'sec81', 'sec82']));
+    expect(texts.map((t) => [...treeWords(printOf(t))]), 'each part alone shows the same words').toEqual([['sec80'], ['sec81'], ['sec82']]);
+    expect(judge(text, texts)).toEqual({ leaks: [], alone: [] });
+  });
+
+  it('today\'s behaviour, the line cutter\'s residual class 5 and not this rule\'s: a link reference definition that starts a part cut inside a list item prints as indented code', () => {
+    // The shape measured in fix round 1: alone, the part has lost its list item, so the definition's line, indented four columns, is
+    // indented code. A cutter that keeps the item's context flips this case on purpose.
+    const text = '- item\n\n' + Array.from({ length: 10 }, (_, i) => `  para ${i}\n\n`).join('') + '    [sec90]: http://example.com/x\n\n'
+      + Array.from({ length: 10 }, (_, i) => `  more ${i}\n\n`).join('');
+    expect(wholeWords(text).has('sec90'), 'the whole hides the definition').toBe(false);
+    const s = lineSweep(text);
+    const leakingCuts = new Set(s.leaks.map((l) => l.split(',')[0])).size;
+    expect(s.leaks.every((l) => l.endsWith(': sec90'))).toBe(true);
+    expect({ cuts: s.cuts, leakingCuts }, 'as measured: 30 of the 35 cuts print the definition').toEqual({ cuts: 35, leakingCuts: 30 });
+  });
+});
+
+describe('today\'s behaviour, the line cutter\'s added lines and not this rule\'s (ticket x2-fu-line-cutter-added-lines-leak-comment-text)', { timeout: 600000 }, () => {
+  // Each case is a leak the line cutter makes with lines it adds to a part, which the rule never sees as a token. A cutter fix flips
+  // each on purpose. Shapes from review 5555 F1 and F2.
+
+  it('today\'s behaviour, a cutter residual: a fence-looking line in a comment whose info string has a lone carriage return is reopened in later parts, which print the comment text as code', () => {
+    const text = '<!--\n```x\rsec72\n-->\n\n' + filler(12);
+    expect(wholeWords(text).has('sec72'), 'the whole hides it').toBe(false);
+    const s = lineSweep(text);
+    expect(s.leaks.every((l) => l.endsWith(': sec72'))).toBe(true);
+    expect({ sizes: [...new Set(s.leaks.map((l) => l.split(',')[0]))], sightings: s.leaks.length },
+      'as measured: line-end cuts at every fourth size from 24 to 136 bytes, 97 leaking part-sightings')
+      .toEqual({ sizes: Array.from({ length: 29 }, (_, i) => `${24 + 4 * i} bytes`), sightings: 97 });
+    const texts = splitMarkdownParts(text, 24).parts.map((p) => partText(text, p));
+    const leaking = judge(text, texts).leaks.map((l) => Number(/^part (\d+)/.exec(l)![1]));
+    expect(leaking.length).toBeGreaterThan(0);
+    for (const k of leaking) {
+      expect(texts[k]!.startsWith('``` x\rsec72\n'), `part ${k} begins with the reopen line the cutter added`).toBe(true);
+      expect(texts[k]!.includes('<!--') || texts[k]!.includes('-->'), `part ${k} holds no token`).toBe(false);
+    }
+  });
+
+  it('today\'s behaviour, a cutter residual: an opener cut mid-line inside a fence the cutter believes open has fence lines put between its halves, so a later part prints the comment as code', () => {
+    const text = '<!--\n```\n-->\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxx <!-- sec73 --> y\n';
+    const texts = splitMarkdownParts(text, 40).parts.map((p) => partText(text, p));
+    expect(texts).toEqual(['<!--\n', '```\n-->\n\n```\n', '```\nxxxxxxxxxxxxxxxxxxxxxxxxxxx <!-\n```\n', '```\n- sec73 --> y\n']);
+    expect(partsInComment(texts)).toEqual([true, true, false, false]);
+    expect(judge(text, texts).leaks).toEqual(['part 3: sec73']);
+  });
+
+  it('today\'s behaviour, a cutter residual: a closer cut by fence lines the cutter adds after a lone carriage return leaves the opener unclosed to the scan, so nothing is marked and the comment prints', () => {
+    const text = '# Doc\n\n<!-- sec741\n~~~ y\rsec75\nmore -->\n\n' + filler(12);
+    const texts = splitMarkdownParts(text, 24).parts.map((p) => partText(text, p));
+    expect(texts.some((t) => t.includes('-->')), 'no part holds the closer whole').toBe(false);
+    expect(partsInComment(texts).some(Boolean)).toBe(false);
+    const leaks = judge(text, texts).leaks;
+    expect(leaks.length).toBeGreaterThan(0);
+    expect(leaks.every((l) => /: sec(741|75)$/.test(l))).toBe(true);
+  });
+});
+
+describe('the cost of failing closed', () => {
+  it('an opener in inline code, then about 4.4 MiB of prose: 0 of 9 parts marked, and 9 of 9 with one closed comment at its end (the same shape as review 5542\'s F5 document)', () => {
+    const para = 'Prose with no comment at all, a line of ordinary words to fill the document.\n\n';
+    const text = 'Use `<!--` to open.\n\n' + para.repeat(Math.ceil((4.4 * 1048576) / para.length));
+    const marked = (t: string): [number, number] => {
+      const m = partsInComment(splitMarkdownParts(t, DOCS_RENDER_GATE_BYTES).parts.map((p) => partText(t, p)));
+      return [m.filter(Boolean).length, m.length];
+    };
+    expect(marked(text), 'as written').toEqual([0, 9]);
+    expect(marked(text + '<!-- c -->\n'), 'with one closed comment at its end').toEqual([9, 9]);
+  });
+});

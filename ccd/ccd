@@ -11927,9 +11927,9 @@ cmd_ws_restore() {   # ccd ws-restore --session <id> — undo an archive entirel
   # conversation in a pane once it ends. Left as every other failed spawn is
   # left, the row stayed unarchived, paneless and unsupervised, and nothing
   # revived it when the job ended (the re-review's residual (b)). One claim
-  # site for both, as before.
+  # site for both, as before. `_spawn_mode`, not `resume`: archived before its first turn, a claimed row starts anew (#4536).
   local rc=0
-  _spawn_start "$id" resume || rc=$?
+  _spawn_start "$id" "$(_spawn_mode "$id")" || rc=$?
   if (( rc == 0 || rc == _CI_HELD_RC )); then
     _reg_claim "$id"
     _ws_supervise "$id"
@@ -27414,10 +27414,12 @@ _spawn_mode() {   # id -> `new` or `resume`: what a spawn of the row passes Clau
   # the spawn is `new`. It crosses into the unit's own process, where no argv or local can (plan review 1890 C2).
   # `_spawn_start` consumes it, leaving the receipt `used <uuid>` once its create answered 0, which `cmd_hibernate` reads as
   # its proof (no receipt: exit 7, `roll-fresh-unproven`); it removes a stale one (any other uuid), which this ignores.
-  local f u
+  # A claimed uuid with, measured, no transcript under ANY account is `new` too (#4536; `--resume` of it exits after ~10 s,
+  # past `SPAWN_RESUME_SETTLE_S`): it never had a turn, or retention removed it, which `_spawn_start` logs.
+  local f u w=''
   [[ "$(_reg_get "$1" started)" == 1 ]] || { echo new; return 0; }
-  f=$(_reg_get "$1" fresh); u=$(_reg_get "$1" uuid)
-  if [[ -n "$f" && "$f" == "$u" ]]; then echo new; else echo resume; fi
+  f=$(_reg_get "$1" fresh); u=$(_reg_get "$1" uuid); _reg_get_to w "$1" wrapper
+  if [[ -n "$f" && "$f" == "$u" ]] || _transcript_absent_all "$u" "$w"; then echo new; else echo resume; fi
 }
 # @ccd-lib:aliaslaunch — the launch marker `$REG/<id>.aliaslaunch` and the tick's step that fills it (D-8744) live in ccd/lib/model-aliases.sh
 # @ccd-lib:held — a held Anthropic class's launch environment, `_held_model_env_to` (D24), lives in ccd/lib/model-aliases.sh; `_spawn_start` splices it
@@ -27457,7 +27459,9 @@ _spawn_start() {   # id mode(new|resume) -> creates the tmux session, sets SPAWN
   # for the job before it ever asks for a spawn (`_ci_held_wait`). Asked
   # BEFORE the expiry gate and the archive stamp: a pane that is not created
   # takes no lock and does not make the workspace any less dormant.
-  if [[ "$mode" == "resume" ]]; then
+  # A claimed row's `new` asks too (#4536): a job can hold an id before its first line is written (`_ci_chain_end`).
+  local claimed=''; _reg_get_to claimed "$id" started
+  if [[ "$mode" == "resume" || "$claimed" == 1 ]]; then
     _ci_resume_follow "$id" "$(_cfg_dir "$wrapper")"
     if [[ -n "$_CI_RESUME_HELD" ]]; then
       echo "ccd: $id: not spawning — background job $_CI_RESUME_HELD holds conversation $_CI_END_HID, and Claude Code refuses to resume it while that job runs; $wrapper attach $_CI_RESUME_HELD opens it there, $wrapper stop $_CI_RESUME_HELD ends it so it can resume here" >&2
@@ -27509,6 +27513,9 @@ _spawn_start() {   # id mode(new|resume) -> creates the tmux session, sets SPAWN
       rm -f -- "$REG/$id.fresh"
     fi
   fi
+  # Absent may be retention (cleanupPeriodDays), not a session that never had a turn: say which uuid starts anew (#4536).
+  [[ "$mode" == new && "$claimed" == 1 && $freshtake == 0 ]] \
+    && echo "$(date '+%F %T') spawn-new $id: $uuid: transcript absent under all accounts, starting it anew (--session-id)" >> "$REG/swap.log"
   # WHETHER THIS BOX DRIVES ITS SESSIONS OVER THE RC SOCKET — read ONCE, here,
   # and used by BOTH spawn lines below (the primary and the --session-id retry).
   # Once, not per line, so the two can never disagree: a resume that died and
@@ -29760,6 +29767,27 @@ _transcript_matches() {   # cfgdir uuid -> every <cfgdir>/projects/*/<uuid>.json
     done )
 }
 
+_transcript_absent() {   # cfgdir uuid -> 0 measured: no transcript | 1 one exists | 2 unmeasured (#4536, from D-8376)
+  # A config root or a project directory that cannot be searched hides its transcript: unmeasured, never absent.
+  local cfg="$1" uuid="$2"
+  [[ -n "$cfg" && -n "$uuid" && -d "$cfg" && -x "$cfg" ]] || return 2
+  if [[ -e "$cfg/projects" || -L "$cfg/projects" ]] && ! [[ -d "$cfg/projects" && -r "$cfg/projects" && -x "$cfg/projects" ]]; then return 2; fi
+  [[ -z "$(_transcript_matches "$cfg" "$uuid")" ]] || return 1
+  [[ -z "$( shopt -s nullglob; for pd in "$cfg"/projects/*/; do [[ -x "$pd" ]] || { printf x; break; }; done )" ]] || return 2
+}
+_TA_WHY=""   # `_transcript_absent_all`'s out-parameter on 1 or 2: why it is not absent, naming the account
+_transcript_absent_all() {   # uuid [wrapper] -> 0 measured: no transcript under any rostered account | 1 one exists | 2 unmeasured (#4536)
+  # ONE RULE for `_spawn_mode` and `cmd_swap`. A root missing under a searchable parent is absent (never signed in here);
+  # one that cannot be reached (a dangling link, EACCES, ENOTDIR) is unmeasured, as are an empty roster and a wrapper outside it.
+  local a c p rc; _TA_WHY="${2-} is not in the account roster"; [[ -z "${2-}" || -n "$(_cfg_dir "$2")" ]] || return 2
+  _TA_WHY="the account roster is empty"; [[ -n "${CCRC_ACCOUNTS[*]-}" ]] || return 2
+  for a in "${CCRC_ACCOUNTS[@]}"; do
+    c=$(_cfg_dir "$a"); p="${c%/*}"
+    [[ -n "$c" && ! -e "$c" && ! -L "$c" && -d "${p:-/}" && -x "${p:-/}" ]] && continue
+    rc=0; _transcript_absent "$c" "$1" || rc=$?
+    _TA_WHY="$a cannot be searched"; (( rc == 1 )) && _TA_WHY="one is under $a"; (( rc == 0 )) || return "$rc"
+  done
+}
 _sidecar_matches() {   # cfgdir uuid -> every <cfgdir>/projects/*/<uuid>/ sidecar dir, no trailing slash.
   # Globbed in its OWN right, not "beside each jsonl": two of the incident's
   # sidecars sit in project dirs that hold no .jsonl for that uuid at all. The
@@ -30045,13 +30073,9 @@ _inflight_write() {   # id site [cfg uuid [log-from]] -> the session's manifest 
         else reset=$f_reset; wait=$(( 10#$f_reset > 10#$f_since ? 10#$f_reset - 10#$f_since : 0 )); fi
       fi
     fi
-    if [[ -z "$cfg" || -z "$uuid" || ! -d "$cfg" || ! -x "$cfg" ]]; then :   # unmeasured, why=error (a config root that cannot be searched is not a measured absence)
-    elif [[ -e "$cfg/projects" || -L "$cfg/projects" ]] && ! [[ -d "$cfg/projects" && -r "$cfg/projects" && -x "$cfg/projects" ]]; then :   # not a measured absence
-    elif [[ -z "$(_transcript_matches "$cfg" "$uuid")" ]]; then
-      # no transcript: the program never runs, but only when every project directory could be searched (D-8376): a directory that
-      # cannot be searched hides its transcript, so it is unmeasured, never a measured absence. Builtins only: no external command.
-      if [[ -n "$( shopt -s nullglob; for pd in "$cfg"/projects/*/; do [[ -x "$pd" ]] || { printf x; break; }; done )" ]]; then :   # unmeasured, why=error
-      else verdict=not-applicable why=-; counts="$dash"; fi
+    local tarc=0; _transcript_absent "$cfg" "$uuid" || tarc=$?
+    if (( tarc == 2 )); then :   # unmeasured, why=error (D-8376): a root or project directory that cannot be searched
+    elif (( tarc == 0 )); then verdict=not-applicable why=-; counts="$dash"   # no transcript: the program never runs
     else
       prog="${BASH_SOURCE[0]%/*}/lib/inflight-manifest.py"
       [[ -f "$prog" ]] || prog="$HOME/.cc-sessions/lib/inflight-manifest.py"
@@ -32757,9 +32781,15 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
   # pane, so a miss produced a session that was dead AND historyless. Advisory rather than
   # authoritative because the file the swap actually carries is the one that exists after
   # Claude Code has flushed below.
+  # NOTHING TO CARRY (#4536): with, measured, no transcript under ANY account (`_spawn_mode`'s rule) it moves and carries
+  # nothing, as `--force` would; a transcript elsewhere, or an account that cannot be searched, refuses and says which.
+  local empty=""
   if [[ -z "$force" && -z "$(_transcript_matches "$srccfg" "$uuid")" ]]; then
-    _swap_refuse "$id" "$cur" "$target" "no transcript found for $uuid under $cur" 0
-    return 1
+    if ! _transcript_absent_all "$uuid"; then
+      _swap_refuse "$id" "$cur" "$target" "no transcript found for $uuid under $cur; $_TA_WHY" 0
+      return 1
+    fi
+    empty=1
   fi
   # A CONVERSATION A LIVE BACKGROUND JOB IS WRITING DOES NOT MOVE (D-4944), and
   # `--force` does not move it either: that flag accepts transcript LOSS, and
@@ -32894,8 +32924,12 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
   if ! _is_anthropic_backend "$cur" && _is_anthropic_backend "$target"; then sanitize=1; fi
   local carry_rc=0
   _swap_carry_jsonl "$srccfg" "$dstcfg" "$uuid" "$mdir" "$sanitize" || carry_rc=$?
+  # Still nothing after the flush, measured: nothing to carry (a first turn in the flush carried above); else it refuses.
+  local reason=""
+  if [[ -n "$empty" && carry_rc -eq 1 ]]; then
+    if _transcript_absent_all "$uuid"; then carry_rc=0; elif [[ "$_TA_WHY" != "one is under $cur" ]]; then reason="no transcript found for $uuid under $cur after flush; $_TA_WHY"; fi
+  fi
   if (( carry_rc != 0 )); then
-    local reason
     # rc 1 covers two different causes it does not distinguish in its own return code:
     # nothing matched this uuid at all, OR matches existed and every copy failed (a full
     # disk, an EACCES). Ask _transcript_matches again — cheap, a read, and nothing on disk
@@ -32903,7 +32937,8 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
     # pointed at the right cause instead of always being told "not found" when the real
     # problem was a copy that failed. rc 2 needs no such probe: the carry already knows
     # exactly what happened and says so.
-    if (( carry_rc == 2 )); then
+    if [[ -n "$reason" ]]; then :
+    elif (( carry_rc == 2 )); then
       reason="transcript found for $uuid under $cur but the copy to $mdir failed — the directory the resumed session reads first"
     elif [[ -n "$(_transcript_matches "$srccfg" "$uuid")" ]]; then
       reason="transcript found for $uuid under $cur but every copy failed"

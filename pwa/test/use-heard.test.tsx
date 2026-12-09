@@ -191,6 +191,7 @@ describe('useHeard, the one reader of the frame-seen gate', () => {
     return count;
   }
 
+  // Its own timeout: the scan reads and parses the whole source tree (about 840 files), measured at 6 to 12 s alone on a loaded box, over the default 5 s (issue #4589).
   it('refuses a hand-written heard gate anywhere in src but the hook, and lists no holder', () => {
     const src = path.resolve(__dirname, '../src');
     const found: Record<string, number> = {};
@@ -208,7 +209,7 @@ describe('useHeard, the one reader of the frame-seen gate', () => {
     expect(found['fleet/useHeard.ts']).toBe(2);
     delete found['fleet/useHeard.ts'];
     expect(found).toEqual({});
-  });
+  }, 90_000);
 
   it("the census sees the spellings it refuses, and not the ones it does not", () => {
     const hits = (text: string): number => heardHolders(text);

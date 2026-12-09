@@ -28,7 +28,7 @@ import {
 } from '../../../shared/docs.js';
 import {
   DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_BATCH_ID_RE, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_MAX_PAGE_BYTES,
-  PAGE_MEMORY_RECENT_BATCHES, PAGE_MEMORY_WHY, admitPageMemoryKey, admitPageMemoryValue, branchView, folderScope, pageMemoryUtf8Bytes,
+  PAGE_MEMORY_MAX_PAGES, PAGE_MEMORY_RECENT_BATCHES, PAGE_MEMORY_WHY, admitPageMemoryKey, admitPageMemoryValue, branchView, folderScope, pageMemoryUtf8Bytes,
   type PageMemoryAnswer, type PageMemoryBatch, type PageMemoryChange, type PageMemoryClear, type PageMemoryList, type PageMemoryListRow,
   type PageMemoryPlace, type PageMemoryResult, type PageMemoryWhy,
 } from '../../../shared/pageMemory.js';
@@ -329,7 +329,8 @@ type StoredItems = ReadonlyMap<string, { rev: number; bytes: number }>;
 
 /** Decide one batch for one page, key by key, in design §6.3's seven steps. `stored` is the page's kept values (revision and
  *  item bytes each), `room` the bytes LEFT for the project and for the box (the store computes them; a page's own room is
- *  computed here from `stored`), and `looksSecret` the masker's probe, asked of each key and of each value's canonical text.
+ *  computed here from `stored`), `pages` the page rows the box holds now (the store's count), and `looksSecret` the masker's
+ *  probe, asked of each key and of each value's canonical text.
  *
  *  A key the probe takes for secret is answered at every step with the keyless row `{ok: false, why: 'looks-secret'}`, at its
  *  place in the batch, and is never applied, so no text of it reaches the answer, `recentBatches`, `coord.db` or a backup
@@ -337,7 +338,7 @@ type StoredItems = ReadonlyMap<string, { rev: number; bytes: number }>;
  *  are answered as they would be without it. */
 export function verdictOfBatch(
   view: string, page: PageRow | null, stored: StoredItems, batch: PageMemoryBatch,
-  room: { readonly project: number; readonly box: number }, looksSecret: (text: string) => boolean,
+  room: { readonly project: number; readonly box: number; readonly pages: number }, looksSecret: (text: string) => boolean,
 ): BatchVerdict {
   const revision = page?.revision ?? 0;
   const digest = batchDigest(batch);
@@ -372,6 +373,15 @@ export function verdictOfBatch(
 
   // 3. Place: a batch served from a place the row does not hold is refused whole.
   if (placeVerdict(view, page, batch.place) === 'no-memory-here') return recorded(page, batch.id, digest, refuseAll('no-memory-here'), nothingLands);
+
+  // 3b. Rows: a set on a page with no row, with the box already holding `PAGE_MEMORY_MAX_PAGES` rows, would make one more, so
+  //    the batch is refused whole `not-accepted` (the coordinator's ruling of 2026-12-08). The word is the one that is the same
+  //    on every retry: nothing lands and no row is made, so the next send is decided afresh and is refused the same way, until
+  //    a row is gone. It is not the byte words, which say a ceiling of bytes. A row that exists is never refused here, and a
+  //    batch of removals only on a page with no row is answered as before, since it would make no row.
+  if (page === null && room.pages >= PAGE_MEMORY_MAX_PAGES && batch.changes.some((c) => c.value !== undefined)) {
+    return recorded(page, batch.id, digest, refuseAll('not-accepted'), nothingLands);
+  }
 
   // 4. Seen: a key whose stored revision (0 for absent) is not the one the batch saw is refused; the others go on.
   const results: (PageMemoryResult | null)[] = batch.changes.map((c, i): PageMemoryResult | null => {

@@ -3,6 +3,13 @@
 // masker and the session's last continuity read, and asks these what to serve, how each answer grades and what the book
 // state is; it decides nothing itself.
 //
+// THE LATE ROUND IS LEGITIMATELY DIFFERENT (wave 356, review 5528 F5). A degraded generation's late start round opens on the
+// lane's pass by the schedule's own rule (a read of the current card inside the stay, no round unanswered: `probeSchedule`'s
+// `degraded` branch), which `noRoundAnswer` below does not share, so a degraded session that reads its card and asks this door
+// before that pass is told `probe-none-open`, not `not-yet`. They stay apart: nothing prompts a degraded session to ask the
+// door before a round exists, and the start round notice (`startNoticeOf`) announces the round a lane period after it opens,
+// which recovers a session that asked too early.
+//
 // MASKED ONCE, GRADED MASKED (the notes review 2039, F12). A snapshot's facts are stored unmasked, so a round's question,
 // choices and expected answer may hold a secret a session wrote. The door masks every one of them, once, with the card's
 // masker, before it serves or grades: the session sees the masked choice, and an answer copied from it grades against the
@@ -23,6 +30,7 @@
 // so each question and its choices are rendered as one untrusted block, the choices as JSON strings so that a newline in
 // one can never read as another choice.
 import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../../shared/api.js';
+import { hasSecretMaskNotice } from '../../../shared/docsTracker.js';
 import type { ReadCaller } from '../../../shared/operatorMessages.js';
 import { identityOf, type DesignationFact } from '../roleOf.js';
 import type { Read } from './hookReports.js';
@@ -66,8 +74,8 @@ export function gradableAsServed(q: ProbeQuestion): boolean {
   return new Set(folded).size === folded.length && folded.filter((c) => c === fold(q.expected)).length === 1;
 }
 
-/** The answer carries a mask placeholder: it was copied from a masked text. */
-const hasPlaceholder = (answer: string): boolean => answer.includes(SECRET_MASK) || answer.includes(SECRET_MASK_TOO_LARGE);
+/** The answer carries a mask placeholder: it was copied from a masked text. The check is the one owner's. */
+const hasPlaceholder = hasSecretMaskNotice;
 
 /** A regular expression's literal text. */
 const literal = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
