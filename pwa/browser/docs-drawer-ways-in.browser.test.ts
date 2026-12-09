@@ -1152,7 +1152,9 @@ for (const { width, height, skin, stop } of SHORT_READER_VIEWS) {
   }, T);
 }
 
-it('the reader clears the pin after Collapse from expanded to a short rest stop', async () => {
+// The window is resized while expanded before the Collapse: the short opening has no rest stop. The red without the body's
+// observation is the Collapse's (review 5042 A2: with the room forced right after the resize, the Collapse alone still reds).
+it('the reader clears the pin after Collapse to a short rest stop, the window resized while expanded first', async () => {
   await withSession({ width: 844, skin: INSTRUMENT, theme: 'light' }, async ({ page }) => {
     await openDrawer(page, refLink(page));
     await waitStop(page, 'expanded');
@@ -1163,6 +1165,25 @@ it('the reader clears the pin after Collapse from expanded to a short rest stop'
     await waitStop(page, 'rest');
     await expectReaderAndBarAtEnd(page, '844×520 after Collapse');
   }, { height: 390 });
+}, T);
+
+// A stop change with no resize before it (review 5042 A2's V4): opened at rest, Expand, then a link followed inside the frame,
+// which replaces the head's row, so the drawer measures its room again at the expanded stop; Collapse must measure it again.
+it('the reader clears the pin after Collapse with no resize: opened at rest, Expand, a link followed inside, Collapse', async () => {
+  await withSession(LINE_VIEWS[0]!, async ({ page }) => {
+    await openDrawer(page, page.locator('.msg-assist a', { hasText: 'the relative link' }));
+    await waitStop(page, 'rest');
+    await control(page, DRAWER_EXPAND).click();
+    await waitStop(page, 'expanded');
+    await clickInFrame(page, 'back to the first');
+    await expect.poll(() => page.getByRole('dialog', { name: SPEC, exact: true }).count(), { timeout: 30_000 }).toBe(1);
+    await drawerReady(page);
+    await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(SETTLE_MS);
+    await control(page, DRAWER_WORDS.collapse).click();
+    await waitStop(page, 'rest');
+    await expectReaderAndBarAtEnd(page, '320×568 after Expand, a follow and Collapse');
+  }, { height: 568 });
 }, T);
 
 it('the reader clears the pin after a height-only resize while at rest', async () => {
@@ -1268,15 +1289,19 @@ const WORDY_DISAGREES: DocsTreeOk = {
   },
 };
 const VERSION_LINK: Link = { text: 'the version link', href: `/docs/project-a/specs/${SPEC}?ref=ws/one&at=${COMMIT_B}` };
-it('the version reader and pinned controls are hittable at the end at 360×844, with Page details shut and open', async () => {
+it('the version reader and pinned controls are hittable at the end at 360×844: fresh with Page details shut, then open, then shut again', async () => {
   const view = LINE_VIEWS.find((v) => v.width === 360)!;
   await withSession(view, async ({ page }) => {
     await openDrawer(page, page.locator('.msg-assist a', { hasText: VERSION_LINK.text }));
     const title = page.locator(`${FIRST_LINE} .docs-title`);
     const details = page.locator(`${PANEL} .docs-more-panel:not([hidden])`);
+    const frame = page.locator(`${PANEL} .docs-reader iframe`);
+    // The fresh drawer first, never toggled, Page details shut (review 5042 A1): its first measurement. The height is asserted
+    // before the scroll, so a lower minimum reds here and not on the scroll's precondition.
+    expect((await frame.boundingBox())?.height, 'the fresh tall drawer keeps a 320 px reader').toBeCloseTo(320, 0);
+    await expectReaderAndBarAtEnd(page, '360×844 version, fresh, Page details shut');
     await title.click();
     await details.waitFor({ timeout: 15_000 });
-    const frame = page.locator(`${PANEL} .docs-reader iframe`);
     expect((await frame.boundingBox())?.height, 'the tall drawer keeps a 320 px reader with Page details open').toBeCloseTo(320, 0);
     await expectReaderAndBarAtEnd(page, '360×844 version, Page details open');
     await title.click();
