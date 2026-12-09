@@ -46,8 +46,8 @@ export const PRINT_WHOLE_MAX_ELEMENTS = 120000;
  *  count above sees almost nothing of a text file (its print tree is a few elements a part, each holding a 2 MiB `pre`) or of a part
  *  printed plain, so a text file up to the range read's 64 MiB printed whole. Measured on the browser leg (desktop Chromium, one whole
  *  print of a plain-text file, summed browser resident memory): 4 MiB, 3 parts, peak 2 111 MiB; 16 MiB, 9 parts, peak 4 173 MiB in
- *  104 s; about 166 MiB a MiB of text above the page's own. Above this, the same as above the element ceiling, under the same
- *  sentence. */
+ *  104 s; about 166 MiB a MiB of text above the page's own; just under the bound, 7.9 MiB, 4 parts, peak 2 834 MiB in 72 s. Above
+ *  this, the same as above the element ceiling, under the same sentence. */
 export const PRINT_WHOLE_MAX_CHARS = 8 * 1048576;
 
 export interface PrintPlan {
