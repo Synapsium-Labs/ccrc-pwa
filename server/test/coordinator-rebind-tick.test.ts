@@ -13,7 +13,7 @@ import { CoordStore } from '../src/coord/store.js';
 import { MAIL_TOKEN_HEADER } from '../src/coord/token.js';
 import { degradedItemTitle } from '../src/continuity/renewalActs.js';
 import { RENEWAL_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
-import { genExpectOf } from '../src/continuity/continuityStore.js';
+import { genExpectOf, generationLineageOf, incarnationLineageOf } from '../src/continuity/continuityStore.js';
 import { snapshotFactsJson } from '../src/continuity/card.js';
 import type { CardFacts } from '../../shared/continuity-card.js';
 import type { GenerationOutcome } from '../../shared/continuity.js';
@@ -393,5 +393,28 @@ describe('B1: the tick of a degraded renewal\'s item rebinds the renewed coordin
     expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: OLD });
     // The coordinator cannot confirm or return it either: every call is refused until the binding follows it.
     expect((await coordinatorItems(r, NEW)).json()).toMatchObject({ error: 'not-your-programme' });
+  });
+});
+
+describe('the store\'s sorting of a session\'s conversations by row (reviews F1, G1 and the round 4 security ruling)', () => {
+  const store = (gens: readonly GenSeed[]): CoordStore => {
+    const coord = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-rebind-rows-'), '.ccrc', 'coord.db')));
+    seedGenerations(coord, gens);
+    return coord;
+  };
+  const genId = (coord: CoordStore, n: number): number =>
+    (coord.db.prepare("SELECT id FROM continuity_generations WHERE sessionId = 'lane-a' AND n = ?").get(n) as { id: number }).id;
+  it('a conversation another row records is that row\'s, even when the other row\'s generation was minted after the one asked', () => {
+    // Generation 2 is asked; generation 3, of another row, records OLD after it.
+    const coord = store([{ uuid: OLD, outcome: 'woken', inc: INC, ...PROVEN }, { uuid: NEW, outcome: 'renewed', inc: INC, ...UNPROVEN },
+      { uuid: OLD, outcome: 'woken', inc: INC_REUSED, ...UNPROVEN }]);
+    expect(generationLineageOf(coord.db, genId(coord, 2)).lineage)
+      .toMatchObject({ kind: 'read', conversation: NEW, earlier: [], unproven: [], otherRows: [OLD] });
+  });
+  it('the tick\'s read sorts a planted, unread record of another row\'s conversation as the other row\'s only', () => {
+    const coord = store([{ uuid: OLD, outcome: 'woken', inc: INC, ...PROVEN }, { uuid: 'u-2', outcome: 'renewed', inc: INC_REUSED, ...PROVEN },
+      { uuid: OLD, outcome: 'woken', inc: INC_REUSED, ...UNPROVEN }, { uuid: NEW, outcome: 'renewed', inc: INC_REUSED, ...UNPROVEN }]);
+    expect(incarnationLineageOf(coord.db, 'lane-a', 4))
+      .toEqual({ kind: 'measured', incarnation: INC_REUSED, conversations: ['u-2'], unproven: [NEW], otherRows: [OLD] });
   });
 });

@@ -534,8 +534,9 @@ function conversationsByRow(db: DatabaseSync, identity: string, session: string,
 }
 
 /** The lineage of a session's generation `n` (D-9495, reviews A3 and R1), the generation a degraded renewal's item is about: its
- *  row incarnation and the conversations of every generation of the same session and incarnation. `absent` when the generation
- *  recorded no incarnation; `unmeasured` when no generation, or more than one incarnation, answers, or the read fails. */
+ *  row incarnation and the session's conversations sorted by row (`conversationsByRow`: proven, unproven, other rows).
+ *  `absent` when the generation recorded no incarnation; `unmeasured` when no generation, or more than one incarnation,
+ *  answers, or the read fails. */
 export function incarnationLineageOf(db: DatabaseSync, sessionId: string, n: number): IncarnationLineage {
   try {
     const rows = stmt(db, 'SELECT DISTINCT rowIncarnation AS inc FROM continuity_generations WHERE identity = ? AND sessionId = ? AND n = ?')
