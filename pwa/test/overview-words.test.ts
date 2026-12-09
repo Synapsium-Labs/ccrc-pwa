@@ -13,7 +13,7 @@ import { sessionMenu } from '../src/session/sessionMenu';
 import {
   FEWER_LABEL, FOLDABLE_SECTIONS, OVERVIEW_ACT_IDS, OVERVIEW_DOOR_IDS, OVERVIEW_ROWS, OVERVIEW_SWITCH_ID, SECTION_FOLDED_BY_DEFAULT,
   SEE_ALL_LABEL, SESSION_ACT_HOMES, TASK_WINDOW_AFTER, TASK_WINDOW_BEFORE, overviewActs, overviewDoors, parseSectionFolds,
-  sectionFolded, shownRows, taskWindow, tasksByNumber,
+  OVERVIEW_COUNT_SEPARATOR, OVERVIEW_WORD, overviewHandleCount, overviewHandleName, overviewTimersPhrase, sectionFolded, shownRows, taskWindow, tasksByNumber,
 } from '../src/inspector/overviewWords';
 
 describe('shownRows', () => {
@@ -52,15 +52,28 @@ describe('shownRows', () => {
 });
 
 describe('the section fold (wave H, spec §2.7, D10; wave 231, spec §2.8)', () => {
-  it('SECTION_FOLDED_BY_DEFAULT: Worktrees, Mail and Helpers start folded, the rest open, Overview not foldable', () => {
+  it('SECTION_FOLDED_BY_DEFAULT: Worktrees, Work state, Mail and Helpers start folded, the rest open (Timers included), Overview not foldable', () => {
     // Wave 231 (spec §2.8): Routing and Lane are no longer sections, and Worktrees is one, right after Session, folded.
     // Wave 232 (spec §2.8, the operator's ruling of 2026-12-04): Pull requests is no longer a section either.
+    // Wave 241 (spec §2.9): Work state, folded (its body is long), right after Programme; Timers, open (a pending timer is
+    // short and has a Cancel), right after Tasks.
     expect(SECTION_FOLDED_BY_DEFAULT).toEqual({
-      session: false, worktrees: true, programme: false, 'landing-line': false, tasks: false,
-      mail: true, helpers: true,
+      session: false, worktrees: true, programme: false, 'work-state': true, 'landing-line': false, tasks: false,
+      timers: false, mail: true, helpers: true,
     });
-    expect(FOLDABLE_SECTIONS).toEqual(['session', 'worktrees', 'programme', 'landing-line', 'tasks', 'mail', 'helpers']);
+    expect(FOLDABLE_SECTIONS).toEqual([
+      'session', 'worktrees', 'programme', 'work-state', 'landing-line', 'tasks', 'timers', 'mail', 'helpers',
+    ]);
     expect(FOLDABLE_SECTIONS).not.toContain('overview');
+  });
+
+  it('a stored fold for Work state or Timers reads, and a stored word that does not parse falls back to their defaults', () => {
+    expect(parseSectionFolds('{"work-state":"open","timers":"folded"}')).toEqual({ 'work-state': 'open', timers: 'folded' });
+    expect(sectionFolded(parseSectionFolds('{"work-state":"open"}'), 'work-state')).toBe(false);
+    expect(sectionFolded(parseSectionFolds('{"timers":"folded"}'), 'timers')).toBe(true);
+    expect(sectionFolded({}, 'work-state')).toBe(true);
+    expect(sectionFolded({}, 'timers')).toBe(false);
+    expect(sectionFolded(parseSectionFolds('{"work-state":"maybe","timers":1}'), 'timers')).toBe(false);
   });
 
   it('a stored fold for a removed section (Routing, Lane, PR) is ignored, never an error, and the rest still read', () => {
@@ -199,5 +212,47 @@ describe('taskWindow', () => {
   it('tasksByNumber orders by the task number, not the status', () => {
     const t = (id: string, status: S) => ({ id, status });
     expect(tasksByNumber([t('10', 'pending'), t('2', 'in_progress'), t('1', 'completed')]).map((x) => x.id)).toEqual(['1', '2', '10']);
+  });
+});
+
+// Wave 241 (spec §2.9): the closed phone handle names the pending timers, so a reader of the page sees them without opening
+// the sheet. A count nobody measured (`null`, a read in flight or failed) is no count, and says plain "Overview".
+describe('overviewHandleName', () => {
+  it('Overview for none or an unmeasured count, one timer, then n timers, with a middle dot between', () => {
+    expect(overviewHandleName(null)).toBe('Overview');
+    expect(overviewHandleName(0)).toBe('Overview');
+    expect(overviewHandleName(1)).toBe('Overview · 1 timer');
+    expect(overviewHandleName(2)).toBe('Overview · 2 timers');
+    expect(overviewHandleName(12)).toBe('Overview · 12 timers');
+    expect(overviewHandleName(2)).toContain(' · ');
+  });
+
+  // The handle (L4) renders the word and the count part from these two exports and never slices or spells the name itself.
+  it('the name is the word plus the count part, and the count part is empty for none or an unmeasured count', () => {
+    expect(OVERVIEW_WORD).toBe('Overview');
+    expect(overviewHandleCount(null)).toBe('');
+    expect(overviewHandleCount(0)).toBe('');
+    expect(overviewHandleCount(1)).toBe(' · 1 timer');
+    expect(overviewHandleCount(2)).toBe(' · 2 timers');
+    expect(overviewHandleCount(12)).toBe(' · 12 timers');
+    for (const n of [null, 0, 1, 2, 12]) expect(overviewHandleName(n)).toBe(`${OVERVIEW_WORD}${overviewHandleCount(n)}`);
+  });
+
+  // The desk button (wave 241, spec §2.9) draws the phrase in a span of its own and the separator with the word, so the
+  // handle's count part and the button's two parts are one owner's words.
+  it('the timers phrase is empty for none or an unmeasured count, else "1 timer" or "n timers"', () => {
+    expect(overviewTimersPhrase(null)).toBe('');
+    expect(overviewTimersPhrase(0)).toBe('');
+    expect(overviewTimersPhrase(-1)).toBe('');
+    expect(overviewTimersPhrase(1)).toBe('1 timer');
+    expect(overviewTimersPhrase(2)).toBe('2 timers');
+    expect(overviewTimersPhrase(12)).toBe('12 timers');
+  });
+
+  it('the count part is the separator and the phrase, and the separator is a spaced middle dot', () => {
+    expect(OVERVIEW_COUNT_SEPARATOR).toBe(' · ');
+    for (const n of [null, 0, -1, 1, 2, 12]) {
+      expect(overviewHandleCount(n)).toBe(overviewTimersPhrase(n) === '' ? '' : `${OVERVIEW_COUNT_SEPARATOR}${overviewTimersPhrase(n)}`);
+    }
   });
 });

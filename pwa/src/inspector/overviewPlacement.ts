@@ -33,7 +33,8 @@ export function overviewOpensOn(placement: OverviewPlacement): boolean {
 }
 
 /** Whether the card holds the task, mail and helpers strips, so the chat does not draw them (one instance per width): at a
- *  desk it does, open or not; on a phone they stay in the chat (spec §2.5). */
+ *  desk it does, open or not; on a phone they stay in the chat (spec §2.5). It governs Tasks, Mail and Helpers only: Timers
+ *  and Work state are the card's at every placement, the phone's sheet included (spec §2.9), so no predicate decides them. */
 export function overviewHoldsStrips(placement: OverviewPlacement): boolean {
   return placement !== 'sheet';
 }
