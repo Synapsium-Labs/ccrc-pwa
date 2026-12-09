@@ -262,22 +262,30 @@ function mailOnce(deps: RenewalActsDeps, t: ActTarget, subject: string, body: st
   else { r.skipped += 1; say(`the ${subject} mail was not queued: one is outstanding`); }
 }
 
-/** Wave 356: a degraded generation that proved itself late settles its renewal item, on the programme the item was raised on,
- *  while the item still waits on the operator (`itemsToSettle`, L1): the server's `settle` (ccrc, to done), whose note is the
- *  proof. An item already answered or closed, and exit 6's item, are left as they are. The move is `moveItem`'s, the one writer,
- *  so an item answered between the read and the move answers its refusal and nothing is written. */
+/** Wave 356: a degraded generation that proved itself late settles its renewal item while the item is still open
+ *  (`itemsToSettle`, L1): the server's `settle` (ccrc, to done), whose note is the proof. The item is looked up on the programme
+ *  of the coordinator's newest claimed work run at the settle, the rule the raise and the standing check use; a claim that moved
+ *  to another programme since the raise finds no item there, which is logged with the programme and the prefix (fix round 1,
+ *  m2). `settle` by ccrc takes `open` and `checking` (the ledgers' move table), so it is `itemsToSettle`, open items only, that
+ *  leaves a ticked item alone; the read and the move run back to back with no await between them, so nothing answers the item
+ *  in between. The move is `moveItem`'s, the one writer. An item already answered or closed, and exit 6's item, are left as
+ *  they are. A lost settle is not retried (F2): a crash between the step and this act, an unreadable run read, a moved claim
+ *  or a refused move leaves an active generation with its item open, which one tap closes. */
 function settleDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAct, { kind: 'settle-item' }>, r: Counts, say: (l: string) => void): void {
   if (t.role !== 'coordinator') { r.skipped += 1; return; }
   const runs = newestClaimedWorkRuns(deps.coord, t.identity);
   const program = runs.ok ? runs.runs[0]?.program : undefined;
   if (program === undefined) { r.skipped += 1; say('it proved itself late; it claims no programme that could be read, so no item was settled'); return; }
+  let found = 0;
   const prefix = renewalItemPrefix(t.sessionId, t.n);
   const now = deps.now();
   for (const item of itemsToSettle(deps.coord.itemsTitledFrom(program, t.sessionId, prefix), prefix)) {
+    found += 1;
     const res = deps.coord.moveItem(item.id, 'settle', 'ccrc', { note: a.why }, now, { programmeHasOpenRun: true });
     if (res.ok) { r.settled += 1; say(`it proved itself late, so item ${item.id} was settled`); }
     else { r.skipped += 1; say(`it proved itself late; item ${item.id} was not settled (${res.why})`); }
   }
+  if (found === 0) say(`it proved itself late; programme ${program} holds no open item titled "${prefix}…", so nothing was settled`);
 }
 
 /** One item of each kind per stay of a degraded generation, on the coordinator's programme (slug degraded-item-on-the-programme): an item

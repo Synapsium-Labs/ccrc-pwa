@@ -156,6 +156,10 @@ export interface GenReadings {
   /** When the session's running process started (null: not measured); absent when not read. The clearing deadline's
    *  re-measure reads it (wave 356, `processKept`). */
   readonly processStartedAt?: number | null;
+  /** The registry's hibernated marker time for the session (`SessionRecord.hibernatedAt`; measured null: no marker), read beside
+   *  the process start: a marker from the clearing episode means ccd stopped the roll part-way (wave 356 fix round 1, F1). Absent
+   *  when not read, which proves nothing. */
+  readonly hibernatedAt?: Reading<number | null>;
   /** The hold table's drain (`drainVerdict`), read for a generation that drains or waits on a soft due; absent when not
    *  read, which holds as unmeasured. */
   readonly drain?: DrainRead;
@@ -695,7 +699,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       handoverAt: handover !== null && handover.ok ? handoverSince(handover.handover?.at ?? null, g.enteredAt) : null, renudged: g.renudged,
       unansweredClaimAt: unanswered?.at ?? null, disarmed: !live && g.walk === 'live',
       // Wave 356: the clearing deadline re-measures the half against the process that runs now.
-      processStartedAt: r?.processStartedAt, episodeFrom: g.enteredAt,
+      processStartedAt: r?.processStartedAt, episodeFrom: g.enteredAt, hibernatedAt: r?.hibernatedAt,
     });
     // The events were ordered for the state the pass read; once one moves the state, the rest (`deadline` above all) belong
     // to a state the generation has left, so the walk stops and the next pass reads the new state's facts.
@@ -1044,6 +1048,9 @@ export interface GatherPorts {
   compactions(id: string): Promise<CompactionsRead>;
   turnMark(id: string): Promise<TurnMarkRead>;
   processStartedAt(id: string): Promise<number | null>;
+  /** The registry row's hibernated marker time (wave 356 fix round 1, F1). Absent: the marker is not read, which holds as
+   *  unmeasured. */
+  hibernatedAt?(id: string): Promise<Reading<number | null>>;
   release(): Promise<ReleaseRead>;
   /** The hold table's drain for a session (`drainVerdict` over its row and live reads). Absent: no drain is read, which
    *  holds as unmeasured. */
@@ -1095,9 +1102,10 @@ export async function gatherGenerationReadings(coord: Pick<GenerationsCoord, 'li
     const behind: Reading<boolean> = release.kind === 'none' ? { kind: 'measured', value: false }
       : release.kind === 'unreadable' ? later('install record unreadable')
       : started === null ? later('process start unmeasured') : { kind: 'measured', value: startedBeforeRelease(started, release.at) };
+    const asleep: Reading<number | null> = ports.hibernatedAt === undefined ? later('hibernated marker not read') : await ports.hibernatedAt(id);
     const drain = ports.drainOf !== undefined && drainRead(g) ? await ports.drainOf(id) : undefined;
-    const base: GenReadings = drain === undefined ? { usage, compactions, turn, behind, processStartedAt: started }
-      : { usage, compactions, turn, behind, processStartedAt: started, drain };
+    const base: GenReadings = drain === undefined ? { usage, compactions, turn, behind, processStartedAt: started, hibernatedAt: asleep }
+      : { usage, compactions, turn, behind, processStartedAt: started, hibernatedAt: asleep, drain };
     const more = ports.w1 === undefined ? undefined : await ports.w1(g, base);
     out.set(g.id, more === undefined ? base : { ...base, w1: more.w1, soft: more.soft });
   }

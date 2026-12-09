@@ -147,10 +147,10 @@ const state = (f: Fx): { state: string; shadowState: string | null } => { const 
 
 let snaps = 0;
 /** Serve the card and record a full read of it by the session's current conversation. */
-function readCard(f: Fx, at = f.t.ports.clock.wall()): void {
+function readCard(f: Fx, at = f.t.ports.clock.wall(), facts: CardFacts = SNAPSHOT_FACTS): void {
   snaps += 1;
   const id = `snap-r${snaps}`; const hash = `${'c'.repeat(60)}${String(1000 + snaps)}`;
-  if (!f.s.insertSnapshot({ id, sessionId: COORD, at, facts: snapshotFactsJson(SNAPSHOT_FACTS), hash }).ok) throw new Error('snapshot');
+  if (!f.s.insertSnapshot({ id, sessionId: COORD, at, facts: snapshotFactsJson(facts), hash }).ok) throw new Error('snapshot');
   if (!f.s.insertCardRead({ sessionId: COORD, uuid: f.registry[0]!.uuid!, snapshotId: id, hash, pages: 1, at }).ok) throw new Error('read');
 }
 /** Answer the open round with every question graded `grade`. */
@@ -1013,7 +1013,9 @@ describe('runOverlordAttempt: the deadline sweep\'s acting side (designation B, 
 // proof's edge out of `degraded`.
 
 /** Readings that carry the session's process start (the clearing re-measure's fact), over `hardCap`. */
-const withProcess = (startedAt: number | null, drain: DrainRead = HELD): GenReadings => ({ ...hardCap(drain), processStartedAt: startedAt });
+/** A clearing generation's readings: its process start, and the registry's hibernated marker (measured absent unless given). */
+const withProcess = (startedAt: number | null, drain: DrainRead = HELD,
+  hibernatedAt: GenReadings['hibernatedAt'] = { kind: 'measured', value: null }): GenReadings => ({ ...hardCap(drain), processStartedAt: startedAt, hibernatedAt });
 const ITEMS_OF = (n: number): string => `SELECT id, state FROM operator_items WHERE title LIKE 'Renewal of lane-a-project-a (generation ${n}) degraded%' ORDER BY id`;
 
 /** A hard renewal of n=1 whose fresh conversation starts and mints n=2 at `carded`, and never reads its card before the
@@ -1107,9 +1109,30 @@ describe('wave 356, cause B: a lost answer re-measured at the clearing deadline 
     expect(clearing.state).toBe('clearing');
     return { f, episode: clearing.enteredAt };
   }
-  const toDeadline = async (f: Fx, startedAt: number | null): Promise<void> => {
-    for (let i = 0; i < 8 && f.gen().state === 'clearing'; i += 1) { f.t.advance(PERIOD); await f.cycle(() => withProcess(startedAt)); }
+  const toDeadline = async (f: Fx, startedAt: number | null, hibernatedAt?: GenReadings['hibernatedAt']): Promise<void> => {
+    for (let i = 0; i < 8 && f.gen().state === 'clearing'; i += 1) { f.t.advance(PERIOD); await f.cycle(() => withProcess(startedAt, HELD, hibernatedAt)); }
   };
+
+  it('fix round 1 (F1): a roll ccd stopped part-way (its hibernated marker written in the episode, the old process still running) degrades with its item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - 3_600_000, { kind: 'measured', value: episode + 10_000 });
+    expect(f.gen()).toMatchObject({ n: 1, state: 'degraded', proven: false });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+  });
+
+  it('fix round 1 (F1), control: a hibernated marker from before the episode is an earlier sleep: the kept process is back to active, no item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - 3_600_000, { kind: 'measured', value: episode - 3_000_000 });
+    expect(f.gen()).toMatchObject({ n: 1, state: 'active', proven: true, hostEnded: false });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([]);
+  });
+
+  it('fix round 1 (F1), control: a hibernated marker that could not be measured proves nothing: degraded with its item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - 3_600_000, { kind: 'unmeasured', why: 'no registry row' });
+    expect(f.gen()).toMatchObject({ state: 'degraded' });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toHaveLength(1);
+  });
 
   it('the process that ran before clearing still runs at the deadline: back to active with a hold-off, and no item', async () => {
     const { f, episode } = await softClearingLost();
@@ -1153,7 +1176,7 @@ describe('wave 356, cause B: a lost answer re-measured at the clearing deadline 
     expect(f.gen()).toMatchObject({ state: 'active', proven: true });
   });
 
-  it('the gather reads the process start of a clearing generation', async () => {
+  it('the gather reads the process start and the hibernated marker of a clearing generation', async () => {
     const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
     const { f } = await softClearingLost();
     const asked: string[] = [];
@@ -1162,10 +1185,15 @@ describe('wave 356, cause B: a lost answer re-measured at the clearing deadline 
       journalStamp: async () => ({ ok: false, reason: 'absent' }) as never, compactions: async () => ({ kind: 'absent' }) as never,
       turnMark: async () => ({ ok: false, reason: 'absent' }) as never,
       processStartedAt: async (id: string) => { asked.push(id); return 1234; }, release: async () => ({ kind: 'none' }) as never,
+      hibernatedAt: async (id: string) => { asked.push(`sleep:${id}`); return { kind: 'measured', value: 5678 } as const; },
     };
     const got = await gatherGenerationReadings(f.s, ports, new Map());
-    expect(asked).toEqual([COORD]);
+    expect(asked).toEqual([COORD, `sleep:${COORD}`]);
     expect(got.get(f.gen().id)?.processStartedAt).toBe(1234);
+    expect(got.get(f.gen().id)?.hibernatedAt).toEqual({ kind: 'measured', value: 5678 });
+    // A gather with no marker port reads the marker as unmeasured, which feeds nothing.
+    const bare = await gatherGenerationReadings(f.s, { ...ports, hibernatedAt: undefined }, new Map());
+    expect(bare.get(f.gen().id)?.hibernatedAt).toEqual({ kind: 'unmeasured', why: 'hibernated marker not read' });
   });
 });
 
@@ -1218,6 +1246,8 @@ describe('wave 356, the late proof: a degraded generation that proves itself lea
       expect(f.gen().state, close).toBe('active');
       expect(f.s.db.prepare(ITEMS_OF(2)).all(), close).toEqual([{ id, state: close === 'dismiss' ? 'dismissed' : 'done' }]);
       expect(f.s.db.prepare("SELECT COUNT(*) AS c FROM operator_item_events WHERE act = 'settle'").get(), close).toEqual({ c: 0 });
+      // Fix round 1 (m2): a settle that finds no open item says where it looked.
+      expect(f.logs.some((l) => l.includes('it proved itself late; programme prog-a holds no open item titled "Renewal of lane-a-project-a (generation 2) degraded…", so nothing was settled')), close).toBe(true);
     }
   });
 
@@ -1259,6 +1289,37 @@ describe('wave 356, the late proof: a degraded generation that proves itself lea
     for (let i = 0; i < 3; i += 1) { f.t.advance(PERIOD); await f.cycle(() => hardCap(HELD)); }
     expect(f.s.openProbeRound(COORD)).toMatchObject({ ok: true, rows: [] });
     expect(f.gen().state).toBe('degraded');
+  });
+
+  // Fix round 1 (F7 b). LI: the late round's empty-compose path, fed with its proof (mutant LI, `startPassedEvent(eff.state,
+  // undefined)` there, leaves the generation degraded). LJ: only a read of the CURRENT card opens the late round (mutant LJ,
+  // `cardReadCurrent: true`, opens one over a superseded read).
+  it('LI: a late card with nothing to ask over a measured snapshot proves the stay on the read\'s pass: active, the item settled', async () => {
+    const f = await cardedThenDegraded();
+    f.t.advance(PERIOD);
+    readCard(f, f.t.ports.clock.wall(), { ...SNAPSHOT_FACTS, runs: { kind: 'read', value: [] }, itemsRaised: { kind: 'read', value: [] } });
+    f.t.advance(1_000);
+    await f.cycle();
+    expect(f.gen()).toMatchObject({ n: 2, state: 'active', proven: true });
+    expect(f.s.openProbeRound(COORD)).toMatchObject({ ok: true, rows: [] });
+    expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id: expect.any(Number), state: 'done' }]);
+    expect(f.logs.some((l) => /n=2: it proved itself late, so item \d+ was settled/.test(l))).toBe(true);
+  });
+
+  it('LJ: a read in the stay of a card that a newer one replaced opens no round: degraded with its item', async () => {
+    const f = await cardedThenDegraded();
+    f.t.advance(PERIOD);
+    const at = f.t.ports.clock.wall();
+    const facts = snapshotFactsJson(SNAPSHOT_FACTS);
+    const older = { id: 'snap-lj-older', hash: `${'d'.repeat(60)}0001` };
+    const newer = { id: 'snap-lj-newer', hash: `${'d'.repeat(60)}0002` };
+    expect(f.s.insertSnapshot({ id: older.id, sessionId: COORD, at, facts, hash: older.hash }).ok).toBe(true);
+    expect(f.s.insertSnapshot({ id: newer.id, sessionId: COORD, at: at + 1, facts, hash: newer.hash }).ok).toBe(true);
+    expect(f.s.insertCardRead({ sessionId: COORD, uuid: f.registry[0]!.uuid!, snapshotId: older.id, hash: older.hash, pages: 1, at: at + 2 }).ok).toBe(true);
+    for (let i = 0; i < 3; i += 1) { f.t.advance(PERIOD); await f.cycle(); }
+    expect(f.s.openProbeRound(COORD)).toMatchObject({ ok: true, rows: [] });
+    expect(f.gen()).toMatchObject({ n: 2, state: 'degraded' });
+    expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
   });
 
   it('no card read in the stay opens no round: the generation stays degraded with its item', async () => {

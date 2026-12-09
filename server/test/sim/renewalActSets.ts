@@ -138,18 +138,36 @@ export function feedCases(m: FeedModule): Record<string, SuiteCase> {
     },
     'wave 356: at the clearing deadline, a process that ran a lane period before the episode began is fed host-kept, after every answer and before the deadline': () => {
       const ep = T0 - 90_000;
-      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: ep - RENEWAL_LANE_PERIOD_MS, episodeFrom: ep })).toEqual([{ kind: 'host-kept' }, { kind: 'deadline' }]);
-      expect(feed(m, { state: 'clearing', deadlineAt: T0, unansweredClaimAt: T0 - 50, processStartedAt: ep - 3_600_000, episodeFrom: ep }))
+      const asleepNever = { kind: 'measured', value: null } as const;
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: ep - RENEWAL_LANE_PERIOD_MS, episodeFrom: ep, hibernatedAt: asleepNever }))
+        .toEqual([{ kind: 'host-kept' }, { kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, unansweredClaimAt: T0 - 50, processStartedAt: ep - 3_600_000, episodeFrom: ep, hibernatedAt: asleepNever }))
         .toEqual([{ kind: 'host-failed', afterEnd: true }, { kind: 'host-kept' }, { kind: 'deadline' }]);
       // Not before the deadline, never in another state, and never on a process a lane period young, unmeasured or unread.
-      expect(feed(m, { state: 'clearing', deadlineAt: T0 + 1, processStartedAt: ep - 3_600_000, episodeFrom: ep })).toEqual([]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0 + 1, processStartedAt: ep - 3_600_000, episodeFrom: ep, hibernatedAt: asleepNever })).toEqual([]);
       for (const s of GENERATION_STATES.filter((x) => x !== 'clearing')) {
-        expect(feed(m, { state: s, deadlineAt: T0, processStartedAt: ep - 3_600_000, episodeFrom: ep }).some((e) => e.kind === 'host-kept'), s).toBe(false);
+        expect(feed(m, { state: s, deadlineAt: T0, processStartedAt: ep - 3_600_000, episodeFrom: ep, hibernatedAt: asleepNever }).some((e) => e.kind === 'host-kept'), s).toBe(false);
       }
-      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: ep - RENEWAL_LANE_PERIOD_MS + 1, episodeFrom: ep })).toEqual([{ kind: 'deadline' }]);
-      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: null, episodeFrom: ep })).toEqual([{ kind: 'deadline' }]);
-      expect(feed(m, { state: 'clearing', deadlineAt: T0, episodeFrom: ep })).toEqual([{ kind: 'deadline' }]);
-      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: 1 })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: ep - RENEWAL_LANE_PERIOD_MS + 1, episodeFrom: ep, hibernatedAt: asleepNever })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: null, episodeFrom: ep, hibernatedAt: asleepNever })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, episodeFrom: ep, hibernatedAt: asleepNever })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: 1, hibernatedAt: asleepNever })).toEqual([{ kind: 'deadline' }]);
+    },
+    'wave 356 fix round 1 (F1): a hibernated marker from the episode means ccd stopped the roll part-way, so a kept process is not fed host-kept': () => {
+      const ep = T0 - 90_000;
+      const old = ep - 3_600_000;
+      const at = (value: number | null) => ({ kind: 'measured', value }) as const;
+      // A marker written in the episode (or within the clock margin before it): the roll began, so the item is raised.
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: at(ep + 20_000) })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: at(ep) })).toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: at(ep - RENEWAL_LANE_PERIOD_MS) })).toEqual([{ kind: 'deadline' }]);
+      // An unmeasured marker proves nothing, as an unmeasured process start does; an unread one (absent) feeds nothing either.
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: { kind: 'unmeasured', why: 'no registry row' } }))
+        .toEqual([{ kind: 'deadline' }]);
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep })).toEqual([{ kind: 'deadline' }]);
+      // Control: a marker from before the episode (beyond the margin) is an earlier sleep, and the kept process is fed host-kept.
+      expect(feed(m, { state: 'clearing', deadlineAt: T0, processStartedAt: old, episodeFrom: ep, hibernatedAt: at(ep - RENEWAL_LANE_PERIOD_MS - 1) }))
+        .toEqual([{ kind: 'host-kept' }, { kind: 'deadline' }]);
     },
     'wave 356: a late proof plans the settle with its proof in words, and nothing else does': () => {
       const proof = { kind: 'late-proof', readAt: Date.UTC(2026, 11, 8, 18, 55, 32), passedAt: Date.UTC(2026, 11, 8, 18, 56, 10) } as const;
@@ -543,6 +561,10 @@ const FEED_SET: MutantSet<FeedModule> = {
     { id: 'F17 no margin on the process start', old: 'processStartedAt <= episodeFrom - RENEWAL_LANE_PERIOD_MS', new: 'processStartedAt <= episodeFrom' },
     { id: 'F18 an unmeasured process read as kept', old: "return typeof processStartedAt === 'number' && episodeFrom !== undefined &&", new: "return processStartedAt == null || episodeFrom !== undefined &&" },
     { id: 'F19 the re-measure before the deadline', old: "if (f.state === 'clearing' && f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(", new: "if (f.state === 'clearing' && processKept(" },
+    // Wave 356 fix round 1 (F1): a hibernated marker from the episode keeps the degrade.
+    { id: 'F21 the hibernated marker ignored', old: " && hibernatedAt?.kind === 'measured' && (hibernatedAt.value === null || hibernatedAt.value < episodeFrom - RENEWAL_LANE_PERIOD_MS)", new: '' },
+    { id: 'F22 an unmeasured marker read as none', old: "hibernatedAt?.kind === 'measured' && (hibernatedAt.value === null ||", new: "(hibernatedAt?.kind !== 'measured' || hibernatedAt.value === null ||" },
+    { id: 'F23 no margin on the marker', old: 'hibernatedAt.value < episodeFrom - RENEWAL_LANE_PERIOD_MS', new: 'hibernatedAt.value < episodeFrom' },
     { id: 'F20 the re-measure in every state', old: "if (f.state === 'clearing' && f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(", new: "if (f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(" },
     { id: 'F11 the seal window a lane period short', old: 'return handoverAt >= episode - (STATE_DEADLINE_S.checkpointed * 1_000 + RENEWAL_LANE_PERIOD_MS);', new: 'return handoverAt >= episode - STATE_DEADLINE_S.checkpointed * 1_000;' },
   ],

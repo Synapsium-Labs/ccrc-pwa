@@ -156,7 +156,7 @@ const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Mo
     return same(g);
   },
   // A late proof (wave 356) is the one way out of `degraded` that is not a renewal: active and proven, and the lane settles the
-  // renewal item it raised for the stay, if one is still open (`settleItemsOf`).
+  // renewal item it raised for the stay, if one is still open (`itemsToSettle`).
   degraded: (g, e) => {
     if (e.kind === 'late-proof') return to(GEN_ACTIVE, 'active', ['settle-item']);
     if (e.kind === 'due' && e.cls === 'hard') return drain(g, 'hard');

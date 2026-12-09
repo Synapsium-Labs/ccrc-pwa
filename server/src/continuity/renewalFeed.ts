@@ -24,6 +24,7 @@ import type { GenAction, GenEvent } from './generationMachine.js';
 import { overlordFirst, type OverlordGenerationReading } from './renewalOrder.js';
 import type { SoftAnswer, SoftWait } from './softRenewal.js';
 import type { RenewalPrompt, RenewResult } from './sessionHost.js';
+import type { Reading } from './renewalDue.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
 
@@ -93,15 +94,28 @@ export interface FeedFacts {
    *  `clearing` episode began. Absent: not read, which feeds nothing. */
   readonly processStartedAt?: number | null;
   readonly episodeFrom?: number;
+  /** In `clearing` (wave 356 fix round 1, F1): the registry's hibernated marker time (`SessionRecord.hibernatedAt`), measured
+   *  `null` when the row carries no marker; unmeasured when the row was not read. Absent: not read, which feeds nothing. */
+  readonly hibernatedAt?: Reading<number | null>;
 }
 
 /** Did no try of this renewal end the session's conversation (wave 356)? `ccd hibernate --roll --fresh` always replaces the
  *  session's process, so a process that started at least one lane period before the `clearing` episode began is still the one
  *  the renewal would have ended, whatever answer was lost: an unreachable answer or a claim never answered, which the machine
- *  counts as after the first half. A process start that was not measured proves nothing. The margin keeps a fleet box clock a
- *  little behind the server's from reading a fresh process as an old one. */
-export function processKept(processStartedAt: number | null | undefined, episodeFrom: number | undefined): boolean {
-  return typeof processStartedAt === 'number' && episodeFrom !== undefined && processStartedAt <= episodeFrom - RENEWAL_LANE_PERIOD_MS;
+ *  counts as after the first half. A process start that was not measured proves nothing.
+ *
+ *  Unless the roll began (fix round 1, F1): ccd writes the hibernated marker before it stops the unit and kills the pane, so a
+ *  ccd that died between the two leaves the old process running with the marker written. A marker from the episode (or the
+ *  margin before it) therefore keeps the deadline's degrade and its item; only a marker read and found absent, or one older than
+ *  that, lets the kept process count. An unmeasured marker proves nothing, as an unmeasured process start does.
+ *
+ *  The clocks (m1): the process start and the marker are the FLEET box's epoch times, compared unconverted with the SERVER's
+ *  episode start. The margin of one lane period (30 s) assumes the two clocks agree to well within it; a fleet clock lagging by
+ *  more reads a restarted process as old, and a marker written in the episode as an earlier sleep. */
+export function processKept(processStartedAt: number | null | undefined, episodeFrom: number | undefined,
+  hibernatedAt?: Reading<number | null>): boolean {
+  return typeof processStartedAt === 'number' && episodeFrom !== undefined && processStartedAt <= episodeFrom - RENEWAL_LANE_PERIOD_MS
+    && hibernatedAt?.kind === 'measured' && (hibernatedAt.value === null || hibernatedAt.value < episodeFrom - RENEWAL_LANE_PERIOD_MS);
 }
 
 /** An event the feed stamped, before ordering. */
@@ -150,7 +164,7 @@ export function renewalFeed(f: FeedFacts): readonly GenEvent[] {
   }
   const events = stamped.filter((s) => beforeDeadline(s.at, f.deadlineAt)).sort((a, b) => a.at - b.at).map((s) => s.event);
   // Wave 356: at the clearing deadline the half is measured again, after every answer, so the deadline reads what it finds.
-  if (f.state === 'clearing' && f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(f.processStartedAt, f.episodeFrom)) {
+  if (f.state === 'clearing' && f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(f.processStartedAt, f.episodeFrom, f.hibernatedAt)) {
     events.push({ kind: 'host-kept' });
   }
   if (f.deadlineAt !== null && f.now >= f.deadlineAt) events.push({ kind: 'deadline' });
