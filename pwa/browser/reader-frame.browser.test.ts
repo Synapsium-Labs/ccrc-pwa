@@ -547,7 +547,32 @@ interface SessionOptions {
   readonly serviceWorkers?: 'allow';
   /** `docs`: the leaf loads first in a fresh tab, a Docs tab. Absent, it loads inside the console (`AppView.tab`). */
   readonly tab?: 'docs';
+  /** Install `FRAME_CLOCK` in every child frame: a case that must say where a slow start went. */
+  readonly frameClock?: true;
 }
+
+/** The reader frame's own clock (wave 123): its document's start, DOMContentLoaded, `load`, and each main-thread task of over
+ *  half a second, each logged to the console with its wall-clock time, so a frame the watchdog removed still leaves them in the
+ *  session's `logs`. Child frames only. */
+const FRAME_CLOCK = `(() => {
+  if (window.top === window) return;
+  const at = (t) => Math.round(performance.timeOrigin + t);
+  const say = (what, t) => console.log('ccrc-frame-clock ' + what + ' at ' + at(t));
+  say('start', performance.now());
+  document.addEventListener('DOMContentLoaded', () => say('dcl', performance.now()));
+  window.addEventListener('load', () => say('load', performance.now()));
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if (e.duration > 500) say('task of ' + Math.round(e.duration) + ' ms', e.startTime);
+    }).observe({ type: 'longtask', buffered: true });
+  } catch {}
+})()`;
+
+/** The frame clock's lines in `logs`, each as milliseconds after `from` (a wall-clock time). */
+const frameClockFrom = (logs: readonly string[], from: number): string[] => logs.flatMap((l) => {
+  const m = /ccrc-frame-clock (.+) at (\d+)$/.exec(l);
+  return m === null ? [] : [`${m[1]} at ${Number(m[2]) - Math.round(from)} ms`];
+});
 
 interface Session {
   readonly app: OpenedApp;
@@ -579,6 +604,7 @@ async function openSession(opts: SessionOptions = {}, using: Browser = browser):
   }
   await ctx.addCookies([{ ...COOKIE, url: server.origin }]);
   await ctx.addInitScript(hookScript(opts.hook ?? {}));
+  if (opts.frameClock === true) await ctx.addInitScript(FRAME_CLOCK);
   const apiHits: ApiHit[] = [];
   const logs: string[] = [];
   const responses: string[] = [];
@@ -1614,9 +1640,13 @@ describe('W8a reader frame in Chrome', () => {
     expect(images.reduce((n, [, b]) => n + sizeOf(b), 0), '30 images totalling the budget').toBe(READER_IMAGE_BUDGET_BYTES);
     expect(sniffRaster('png', images[0]?.[1] as Uint8Array)).toBe('match');
     const t0 = Date.now();
-    const { s, outcome } = await open('worst.md', { skin });
+    const { s, outcome } = await open('worst.md', { skin, frameClock: true });
     const wall = Date.now() - t0;
-    expect(outcome, 'ready inside the watchdog, not the fallback').toBe('ready');
+    // What a red says (wave 123): the library starts its watchdog right after it inserts the iframe, so the frame's own clock is
+    // read from that insertion. Measured on a shared box on 2026-12-09, one main-thread task in the frame ran 7.5 to 9.3 s.
+    const inserted = await s.page.evaluate(() => performance.timeOrigin + ((window as unknown as { __frames: { at: number }[] }).__frames.at(-1)?.at ?? NaN));
+    expect(outcome, `ready inside the watchdog, not the fallback; after ${wall} ms, the fallback's reasons ${JSON.stringify(fellBackFor(s.logs))}, `
+      + `the frame's clock from its insertion: ${frameClockFrom(s.logs, inserted).join(', ') || 'none'}`).toBe('ready');
     const m = await s.page.evaluate(() => {
       const mark = (n: string): number => performance.getEntriesByName(n).at(-1)?.startTime ?? NaN;
       const w = window as unknown as { __frames: { srcdoc: string }[]; __readyAts: number[] };
