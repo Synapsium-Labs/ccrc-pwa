@@ -271,6 +271,14 @@ export function strandedItemTitle(slug: string, sessionId: string, uuid: string)
   return `Programme ${slug} is still bound to an earlier conversation of ${sessionId} (${uuid})`;
 }
 
+/** Does the server's item for a binding left behind stand (D-9495, reviews G1 (b) and H2)? It does when an item with exactly
+ *  this title, raised by the server (`ccrc`, its raise event's actor), exists in ANY state: open, ticked, done, dismissed or
+ *  withdrawn, so a later pass, a restart or a dismiss never raises it again. An item the coordinator raised with the same title
+ *  never stands for it: the bound session cannot quiet the server's ask by raising a look-alike first. */
+export function strandedItemStands(items: readonly { readonly title: string; readonly origin: string | null }[], title: string): boolean {
+  return items.some((i) => i.origin === 'ccrc' && i.title === title);
+}
+
 /** The words of that item: why the binding was left behind and how the operator moves it (Hand over to the same session takes
  *  its current conversation, `incarnationRebindPolicy.ts#identityPathUuid`). `origin` is the policy's (`StrandedBinding`). */
 export function strandedItemWords(slug: string, sessionId: string, origin: 'unproven' | 'unrecorded'): { why: string; how: string[] } {

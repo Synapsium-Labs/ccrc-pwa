@@ -114,7 +114,7 @@ import { pendingDeadlineOf } from '../coord/overlordDesignation.js';
 import type { LadderLatchCause } from '../../../shared/overlord-ladder.js';
 import {
   actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalItemStanding, renewalPermit,
-  renewOwed, standingActs, STRANDED_ITEM_SOON_LABEL, strandedItemTitle, strandedItemWords, type ItemAbout, type ItemStanding, type PermitWait,
+  renewOwed, standingActs, STRANDED_ITEM_SOON_LABEL, strandedItemStands, strandedItemTitle, strandedItemWords, type ItemAbout, type ItemStanding, type PermitWait,
   type RenewalAct,
 } from './renewalFeed.js';
 
@@ -856,8 +856,8 @@ export function reboundLine(genId: number, r: SessionRebind, when: 'went-live' |
 
 /** The item for each binding a renewal's go-live left behind (D-9495, review G1 (b); `StrandedBinding`), raised on the
  *  programme itself in the coordinator's name, through the item writer the degraded renewal's item uses, by the server
- *  (`ccrc`). One per programme and bound conversation, ever: an item with its title in any state (open, ticked, dismissed)
- *  stands for it, so a later pass, a restart or a dismiss never raises it again, and a binding moved to another conversation
+ *  (`ccrc`). One per programme and bound conversation, ever: the server's item with its title in any state stands for it
+ *  (`renewalFeed.ts#strandedItemStands`; a look-alike the coordinator raised does not), so a later pass, a restart or a dismiss never raises it again, and a binding moved to another conversation
  *  that is left behind again raises its own. Answers a line for each item raised. */
 export function raiseStrandedItems(coord: Pick<GenerationsCoord, 'itemsTitledFrom' | 'raiseItem'>, r: SessionRebind, now: number): string[] {
   const d = r.decision;
@@ -867,7 +867,7 @@ export function raiseStrandedItems(coord: Pick<GenerationsCoord, 'itemsTitledFro
   const lines: string[] = [];
   for (const b of stranded) {
     const title = strandedItemTitle(b.slug, session, b.uuid);
-    if (coord.itemsTitledFrom(b.slug, session, title).length > 0) continue;
+    if (strandedItemStands(coord.itemsTitledFrom(b.slug, session, title), title)) continue;
     const words = strandedItemWords(b.slug, session, b.origin);
     coord.raiseItem({
       program: b.slug, runId: null, raisedBy: session, kind: 'do', title, why: words.why, how: words.how,

@@ -132,10 +132,13 @@ export function decideIncarnationRebind(input: {
     if (l.kind === 'unreadable') return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail };
     if (!l.renewal) return { kind: 'none', why: 'not-a-renewal' };
     if (l.incarnation === null) return { kind: 'none', why: 'no-lineage' };
-    // No binding on an earlier conversation, other than one of another row: nothing to move or leave behind, whatever the
-    // registry reads (so a pass that asks again, review A5, is quiet for every generation whose programme is not stuck).
-    if (!bound.some((b) => b.uuid !== null && b.uuid !== l.conversation && !l.otherRows.includes(b.uuid))) {
-      return { kind: 'none', why: 'not-in-lineage' };
+    // No binding on an earlier conversation, other than one of another row or one already on the registry's conversation:
+    // nothing to move or leave behind, before any refusal (so a pass that asks again, review A5, is quiet for every generation
+    // whose programme is not stuck). A binding on the registry's conversation is `current` even when the generation that went
+    // live lags the registry (review H1: a start report that never arrived, then a same-id Hand over to the registry's uuid).
+    const onRegistry = (b: SessionBinding): boolean => registry.kind === 'measured' && b.uuid === registry.uuid;
+    if (!bound.some((b) => b.uuid !== null && b.uuid !== l.conversation && !l.otherRows.includes(b.uuid) && !onRegistry(b))) {
+      return { kind: 'none', why: bound.some(onRegistry) ? 'current' : 'not-in-lineage' };
     }
   }
   // The operator's proof covers only the item's own programme (review A2): one not bound to the session has nothing to move,

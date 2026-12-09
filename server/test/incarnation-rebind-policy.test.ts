@@ -131,7 +131,16 @@ describe('decideIncarnationRebind (L1)', () => {
         .toMatchObject({ kind: 'refuse', why: 'registry-unmeasurable' });
       // A healthy renewed coordinator, already on the conversation that went live, strands nothing.
       expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound: [{ slug: 'prog-a', uuid: 'u-2' }], proof: lineage({ earlier: [] }) }))
-        .toEqual({ kind: 'none', why: 'not-in-lineage' });
+        .toEqual({ kind: 'none', why: 'current' });
+    });
+    it('a binding already on the registry\'s conversation is current before any refusal, though the generation that went live lags the registry (review H1)', () => {
+      // The registry reads u-3 (a start report that never arrived), the active generation's conversation is u-2, and a same-id
+      // Hand over bound the programme to u-3: nothing to move and nothing to refuse.
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-3'), bound: [{ slug: 'prog-a', uuid: 'u-3' }], proof: lineage({ earlier: ['u-1'] }) }))
+        .toEqual({ kind: 'none', why: 'current' });
+      // ...while a binding the lineage covers still refuses, as before.
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-3'), bound: [{ slug: 'prog-a', uuid: 'u-3' }, { slug: 'prog-b', uuid: 'u-1' }],
+        proof: lineage({ earlier: ['u-1'] }) })).toMatchObject({ kind: 'refuse', why: 'registry-names-another-conversation' });
     });
     it('a start that is no renewal, or carries no incarnation, moves nothing whatever the registry reads', () => {
       for (const registry of [reg('u-2'), { kind: 'unmeasured' as const, detail: 'd' }, { kind: 'absent' as const }]) {

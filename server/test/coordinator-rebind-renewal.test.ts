@@ -13,7 +13,7 @@ import { generationsPass, type EmptyTries, type GenerationsDeps, type RegistryFa
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
 import { mintInTx } from '../src/coord/programmeLifecycleStore.js';
 import { degradedItemTitle } from '../src/continuity/renewalActs.js';
-import { RENEWAL_ITEM_SOON_LABEL, STRANDED_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
+import { RENEWAL_ITEM_SOON_LABEL, STRANDED_ITEM_SOON_LABEL, strandedItemStands, strandedItemTitle } from '../src/continuity/renewalFeed.js';
 import { snapshotFactsJson } from '../src/continuity/card.js';
 import type { CardFacts } from '../../shared/continuity-card.js';
 import { fakeTime, FAKE_T0, type FakeTime } from './fakeTime.js';
@@ -518,5 +518,47 @@ describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a
     for (let i = 0; i < 3; i += 1) reused.pass();
     expect(reused.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
     expect(strandedItems(reused)).toEqual([]);
+  });
+});
+
+// Review round 5 (H1, H2).
+describe('H1, H2: a lagging generation is quiet, and only the server\'s own item stands for a binding left behind', () => {
+  const U3 = '33333333-3333-4333-8333-333333333333';
+  const itemsTitled = (l: Lane, title: string) => l.s.db.prepare('SELECT id FROM operator_items WHERE title = ? ORDER BY id').all(title) as { id: number }[];
+
+  it('H1 (round 4\'s probe case 5): a binding already on the registry\'s conversation, ahead of the active generation, logs nothing and raises nothing', () => {
+    const l = lane();
+    l.start('startup', U1); proveGeneration(l, U1);
+    renew(l, U2); proveGeneration(l, U2); l.pass();
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U2 });
+    // A new conversation U3 whose start report never arrived; the operator handed the programme to the same id's current one.
+    l.registry[0] = { ...l.registry[0]!, uuid: U3 };
+    l.s.db.prepare("UPDATE programs SET coordinatorUuid = ? WHERE slug = 'prog-a'").run(U3);
+    const before = l.logs.length;
+    for (let i = 0; i < 5; i += 1) { l.t.advance(60_000); l.pass(); }
+    expect(l.logs.slice(before).filter((x) => /rebound|went live|is live|still bound/.test(x))).toEqual([]);
+    expect(l.s.db.prepare('SELECT COUNT(*) AS n FROM operator_items').get()).toEqual({ n: 0 });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U3 });
+  });
+
+  it('H2: a look-alike the coordinator raised first never stands for the server\'s item, which is raised once', () => {
+    const l = lane();
+    l.start('startup', U1); l.pass();
+    l.s.db.prepare("UPDATE continuity_generations SET state = 'active', proven = 1, walk = NULL WHERE id = ?").run(l.gen().id);
+    const title = strandedItemTitle('prog-a', COORD, U1);
+    l.s.raiseItem({ program: 'prog-a', runId: null, raisedBy: COORD, kind: 'do', title, why: 'w', how: ['h'], options: null,
+      neededBy: 'soon', soonLabel: STRANDED_ITEM_SOON_LABEL, secretSlot: null, operatorClass: 'O5' }, l.t.ports.clock.wall(), 'coordinator');
+    renew(l, U2); proveGeneration(l, U2);
+    l.pass(); l.pass();
+    const items = itemsTitled(l, title);
+    expect(items).toHaveLength(2);
+    expect(items.map((i) => l.s.raiseOriginOf(i.id))).toEqual(['coordinator', 'ccrc']);
+  });
+
+  it('H2: strandedItemStands is the server\'s item with the exact title, in any state', () => {
+    const t = 'Programme prog-a is still bound to an earlier conversation of lane-a (u-1)';
+    expect(strandedItemStands([{ title: t, origin: 'ccrc' }], t)).toBe(true);
+    expect(strandedItemStands([{ title: t, origin: 'coordinator' }, { title: t, origin: null }], t)).toBe(false);
+    expect(strandedItemStands([{ title: `${t} more`, origin: 'ccrc' }], t)).toBe(false);
   });
 });
