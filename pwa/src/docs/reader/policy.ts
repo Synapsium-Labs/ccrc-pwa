@@ -12,7 +12,7 @@
 import { DOCS_PARSE_BUDGET_MS } from '../../lib/markdownLimits';
 import { utf8ByteLength } from '../../lib/markdownGuard';
 import {
-  READER_COPY_WRITE_MAX_BYTES, READER_DOC_KEY_MAX_UNITS, READER_LAB_DRAW_WATCHDOG_MS, READER_STORE_PREFIX,
+  READER_BOOT_ALLOWANCE_MS, READER_COPY_WRITE_MAX_BYTES, READER_DOC_KEY_MAX_UNITS, READER_LAB_DRAW_WATCHDOG_MS, READER_STORE_PREFIX,
 } from '../../lib/readerLimits';
 import { docLinkTarget } from '../docLinkTarget';
 import type { DocLinkContextValue } from '../DocLink';
@@ -230,11 +230,12 @@ export function readerPrefsOf(
   return palette === undefined ? { theme: 'auto' } : { theme: palette.mode };
 }
 
-/** The frame's start watchdog for a document of `bytes` UTF-8 bytes: the Docs parse budget, with no allowance for
- *  Mermaid: `ready` waits for it neither on request (the W8a plan's refinement (c)) nor after `ready` (the library 1.1
- *  take-up plan, refinement (c)). */
+/** The frame's start watchdog for a document of `bytes` UTF-8 bytes: the frame's boot allowance (`READER_BOOT_ALLOWANCE_MS`)
+ *  plus the Docs parse budget (D-9512, wave 123). The budget scales with the bytes; the allowance is the frame's own start,
+ *  a fixed cost the budget never counted. No allowance for Mermaid: `ready` waits for it neither on request (the W8a plan's
+ *  refinement (c)) nor after `ready` (the library 1.1 take-up plan, refinement (c)). */
 export function readerWatchdogMs(bytes: number): number {
-  return DOCS_PARSE_BUDGET_MS(bytes);
+  return READER_BOOT_ALLOWANCE_MS + DOCS_PARSE_BUDGET_MS(bytes);
 }
 
 /** Who mounts (the reader lab plan, refinement (k)): no profile is the Docs reader; `lab-draw` is the reader lab's timed

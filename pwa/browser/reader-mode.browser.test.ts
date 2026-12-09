@@ -186,7 +186,8 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
   const page = opened.page;
   // Ready, or the reader's fallback (wave 123). A fallback removes the iframe, so a wait for the iframe alone ran its whole 90 s
   // and said nothing; under load 1 open in 20 fell back on the library's start watchdog (2 s for this page, from the iframe's
-  // insertion; its frame's first task alone ran 1.7 s), so a fallback now fails at once and names the library's reason.
+  // insertion; its frame's first task alone ran 1.7 s), so a fallback now fails at once and names the library's reason. Since
+  // D-9512 the watchdog adds the frame's boot allowance (5 s for this page, 2026-12-09).
   const outcome = await page.waitForFunction((note) => ([...document.querySelectorAll('.doc-plain-note')].some((n) => n.textContent === note) ? 'fallback'
     : document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null ? 'ready' : null),
   READER_FALLBACK_NOTE, { timeout: 90_000 }).then((h) => h.jsonValue(), async (e: unknown) => {

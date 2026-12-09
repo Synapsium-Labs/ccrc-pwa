@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRIDGE_LIMITS } from '@synapsium-labs/pinax-lib/frame';
 import { DOC_SECTION_SLUGS } from '../../shared/docs';
 import { DOCS_PARSE_BUDGET_MS } from '../src/lib/markdownLimits';
-import { READER_COPY_WRITE_MAX_BYTES, READER_LAB_DRAW_WATCHDOG_MS } from '../src/lib/readerLimits';
+import { READER_BOOT_ALLOWANCE_MS, READER_COPY_WRITE_MAX_BYTES, READER_LAB_DRAW_WATCHDOG_MS } from '../src/lib/readerLimits';
 import { enumerablePageStorage } from '../src/lib/storage';
 import { replaceFragment } from '../src/lib/router';
 import type { DocLinkContextValue } from '../src/docs/DocLink';
@@ -250,8 +250,12 @@ describe('readerPrefsOf', () => {
 });
 
 describe('readerWatchdogMs', () => {
-  it('the watchdog equals DOCS_PARSE_BUDGET_MS at 0, 65536 and 524288 bytes', () => {
-    for (const bytes of [0, 65536, 524288]) expect(readerWatchdogMs(bytes)).toBe(DOCS_PARSE_BUDGET_MS(bytes));
+  // D-9512 (wave 123, call 4570): the frame's boot allowance plus the Docs parse budget. The allowance is pinned by value, so
+  // neither a watchdog without it nor an allowance of nothing passes.
+  it('the watchdog is the frame\'s boot allowance plus DOCS_PARSE_BUDGET_MS at 0, 65536 and 524288 bytes', () => {
+    expect(READER_BOOT_ALLOWANCE_MS).toBe(3000);
+    expect([0, 65536, 524288].map(readerWatchdogMs)).toEqual([5000, 6000, 13000]);
+    for (const bytes of [0, 65536, 524288]) expect(readerWatchdogMs(bytes)).toBe(READER_BOOT_ALLOWANCE_MS + DOCS_PARSE_BUDGET_MS(bytes));
   });
 });
 

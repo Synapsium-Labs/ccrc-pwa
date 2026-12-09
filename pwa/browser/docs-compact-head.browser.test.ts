@@ -185,7 +185,8 @@ async function openView(view: View, tree = COMMITTED_TREE, leaf = NAME, contentC
 
 /** A context at `view` with the leaf open and the reader up. Throws when the reader fell back to the plain view or never
  *  came up: the figure is about the reader page. One re-open on a fallback, D-7958: the reader's start watchdog (2 s for a
- *  small document) can pass on a loaded runner, so a `fallback` re-navigates the same page once, and says so on the
+ *  small document then; 5 s since D-9512 added the frame's boot allowance, 2026-12-09) can pass on a loaded runner, so a
+ *  `fallback` re-navigates the same page once, and says so on the
  *  console; a second `fallback`, a timeout and every other outcome throw as before. */
 async function openLeaf(view: View, tree = COMMITTED_TREE, leaf = NAME, doc = DOC, origin = server!.origin, section: DocSectionSlug = SECTION): Promise<OpenedApp> {
   const app = await openView(view, tree, leaf, 'markdown', doc, section);
