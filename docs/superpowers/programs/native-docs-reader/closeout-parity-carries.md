@@ -220,6 +220,15 @@ Each file alone through the fleet test wrapper, two workers, foreground, on the 
 - Compile checks: the console (`pwa`, `tsc --noEmit`), the server, and the server's tests (`test/tsconfig.tests.json`, once the
   agent package's dependencies were installed in this worktree; before that, its 8 errors were all in that package): no errors.
 
+Fix round 1, the same way, on the round's code commit:
+
+- pwa: `docs-md-parts-comments` 83, `print-comments` 51, `render-tree` 37, `docs-settings` 6, `docs-md-parts` 47,
+  `docs-md-parts-blocks` 45, `docs-md-parts-fuzz` 2, `print-plain-budget` 6, `print-tree` 18, `docs-print` 65,
+  `docs-markdown-parts-fallback` 5, `reader-render-job` 25: all passed. `reader-render-job`'s first run timed out one case at
+  5 s at a load of about 22; that case took 581 ms alone, and two runs alone passed 25 of 25.
+- server: `docs-tracker` 156, `ci-ledger-guard` 32, `deviation-refs` 35 (after one fetch): all passed.
+- The console's compile check exits 0.
+
 ## For the ledger
 
 Corrections of merged notes, which are never edited:
