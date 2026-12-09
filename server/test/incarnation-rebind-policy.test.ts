@@ -5,11 +5,11 @@ import path from 'node:path';
 import { openCoordDb, tx } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import * as lifecycle from '../src/coord/programmeLifecycleStore.js';
-import { decideIncarnationRebind, identityPathUuid, tickRebindVerdict, type GenerationLineage, type RebindProof } from '../src/coord/incarnationRebindPolicy.js';
+import { decideIncarnationRebind, identityPathUuid, STRANDED_ITEM_OF, STRANDED_ORIGINS, tickRebindVerdict, type GenerationLineage, type RebindProof, type RegistryRowRead } from '../src/coord/incarnationRebindPolicy.js';
 import { renewalItemGenerationOf, renewalItemPrefix, strandedRaisesAt } from '../src/continuity/renewalFeed.js';
 import { provesConversation } from '../src/continuity/generationMachine.js';
 import { GENERATION_STATES } from '../../shared/continuity.js';
-import { RENEWAL_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
+import { RENEWAL_ITEM_SOON_LABEL, STRANDED_ITEM_SOON_LABEL, strandedItemOf, strandedItemTitle, UNCHECKED_ITEM_SOON_LABEL, uncheckedItemTitle } from '../src/continuity/renewalFeed.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 afterEach(removeTmpFixtures);
@@ -103,8 +103,9 @@ describe('decideIncarnationRebind (L1)', () => {
       .toEqual({ kind: 'none', why: 'current' });
   });
   describe('a proven generation (review A1)', () => {
-    const lineage = (o: Partial<Extract<GenerationLineage, { kind: 'read' }>> = {}): RebindProof =>
-      ({ kind: 'proven-generation', lineage: { kind: 'read', conversation: 'u-2', ownRead: true, incarnation: 'inc-1', earlier: ['u-1'], unproven: [], otherRows: [], ...o } });
+    const ROW: RegistryRowRead = { kind: 'measured', incarnation: 'inc-1', otherRows: [] };
+    const lineage = (o: Partial<Extract<GenerationLineage, { kind: 'read' }>> = {}, registryRow: RegistryRowRead = ROW): RebindProof =>
+      ({ kind: 'proven-generation', lineage: { kind: 'read', conversation: 'u-2', ownRead: true, incarnation: 'inc-1', earlier: ['u-1'], unproven: [], otherRows: [], ...o }, registryRow });
     it('moves only a binding on an earlier conversation of the same incarnation, to the conversation the registry names', () => {
       expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: lineage({ earlier: ['u-0', 'u-1'] }) }))
         .toEqual({ kind: 'rebind', toUuid: 'u-2', moves: [{ slug: 'prog-a', fromUuid: 'u-1' }] });
@@ -150,8 +151,11 @@ describe('decideIncarnationRebind (L1)', () => {
         .toEqual({ kind: 'none', why: 'no-lineage', stranded: [{ slug: 'prog-a', uuid: 'u-1', origin: 'no-incarnation' }] });
       // A binding of another row is never stranded where the row is known, read or not.
       expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound: [{ slug: 'prog-a', uuid: 'u-1' }, { slug: 'prog-b', uuid: 'u-0' }],
-        proof: lineage({ ownRead: false, earlier: [], otherRows: ['u-0'] }) }))
+        proof: lineage({ ownRead: false, otherRows: ['u-0'] }) }))
         .toEqual({ kind: 'none', why: 'own-card-unread', stranded: [{ slug: 'prog-a', uuid: 'u-1', origin: 'own-card-unread' }] });
+      // A binding no generation of this row records is not shown to be this row's: its origin is `unrecorded` (the neutral item).
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: lineage({ ownRead: false, earlier: [] }) }))
+        .toEqual({ kind: 'none', why: 'own-card-unread', stranded: [{ slug: 'prog-a', uuid: 'u-1', origin: 'unrecorded' }] });
       // Not confirmed: the registry's own refusal, and nothing stranded.
       for (const proof of [lineage({ ownRead: false }), lineage({ incarnation: null })]) {
         expect(decideIncarnationRebind({ session: 'lane-a', registry: { kind: 'unmeasured', detail: 'd' }, bound, proof })).toEqual({ kind: 'refuse', why: 'registry-unmeasurable', detail: 'd' });
@@ -171,13 +175,68 @@ describe('decideIncarnationRebind (L1)', () => {
         .toMatchObject({ kind: 'refuse', why: 'registry-unmeasurable' });
     });
     it('an unreadable lineage refuses in its own word, not as the registry\'s, and strands a binding off the measured registry', () => {
-      const unreadable: RebindProof = { kind: 'proven-generation', lineage: { kind: 'unreadable', detail: 'd' } };
+      const unreadable: RebindProof = { kind: 'proven-generation', lineage: { kind: 'unreadable', detail: 'd' }, registryRow: ROW };
       expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: unreadable }))
         .toEqual({ kind: 'refuse', why: 'lineage-unreadable', detail: 'd', stranded: [{ slug: 'prog-a', uuid: 'u-1', origin: 'lineage-unreadable' }] });
       expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-1'), bound, proof: unreadable }))
         .toEqual({ kind: 'refuse', why: 'lineage-unreadable', detail: 'd' });
       expect(decideIncarnationRebind({ session: 'lane-a', registry: { kind: 'unmeasured', detail: 'e' }, bound, proof: unreadable }))
         .toEqual({ kind: 'refuse', why: 'lineage-unreadable', detail: 'd' });
+    });
+    // The coordinator's security review's ruling: the Hand over item only for a binding shown to be of the row the registry holds now; a
+    // neutral one otherwise; and never a conversation another row recorded, read by the registry row's CURRENT incarnation.
+    it('a null incarnation or an unreadable lineage never strands a conversation that a generation of another row than the registry\'s current one recorded', () => {
+      const other: RegistryRowRead = { kind: 'measured', incarnation: 'inc-1', otherRows: ['u-1'] };
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: lineage({ incarnation: null, earlier: [] }, other) }))
+        .toEqual({ kind: 'none', why: 'no-lineage' });
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound,
+        proof: { kind: 'proven-generation', lineage: { kind: 'unreadable', detail: 'd' }, registryRow: other } }))
+        .toEqual({ kind: 'refuse', why: 'lineage-unreadable', detail: 'd' });
+      // The same exclusion on the read paths, whatever the generation's own incarnation says.
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: lineage({ earlier: [], unproven: ['u-1'] }, other) }))
+        .toEqual({ kind: 'none', why: 'not-in-lineage' });
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: lineage({ ownRead: false }, other) }))
+        .toEqual({ kind: 'none', why: 'own-card-unread' });
+    });
+    it('nothing is stranded while the registry row\'s current incarnation is unmeasured: a later listed pass asks again', () => {
+      const unmeasured: RegistryRowRead = { kind: 'unmeasured', detail: 'u' };
+      for (const proof of [lineage({ incarnation: null, earlier: [] }, unmeasured), lineage({ ownRead: false }, unmeasured),
+        lineage({ earlier: [], unproven: ['u-1'] }, unmeasured), lineage({ earlier: [] }, unmeasured)]) {
+        expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof })).not.toHaveProperty('stranded');
+      }
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound,
+        proof: { kind: 'proven-generation', lineage: { kind: 'unreadable', detail: 'd' }, registryRow: unmeasured } }))
+        .toEqual({ kind: 'refuse', why: 'lineage-unreadable', detail: 'd' });
+      // A move is not held by it: only the stranding waits.
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: lineage({}, unmeasured) }))
+        .toEqual({ kind: 'rebind', toUuid: 'u-2', moves: [{ slug: 'prog-a', fromUuid: 'u-1' }] });
+    });
+    it('a same-row origin only when the generation\'s row is the registry row\'s current one; otherwise the neutral origin', () => {
+      const moved: RegistryRowRead = { kind: 'measured', incarnation: 'inc-9', otherRows: [] };
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: lineage({ earlier: [], unproven: ['u-1'] }, moved) }))
+        .toEqual({ kind: 'none', why: 'not-in-lineage', stranded: [{ slug: 'prog-a', uuid: 'u-1', origin: 'unrecorded' }] });
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: lineage({ ownRead: false }, moved) }))
+        .toEqual({ kind: 'none', why: 'own-card-unread', stranded: [{ slug: 'prog-a', uuid: 'u-1', origin: 'unrecorded' }] });
+      const none: RegistryRowRead = { kind: 'measured', incarnation: null, otherRows: [] };
+      expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: lineage({ earlier: [], unproven: ['u-1'] }, none) }))
+        .toEqual({ kind: 'none', why: 'not-in-lineage', stranded: [{ slug: 'prog-a', uuid: 'u-1', origin: 'unrecorded' }] });
+    });
+    it('the Hand over item is only the same-row origins\'; the neutral item recommends no Hand over', () => {
+      expect(Object.entries(STRANDED_ITEM_OF).filter(([, k]) => k === 'hand-over').map(([o]) => o).sort()).toEqual(['own-card-unread', 'unproven']);
+      for (const origin of STRANDED_ORIGINS) {
+        const item = strandedItemOf('prog-a', 'lane-a', 'u-1', origin);
+        const text = [item.title, item.why, ...item.how].join(' ');
+        if (STRANDED_ITEM_OF[origin] === 'hand-over') {
+          expect(item).toMatchObject({ title: strandedItemTitle('prog-a', 'lane-a', 'u-1'), soonLabel: STRANDED_ITEM_SOON_LABEL });
+          expect(text).toContain('Hand over');
+        } else {
+          expect(item).toMatchObject({ title: uncheckedItemTitle('prog-a', 'lane-a', 'u-1'), soonLabel: UNCHECKED_ITEM_SOON_LABEL });
+          expect(text, origin).not.toMatch(/hand (it )?over|hand-over|handover/i);
+          expect(text).toContain('prog-a');
+          expect(text).toContain('lane-a');
+          expect(text).toContain('could not check which workspace');
+        }
+      }
     });
   });
 });

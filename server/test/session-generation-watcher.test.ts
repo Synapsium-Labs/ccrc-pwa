@@ -11,6 +11,8 @@ import { loadConfig } from '../src/config.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { MintInput } from '../src/continuity/continuityStore.js';
+import type { RegistryReading } from '../src/coord/store.js';
+import type { SessionRecord } from '../src/registry.js';
 import { usageSidecarPath } from '../src/usage.js';
 import { RENEWAL_LANE_PERIOD_MS } from '../../shared/continuity.js';
 import { DEFAULT_TEST_ROSTER, seedRoster, testDeps } from './helpers.js';
@@ -96,6 +98,37 @@ describe('the watcher keeps the lane-judged headroom for the fleet assembly (wav
       } finally { gens.mockRestore(); }
       expect(calls, 'the lane read the generations and threw').toBeGreaterThan(0);
       expect(w.currentGenerationHeadroom().size).toBe(0);
+    });
+  });
+});
+
+// D-9495, the security review's ruling: the go-live rebind strands a binding only after it excludes every conversation that
+// another row of the session recorded, read by the registry row's CURRENT incarnation. The watcher reads that incarnation
+// (`$REG/<id>.generation`) for each session with a live generation that holds a programme binding, and hands it to the lane;
+// a session that holds none is not read, and reads `unmeasured`, which strands nothing.
+describe('the generations lane is handed the registry row\'s current incarnation for a bound session (D-9495)', () => {
+  const INC = 'cccccccc-0000-4000-8000-000000000001';
+  const UUID = '11111111-2222-3333-4444-555555555555';
+  const rec = (uuid: string): SessionRecord =>
+    ({ id: ID, uuid, wrapper: 'lane-a', unmeasured: [], child: { kind: 'none' }, route: null } as unknown as SessionRecord);
+  const readingOf = async (w: FleetWatcher, coord: CoordStore): Promise<RegistryReading | undefined> => {
+    let reading: RegistryReading | undefined;
+    const spy = vi.spyOn(coord, 'retryGoLiveRebind').mockImplementation((_id, registryOf) => { reading = registryOf(ID); return null; });
+    try { await w.sweepGenerations([rec(UUID)], Date.now()); } finally { spy.mockRestore(); }
+    return reading;
+  };
+
+  it('a bound session\'s incarnation is read and handed on; an unbound one is not read', async () => {
+    await withGeneration(async (w, { coord, registryDir }) => {
+      writeFileSync(path.join(registryDir, `${ID}.generation`), INC);
+      expect((await readingOf(w, coord))?.incarnation).toMatchObject({ kind: 'unmeasured' });
+    });
+    await withGeneration(async (w, { coord, registryDir }) => {
+      writeFileSync(path.join(registryDir, `${ID}.generation`), INC);
+      const started = coord.startProgramme({ slug: 'prog-a', title: 'P', actor: { kind: 'operator', id: 'unmeasured' }, why: 'fixture',
+        coordinator: { session: ID, uuid: UUID } }, 1);
+      expect(started.ok).toBe(true);
+      expect(await readingOf(w, coord)).toEqual({ uuid: { kind: 'measured', uuid: UUID }, incarnation: { kind: 'measured', incarnation: INC } });
     });
   });
 });

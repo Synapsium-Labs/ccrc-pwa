@@ -13,7 +13,7 @@ import { generationsPass, type EmptyTries, type GenerationsDeps, type RegistryFa
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
 import { mintInTx } from '../src/coord/programmeLifecycleStore.js';
 import { degradedItemTitle } from '../src/continuity/renewalActs.js';
-import { RENEWAL_ITEM_SOON_LABEL, STRANDED_ITEM_SOON_LABEL, strandedItemStands, strandedItemTitle } from '../src/continuity/renewalFeed.js';
+import { RENEWAL_ITEM_SOON_LABEL, STRANDED_ITEM_SOON_LABEL, UNCHECKED_ITEM_SOON_LABEL, uncheckedItemTitle, strandedItemStands, strandedItemTitle } from '../src/continuity/renewalFeed.js';
 import { snapshotFactsJson } from '../src/continuity/card.js';
 import type { CardFacts } from '../../shared/continuity-card.js';
 import { fakeTime, FAKE_T0, type FakeTime } from './fakeTime.js';
@@ -63,7 +63,7 @@ function lane(memo?: Set<string>): Lane {
   s.db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt) VALUES ('prog-a', 1, 2, 'project-a', 'working', ?, 1)").run(COORD);
   s.setLaneArm(CONTINUITY_LANE, 'live', 1);
   const logs: string[] = [];
-  const registry: RegistryFacts[] = [{ id: COORD, uuid: U1, lane: 'lane-a', child: { kind: 'none' } }];
+  const registry: RegistryFacts[] = [{ id: COORD, uuid: U1, lane: 'lane-a', child: { kind: 'none' }, incarnation: { kind: 'measured', incarnation: INC } }];
   const retried = new Set<number>();
   const emptyTries: EmptyTries = new Map();
   const deps = (): GenerationsDeps => ({ coord: s, clock: t.ports.clock, entropy: t.ports.entropy, proc: 'p1', log: (l) => logs.push(l),
@@ -508,6 +508,9 @@ describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a
     l.pass();
     l.s.db.prepare("UPDATE continuity_generations SET state = 'degraded', walk = NULL, deadlineAt = NULL WHERE id = ?").run(l.gen().id);
   };
+  const uncheckedItems = (l: Lane) => l.s.db.prepare(
+    "SELECT id, title, why, how FROM operator_items WHERE soonLabel = ? ORDER BY id",
+  ).all(UNCHECKED_ITEM_SOON_LABEL) as { id: number; title: string; why: string; how: string }[];
   const strandedItems = (l: Lane) => l.s.db.prepare(
     "SELECT id, program, raisedBy, kind, title, why, how, soonLabel, state FROM operator_items WHERE soonLabel = ? ORDER BY id",
   ).all(STRANDED_ITEM_SOON_LABEL) as { id: number; program: string; raisedBy: string; kind: string; title: string; why: string; soonLabel: string; state: string }[];
@@ -643,8 +646,10 @@ describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a
     l.start('startup', U1); proveGeneration(l, U1);
     renew(l, U2); proveGeneration(l, U2);
     expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: 'u-foreign' });
-    const items = strandedItems(l);
-    expect(items.map((i) => i.title)).toEqual([`Programme prog-a is still bound to an earlier conversation of ${COORD} (u-foreign)`]);
+    // Not shown to be this workspace's: the neutral item, never the Hand over one (the security review's ruling).
+    expect(strandedItems(l)).toEqual([]);
+    const items = uncheckedItems(l);
+    expect(items.map((i) => i.title)).toEqual([uncheckedItemTitle('prog-a', COORD, 'u-foreign')]);
     expect(items[0]!.why).toContain('no generation of its workspace records');
   });
 
@@ -656,7 +661,8 @@ describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a
     renew(before, U2); proveGeneration(before, U2);
     expect(outcomeOf(before, 1)).toBe('renewed');
     expect(before.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
-    expect(strandedItems(before).map((i) => i.title)).toEqual([`Programme prog-a is still bound to an earlier conversation of ${COORD} (${U1})`]);
+    expect(strandedItems(before)).toEqual([]);
+    expect(uncheckedItems(before).map((i) => i.title)).toEqual([uncheckedItemTitle('prog-a', COORD, U1)]);
     // The renewed generation itself recorded none: it has no lineage at all, and the go-live says so.
     const after = lane();
     after.start('startup', U1); proveGeneration(after, U1);
@@ -664,10 +670,44 @@ describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a
     expect(outcomeOf(after, 1)).toBe('renewed');
     expect(after.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
     expect(after.logs.some((x) => x.includes(`generation ${after.gen().id} went live`) && x.includes('no-lineage'))).toBe(true);
-    // Never a silent lockout. The item says why; another row cannot be told apart without an incarnation.
-    const items = strandedItems(after);
-    expect(items.map((i) => i.title)).toEqual([`Programme prog-a is still bound to an earlier conversation of ${COORD} (${U1})`]);
+    // Never a silent lockout, and never a Hand over the server cannot vouch for: the neutral item asks the operator to check.
+    expect(strandedItems(after)).toEqual([]);
+    const items = uncheckedItems(after);
+    expect(items.map((i) => i.title)).toEqual([uncheckedItemTitle('prog-a', COORD, U1)]);
     expect(items[0]!.why).toContain('recorded no workspace incarnation');
+    expect(items[0]!.why).toContain('could not check which workspace');
+  });
+
+  it('a start with no row incarnation never raises an item for a conversation another row recorded, read by the registry row\'s current incarnation', () => {
+    // The bound conversation U1 was recorded under the workspace's old row; the row was removed and added again under the same
+    // id (the registry now reads INC), and the new conversation's start recorded no incarnation. Without the registry's
+    // incarnation, U1 could not be told from this row's: it would be put to the operator, who could hand the programme on.
+    const OLD = 'aaaaaaaa-0000-4000-8000-0000000000ff';
+    const l = lane();
+    l.start('startup', U1, OLD); proveGeneration(l, U1);
+    renew(l, U2, null); proveGeneration(l, U2);
+    for (let i = 0; i < 3; i += 1) l.pass();
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    expect(strandedItems(l)).toEqual([]);
+    expect(uncheckedItems(l)).toEqual([]);
+    // The control: the same conversation recorded under the row the registry holds now raises the neutral item.
+    const ctl = lane();
+    ctl.start('startup', U1, INC); proveGeneration(ctl, U1);
+    renew(ctl, U2, null); proveGeneration(ctl, U2);
+    expect(uncheckedItems(ctl).map((i) => i.title)).toEqual([uncheckedItemTitle('prog-a', COORD, U1)]);
+  });
+
+  it('nothing is raised while the registry row\'s incarnation was not read; the first pass that reads it raises the item', () => {
+    const l = lane();
+    l.registry[0] = { id: COORD, uuid: U1, lane: 'lane-a', child: { kind: 'none' } };
+    l.start('startup', U1); proveGeneration(l, U1);
+    renew(l, U2); l.pass(); proveGeneration(l, U2);
+    l.s.db.prepare("UPDATE programs SET coordinatorUuid = 'u-foreign' WHERE slug = 'prog-a'").run();
+    for (let i = 0; i < 3; i += 1) l.pass();
+    expect(uncheckedItems(l)).toEqual([]);
+    l.registry[0] = { ...l.registry[0]!, incarnation: { kind: 'measured', incarnation: INC } };
+    l.pass();
+    expect(uncheckedItems(l).map((i) => i.title)).toEqual([uncheckedItemTitle('prog-a', COORD, 'u-foreign')]);
   });
 
   it('a lineage that cannot be read moves nothing, and a binding off the registry\'s conversation raises its item', () => {
@@ -681,9 +721,23 @@ describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a
     l.pass();
     expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
     expect(l.logs.some((x) => x.includes('was not rebound (lineage-unreadable'))).toBe(true);
-    const items = strandedItems(l);
-    expect(items.map((i) => i.title)).toEqual([`Programme prog-a is still bound to an earlier conversation of ${COORD} (${U1})`]);
+    expect(strandedItems(l)).toEqual([]);
+    const items = uncheckedItems(l);
+    expect(items.map((i) => i.title)).toEqual([uncheckedItemTitle('prog-a', COORD, U1)]);
     expect(items[0]!.why).toContain('could not be read');
+  });
+
+  it('an unreadable lineage never raises an item for a conversation another row recorded', () => {
+    const OLD = 'aaaaaaaa-0000-4000-8000-0000000000ff';
+    const l = lane();
+    l.start('startup', U1, OLD); proveGeneration(l, U1);
+    renew(l, U2); proveGeneration(l, U2);
+    l.s.db.prepare("UPDATE continuity_starts SET uuid = '' WHERE id = (SELECT startId FROM continuity_generations WHERE id = ?)").run(l.gen().id);
+    for (let i = 0; i < 3; i += 1) l.pass();
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    expect(l.logs.some((x) => x.includes('was not rebound (lineage-unreadable'))).toBe(true);
+    expect(strandedItems(l)).toEqual([]);
+    expect(uncheckedItems(l)).toEqual([]);
   });
 
   it('a healthy renewed coordinator, and a binding of another row, raise no item over many passes', () => {
