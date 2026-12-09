@@ -104,6 +104,53 @@ describe('tracker: the template checker', () => {
     }
   });
 
+  // Wave 124 (ticket `x2-fu-tracker-template-pattern-probe`, review 5524 F7, the coordinator's call 4551): what the template alone
+  // decides, Save decides. A placeholder after a percent sign, `%` or `%5`, completes an escape whatever the capture, so such a rule
+  // filled links the frame drops (`%5` and `c12` make an encoded backslash) or links no capture meant (`%` and `41`). Red on main.
+  it.each([
+    ['a placeholder after `%5`', 'https://tracker.example/a%5{1}'],
+    ['a placeholder after `%`', 'https://tracker.example/%{0}'],
+    ['in the query', 'https://tracker.example/find?id=%{1}'],
+    ['in the fragment, after another placeholder', 'https://tracker.example/{1}#%5{2}'],
+    ['two placeholders after one percent sign', 'https://tracker.example/x%{1}{2}'],
+  ])('tracker: a placeholder after a percent sign refused (%s)', (_label, template) => {
+    expect(checkTrackerRule(rule({ template }))).toEqual({ ok: false, why: 'template-percent' });
+  });
+
+  it('tracker: CONTROL, a percent escape the template completes itself, or a percent sign after a placeholder, is accepted', () => {
+    for (const template of ['https://tracker.example/a%25{1}', 'https://tracker.example/%20/{1}', 'https://tracker.example/{1}%20x', 'https://tracker.example/%5Fa/{1}']) {
+      expect(checkTrackerRule(rule({ template })), template).toEqual({ ok: true });
+    }
+  });
+
+  it('tracker: a stored rule Save now refuses for a percent sign is skipped whole by the tracker job; the settings read and the other rules are unharmed', () => {
+    // Until wave 124 this rule drew `…/%41` for the item 41 (a link the frame drew), so it drew links for some captures; it draws none now.
+    const percent = rule({ name: 'percent', pattern: '([0-9]+)', template: 'https://tracker.example/%{1}' });
+    const other = rule({ name: 'other', pattern: 'T-([0-9]+)', template: 'https://tracker.example/t/{1}' });
+    const parsed = parseDocsSettings({ rules: [percent, other], defaultBranches: {} });
+    expect(parsed.ok && parsed.settings.rules, 'the settings read parses the stored row whole').toEqual([percent, other]);
+    expect(resolveItemLinks([percent, other], 'project-a', ['41', 'T-12'])).toEqual([null, 'https://tracker.example/t/12']);
+    expect(checkTrackerRules([percent, other])).toEqual({ ok: false, why: 'template-percent', index: 0 });
+  });
+
+  // What a real capture holds is not decided at Save (the coordinator's call 4551: no read of the pattern's source and no probe with
+  // sample values; no rule runs outside the tracker job). The per-link check drops such a link alone; these pin it.
+  it('tracker: residual, a capture holding a backslash fills a link the frame drops, and that link alone', () => {
+    const r = rule({ pattern: '([a-z\\\\]+)', template: 'https://tracker.example/item/{1}' });
+    expect(checkTrackerRule(r)).toEqual({ ok: true });
+    const links = resolveItemLinks([r], 'project-a', ['a\\b', 'ab']);
+    expect(links).toEqual(['https://tracker.example/item/a%5Cb', 'https://tracker.example/item/ab']);
+    expect(links.map((l) => l !== null && isTrackerHref(l))).toEqual([false, true]);
+  });
+
+  it('tracker: residual, a filled link past the href bound is dropped, and that link alone (no limit on placeholders at Save)', () => {
+    const r = rule({ pattern: '[^ ]+', template: 'https://tracker.example/' + '{0}/'.repeat(8) });
+    expect(checkTrackerRule(r), 'eight placeholders are accepted').toEqual({ ok: true });
+    const links = resolveItemLinks([r], 'project-a', ['é'.repeat(100), 'ab']);
+    expect(links[0]!.length, 'each of the eight fills is 600 characters').toBeGreaterThan(4096);
+    expect(links.map((l) => l !== null && isTrackerHref(l))).toEqual([false, true]);
+  });
+
   it('tracker: http template refused', () => {
     expect(checkTrackerRule(rule({ template: 'http://tracker.example/item/{1}' }))).toEqual({ ok: false, why: 'template-scheme' });
   });

@@ -70,6 +70,7 @@ describe('Docs settings', () => {
     const fallback = await shownFor('not-a-reason');
     for (const why of [...TRACKER_RULE_WHYS, 'too-many']) expect(await shownFor(why), why).not.toBe(fallback);
     expect(await shownFor('template-href')).toContain('The URL template holds something a link cannot');
+    expect(await shownFor('template-percent')).toContain('follows a percent sign');
   });
 
   it('adds and removes project branches, including a project missing from discovery', async () => {
