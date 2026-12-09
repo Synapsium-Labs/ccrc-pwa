@@ -19,10 +19,10 @@ This section says why the README has to change and what it carries today.
 - **It is a manual, not a front page.** It has 25 sections; the pitch and the feature table end around line 80, and
   install, operations and internals follow for over nine thousand lines. Someone landing on the repository sees a
   wall of text (measured on `main` at `9b78b7d2f6`, 2026-12-09).
-- **It still leads with a feature the project no longer advertises.** The opening quote, the whole "Why" section and
-  the first feature row sell moving a running conversation to another account. The owner ruled on 2026-12-08 that
-  this, and the automatic switch to another account at a limit, stay out of what the project advertises. The pools
-  and memory rows mention swaps too.
+- **It leads with a feature told the wrong way.** The opening quote, the whole "Why" section and the first feature
+  row sell moving a running conversation to another account. The owner ruled that the automatic switch at a limit
+  stays out of what the project advertises (2026-12-08), and that a move may be mentioned only as swapping a session
+  to another lane (2026-12-09: "account move can be mentioned in terms of swapping lanes").
 - **Its Quickstart clones the old address.** It says `Synapsium-Labs/ccrc-pwa`, the repository's name before the
   2026-12-07 rename. GitHub redirects it today, but the redirect breaks if that name is ever reused. Seven places in
   the README have it, and two server tests do too (measured with `git grep`).
@@ -77,9 +77,11 @@ then is the front page rewritten.*
 
 - A new root README of about a hundred lines, following the draft in §3. Its tone: plain sentences, and claims with
   a date and a source, not superlatives.
-- **Left out on purpose:** moving a conversation between accounts, the automatic switch at a limit, and anything
-  that reads as a way round a provider's usage limits. Overlord is described as running the real Claude Code under
-  the user's own sign-in, never as a way to "use your subscription" somewhere else.
+- **Told as lanes:** a session moving to another account is described only as swapping it to another lane, by the
+  person's choice, and is never tied to a limit.
+- **Left out on purpose:** the automatic switch at a limit, any link between a swap and a limit, and anything that
+  reads as a way round a provider's usage limits. Overlord is described as running the real Claude Code under the
+  user's own sign-in, never as a way to "use your subscription" somewhere else.
 - **Comparisons** use one form only: "as of <month year> we found no other tool that …". The README names no other
   product.
 - The clone address is `https://github.com/Synapsium-Labs/overlord.git`, in the new README and in the manual's own
@@ -168,6 +170,8 @@ fences projects to the accounts they may use.
 
 - **Claude Code, Codex, OpenRouter or any Anthropic-compatible endpoint**, side by side,
   with each one's usage, and where your next session would run, shown before you start it.
+- **Swap a running session to another lane** and it keeps its conversation. The swap finds
+  the conversation by its id, and refuses rather than lose it.
 - **Agents claim the files they're about to edit**, so two of them never fight over one.
 - **New automation starts in shadow.** It records what it would do until you switch it on.
 - **Signed releases that undo themselves.** An update that fails its health check puts the
@@ -217,12 +221,13 @@ Each claim's footing, so a reviewer can check it:
 | History word for word, one memory per project | Sourced: the history store and `overlord memory --apply` (manual) |
 | Pools never cross, a full pool stops with a notice | Sourced: manual "Account pools", `CLAUDE.md` pools bullet |
 | Lanes side by side, usage and placement before start | Sourced: manual "Accounts are runtime data" |
+| A swap to another lane keeps the conversation, refuses rather than lose it | Sourced: manual "What you get" (follow a session) and "Placement honors the disabled marker" (`ovd swap`) |
 | Claims, shadow, self-undoing releases, no telemetry, doctor | Sourced: manual feature table and "Privacy" |
 | "We found no other tool that …" | Judgement, from the owner's review of comparable tools, 2026-12-08 |
 
 ## 4. Decisions
 
-The owner ruled D1 and D2 on 2026-12-09. The others are the coordinator's calls, which the owner may overturn.
+The owner ruled D1, D2 and D8 on 2026-12-09. The others are the coordinator's calls, which the owner may overturn.
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
@@ -233,22 +238,20 @@ The owner ruled D1 and D2 on 2026-12-09. The others are the coordinator's calls,
 | D5 | Third-party notices | Keep in README; manual; `NOTICE.md` | Manual or `NOTICE.md`, whichever the licence tests accept | Proposed |
 | D6 | Naming other products in the README | Name them; the dated "we found no other tool" form | The dated form only, with no product named. The README is a front page for the code, not a comparison | Proposed |
 | D7 | The old address in code | Fix it here; a separate change | Separate: it changes every box's update path, and the redirect holds today | Proposed |
+| D8 | How a move between accounts is told | Leave it out; tell it as accounts; tell it as lanes | As a swap to another lane, chosen by the person. The automatic switch at a limit stays out. The manual and `CLAUDE.md` keep their engineering description | Ruled |
 
 ## 5. Where things stand
 
 ### Agreed
 
-- A short, rewritten README that leads with long-horizon work and leaves the account-move features out (owner,
-  2026-12-08 and 2026-12-09).
+- A short, rewritten README that leads with long-horizon work (owner, 2026-12-09).
+- A move between accounts is told only as swapping a session to another lane; the automatic switch at a limit stays
+  out (owner, 2026-12-08 and 2026-12-09). The manual and `CLAUDE.md` keep describing what the code does.
 - "Overlord ADE" only as the H1, and the clone address fixed.
 
 ### Waiting on you
 
 - **The draft README in §3.** Approve its tone and claims, or mark what to change.
-- **The manual, `CLAUDE.md` and the repository description.** Today they still describe moving a conversation
-  between accounts. Should they drop it too, or keep describing it as engineering reference while the README stays
-  silent? The coordinator recommends keeping it in the manual and `CLAUDE.md`, because operators and contributors need
-  to know what the code does, and dropping it from the repository description, which is marketing. This is your call.
 - **The new repository description.** Proposed: "Overlord: built for agentic work that takes days, weeks or months.
   Self-hosted, and you drive Claude Code from your phone." (It does not spell out ADE, which the naming rule
   forbids.) Changing it is a repository setting, so it waits
