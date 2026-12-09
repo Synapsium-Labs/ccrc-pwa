@@ -165,7 +165,10 @@ points 3b and 3c, which share one commit because they touch the same two files.
   ruling, because the review judge takes the census test as a rules file, and a pull request that changes one may change
   nothing else. This pull request restores the census test to `main`'s bytes in a commit of its own, and the change lands
   byte for byte from `bfac50c733` in its own pull request (wave 120). The ticket stays open until that pull request merges.
-  The measurements below are of that commit.
+  The measurements below are of that commit. The census pull request's review then narrowed the stated form (below): a
+  read or a helper call must sit inside a test case or a hook of the measured block, because the block's own body runs on
+  an ordinary run, and a block must end at its exact closer. The lab case's comment here says the narrowed form; its read
+  is in a `beforeAll` hook, so it stays admitted.
 - **The fix.** `server/test/ci-reach-census.test.ts`:
   - It scans text as well as files (`targetsOfText`), so planted cases need no files on disk. The existing scan is
     unchanged: the 14 cases that passed before still pass.
