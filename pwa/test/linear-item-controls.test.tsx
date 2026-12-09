@@ -71,8 +71,17 @@ describe('the hierarchy items\' controls', () => {
     await waitFor(() => expect(call).toHaveBeenCalledWith(41, { act: 'put-back' }));
   });
 
-  it('a settled report draws nothing unless its migration reads applied (D-9492, P13)', () => {
-    for (const migrationState of [undefined, null, 'put-back', 'failed', 'proposed'] as const) {
+  it('a settled report with a failed migration shows Put back and not Done, and sends put-back (D-9518)', async () => {
+    const call = sent();
+    render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' })} handWords="x" migrationState="failed" />);
+    expect(screen.queryByText(LINEAR_ITEM_TEXT.done)).toBeNull();
+    click('Put back');
+    click('Put the team back');
+    await waitFor(() => expect(call).toHaveBeenCalledWith(41, { act: 'put-back' }));
+  });
+
+  it('a settled report draws nothing unless its migration reads applied or failed (D-9492, D-9518)', () => {
+    for (const migrationState of [undefined, null, 'put-back', 'proposed'] as const) {
       const { container, unmount } = render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' })} handWords="x"
                                                                 {...(migrationState === undefined ? {} : { migrationState })} />);
       expect(container.innerHTML).toBe('');
@@ -90,13 +99,14 @@ describe('the hierarchy items\' controls', () => {
     }
   });
 
-  it('linearOf admits a settled report only while its migration is applied, on the item page, and a settled map shows nothing', () => {
+  it('linearOf admits a settled report only while its migration is applied or failed, on the item page, and a settled map shows nothing', () => {
     const report = act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' });
     expect(linearOf(report, 'item', 'applied')).toEqual({ verb: 'linear-report', migrationId: 3 });
     expect(linearOf(report, 'item')).toBeNull();
     expect(linearOf(report, 'item', null)).toBeNull();
     expect(linearOf(report, 'item', 'put-back')).toBeNull();
-    expect(linearOf(report, 'item', 'failed')).toBeNull();
+    expect(linearOf(report, 'item', 'failed')).toEqual({ verb: 'linear-report', migrationId: 3 });
+    expect(linearOf(report, 'item', 'proposed')).toBeNull();
     expect(linearOf(act({ verb: 'linear-report', migrationId: 3 }), 'item', 'failed')).toEqual({ verb: 'linear-report', migrationId: 3 });
     expect(linearOf(report, 'row', 'applied')).toBeNull();
     expect(linearOf(act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' }), 'item', 'applied')).toBeNull();
