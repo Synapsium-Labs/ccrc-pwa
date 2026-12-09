@@ -260,26 +260,32 @@ describe('the go-live rebind: a renewed generation that proves its conversation 
     expect(l.logs.some((x) => x.includes('was not rebound (registry-unmeasurable'))).toBe(true);
   });
 
-  it('F1: a planted start of the old row\'s conversation under the recreated row is never proven, so a later renewal moves nothing', () => {
-    const U3 = '33333333-3333-4333-8333-333333333333';
-    const l = lane();
-    l.start('startup', U1);
-    proveGeneration(l, U1);
-    renew(l, U2, INC_REUSED);
-    proveGeneration(l, U2);
-    // The recreated row reports a startup naming the OLD row's conversation (a start report is stored as sent; the registry
-    // still reads U2), so generation 3 is minted under the new row with conversation U1. It never reads its card as U1.
-    l.t.advance(30_000);
-    l.start('startup', U1, INC_REUSED);
-    l.pass();
-    expect(l.gen()).toMatchObject({ n: 3, state: 'carded' });
-    renew(l, U3, INC_REUSED);
-    proveGeneration(l, U3);
-    l.pass();
-    l.pass();
-    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U1 });
-    expect(l.logs).toContain(`ccrc-server: generations: generation ${l.gen().id} went live: nothing of ${COORD}'s programmes moved (not-in-lineage)`);
-  });
+  for (const readAfter of [false, true]) {
+    it(`F1: a planted start of the old row's conversation under the recreated row never counts${readAfter ? ', though a card read by it is recorded after the planted start' : ''}, so a later renewal moves nothing`, () => {
+      const U3 = '33333333-3333-4333-8333-333333333333';
+      const l = lane();
+      l.start('startup', U1);
+      proveGeneration(l, U1);
+      renew(l, U2, INC_REUSED);
+      proveGeneration(l, U2);
+      // The recreated row reports a startup naming the OLD row's conversation (a start report is stored as sent; the registry
+      // still reads U2), so generation 3 is minted under the new row with conversation U1.
+      l.t.advance(30_000);
+      l.start('startup', U1, INC_REUSED);
+      l.pass();
+      expect(l.gen()).toMatchObject({ n: 3, state: 'carded' });
+      // Other-row wins (round 4's security ruling): a read by U1 after the planted start does not make U1 the new row's.
+      if (readAfter) l.readCard(U1);
+      renew(l, U3, INC_REUSED);
+      proveGeneration(l, U3);
+      l.pass();
+      l.pass();
+      expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U1 });
+      expect(l.logs).toContain(`ccrc-server: generations: generation ${l.gen().id} went live: nothing of ${COORD}'s programmes moved (not-in-lineage)`);
+      // ...and U1 is the old row's, so it is not left behind either: no item.
+      expect(l.s.db.prepare("SELECT COUNT(*) AS n FROM operator_items WHERE program = 'prog-a'").get()).toEqual({ n: 0 });
+    });
+  }
 
   // Review F2: an unfiled placeholder is not a rebind candidate. A /clear's conversation that owns nothing is given one; the
   // renewal that follows moves the real programme only, and the placeholder stays where it is, never withdrawn, whatever its

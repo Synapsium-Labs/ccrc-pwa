@@ -14,8 +14,10 @@ lane and no second writer. The registry is read fresh for every move, and an unr
 - The uuid a binding moves to is always the one the registry reads for that session now, never one a caller names.
 - A row incarnation is the lineage. A workspace removed and recreated under the same id is a new incarnation, and it is
   never handed the old one's programme.
-- A lineage holds only proven conversations: generations of the same session and row that went through probing on a card
-  read by their own uuid. A start report is stored as sent, so a minted generation alone proves nothing.
+- A lineage holds only proven conversations: conversations of the same session and row whose own uuid read the card at or
+  after their start. A start report is stored as sent, so a minted generation alone proves nothing. The generation's
+  `proven` flag is not asked: a degrade clears it on a generation that read its card. A conversation any generation of
+  another row incarnation ever recorded never counts, whatever reads this row has of it.
 - Three paths move a binding: the continuity lane when a renewal goes live, the operator's tick of a degraded renewal's
   item, and the operator's Hand over to the same session.
 
@@ -41,13 +43,21 @@ lane and no second writer. The registry is read fresh for every move, and an unr
 3. **Placeholders are not rebound.** A placeholder's rebinding waits for the join sweep's rule. With a real programme and
    a placeholder both stale in one lineage, the writer's placeholder withdrawal or its heir rung would otherwise decide
    by slug order. So no path moves an unfiled placeholder. The tick of an item whose programme is an unfiled placeholder
-   bound to the session refuses `rebind-placeholder` (409), and the console says to file the programme first. Nothing
-   mints an unfiled placeholder bound to a session today.
+   bound to the session refuses `rebind-placeholder` (409). The console says the programme is not filed yet, so it cannot
+   be moved, and that Dismiss closes the item once the programme has no open run. Nothing mints an unfiled placeholder
+   bound to a session today.
 4. **The same-id Hand over.** When the operator hands a programme over to the session it is already bound to, the binding
    takes that session's current conversation.
 5. **The Hand over button.** The programme header has a Hand over button. Its sheet starts on the stored binding's
    session (`boundSession`, an additive field of the programmes read), even when the line reads `no-coordinator`. It
    lists only sessions of the programme's project.
+6. **A binding left behind is never silent.** When a renewal goes live and the registry names its conversation, but a
+   programme is bound to an earlier conversation that the lineage cannot prove (one of the same row that never read its
+   card, or one no generation records), the binding is not moved. The lane raises one server-minted item on that
+   programme instead, one per programme and bound conversation, saying that Hand over on the programme fixes it. A
+   binding of another row incarnation raises nothing. The item is no degraded renewal's, so its tick moves nothing. The
+   tick's `not-in-lineage` refusal names which case it met: another registry row, an unread conversation of the same
+   row, or a conversation no generation records.
 
 ## Deviations found
 

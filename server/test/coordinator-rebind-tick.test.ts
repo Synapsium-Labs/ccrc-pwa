@@ -263,14 +263,17 @@ describe('B1: the tick of a degraded renewal\'s item rebinds the renewed coordin
 
   // Review F1: a start report is stored as sent, so the recreated row can mint a generation under the OLD row's conversation.
   // Generation 1 (row INC, OLD, proven); 2 (row INC_REUSED, U2, proven); 3 (row INC_REUSED, OLD again: the planted start); 4 (row
-  // INC_REUSED, NEW, the degraded renewal the item is about). prog-a is bound to OLD. A start with no card read by OLD after it
-  // never lets OLD count, whatever the proven flag says (review G1 dropped the flag: the read is the proof).
+  // INC_REUSED, NEW, the degraded renewal the item is about). prog-a is bound to OLD. OLD never counts in the new row's lineage:
+  // another row recorded it, and other-row wins (the security ruling of round 4), even with a card read by OLD after the
+  // planted start and whatever the proven flag says.
   const U2 = 'u-lane-a-second';
   const plantedGens = (planted: { proven: boolean; read: boolean }): GenSeed[] => [
     { uuid: OLD, outcome: 'woken', inc: INC, ...PROVEN }, { uuid: U2, outcome: 'renewed', inc: INC_REUSED, ...PROVEN },
     { uuid: OLD, outcome: 'woken', inc: INC_REUSED, ...planted }, { uuid: NEW, outcome: 'renewed', inc: INC_REUSED, ...UNPROVEN },
   ];
   for (const [name, planted] of [
+    ['a card read by OLD recorded after the planted start, never proven', { proven: false, read: true }],
+    ['a card read by OLD recorded after the planted start, and proven', PROVEN],
     ['proven (as a shadow walk\'s clearing marks it) with no card read by OLD after its start', { proven: true, read: false }],
     ['neither proven nor read', UNPROVEN],
   ] as const) {
@@ -300,6 +303,18 @@ describe('B1: the tick of a degraded renewal\'s item rebinds the renewed coordin
     const res = await tick(r, id);
     expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'not-in-lineage']);
     expect(res.json().detail).toContain('prog-a is bound to an earlier conversation of lane-a\'s own registry row that never read its card, so it is not proven to be the same coordinator: Hand over on the programme moves it');
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: OLD });
+  });
+
+  it('the proving read is tied to the generation\'s own start: a card read by its uuid BEFORE that start proves nothing', async () => {
+    const r = await rig(NEW, { gens: [{ uuid: OLD, outcome: 'woken', inc: INC, proven: true, read: false }, { uuid: NEW, outcome: 'renewed', inc: INC, ...UNPROVEN }] });
+    // Generation 1's start was received at 1; a read by OLD at 0 is no read of that start.
+    const hash = `${'b'.repeat(60)}0999`;
+    expect(r.coord.insertSnapshot({ id: 'snap-early', sessionId: 'lane-a', at: 0, facts: snapshotFactsJson(SNAPSHOT_FACTS), hash }).ok).toBe(true);
+    expect(r.coord.insertCardRead({ sessionId: 'lane-a', uuid: OLD, snapshotId: 'snap-early', hash, pages: 1, at: 0 }).ok).toBe(true);
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'not-in-lineage']);
     expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: OLD });
   });
 

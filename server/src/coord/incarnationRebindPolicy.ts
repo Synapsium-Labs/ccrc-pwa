@@ -46,8 +46,10 @@ export type IncarnationRead =
   | { readonly kind: 'unmeasured'; readonly detail: string };
 
 /** A session's conversations as the store sorted them (`continuityStore.ts#conversationsByRow`): `proven`, of the same row
- *  incarnation with a card read by their own uuid; `unproven`, of the same row with none; `otherRows`, of generations that
- *  recorded another row incarnation. A conversation no generation with an incarnation records is in none of them. */
+ *  incarnation with a card read by their own uuid at or after their own start; `unproven`, of the same row with none;
+ *  `otherRows`, recorded by any generation of another row incarnation. Other-row wins: a conversation another row ever
+ *  recorded is never `proven` or `unproven` here, whatever this row's reads. A conversation no generation with an incarnation
+ *  records is in none of them. */
 export interface RowConversations {
   readonly proven: readonly string[]; readonly unproven: readonly string[]; readonly otherRows: readonly string[];
 }

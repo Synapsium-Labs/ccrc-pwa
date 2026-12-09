@@ -499,34 +499,38 @@ export function generationLineageOf(db: DatabaseSync, id: number):
 /** THE same-incarnation filter of the rebind (D-9495): the conversations of one session's generations, minted before generation
  *  `beforeId` when it is given, sorted by what they prove. Go-live's lineage and the tick's both read it, so a conversation of
  *  another row is never proven here.
- *  - `proven`: a generation of the same registry row incarnation whose start has a card read by its own uuid at or after it
- *    (`cardReadOfStart`'s match). A start report is stored as sent, so a minted generation alone proves nothing about its
- *    conversation (review F1); the card read is the conversation's own act. Whether the row was marked `proven` is not asked
- *    (review G1): a degrade writes `proven` false for a generation that read its card and passed (`degrade`, after its host
- *    ended), and `clearShadowWalk` writes it true with no read at all, so the flag says nothing about the conversation.
+ *  - `proven`: a generation of the same registry row incarnation whose OWN start has a card read by its own uuid at or after
+ *    that start (`cardReadOfStart`'s match), and that no generation of another row ever recorded. A start report is stored as
+ *    sent, so a minted generation alone proves nothing about its conversation (review F1); the card read is the conversation's
+ *    own act. Whether the row was marked `proven` is not asked (review G1): a degrade writes `proven` false for a generation
+ *    that read its card and passed (`degrade`, after its host ended), and `clearShadowWalk` writes it true with no read at
+ *    all, so the flag says nothing about the conversation.
  *  - `unproven`: a conversation of the same row with no such read (a walk cleared from shadow, a generation minted before the
- *    lane went live, a renewal that degraded before its card was read). It is never moved; go-live makes it visible (G1 (b)).
- *  - `otherRows`: a conversation of a generation that recorded another row incarnation (the session id was reused), unless this
- *    row proved it; one this row recorded without a read is the other row's.
+ *    lane went live, a renewal that degraded before its card was read), and that no other row recorded. It is never moved;
+ *    go-live makes it visible (G1 (b)).
+ *  - `otherRows`: a conversation that any generation of this session under another row incarnation ever recorded, whenever it
+ *    was minted (the session id was reused). OTHER-ROW WINS (the security ruling of review round 4): a start report can name
+ *    any incarnation, so a start planted under this row with that conversation, and a card read by it after the planted
+ *    start, never make it this row's.
  *  A conversation of a generation that recorded no incarnation is in none of the three. */
 function conversationsByRow(db: DatabaseSync, identity: string, session: string, incarnation: string, beforeId: number | null): RowConversations {
-  const rows = stmt(db, 'SELECT s.uuid AS uuid, g.rowIncarnation AS inc, EXISTS (SELECT 1 FROM continuity_card_reads r '
+  const rows = stmt(db, 'SELECT g.id AS id, s.uuid AS uuid, g.rowIncarnation AS inc, EXISTS (SELECT 1 FROM continuity_card_reads r '
     + 'WHERE r.sessionId = s.sessionId AND r.uuid = s.uuid AND r.at >= s.receivedAt) AS readOwn '
-    + 'FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId WHERE g.identity = ? AND g.sessionId = ? AND g.id < ? ORDER BY g.id')
-    .all(identity, session, beforeId ?? Number.MAX_SAFE_INTEGER) as { uuid: unknown; inc: unknown; readOwn: unknown }[];
+    + 'FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId WHERE g.identity = ? AND g.sessionId = ? ORDER BY g.id')
+    .all(identity, session) as { id: unknown; uuid: unknown; inc: unknown; readOwn: unknown }[];
+  const before = beforeId ?? Number.MAX_SAFE_INTEGER;
   const proven = new Set<string>();
   const same = new Set<string>();
   const other = new Set<string>();
   for (const r of rows) {
     if (typeof r.uuid !== 'string' || r.uuid === '' || typeof r.inc !== 'string' || r.inc === '') continue;
     if (r.inc !== incarnation) other.add(r.uuid);
+    else if (typeof r.id !== 'number' || r.id >= before) continue;
     else if (r.readOwn === 1) proven.add(r.uuid);
     else same.add(r.uuid);
   }
-  // A conversation another row also records is that row's unless this row proved it: a start report names any incarnation, so
-  // an unread record under this row is no claim against the other row's.
-  return { proven: [...proven], unproven: [...same].filter((u) => !proven.has(u) && !other.has(u)),
-    otherRows: [...other].filter((u) => !proven.has(u)) };
+  const notOther = (u: string): boolean => !other.has(u);
+  return { proven: [...proven].filter(notOther), unproven: [...same].filter((u) => !proven.has(u) && notOther(u)), otherRows: [...other] };
 }
 
 /** The lineage of a session's generation `n` (D-9495, reviews A3 and R1), the generation a degraded renewal's item is about: its
