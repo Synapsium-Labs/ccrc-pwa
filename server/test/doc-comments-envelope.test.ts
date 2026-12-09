@@ -269,6 +269,17 @@ function pageFallback(): { table: Map<string, string>; list: string; read: strin
   return { table, list: list[1]!, read: read[1]!, fetch: fetch[1]! };
 }
 
+/** The page's two stops when a command still fails (review 5530 F2): a fetch that itself failed leaves the comment open; a fetch
+ *  that worked, with the commit still absent, ends in an answer or a decline. */
+const PAGE_STOP_UNFETCHED = 'When `git fetch origin` itself fails (it exits non-zero: no network, no sign-in, or no `origin`), '
+  + 'stop: build no other command, do not answer or decline the comment, leave it open, and say in your closing turn text which '
+  + 'document\'s version could not be fetched and why; try again when you are next woken about that comment.';
+const PAGE_STOP_FETCHED = 'When the fetch worked and the command still fails, stop: build no other command, and answer or decline '
+  + 'the comment saying that version of the document could not be read.';
+/** The same two stops, said again where the page's list and read commands are. */
+const PAGE_STOP_AGAIN = 'a fetch that failed leaves the comment open, and a fetch that worked ends in an answer or a decline '
+  + 'saying that version could not be read.';
+
 const HEX_ID = /^[0-9a-f]{40}$/;
 
 describe('the page\'s fallback read, typed literally on a fixture repository with hostile names (wave 92)', () => {
@@ -421,7 +432,9 @@ describe('the page\'s fallback read, typed literally on a fixture repository wit
     const checkout = path.join(root, 'checkout');
     mkdirSync(upstream);
     mkdirSync(checkout);
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'lane-a',
+    // `LC_ALL: 'C'`: git's own error text is compared below, and a box with git's translations and another locale would
+    // print it translated while the page is right (review 5530 F7).
+    const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'lane-a',
       GIT_AUTHOR_EMAIL: 'lane-a@example.invalid', GIT_COMMITTER_NAME: 'lane-a', GIT_COMMITTER_EMAIL: 'lane-a@example.invalid' };
     const git = (cwd: string, ...args: string[]): string => {
       const r = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
@@ -455,11 +468,34 @@ describe('the page\'s fallback read, typed literally on a fixture repository wit
     const listCmd = list.replace('<version>', value('version')).replace('<directory>', table.get('specs')!);
     expect(typed(listCmd).stderr.trim()).toBe(notTree);
 
-    // The fetch the page says to run does not bring a commit on no branch: the same commands still fail, and the page says to stop.
+    // The fetch the page says to run works but does not bring a commit on no branch: the same commands still fail, and the page
+    // says to stop and answer or decline.
     expect(typed(fetch).status).toBe(0);
     expect(typed(listCmd).status, 'still no commit after the fetch').not.toBe(0);
     expect(typed(listCmd).stderr.trim()).toBe(notTree);
-    expect(page).toContain('When it still fails after the fetch, stop: build no other command');
+    expect(page).toContain(PAGE_STOP_FETCHED);
+  });
+
+  // The other stop (review 5530 F2): `git fetch origin` itself fails, here because `origin` names no repository. The page tells
+  // this apart from a fetch that worked: the comment is left open, never answered or declined on a failure that may pass.
+  it('a fetch that itself fails: the page\'s fetch exits non-zero, and the page leaves the comment open', () => {
+    const page = readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8').replace(/\s+/g, ' ');
+    const { fetch } = pageFallback();
+    const root = mkTmp('ccrc-doc-comments-nofetch-');
+    const checkout = path.join(root, 'checkout');
+    mkdirSync(checkout);
+    const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', HOME: root, GIT_CONFIG_NOSYSTEM: '1' };
+    const git = (...args: string[]): void => {
+      const r = spawnSync('git', args, { cwd: checkout, env, encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`fixture: git ${args.join(' ')}: ${r.stderr}`);
+    };
+    git('init', '-q');
+    git('remote', 'add', 'origin', path.join(root, 'no-such-repository'));
+    const fetched = spawnSync('bash', ['-c', fetch], { cwd: checkout, env, encoding: 'utf8' });
+    expect(fetched.status, 'the fetch itself failed').not.toBe(0);
+    expect(page).toContain(PAGE_STOP_UNFETCHED);
+    // The failed fetch's stop is not the one that answers.
+    expect(PAGE_STOP_UNFETCHED).toContain('do not answer or decline the comment, leave it open');
   });
 });
 
@@ -495,8 +531,11 @@ describe('the data note points at the handling rules (review 4591 F3)', () => {
     expect(next).toContain(checkout);
     const lsTree = paras.findIndex((p) => p.includes('`git -c core.quotePath=false ls-tree'));
     expect(lsTree, 'the list command comes after the checkout sentence').toBeGreaterThan(intro + 1);
-    // The stop sentence.
-    expect(next).toContain('When it still fails after the fetch, stop: build no other command, and answer or decline the comment '
-      + 'saying that version of the document could not be read.');
+    // The two stops (review 5530 F2): a failed fetch leaves the comment open; a fetch that worked ends in an answer or a decline.
+    expect(next).toContain(PAGE_STOP_UNFETCHED);
+    expect(next).toContain(PAGE_STOP_FETCHED);
+    expect(next.indexOf(PAGE_STOP_UNFETCHED), 'the failed fetch is told apart first').toBeLessThan(next.indexOf(PAGE_STOP_FETCHED));
+    // And again where the list and read commands are.
+    expect(paras[lsTree]).toContain(PAGE_STOP_AGAIN);
   });
 });

@@ -31,8 +31,11 @@ Every command on this page runs in the checkout of the repository the envelope's
 checkout does not hold the commit, `git show` answers `fatal: path '<path>' does not exist in '<version>'` or
 `fatal: path '<path>' exists on disk, but not in '<version>'`, and `git ls-tree` answers `fatal: not a tree object`
 (measured on git 2.53). Then run `git fetch origin` in that checkout and the same command again, and nothing else. When
-it still fails after the fetch, stop: build no other command, and answer or decline the comment saying that version of
-the document could not be read.
+`git fetch origin` itself fails (it exits non-zero: no network, no sign-in, or no `origin`), stop: build no other
+command, do not answer or decline the comment, leave it open, and say in your closing turn text which document's version
+could not be fetched and why; try again when you are next woken about that comment. When the fetch worked and the
+command still fails, stop: build no other command, and answer or decline the comment saying that version of the document
+could not be read.
 
 A `path:` line that reads `(not a document path)` means the path is no document path, or holds a character outside the
 set this command is known to be safe with. Then build no command from the `path:` or `document:` text: only the hex
@@ -60,8 +63,9 @@ from the `version:` line, which is always a hex commit id, and a directory from 
 holds a double quote, a backslash or a control character inside double quotes, with that character escaped (a file
 `a "b".md` in `docs/vision` reads `"docs/vision/a \"b\".md"`), and any other name as it is. Then read the document by
 the id in its row, with `git cat-file -p '<id>'`. Both commands run where `git show` did, and a checkout that lacks
-the commit is handled as said above: the fetch, the same command again, and the stop. Weigh the comment with its
-heading, and answer or decline it as you would any other.
+the commit is handled as said above: the fetch, the same command again, and the stop that fits: a fetch that failed
+leaves the comment open, and a fetch that worked ends in an answer or a decline saying that version could not be read.
+Weigh the comment with its heading, and answer or decline it as you would any other.
 
 A refusal comes back as JSON. `comment-not-yours` means one of three things, and the answer does not say which: no
 comment has that id, it belongs to another programme, or you no longer lead its programme.
