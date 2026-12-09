@@ -7,7 +7,7 @@ Home project: `ccrc-pwa`   Coordinator: the claimant of the programme's runs (`c
 Workspace: **a fresh child per wave** (one PR per child; every wave builds on the previous wave's merged code)
 Deviation blocks: numbers 8672 to 8681 (allocated 2026-11-16 at run-open; D-8672..D-8674 defined in the plan, the rest issued
 by this coordinator in briefs), 8699 to 8708 (2026-11-16), 8720 to 8725 (2026-11-17) and 8733 to 8742 (2026-11-18, for the
-wave 4 follow-ups and waves 5 to 7). The waves' own numbers stay D-8182..D-8186.
+wave 4 follow-ups and waves 5 to 7), and 9515 to 9518 (2026-12-09, for run 5575). The waves' own numbers stay D-8182..D-8186.
 
 **What this programme is.** ccrc's plan gains epics, checkpoints and tickets, and ccrc keeps a matching Linear
 hierarchy itself: product = team, programme = initiative, epic = project, checkpoint = project milestone, ticket =
@@ -71,8 +71,163 @@ They decide every question the plan leaves open.
 | 8 entry sheets words | the review-built comment, the worker reference form, and `foreign` read from the walks (`w8-review-built-comment`) | none | #3491 | **merged** 2026-11-27 as `fb5197c084` (head `091bc210b9`, by the merge queue; run 4047 closed done): review 4051 (accepted; two wording limits kept) |
 | 8 store ring | the plan store declares L3, so an L1 value import of it is an outward edge; no such edge existed (`w8-planstore-ring`) | D-9148 | #3492 | **merged** 2026-11-27 as `4ca66f8812` (head `1f09d4ff2b`, by the merge queue; run 4048 closed done): review 4054 (accepted; four wording advisories kept); eleven more stores in the same idiom filed as #3554 |
 | 8 | team and workspace mapping (spec §3.1): the project row's workspace, the pass over workspace and key pairs, attached issues as evidence (built, off), a coordinator's suggestion, the Overlord's link as a call made for the operator, the console | D-8808, D-8809 | #3123 | **merged** 2026-11-21 as `6c3ea2c55` (head `dbc6483eb`, by the merge queue; run 2862 closed done): three review rounds (2971, 2997, 3020); accepted at the cap, migration **116**; six follow-up tickets, one dropped as built |
+| 9 design | automatic ticket creation and team rollout | — | #3887 | **merged** 2026-11-30 as `7c57c57584`; rollout records problems without pausing |
+| 9 tickets | `w9-auto-ticket`: switch, unticketed pull requests and review notes | D-9205 to D-9208 | #3917 | **merged** 2026-12-01 as `8169ea24d3` at reviewed head `5045b3b715`; run 4388 closed done, `auto-ticket-landed` met; migration slot **146**, after Flows at **145** |
+| 9 rollout | `w9-auto-rollout`: automate the other teams after the pilot report | — | #3952 | **merged** 2026-12-08 as `25877693ad` (head `17a34661b4`; run 4498 closed done 2026-12-09); `auto-rollout-landed` stays open until a team migrates live (call 4543). History: review 4530 returned five findings; review 4544 accepted the fix with a reporting limit (call 2563). Review 4557 accepted the merge resolution at `d656242351` (call 2595). The first queue run failed `test (pwa)`; the one guarded retry (call 2599) passed PWA and failed `test (server)`. Server investigation found the identical assertion on an earlier queue run without rollout code. #3961 and #3970 landed first, taking schema slots 148 and 149. The unchanged draft still has six measured conflicts with main. Item 825 authorized one scoped repair and an independent review. The repair landed at `17a34661b4` (migration slot 168, the summary raised as O8, three test fixtures; green on CI run 48096166179). Review 5444 accepted it with D-9492 to D-9494 (call 4326). Follow-ups D-9492 to D-9494: run 5575 (`w9-rollout-followups`) |
 
 ## Decisions & deviations
+
+- **2026-12-01 — a confirmed failure does not hold the rollout.** Call 2495 directs the plan to record a terminal
+  failure and advance only when the existing executor can safely release it. An uncertain write is reconciled, not
+  assumed failed; an unsafe handoff stays visible as a physical hold. The pilot report prerequisite, one executor,
+  live wave boundaries and Put back stay. Call 2496 separates safely settling the executor from a successful managed
+  cutover: if the required hierarchy failed, preserve the journal and reversal without turning on managed-team rules or
+  counting the team as migrated. The revised plan was accepted for fixture-only implementation: the original pilot
+  needs preserved identity evidence, and a requested Put back queues before another start. Call 2497 keeps optional
+  ranking from excluding an otherwise eligible team: after bounded reads, an unmeasured share ranks last; routing,
+  live owner and validated map are still required.
+- **2026-12-01 — rollout build entered review.** The server accepted the draft fingerprint for #3952;
+  the four required fast checks passed at that head. The first fast run found two guards missed by the local slices;
+  both were fixed, and the worker's effort was raised one rung for the shallow failure. The full suite was not run
+  as one run. Neither live rollout checkpoint is met by fixture evidence.
+- **2026-12-01 — first rollout review, fixes required.** The server accepted review 4530 at the draft head. All three
+  lenses reported. The lead ran 251 + 415 migration tests, 68 guard tests, 35 deviation checks, 40 scanner tests,
+  and 181 PWA tests plus PWA typecheck; those slices passed. Independent omission checks found the provenance and
+  Put back ordering tests go red without their guards. The full suite, browser and macOS legs, judge verdict,
+  production crash drills and live Linear were not verified in this review.
+- **Calls 2543 and 2544 — one fix round on #3952.** Generic dismissal can strand a rollout map or report; block that
+  action without taking away typed migration actions or answering any pilot item. Keep bounded Linear rate refusals
+  distinct from possibly-sent writes, and never let a later refusal clear earlier uncertainty. Fix owner notices
+  across workspaces and later owner loss. Keep summary wording honest before and after the snapshot, and link to
+  eligible Put back through the existing report item. Genuine unknown sends and missing pilot provenance remain
+  visible holds; no new recovery authority or between-team approval. A fresh exact-head review follows the fixes.
+- **2026-12-01 — rollout fix round entered independent review 4544.** The local branch and draft PR matched
+  `b37967e42c`; all four required checks passed on its first fast CI run, and the merge probe against current main
+  was clean. The separate judge still reported action required; no waiver was applied. The worker reported passing
+  focused server and PWA slices, the deviation check and typechecks, not a full-suite run. Their report also records
+  scratch writes outside the editor tools and gaps in test-first evidence. The review rechecks the five fixes,
+  especially the owner-notice key across relinks and the proof required to settle a Put back when a team disappears.
+  No landing or live rollout checkpoint was recorded.
+- **Call 2563 — second rollout review accepted with a reporting limit.** Review 4544 independently confirmed that
+  §3.3 asks for a per-migration count of Linear rate refusals but the report keeps an occurrence flag. Keep the
+  flag at the two-round cutoff: it excludes local share refusals and does not decide the retry, pilot, cutover or
+  completion gates. Record the missing total in the rollout plan's reporting deviation once its definition is on
+  main; no new allocation. All three lenses reported. The lead passed 280 + 355 + 176 focused server tests, 35
+  deviation checks, 297 PWA tests and PWA typecheck; six state-write and rate-attribution omission attempts went red
+  and were restored. The full suite, browser tests and full relink/pilot/comment matrix were not independently run.
+  Carry the stale report control, pilot and queued-reversal wording, missing team context, summary write test gaps,
+  stale directory and reused-key limits, and plan/task-note discrepancies. No third fix round for those limits.
+- **2026-12-01 — rollout held by a conflict with main.** The line held its own entry 1018 at `b37967e42c`.
+  GitHub still showed #3952 as draft, with no queue entry or auto-merge request. An independent merge probe against
+  main `e5310255d6` found one conflict, in `server/test/auth-gate.test.ts`, after #3947 landed. The server recorded that
+  base and moved run 4498 back to working. The worker's brief is limited to resolving that merge; the resulting head
+  needs fresh checks and independent review. This does not reopen the accepted product findings or prove a live migration.
+- **Call 2595 — merge resolution accepted at `d656242351`.** Review 4557 compared both parents and reproduced the
+  single-file conflict. Both session-gated routes remain covered: 373 total routes, 370 HTTP, 245 gated and 125 exempt.
+  The schema retains slot 147 and adds 148 once. The reviewer passed 573 auth and census, 219 hierarchy, rollout and
+  database, and 35 isolated deviation checks. All three lenses completed using individual agents instead of a workflow;
+  the two important claims received three refuters each, while minor refutations were batched. No important or
+  composition finding survived. The reviewer did not run the whole suite, browser checks, typechecks or live Linear.
+  Keep the six minor findings and other advisories as limits. In particular, reversing the pilot holds new starts;
+  a rollout row left open can still be settled by its existing typed action, but the hold message does not identify it.
+  This is not a new gate for issue moves. The four required checks passed at the accepted head and the judge's only
+  blocking reason was the standing `proof-not-built` exception. Run 4498 re-pinned entry 1018 at that head; the ready
+  binding belonged to another run, so #3952 returned to draft without queueing or arming auto-merge.
+- **2026-12-01 — rollout queued at the reviewed head.** The first cue still measured the previous base after #3957
+  landed; the draft stayed in place until the landing service measured current main `a2af1d0f24`. The merge probe was
+  clean, the canonical verdict selected the native queue, all four required checks passed, and run 4498 owned the ready
+  binding at `d656242351`. GitHub read back `QUEUED` at position 1, with no auto-merge request. This is not a merge or
+  live acceptance.
+- **2026-12-01 — rollout dequeued on `test (pwa)`.** The [merge-group run](https://github.com/Synapsium-Labs/ccrc-pwa/actions/runs/46635287323)
+  tested a clean composition with `a2af1d0f24`. GitHub reported a failure in the Docs reader's reverse-tab focus
+  assertion and a five-second timeout in the contrast guard. The same contrast assertion timed out in earlier queue
+  runs without this PR; the focus failure's cause is not yet established. Neither test file changed in #3952. No
+  text conflict was measured. GitHub showed no queue entry or auto-merge request; #3952 returned to draft, and the
+  server moved run 4498 to working and recorded entry 1018 as ejected for the second time, without a conflict base.
+  The server accepted one required-check fix-round mail for the worker. No blind re-enqueue, new review or live rollout.
+- **Call 2599 — one guarded queue retry, no change to the reviewed head.** The completed queue run had no other
+  failing jobs. The worker reported 382 contrast tests and targeted focus slices (6 and 2 tests) passing on the
+  unchanged head; a whole-file browser attempt was killed before it finished. The reverse-tab cause remains
+  unproven. Local, remote and GitHub heads still match review 4557. No new scope, review or cap lift. The server
+  re-pinned 1018 at `d656242351`, behind #3963, so #3952 returned to draft with no queue entry or auto-merge request.
+- **2026-12-01 — guarded retry entered the native queue.** The first retry cue still measured `a2af1d0f24`,
+  so no enqueue. The next cue and the entry's own ready binding matched independently measured main `1295134ffe`;
+  the merge probe was clean. The fresh verdict chose the native squash queue, all four required checks passed on
+  the same reviewed head, and the judge's only blocking code was the standing `proof-not-built` exception. Main
+  and the binding were checked again before the exact-head enqueue. GitHub read back `QUEUED`, position 1, with no
+  separate auto-merge request. This used the one retry in call 2599.
+- **2026-12-01 — the retry was dequeued on `test (server)`.** The [merge-group run](https://github.com/Synapsium-Labs/ccrc-pwa/actions/runs/46655108785)
+  passed the PWA checks, including the browser shards. The only failed test was `shutdown-seal`: after SIGTERM the
+  breaker state read `clean` instead of `sealed`. The synthetic queue tree matched the clean probe on `1295134ffe`.
+  The test was unchanged; server composition changed, so the cause is not established. GitHub showed no queue entry
+  or auto-merge request. Returned #3952 to draft and run 4498 to working; the server recorded ejection 3 with no
+  conflict base. Sent one server-check fix round. No third enqueue, CI rerun, or live rollout.
+- **Call 2612 — keep the landing order after the shutdown failure.** The worker made no change and reported two
+  isolated runs of 20 shutdown tests passing. The [earlier queue run for #3939](https://github.com/Synapsium-Labs/ccrc-pwa/actions/runs/46582534900)
+  independently showed the identical assertion against the same test file without the rollout lane. That establishes
+  an earlier occurrence, not the cause of the latest failure. #3952 stays draft at the reviewed head, with no queue
+  entry or auto-merge request; call 2599 is spent. The line binds #3961 ahead of it. Both branches add migration slot
+  148 on the current main. Preserve the existing order: the first to merge keeps 148, and the second remeasures and
+  renumbers on the landed base. No advance edits, new review or live rollout on this evidence.
+- **2026-12-01 — #3961 merged first; conflict measured, not repaired.** GitHub confirmed #3961 merged at
+  `26fd3fcb8857d8a67bf771e71a46d307b0e2455d`, also the measured main tip. Main's slot 148 is the comments migration.
+  The probe with the reviewed #3952 head exited 1 in the auth gate, schema, auth-gate test and three migration tests;
+  the other overlaps were not textual conflicts. Preserve the comments migration and both sets of route coverage;
+  on this base the rollout migration takes slot 149. #3952 remains draft and unqueued. The worker had already sent
+  its handoff and run 4498 was already working with its entry ejected, so neither the mid-round conflict sync nor
+  the landing send-back applies. Item 825 asks for one scoped repair; a changed tip requires fresh independent
+  review and the normal queue checks. No re-pin, cap lift, rerun or live rollout.
+- **2026-12-01 — scoped repair authorized; brief not sent.** Item 825 recorded the operator's choice to authorize one
+  conflict-only repair and independent review. The same six conflicts reproduced against main
+  `7a12986fa44745b6cfce687907e7e21c93cdb83a` and unchanged draft head `d6562423517e5b68dd2216d2709ed66da29fbc64`.
+  #3970 now occupies slot 149 after #3961's slot 148, so rollout would append slot 150 on that measured base. The
+  repair must preserve both migrations, both rewind paths, the existing session gates and the Flows outcomes
+  route's box-token check. The auth files have separate claim holders; each needs a fresh named-base packet and
+  consent. Confirmed item 825 after remeasurement. The command hook classified test instructions in the outbound
+  brief as a heavy command and refused before execution. No mail was sent, no retry was attempted, and the worker
+  was not released to edit. No run transition, review-cap change, enqueue, or live Linear operation.
+- **2026-12-08 — repair reviewed; #3952 at `merging` (call 4326).** The scoped repair reached head `17a34661b4`:
+  a merge of main taking migration slot 168, the rollout summary raised as O8 with `reservedBy` citing the 2026-11-30
+  ruling (call 4272), and the three ruled test files (call 4295). Required checks passed on CI run 48096166179, which
+  replaced red run 48086959575. Call 4302 extended the review cap from 3 to 6 rounds. Independent review 5444 read the
+  branch at that head: no assertion removed or loosened (mutants measured), gate and schema a pure union with main.
+  It returned F1 (Put back offered on a settled report whatever its migration's state; the server refuses, nothing is
+  written), F2 (a server O8 item, against `askClass.ts`'s note) and eight advisories. All were accepted, not fixed,
+  because item 825 allowed one repair round: D-9492 (F1), D-9493 (F2) and D-9494 (advisory A6, the 0.2 edited-by-hand
+  bound unbuilt; hand-edited teams still rank last). Follow-up ticket `w9-rollout-followups` carries the three fixes.
+  Run 4498 advanced to `merging`; its entry 1018 is pinned at `17a34661b4`, held for `health-unmeasured` (main's health
+  at `5d4f0f0718` read `gh-failed`), so the PR went back to a draft (D-9115) until a read answers `ready`.
+- **2026-12-09 — rollout merged; follow-ups opened (call 4543).** #3952 merged on 2026-12-08 as `25877693ad` at the
+  reviewed head `17a34661b4`. Run 4498 closed done after the PR
+  read MERGED at that head. The code merge is not live proof: call 4543 leaves `auto-rollout-landed` open until the
+  first team after the pilot migrates live, and the pilot itself still waits on the operator's go in the console.
+  Run 5575 (wave 9, ticket `w9-rollout-followups`) was opened planned before 4498 closed, so the programme stayed
+  active; it carries D-9492 to D-9494. Mail read through 58209 (from 56715). The checkpoint's title in the plan said
+  "after a clean report", wording from before the 2026-11-30 ruling (call 4595). A first retitle of 88 characters
+  failed the Linear sync with `linear-invalid`; it now reads "The first team after the pilot migrates by itself"
+  (plan put; no other plan object changed).
+- **2026-12-02 — keep Linear write attribution at the Kit gateway boundary (call 2780).** The shared proxy entry is
+  the right seam, but the packet moved attribution outside the existing HTTP deadline. Asked for a revised packet
+  that preserves that deadline and the route contract. Keep the write policy and journal unchanged; recommend verified
+  hand-launch reads only, with writes refused before contacting Linear. The Kit coordinator owns the corresponding
+  scope decision. The first packet was declined. The revised four-file packet against `bc5c616a08` restores the
+  HTTP deadline, preserves fleet write attribution and refuses hand writes before contacting Linear. Consented to
+  that packet only. Gateway integration still needs to prove the launch and kit checks before handing off a read.
+  The Kit live checkpoint names a journal row, but the proxy does not journal reads; asked Kit to correct the
+  evidence criterion without broadening the journal. No live Linear action.
+- **2026-11-30 to 2026-12-01 — automatic tickets landed.** The [wave note](linear-hierarchy/w9-auto-ticket.md)
+  records the implementation and worker evidence. Calls 2462 and 2469 kept the lane open for fixes rather than accept a
+  local ticket that the sync could not file. Call 2480 required the final effective setting to select the landing reads
+  and the production Upkeep eligibility rule to use the current local migration and owner facts in the same synchronous
+  span as the filing decision and insert. The routes are from the read immediately before that span, not a transaction
+  with Linear. Call 2488 accepted the fifth review at the exact landed head. It independently ran 244 filing/store,
+  32 anchor/ring and 35 deviation checks; restoring the old landing selection failed two cases, and restoring stale
+  migration and owner facts failed three. Those are independent omission measurements, not the worker's red-first runs.
+- **Carried from the fifth review.** The code reads landing entries for existing rows even while filing is Off or the
+  project is unlinked; no lane test detects dropping that read. A second missing lane pin is a change in unreadable
+  workspaces between the two route reads that changes the measured owner without changing the route. A local migration
+  table read error can skip filing and settlement for that pass. Keep these out of the rollout build; retain `w9-pr-facts`
+  for the title, head branch and creation time, and the task note's run-open guard follow-up.
 
 - **2026-11-16 — the programme is opened for waves 3 to 7 (D-8672).** The design, waves 1 and 2 and FX2 landed as plain
   PRs with no run, so no programme row, plan or ledger existed. This coordinator opened it: this ledger, the plan
@@ -444,10 +599,21 @@ Reviewers of every wave get these.
 
 ## Next-wave brief
 
-The original pilot started after the guarded rollout (#3145, #3150; item 533) but has no submitted map yet. The proposal
-contract repair (#3212, run 3310, call 261) is merged and ships in v0.0.1408 and later. The same pilot resumes only once
-the running server is measured on such a build; then its owner resubmits the map. Map and report decisions stay in the
-console; deliver this pilot's report before starting any other team.
+Run 5575 (`w9-rollout-followups`) was dispatched on 2026-12-09 to worker `ccrc-pwa-linear-w9-followups`. Its plan is
+`docs/superpowers/plans/2026-12-09-linear-automation-w9-rollout-followups.md`, written by this coordinator as commit
+`ad055f45be` on branch `plan/linear-hierarchy-w9-followups`. The worker cherry-picks it into its own PR, so the plan does
+not ride this ledger PR. Tasks: Put back only on an applied migration (D-9492), the O8 note (D-9493) and the 0.2
+edited-by-hand bound (D-9494). Block D-9515 to D-9518. Route: Opus at high effort, Sonnet subagents at high effort,
+workflow off. **Call 4598** ranks a team above the bound after every other ready team in its workspace, `unmeasured`
+included, as spec §3 says ("waits until every other team in its workspace is done"). Call 2497's "an unmeasured share
+ranks last" was written before the bound existed: it keeps an unmeasured team eligible. It does not place that team
+after a hand-edited one. The reviewer should read the two together.
+
+The rollout itself is merged but has not migrated a team live. No other team starts until the pilot report reaches the
+operator and is marked done, and the pilot waits on the operator's go in the console. After that, the server's
+migration executor migrates every team and summarises problems at the end: no clean report, watch period or
+intermediate approval. The first successful post-pilot migration meets `auto-rollout-landed`; completion with a
+summary is separate evidence for `teams-migrated`.
 
 Wave 8's follow-ups are merged: #3242 (`w8-linking-measurement-record`), #3245 (`w8-suggest-workspace-id`) and #3247
 (`w8-pair-refusal-pins`). Known limits they leave, each recorded by its accepting call: no route pin of the suggest
