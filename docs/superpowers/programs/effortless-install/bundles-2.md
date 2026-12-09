@@ -160,7 +160,7 @@ to create by hand."
   environment is never imported. The detached `nohup` arm (macOS, or no user manager) inherits the caller's environment
   already. Case: "the unit carries the caller's proxy, pip and CA variables and nothing else of its environment" (an
   `https_proxy`, a `PIP_INDEX_URL` and an unrelated variable, which must not be passed). Red with the array dropped from
-  the `systemd-run` line.
+  the `systemd-run` line. Fix round 2 replaced this form with a values file: see below.
 - **F2, the census and the switchboard.** Every census row whose file is a `SWITCHES` entry is built by `swn(name, …)`,
   which takes its absence text and writer from that entry (`shared/switches.ts`); install's own first-install write is
   appended where the switchboard does not carry it. Twelve rows, among them `testbox-remote-live` and `delegation-adopt`,
@@ -176,7 +176,8 @@ to create by hand."
   "already placed, so return" guard to save the run; a stubbed `mv` places the winner and then nests the copy, which only
   the "take the nested copy out" guard undoes. Each guard deleted alone turns its own case red (91 of 92 pass each time).
 - **F5.** The refusal "exists but holds no runnable bin/node" re-tests the runnable Node first, so a concurrent fetch that
-  placed it in between is taken, not refused. No case: there is no cheap seam between the two checks.
+  placed it in between is taken, not refused. The case came in fix round 2 (F3'): the reason given here then, "no cheap
+  seam between the two checks", was wrong, because every check there is the builtin `[`.
 - **F6.** Case: "an engine that answers another version than the pin fails the build, leaves the marker and stamps no pin"
   runs `ccd/graphify-engine-build.sh` with a wheel answering 0.9.8 under pin 0.9.9. Red with the version check removed. Like
   the other two job cases it runs only where Python has `venv`/`ensurepip` (`skipIf(!haveVenv)`): the test box's Python
@@ -191,6 +192,35 @@ to create by hand."
   `cmd_sizing_apply`. The sweep's own marker read is left as is (optional).
 - **F7** is carried to wave 8: see Left over.
 
+## Fix round 2 (review 5580, the coordinator's ruling of 2026-12-09)
+
+- **F1', the values file.** Fix round 1's `--setenv=NAME` does not exist before systemd 250, and Ubuntu 22.04 (systemd
+  249) is on the install's floor: there a set proxy, CA or `PIP_*` variable made `systemd-run` refuse and the install end
+  degraded. The ruling (its option b): hand the values over without argv, one code path on every systemd. `_ge_job_env`
+  now prints each set variable of its one list as `NAME='value'` (a `'` in a value rides in double quotes, `'"'"'`, which
+  systemd joins to the quoted runs beside it); `_ge_start` writes them to `~/.ccrc/graphify-venv.env` in a subshell with
+  umask 077 and noclobber, so the file is new and 0600 when it is created; `systemd-run` gets `-p EnvironmentFile=<file>`
+  (systemd 239 and later). The marker carries `env=<file>`; the job (`ccd/graphify-engine-build.sh`) removes the file as
+  soon as it starts, since systemd has read it by then; `_ge_start` removes it when `systemd-run` refuses; and every start
+  first removes one a dead start left. `PATH` still rides argv. This is an amendment of D-9473 (the wave file).
+  Cases, against a `systemd-run` stub that behaves as systemd 249 (it refuses a name-only `--setenv=NAME` and copies the
+  EnvironmentFile it is given, with its mode):
+  - "the unit reads the caller's proxy, pip and CA variables from a 0600 values file, byte for byte, on systemd 249, and
+    nothing else of its environment": every listed name and every `PIP_*` of the runner is unset first; it sets an
+    `https_proxy` holding `%`, `#`, `"`, `\`, a space and a `'`, a `PIP_INDEX_URL`, an `SSL_CERT_FILE` with a space, and an
+    unrelated variable; a stale 0644 file stands at the path. It reads the copy as systemd does (the test's reader follows
+    `parse_env_file_internal` in systemd's `src/basic/env-file.c`) and asserts the exact set of three names and values,
+    mode 600, `--setenv=PATH` as the only `--setenv` word, and no value in argv. Red with the `-p EnvironmentFile=` word
+    dropped, with a value moved back into argv, and with the file created 0644.
+  - "a refused systemd-run leaves neither the marker nor the values file".
+  - "the job removes the values file its marker names before any step can fail".
+- **F2'.** `_ge_job_alive` reads `ps -ww -o args=`, so an exported narrow `COLUMNS` cannot cut the script's name off.
+- **F4' and F5'** ride the F1' case above: the runner's own network variables are unset, the names and values are asserted
+  as a set, and a CA name is exercised.
+- **F3'.** `private-node.test.ts`'s "the re-test before the refusal: a winner placed into the directory that stood in the
+  way is placed, not refused" reaches the re-test through a function named `[` that places the winner when the "something
+  is there" check asks for `<root>/<ver>` (it uses `[[` and `builtin [` inside). Red with the re-test deleted (92 of 93).
+
 ## Deviation
 
 - **D-9469.** The plan says the code map stays absent until the venv is ready. It does not say what the kit's `ccrc`
@@ -199,8 +229,9 @@ to create by hand."
   job places the skill tree when it finishes, and the next install (or update) adds it to the package. Until then a launch's
   kit has no graphify skill. The build job does not rebuild the kit package.
 - **D-9473** (issued by the coordinator, answer 55845; defined in the wave file's `## Deviations found`). The two new
-  ccrc-only libraries are over the growth check's limit for a new `ccd/lib/*.sh` (+85 and +86 after fix round 1; +78 before it); each carries its own
-  waiver at its measured delta.
+  ccrc-only libraries are over the growth check's limit for a new `ccd/lib/*.sh` (+85 and +88 after fix round 2; +86
+  after fix round 1 and +78 before it); each carries its own waiver at its measured delta. Fix round 2 amended it: the
+  engine job's network environment reaches the unit through a 0600 values file (`-p EnvironmentFile=`), not argv.
 
 ## Corrections to other notes (never edited here)
 
@@ -222,6 +253,11 @@ to create by hand."
   case plants the darwin `spawn-helper` in a checkout fixture and places it through `rsync -a`; the update's `tar -xzf` of a
   bundle is never run with a helper. No box-side code changes modes, and `tar` keeps the bit for a non-root user, so this
   is a thin proof, not a failure today.
+- Review 5580's F6': the three job cases in `ccrc-install-graphify.test.ts` (the built venv, the wrong version, the failed
+  build) are `skipIf(!haveVenv)`, and the test box's Python has no `ensurepip`, so they skip there silently; whether CI's
+  runner has it is not measured. They ran under `ccrc test --local`.
+- Review 5580's F7': the switchboard's own `writer: 'hand-only'` for `nested-rescue-live` and `scope-sweep-live` is stale
+  (install writes both on a first install); that is `main`'s text, and its owner is the switchboard (`shared/switches.ts`).
 - The shellcheck ratchet could not run in the test slice this wave: every run was killed by the slice's memory cap. CI
   is its arbiter for this push.
 - Slips against the file-tools rule, all in subagents and reported by them: one `sed -i` on three PWA files (carry E), a

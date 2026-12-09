@@ -108,9 +108,19 @@ request body names `ccd/ccrc` as a Go core and Windows port collision.
   the check's own function: +85 and +78 net code lines, and +85 and +86 after review 5563's fix round (the engine job's
   network variables and its identity check). Each carries its own waiver,
   `server/test/growth-waivers/D-9473-ccd-lib-ccrc-install-bundle-sh.json` (`maxDelta` 85) and
-  `server/test/growth-waivers/D-9473-ccd-lib-ccrc-graphify-engine-sh.json` (`maxDelta` 86); no other file is waived.
-  `ccd/ccrc` itself is +11 net, by the growth check's counting rule (an earlier figure of +15 here counted raw lines). The
+  `server/test/growth-waivers/D-9473-ccd-lib-ccrc-graphify-engine-sh.json` (`maxDelta` 88, after the amendment below); no
+  other file is waived.
+  `ccd/ccrc` itself is +11 net, by the growth check's counting rule (an earlier figure of +15 here came from another count). The
   coordinator issued the number (call 3793's block, answer 55845).
+
+  Amended by review 5580 (the coordinator's ruling, fix round 2): the background job's network environment reaches its
+  transient unit through a values file, never argv. `_ge_job_env` writes the set variables of its one list (the proxy
+  names in both cases, every `PIP_*`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`) in systemd's
+  EnvironmentFile syntax, single-quoted so every byte reads back, to `~/.ccrc/graphify-venv.env`, created 0600;
+  `systemd-run` reads it as `-p EnvironmentFile=` (systemd 239 and later), one code path on every systemd, with no version
+  gate. The marker names the file (`env=`), the job removes it once it starts, `_ge_start` removes it when the unit does
+  not start, and the next start removes one a dead start left. This replaces fix round 1's `--setenv=NAME`, which systemd
+  before 250 (Ubuntu 22.04 ships 249) refuses. With it the engine library is +88 net, and its waiver's `maxDelta` is 88.
 
   Two departures from the steps are recorded under this entry too (review 5563), beside D-9469 in the task note
   `docs/superpowers/programs/effortless-install/bundles-2.md`. First, `_ver_kept` and `server/test/ccrc-update-kept.test.ts`
