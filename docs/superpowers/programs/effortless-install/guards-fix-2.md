@@ -92,4 +92,21 @@ Measured on this branch before the wording commit, against `4a35fe6f48`; CPU tim
 
 ## Review, growth and hook refusals
 
-- Each task had a per-task review on Sonnet; the F1 task took one fix round (the base-refusal clause), the others none.
+- **Review.** Each task had a per-task review on Sonnet; the F1 task took one fix round (the base-refusal clause), the others
+  none. A whole-branch review on Opus re-measured every row of the table above, the wrapper trade, the put-back mutant, the
+  six callers and the 86 calls, at this branch and at `4a35fe6f48`, and found the `--` arm linear and equal in both copies. Its
+  wording points were fixed in one round: the earlier review's class ratios are said to differ from these, not to agree; the
+  sizing trade is the classifier's only (the merge base's hook had no sizing row, its classifier refused the forms); the
+  kit-find comment names the merge base, not `origin/main`; five nested groups are named once; and one more open spelling is
+  named, bash 5.3's `source -p PATH --` before the sizing script, which the rows do not read.
+- **What the `--` arm leaves alone, on purpose.** `source -- -- <script>` sources a file named `--`, and `. --file` is an
+  invalid-option error, so neither runs the script; the rows answer nothing for them, as before.
+- **Growth.** `ccd/session-hook.sh` gains no net code line against `origin/main` (the regex change replaces one line; the rest is
+  comment), so D-9476's waiver (`maxDelta` 72) is not touched. The growth check, run with `GROWTH_CHECK=1`, is green.
+- **Guards before the push.** `deviation-refs`, `anchors`, `citations`, `growth-check` (with `GROWTH_CHECK=1`) and
+  `typecheck-tests` green, the last run locally because the test box had no `pwa` dependencies; the ledger guard's layout arm
+  is green, and its edit arm passes on the head commit's `Ledger-Edit` trailer, because this ticket's spec is to correct the
+  `guards-fix-1` note; the session-hook deny family and `approvalguard` green.
+- **Hook refusals met.** None reported by this run's sessions: verbs were written split in commands and payload files were
+  written with the file tools.
+- **Deviations.** None found; none issued.

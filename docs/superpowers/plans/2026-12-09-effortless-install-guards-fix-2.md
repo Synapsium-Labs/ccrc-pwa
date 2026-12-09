@@ -39,7 +39,7 @@ both copies (F2); five wordings in the note and two test comments state measured
 
 ## Task 2: F2, `source --` and `. --` before the sizing script
 
-**Files:** `server/test/fixtures/approvals/guard-corpus.json`, `ccd/session-hook.sh` (`def SIZERUN`), 
+**Files:** `server/test/fixtures/approvals/guard-corpus.json`, `ccd/session-hook.sh` (`def SIZERUN`),
 `server/src/coord/approvalguard.ts` (`SIZING_SCRIPT_RUN`), `server/test/session-hook-approval-deny.test.ts` (the
 `guards-fix-1` rows' filter).
 
