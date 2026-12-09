@@ -187,9 +187,11 @@ import { runStuckPass } from './coord/runStuckPass.js';
 import { isUntoldNotice, untoldPass } from './coord/untold.js';
 import { casesPass } from './coord/casesLane.js';
 import { overlapsPass } from './coord/overlapsLane.js';
-import { gatherGenerationReadings, generationsPass, type CompactionsMemo, type EmptyTries } from './continuity/generationsLane.js';
+import { gatherGenerationReadings, generationsPass, renewalInputsOf, type CompactionsMemo, type EmptyTries } from './continuity/generationsLane.js';
+import { renewalHeadroom } from './continuity/renewalDue.js';
+import type { GenerationHeadroom } from '../../shared/sessionGeneration.js';
 import { iso } from './continuity/card.js';
-import { renewalHoldsMail } from './continuity/renewalFeed.js';
+import { hibernatedReadingOf, renewalHoldsMail } from './continuity/renewalFeed.js';
 import { renewalActsOf } from './continuity/renewalWiring.js';
 import { runOverlordAttempt, runOverlordStartPass, type OverlordLanePort } from './continuity/renewalActs.js';
 import { renewalReadingsOf } from './continuity/renewalReadingsWiring.js';
@@ -1151,6 +1153,9 @@ export class FleetWatcher {
   private readonly diskAlarm = new DiskAlarmLane(() => this.deps);
   /** The provider-failure ladder, run inside the stall pass on the facts that pass read (`providerRetryLane.ts`). */
   private readonly providerRetry = new ProviderRetryLane(() => this.deps);
+  /** Wave 355: each live generation's headroom (`renewalHeadroom`) over the inputs the generations lane's last pass read,
+   *  keyed by generation id; replaced whole by every pass. Empty before the first pass. */
+  private generationHeadroom: ReadonlyMap<number, GenerationHeadroom> = new Map();
   /** D-8955: a cleanup lane that stops finishing anything while the disk is under pressure raises one item and one push. */
   private readonly diskLaneStall = new DiskLaneStallLane(() => this.deps);
   /** The host-pressure beat (#1170): its last reading classifies a stalled link. */
@@ -2051,6 +2056,16 @@ export class FleetWatcher {
   /** What the provider-failure ladder says of each session, for every assembly of the fleet. */
   currentProviderRetries(): ReturnType<ProviderRetryLane['wire']> { return this.providerRetry.wire(); }
 
+  /** Wave 355: each live generation's headroom as the generations lane's last pass judged it, for every assembly of the fleet. */
+  currentGenerationHeadroom(): ReadonlyMap<number, GenerationHeadroom> { return this.generationHeadroom; }
+
+  /** The generations lane's body, with the headroom map emptied when it throws (review 5490 F2): a failing lane never leaves an
+   *  old fraction served as measured; each generation then reads "not judged" until a pass completes. The throw goes on to the
+   *  lane, which logs it as before. */
+  private async headroomClearedOnThrow(body: () => Promise<void>): Promise<void> {
+    try { await body(); } catch (e) { this.generationHeadroom = new Map(); throw e; }
+  }
+
   /** The failures the provider ladder's last pass measured, for the adaptive cap's `provider-overload` signal; `null` before its first pass. */
   currentProviderFailures(): ReturnType<ProviderRetryLane['failureSnapshot']> { return this.providerRetry.failureSnapshot(); }
 
@@ -2167,6 +2182,8 @@ export class FleetWatcher {
   private readonly generationsRetried = new Set<number>(); private readonly generationsEmptyTries: EmptyTries = new Map(); private readonly renewalMemo = new Set<string>();
   /** The Overlord's starts whose account-hold verdict is settled (`GenerationsDeps.holdsSettled`, renewal readings PR H): a memo. */
   private readonly generationsHoldsSettled = new Set<number>();
+  /** The renewal carry's refusals already logged (`GenerationsDeps.renewalRefusals`, #4537): a log throttle, never a decision's memory. */
+  private readonly generationsRenewalRefusals = new Set<string>();
   /** The launch-profile lane's last logged line (`ProfileLaneMemory`): a log throttle, never a decision's memory. */
   private readonly launchProfileMemory: ProfileLaneMemory = { lastLine: null };
   /** The roles the launch-profile lane's last pass decided, with the wall time it finished (Kit W1 A8): null before the first pass. */
@@ -3142,6 +3159,7 @@ export class FleetWatcher {
         pendingDialogs: pending, statuslines: this.statuslines, taskProgress: this.taskProgress, prStates: this.prStates,
         hookStates: this.hookStates, records, coord: this.deps.coord, usageReadings: this.usage,
         headBranches: this.currentHeadBranches(), landings: this.landings, paneListing, limitsRead: limits, providerRetries: this.currentProviderRetries(),
+        generationHeadroom: this.generationHeadroom,
       }));
       // The frame leaves first (console speed S1): the fleet frame follows assembly directly; pools, "Finished" pushes, claims,
       // the lanes, the state cache and the runs frame all wait behind it.
@@ -6436,7 +6454,7 @@ export class FleetWatcher {
   async sweepGenerations(records: readonly SessionRecord[], listedAt: number): Promise<void> {
     const coord = this.deps.coord;
     if (!coord) return;
-    await this.runLane('generations', async () => {
+    await this.runLane('generations', () => this.headroomClearedOnThrow(async () => {
       const { io, cfg } = this.deps;
       const reads = turnReadDeps(this.deps, this);
       const rec = (id: string): SessionRecord | undefined => records.find((r) => r.id === id);
@@ -6452,12 +6470,16 @@ export class FleetWatcher {
         compactions: (id) => readCompactionsMeasured(io, cfg.registryDir, id),
         turnMark: async (id) => { const r = rec(id); return r === undefined ? { ok: false, reason: 'unmeasured' } : turnMarkFor(reads, r); },
         processStartedAt: async (id) => { const r = rec(id); return r === undefined ? null : processStartedAtFor(reads, r); },
+        // Wave 356 fix rounds 1 and 2 (F1): the row's hibernated marker, decided by `hibernatedReadingOf` (L1), which lists
+        // the conditions it answers unmeasured, never as "no marker".
+        hibernatedAt: async (id) => hibernatedReadingOf(rec(id)),
         release: () => this.nodeRelease(),
         drainOf: acts.drainOf, w1: w1.w1,
       }, this.generationsCompactions);
       this.generationsProc ??= this.deps.time.entropy.uuid();
       const pass = generationsPass({ coord, clock: this.deps.time.clock, entropy: this.deps.time.entropy, proc: this.generationsProc,
-        log: (line) => console.warn(line), retried: this.generationsRetried, emptyTries: this.generationsEmptyTries, latch: w1.latch,
+        log: (line) => console.warn(line), retried: this.generationsRetried, emptyTries: this.generationsEmptyTries,
+        renewalRefusals: this.generationsRenewalRefusals, latch: w1.latch,
         holdsSettled: this.generationsHoldsSettled }, {
         registry: records.map((r) => ({ id: r.id, uuid: r.unmeasured.includes('uuid') ? null : r.uuid,
           lane: r.unmeasured.includes('wrapper') ? null : r.wrapper, child: r.child,
@@ -6469,6 +6491,13 @@ export class FleetWatcher {
         // The roster this server holds now (`reloadRoster` swaps it): an account's organization label, or null.
         orgOf: (account) => cfg.roster.byId.get(account)?.org ?? null, attempt,
       });
+      // Wave 355: the console's renewal headroom, from the inputs this pass judged (`renewalInputsOf`), over the rows as the pass
+      // left them, built as soon as the pass returns, before any act (review 5490 F2); the wave and probe readings take no part in
+      // it. A generation the gather did not read is unmeasured.
+      const listed = coord.liveGenerations();
+      const unjudged = { kind: 'unmeasured', why: 'headroom' } as const;
+      this.generationHeadroom = new Map(!listed.ok ? [] : listed.rows.map((g) =>
+        [g.id, renewalHeadroom(renewalInputsOf(g, readings.get(g.id), unjudged, this.deps.time.clock.wall(), unjudged))] as const));
       if (pass.live && pass.planned.length > 0) await acts.run(pass.planned);
       if (lane !== undefined && pass.attempt !== null) await runOverlordAttempt(lane, pass.attempt, (line) => console.warn(line));
       // The start lane's pass (auto-start PR 2 recorded only; PR 3 acts under the start consent), with the item reach, so the
@@ -6476,7 +6505,7 @@ export class FleetWatcher {
       if (lane !== undefined) await runOverlordStartPass(lane, (line) => console.warn(line), this.itemReach);
       // The PreCompact field's retraction runs live or shadow (ruling F2 on review 2312): a `refuse` never outlives its reason.
       if (pass.retract.length > 0) await acts.retract(pass.retract);
-    });
+    }));
   }
 
   /** The roles the launch-profile lane's last pass decided (Kit W1 A8), read-only: the kit's drift read takes them from here. */

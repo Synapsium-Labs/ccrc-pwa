@@ -86,7 +86,7 @@ describe('refusal sentences', () => {
   });
   it('writes the spec sentences', () => {
     expect(refusalSentence('version-moved')).toBe('The document changed since you opened it. Open it again to comment.');
-    expect(refusalSentence('not-queued')).toBe('This comment has been read already.');
+    expect(refusalSentence('not-queued')).toBe('This comment has been read already, or its words were erased.');
     expect(refusalSentence('too-many')).toBe('Too many comments are waiting right now. Try again later.');
   });
   it('too-large is about the document, never the comment, and does not suggest shortening (A1)', () => {
@@ -226,8 +226,10 @@ describe('request ids, draft keys and drafts', () => {
     expect(COMMENT_TEXT.draftSection).toBe('Kept from before: this comment goes to the section chosen then. You can change it.');
   });
   it('says, when more than one section reads the same, that the person should check the section, never that it is the one chosen then', () => {
+    // True whether two sections still read the same or a later commit left one (review 5530 F1: the mark is kept until a pick).
     expect(COMMENT_TEXT.draftTwin).toBe(
-      'Kept from before: more than one section of this version reads the same as the one chosen then. Check that this is the section you mean.');
+      'Kept from before: this section was a guess, because more than one section read the same as the one chosen then. '
+      + 'Check that this is the section you mean.');
     expect(COMMENT_TEXT.draftTwin).not.toContain('goes to the section chosen then');
   });
   it('reads a saved draft only when it is well formed, field by field', () => {
@@ -370,7 +372,7 @@ describe('a draft across versions of the document (D-9281)', () => {
   });
   // Review 4798 F2 with F10: which note stands over a kept section is one pure choice.
   it('the note over a kept section: check when several read the same and no pick since; chosen then when not the page own; else none', () => {
-    const base = { savedKey: '5-5', key: '5-5', ready: true, twin: false, explicitKey: null };
+    const base = { savedKey: '5-5', key: '5-5', ready: true, twin: false, explicitKey: null, sent: false };
     expect(draftNoteFor(base)).toBe('chosen-then');
     expect(draftNoteFor({ ...base, twin: true })).toBe('twin');
     expect(draftNoteFor({ ...base, twin: true, explicitKey: '5-5' }), 'the check note even on the page own section').toBe('twin');
@@ -378,6 +380,44 @@ describe('a draft across versions of the document (D-9281)', () => {
     expect(draftNoteFor({ ...base, key: '9-9', twin: true }), 'another section picked').toBeNull();
     expect(draftNoteFor({ ...base, ready: false, twin: true }), 'headings not ready').toBeNull();
     expect(draftNoteFor({ ...base, savedKey: null, key: '' })).toBeNull();
+  });
+  // Review 4822 F5: once a send was accepted the select is disabled and neither note says anything about a section.
+  it('the note over a kept section: none once a send was accepted', () => {
+    const base = { savedKey: '5-5', key: '5-5', ready: true, twin: false, explicitKey: null, sent: false };
+    expect(draftNoteFor(base)).toBe('chosen-then');
+    expect(draftNoteFor({ ...base, twin: true })).toBe('twin');
+    expect(draftNoteFor({ ...base, sent: true }), 'chosen then, after a send').toBeNull();
+    expect(draftNoteFor({ ...base, twin: true, sent: true }), 'the check note, after a send').toBeNull();
+  });
+  // Review 4822 F6: the mark stays across a second commit while the text is still on a guessed section.
+  it('the check mark stays across a second commit until a section is picked, even when one match is left', () => {
+    const v1 = '# Intro\n\n## Plan\n\n### Risks\n\nNone.\n\n### Risks\n\nNone.\n';
+    const hs1 = [HL(1, 1, 'Intro'), HL(3, 2, 'Plan'), HL(5, 3, 'Risks'), HL(9, 3, 'Risks')];
+    const d1 = saved({ lines: { line: 9, lineEnd: 9 }, digest: sectionDigest(v1, hs1, 9), path: headingPath(hs1, 9) });
+    // v2: a line added above, so neither lands on the old lines; the nearest is taken and marked.
+    const v2 = `one line more\n${v1}`;
+    const hs2 = [HL(2, 1, 'Intro'), HL(4, 2, 'Plan'), HL(6, 3, 'Risks'), HL(10, 3, 'Risks')];
+    const a = draftAcrossVersions(d1, v2, hs2);
+    expect(a).toMatchObject({ text: 'my words', lines: { line: 10, lineEnd: 10 }, twin: true });
+    // The composer stores what it kept on v2: the section's lines, digest and path there, and the mark.
+    const d2 = saved({ lines: a.lines, digest: sectionDigest(v2, hs2, 10), path: headingPath(hs2, 10), twin: a.twin });
+    // v3: the other twin's own words are edited, so one match is left. The text stays and the mark is kept.
+    const v3 = v2.replace('None.', 'Some, now.');
+    expect(draftAcrossVersions(d2, v3, hs2)).toMatchObject({ text: 'my words', lines: { line: 10, lineEnd: 10 }, twin: true });
+    // A draft that was never marked stays unmarked with one match left.
+    expect(draftAcrossVersions({ ...d2, twin: false }, v3, hs2)).toMatchObject({ text: 'my words', twin: false });
+  });
+  // Review 4822 F13: the path's length is part of the comparison: a stored path longer than the new one, the new a prefix of it.
+  it('a stored path longer than the new one, the new a prefix of it, is another section', () => {
+    const old = '# v1\n\n## Risks\n\n### Mitigations\n\nNone.\n';
+    const hsOld = [HL(1, 1, 'v1'), HL(3, 2, 'Risks'), HL(5, 3, 'Mitigations')];
+    const now = '# v1\n\n### Mitigations\n\nNone.\n';
+    const hs = [HL(1, 1, 'v1'), HL(3, 3, 'Mitigations')];
+    const d = saved({ lines: { line: 5, lineEnd: 5 }, digest: sectionDigest(old, hsOld, 5), path: headingPath(hsOld, 5) });
+    expect(headingPath(hsOld, 5)).toEqual(['v1', 'Risks']);
+    expect(headingPath(hs, 3)).toEqual(['v1']);
+    expect(sectionDigest(now, hs, 3), 'the same own bytes').toBe(d.digest);
+    expect(draftAcrossVersions(d, now, hs)).toMatchObject({ text: '', lines: null });
   });
   it('shifted lines with exactly one match elsewhere: the text comes back there, with no check asked', () => {
     const src = SRC.replace('intro words', 'intro words\nand one line more');

@@ -716,6 +716,58 @@ describe('a send, a refusal and a retry', () => {
         expect(sectionSelect().value).toBe('6-6');
         expect(screen.queryByText(COMMENT_TEXT.draftTwin), 'picked: no mark is kept').toBeNull();
       });
+      // Review 5530 F1: the mark stays across a third commit that left one match (the twin's own words edited), so the note it
+      // draws must be true of that state too: it says the section was a guess among sections that read the same, never that more
+      // than one section of this version does.
+      it('v1, v2, v3: the check note kept after one match is left says what is still true', async () => {
+        const twin = '# Intro\n\n## Plan\n\n### Risks\n\nNone.\n\n### Risks\n\nNone.\n';
+        const v2 = `one line more\n${twin}`;
+        const v3 = v2.replace('None.', 'Some, now.');
+        const THIRD: DocPin = { ...PIN, commit: 'c'.repeat(40) } as DocPin;
+        headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
+        const view = render(<div onKeyDown={parentKey}><DocComments project="project-a" pin={PIN} source={twin} place={null} open /></div>);
+        await settle();
+        await openNow();
+        fireEvent.change(sectionSelect(), { target: { value: '9-9' } });
+        type('my words');
+        await close();
+        view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={MOVED} source={v2} place={null} open /></div>);
+        await settle();
+        await openNow();
+        expect(sectionSelect().value).toBe('10-10');
+        expect(screen.getByText(COMMENT_TEXT.draftTwin), 'v2: two sections read the same').toBeTruthy();
+        await close();
+        view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={THIRD} source={v3} place={null} open /></div>);
+        await settle();
+        await openNow();
+        expect(textArea().value).toBe('my words');
+        expect(sectionSelect().value, 'v3: one match is left, at the same lines').toBe('10-10');
+        const note = screen.getByText(COMMENT_TEXT.draftTwin);
+        expect(note.textContent).toBe(
+          'Kept from before: this section was a guess, because more than one section read the same as the one chosen then. '
+          + 'Check that this is the section you mean.');
+        expect(note.textContent, 'never a claim about this version').not.toContain('of this version reads the same');
+      });
+      // Review 4822 F5: once a send was accepted the select is disabled, and neither note stands over it.
+      it('after a send was accepted, neither the check note nor the chosen-then note is shown', async () => {
+        const twin = '# Intro\n\n## Plan\n\n### Risks\n\nNone.\n\n### Risks\n\nNone.\n';
+        headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
+        const view = render(<div onKeyDown={parentKey}><DocComments project="project-a" pin={PIN} source={twin} place={null} open /></div>);
+        await settle();
+        await openNow();
+        fireEvent.change(sectionSelect(), { target: { value: '9-9' } });
+        type('my words');
+        await close();
+        view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={MOVED} source={`one line more\n${twin}`} place={null} open /></div>);
+        await settle();
+        await openNow();
+        expect(screen.getByText(COMMENT_TEXT.draftTwin), 'the note stands before the send').toBeTruthy();
+        await act(async () => { fireEvent.click(sendButton()); });
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(sectionSelect().disabled, 'the select is off after the send').toBe(true);
+        expect(screen.queryByText(COMMENT_TEXT.draftTwin), 'no check note after the send').toBeNull();
+        expect(screen.queryByText(COMMENT_TEXT.draftSection), 'no chosen-then note after the send').toBeNull();
+      });
       it('the same bytes under another heading are another section: a changed original opens empty (review 4775 F2, sequence A)', async () => {
         const parts = '# Doc\n\n## Part A\n\n### Risks\n\nNone.\n\n## Part B\n\n### Risks\n\nNone.\n';
         headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
@@ -1263,7 +1315,7 @@ describe('the list of this console\'s comments', () => {
     notify.mockResolvedValueOnce({ ok: false, word: 'not-queued' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Notify the coordinator now' })); });
     await settle();
-    expect(screen.getByText('This comment has been read already.')).toBeTruthy();
+    expect(screen.getByText('This comment has been read already, or its words were erased.')).toBeTruthy();
   });
 });
 

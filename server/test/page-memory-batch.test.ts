@@ -13,7 +13,7 @@ import {
 } from '../src/coord/pageMemoryPolicy.js';
 import {
   DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_MAX_PAGE_BYTES,
-  PAGE_MEMORY_MAX_PROJECT_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_RECENT_BATCHES, PAGE_MEMORY_WHY,
+  PAGE_MEMORY_MAX_PAGES, PAGE_MEMORY_MAX_PROJECT_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_RECENT_BATCHES, PAGE_MEMORY_WHY,
   branchView, pageMemoryUtf8Bytes,
   type PageMemoryAnswer, type PageMemoryBatch, type PageMemoryChange, type PageMemoryPlace, type PageMemoryResult,
 } from '../../shared/pageMemory.js';
@@ -21,7 +21,7 @@ import {
 type Stored = Map<string, { rev: number; bytes: number }>;
 type Applied = Extract<BatchVerdict, { kind: 'apply' }>;
 
-const BIG = { project: PAGE_MEMORY_MAX_PROJECT_BYTES, box: PAGE_MEMORY_MAX_BOX_BYTES };
+const BIG = { project: PAGE_MEMORY_MAX_PROJECT_BYTES, box: PAGE_MEMORY_MAX_BOX_BYTES, pages: 0 };
 const ORIGIN = 'refs/remotes/origin/main';
 const SHA = 'a'.repeat(40);
 const SECRET = 'sk-secret';
@@ -547,7 +547,7 @@ describe('removals first', () => {
 
   it('a removal frees the project\'s and the box\'s room too', () => {
     const stored = storedOf({ a: { rev: 1, bytes: 20 } });
-    const v = applied(decide(page(), stored, batchOf([set('b', 1), rm('a', 1)]), { project: 0, box: 0 }));
+    const v = applied(decide(page(), stored, batchOf([set('b', 1), rm('a', 1)]), { project: 0, box: 0, pages: 0 }));
     expect(resultsOf(v)).toStrictEqual([{ key: 'b', ok: true, rev: 4 }, { key: 'a', ok: true, rev: 0 }]);
   });
 });
@@ -628,7 +628,7 @@ describe('room', () => {
 
   it('replacing a key counts the difference: a value that shrinks fits a page that is full', () => {
     const stored = storedOf({ a: { rev: 1, bytes: PAGE_MEMORY_MAX_PAGE_BYTES } });
-    const v = applied(decide(page(), stored, batchOf([set('a', 1, 1)]), { project: 0, box: 0 }));
+    const v = applied(decide(page(), stored, batchOf([set('a', 1, 1)]), { project: 0, box: 0, pages: 0 }));
     expect(resultsOf(v)).toStrictEqual([{ key: 'a', ok: true, rev: 4 }]);
     // a value that grows by 4 bytes does not fit a page with 3 left
     const tight = storedOf({ a: { rev: 1, bytes: 3 }, big: { rev: 1, bytes: PAGE_MEMORY_MAX_PAGE_BYTES - 6 } });
@@ -640,7 +640,7 @@ describe('room', () => {
   });
 
   it('project-full against the room left after the keys before it (outside folders count as one in the room the store hands over)', () => {
-    const v = applied(decide(page(), storedOf(), batchOf([set('k1', 1), set('k2', 1), set('k3', 1), set('k4', 1)]), { project: 10, box: BIG.box }));
+    const v = applied(decide(page(), storedOf(), batchOf([set('k1', 1), set('k2', 1), set('k3', 1), set('k4', 1)]), { ...BIG, project: 10 }));
     expect(resultsOf(v)).toStrictEqual([
       { key: 'k1', ok: true, rev: 4 }, { key: 'k2', ok: true, rev: 4 }, { key: 'k3', ok: true, rev: 4 },
       { key: 'k4', ok: false, why: 'project-full' },
@@ -648,19 +648,81 @@ describe('room', () => {
   });
 
   it('box-full against the room left after the keys before it', () => {
-    const v = applied(decide(page(), storedOf(), batchOf([set('k1', 1), set('k2', 1), set('k3', 1)]), { project: BIG.project, box: 7 }));
+    const v = applied(decide(page(), storedOf(), batchOf([set('k1', 1), set('k2', 1), set('k3', 1)]), { ...BIG, box: 7 }));
     expect(resultsOf(v)).toStrictEqual([{ key: 'k1', ok: true, rev: 4 }, { key: 'k2', ok: true, rev: 4 }, { key: 'k3', ok: false, why: 'box-full' }]);
+  });
+
+  // The coordinator's ruling of 2026-12-08: the box keeps at most `PAGE_MEMORY_MAX_PAGES` rows.
+  describe('the box-wide page row cap', () => {
+    const atCap = { ...BIG, pages: PAGE_MEMORY_MAX_PAGES };
+    const fresh = (changes: readonly PageMemoryChange[]): PageMemoryBatch => batchOf(changes, { epoch: 0 });
+
+    it('a set on a page with no row, with the box at the cap, is refused whole not-accepted and nothing lands', () => {
+      const v = applied(decide(null, storedOf(), fresh([set('a', 1), set('b', 2)]), atCap));
+      expect(resultsOf(v)).toStrictEqual([{ key: 'a', ok: false, why: 'not-accepted' }, { key: 'b', ok: false, why: 'not-accepted' }]);
+      expect(v.sets).toEqual([]);
+      expect(v.removals).toEqual([]);
+      expect(v.landed).toBe(false);
+      expect(commit(null, storedOf(), v)).toBeNull();
+    });
+
+    it('one set among removals still refuses every change, the removal of an absent key included', () => {
+      const v = applied(decide(null, storedOf(), fresh([rm('gone', 0), set('a', 1)]), atCap));
+      expect(resultsOf(v)).toStrictEqual([{ key: 'gone', ok: false, why: 'not-accepted' }, { key: 'a', ok: false, why: 'not-accepted' }]);
+      expect(v.landed).toBe(false);
+    });
+
+    it('a batch of removals only, on a page with no row, at the cap, is answered as it is below the cap', () => {
+      const b = fresh([rm('a', 0), rm('b', 0)]);
+      const below = applied(decide(null, storedOf(), b, BIG));
+      const at = applied(decide(null, storedOf(), b, atCap));
+      expect(resultsOf(at)).toStrictEqual([{ key: 'a', ok: true, rev: 0 }, { key: 'b', ok: true, rev: 0 }]);
+      expect(at).toStrictEqual(below);
+      expect(at.landed).toBe(false);
+    });
+
+    it('a set on a page that has a row lands at the cap', () => {
+      const v = applied(decide(page({ epoch: 0 }), storedOf(), fresh([set('a', 1)]), atCap));
+      expect(resultsOf(v)).toStrictEqual([{ key: 'a', ok: true, rev: 4 }]);
+      expect(v.landed).toBe(true);
+    });
+
+    it('a set on a page with no row lands one below the cap, and over it is refused as at it', () => {
+      const one = applied(decide(null, storedOf(), fresh([set('a', 1)]), { ...BIG, pages: PAGE_MEMORY_MAX_PAGES - 1 }));
+      expect(resultsOf(one)).toStrictEqual([{ key: 'a', ok: true, rev: 1 }]);
+      expect(one.landed).toBe(true);
+      const over = applied(decide(null, storedOf(), fresh([set('a', 1)]), { ...BIG, pages: PAGE_MEMORY_MAX_PAGES + 1 }));
+      expect(resultsOf(over)).toStrictEqual([{ key: 'a', ok: false, why: 'not-accepted' }]);
+    });
+
+    it('a key that looks secret still gets the keyless row at the cap, and the others are not-accepted', () => {
+      const v = applied(decide(null, storedOf(), fresh([set(SECRET_KEY, 1), set('b', 2)]), atCap));
+      expect(resultsOf(v)).toStrictEqual([{ ok: false, why: 'looks-secret' }, { key: 'b', ok: false, why: 'not-accepted' }]);
+      expect(JSON.stringify(v)).not.toContain(SECRET_KEY);
+    });
+
+    it('the refusal is the same on every retry: no row keeps it, and the next send is decided afresh and answered the same', () => {
+      const b = fresh([set('a', 1)]);
+      const first = applied(decide(null, storedOf(), b, atCap));
+      expect(commit(null, storedOf(), first)).toBeNull();
+      expect(resultsOf(applied(decide(null, storedOf(), b, atCap)))).toStrictEqual(resultsOf(first));
+    });
+
+    it('a page whose box bytes are used up is still box-full: the word for bytes is unchanged below the row cap', () => {
+      const v = applied(decide(null, storedOf(), fresh([set('a', 1)]), { project: BIG.project, box: 0, pages: 0 }));
+      expect(resultsOf(v)).toStrictEqual([{ key: 'a', ok: false, why: 'box-full' }]);
+    });
   });
 
   it('the ceilings are judged in order: page-full, then project-full, then box-full', () => {
     const stored = storedOf({ a: { rev: 1, bytes: PAGE_MEMORY_MAX_PAGE_BYTES } });
-    expect(resultsOf(decide(page(), stored, batchOf([set('b', 1)]), { project: 0, box: 0 }))[0]).toStrictEqual({ key: 'b', ok: false, why: 'page-full' });
-    expect(resultsOf(decide(page(), storedOf(), batchOf([set('b', 1)]), { project: 0, box: 0 }))[0]).toStrictEqual({ key: 'b', ok: false, why: 'project-full' });
-    expect(resultsOf(decide(page(), storedOf(), batchOf([set('b', 1)]), { project: 5, box: 0 }))[0]).toStrictEqual({ key: 'b', ok: false, why: 'box-full' });
+    expect(resultsOf(decide(page(), stored, batchOf([set('b', 1)]), { project: 0, box: 0, pages: 0 }))[0]).toStrictEqual({ key: 'b', ok: false, why: 'page-full' });
+    expect(resultsOf(decide(page(), storedOf(), batchOf([set('b', 1)]), { project: 0, box: 0, pages: 0 }))[0]).toStrictEqual({ key: 'b', ok: false, why: 'project-full' });
+    expect(resultsOf(decide(page(), storedOf(), batchOf([set('b', 1)]), { project: 5, box: 0, pages: 0 }))[0]).toStrictEqual({ key: 'b', ok: false, why: 'box-full' });
   });
 
   it('a refused set takes no room: the next fits where the refused would not have', () => {
-    const v = applied(decide(page(), storedOf(), batchOf([set('big', 'x'.repeat(50)), set('k', 1)]), { project: 10, box: BIG.box }));
+    const v = applied(decide(page(), storedOf(), batchOf([set('big', 'x'.repeat(50)), set('k', 1)]), { ...BIG, project: 10 }));
     expect(resultsOf(v)).toStrictEqual([{ key: 'big', ok: false, why: 'project-full' }, { key: 'k', ok: true, rev: 4 }]);
   });
 

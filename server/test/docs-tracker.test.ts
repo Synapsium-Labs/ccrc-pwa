@@ -20,7 +20,7 @@ import {
   type DocsSettings,
   type TrackerRule,
 } from '../../shared/docsTracker.js';
-import { resolveItemLink, resolveItemLinks } from '../../shared/docsTrackerRule.js';
+import { isTrackerHref, resolveItemLink, resolveItemLinks } from '../../shared/docsTrackerRule.js';
 
 const rule = (over: Partial<TrackerRule> = {}): TrackerRule => ({
   name: 'items',
@@ -68,6 +68,40 @@ describe('tracker: the template checker', () => {
     ['no placeholder at all (one fixed URL, allowed)', 'https://tracker.example/board'],
   ])('tracker: placeholder positions accepted (%s)', (_label, template) => {
     expect(checkTrackerRule(rule({ template }))).toEqual({ ok: true });
+  });
+
+  // Wave 117 (ticket `x2-fu-tracker-links-residuals`, the follow-up of wave 67's task note): the store accepted a template the frame
+  // can never draw, and the tracker job then dropped every link it made, so the operator saw no link and no reason. The checker now
+  // refuses it at Save, with the frame's own href check (`isTrackerHref`) over the template, its placeholders filled.
+  it.each([
+    ['a space in the path', 'https://tracker.example/item {1}'],
+    ['a tab in the query', 'https://tracker.example/find?id=\t{0}'],
+    ['a user name before the host', 'https://user@tracker.example/item/{1}'],
+    ['a user name and password before the host', 'https://user:pass@tracker.example/item/{1}'],
+    ['a backslash in the path', 'https://tracker.example/a\\b/{1}'],
+    ['an encoded backslash in the path', 'https://tracker.example/a%5cb/{1}'],
+    ['an encoded backslash in capitals', 'https://tracker.example/a%5C{1}'],
+    ['a hidden character in the path', 'https://tracker.example/item/​{1}'],
+    ['a direction control in the fragment', 'https://tracker.example/item#‮{1}'],
+    ['a control character in the query', 'https://tracker.example/?x=\u0007{0}'],
+  ])('tracker: a template the frame cannot draw refused (%s)', (_label, template) => {
+    expect(checkTrackerRule(rule({ template }))).toEqual({ ok: false, why: 'template-href' });
+  });
+
+  // One fill decides the template, not what a capture holds: a capture that completes an encoded backslash the template starts,
+  // one holding a backslash, or a link past the href's length bound is still dropped by the frame's per-link check (review 5524
+  // F7; a check that reads the pattern is ticket `x2-fu-tracker-template-pattern-probe`). These templates take letter and digit
+  // captures, which is what this case can decide.
+  it('tracker: every template the checker accepts fills links the frame draws for these letter and digit captures', () => {
+    const templates = ['https://tracker.example/item/{1}', 'https://tracker.example/{1}', 'https://tracker.example/find?id={0}',
+      'https://tracker.example?id={0}', 'https://tracker.example/page#{1}', 'https://tracker.example/a/{1}?b={2}#{3}',
+      'https://tracker.example:8443/a/{1}', 'https://tracker.example/board', 'https://TRACKER.example/%20/{1}'];
+    for (const template of templates) {
+      const r = rule({ pattern: '([A-Z]+)-([0-9]+)(x?)', template });
+      expect(checkTrackerRule(r), template).toEqual({ ok: true });
+      const link = resolveItemLink([r], 'project-a', 'ABC-12');
+      expect(link !== null && isTrackerHref(link), `${template}: ${String(link)}`).toBe(true);
+    }
   });
 
   it('tracker: http template refused', () => {

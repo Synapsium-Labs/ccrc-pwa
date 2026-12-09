@@ -139,7 +139,8 @@ async function read(doors: ArtifactDoors): Promise<void> {
 }
 
 /** The person's stays on pages, by list key (`useArtifactPageStay`): how many heads hold each key now, and the keys whose stay ended.
- *  A key that never had a stay (the index's, or a list mounted with no head) is in neither, and keeps its sentence as before. */
+ *  A key that never had a stay (a list mounted with no head) is in neither, and keeps its sentence as before. The index's key
+ *  (`ARTIFACT_INDEX_KEY`) has one: the index's list holds the Docs index's stay itself (`ArtifactList`). */
 const stays = new Map<string, number>();
 const left = new Set<string>();
 

@@ -813,5 +813,8 @@ describe('the watcher binds the latch (PR C) and the transcript resolver (PR B)'
     const sweep = codeOnly(sourceOfSymbol('server/src/watch.ts', 'FleetWatcher.sweepGenerations'));
     expect(sweep).toContain('const w1 = renewalReadingsOf({ ...this.deps, transcript: (o) => this.transcripts.resolve(o) }, coord, records)');
     expect(sweep).toMatch(/generationsPass\(\{[^}]*latch: w1\.latch,\s*holdsSettled: this\.generationsHoldsSettled \}/);
+    // #4537 R2-F2: the renewal carry's refusal memo is the watcher's, handed to every pass, so a standing refusal is logged
+    // once, not on every pass. The field is optional on the lane's deps, so only this pin sees it dropped.
+    expect(sweep).toMatch(/generationsPass\(\{[^}]*renewalRefusals: this\.generationsRenewalRefusals,[^}]*latch: w1\.latch,/);
   });
 });

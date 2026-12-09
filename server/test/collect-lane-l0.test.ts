@@ -77,6 +77,8 @@ const IMPORTS = [
   "import type { LandingWrite } from './landingLine.js';",
   "import { hookEventIs, type HookEvent } from './hook-events.js';",
   "import { providerRetryOf, type ProviderRetryWire } from './provider-retry-wire.js';",
+  // Overlord wave 355: the session's generation field and its revive reader, spelled in the import-free `shared/sessionGeneration.ts`.
+  "import { sessionGenerationKey, type SessionGeneration } from './sessionGeneration.js';",
   // Programme lifecycle W1: the lifecycle's open refusals and its stored states, spelled in `shared/programmeLifecycle.ts`.
   "import { PROGRAMME_RUN_REFUSAL_MAP, PROGRAMME_STORED_STATES, type ProgrammeLifecycleFields, type ProgrammeRunRefuseCode, type ProgrammesLifecycleAnswer, type ProgrammesWindowAnswer, type ProgrammeStoredState } from './programmeLifecycle.js';",
   // Overlord W1, the vocabulary piece: the two prompt constants moved into the list of what ccrc types, an import-free

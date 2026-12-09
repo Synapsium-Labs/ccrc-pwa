@@ -218,6 +218,10 @@ export function parseDocsSettingsPut(body: unknown): DocsSettingsPutParse {
   if (!Object.hasOwn(body, 'settings')) return badSettings('body', 'settings');
   const parsed = parseDocsSettings(body.settings);
   if (!parsed.ok) return badSettings(parsed.why, 'settings');
+  // The masker's own notice is refused before the rules are checked (wave 117): in a template it is white space, which the template
+  // check now refuses too (`template-href`), and the masked reason is the one that tells the operator what to do.
+  const notice = docsSettingsMaskRefusal(parsed.settings, false);
+  if (notice !== null) return notice;
   const checked = checkTrackerRules(parsed.settings.rules);
   if (!checked.ok) return badSettings(checked.why, checked.index === undefined ? undefined : `rules.${checked.index}`);
   return { ok: true, settings: parsed.settings };

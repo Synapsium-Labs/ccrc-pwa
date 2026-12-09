@@ -68,8 +68,10 @@ export interface PageMemoryDeps {
   signIn(): 'armed' | 'dark';
   /** Whether the request carries a session (the folder twins' gate). */
   hasSession(req: FastifyRequest): boolean;
-  /** The Docs plugin's folder reader on its primary node: every registered folder. Never throws a path into an answer. */
-  folderList(): Promise<DocsFolderListRead>;
+  /** The Docs plugin's folder list on its primary node, read on the Docs read lane through the folder list door's own flight:
+   *  every registered folder. Null is "the read lane did not run it" (or no reader or lanes): not measured, never an empty
+   *  list. Never throws a path into an answer. */
+  folderList(): Promise<DocsFolderListRead | null>;
   /** The masker's probe: would egress change this text? Asked of each key and of each value's JSON text. */
   looksSecret(text: string): boolean;
   /** The wall clock, ms. */
@@ -81,6 +83,8 @@ export interface PageMemoryDeps {
   readStored(key: PageKey): Map<string, StoredValue>;
   readRevision(key: PageKey): { revision: number; epoch: number } | null;
   roomLeft(key: PageKey): PageMemoryRoom;
+  /** The page rows the box holds now (the store's own count), for the box-wide row cap. */
+  pageCount(): number;
   applyBatch(key: PageKey, batch: PageMemoryBatch, verdict: AppliedVerdict, savedBy: string, now: number): void;
   listPages(): PageListRow[];
   clearPages(form: ClearForm): number;
@@ -102,11 +106,12 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
     return verdict === 'allow' ? null : refuseRoute(reply, verdict);
   };
 
-  /** One read of the folder list: its rows, or null when it could not be read (a throw or a failure answer alike). */
+  /** One read of the folder list: its rows, or null when it could not be read (a throw, a lane that did not run it, or a
+   *  failure answer alike). */
   const folderRows = async (): Promise<readonly DocsFolderListRow[] | null> => {
-    let read: DocsFolderListRead;
+    let read: DocsFolderListRead | null;
     try { read = await deps.folderList(); } catch { return null; }
-    return read.ok ? read.answer.folders : null;
+    return read !== null && read.ok ? read.answer.folders : null;
   };
 
   /** One page's read, in one synchronous run: its row, its values (this page's alone) and its room. */
@@ -176,7 +181,7 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
       const page = deps.readPage(key);
       const stored = deps.readStored(key);
       const room = deps.roomLeft(key);
-      const verdict = verdictOfBatch(key.view, page, stored, batch, { project: room.project, box: room.box }, deps.looksSecret);
+      const verdict = verdictOfBatch(key.view, page, stored, batch, { project: room.project, box: room.box, pages: deps.pageCount() }, deps.looksSecret);
       if (verdict.kind === 'reused') return refuseRoute(reply, 'bad-batch', { detail: verdict.detail });
       deps.applyBatch(key, batch, verdict, actor, deps.now());
       return reply.code(200).send(verdict.answer);

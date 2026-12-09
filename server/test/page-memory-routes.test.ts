@@ -10,19 +10,19 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../shared/api.js';
 import { DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, type DocsFolderListRow } from '../../shared/docs.js';
-import { FOLDER_VIEW, PAGE_MEMORY_MAX_BODY_BYTES, folderScope } from '../../shared/pageMemory.js';
+import { FOLDER_VIEW, PAGE_MEMORY_MAX_BODY_BYTES, PAGE_MEMORY_MAX_PAGES, folderScope } from '../../shared/pageMemory.js';
 import { SecretMasker, fingerprintGeneration, fingerprintRow } from '../src/accounts/mask.js';
 import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import { DOCS_CAP, DOCS_FOLDERS_CAP } from '../src/ccdargv.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { REUSED_ID_DETAIL, verdictOfBatch } from '../src/coord/pageMemoryPolicy.js';
 import { PAGE_MEMORY_READ_ROUTES, registerPageMemoryRoutes, type PageMemoryDeps } from '../src/coord/pageMemoryRoutes.js';
-import { applyBatch } from '../src/coord/pageMemoryStore.js';
+import { applyBatch, clearPages, listPages, pageCount, readPage, readRevision, readStored, readValues, roomLeft } from '../src/coord/pageMemoryStore.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { ExecResult, Runner } from '../src/exec.js';
 import type { FleetState } from '../src/fleetstate.js';
 import { ITEM_MASKED_GET_ROUTES, MASKED_GET_ROUTES, buildServer, type Deps } from '../src/server.js';
-import { line } from './docsRouteHelpers.js';
+import { line, until } from './docsRouteHelpers.js';
 import { sourceOfSymbol } from './scan/symbols.js';
 import { testDeps } from './helpers.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -56,6 +56,8 @@ interface Rig {
   cookie: string | null;
   /** What `docs-folder --list` answers now: rows, or a failure. A case changes it between calls. */
   folders: { now: Folders };
+  /** When `on`, the NEXT `docs-folder` call waits in `waiting` until a case releases it; later calls answer at once. */
+  hold: { on: boolean; waiting: (() => void)[] };
 }
 
 /** The real server over a fresh fixture HOME, sign-in armed (and signed in) or dark; `masker`, when given, is built over the
@@ -63,9 +65,14 @@ interface Rig {
 async function pageServer(opts: { dark?: boolean; folders?: Folders; masker?: (db: CoordStore['db']) => SecretMasker } = {}): Promise<Rig> {
   const calls: string[][] = [];
   const folders: { now: Folders } = { now: opts.folders ?? [] };
+  const hold: Rig['hold'] = { on: false, waiting: [] };
   const run: Runner = async (_cmd, args) => {
     calls.push([...args]);
     if (args[0] === 'docs-folder') {
+      if (hold.on) {
+        hold.on = false;
+        await new Promise<void>((resolve) => hold.waiting.push(resolve));
+      }
       return folders.now === 'fail' ? exitFail() : exitOk(line({ v: 1, verb: 'docs-folder', ok: true, elapsedMs: 1, folders: folders.now }));
     }
     return exitFail();
@@ -89,7 +96,7 @@ async function pageServer(opts: { dark?: boolean; folders?: Folders; masker?: (d
     const first = Array.isArray(set) ? set[0]! : String(set);
     cookie = first.slice(0, first.indexOf(';'));
   }
-  return { app, coord, calls, origin: base.cfg.origin, cookie, folders };
+  return { app, coord, calls, origin: base.cfg.origin, cookie, folders, hold };
 }
 
 /** One request with the marker (and, armed, the session cookie and the origin a write needs). `payload` is sent as JSON text. */
@@ -131,10 +138,23 @@ const listCalls = (r: Rig): number => r.calls.filter((c) => c[0] === 'docs-folde
 function seedFolderPage(r: Rig, label: string, p: string, key: string, value: unknown): void {
   const pageKey = { scope: folderScope(label, digest16(p)), view: FOLDER_VIEW, section: 'specs', path: 'board.html' };
   const b = { id: BID(900), epoch: 0, place: FOLDER_PLACE, changes: [{ key, value: JSON.stringify(value), seenRev: 0 }] };
-  const room = { project: 4_000_000, box: 60_000_000 };
+  const room = { project: 4_000_000, box: 60_000_000, pages: 0 };
   const verdict = verdictOfBatch(FOLDER_VIEW, null, new Map(), b, room, () => false);
   if (verdict.kind === 'reused') throw new Error('a reused id');
   applyBatch(r.coord.db, pageKey, b, verdict, 'seed', 1000);
+}
+
+/** Put `rows` project pages of `project-a` in the store directly (`p<n>.html` under `specs`), one value each, through the policy
+ *  and the store, as the write door would make them. 4 096 of them take a few seconds. */
+function seedProjectPages(db: CoordStore['db'], rows: number): void {
+  const room = { project: 4_000_000, box: 60_000_000, pages: 0 };
+  for (let n = 1; n <= rows; n += 1) {
+    const pageKey = { scope: 'project-a', view: ':default', section: 'specs', path: `p${n}.html` };
+    const b = { id: BID(100_000 + n), epoch: 0, place: DEFAULT_PLACE, changes: [{ key: 'k', value: '1', seenRev: 0 }] };
+    const verdict = verdictOfBatch(':default', null, new Map(), b, room, () => false);
+    if (verdict.kind === 'reused') throw new Error('a reused id');
+    applyBatch(db, pageKey, b, verdict, 'seed', 1000);
+  }
 }
 
 describe('page memory doors over the real composition', () => {
@@ -166,6 +186,24 @@ describe('page memory doors over the real composition', () => {
         expect(b.failure, `${d.method} ${d.url} was refused by the wall`).not.toBe('foreign-request');
         expect(res.statusCode, `${d.method} ${d.url} did not reach its handler`).not.toBe(404);
       }
+    } finally { await rig.app.close(); }
+  });
+
+  // The folder twins list folders on the Docs read lane, through the folder list door's own flight (review of wave 119): a
+  // door request and a page memory folder read asked while the first listing is in flight cost one `docs-folder` call.
+  it('a page memory folder read asked while the Docs folder list is in flight joins it: one ccd call for both', async () => {
+    const rig = await pageServer({ folders: [held(PATH_ONE)] });
+    try {
+      rig.hold.on = true;
+      const door = go(rig, 'GET', '/api/docs-folders');
+      await until(() => rig.hold.waiting.length === 1, 'the folder list door reached the runner');
+      const memory = go(rig, 'GET', `${PM}/folder?${FQ()}`);
+      for (let turn = 0; turn < 20; turn++) await new Promise<void>((resolve) => setImmediate(resolve));
+      for (const release of rig.hold.waiting.splice(0)) release();
+      const [listed, read] = await Promise.all([door, memory]);
+      expect(listed.status).toBe(200);
+      expect(read.json).toMatchObject({ ok: true, held: false });
+      expect(listCalls(rig), 'the page memory read started a ccd listing of its own beside the door').toBe(1);
     } finally { await rig.app.close(); }
   });
 
@@ -735,7 +773,7 @@ describe('the no-identity branch of every door (review 5086\'s N11)', () => {
     const boom = (): never => { throw new Error('read before the identity check'); };
     const deps: PageMemoryDeps = {
       actor: () => null, signIn: () => 'armed', hasSession: () => true, folderList: boom, looksSecret: () => false, now: () => 1,
-      readPage: boom, readValues: boom, readStored: boom, readRevision: boom, roomLeft: boom, applyBatch: boom, listPages: boom, clearPages: boom,
+      readPage: boom, readValues: boom, readStored: boom, readRevision: boom, roomLeft: boom, pageCount: boom, applyBatch: boom, listPages: boom, clearPages: boom,
     };
     registerPageMemoryRoutes(app, deps);
     await app.ready();
@@ -753,4 +791,58 @@ describe('the no-identity branch of every door (review 5086\'s N11)', () => {
       }
     } finally { await app.close(); }
   });
+});
+
+// The box-wide page row cap's two wiring links (review 5540's F4): the write door hands the policy `deps.pageCount()`, and the
+// composition binds `pageCount` to the store's own count. The policy's step and the store's count are pinned in their own files;
+// these cases go red when either link is replaced by a constant.
+describe('the box-wide page row cap reaches the write door', () => {
+  it('through the door\'s deps: with the count at the cap a set on a new page is refused whole and lands nothing; a page that has a row lands', async () => {
+    const coord = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-page-memory-cap-'), 'coord.db')));
+    const db = coord.db;
+    const known = { scope: 'project-a', view: ':default', section: 'specs', path: 'p1.html' };
+    seedProjectPages(db, 1);
+    const applied = vi.fn((k: Parameters<PageMemoryDeps['applyBatch']>[0], b: Parameters<PageMemoryDeps['applyBatch']>[1], v: Parameters<PageMemoryDeps['applyBatch']>[2], by: string, now: number) =>
+      applyBatch(db, k, b, v, by, now));
+    const app = Fastify({ logger: false });
+    const boom = (): never => { throw new Error('not read by a project write'); };
+    const deps: PageMemoryDeps = {
+      actor: () => 'flag-off', signIn: () => 'dark', hasSession: () => false, folderList: boom, looksSecret: () => false, now: () => 2000,
+      readPage: (k) => readPage(db, k), readValues: (k) => readValues(db, k), readStored: (k) => readStored(db, k),
+      readRevision: (k) => readRevision(db, k), roomLeft: (k) => roomLeft(db, k), pageCount: () => PAGE_MEMORY_MAX_PAGES,
+      applyBatch: applied, listPages: () => listPages(db), clearPages: (f) => clearPages(db, f),
+    };
+    registerPageMemoryRoutes(app, deps);
+    await app.ready();
+    try {
+      const fresh = await app.inject({ method: 'PUT', url: `${PM}?${PQ({ path: 'new.html' })}`, payload: batch(1, DEFAULT_PLACE, [set('a', 1), set('b', 2)]) });
+      expect({ status: fresh.statusCode, results: (JSON.parse(fresh.body) as Rec).results }).toStrictEqual({
+        status: 200, results: [{ key: 'a', ok: false, why: 'not-accepted' }, { key: 'b', ok: false, why: 'not-accepted' }],
+      });
+      // The door hands every verdict to the store; a refused one lands nothing, and the store makes no row for it.
+      expect(applied).toHaveBeenCalledTimes(1);
+      expect(applied.mock.calls[0]![2]).toMatchObject({ kind: 'apply', landed: false });
+      expect(readPage(db, { ...known, path: 'new.html' })).toBeNull();
+      expect(pageCount(db)).toBe(1);
+      const kept = await app.inject({ method: 'PUT', url: `${PM}?${PQ({ path: 'p1.html' })}`, payload: batch(2, DEFAULT_PLACE, [set('more', 1)]) });
+      expect({ status: kept.statusCode, results: (JSON.parse(kept.body) as Rec).results }).toStrictEqual({ status: 200, results: [{ key: 'more', ok: true, rev: 2 }] });
+      expect(applied).toHaveBeenCalledTimes(2);
+      expect(applied.mock.calls[1]![2]).toMatchObject({ kind: 'apply', landed: true });
+      expect(readStored(db, known).has('more')).toBe(true);
+    } finally { await app.close(); }
+  });
+
+  it('through the real composition: a box holding 4 096 page rows refuses a set on a new page whole, and a page that has a row lands', async () => {
+    const rig = await pageServer({ dark: true });
+    try {
+      seedProjectPages(rig.coord.db, PAGE_MEMORY_MAX_PAGES);
+      expect(countOf(rig, 'docs_page_memory_pages')).toBe(PAGE_MEMORY_MAX_PAGES);
+      const fresh = await go(rig, 'PUT', `${PM}?${PQ({ path: 'new.html' })}`, { payload: batch(1, DEFAULT_PLACE, [set('a', 1)]) });
+      expect({ status: fresh.status, results: fresh.json.results }).toStrictEqual({ status: 200, results: [{ key: 'a', ok: false, why: 'not-accepted' }] });
+      expect(countOf(rig, 'docs_page_memory_pages')).toBe(PAGE_MEMORY_MAX_PAGES);
+      const kept = await go(rig, 'PUT', `${PM}?${PQ({ path: 'p1.html' })}`, { payload: batch(2, DEFAULT_PLACE, [set('more', 1)]) });
+      expect({ status: kept.status, results: kept.json.results }).toStrictEqual({ status: 200, results: [{ key: 'more', ok: true, rev: 2 }] });
+      expect(countOf(rig, 'docs_page_memory_pages')).toBe(PAGE_MEMORY_MAX_PAGES);
+    } finally { await rig.app.close(); }
+  }, 120_000);
 });

@@ -1975,3 +1975,14 @@ D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
     while the listed file has failed (follow-up `x5-fu-pages-libs-prefix-null-over-own-key`).
   - Unchanged: the `listed-failed` sentences, the content policy and the sandbox; Load external still offers hosts, never
     files. The wave's note, `closeout-pages-libraries-carries.md`, gives the cases and their measured red counts.
+- **D-9504** (wave 119, the server-side carries; the coordinator's ruling of 2026-12-08, call 4379) — design §4.2 bounds
+  the whole box by bytes alone (64 MiB), and nothing bounded how many page rows it keeps: every page a console has saved
+  keeps a row, and a Clear empties a row's values but keeps the row. Instead: the box keeps at most 4 096 page rows
+  (`shared/pageMemory.ts#PAGE_MEMORY_MAX_PAGES`). A batch that sets a key on a page the box keeps no row for, while it
+  already keeps 4 096, is refused whole `not-accepted` through the existing whole-batch answer (step 3b of
+  `pageMemoryPolicy.ts#verdictOfBatch`), and no row is made; a page that has a row goes on saving, and a batch of removals
+  only is answered as before, since it makes no row. The word is `not-accepted`, never `box-full`: `box-full`'s sentence
+  says to clear some, and a Clear frees bytes, not a page's place, so nothing frees a place yet; the freeing is ledger item
+  `x5-later-pages-free-cleared-rows`. The console's words module is unchanged. The design's "The whole box" row carries a
+  dated clause, the authors' page (`docs/conventions/interactive-pages.md`) names the cap in two cells, and the wave's note,
+  `closeout-server-side-carries.md`, gives the cases and their measured red counts.
