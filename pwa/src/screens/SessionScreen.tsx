@@ -65,8 +65,7 @@ import { orphanGuidance } from '../fleet/orphanWords';
 import { placementOfRow, poolOfPlacement } from '../fleet/placementWords';
 import { isRunClosed, programmeTitle, sessionProgramme } from '../fleet/runWords';
 import { HistoryTab } from '../session/HistoryTab';
-import { TimersSection } from '../session/TimersSection';
-import { WorkStateSection } from '../session/WorkStateSection';
+import { SessionTimersProvider } from '../session/sessionTimers';
 import { TerminalDrawer } from '../session/TerminalDrawer';
 import { DocsDrawer } from '../docs/DocsDrawer';
 import { DocsDrawerOpenerContext } from '../session/docsDrawerOpener';
@@ -170,9 +169,6 @@ export function useWakeOnOpen(
 
   return { asleepAt, waking: asleep && shown !== 'armed', pending: shown === 'pending', wake };
 }
-
-/** Where the session's own sections sit above the conversation (the timers, the work state). */
-const SESSION_SECTION = 'mx-4 mb-2 flex-none';
 
 /** The ids in a comma-joined key, as numbers (empty: none). */
 const idSet = (key: string): ReadonlySet<number> => new Set(key === '' ? [] : key.split(',').map(Number));
@@ -698,7 +694,11 @@ export function SessionScreen({
     <SessionFlows key="session-flows" session={live} actions={actions}>
     {/* THE SESSION PANE (session overview card, plan wave B): the chat and the overview card, keyed children in one fixed
         order, so the chat (and the composer in it) keeps its node whatever the card does. The card is keyed by the
-        session id: the next session mounts it afresh, so a column folded for one visit opens again on the next. */}
+        session id: the next session mounts it afresh, so a column folded for one visit opens again on the next.
+        THE ONE TIMERS READ (wave 241, spec 2.9): the provider wraps the pane at every width, so the session's timers are read
+        once and live while the phone's sheet is closed and the card is not in the document: the card's Timers section and the
+        handle's pending count both take it from here, and nothing else on the page asks for the timers. */}
+    <SessionTimersProvider sessionId={id}>
     <div className="session-pane" ref={paneRef} data-overview={placement}>
     <div
       key="chat"
@@ -849,7 +849,9 @@ export function SessionScreen({
       />
 
       {/* The strips in ONE container under the transcript, in both skins (W2 Task S7c). At a desk the overview card holds
-          the mail, the helpers and the plan instead (session overview card, wave B); on a phone they stay here. */}
+          the mail, the helpers and the plan instead (session overview card, wave B); on a phone they stay here. The timers
+          and the work state are in no strip at any width (wave 241, spec 2.9): the card draws both, the phone's sheet too,
+          and the handle below names the pending timers. */}
       <div key="strips" className="chat-strips">
         {/* Above the plan, which stays the composer's neighbour. */}
         {!cardHoldsStrips && <MailStrip mail={mail} />}
@@ -857,11 +859,6 @@ export function SessionScreen({
         {/* Session helpers H2 (D-8872): the session's subagents and workflows, between the mail and the plan, where the
             workflow strip of D-5560 sat; at a desk the card holds them instead, as it holds the mail and the plan. */}
         {!cardHoldsStrips && <HelpersStripFor store={useStore} />}
-
-        {/* Overlord W1a, timers Task 13: the reminders this session set itself, with Cancel. Quiet: no line while it has
-            no pending timer, as the workflow strip; a failed read says so. */}
-        <TimersSection sessionId={id} quiet className={SESSION_SECTION} />
-        <WorkStateSection sessionId={id} mode="quiet" className={SESSION_SECTION} />
 
         {/* Sits between the conversation and the composer — where the TUI puts it,
             directly above the prompt you're about to type into. */}
@@ -960,6 +957,7 @@ export function SessionScreen({
     </div>
     <OverviewCard key={id} inputs={chromeInputs} placement={placement} chatRef={chatRef} />
     </div>
+    </SessionTimersProvider>
     </SessionFlows>
     </DocsDrawerOpenerContext>
   );

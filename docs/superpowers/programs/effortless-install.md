@@ -11,6 +11,9 @@ Ledger branch: `ledger/effortless-install`
 Deviation block: ten numbers of the deviation series, 9446 to 9455, issued by the allocator on 2026-12-05 for this
 programme's plans (written here without their prefix, because this ledger defines none of them). A plan defines a
 number from this block when it records a deviation; a wave that needs more asks the coordinator, never the allocator.
+A second block, 9467 to 9476, was issued on 2026-12-06 for waves 3, 5, 6, 8, 10 and 11. Waves 8 and 11 may define 9470
+and 9472, which are still free; wave 6 defines 9469 and 9473, and the wave 3 follow-up defines 9476. A wave that needs
+another number asks the coordinator.
 
 ## Goals and definition of done
 
@@ -35,16 +38,17 @@ Definition of done (spec §5, copied verbatim in meaning):
 | # | scope | PRs | state | epic |
 |---|---|---|---|---|
 | 1 | Implementation plan: split the spec into build waves, with interfaces, files and tests per wave; no code (run 5110, ticket `plan-1`) | #4409 | done: merged 2026-12-06 at 501a2078f7 after three review rounds (runs 5115, 5118, 5119) and two fix rounds | plan |
-| 2 | The sizing decider, `sized.env`, the `sized` layer, the pane-scope keys, doctor's view (run 5120, ticket `sizing-1`) | | working | sizing |
-| 3 | `overlord sizing` and `sizing apply`; installed boxes unchanged until apply (ticket `sizing-2`) | | planned, after 2 | sizing |
-| 4 | The release builds, checksums and attests the three bundles; the Node pin (run 5121, ticket `bundles-1`) | | working | bundles |
-| 5 | The private Node: fetcher, resolver, shim, every call site, `update --private-node` (ticket `bootstrap-3`) | | planned, after 4 and 7 | bootstrap |
-| 6 | The updater picks its own bundle; the code-map venv off the install path (ticket `bundles-2`) | | planned, after 4 and 5 | bundles |
-| 7 | The pipe-safe bootstrap, the survey, the one plan, the one consent, `--yes`; the bash 3.2 scan (run 5122, ticket `bootstrap-1`) | | working | bootstrap |
+| 2 | The sizing decider, `sized.env`, the `sized` layer, the pane-scope keys, doctor's view (run 5120, ticket `sizing-1`) | #4430 | done: merged 2026-12-06 at 3da719edab | sizing |
+| 3 | `overlord sizing` and `sizing apply`; installed boxes unchanged until apply (ticket `sizing-2`) | #4468, #4529 | done: merged 2026-12-07 at c242965dd0; follow-up `guards-fix-1` (run 5327: the session hook and the guard corpus learn the two operator-only verbs this programme added) in review, review run 5564 | sizing |
+| 4 | The release builds, checksums and attests the three bundles; the Node pin (run 5121, ticket `bundles-1`) | #4424 | done: merged 2026-12-06 at b0be3c89df | bundles |
+| 5 | The private Node: fetcher, resolver, shim, every call site, `update --private-node` (ticket `bootstrap-3`) | #4469 | done: merged 2026-12-07 at 97f1deb57d | bootstrap |
+| 6 | The updater picks its own bundle; the code-map venv off the install path (ticket `bundles-2`) | #4522 | in review (run 5320, review run 5563); ticket `defaults-1` rides it | bundles |
+| 7 | The pipe-safe bootstrap, the survey, the one plan, the one consent, `--yes`; the bash 3.2 scan (run 5122, ticket `bootstrap-1`) | #4426 | done: merged 2026-12-06 at 83dc5c50fc | bootstrap |
 | 8 | Packages, linger, profile line, Node and bundle fetch, Claude Code, the hand-off and the final doctor (ticket `bootstrap-2`) | | planned, after 5, 6, 7, 9 and 10 | bootstrap |
-| 9 | `overlord setup`: Claude, GitHub, git identity, the first project, the first session, the address (run 5123, ticket `finish-1`) | | working | finish |
-| 10 | The first-run screen and its server read; doctor's first-session WARNs and linger (ticket `finish-2`) | | planned, after 2 and 9 | finish |
+| 9 | `overlord setup`: Claude, GitHub, git identity, the first project, the first session, the address (run 5123, ticket `finish-1`) | #4429 | done: merged 2026-12-06 at 92eb934af1 | finish |
+| 10 | The first-run screen and its server read; doctor's first-session WARNs and linger (ticket `finish-2`) | #4473 | done: merged 2026-12-07 at 4a35fe6f48 | finish |
 | 11 | The end-to-end install jobs and the timed runs recorded with the release (ticket `proof-1`) | | planned, after 3, 8 and 10 | proof |
+| 12 | Rightsizing derives the test slice's memory cap and CPU quota, `CCRC_TEST_SLICE_MEMORY_MAX` and `CCRC_TEST_SLICE_CPU_QUOTA` (ticket `sizing-3`, plan `2026-12-08-effortless-install-w12-test-slice-sizing.md`) | | planned | sizing |
 
 ## Decisions & deviations
 
@@ -82,6 +86,33 @@ Definition of done (spec §5, copied verbatim in meaning):
   9454; 9455 is kept back (call 3697). They are written here without their prefix until a plan defines one.
 - 2026-12-06, plan record: `bundles-1` retitled "Build, checksum and attest the per-platform bundles"; checkpoint
   `plan-landed` met by #4409.
+
+- 2026-12-06, wave 7 review: on the RHEL family (dnf, not Fedora) the plan and the exit-5 stop add GitHub's own rpm
+  repository before the dnf line that installs gh; Fedora is unchanged (call 3712).
+- 2026-12-06, wave 2 review: memory is read to the nearest GiB; pane keys are never sized below the built-ins; a slice
+  under 3G stays unsized; pane high stays below pane max (call 3753). Slice swap follows the pane rule and is never
+  sized below the 6G built-in (call 3778).
+- 2026-12-06, a review panel run as Agent-tool subagents counts as the panel when three Opus lenses and a Sonnet
+  refuter per finding ran with model and effort literal (call 3758).
+- 2026-12-07, wave 5: two historical test-fixture blobs that the topology guard's range row reads as addresses get a
+  narrow exemption keyed on their git object ids, never on a token or a path, red-first (deviation 9475, call 3836).
+- 2026-12-07, the operator's ruling that every setting Overlord reads is created by install with defaults: ticket
+  `defaults-1` rides wave 6. Install writes commented templates with no change in behaviour, readers are audited so an
+  absent file never errors or WARNs, and opt-in records keep their meaning (call 3900).
+- 2026-12-07, wave 10 review round 2 found nothing but ran no panel; accepted and landed, its two minor points carried
+  to wave 6 (call 3976).
+- 2026-12-07, wave 6: doctor's snapshot-posture WARN stands as a security question, but install writes a commented
+  template, an all-commented file reads as not stated (WARN, never FAIL), and the remedy names the line to uncomment
+  (call 4037). Its two new libraries take growth waivers under one deviation, 9473 (call 4514).
+- 2026-12-08, the operator: rightsizing also derives the test slice's memory cap ("Yes, add test run mem cap") and its
+  CPU quota ("Yes it should"). Both join wave 12, ticket `sizing-3`; a pinned value still wins and an installed box
+  still opts in by applying its sizing (goals modifications 200 and 201).
+- 2026-12-08, the graph sweep's full-build backoff on two repositories counts only real failed full builds, as its
+  spec says; the failures were CPU starvation in the shared test slice, which wave 12's CPU quota addresses. No code
+  fix (call 4513).
+- 2026-12-08 to 2026-12-09, the programme's coordinator binding still named this session's identity from before its
+  renewal, so every write on the programme was refused. #4537 was filed and fixed by #4542 (released v0.0.1729);
+  writes resumed on v0.0.1731 on 2026-12-09, and the two review runs opened then.
 
 ## Carried constraints
 

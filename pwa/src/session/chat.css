@@ -521,6 +521,15 @@ button.metachip:active {
      With its word at a narrower desk it cost Instrument's shared header a row (measured at a 900 window: 188 to 241 px).
      Its name, `title` and `aria-expanded` are the same either way. */
   .chat-head .keycap--overview .keycap-word { display: none; }
+  /* The count the button names while the card is not showing (wave 241, spec §2.9: "2 timers") is its own span, so it stays
+     where the word goes: below 1280 it follows the glyph alone, and from 1280 it follows the word and its separator
+     (`.keycap-sep`, inside the word, which hides with it). The 900 to 1039 band opens with the float closed, so a count tied
+     to the word would show nowhere there. It takes the word's font and ink, and never wraps. */
+  .chat-head .keycap-count {
+    display: inline;
+    white-space: nowrap;
+    font: var(--weight-medium) var(--fs-2xs) / 1 var(--family-mono);
+  }
 }
 @media (min-width: 1280px) {
   .chat-head .keycap--overview .keycap-word { display: inline; }

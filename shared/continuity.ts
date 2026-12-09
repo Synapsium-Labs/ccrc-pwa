@@ -82,6 +82,8 @@ export const RENEWAL_TRIGGERS = Object.keys(RENEWAL_TRIGGER_MAP) as RenewalTrigg
 export function isRenewalTrigger(v: unknown): v is RenewalTrigger {
   return typeof v === 'string' && (RENEWAL_TRIGGERS as readonly string[]).includes(v);
 }
+/** A trigger's own words (Table 3.3.11b's row), as the console's generation line names a due renewal (wave 355). */
+export const renewalTriggerWords = (t: RenewalTrigger): string => RENEWAL_TRIGGER_MAP[t];
 
 /** Table 3.3.11a: each timed state's seconds. */
 export const STATE_DEADLINE_S = { draining: 120, checkpointed: 60, clearing: 90, carded: 45, probing: 165 } as const;
@@ -121,6 +123,8 @@ export const HARD_CAP_TOKENS = 250_000;
 export const SOFT_CEILING_FRACTION = 0.6;
 /** Table 3.3.11b: more than this many operator messages and answered holds. */
 export const TURNS_SOFT = 40;
+/** Table 3.3.11b: this many compactions in one generation (the two-compactions row; `renewalDue` and `renewalHeadroom`). */
+export const COMPACTIONS_SOFT = 2;
 /** Table 3.3.11b: idle for this long. */
 export const IDLE_SOFT_MS = 2_700_000;
 /** Table 3.3.11b: the harder line of an account's load. */

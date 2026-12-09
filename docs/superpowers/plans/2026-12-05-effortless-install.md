@@ -164,6 +164,7 @@ These facts drive the plan's choices. Function names are in `ccd/ccrc` unless an
 | 9 | `finish-1` (finish) | `overlord setup`: Claude, GitHub, git identity, the first project, the first session, the address | §2.5, §2.7 (command) |
 | 10 | `finish-2` (finish) | the first-run screen and its server read; doctor's first-session WARNs and linger (a WARN on Linux, not applicable on macOS) | §2.7, §2.5 (doctor), §2.4 |
 | 11 | `proof-1` (proof) | the end-to-end install jobs, the fallback and pipe cases, and the timed runs recorded with the release | §5 |
+| 12 | `sizing-3` (sizing, added 2026-12-08) | the test runs' memory cap derived with the session slice's, the two within the machine less its reserve; the test runs' CPU quota from the cores | §2.6 |
 
 **Plan record changes** (the coordinator makes them).
 - Add `bundles-2` to the bundles epic, at the checkpoint `bundles-start`.
@@ -258,6 +259,7 @@ constraints, which bind it.
 | 9 | `2026-12-05-effortless-install-w09-terminal-finish.md` |
 | 10 | `2026-12-05-effortless-install-w10-first-run-screen.md` |
 | 11 | `2026-12-05-effortless-install-w11-install-proof.md` |
+| 12 | `2026-12-08-effortless-install-w12-test-slice-sizing.md` |
 
 ## Open choices (the coordinator ruled yes to every recommendation)
 
