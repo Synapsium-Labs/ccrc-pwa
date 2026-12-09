@@ -964,6 +964,16 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   watch (the give-way's: the row's children). Cases pinning the give-way's watch were green before the move and after it. Review
   5530 F6 dropped the watch's filter of the give-way's own icons: the hook takes a probe's own records back, so those moves start
   nothing, and an icon replaced outside a probe starts one probe and settles (a case of its own, red with the filter).
+- **D-9506** (native Docs reader wave 122, review 5055's out-of-scope note and ticket `x6-fu-drawer-previous-refocus-resize`)
+  — D-9288's residual says Previous pressed with the focus on it keeps the focus while it is still drawn; the drawer kept that
+  ask for as long as the step's arrival count stood, so any later Previous drawn for the same step took the focus again.
+  Measured in Chrome on `main` with two steps of history: after Previous by Enter and a link followed inside the frame, the
+  focus was on the new page's Previous at 390 px and on the panel at 1280 px; after Previous by Enter and the focus moved to
+  Close, a resize from 1280 to 390 pulled it back to Previous (from 390 to 800 and back it stayed on Close). The rule stands;
+  the ask now lapses at the first follow to another address and at the first focus that lands anywhere but Previous or the
+  panel (`DocsDrawer.tsx`, the coordinator's call 4547). After the change the follow leaves the focus on the panel at both
+  widths, and the resize leaves it where it lands with no Previous at all: on Close from 390, and on the panel from 1280,
+  where the head is drawn in its phone form and Close is a new element (measured the same on `main` with no Previous pressed).
 
 One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
 of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation

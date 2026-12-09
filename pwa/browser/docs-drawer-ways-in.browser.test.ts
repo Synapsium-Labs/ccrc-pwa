@@ -334,6 +334,71 @@ for (const view of MAIN) {
         expect((await behind(page)).length, 'history.length is as before the follow').toBe(lengthAfterFollow);
       });
     }, T);
+
+    // Previous pressed with the focus on it asks the Previous drawn for the page it stepped to to take the focus, which is
+    // what keeps a keyboard in place below 600 px. The ask lapses at the first follow to another address and at the first focus
+    // that lands anywhere but Previous or the panel (wave 122, D-9506): before, a later Previous drawn for the same step took
+    // the focus again (measured at 390 after a follow, and after a resize from 1280 to 390 with the focus on Close).
+    const activeIs = (page: Page): Promise<string> => page.evaluate(() => {
+      const a = document.activeElement;
+      if (a === null || a === document.body) return 'body';
+      if (a.matches('[data-sheet-stops]')) return 'panel';
+      if (a.closest('.docs-drawer-previous') !== null) return 'previous';
+      return a.getAttribute('aria-label') ?? a.textContent?.trim() ?? a.tagName.toLowerCase();
+    });
+    /** The first document, the other one, then the first again: two steps of history, so Previous stays after one step. */
+    async function twoSteps(page: Page): Promise<void> {
+      await prepare(page);
+      await openDrawer(page, refLink(page));
+      await follow(page);
+      await clickInFrame(page, 'back to the first');
+      await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000 }).toBe(1);
+      await drawerReady(page);
+      await previousButton(page).waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(SETTLE_MS);
+    }
+    async function previousByKeyboard(page: Page): Promise<void> {
+      await previousButton(page).focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => dialogCount(page, 'other.md'), { timeout: 30_000, message: 'Previous stepped back' }).toBe(1);
+      await drawerReady(page);
+      await expect.poll(() => activeIs(page), { timeout: 10_000, message: 'Previous kept the focus (review 4866 F5)' }).toBe('previous');
+    }
+
+    it('after Previous by the keyboard, a link followed inside the frame leaves the focus on the panel, never on the new page\'s Previous', async () => {
+      await withSession(view, async ({ page }) => {
+        await twoSteps(page);
+        await previousByKeyboard(page);
+        await clickInFrame(page, 'back to the first');
+        await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the link was followed' }).toBe(1);
+        await drawerReady(page);
+        await previousButton(page).waitFor({ timeout: 15_000 });
+        for (const ms of [0, 1_500]) {
+          await page.waitForTimeout(ms);
+          expect(await activeIs(page), `${ms} ms after the follow: the focus is where a follow leaves it`).toBe('panel');
+        }
+      });
+    }, T);
+
+    // Where a resize leaves the focus with no Previous pressed at all (measured on main, wave 122): from a phone width up to 800 and
+    // back, Close is the same element and keeps it; from 1280 down to 390 the head is drawn in its phone form, Close is a new
+    // element, and the focus falls to the panel, and stays there back at 1280. The case holds Previous to that: it never takes it.
+    it('after Previous by the keyboard and the focus moved on to Close, a resize across the phone width and back leaves it where it would be with no Previous', async () => {
+      await withSession(view, async ({ page }) => {
+        await twoSteps(page);
+        await previousByKeyboard(page);
+        const close = control(page, DRAWER_CLOSE);
+        await close.focus();
+        expect(await activeIs(page)).toBe(DRAWER_CLOSE);
+        const size = page.viewportSize()!;
+        const expected = compact(view) ? DRAWER_CLOSE : 'panel';
+        for (const width of [compact(view) ? 800 : 390, size.width]) {
+          await page.setViewportSize({ width, height: size.height });
+          await page.waitForTimeout(2_000);
+          expect(await activeIs(page), `at ${width} px the focus is where the resize leaves it, never on Previous`).toBe(expected);
+        }
+      });
+    }, T);
   });
 }
 

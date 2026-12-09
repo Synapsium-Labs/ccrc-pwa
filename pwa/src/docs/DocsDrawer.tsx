@@ -158,16 +158,39 @@ function Opening(p: {
   // drawer. While there is history left, a Previous pressed with the focus on it keeps the focus (review 4866 F5): below 600 px
   // the head is drawn again for the page it steps to, so the arrival it pressed for is kept, and the Previous drawn for that
   // arrival takes the focus as it mounts (`DrawerBarLead`).
-  const [previousFocusAt, setPreviousFocusAt] = useState<number | null>(null);
+  // THE ASK LAPSES (wave 122, D-9506): at the first follow to another address, and at the first focus that lands anywhere but
+  // Previous or the panel (the panel is where the focus rests while the head is drawn anew). Otherwise a later Previous drawn for
+  // the same step takes the focus again: below 600 px after a link followed, and after a resize down across 600 px (measured).
+  // `at` is the address the step showed, read in the first render of its arrival, where the step and the count land together.
+  const [previousFocusAt, setPreviousFocusAt] = useState<{ readonly arrival: number; readonly at: string | null } | null>(null);
+  let focusAsk = previousFocusAt;
+  if (focusAsk !== null && focusAsk.arrival === arrival && focusAsk.at === null) {
+    focusAsk = { arrival, at: address };
+    setPreviousFocusAt(focusAsk);
+  } else if (focusAsk !== null && (focusAsk.arrival !== arrival || focusAsk.at !== address)) {
+    focusAsk = null;
+    setPreviousFocusAt(null);
+  }
+  const asking = focusAsk !== null;
+  useEffect(() => {
+    if (!asking) return undefined;
+    const landed = (e: FocusEvent): void => {
+      const t = e.target;
+      if (t instanceof Element && (t.closest('.docs-drawer-previous') !== null || t.matches('[data-sheet-stops]'))) return;
+      setPreviousFocusAt(null);
+    };
+    document.addEventListener('focusin', landed);
+    return () => { document.removeEventListener('focusin', landed); };
+  }, [asking]);
   const restShown = restAllowed ? stop : 'expanded';
   const bar: DrawerBar = {
     previous: dh.canGoBack ? () => {
       const held = document.activeElement instanceof HTMLElement && document.activeElement.closest('.docs-drawer-previous') !== null;
       dh.goBack();
       setArrival(arrival + 1);
-      setPreviousFocusAt(held ? arrival + 1 : null);
+      setPreviousFocusAt(held ? { arrival: arrival + 1, at: null } : null);
     } : null,
-    previousFocus: previousFocusAt === arrival,
+    previousFocus: asking,
     stop: restAllowed ? { at: restShown, toggle: () => { setStop(restShown === 'rest' ? 'expanded' : 'rest'); } } : null,
     close: p.onClose,
     compact,
