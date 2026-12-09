@@ -99,6 +99,8 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
   The doubling ratio is 1.7 to 1.9 now (6.3 at 64 KB against 16 KB before); it stays about 6x the base at 128 KB from the added
   linear passes. A cost row in `session-hook-atcmd-linear.test.ts` pins it (64 KB against 16 KB, bound 4.5, measured 3.14).
   The setup rows' `SETUPANY`/`SETUP_ANY` keep main's unbounded flag run, the class B4 names, and stay quadratic there.
+  These figures are class mode. In `deny` and `account` mode the same recipe stays super-linear through older rows, at about
+  1.25 to 1.3 times the merge base (fix round 1's re-review).
 - **Two timeouts.** The kit-find case and the copy-move-extraction case of `session-hook-account-deny.test.ts` run about a hundred
   hook calls per caller; they measured 18.6-19.3 s alone on `main` and up to 21 s here, against the 20 s default, so each has its
   own 60 s budget.
@@ -169,8 +171,8 @@ text and of kept escapes behind the four literals.
   skipped comment counts too; `$'…'` opens only after an unescaped bare `$` (not `$$'`); and after a `<<` that is not `<<<` outside
   quotes, quotes are no longer tracked and every later `|` counts. **This scan is an accident guard read in the fail-closed
   direction, not a bash parser.** Pinned by five
-  must-allow rows (the re-review's four and the older shape), two more (a comment with an apostrophe before a quoted body, and a
-  body with literal `$(`, backticks and `#`), for 8 escalate rows in all, and 16 forbidden rows (continuations, quoted newlines, an escaped quote, a
+  must-allow rows (the re-review's four and the older shape), three more (among them a comment with an apostrophe before a quoted
+  body, and a body with literal `$(`, backticks and `#`), for 8 escalate rows in all, and 16 forbidden rows (continuations, quoted newlines, an escaped quote, a
   substitution, a nested double quote in a substitution, `$'…'`, an open quote, a comment apostrophe), and cost rows at 16 KB of
   quote-dense and pipe-dense text in `class`, `deny` and `account` mode (64 KB measured the reference's own quadratic: 46 s and
   117 s of CPU with no literal named). Measured at 16 KB, named against none, CPU ms: class 3861/3639, 3914/3524, 2584/2341,
@@ -209,7 +211,10 @@ never a wrongly forbidden one, except M1 and M5, which refuse more than bash wou
 - **Closed in fix round 1, no longer residuals:** `source` and `.` of the sizing script (`source ~/ccrc/ccd/ccrc-sizing apply`;
   both are now wrappers in `RWRAP`/`RUN_WRAP`), a brace or parenthesis group after a keyword (`then { …; }`, `do { …; }`,
   `else { …; }`), `time { … }`, and `function NAME { …; }` (the lead takes `time` and `function NAME`, and a group after a
-  keyword). Each has corpus rows that go red when its token is removed.
+  keyword). Each has corpus rows that go red when its token is removed. Two side effects, both in the refusing direction:
+  the wrapper list is shared, so sourcing the setup script is now refused too, though it runs nothing by itself (its dispatch
+  is guarded); and the new lead words widen the quoted-`;` over-refusal of M1 a little (a commit message whose quoted text
+  holds `; time { <the verb> }`).
 - **M1.** A quoted mention whose own piece begins with the verb is read as a command, including a Markdown code span in a PR
   body (the backtick cuts). M-b is closed for the four shapes named above and partial for this one; it refuses prose, the safe
   direction.
