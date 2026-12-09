@@ -135,7 +135,10 @@
 //     its first drawn line, indented four columns: a cut candidate, and a part that starts there reads it as code; a window's cap
 //     lands there too. (Since wave 74 the render's tree starts a definition's block at its label line, `renderTree.ts#noteStart`;
 //     since wave 117 a block the library draws out of a definition at the top level, such as the paragraph after a nested
-//     definition, starts there too, `renderTree.ts#detachedStart`, ticket `x2-fu-footnote-nested-definition-leak`.) It
+//     definition, starts there too, `renderTree.ts#detachedStart`, ticket `x2-fu-footnote-nested-definition-leak`, and carries no
+//     items, so a detached list or quote is not cut between them, review 5524 F3. Two shapes stay open, older than wave 117 and
+//     ticketed as `x2-fu-footnote-comment-doubt-and-quote-leaks`: a comment opened on a definition's label line, whose doubt
+//     keeps the drawn line as the block's start, and a nested definition in a quote, with a reference.) It
 //     REMAINS on P1's own paths:
 //     the console with no render job (whose own view shows a comment as text whole or cut, so the cut changes
 //     nothing on screen; its Print renders P1's parts through the library, so there a part may print what the whole would hide),
@@ -882,8 +885,9 @@ class BlockCutter {
   /** The parts of the unread tail `[from, to)`, which the blocks read did not reach (wave 117, ticket `x2-fu-comment-paragraph-shapes`;
    *  the coordinator's ruling of 2026-12-08 on review 4126 F2). Until wave 117 it was P1's, and P1 cut a comment of the tail at its
    *  line ends, so a part showed what it held of it: the comment drawn in the paragraph larger than a blocks window that stopped the
-   *  read, and any later comment of the tail, a paragraph's or a block's. Now no part cuts inside a comment of the tail: each one is
-   *  kept, with its context, as one part (`tailSpans`), and the text between them is P1's, as the whole tail was. A kept stretch
+   *  read, and any later comment of the tail, a paragraph's or a block's. Now no part cuts inside a comment of the tail as its walk
+   *  reads one (`tailSpans`, with the fence state and every opener after a closer, review 5524): each one is kept, with its
+   *  context, as one part, and the text between them is P1's, as the whole tail was. A kept stretch
    *  larger than a part is one part, whole, above the part size and above a blocks window if it is (it gets the render gate's own
    *  answer, as any part above the gate does). A tail with no opener is P1's exactly as before. */
   tailParts(from: number, to: number, continued: boolean): MdPart[] {
@@ -909,15 +913,23 @@ class BlockCutter {
   /** The stretches of the unread tail `[from, to)` that no part cuts inside (`tailParts`), in order, not overlapping. For each comment
    *  opener `<!--` of the tail (read from the text alone, in code or not, as the conservative rule reads one), the stretch starts at
    *  the latest line at or before the opener's line where a part reads the text as the whole render does: the tail's start, or a line
+   *  outside every fenced block (backticks or tildes, at the top level or in a container, as the line cutter reads one: `stateAfter`)
    *  that starts in column 0 after a blank line (so no list item, footnote definition or paragraph continues over it), and is neither
-   *  dashes (front matter) nor a definition-list line (`:`, which a term above it owns). It ends at the end of the paragraph after the
-   *  closer: the first blank line (spaces and tabs only, the library's blank line) after the line holding the first `-->` that starts
-   *  after the opener (`<!-->` closes nothing in a paragraph), or the tail's end when no `-->` follows. So the library draws each
-   *  comment of a kept stretch in that one part exactly as in the whole: a block comment, or one in a paragraph whose lines may be
-   *  indented, which a part starting on its indented line would read as code. An opener with no such line since the last stretch
-   *  ended joins that stretch. One forward pass: each character of the tail is read by the line walk, the opener search and the
-   *  closer search at most once each, so the scan is linear in the tail (the closer search is the one `commentAt` makes); a tail with
-   *  no opener costs one search. */
+   *  dashes (front matter), a definition-list line (`:`, which a term above it owns) nor a footnote definition's label line (`[^`,
+   *  which a part would part from its reference, and the library then drops it). It ends at the first blank line (spaces and tabs
+   *  only, the library's blank line) outside every fenced block after the line holding its last closer: the first `-->` that starts
+   *  after an opener (`<!-->` closes nothing in a paragraph), where an opener after a closer on a line the stretch walks is searched
+   *  too, and gets its own closer; at the tail's end when an opener has no `-->` after it. So a stretch never starts or ends inside a
+   *  fence (review 5524 F1, F5: a part that started inside one read its closing line as an opener, and a comment after it as code),
+   *  and the library draws each comment of a kept stretch in that one part exactly as in the whole: a block comment, blank lines
+   *  inside or not, wherever it opens (F2), or one in a paragraph whose lines may be indented, which a part starting on its indented
+   *  line would read as code. An opener with no such line since the last stretch ended joins that stretch.
+   *
+   *  The fence state is read from every line, inside comments too, as the line cutter would read the text: where a comment holds a
+   *  line that opens a fence, the walk may read a fence the library does not, and then the stretch runs on until that fence closes
+   *  and a blank line follows (longer, never shorter: the conservative rule). One forward pass: each line is read once by the walk
+   *  and its fence state, and the opener and closer searches only move forward, so the scan is linear in the tail; a tail with no
+   *  opener costs one search. */
   private tailSpans(from: number, to: number): { start: number; end: number }[] {
     const t = this.text;
     const find = (s: string, at: number): number => {
@@ -930,32 +942,47 @@ class BlockCutter {
     if (open < 0) return out;
     let safe = from; // the latest line a kept stretch may start at, -1 for none since the last stretch ended
     let blank = false; // whether the line before `off` is blank
+    let inside = false; // whether a stretch is open
+    let closed = 0; // in a stretch: the offset after its last closer, or past `to` while an opener has none
+    let fence: Fence | null = null;
+    let zone: Zone | null = null;
+    let list: ListState = 0;
     let off = from;
-    while (off < to && open >= 0) {
+    while (off < to && (inside || open >= 0)) {
       const { content, next } = this.lineAt(off);
+      const lineTo = Math.min(next, to);
       const isBlank = BLANK_RE.test(content);
-      if (off > from && blank && !isBlank) {
-        const c = t.charCodeAt(off);
-        if (c !== 32 && c !== 9 && c !== 58 && !t.startsWith('---', off)) safe = off;
-      }
-      if (open < Math.min(next, to)) {
-        const close = find('-->', open + 4);
-        let end = close < 0 ? to : Math.min(this.lineEnd(close), to);
-        while (end < to) {
-          const l = this.lineAt(end);
-          if (BLANK_RE.test(l.content)) break;
-          end = Math.min(l.next, to);
-        }
-        if (safe < 0) out[out.length - 1] = { start: out[out.length - 1]!.start, end };
-        else out.push({ start: safe, end });
+      const outside = fence === null && zone === null;
+      if (this.probe !== undefined) this.probe.chars += content.length;
+      if (inside && isBlank && outside && off >= closed) {
+        out[out.length - 1] = { start: out[out.length - 1]!.start, end: off };
+        inside = false;
         safe = -1;
-        blank = false;
-        off = end;
-        open = find('<!--', end);
-        continue;
       }
+      if (!inside) {
+        if (off > from && blank && !isBlank && outside) {
+          const c = t.charCodeAt(off);
+          if (c !== 32 && c !== 9 && c !== 58 && !t.startsWith('---', off) && !t.startsWith('[^', off)) safe = off;
+        }
+        if (open >= 0 && open < lineTo) {
+          if (safe < 0) out[out.length - 1] = { start: out[out.length - 1]!.start, end: to };
+          else out.push({ start: safe, end: to });
+          inside = true;
+        }
+      }
+      // Every opener on this line that starts after the stretch's last closer gets its closer (one `-->` search each, forward only).
+      while (inside && open >= 0 && open < lineTo) {
+        const close = find('-->', open + 4);
+        closed = close < 0 ? to + 1 : close + 3;
+        open = close < 0 ? -1 : find('<!--', closed);
+      }
+      const conv = converted(fence, content);
+      if (conv !== null) { fence = null; zone = conv; }
+      const before = fence === null && zone === null;
+      ({ fence, zone } = stateAfter(fence, zone, content, list));
+      list = listNext(list, before, { fence, zone }, content);
       blank = isBlank;
-      off = Math.min(next, to);
+      off = lineTo;
     }
     return out;
   }

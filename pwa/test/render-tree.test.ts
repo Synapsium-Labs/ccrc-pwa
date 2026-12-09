@@ -224,6 +224,25 @@ describe('a footnote definition\'s block starts at its label line (ticket x2-fu-
     expect(span('para\n\n    code\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 3, 'code'], [4, 5, 'other']]);
   });
 
+  it('render tree footnote: a detached list or quote moved to its label line carries no items, so no part starts between them (wave 117, review 5524 F3)', () => {
+    // Measured: the library draws these three items (lines 6 to 8, 1-based) and quote paragraphs on their indented lines. Kept as
+    // items, the cutter cut between them and a part began on a later item's indented line, which reads it and the comment after it
+    // as code. Moved to the label line, the block is one: a part keeps it whole when it holds an opener, at the cost of size.
+    expect(blocksOf('See[^1].\n\n[^1]:\n    [^2]: x\n\n    - aaa\n    - bbb\n    - ccc\n    <!-- SECRET -->\n\nafter\n').map(flat))
+      .toEqual([[0, 1, 'other'], [2, 8, 'list'], [10, 11, 'other']]);
+    expect(blocksOf('See[^1].\n\n[^1]:\n    [^2]: x\n\n    > aaa\n    >\n    > bbb\n    >\n    > ccc\n    <!-- SECRET -->\n\nafter\n').map(flat))
+      .toEqual([[0, 1, 'other'], [2, 10, 'quote'], [12, 13, 'other']]);
+    // CONTROL: a list that is not detached keeps its items.
+    expect(blocksOf('para\n\n- aaa\n- bbb\n- ccc\n').map(flat)).toEqual([[0, 1, 'other'], [2, 5, 'list', [[2, 3, 'other'], [3, 4, 'other'], [4, 5, 'other']]]]);
+  });
+
+  it('render tree footnote: a detached block whose scan meets a line it may not cross joins the block before it, by the floor (wave 117, review 5524 F10)', () => {
+    // Measured: the lazy line (line 5, 1-based) is not indented, so the scan from `para` (line 7) stops there with no label line. The
+    // floor (the end of `See`'s block) says a block lies before it, so `para` joins that block; with no floor it kept its indented
+    // line, where a part reads it, and the comment after it, as code.
+    expect(span('See[^1].\n\n[^1]: a\n    [^2]: x\nlazy\n\n    para\n    <!-- SECRET -->\n\nafter\n')).toEqual([[0, 7, 'other'], [9, 10, 'other']]);
+  });
+
   it('render tree footnote: a first line that draws a block is unchanged', () => {
     expect(span('See[^1].\n\n[^1]: note\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 5, 'other'], [6, 7, 'other']]);
   });

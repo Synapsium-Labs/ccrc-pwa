@@ -164,6 +164,18 @@ describe('answerRenderJob', () => {
     expect(spans, 'the two definitions stay two blocks: the second one\'s scan never crosses the first one\'s mark').toEqual([[0, 1], [2, 4], [4, 6]]);
   });
 
+  // Wave 117, fix round 1 (review 5524 F10): the case above pins the floor of a definition's own scan; this one pins the floor given to
+  // a DETACHED block's (`renderTree.ts#detachedStart`), on the same production path. The library draws `para` (line 6, 0-based) out of
+  // the definition, on its indented line; its scan up stops at the lazy line (line 4, not indented) with no label line. The floor, the
+  // end of `See`'s block, says a block lies before it, so `para` joins that block. With the floor zeroed it kept its indented line.
+  it('render job: blocks: a detached block that finds no label line joins the block before it, by the floor, on the real render (review 5524 F10)', () => {
+    const src = 'See[^1].\n\n[^1]: a\n    [^2]: x\nlazy\n\n    para\n    <!-- SECRET -->\n\nafter\n';
+    const out = posts({ id: 61, kind: 'render', src, blocks: true })[0]!.outcome;
+    expect(out.kind).toBe('blocks');
+    const spans = out.kind === 'blocks' ? out.blocks.map((b) => [b.from, b.to]) : [];
+    expect(spans, 'no block starts on `para`\'s indented line').toEqual([[0, 7], [9, 10]]);
+  });
+
   it('render job: a job without blocks is answered as before', () => {
     const src = '# T\n\ntext ![a](a.png)\n\n```mermaid\nflowchart LR\n  A-->B\n```\n';
     const exact = {

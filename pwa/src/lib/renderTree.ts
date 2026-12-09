@@ -201,7 +201,8 @@ function indentedLine(src: string, starts: readonly number[], k: number): boolea
  *  starts where `noteStart` finds its definition's label line; when the scan finds none above its floor (the label line is
  *  inside the block before it, as in `[^1]: a`, `    [^2]: x`, a blank line and `    para`), it joins the block before it (the
  *  answer is a line inside that block, so the merge below makes them one), never starting a part of its own. With no block
- *  before it, it keeps its line. */
+ *  before it, it keeps its line. The block's items are dropped (`renderedBlocks`), so no part starts on a later item's indented
+ *  line either. */
 function detachedStart(src: string, starts: readonly number[], from: number, floor: number): number {
   const at = noteStart(src, starts, from, floor);
   if (at !== from) return at;
@@ -234,7 +235,10 @@ export function renderedBlocks(root: Root, src: string): MdBlock[] {
     // Every floor is read from the blocks as the marks gave them, before any start moves.
     const moved = new Map<MdBlock, MdBlock>();
     for (const note of notes) moved.set(note, { from: noteStart(src, starts, note.from, floorOf(note.from)), to: note.to, kind: 'other' });
-    for (const b of detached) moved.set(b, { ...b, from: detachedStart(src, starts, b.from, floorOf(b.from)) });
+    // A detached block keeps its kind and drops its items (review 5524 F3): its items start on indented lines, and a part that began
+    // at one read it, and every line after it, as code. With no items no part starts between them; the unit is cut as one, so one
+    // that holds an opener is kept whole, at the cost of size (the conservative rule).
+    for (const b of detached) moved.set(b, { from: detachedStart(src, starts, b.from, floorOf(b.from)), to: b.to, kind: b.kind });
     found = found.map((b) => moved.get(b) ?? b).sort((a, b) => a.from - b.from || a.to - b.to);
   }
   const merged: MdBlock[] = [];

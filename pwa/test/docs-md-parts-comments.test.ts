@@ -88,8 +88,9 @@ const shown = (src: string, marker: string): number => {
 
 /** The conservative rule's fit and cover (wave 64): the parts cover the text in order, and each part is at most `max` bytes, its
  *  reopen and close counted, or else it holds a comment opener and was kept whole (no reopen, no close). Answers the indexes of the
- *  parts above `max`. */
-function coverByRule(text: string, parts: readonly MdPart[], max: number): number[] {
+ *  parts above `max`. `dashesTailAt`: the one offset where a whole part of an unread tail that starts at dashes may begin with a
+ *  blank line (its reopen, so it reads no front matter, wave 117); for every other part and caller, a part above `max` has no reopen. */
+function coverByRule(text: string, parts: readonly MdPart[], max: number, dashesTailAt?: number): number[] {
   expect(parts.length).toBeGreaterThan(0);
   expect(parts[0]!.start).toBe(0);
   expect(parts.at(-1)!.end).toBe(text.length);
@@ -101,8 +102,10 @@ function coverByRule(text: string, parts: readonly MdPart[], max: number): numbe
     if (utf8Bytes(partText(text, p)) <= max) continue;
     over.push(i);
     expect(text.slice(p.start, p.end).includes('<!--'), `part ${i}, above ${max} bytes, holds a comment opener`).toBe(true);
-    // A whole part of the unread tail that starts at dashes begins with a blank line, so it reads no front matter (wave 117).
-    if (!(p.reopen === '\n' && text.startsWith('---', p.start))) expect(p.reopen, `part ${i}, above ${max} bytes, is whole: no reopen`).toBeNull();
+    // A whole part of the unread tail that starts at dashes begins with a blank line, so it reads no front matter (wave 117): only at
+    // the offset the caller names.
+    if (p.start === dashesTailAt) expect([p.reopen, text.startsWith('---', p.start)], `part ${i}, above ${max} bytes, is the tail at dashes: a blank line ahead`).toEqual(['\n', true]);
+    else expect(p.reopen, `part ${i}, above ${max} bytes, is whole: no reopen`).toBeNull();
     expect(p.close, `part ${i}, above ${max} bytes, is whole: no close`).toBeNull();
   }
   return over;
@@ -652,7 +655,7 @@ describe('the conservative rule: no cut inside a unit that holds a comment opene
     const plain = 'A paragraph with no comment.\n\n';
     const t2 = plain + ('--- x\n'.repeat(400)) + 'x <!-- y\n' + '--- z\n'.repeat(100);
     const p2 = splitMarkdownPartsAt(t2, 120, [{ start: 0, end: plain.length - 2, kind: 'other' }], plain.length).parts;
-    expect(coverByRule(t2, p2, 120), 'the tail is one part, whole').toEqual([1]);
+    expect(coverByRule(t2, p2, 120, plain.length), 'the tail is one part, whole').toEqual([1]);
     expect(p2.map((p) => [p.start, p.end, p.reopen]), 'the paragraph, then the tail after a blank line').toEqual([[0, plain.length, null], [plain.length, t2.length, '\n']]);
     // And a read that stopped at offset 0 on a text with no opener: the line cutter over the whole text, as on main.
     const t0 = '--- x\n'.repeat(300) + 'plain words\n'.repeat(40);
@@ -896,12 +899,15 @@ describe('P1\'s own paths, measured against the rule (wave 64, item 2)', { timeo
     // the next `-->`'s paragraph: the tail's scan reads `<!-->` as an opener, as a paragraph's comment does).
     const f = 'Intro.\n\n<!-->\n' + 'SHOWNW line\n'.repeat(40) + '-->\n\nEnd.\n';
     const pf = splitMarkdownPartsAt(f, 200, [{ start: 0, end: 6, kind: 'other' }], 8).parts;
-    coverByRule(f, pf, 200);
+    expect(coverByRule(f, pf, 200), '`<!-->`: no part above the size').toEqual([]);
+    // The `<!-->` line is no opener of a comment the rest of the tail holds, so the line cutter cuts what follows: the cut as on main.
+    expect(pf.map((p) => utf8Bytes(partText(f, p))), '`<!-->`: the cut').toEqual([14, 192, 192, 106]);
     expect(pf.reduce((n, p) => n + shown(partText(f, p), 'SHOWNW'), 0), '`<!-->`: every shown line shows').toBe(shown(f, 'SHOWNW'));
     // A closer line that does not fit a part beside the reopen line: no comment unit (it would be one part as long as itself).
     const g = 'Intro.\n\n<!--\n' + lines('', 40) + '-->' + ' '.repeat(300) + '\n\nEnd.\n';
     const pg = splitMarkdownPartsAt(g, 200, [{ start: 0, end: 6, kind: 'other' }], 8).parts;
-    coverByRule(g, pg, 200);
+    expect(coverByRule(g, pg, 200), 'the comment\'s paragraph is the one part above the size').toEqual([1]);
+    expect(pg.map((p) => [p.start, p.end]), 'the intro, the comment to its closer line, then the rest').toEqual([[0, 8], [8, g.length - 6], [g.length - 6, g.length]]);
     expect(pg.reduce((n, p) => n + shown(partText(g, p), HIDDEN), 0), 'no part shows the comment (wave 117: one part, whole)').toBe(0);
     // Fed as the incremental cutter is, the cut is the one-shot cut.
     for (const [text, tailFrom, blocks] of [[a, 8, [{ start: 0, end: 6, kind: 'other' as const }]], [b, 0, []], [c, 8, [{ start: 0, end: 6, kind: 'other' as const }]]] as const) {
@@ -1166,6 +1172,13 @@ describe('a block the library draws out of a footnote definition (wave 117, x2-f
     ['after another definition', 'See[^1][^3].\n\n[^3]: note\n\n[^1]:\n    [^2]: x\n\n    para\n\n    <!--'],
     ['two such definitions', 'See[^1][^4].\n\n[^1]:\n    [^2]: x\n\n    para\n\n[^4]:\n    [^5]: y\n\n    para2\n\n    <!--'],
     ['in a list item', '- See[^1].\n\n  [^1]:\n      [^2]: x\n\n      para\n\n      <!--'],
+    // Fix round 1 (review 5524 F3): a detached list or quote of two or more items is cut between its items unless it is kept whole;
+    // a part that starts on a later item's indented line reads it, and the comment after it, as code (measured red at b437b55ffc).
+    ['a list of two items', 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    - aaa\n    - bbb\n    <!--'],
+    ['a list of three items', 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    - aaa\n    - bbb\n    - ccc\n    <!--'],
+    ['a loose list', 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    - aaa\n\n    - bbb\n\n    - ccc\n\n    <!--'],
+    ['a quote of two items', 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    > aaa\n    >\n    > bbb\n    <!--'],
+    ['a quote of three items', 'See[^1].\n\n[^1]:\n    [^2]: x\n\n    > aaa\n    >\n    > bbb\n    >\n    > ccc\n    <!--'],
   ];
 
   it('md parts nested definition: every shape, at every window and part size, shows none of the comment and every visible word as often as the whole', async () => {
@@ -1249,7 +1262,7 @@ describe('a top-level comment the library draws inside a paragraph (wave 117, x2
       expect(got.tailFrom, `${name}: the blocks read stops before the text's end (an unread tail)`).not.toBeNull();
       for (const max of [GATE, 100000]) {
         const parts = splitMarkdownPartsAt(text, max, got.blocks, got.tailFrom).parts;
-        coverByRule(text, parts, max);
+        coverByRule(text, parts, max, name === 'a tail that starts at dashes' ? got.tailFrom! : undefined);
         const per = parts.map((p) => shown(partText(text, p), 'SECRETW'));
         expect(per.reduce((a, b) => a + b, 0), `${name}, parts of ${max}: no part shows hidden text (per part: ${per.join(',')})`).toBe(0);
         for (const word of ['Public', 'after the comment']) {
@@ -1281,6 +1294,107 @@ describe('a top-level comment the library draws inside a paragraph (wave 117, x2
     for (const eol of ['\r\n', '\r']) {
       await latticeHides((lead + 'para\n\n<!--\n' + H(60) + '--> tail text' + tail).replace(/\n/g, eol), JSON.stringify(eol), ['lorem', 'after the comment']);
       await latticeHides((lead + 'Lead text <!--\n' + H(60) + '-->' + tail).replace(/\n/g, eol), JSON.stringify(eol), ['lorem', 'after the comment']);
+    }
+  });
+});
+
+/** The occurrences of `word` inside the `<code>` elements of the library's render of `src` (-1 when it does not render). */
+const inCode = (src: string, word: string): number => {
+  const r = render(src, { highlight: false });
+  if (r.outcome !== 'rendered') return -1;
+  let n = 0;
+  for (const m of r.html.matchAll(/<code[^>]*>([\s\S]*?)<\/code>/g)) n += occurrences(m[1]!, word);
+  return n;
+};
+
+// Wave 117, fix round 1 (review 5524 F1, F2, F5, F11; the coordinator's call 4443): the unread tail's stretches read the text's
+// lines, and three things the parse decides were read wrong. F1 and F5, regressions of the wave: a stretch started at a column-0
+// line inside a fenced block (a part then read the fence's closing line as an opener, and a later hidden comment as code), and
+// ended at a blank line inside one (the line cutter's parts after it started inside the fence, code and text swapped). F2: an
+// opener on a line walked after a closer was never searched, so a block comment that starts there and holds a blank line was cut
+// by the line cutter. F11: a stretch that started at a footnote definition's label line parted the definition from its reference,
+// and the library dropped its text. The cure (`BlockCutter.tailSpans`): one walk with the fence state, a stretch that starts and
+// ends only outside a fence, never at a label line, and an opener on a walked line searched too. The tail is read with synthetic
+// blocks (the read stopped after `para`) and from the text's start (the read stopped at offset 0, the incremental cutter's
+// `finish`), at part sizes from 120 to 400 bytes, every part held against the library's render of the whole text.
+describe('the unread tail reads fences, walked openers and footnote labels as the library does (wave 117, review 5524)', { timeout: 600000 }, () => {
+  const SIZES = [120, 160, 200, 260, 330, 400];
+  /** Every cut of `text` (which starts `para\n\n`) at both tail starts and every size: no part shows a word of `hidden`, each word of
+   *  `visible` shows as often as in the whole, and each word of `code` stands in code as often as in the whole. */
+  const tailHolds = (name: string, text: string, hidden: readonly string[], visible: readonly string[], code: readonly string[] = []): void => {
+    for (const w of hidden) expect(shown(text, w), `${name}: the library hides "${w}" in the whole`).toBe(0);
+    for (const w of visible) expect(shown(text, w), `${name}: CONTROL, the whole shows "${w}"`).toBeGreaterThan(0);
+    for (const [blocks, tailFrom] of [[[{ start: 0, end: 4, kind: 'other' as const }], text.indexOf('\n\n') + 2], [[], 0]] as const) {
+      for (const max of SIZES) {
+        const at = `${name}, tail from ${tailFrom}, parts of ${max}`;
+        const parts = splitMarkdownPartsAt(text, max, blocks, tailFrom).parts;
+        coverByRule(text, parts, max);
+        for (const w of hidden) {
+          const per = parts.map((p) => shown(partText(text, p), w));
+          expect(per.reduce((a, b) => a + b, 0), `${at}: no part shows "${w}" (per part: ${per.join(',')})`).toBe(0);
+        }
+        for (const w of visible) expect(parts.reduce((a, p) => a + shown(partText(text, p), w), 0), `${at}: "${w}" shows as often as in the whole`).toBe(shown(text, w));
+        for (const w of code) expect(parts.reduce((a, p) => a + inCode(partText(text, p), w), 0), `${at}: "${w}" stands in code as often as in the whole`).toBe(inCode(text, w));
+      }
+    }
+  };
+  const filler = 'filler words.\n\n'.repeat(12);
+
+  it('md parts tail fences: a stretch never starts inside a fenced block (F1: its closing line read as an opener showed a later comment as code)', () => {
+    for (const mark of ['```', '~~~']) {
+      for (const eol of ['\n', '\r\n']) {
+        const text = ('para\n\n' + mark + '\n' + 'code line\n'.repeat(30) + '\n<!-- a -->\n' + mark + '\ny <!-- SECRETW -->\n\n' + filler).replace(/\n/g, eol);
+        tailHolds(`${mark} ${JSON.stringify(eol)}`, text, ['SECRETW'], ['filler'], ['code line']);
+      }
+    }
+  });
+
+  it('md parts tail fences: a stretch never ends inside a fenced block (F5: the parts after it read its code as text and the text after it as code)', () => {
+    for (const mark of ['```', '~~~']) {
+      for (const eol of ['\n', '\r\n']) {
+        const text = ('para\n\nx <!-- a -->\n' + mark + '\n' + 'c line\n'.repeat(5) + '\n' + 'CODEW line\n'.repeat(20) + mark + '\n' + 'TEXTW line\n'.repeat(20) + '\nEnd.\n\n' + filler).replace(/\n/g, eol);
+        tailHolds(`${mark} ${JSON.stringify(eol)}`, text, [], ['TEXTW', 'filler'], ['CODEW', 'TEXTW']);
+      }
+    }
+  });
+
+  it('md parts tail openers: an opener on a line walked after a closer is searched too, so its block comment is kept whole (F2)', () => {
+    const H = 'SECRETW line\n'.repeat(30);
+    const SHAPES: readonly (readonly [string, string])[] = [
+      ['the report\'s shape', 'para\n\nx <!-- a -->\n<!-- b\n\n' + H + '-->\n\nEnd.\n\n' + filler],
+      ['a block comment, then another on the next line', 'para\n\n<!-- a -->\n<!-- b\n\n' + H + '-->\n\nEnd.\n\n' + filler],
+      ['a fence, a paragraph comment, a fence and a block comment', 'para\n\n```\nc1\n```\nx <!-- a -->\n```\nc2\n```\n<!-- b\n\n' + H + '-->\n\nEnd.\n\n' + filler],
+      ['CRLF', ('para\n\nx <!-- a -->\n<!-- b\n\n' + H + '-->\n\nEnd.\n\n' + filler).replace(/\n/g, '\r\n')],
+    ];
+    for (const [name, text] of SHAPES) tailHolds(name, text, ['SECRETW'], ['End', 'filler']);
+    // The dashes path: the blocks stopped at a block that starts with dashes, so the tail is cut from there behind a blank line.
+    const d = 'para\n\n--- d\nx <!-- a -->\n<!-- b\n\n' + H + '-->\n\nEnd.\n\n' + filler;
+    expect(shown(d, 'SECRETW'), 'dashes: the whole hides it').toBe(0);
+    for (const max of SIZES) {
+      const parts = splitMarkdownPartsAt(d, max, [{ start: 0, end: 4, kind: 'other' }], 6).parts;
+      coverByRule(d, parts, max, 6);
+      const per = parts.map((p) => shown(partText(d, p), 'SECRETW'));
+      expect(per.reduce((a, b) => a + b, 0), `dashes, parts of ${max}: no part shows it (per part: ${per.join(',')})`).toBe(0);
+    }
+  });
+
+  it('md parts tail footnotes: a stretch never starts at a footnote definition\'s label line, so the definition stays with its reference (F11)', () => {
+    // (The definition is larger than every part size, so no part holds it beside its reference unless the stretch starts there.)
+    const text = 'para\n\nSee[^1].\n\n[^1]: a <!--\n' + '    VISW line\n'.repeat(20) + '\n' + '    VISW line\n'.repeat(20) + '-->\n\n' + filler;
+    tailHolds('a comment opened on the label line', text, [], ['VISW', 'filler']);
+  });
+
+  it('md parts tail: the walk stays linear with fences and openers on walked lines', () => {
+    const shapes: readonly (readonly [string, string])[] = [
+      ['20 000 fences, each after a comment', 'para\n\n' + 'x <!-- a -->\n```\ncode\n```\n\n'.repeat(20000)],
+      ['20 000 comments, each opened on a walked line', 'para\n\n' + 'x <!-- a -->\n<!-- b\n\nz\n-->\n'.repeat(20000) + '\nend\n'],
+      ['20 000 unclosed fences after one opener', 'para\n\nx <!-- a -->\n' + '```\n\n'.repeat(20000)],
+    ];
+    for (const [name, text] of shapes) {
+      const probe = { chars: 0 };
+      const { parts } = splitMarkdownPartsAt(text, 4000, [{ start: 0, end: 4, kind: 'other' }], 6, probe);
+      coverByRule(text, parts, 4000);
+      expect(probe.chars, `${name}: work on the tail`).toBeLessThanOrEqual(24 * text.length);
     }
   });
 });

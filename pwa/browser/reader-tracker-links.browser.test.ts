@@ -1,12 +1,14 @@
 // Native Docs reader wave 117 (tracker links): a tracker link is DRAWN inside the real reader frame, measured in a real Chrome over
 // the production build. A document's byline names an item (`Item: ABC-12`); the console's docs settings hold a rule named `Item`;
 // the parse worker's tracker job fills the rule's template and keeps the link when the frame's href check accepts it; the frame
-// (a sandboxed srcdoc iframe the reader mounts) then draws the item as an `a.item-link` in the document's byline. jsdom cannot
-// show that last step, because the frame is a real iframe with its own document.
+// (a sandboxed srcdoc iframe the reader mounts) then draws it. The cases match an anchor in the frame's own document by its address
+// (any `a` whose href names `tracker.example`; the fixture has no other), not by its class or its place in the byline. jsdom cannot
+// show this step, because the frame is a real iframe with its own document.
 //
-// The CONTROL is a rule whose template the frame can never draw (a user name before the host): the tracker job checks each rule
-// with `checkTrackerRule` first and skips it, so no link is drawn, and the document still renders with the item as text.
-// Placeholders only (`project-a`, `tracker.example`).
+// The CONTROL is a rule whose template the frame can never draw (a user name before the host): no anchor to it is drawn, and the
+// document still renders with the item as text. It holds by the frame's own per-link href check alone, so it would pass without
+// the Save-side refusal (`checkTrackerRule`, which the tracker job also asks first): it shows the frame draws no such link, not that
+// the settings check refused it (the server's tracker tests pin that). Placeholders only (`project-a`, `tracker.example`).
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts
 // browser/reader-tracker-links.browser.test.ts )`, through `ccrc test`.

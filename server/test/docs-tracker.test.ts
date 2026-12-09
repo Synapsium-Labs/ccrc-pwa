@@ -88,7 +88,11 @@ describe('tracker: the template checker', () => {
     expect(checkTrackerRule(rule({ template }))).toEqual({ ok: false, why: 'template-href' });
   });
 
-  it('tracker: every template the checker accepts fills links the frame draws', () => {
+  // One fill decides the template, not what a capture holds: a capture that completes an encoded backslash the template starts,
+  // one holding a backslash, or a link past the href's length bound is still dropped by the frame's per-link check (review 5524
+  // F7; a check that reads the pattern is ticket `x2-fu-tracker-template-pattern-probe`). These templates take letter and digit
+  // captures, which is what this case can decide.
+  it('tracker: every template the checker accepts fills links the frame draws for these letter and digit captures', () => {
     const templates = ['https://tracker.example/item/{1}', 'https://tracker.example/{1}', 'https://tracker.example/find?id={0}',
       'https://tracker.example?id={0}', 'https://tracker.example/page#{1}', 'https://tracker.example/a/{1}?b={2}#{3}',
       'https://tracker.example:8443/a/{1}', 'https://tracker.example/board', 'https://TRACKER.example/%20/{1}'];
