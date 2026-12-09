@@ -974,6 +974,14 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   panel (`DocsDrawer.tsx`, the coordinator's call 4547). After the change the follow leaves the focus on the panel at both
   widths, and the resize leaves it where it lands with no Previous at all: on Close from 390, and on the panel from 1280,
   where the head is drawn in its phone form and Close is a new element (measured the same on `main` with no Previous pressed).
+- **D-9507** (native Docs reader wave 122, ticket `x6-fu-drawer-details-cap-rest-height`) — closes D-9286's residual about the
+  open Page details cap, a second derivation of the Sheet's rest body that left out the keyboard inset. The stops arm now
+  provides that height once, with the caller's bar only: `--sheet-rest-body` on the panel, the rest height it computes
+  (keyboard inset included) less the handle's tap height and the safe bottom, at both stops. The drawer's stylesheet reads it,
+  and `--docs-drawer-rest-share` and `--docs-drawer-details-cap` are gone. The change is additive on the Sheet: under its own
+  bar nothing is provided, and no other screen uses the stops arm. Real-browser cases pinned the cap at the rest body's height
+  at 390x844 and 320x568, at rest and expanded, green before the move and after it; with the keyboard up the cap now shrinks
+  with the rest stop, as the Sheet does.
 
 One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
 of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation

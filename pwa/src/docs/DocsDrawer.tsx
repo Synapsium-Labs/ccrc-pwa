@@ -11,7 +11,7 @@
 //
 // Ring L4 delivery: a component that composes the Sheet, the adapter and the screen; the words are `docsDrawerWords.ts`'s, the list of
 // addresses is `docsDrawerHistory.ts`'s, and the sizing is `docsDrawer.css`'s.
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Sheet, SHEET_REST_SHARE } from '@overlord/ui';
 import { DocsScreen } from '../screens/DocsScreen';
 import { keyboardInsetNow, useKeyboardInset } from '../lib/keyboard';
@@ -220,8 +220,7 @@ function Opening(p: {
             bar: 'caller',
           }}
         >
-          {/* The rest stop's share of the window, the Sheet's own, so an open Page details is held to the body it can show (docsDrawer.css). */}
-          <div className="docs-drawer" data-docs-drawer="" ref={watchDrawerPin} style={{ '--docs-drawer-rest-share': String(SHEET_REST_SHARE) } as CSSProperties}>
+          <div className="docs-drawer" data-docs-drawer="" ref={watchDrawerPin}>
             <DrawerBarContext value={bar}>
               {drawerBarHome(address) === 'drawer' && (
                 // An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`).
