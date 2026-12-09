@@ -1,6 +1,6 @@
 # One settings file: every setting you can change, as one JSON document
 
-**Spec** · 2026-12-08 · Status: Draft, for the operator's approval · Owner: the coordinator · Linear: none · Related:
+**Spec** · 2026-12-08 · Status: Approved 2026-12-09 (D5 writable, D7 a programme of its own) · Owner: the coordinator · Linear: none · Related:
 `docs/superpowers/specs/2026-11-22-settings-audit.md`, `docs/superpowers/specs/2026-10-25-box-settings-view-design.md`,
 `docs/superpowers/specs/2026-11-09-overlord-design.md` (§7), `docs/superpowers/specs/2026-12-05-effortless-install-design.md`
 
@@ -23,7 +23,8 @@ way as a policy editor in a networking console: Copy all, Paste, Check, Apply.
   narrowing change itself. Every other change it asks for becomes a one-tap proposal, or a Waiting on you item behind the
   step-up when it widens anything or its writer is yours alone.
 
-Check sections 2, 5 and 6, and the decisions in section 7.
+The operator approved this design on 2026-12-09, with box-file settings writable from the console (D5) and a
+programme of its own to build it (D7).
 
 ## 1. Context
 
@@ -322,18 +323,18 @@ The command line gets two verbs:
 
 ## 7. Decisions
 
-This section lists the calls this design makes. Each is the coordinator's call, which the operator may overturn.
+This section lists the calls this design makes. The operator approved them all on 2026-12-09.
 
 | # | Decision | Status |
 |---|---|---|
-| D1 | The file is a view over the owners, never a store the system reads | Proposed |
-| D2 | Apply is a patch with a revision guard, checked whole first, then a result per line | Proposed |
-| D3 | Secrets are status only, refused in the browser | Proposed |
-| D4 | Stops are read only in the file | Proposed |
-| D5 | Box-file settings are writable from the console through a new agent op with a closed key list | Proposed |
+| D1 | The file is a view over the owners, never a store the system reads | Agreed |
+| D2 | Apply is a patch with a revision guard, checked whole first, then a result per line | Agreed |
+| D3 | Secrets are status only, refused in the browser | Agreed |
+| D4 | Stops are read only in the file | Agreed |
+| D5 | Box-file settings are writable from the console through a new agent op with a closed key list | Agreed |
 | D6 | The Overlord proposes through one gated door and the same planner; in version 1 it acts only on narrowing changes | Agreed |
-| D7 | Who builds it: a programme of its own, or the `overlord` programme | Proposed |
-| D8 | Settings the audit will remove stay reachable under `retiring` until their step ships | Proposed |
+| D7 | Who builds it: a programme of its own, or the `overlord` programme | Agreed |
+| D8 | Settings the audit will remove stay reachable under `retiring` until their step ships | Agreed |
 
 *Table 10. The design's decisions.*
 
@@ -367,13 +368,14 @@ Five waves; likely four to six.
 - The kept settings plus everything needed to run (R1, 2026-12-08).
 - The Overlord proposes through the server; widenings wait for the operator behind the step-up (R2, 2026-12-08).
 - A console page to copy the whole document out and paste one in (R3, 2026-12-08).
+- The design is approved, with every decision in section 7 (R4, 2026-12-09).
+- D5: box-file settings are writable from the console, through a fixed list of keys (R4).
+- D7: a programme of its own builds it (R4). Its fourth wave touches the Overlord's act list, so it coordinates with the
+  `overlord` programme; its fifth touches effortless install's bootstrap, so it coordinates with that programme.
 
 ### Waiting on you
 
-- Approve this design, or say what to change.
-- D5: box-file settings writable from the console (recommended), or read only there and applied in the box's terminal.
-- D7: a programme of its own (recommended), or a part of the `overlord` programme. Starting a programme is your act in the
-  console.
+- Start the programme that builds this design. Starting a programme is your act in the console.
 
 ### Later
 
