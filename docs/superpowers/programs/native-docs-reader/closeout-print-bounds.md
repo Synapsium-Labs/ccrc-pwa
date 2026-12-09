@@ -6,7 +6,9 @@ print, within the memory gate), `x2-fu-print-plain-budget` (bound the print of a
 `x2-fu-plain-view-print-comments` (Print from the plain view prints, in parts the line cutter made, text the whole render hides).
 Read at `main` `470d585bd1`; the parity plan is the same at `7c5b94d84e` (#4559 merged). Two are fixed; the first is measured and
 kept as `main` has it, because no approach passed its gate. One deviation number is used, D-9503. Review 5542 read the first round
-and found point 3's rule unsound; fix round 1 replaced it (point 3 below) and corrected the words of points 1 and 2.
+and found point 3's rule unsound; fix round 1 replaced it (point 3 below) and corrected the words of points 1 and 2. Review 5555
+read fix round 1 and found three line-cutter shapes that still leaked; fix round 2 closed one in the rule (the first part) and names
+the other two as the line cutter's residuals, pinned by cases.
 
 ## The approach, written first
 
@@ -115,8 +117,9 @@ part, before anything mounts. A document in parts above it prints as one above t
 nothing else changes.
 
 Limits, named. Parts are cut by UTF-8 bytes and counted in code units, so multi-byte text passes with more bytes: a 2 MiB part of
-3-byte characters is 2 097 150 bytes and 699 050 units, so 12 such parts, about 24 MiB of file, print whole, and that cost is
-unmeasured (text of 4-byte characters counts two units a character, the strict direction). It loosens nothing against `main`, which
+3-byte characters is 2 097 150 bytes and 699 050 units, so 11 such parts and most of a twelfth, just under 24 MiB of file, print
+whole (12 full parts do not: their "Part k of 12" lines, which the budget counts, take them 139 units over), and that cost is
+unmeasured. Text of 2-byte or 4-byte characters passes with more bytes than ASCII text too, about 16 MiB. It loosens nothing against `main`, which
 bounded a text file by nothing short of the 64 MiB read. The two bounds are checked separately: a part printed plain (not ready, or
 marked for a comment) holds no element, so plain parts are bounded by the text budget alone, and a document near both bounds at once
 (about 120 000 elements and 8 MiB of text) is unmeasured. These measurements cannot be re-run from the tree: no committed browser case
@@ -126,7 +129,7 @@ The guard: five cases in `pwa/test/print-plain-budget.test.ts`. With the text te
 budget, the case exactly at the budget, and the Markdown text whose parts print plain); with its `>` made `>=`, exactly 1 fails (the
 case at the budget, which prints whole at exactly 8 * 1 048 576 units and holds to the part on screen one unit over).
 
-## Point 3: fixed (`5efe0eaf30`, its rule replaced in fix round 1)
+## Point 3: fixed (`5efe0eaf30`, its rule replaced in fix round 1, its first-part exemption removed in fix round 2)
 
 The plain view draws a comment as literal text, and the cutters can cut inside one. Print rendered each part alone through the
 library, so a part could print commented text as formatted prose. `printPlan.ts#printPlanFor` prints every part the rule marks as
@@ -144,47 +147,84 @@ was untrue (they reach the same source). This note said the decider answering "n
 **The rule now** (`printComments.ts#partsInComment`, L1) fails closed and reads no grammar: no fence block, no code, no list, no
 quote, only `<!--`, `-->` and one lexical shape on a closer's line. Read in order as one text: an opener is pending until a closer that
 starts after its four characters ends it; a cut is open when an opener is pending there and a closer that may end it comes later,
-and both parts beside it are marked; a part after the first that holds an opener with a closer after it is marked too; and a `-->`
-after a run of three backticks or tildes on its line ends nothing. The library hides a comment from its opener up to the first
-`-->` after it at the latest (`blockComment` and `safeInlineHtml`), so no hidden span crosses an unmarked cut, and every other span
-lies in a marked part or in the first part, which starts where the whole text does. The invariant: no part the plan leaves unmarked
-shows, rendered alone, text of a comment the whole render hides. Known residuals for comments: none. Beside it, one that is not a
-comment and not this rule's (below, "Not a comment").
+and both parts beside it are marked; a part that holds an opener with a closer after it is marked too, the first part included; and
+a `-->` after a run of three backticks or tildes on its line ends nothing. The library hides a comment from its opener up to the
+first `-->` after it at the latest (`blockComment` and `safeInlineHtml`), so no hidden span crosses an unmarked cut, and every other
+span lies in a marked part. The invariant: no part the plan leaves unmarked shows, rendered alone, text of a comment the whole render
+hides. It holds through the block cutter in everything measured (review 5555 ran about 74 000 generated texts through it and found
+no leak), and through the line cutter except the two residuals below ("Residuals of the line cutter's added lines"). Beside them,
+one that is not a comment and not this rule's (below, "Not a comment").
+
+**Fix round 2: the first part** (review 5555 F3). Round 1 left the first part unmarked when a comment closed inside it, because it
+starts where the whole text does. It can end differently: a cut that takes one backtick of a run (`` `a <!-- c --> b ``` `` cut after
+its first backtick of three) or a line-end cut inside a paragraph (`` a [`<!-- c -->` `` then `` b ``` ``) leaves a first part that,
+alone, is a code span around the comment, which the whole text's render hides. The clause now starts at the first part (the
+coordinator's ruling, call 4497). The two shapes are cases, cut by the real line cutter at 21 and 24 bytes, and both fail on round
+1's rule. The cost: a first part that holds a closed comment prints plain. It marked nothing else: on the cases as they stood, only
+the three that pinned the exemption changed (a unit case, the block-cutter unit case, whose first part holds a whole comment, and
+the plan case), and each now pins the cost.
 
 **Why not the narrower rule the fix round recommended** (mark a part when a comment is open at its start or at its end). Measured
 end to end, it still leaks in every F3 shape and in four more where a part alone is read in another context than in the whole: a
 fence the cutter reopens after a comment that held its opener line, a list item's comment indented four columns (alone, indented
 code), a code span whose first backtick the cut took away, and a fence a lone carriage return closed. In each the comment closes
-inside the part, so no cut is open; alone, its text shows. Hence the clause that marks a later part holding a whole comment, which
-closes those eight. Without the fence-run clause two shapes leak, both a cutter's reopen line that copies `-->` from the opener's
+inside the part, so no cut is open; alone, its text shows. Hence the clause that marks a part holding a whole comment, which closes
+those eight (and, from fix round 2, the two first-part shapes above). Without the fence-run clause two shapes leak, both a cutter's reopen line that copies `-->` from the opener's
 info string: a fence a lone carriage return closed for the library, and a fence whose opener line a comment held. Without the
 overlap rule, `<!-->` after a false opener leaks the inline comment it opens. The coordinator accepted this wider rule (call 4474).
 And an opener that no closer follows marks nothing, because the whole render shows its text too, as each part alone does; a case
 renders the whole and each part for that shape.
 
-**Tests**, `pwa/test/print-comments.test.ts`, 39 cases. The end-to-end cases cut each shape with the real line cutter at every part
-size from 24 to 160 bytes (the block cutter for its own case, and the real part size for the 2.2 MiB fixture), prepare every part
-with the real print render job, plan it with `printPlanFor`, and check that no part printed as a tree shows a marker word the
-whole text's render hides; each also checks that some part printed alone does show one, so every case is a real hazard. On the
-first round's rule, 32 of the 39 fail. Removal checks on the new rule: the rule answering "never marked", 29 of 39 fail; the clause
-for a later part holding a whole comment removed, 10 of 39 fail (all four F3 shapes, the four other-context shapes and two unit
-cases). Measured on the first 37 cases, before the last two were added (neither depends on these three): the fence-run clause
-removed, 2 fail; the overlap rule (`<!-->` ending what it may begin) removed, 2 fail; the plan's use removed, 19 fail.
+**Tests**, `pwa/test/print-comments.test.ts`, 45 cases. The end-to-end cases cut each shape with the real line cutter, at every
+fourth part size from 24 to 160 bytes (35 sizes) or at one size (the first-part shapes and the pins), with the block cutter for its
+own case and at the real part size for the 2.2 MiB fixture, or by hand in three cases (an inline opener and its closer, `<!-->`
+after a false opener, and two lone carriage return shapes). They prepare every part with the real print render job, plan it with
+`printPlanFor`, and check that no part printed as a tree shows a marker word the whole text's render hides. Each hazard case also
+checks that some part printed alone does show one. Three cases are no hazard check: the block-cutter case (it guards that the block
+cutter closes and reopens a comment, and that nothing leaks; review 5555 found no part of it shows a hidden word alone), the opener
+that no closer follows (nothing is hidden), and the class 5 case (not a comment). The three residual pins assert today's leak.
 
-**The cost of failing closed.** A part is marked whenever a comment, or text that only looks like one, may be involved; it prints
-as plain text, as the plain view shows it, so only its formatting is lost. The review's F5 document (`` Use `<!--` to open. ``, then
-about 4.4 MiB of prose, no comment): 9 parts at the real part size, none marked (the first round marked all but the first). The
+Counts on the 45 cases. On fix round 1's rule (at `d85f8b39a2`), 5 fail: the two first-part shapes and the three cases that
+pinned the exemption. Removal checks on the rule now: the rule answering "never marked", 36 fail; the clause for a part holding a
+whole comment removed, 14; the fence-run clause removed, 2; the overlap rule (`<!-->` ending what it may begin) removed, 2; the
+plan's use removed, 23. (On fix round 1's 39 cases: 32 failed on the first round's rule, and the five removals failed 29, 10, 2, 2
+and 19; review 5555 reproduced each.)
+
+**The cost of failing closed.** A part is marked whenever a comment, or text that only looks like one, may be involved, and a first
+part that holds a closed comment is marked; a marked part prints as plain text, as the plain view shows it, so only its formatting
+is lost. A document of the same shape as review 5542's F5 document (`` Use `<!--` to open. ``, then about 4.4 MiB of prose, no
+comment): 9 parts at the real part size, none marked, before and after fix round 2 (the first round marked all but the first). The
 same document with one closed comment added at its end: 9 of 9 marked, because the inline-code opener stays pending until that
-closer. That over-marking stays.
+closer. Both counts are pinned by a case. That over-marking stays.
 
 **Its cost in time** (F6). The rule holds no line and no copy of the text, only a few numbers a part. Measured side by side in one
 run on the fleet box (load 13 to 20): a 30 MiB single line behind `~~~ `, the first round's rule 3.2 to 4.0 s and +524 to 529 MiB
 of heap, the new one 0.88 to 0.92 s and 0 MiB; 30 MiB of plain text or prose, about 1 s each, either rule.
 
-**Not a comment.** One residual is left beside the invariant, and it is not this rule's: a link reference definition prints as
+**Residuals of the line cutter's added lines** (review 5555 F1 and F2). Two shapes still print comment text, as code, in a part the
+rule leaves unmarked. Both are made by lines the line cutter adds to a part (its fence close and reopen lines), which the rule never
+reads as tokens, and the fix is the cutter's (`mdParts.ts`, outside this wave; ticket `x2-fu-line-cutter-added-lines-leak-comment-text`,
+filed by the coordinator). A rule that guessed at added lines would be the second grammar round 1 removed (call 4497). A case pins
+each as today's behaviour, so the cutter's fix flips it on purpose.
+
+- **A fence reopened past a lone carriage return.** A comment holds a fence-looking line whose info string has a lone carriage
+  return (`` ```x\rsec72 ``, the `\r` a lone carriage return). The cutter reopens the fence in every later part with the info string's first word, which runs past the
+  carriage return, so those parts hold the comment's text and no token; alone, the carriage return ends the reopen line and the word
+  prints as code. Line-end cuts are enough. Review 5555 measured it at the real part size (5 parts; parts 3 and 4 print it) and at 29
+  of 30 sizes from 24 to 136 bytes. Pinned on `<!--`, that line, `-->` and twelve filler paragraphs: it leaks at every fourth size
+  from 24 to 136 bytes (29 sizes, 97 leaking part-sightings), and each leaking part begins with the added reopen line.
+- **A token cut mid-line inside a fence the cutter believes open.** The cutter puts a line end, a close line and a reopen line
+  between the token's two halves (`<!-` and `-`), so the scan never reads the token. An opener cut so leaves a later comment
+  unmarked; a closer cut so leaves its opener with no closer, so nothing is marked. It needs a line longer than the part, or a lone
+  carriage return before the closer. Review 5555 measured the opener cut at 40 bytes, and at the real part size with a line of
+  524 275 bytes, and the closer cut at 24 bytes. Pinned on the review's two small shapes: the opener cut at 40 bytes (4 parts, marks
+  `[true, true, false, false]`, part 3 prints the comment), and the closer cut at 24 bytes (no part holds the closer whole, nothing
+  is marked, and later parts print the comment).
+
+**Not a comment.** One more residual is left beside the invariant, and it is not this rule's: a link reference definition prints as
 indented code when a part the line cutter cut inside a list item starts with it (alone, the part has lost its item), as the parts
 view shows it. Measured on one shape (a list item, ten paragraphs indented two columns, a definition indented four columns, ten
-more paragraphs) at every part size from 24 to 160 bytes: 30 of the 35 cuts print the definition. It is the line cutter's residual
+more paragraphs) at every fourth part size from 24 to 160 bytes: 30 of the 35 cuts print the definition. It is the line cutter's residual
 class 5 (`mdParts.ts`, and the parity plan's "The cutter's residuals"); a case pins it as today's behaviour, so a cutter fix flips
 it on purpose. The coordinator carries it under class 5; a rule that read list context would be the second grammar this round
 removed.
@@ -203,8 +243,9 @@ cases, the block cutter's among them, guard that.
 
 - `x2-fu-print-bounded-sequence` stays open, with this note's measurements; P5.5's "Still open" is unchanged.
 - `x2-fu-print-plain-budget` and `x2-fu-plain-view-print-comments`: closed by this wave. Left as named above: the text budget's
-  cost for multi-byte text and for a document near both bounds is unmeasured; a link reference definition at the start of a part
-  cut inside a list item prints as indented code, as the parts view shows it (not a comment).
+  cost for multi-byte text and for a document near both bounds is unmeasured; two line-cutter shapes print comment text as code
+  through lines the cutter adds (ticket `x2-fu-line-cutter-added-lines-leak-comment-text`, the coordinator's); a link reference
+  definition at the start of a part cut inside a list item prints as indented code, as the parts view shows it (not a comment).
 - The P5.5 note's records stand as merged; none of its figures is corrected here.
 
 ## What a person sees
@@ -212,6 +253,8 @@ cases, the block cutter's among them, guard that.
 Printing a very long document works as before: Print prints the part on screen and says how to print the rest. A plain-text file
 bigger than about 8 MiB of plain English text (more, for text in other scripts) now prints the same way, one part on screen,
 instead of trying to print all of it at once, which could stall or close the tab. And when a long document is shown in parts and a
-part may hold a hidden comment, or start or end inside one, that part prints as plain text with a sentence saying why, so a print
-never shows a hidden comment's text dressed up as ordinary paragraphs. A part that only looks as if it might, such as one after a
-`<!--` written in code, prints as plain text too.
+part may hold a hidden comment, or start or end inside one, that part prints as plain text with a sentence saying why, so a hidden
+comment's text no longer prints dressed up as ordinary paragraphs. A part that only looks as if it might, such as one after a
+`<!--` written in code, prints as plain text too. Two rare shapes can still print a hidden comment's text, as code: a comment
+holding a stray carriage return on a fence-looking line, and a comment marker cut in the middle of a line longer than a part (about
+512 KiB); the fix for both belongs to the part cutter.

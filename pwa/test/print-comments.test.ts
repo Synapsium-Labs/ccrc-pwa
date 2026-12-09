@@ -1,8 +1,13 @@
 // Which parts of a Markdown text in parts print as their plain text because of a comment (ticket x2-fu-plain-view-print-comments,
 // `printComments.ts#partsInComment`). The rule fails closed, and the cases hold it to its invariant end to end: cut by the real
-// cutters, every part prepared by the real print render job (the shared library's render in print mode), planned by
-// `printPlanFor`, no part the plan prints as a tree shows a word that the whole text's print hides. Every shape is also checked to be
-// a hazard: at least one of its parts, printed alone, shows such a word, so a case that passes is one the rule had to decide.
+// cutters (the line cutter at every fourth part size from 24 to 160 bytes, or at one size; the block cutter for its case), or by
+// hand in three cases (an inline opener and its closer, `<!-->` after a false opener, and two lone carriage return shapes), every
+// part prepared by the real print render job (the shared library's render in print mode), planned by `printPlanFor`, no part the
+// plan prints as a tree shows a word that the whole text's print hides. Each hazard case is also checked to be one: at least one of
+// its parts, printed alone, shows such a word, so a case that passes is one the rule had to decide. Three cases are no hazard check:
+// the block-cutter case (it guards that the block cutter closes and reopens a comment, and that nothing leaks), the opener that no
+// closer follows (nothing is hidden), and the class 5 case (not a comment). The three pins of the line cutter's added lines assert
+// today's leak, so the cutter's fix flips them.
 import { render } from '@synapsium-labs/pinax-lib/render';
 import { describe, expect, it } from 'vitest';
 import type { PrintNode, PrintTree } from '../src/lib/printAllow';
@@ -67,7 +72,7 @@ function judge(text: string, texts: readonly string[]): { leaks: string[]; alone
   return { leaks, alone };
 }
 
-/** The line cutter (`splitMarkdownParts`) at every part size from 24 to 160 bytes, each cut judged: the leaks with their size, and how
+/** The line cutter (`splitMarkdownParts`) at every fourth part size from 24 to 160 bytes (35 sizes), each cut judged: the leaks with their size, and how
  *  many cuts were a hazard. */
 function lineSweep(text: string): { cuts: number; hazards: number; leaks: string[] } {
   let cuts = 0;

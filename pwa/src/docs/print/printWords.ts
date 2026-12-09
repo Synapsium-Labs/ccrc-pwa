@@ -10,8 +10,8 @@ import type { ReaderRenderOutcome } from '../../lib/readerRenderJob';
 /** The sentence of a part that was not ready within `PRINT_WAIT_MS` (spec 4.6: Print waits at most 10 s a part). */
 export const PRINT_NOT_READY = 'This part was not ready in time to print.';
 
-/** The sentence of a part that may hold a comment, or begin or end inside one, so it prints as its plain text, never rendered alone,
- *  where it could show text the whole document hides (ticket x2-fu-plain-view-print-comments, `printComments.ts`). The rule fails
+/** The sentence of a part that may hold a comment, or begin or end inside one, so it prints as its plain text: Print never prints a
+ *  render of such a part, where it could show text the whole document hides (ticket x2-fu-plain-view-print-comments, `printComments.ts`). The rule fails
  *  closed, so "may" is the true word: text that only looks like a comment (`<!--` in code) marks a part too. */
 export const PRINT_PART_IN_COMMENT = 'This part may hold a comment, or begin or end inside one, so it prints as plain text.';
 
