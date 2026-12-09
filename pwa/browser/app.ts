@@ -13,6 +13,10 @@ import { inject } from 'vitest';
 import { SKIN_STORAGE_KEY, THEME_STORAGE_KEY, resolveTheme } from '@ccrc/ui';
 import type { FleetSession } from '../../shared/api';
 import type { WorkStateView } from '../../shared/work-state';
+import {
+  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES,
+  type PageMemoryRead, type PageMemoryRevision,
+} from '../../shared/pageMemory';
 import { fleetSession } from '../test/fleetFixture';
 import { CONSOLE_TAB_MARK } from '../src/lib/tabMark';
 import { DIST_KEY } from './dist';
@@ -86,18 +90,49 @@ export function noWorkStateAnswer(sessionId: string) {
 }
 const SESSION_WORK_STATE_PATH = /^\/api\/sessions\/([^/]+)\/work-state$/;
 
+/** What a page's memory read (`GET /api/docs-page-memory`) answers when the fixture names none: the empty store's answer, a page
+ *  with no row in a store that holds nothing, so its room is each limit whole (`server/src/coord/pageMemoryRoutes.ts`'s read; the
+ *  server answers this room only while the project and the box hold nothing either). The walls
+ *  view reads `{}` as a body it cannot read, which is the could-not-be-checked sentence with Reload under every scripted page
+ *  (design §5.3), so `{}` would put that line, and its Reload, under every scripted mockup a browser row opens (M2b fix round
+ *  2, R2); this is the answer of a real page that keeps nothing. A row that wants another answer names the path. */
+export const NO_PAGE_MEMORY_ANSWER = {
+  ok: true, held: false,
+  room: { page: PAGE_MEMORY_MAX_PAGE_BYTES, project: PAGE_MEMORY_MAX_PROJECT_BYTES, box: PAGE_MEMORY_MAX_BOX_BYTES },
+} as const satisfies PageMemoryRead;
+/** The focus check's revision read for that page, in the same empty store: the server answers revision 0, epoch 0 for a page
+ *  with no row. */
+export const NO_PAGE_MEMORY_REVISION_ANSWER = { ok: true, revision: 0, epoch: 0 } as const satisfies PageMemoryRevision;
+
+/** The page-memory read's path: the walls view asks it after Run scripts, and draws the scripted frame only once it answers. */
+export const PAGE_MEMORY_READ_PATH = '/api/docs-page-memory';
+
+/** Hold the page-memory read for a case (M2b review 3, carry 8): every read of it from now on waits, in flight, until the returned
+ *  release is called, and is then answered as it would have been. Between Run scripts and the release the static frame stands, so a
+ *  case can check what a person sees while the console waits for the read. Call it before the page is opened or Run scripts is
+ *  tapped; a release called twice does nothing more. */
+export function holdMemoryRead(app: Pick<OpenedApp, 'answerAfter'>): () => void {
+  let release!: () => void;
+  app.answerAfter(PAGE_MEMORY_READ_PATH, new Promise<void>((r) => { release = r; }));
+  return () => release();
+}
+
 /** The answer for a path the fixture does not name: `NO_TIMERS_ANSWER` for a session's timers read, `noWorkStateAnswer`
- *  for a session's work-state read, else `{}`. */
+ *  for a session's work-state read, `NO_PAGE_MEMORY_ANSWER` and `NO_PAGE_MEMORY_REVISION_ANSWER` for a page's memory read
+ *  and its revision read, else `{}`. */
 function unroutedAnswer(pathname: string): unknown {
   if (SESSION_TIMERS_PATH.test(pathname)) return NO_TIMERS_ANSWER;
   const workState = SESSION_WORK_STATE_PATH.exec(pathname);
   if (workState !== null) return noWorkStateAnswer(decodeURIComponent(workState[1]!));
+  if (pathname === PAGE_MEMORY_READ_PATH) return NO_PAGE_MEMORY_ANSWER;
+  if (pathname === '/api/docs-page-memory/revision') return NO_PAGE_MEMORY_REVISION_ANSWER;
   return {};
 }
 
 /** What the app's `/api` and `/ws` answer. `api` is keyed by pathname; any other `/api` path answers `{}`, which every
- *  poller the shell mounts reads as "nothing to say", except a session's timers read (`NO_TIMERS_ANSWER`) and its
- *  work-state read (`noWorkStateAnswer`). `/ws/fleet`
+ *  poller the shell mounts reads as "nothing to say", except four (`unroutedAnswer`): a session's timers read
+ *  (`NO_TIMERS_ANSWER`), its work-state read (`noWorkStateAnswer`), a page's memory read (`NO_PAGE_MEMORY_ANSWER`) and its
+ *  revision read (`NO_PAGE_MEMORY_REVISION_ANSWER`). `/ws/fleet`
  *  sends each of `fleetFrames` once it opens; every
  *  other socket opens and stays silent, unless `socketFrames` names its pathname: each frame listed there is sent once the
  *  socket opens (a session's backlog, for `/ws/session/<id>`). */

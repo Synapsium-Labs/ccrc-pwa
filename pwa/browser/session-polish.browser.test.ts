@@ -662,23 +662,29 @@ describe('the conversation reads at a measure, and one call is one row (wave 228
     }
   });
 
-  // A pane wider than the measure: at a desk (1280, 1440) and a tablet's pane (768). The prose holds 72 to 80 characters a
-  // line from the column's left edge; the code block, its 300-column line scrolling inside it, and the opened tool output
-  // take the whole column.
+  // A tablet's pane (768), wider than the reading edge: the prose holds 72 to 80 characters a line from the column's left
+  // edge. At a desk (1280, 1440) the prose reads the skin's chat measure again (wave 237, D-9445: 90ch Refined, 100ch
+  // Instrument), 106 to 130 characters a line, or the column where that is narrower (Instrument at 1280, both skins at
+  // 1440 beside the overview card's column). The code block, its 300-column line scrolling inside it, and the opened tool
+  // output take the whole column.
   for (const view of SKINS.flatMap((skin) => THEMES.flatMap((theme) => [768, 1280, 1440].map((width) => ({ skin, theme, width }))))) {
-    it(`prose at 72 to 80 characters a line, code and tool output at the column (${named(view)})`, async () => {
+    const desk = view.width >= 900;
+    it(`prose at ${desk ? '106 to 130' : '72 to 80'} characters a line, code and tool output at the column (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view);
       try {
         const m = await measureReading(page);
         reading[`${view.skin}-${view.theme}-${view.width}`] = m;
         expect(m.lines, 'not vacuous: the paragraph wraps').toBeGreaterThan(3);
-        expect(m.chars, JSON.stringify(m)).toBeGreaterThanOrEqual(72);
-        expect(m.chars, JSON.stringify(m)).toBeLessThanOrEqual(80);
-        expect(m.proseWidth, 'the prose is narrower than its column').toBeLessThan(m.column - 40);
+        expect(m.chars, JSON.stringify(m)).toBeGreaterThanOrEqual(desk ? 106 : 72);
+        expect(m.chars, JSON.stringify(m)).toBeLessThanOrEqual(desk ? 130 : 80);
+        if (desk) expect(m.proseWidth, 'the prose is no wider than its column').toBeLessThanOrEqual(m.column + 1);
+        else expect(m.proseWidth, 'the prose is narrower than its column').toBeLessThan(m.column - 40);
         expect(Math.abs(m.proseLeft - m.columnLeft), 'the prose starts at the column\'s left edge').toBeLessThanOrEqual(1);
         expect(Math.abs(m.code - m.column), 'the code block takes the column').toBeLessThanOrEqual(1);
         expect(m.codeScrolls, 'the wide line scrolls inside its block').toBe(true);
-        expect(m.well, 'the tool output takes the stretch').toBeGreaterThan(m.proseWidth);
+        // At a desk the prose may reach the column, so the well is held to the stretch less its inset (38 px measured).
+        if (desk) expect(m.stretch - m.well, 'the tool output takes the stretch').toBeLessThanOrEqual(40);
+        else expect(m.well, 'the tool output takes the stretch').toBeGreaterThan(m.proseWidth);
         expect(Math.abs(m.stretch - m.column), 'the stretch takes the column').toBeLessThanOrEqual(1);
         expect(Math.abs(m.image - m.column), 'an image keeps the column, as code does').toBeLessThanOrEqual(1);
         expect(m.pageOverflowX).toBe(false);

@@ -166,6 +166,8 @@ _ws_project_valid	C4
 _ws_private_family	C4
 _ws_slug_free	C4
 _ws_slug_residue	C4
+_ws_slug_leftover	C4
+_ws_slug_tail	C4
 _ws_slug_new	C4
 _ws_lane_cannot_spawn	C1
 _ws_least_loaded	C1
@@ -213,6 +215,8 @@ cmd_pr_template	C4
 _gh_api	C4
 _pr_template_open	C4
 cmd_pr_state	C4
+_pr_local_origin	C4
+_pr_state_local	C4
 _gh_pr_landing_query	C4
 _pr_landing_py	C4
 _pr_landing_rules	C4
@@ -722,6 +726,7 @@ _ws_reclaim_kept_json	C4
 _ws_tombstone_patch	C4
 _ws_reclaim_pin_absent	C4
 _ws_reclaim_pin_absent_contained	C4
+_ws_claude_tmpdir	C4
 _ws_reclaim_residue	C4
 _ws_reclaim_failed_json	C4
 _ws_reclaim_children_merge	C4
@@ -743,6 +748,7 @@ _ws_leaf_read_small	C4
 _ws_leaf_checkout_accepted	C4
 _ws_leaf_checkout_one	C4
 _ws_leaf_checkouts	C4
+_ws_leaf_newclass_check	C4
 _ws_removal_mounts_clear	C4
 _ws_leaf_remove	C4
 _ws_tmproot_remove	C4
@@ -927,6 +933,8 @@ _ws_nested_same	C4
 _ws_nested_unland	C4
 _ws_nested_rescue	C4
 _ws_scratch_rescue_run	C4
+_ws_leaf_rescue	C4
+_ws_collect_rescue_of	C4
 cmd_scratch_rescue	C4
 _ws_stale_argv	C4
 _ws_reclaim_hold_released	C4

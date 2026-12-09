@@ -6,7 +6,7 @@
 //   a door list of its own, Terminal among the doors, or a door that runs nothing ... "…the menu's doors, each running its command"
 //   the details door or the lifted glance in the card, a phone's details folded ...... "…every detail in full at a phone's width"
 //   a chip kind the section forgets, or a section drawn over nothing ................. "…draws for each of its chips alone"
-//   the Goals door not from the view, or a section for a session in no programme ..... "…the coordination line and the Goals door"
+//   goal rows ahead of the coordination line ........................................ "…the coordination line before the goal rows"
 //   a header fact the card's three sections lose ..................................... "…every header fact but the name and status"
 //   the sections out of the spec's order, a History section, or an empty one drawn ... "…in the spec's order"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,7 @@ import { SessionSection } from '../src/inspector/SessionSection';
 import {
   OVERVIEW_ACT_IDS, OVERVIEW_DOOR_ICONS, OVERVIEW_DOOR_IDS, OVERVIEW_SWITCH_ID, SESSION_CHIP_KINDS, sessionSectionShows, type SessionChipKind,
 } from '../src/inspector/overviewWords';
+import { api } from '../src/lib/api';
 import { navigate } from '../src/lib/router';
 import { setSkin } from '../src/lib/skin';
 import { sessionHeaderView, type HeaderChip, type SessionHeaderView } from '../src/session/sessionHeaderView';
@@ -265,23 +266,53 @@ describe('the Session section (A3)', () => {
 });
 
 describe('the Programme section (A3)', () => {
-  it('draws the coordination line and the Goals door from the view', () => {
-    const session = row({ child: { kind: 'child', runId: 40 }, held: 'program:port-api wave:5/7 run:40' });
-    const view = viewOf({ session, now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
-    expect(view.goals).not.toBeNull();
+  afterEach(() => vi.restoreAllMocks());
+
+  const child = () => row({ child: { kind: 'child', runId: 40 }, held: 'program:port-api wave:5/7 run:40' });
+
+  it('draws the coordination line before the goal rows', async () => {
+    vi.spyOn(api, 'plan').mockResolvedValue({
+      ok: true,
+      plan: { program: 'port-api', planned: true, initiatives: [], epics: [], doneWhen: [] },
+      work: {
+        source: 'plan', end: null, verdicts: 'read',
+        counts: { done: 1, 'in-progress': 0, 'waiting-on-you': 0, held: 0, 'not-started': 1, dropped: 0, closed: 0, 'left-open': 0, failed: 0 },
+        items: [], phases: [], notInPhase: [], initiatives: [], doneWhen: [], beforePlan: null, runs: null,
+        epics: [{ key: 'reader', title: 'Port the reader', done: 1, total: 2, url: null, dropped: false,
+          checkpointsMet: 0, checkpointsTotal: 0, checkpoints: [], items: [] }],
+      },
+    });
+    const view = viewOf({ session: child(), now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
     const { container } = render(<ProgrammeSection view={view} />);
     const section = container.querySelector<HTMLElement>('[data-section="programme"]')!;
-    expect(section.querySelector('.chat-coord')).not.toBeNull();
-    // The header's own coordination line: the programme and wave, and its coordinator.
-    expect(visible(section)).toContain('port-api · wave 5 of 7');
-    expect(visible(section)).toContain('coordinated from programme coordinator');
-    expect(within(section).getByRole('button', { name: view.goals!.label })).toBeInTheDocument();
+    const coord = section.querySelector('.chat-coord')!;
+    expect(visible(coord)).toContain('port-api · wave 5 of 7');
+    expect(visible(coord)).toContain('coordinated from programme coordinator');
+    const planLine = await within(section).findByRole('list', { name: 'Goals of Port the API' });
+    expect(coord.compareDocumentPosition(planLine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: /^Goals:/ })).toBeNull();
   });
 
-  it('before the first frame the Goals door stands alone', () => {
-    const view = viewOf(null, { session: null, programme: { slug: 'port-api', title: 'Port the API' } });
-    render(<ProgrammeSection view={view} />);
-    expect(screen.getByRole('button', { name: 'Goals: Port the API' })).toBeInTheDocument();
+  it('keeps only the coordination line while reading and after a quiet plan answer', async () => {
+    type PlanAnswer = Awaited<ReturnType<typeof api.plan>>;
+    let settle: (value: PlanAnswer) => void = () => {};
+    vi.spyOn(api, 'plan').mockReturnValue(new Promise<PlanAnswer>((resolve) => { settle = resolve; }));
+    const view = viewOf({ session: child(), now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
+    const { container } = render(<ProgrammeSection view={view} />);
+    const body = container.querySelector('[data-section="programme"] .insp-body')!;
+    const coord = body.querySelector('.chat-coord')!;
+    expect(coord).toHaveTextContent('coordinated from programme coordinator');
+    expect([...body.children]).toEqual([coord]);
+    await act(async () => { settle({ ok: true, plan: { program: 'port-api', planned: false, initiatives: [], epics: [], doneWhen: [] } }); });
+    expect([...body.children]).toEqual([coord]);
+  });
+
+  it('coordination alone still shows, but does not ask for a plan', () => {
+    const plan = vi.spyOn(api, 'plan');
+    const view = viewOf({ session: child(), now: NOW, childRun: childRun() });
+    const { container } = render(<ProgrammeSection view={view} />);
+    expect(container.querySelector('[data-section="programme"] .chat-coord')).toHaveTextContent('port-api · wave 5 of 7');
+    expect(plan).not.toHaveBeenCalled();
   });
 
   it('draws nothing for a session in no programme that works for nobody', () => {

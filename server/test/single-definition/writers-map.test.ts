@@ -784,7 +784,8 @@ describe(TABLES_PIN, () => {
 // it. Every other ccd function that names the path only reads it (a `tomb=` binding, `_ws_tomb_str`,
 // `_ws_tomb_children`, a `-s` test or a `sed -n`), and no line writes through `$tomb`. MAY ONLY SHRINK: a new function
 // naming the path reds until it is classified. KNOWN WIDTH: a path handed to a Python writer through a reader's
-// variable is a read here.
+// variable is a read here. `_ws_collect_rescue_of` (D-9254) joined as a read: the collector's rescue reads the project
+// and run from the tombstone through a `tomb=` binding.
 const TOMB_WRITERS = ['_ws_tombstone', '_ws_tombstone_patch', '_ws_tombstone_reclip'];
 const TOMB_READ = /\btomb=|_ws_tomb_str |_ws_tomb_children |\[\[ ! -s |\bsed -n /;
 
@@ -803,8 +804,11 @@ describe(TOMB_PIN, () => {
 
   it('the ccd functions naming the tombstone path, may only shrink', () => {
     expect([...new Set(sites().map((s) => s.fn))].sort()).toEqual([
-      '_attic_project', '_ws_expire_locked', '_ws_expire_resume_eval', '_ws_reap_eval', '_ws_reap_locked', '_ws_reap_tail',
+      '_attic_project', '_ws_collect_rescue_of', '_ws_expire_locked', '_ws_expire_resume_eval', '_ws_reap_eval', '_ws_reap_locked', '_ws_reap_tail',
       '_ws_reclaim_locked', '_ws_reclaim_recorded_crumb', '_ws_reclaim_resume_eval', '_ws_reclaim_tail',
+      // A generated slug's leftover check: whether an earlier session of the id left its tombstone (plan
+      // 2026-12-02-unique-session-names.md). An existence test, a read.
+      '_ws_slug_leftover',
       ...TOMB_WRITERS,
     ]);
   });

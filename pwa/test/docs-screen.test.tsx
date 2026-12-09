@@ -805,7 +805,8 @@ describe('the leaf by content class (M5.3, leaf-routing half)', () => {
       const { container } = open('/docs/demo/specs/m.html', f);
       await waitFor(() => expect(container.querySelector('.docs-leaf iframe.docs-mockup-frame')).not.toBeNull());
       fireEvent.click(screen.getByRole('button', { name: 'Run scripts' }));
-      expect(container.querySelector('iframe')!.getAttribute('sandbox')).toBe('allow-scripts');
+      // The scripted frame opens once the page's memory answers (M2b.3), so the case waits for it.
+      await waitFor(() => expect(container.querySelector('iframe')!.getAttribute('sandbox')).toBe('allow-scripts'));
       fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
       await waitFor(() => expect(container.querySelector('.docs-mockup[data-frame="full"] iframe')).not.toBeNull());
       expect(container.querySelector('iframe')!.getAttribute('sandbox')).toBe('');

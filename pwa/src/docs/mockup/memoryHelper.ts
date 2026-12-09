@@ -46,22 +46,39 @@ const HELPER_HEAD = [
   `var W=window,M=c.m,S=c.s,K=M==='keep',V=${MEMORY_WIRE_VERSION},E=new TextEncoder();`,
   `var MAXV=${PAGE_MEMORY_MAX_VALUE_BYTES},MAXP=${PAGE_MEMORY_MAX_PAGE_BYTES},MAXK=${PAGE_MEMORY_MAX_KEYS},FLUSH=${PAGE_MEMORY_FLUSH_MS};`,
   `var NA='${word('not-accepted')}',BIG='${word('value-too-large')}',FULL='${word('page-full')}';`,
-  'var conf=new Map(),vis=new Map(),dirty=new Map(),sent=new Map(),last=new Map(),used=0,seq=0,timer=0,port=null;',
+  'var conf=new Map(),vis=new Map(),dirty=new Map(),sent=new Map(),out=new Map(),used=0,seq=0,timer=0,port=null;',
   'function B(s){return E.encode(s).length;}',
   'if(S){for(var i=0;i<S.values.length;i++){var e=S.values[i];conf.set(e[0],e[1]);vis.set(e[0],e[1]);used+=B(e[0])+B(e[1]);}}',
   // The visit's own state: a change to `vis` and its byte total, and what a change would leave of the limits.
   'function put(k,t){var o=vis.get(k);if(o!==undefined)used-=B(k)+B(o);if(t===undefined)vis.delete(k);else{vis.set(k,t);used+=B(k)+B(t);}}',
   "function room(k,t){if(t===undefined)return '';if(B(t)>MAXV)return BIG;var o=vis.get(k),n=used+B(k)+B(t)-(o===undefined?0:B(k)+B(o));return (vis.size+(o===undefined?1:0)>MAXK||n>MAXP)?FULL:'';}",
-  // The flush: the latest state of each changed key, one message each, once the port has come.
+  // The flush: the latest state of each changed key, one message each, once the port has come. A key's EXPECTED state is the value of
+  // its highest-numbered send still out (posted, not answered), else the value the console confirmed (`conf`): what the console
+  // holds once everything posted has landed. A dirty removal of a key whose expected state is already absent is not posted and
+  // its waiting promises answer ok at once, which is what the console answers a removal of a key it does not hold. Why the figure
+  // of design §4.2 "Rate" then holds (carried finding 1 of wave M2b): a flush carries one message for each changed key, so at
+  // most 1 000 sets (`page-full` bounds the page's keys at `MAXK`), and a removal only of a key whose expected state is present;
+  // the expected state is what the page's visible state was as of the last flush, which `page-full` bounds at 1 000 keys, so a
+  // flush carries at most 1 000 removals and at most 2 000 messages, whatever the page removed and set between two flushes.
   'function arm(){if(port!==null&&timer===0)timer=setTimeout(flush,FLUSH);}',
   'function queue(k,t,r){var d=dirty.get(k);if(d===undefined){d={t:t,r:[]};dirty.set(k,d);}d.t=t;if(r!==null)d.r.push(r);arm();}',
-  `function flush(){timer=0;if(port===null)return;dirty.forEach(function(d,k){var n=seq;seq+=1;var m={t:'save',v:V,n:n,key:k};if(d.t!==undefined)m.value=d.t;sent.set(n,{k:k,t:d.t,r:d.r});last.set(k,n);port.postMessage(m);});dirty.clear();}`,
+  'function ex(k){var a=out.get(k);return a!==undefined?a[a.length-1].t:conf.get(k);}',
+  // A removal not posted because a removal of its key is still out waits for that send's answer, so the page is never told a
+  // removal landed that the console refused; with nothing out it answers ok at once.
+  'function flush(){timer=0;if(port===null)return;dirty.forEach(function(d,k){if(d.t===undefined&&ex(k)===undefined){var a=out.get(k);'
+  + 'if(a!==undefined){var q=sent.get(a[a.length-1].n).r;d.r.forEach(function(r){q.push(r);});}else d.r.forEach(function(r){r({ok:true});});return;}'
+  + "var n=seq;seq+=1;var m={t:'save',v:V,n:n,key:k};if(d.t!==undefined)m.value=d.t;sent.set(n,{k:k,t:d.t,r:d.r});"
+  + 'var a=out.get(k);if(a===undefined){a=[];out.set(k,a);}a.push({n:n,t:d.t});port.postMessage(m);});dirty.clear();}',
   // A change the visit takes: refused by a limit it can measure, else taken at once and, when the opening keeps, queued.
   "function take(k,t){var w=room(k,t);if(w!=='')return w;put(k,t);if(K)queue(k,t,null);return '';}",
   // The console's answers on the port: settle the waiting promises, confirm or fall back.
   "function answer(e){var d=e&&e.data;if(!d||typeof d!=='object'||d.v!==V||typeof d.n!=='number')return;var s=sent.get(d.n);if(s===undefined)return;var ok=d.t==='saved';if(!ok&&d.t!=='refused')return;"
-  + 'sent.delete(d.n);if(ok){if(s.t===undefined)conf.delete(s.k);else conf.set(s.k,s.t);}'
-  + 'if(last.get(s.k)===d.n&&!dirty.has(s.k))put(s.k,conf.get(s.k));'
+  // An answered send leaves its key's record of what is out; a key with none out is not kept.
+  + 'sent.delete(d.n);var o=out.get(s.k);o.splice(o.findIndex(function(x){return x.n===d.n;}),1);if(o.length===0)out.delete(s.k);if(ok){if(s.t===undefined)conf.delete(s.k);else conf.set(s.k,s.t);}'
+  // After EVERY answer for a key the page has not changed since its last flush, the visible value is the key's expected state: an
+  // earlier number landing after a later one was refused leaves the earlier value (carried finding 2 of wave M2b; the console's
+  // hold can refuse the later number at once, D-9466), and with nothing out it is the confirmed value.
+  + 'if(!dirty.has(s.k))put(s.k,ex(s.k));'
   + "var a=ok?{ok:true}:{ok:false,why:typeof d.why==='string'?d.why:NA};s.r.forEach(function(r){r(a);});}",
   // The one hello: exactly `{t:'hello',v:1}` with a port. The helper keeps the port and takes the listener off.
   "function hello(e){var d=e.data,p=e.ports&&e.ports[0];if(!p||!d||typeof d!=='object'||Object.keys(d).length!==2||d.t!=='hello'||d.v!==V)return;"

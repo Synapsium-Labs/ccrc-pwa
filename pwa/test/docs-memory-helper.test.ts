@@ -301,17 +301,16 @@ describe('pageMemory.read and save in a keep opening (design §4.1)', () => {
     port.onmessage!(refused(1, 'looks-secret'));
     expect((await Promise.all(first)).every((a) => a.ok && a.why === undefined)).toBe(true);
     expect(await Promise.all(second)).toEqual(Array.from({ length: 50 }, () => ({ ok: false, why: 'looks-secret' })));
-    // A removal is one message with no `value`, numbered on from the last; a key set and removed in one window is one removal.
+    // A removal is one message with no `value`, numbered on from the last. A key set and removed in one window the console never
+    // saw has no removal to post (carried finding 1 of wave M2b: the flush posts no removal of a key the page does not hold).
     void r.pm.save('a', undefined);
     void r.pm.save('c', 1);
     void r.pm.save('c', undefined);
     r.tick();
     const rest = port.posted.slice(3);
-    expect(rest).toHaveLength(2);
+    expect(rest).toHaveLength(1);
     expect(rest[0]).toEqual({ t: 'save', v: MEMORY_WIRE_VERSION, n: 2, key: 'a' });
     expect('value' in rest[0]!).toBe(false);
-    expect(rest[1]).toEqual({ t: 'save', v: MEMORY_WIRE_VERSION, n: 3, key: 'c' });
-    expect('value' in rest[1]!).toBe(false);
   });
 
   it('a save the page\'s own value cannot make into JSON answers not-accepted at once', async () => {
@@ -342,7 +341,9 @@ describe('pageMemory.read and save in a keep opening (design §4.1)', () => {
     r.tick();
     const posts = port.posted.slice(1);
     expect(posts.map((m) => m.key)).not.toContain('one-too-many');
-    expect(posts).toHaveLength(PAGE_MEMORY_MAX_KEYS + 1);
+    // 1 001 keys were changed, but `k1` was set and removed inside this window, so the console never saw it and no removal of it goes.
+    expect(posts.map((m) => m.key)).not.toContain('k1');
+    expect(posts).toHaveLength(PAGE_MEMORY_MAX_KEYS);
 
     const big = realm(memoryHelperScript(keepOf()));
     big.hello();
@@ -411,6 +412,141 @@ describe('pageMemory.read and save in a keep opening (design §4.1)', () => {
     expect(d.configurable).toBe(false);
     expect(Object.isFrozen(r.pm)).toBe(true);
     expect(Object.keys(r.pm).sort()).toEqual(['read', 'save']);
+  });
+});
+
+// The two findings carried into wave M2b (design §4.2 "Rate": one flush carries at most 2 000 messages, the removals of the at most
+// 1 000 keys the page holds and at most 1 000 keys set). A key's EXPECTED state is the value of its highest-numbered send still
+// outstanding, else the value the console confirmed.
+describe('the flush sends no removal of a key the page does not hold, and an answer leaves the expected state visible (M2b carried findings 1 and 2)', () => {
+  const removals = (posts: readonly Record<string, unknown>[]): number => posts.filter((m) => m['t'] === 'save' && !('value' in m)).length;
+
+  it('A1: a removal of a key the page does not hold posts nothing and answers ok at once; a removal of a held key is posted', async () => {
+    const r = realm(memoryHelperScript(keepOf([['a', '"x"', 1]])));
+    const port = r.hello();
+    const ghost = r.pm.save('ghost', undefined);
+    r.tick();
+    expect(port.posted.slice(1), 'nothing is posted for a key the page never held').toEqual([]);
+    expect(await settled(ghost)).toEqual({ ok: true });
+    // CONTROL: a key the console holds is removed by a message.
+    const held = r.pm.save('a', undefined);
+    r.tick();
+    expect(port.posted.slice(1)).toEqual([{ t: 'save', v: MEMORY_WIRE_VERSION, n: 0, key: 'a' }]);
+    // A second removal of it while the first is still out is not posted (the expected state is already absent), and it waits for
+    // the first removal's answer rather than answering ok on its own.
+    const again = r.pm.save('a', undefined);
+    r.tick();
+    expect(port.posted).toHaveLength(2);
+    expect(await settled(again)).toBe('pending');
+    expect(await settled(held)).toBe('pending');
+    port.onmessage!(saved(0));
+    expect(await held).toEqual({ ok: true });
+    expect(await again).toEqual({ ok: true });
+    expect(r.pm.read('a')).toBeUndefined();
+  });
+
+  it('A1: a removal not posted behind a removal still out takes that removal\'s refusal, so the page is never told a refused removal landed', async () => {
+    const r = realm(memoryHelperScript(keepOf([['a', '"x"', 1]])));
+    const port = r.hello();
+    const first = r.pm.save('a', undefined);
+    r.tick(); // n0, the removal, out
+    const second = r.pm.save('a', undefined);
+    r.tick(); // not posted
+    expect(port.posted).toHaveLength(2);
+    port.onmessage!(refused(0, 'changed-elsewhere'));
+    expect(await first).toEqual({ ok: false, why: 'changed-elsewhere' });
+    expect(await second).toEqual({ ok: false, why: 'changed-elsewhere' });
+    expect(r.pm.read('a')).toBe('x');
+  });
+
+  it('A2: a key set and then removed inside one flush window posts nothing, and both promises answer ok', async () => {
+    const r = realm(memoryHelperScript(keepOf()));
+    const port = r.hello();
+    const set = r.pm.save('c', 1);
+    const gone = r.pm.save('c', undefined);
+    expect(r.pm.read('c')).toBeUndefined();
+    r.tick();
+    expect(port.posted.slice(1)).toEqual([]);
+    expect(await set).toEqual({ ok: true });
+    expect(await gone).toEqual({ ok: true });
+    expect(r.pm.read('c')).toBeUndefined();
+    // The same key set later is a first set as before: nothing of the dropped removal is left behind.
+    const again = r.pm.save('c', 2);
+    r.tick();
+    expect(port.posted.slice(1)).toEqual([{ t: 'save', v: MEMORY_WIRE_VERSION, n: 0, key: 'c', value: '2' }]);
+    port.onmessage!(saved(0));
+    expect(await again).toEqual({ ok: true });
+  });
+
+  it('A3: a page holding 1 000 keys removes them and sets 1 000 others in one window, then, before any answer, removes those and sets 1 000 more: no flush carries more than 2 000 messages or 1 000 removals', () => {
+    const held = Array.from({ length: PAGE_MEMORY_MAX_KEYS }, (_, i): readonly [string, string, number] => [`k${i}`, '1', 1]);
+    const r = realm(memoryHelperScript(keepOf(held)));
+    const port = r.hello();
+    const keys = (prefix: string): string[] => Array.from({ length: PAGE_MEMORY_MAX_KEYS }, (_, i) => `${prefix}${i}`);
+    // Window 1: the held keys go, 1 000 ghosts (never held) are "removed" too, and 1 000 others are set.
+    for (const k of keys('k')) void r.pm.save(k, undefined);
+    for (const k of keys('g')) void r.pm.save(k, undefined);
+    for (const k of keys('s')) void r.pm.save(k, 1);
+    r.tick();
+    const first = port.posted.slice(1);
+    expect(first.length, 'window 1 carries at most 2 000 messages').toBeLessThanOrEqual(2 * PAGE_MEMORY_MAX_KEYS);
+    expect(removals(first), 'window 1 carries at most 1 000 removals').toBeLessThanOrEqual(PAGE_MEMORY_MAX_KEYS);
+    expect(first.map((m) => m['key']).filter((k) => String(k).startsWith('g')), 'no ghost is posted').toEqual([]);
+    // Window 2, before any answer: those 1 000 are removed again (and so are the first window's held keys), and 1 000 more are set.
+    for (const k of keys('s')) void r.pm.save(k, undefined);
+    for (const k of keys('k')) void r.pm.save(k, undefined);
+    for (const k of keys('t')) void r.pm.save(k, 1);
+    r.tick();
+    const second = port.posted.slice(1 + first.length);
+    expect(second.length, 'window 2 carries at most 2 000 messages').toBeLessThanOrEqual(2 * PAGE_MEMORY_MAX_KEYS);
+    expect(removals(second), 'window 2 carries at most 1 000 removals').toBeLessThanOrEqual(PAGE_MEMORY_MAX_KEYS);
+    // The figure is reached, not undershot: 1 000 removals and 1 000 sets each time.
+    expect(removals(first)).toBe(PAGE_MEMORY_MAX_KEYS);
+    expect(removals(second)).toBe(PAGE_MEMORY_MAX_KEYS);
+    expect(second.length).toBe(2 * PAGE_MEMORY_MAX_KEYS);
+  });
+
+  it('B1: an earlier save lands after a later save of the same key was refused: the visible value is the earlier one\'s, for read and for getItem', async () => {
+    const r = realm(memoryHelperScript(keepOf()));
+    const port = r.hello();
+    const p1 = r.pm.save('a', 'one');
+    r.tick(); // n0 in flight
+    const p2 = r.pm.save('a', 'two');
+    r.tick(); // n1 in flight
+    expect(r.pm.read('a')).toBe('two');
+    // The later number is refused first (the console's hold can refuse it at once): n0 is still out, so the visible value is n0's.
+    port.onmessage!(refused(1, 'too-fast'));
+    expect(await p2).toEqual({ ok: false, why: 'too-fast' });
+    expect(r.pm.read('a')).toBe('one');
+    expect(r.ls.getItem('a')).toBe('one');
+    port.onmessage!(saved(0));
+    expect(await p1).toEqual({ ok: true });
+    expect(r.pm.read('a')).toBe('one');
+    expect(r.ls.getItem('a')).toBe('one');
+  });
+
+  it('B1: the earlier of two sends refused first leaves the later one\'s value; a refusal with nothing else outstanding still falls back to the confirmed value', async () => {
+    const r = realm(memoryHelperScript(keepOf([['a', '"seed"', 1]])));
+    const port = r.hello();
+    void r.pm.save('a', 'one');
+    r.tick(); // n0
+    void r.pm.save('a', 'two');
+    r.tick(); // n1
+    port.onmessage!(refused(0, 'changed-elsewhere'));
+    expect(r.pm.read('a')).toBe('two');
+    port.onmessage!(saved(1));
+    expect(r.pm.read('a')).toBe('two');
+    expect(r.ls.getItem('a')).toBe('two');
+    // Nothing else outstanding: a refusal falls back to what the console confirmed (n1's value now).
+    void r.pm.save('a', 'three');
+    r.tick(); // n2
+    port.onmessage!(refused(2, 'page-full'));
+    expect(r.pm.read('a')).toBe('two');
+    // A key the console never held falls back to absent when its only send is refused.
+    void r.pm.save('b', 1);
+    r.tick(); // n3
+    port.onmessage!(refused(3, 'looks-secret'));
+    expect(r.pm.read('b')).toBeUndefined();
   });
 });
 

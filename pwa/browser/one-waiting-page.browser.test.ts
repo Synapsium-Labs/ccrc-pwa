@@ -6,11 +6,9 @@
 //     (Next, Previous, and Next disabled at the filtered list's end, where the combined list would go on), its way back returns
 //     to the filtered list with the rail's filter set, and clearing the filter shows every programme (review 1537 A4: prog-b,
 //     the combined list's FIRST group, so a Next that stops at its end proves the filter);
-//   - a session in a programme shows the Goals icon, last on the coordination line of the session overview card's Programme
-//     section (the card is opened first: the header draws no Goals door), and it opens that programme's Goals page, whose link
-//     opens the filtered list, and the navigation's Waiting on you opens the whole one; a session in no programme shows none,
-//     in the header or the card; nothing scrolls sideways or throws. The door's old height test left with the header's door
-//     (wave D): the card's own geometry is overview-card.browser.test.ts's.
+//   - the programme page's Waiting on you tab links to the filtered list, and the navigation's Waiting on you opens the whole
+//     list; a session in no programme makes no plan request. The goal rows that replaced the Goals button are exercised in
+//     the overview card's browser coverage.
 //
 // The fixture is two programmes in project-a: `prog-b` holds the blocking item and two more, `prog-a` holds two; each has a
 // coordinator and one worker. `solo` is a session in no programme. Names are neutral: the repository is public.
@@ -184,65 +182,13 @@ async function openCard(page: Page, width: number): Promise<void> {
   await page.waitForTimeout(500); // the card's own transition settles
 }
 
-/** The Goals door as drawn in the open card's Programme section: the one drawn door's box, whether it is inside the viewport, and
- *  its word when the word is displayed, with whether it is visible (computed visibility and opacity), inside the door's box and
- *  beside the glyph (review 1537 A5); and whether the header draws any door of its own. */
-const goalsDoor = (page: Page) => page.evaluate((cardSel) => {
-  const head = document.querySelector<HTMLElement>('.chat-head')!;
-  const inHeader = head.querySelectorAll('.chat-coord-goals, .keycap--goals').length;
-  const card = document.querySelector<HTMLElement>(cardSel)!;
-  const drawn = [...card.querySelectorAll<HTMLElement>('[data-section="programme"] .chat-coord-goals')]
-    .filter((e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0);
-  if (drawn.length !== 1) return drawn.length === 0 ? null : { several: drawn.length };
-  const el = drawn[0]!;
-  const r = el.getBoundingClientRect();
-  const word = el.querySelector<HTMLElement>('.chat-coord-goals-word');
-  const glyph = el.querySelector('svg')!.getBoundingClientRect();
-  const displayed = word !== null && getComputedStyle(word).display !== 'none';
-  const cs = displayed ? getComputedStyle(word) : null;
-  const wr = word?.getBoundingClientRect();
-  return {
-    inHeader, w: r.width, h: r.height, inside: r.left >= 0 && r.right <= innerWidth + 0.5 && r.width > 0,
-    name: el.getAttribute('aria-label'),
-    word: displayed ? word.textContent : null,
-    visible: cs !== null && cs.visibility === 'visible' && Number(cs.opacity) === 1 && wr !== undefined && wr.width > 0
-      && wr.left >= r.left - 0.5 && wr.right <= r.right + 0.5 && wr.top >= r.top - 0.5 && wr.bottom <= r.bottom + 0.5,
-    // Beside the glyph, on its row, as the line's links carry their words: never under it.
-    beside: displayed && wr !== undefined && wr.left >= glyph.right - 0.5 && wr.top < glyph.bottom && wr.bottom > glyph.top,
-    headFits: head.scrollWidth <= head.clientWidth + 1,
-  };
-}, CARD);
-
-describe.each(SKINS)('Goals from inside a session in %s', (skin) => {
+describe.each(SKINS)('the programme page and a session without a programme in %s', (skin) => {
   for (const width of WIDTHS) {
-    it(`at ${width}: a session in a programme shows the Goals icon, which opens that programme's Goals page; its link opens the filtered list, and the navigation's Waiting on you the whole one`, async () => {
-      // Ready when the header's Terminal door is drawn (its ⋯ door until desktop polish wave 232).
-      const { ctx, page, errors } = await open(skin, width, '/s/prog-a-w1', '.chat-head .keycap--term');
+    it(`at ${width}: the programme page links to the filtered list, and the navigation to the whole list`, async () => {
+      const { ctx, page, errors } = await open(skin, width, '/programmes/prog-a', '.pv .pv-title');
       try {
-        await openCard(page, width);
-        const door = await goalsDoor(page);
-        expect(door, 'one Goals door').not.toBeNull();
-        expect(door).not.toHaveProperty('several');
-        const d = door as Exclude<typeof door, null | { several: number }>;
-        expect(d.inHeader, 'the header draws no Goals door at any width').toBe(0);
-        expect(d.inside, 'inside the viewport').toBe(true);
-        expect(d.headFits, 'the header does not overflow').toBe(true);
-        expect(d.name, 'named by its programme').toBe('Goals: Programme A');
-        if (width < 900) {
-          // A phone's pointer is coarse: the door takes the tap floor, as every door there does.
-          expect(Math.min(d.w, d.h), 'a 44 px door on a phone').toBeGreaterThanOrEqual(43.5);
-          expect(d.word, 'a glyph alone on a phone').toBeNull();
-        } else {
-          expect(d.word, 'its word at the desk').toBe('Goals');
-          expect(d.visible, 'the word visible, inside the door').toBe(true);
-          expect(d.beside, 'the word beside the glyph, on its row').toBe(true);
-        }
-        expect(await sideScroll(page), 'sideways scroll').toBe(0);
-        await page.locator(`:is(${CARD}) [data-section="programme"] .chat-coord-goals`).click();
-        await page.waitForSelector('.pv .pv-title');
-        expect(await here(page)).toBe('/programmes/prog-a');
         expect(await page.textContent('.pv .pv-title')).toBe('Programme A');
-        // The Goals page draws no list of its own; its link opens the filtered list.
+        // The programme page draws no Waiting list of its own; its link opens the filtered list.
         expect(await page.locator('.pv .wl-item').count()).toBe(0);
         // The programme page opens on its Work map; the Waiting card is the Waiting on you tab's.
         await page.locator('.ph-tab[data-tab="waiting"]').click();
@@ -262,13 +208,13 @@ describe.each(SKINS)('Goals from inside a session in %s', (skin) => {
       }
     });
 
-    it(`at ${width}: a session in no programme shows no Goals icon`, async () => {
-      const { ctx, page, errors } = await open(skin, width, '/s/solo', '.chat-head .keycap--term');
+    it(`at ${width}: a session in no programme makes no plan read`, async () => {
+      const { ctx, page, errors, events } = await open(skin, width, '/s/solo', '.chat-head .keycap--term');
       try {
-        await page.waitForTimeout(300); // the runs frame has landed: a door that would come, would have come
-        expect(await page.locator('.chat-head :is(.chat-coord-goals, .keycap--goals)').count(), 'none in the header').toBe(0);
         await openCard(page, width);
-        expect(await page.locator(`:is(${CARD}) .chat-coord-goals`).count(), 'none in the card').toBe(0);
+        expect(await page.locator(`:is(${CARD}) [data-section="programme"]`).count()).toBe(0);
+        expect(events.filter((e) => e.kind === 'intercept' && /^\/api\/programmes\/[^/]+\/plan$/.test(e.path))).toEqual([]);
+        expect(await sideScroll(page), 'sideways scroll').toBe(0);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

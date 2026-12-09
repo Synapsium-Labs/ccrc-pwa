@@ -33,7 +33,7 @@ import { raiseAuthLostFrom } from './auth';
 import { ApiError } from './apiError';
 import type { Character as CharacterName, FaceNames } from '../../../shared/face';
 import { LONG_READ_MS, READ_TIMEOUT_MS, SETUP_READ_MS, limitedFetch, type ReadOpts } from './readLimit';
-import type { PageMemoryBatch } from '../../../shared/pageMemory';
+import type { PageMemoryBatch, PageMemoryClear } from '../../../shared/pageMemory';
 import type { PageMemoryTarget } from '../docs/mockup/memoryWire';
 import { questionAnswerRequest } from '../session/answerLifecycle';
 import { ANSWERED, readDoorAnswer, readDoorRefusal, type DoorAnswer, answered, linearViewOf, linearWorkspacesOf, linearWorkspacesNotConnectedOf, rotateRefusalOf, readRotateStarted, linearNotConnectedOf, readResolve, readProjectAdd, readWorkspaceAdd, readWorkspaceTitle, archiveBody, workspaceAddBody, type ArchiveOptions, type UpdateIntentRequest, type WorkspaceAddAnswer, type WorkspaceAddOptions, type WorkspaceTitleAnswer, type WorkspaceTitleChange, type LinearWorkspacesRead } from './wireReaders';
@@ -81,7 +81,7 @@ import type { PortfolioView, RankWrite } from '../../../shared/portfolio';
 import type { LabelAnswer } from '../../../shared/labelQueue';
 import { readLabelRead, readLabelSend, type LabelRead, type LabelSend } from '../labels/labelWords';
 import type { PoolRunwayWire } from '../../../shared/loadLines';
-import type { AutoTicketChoice, AutoTicketOverride, EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, WorkAnswer } from '../../../shared/plan';
+import type { AutoTicketChoice, AutoTicketOverride, EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, RolloutChoice, WorkAnswer } from '../../../shared/plan';
 import type { ReceiptIn, ResponseRetentionView, ResponseRowBrief } from '../../../shared/responses';
 import type { LinearItemAct, SecretRemoveAnswer, SecretSaveAnswer, StoredSecretsAnswer } from '../../../shared/ledgers';
 
@@ -191,16 +191,19 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
   const getJson = async <T>(path: string, opts?: ReadOpts): Promise<T> =>
     (await request(path, undefined, opts)).json() as Promise<T>;
 
-  // Page memory's two calls (interactive pages M2a.2, design §6.2, §6.3): through `request`, so a 401 raises the one sign-in
-  // screen, and never rejecting: every answer is `{status, body}` and no answer is `{status: null, body: null}`.
-  const pageMemory = async (target: PageMemoryTarget, init: RequestInit, opts?: ReadOpts): Promise<PageMemoryCall> => {
+  // Page memory's calls (interactive pages M2a.2, M2b.4, M2b.5; design §6.2, §6.3): each with the docs marker, through
+  // `request`, so a 401 raises the one sign-in screen, and never rejecting: every answer is `{status, body}` and no answer is
+  // `{status: null, body: null}`. `pageMemoryPath` names one page's door (`''`) or its revision door (`'/revision'`).
+  const pageMemoryPath = (target: PageMemoryTarget, door: '' | '/revision'): string => {
     const query = new URLSearchParams(target.kind === 'project'
       ? { project: target.project, view: target.view, section: target.section, path: target.path }
       : { label: target.label, section: target.section, path: target.path });
-    const door = target.kind === 'project' ? '/api/docs-page-memory' : '/api/docs-page-memory/folder';
+    return `${target.kind === 'project' ? '/api/docs-page-memory' : '/api/docs-page-memory/folder'}${door}?${query}`;
+  };
+  const pageMemory = async (path: string, init: RequestInit, opts?: ReadOpts): Promise<PageMemoryCall> => {
     const headers = { ...init.headers, [DOCS_REQUEST_HEADER]: DOCS_REQUEST_HEADER_VALUE };
     try {
-      const res = await request(`${door}?${query}`, { ...init, headers }, opts);
+      const res = await request(path, { ...init, headers }, opts);
       return { status: res.status, body: await res.json().catch(() => null) };
     } catch (err) {
       return err instanceof ApiError ? { status: err.status, body: err.body } : { status: null, body: null };
@@ -760,6 +763,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** `POST /api/hierarchy/auto-tickets` (D-9205): the one automatic-ticket setting. */
     saveAutoTickets: (value: AutoTicketChoice) =>
       postJson<{ ok: true; autoTickets: { value: AutoTicketChoice; updatedAt: number | null } }>('/api/hierarchy/auto-tickets', { value }),
+    /** `POST /api/hierarchy/rollout` (D-9223): the one "migrate the other teams automatically" switch. */
+    saveRollout: (value: RolloutChoice) =>
+      postJson<{ ok: true; rollout: { value: RolloutChoice; updatedAt: number | null } }>('/api/hierarchy/rollout', { value }),
     /** `GET /api/programmes/:slug/plan` and `GET /api/projects/:project/upkeep` (D-8184): the plan, and a project's Upkeep epic (null before first use) with the closes Linear refused.
      *  `work` is the work map beside the plan (WM2, D-8823): absent from an older server, which draws no Work card. */
     plan: (slug: string) => getJson<{ ok: true; plan: PlanView; work?: WorkAnswer }>(`/api/programmes/${encodeURIComponent(slug)}/plan`),
@@ -1637,13 +1643,18 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       };
     })(),
     /** `GET` of one page's memory (design §6.2): the folder door for a folder target. */
-    readPageMemory: (target: PageMemoryTarget): Promise<PageMemoryCall> => pageMemory(target, {}),
+    readPageMemory: (target: PageMemoryTarget): Promise<PageMemoryCall> => pageMemory(pageMemoryPath(target, ''), {}),
     /** `PUT` of one batch (design §6.3). It carries a time limit, which a write has none of by default: a retry sends the same
      *  batch id and the server answers it from its kept answers, so a hung request must end and be tried again, not hold the
      *  one batch in flight for ever. */
     writePageMemory: (target: PageMemoryTarget, batch: PageMemoryBatch): Promise<PageMemoryCall> =>
-      pageMemory(target, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(batch) },
+      pageMemory(pageMemoryPath(target, ''), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(batch) },
         { timeoutMs: READ_TIMEOUT_MS }),
+    /** `GET` of one page's revision and epoch, for the focus check (design §5.5). */
+    readPageMemoryRevision: (target: PageMemoryTarget): Promise<PageMemoryCall> => pageMemory(pageMemoryPath(target, '/revision'), {}),
+    /** `GET` of the Settings card's list, and `POST` of a clear (design §6.2, §6.5). */
+    listPageMemory: (): Promise<PageMemoryCall> => pageMemory('/api/docs-page-memory/list', {}),
+    clearPageMemory: (form: PageMemoryClear): Promise<PageMemoryCall> => pageMemory('/api/docs-page-memory/clear', postInit(form)),
     /** `POST /api/leases/:lease/operator-retain` (delegation broker wave 5, PR8; PR10's "Keep worktree"): the operator keeps a
      *  worktree for another 7 days. Session-gated when armed; no box token. Body `{}`. */
     operatorRetainLease: (leaseId: string): Promise<DoorAnswer> =>

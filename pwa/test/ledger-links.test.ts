@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { RunSummary } from '../../shared/api';
 import type { GoalsView } from '../../shared/ledgers';
 import { docHref } from '../src/docs/docsLinks';
-import { homeProjectOf, itemRefIds, itemRefsIn, linkRuns, programmeSpecHref, specHref, type LinkRun } from '../src/ledgers/ledgerLinks';
+import { goalHref, homeProjectOf, itemRefIds, itemRefsIn, linkRuns, programmeSpecHref, specHref, type LinkRun } from '../src/ledgers/ledgerLinks';
 
 const HOME = 'project-a';
 const links = (runs: readonly LinkRun[]) => runs.filter((r) => r.kind === 'link');
@@ -250,6 +250,12 @@ describe('the Docs reader address of a document and of a programme spec', () => 
     expect(programmeSpecHref('n', g, runs)).toBeNull();
     expect(programmeSpecHref('q', g, runs)).toBeNull();
     expect(programmeSpecHref('z', g, runs)).toBeNull();
+  });
+
+  it('goalHref: the spec address at that goal, the epic key its fragment encoded once; null without a spec address', () => {
+    expect(goalHref('/docs/project-a/specs/p.md', 'readable-chats')).toBe('/docs/project-a/specs/p.md#readable-chats');
+    expect(goalHref('/docs/project-a/specs/p.md', 'a b#c')).toBe('/docs/project-a/specs/p.md#a%20b%23c');
+    expect(goalHref(null, 'readable-chats')).toBeNull();
   });
 });
 

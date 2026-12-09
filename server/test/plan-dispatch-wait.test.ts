@@ -308,7 +308,7 @@ describe('final-review fixes (D-8182)', () => {
     applyPlanChanges(r.db, SLUG, { ...NO_PLAN_CHANGES(), epics: { insert: [{ key: 'e2', project: 'project-b', waves: [1], ordinal: 1, title: 'Epic two', summary: 'Summary two' }], update: [], drop: [] } } as PlanChanges, OWNER, T, null);
     // workspace a answers rate-limited with a long wait (its hold is long), workspace b unreachable (its hold is the short backoff)
     r.respond.current = (ask) => {
-      if (ask.op === 'projectCreate' && ask.workspaceId === WS.a.id) return { ok: false, word: 'rate-limited', retryAfterS: 300 };
+      if (ask.op === 'projectCreate' && ask.workspaceId === WS.a.id) return { ok: false, word: 'rate-limited', retryAfterS: 300, from: 'linear' };
       if (ask.op === 'projectCreate') return { ok: false, word: 'unreachable', maybeSent: false };
       if (ask.op.endsWith('Create')) { const id = U(counter++); return ok({ id }, id); }
       return { ok: false, word: 'not-found', maybeSent: false };

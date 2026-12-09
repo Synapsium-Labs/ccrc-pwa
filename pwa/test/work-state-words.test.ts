@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { WORK_STATE_PHASES } from '../../shared/work-state';
 import {
-  WORK_STATE_WORDS as W, otherRunLine, phaseLine, phaseMeaning, readWorkState, unreadableLine, workStateIsEmpty,
+  WORK_STATE_WORDS as W, otherRunLine, phaseLine, phaseMeaning, readWorkState, unreadableLine, workStateIsEmpty, workStatePill,
 } from '../src/session/workStateWords';
 
 const state = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -89,5 +89,10 @@ describe('the lines', () => {
     expect(phaseLine(state({ phase: null }) as never)).toBeNull();
     expect(unreadableLine(2)).toBe('2 entries could not be read');
     expect(unreadableLine(1)).toBe('1 entry could not be read');
+  });
+
+  it('gives the bare phase word as the pill, and none without a phase', () => {
+    for (const p of WORK_STATE_PHASES) expect(workStatePill(state({ phase: p }) as never)).toBe(p);
+    expect(workStatePill(state({ phase: null }) as never)).toBeUndefined();
   });
 });

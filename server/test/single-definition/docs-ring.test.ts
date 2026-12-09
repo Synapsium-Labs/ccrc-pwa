@@ -609,7 +609,9 @@ describe('docs-ring: only docsApi builds the folder paths URL, only pwa/src/lib/
 // all the values) run a rule's pattern against a document's item value, and nothing may do that on a main thread, so ONE file imports
 // either: the tracker job, which runs in the parse worker under its own budget. The scan is textual over the four roots, on comment-stripped text. A file imports it when an import or export-from
 // statement (single- or multi-line) names it in braces, aliased or not, a re-export included; when a namespace import of the
-// rule core uses it as a member (`T.resolveItemLink`, `T['resolveItemLink']`); or when it does `export *` from the rule core.
+// rule core uses it as a member (`T.resolveItemLink`, `T['resolveItemLink']`); when it does `export *` from the rule core; or
+// (wave 117, review 4300 A3) when it has a dynamic `import()` of the rule core and names either function anywhere in its code (by
+// destructuring, a member or a bracket; a name built at run time is not seen).
 // `shared/docsTracker.ts` re-exports every other name of the core, never this one, so no importer reaches it by that file.
 // Its definition is in the rule core alone. Tests are not in the four roots and import it freely.
 describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P5.2)', () => {
@@ -624,13 +626,16 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
   /** Every `import ... from 'x'` and `export ... from 'x'` statement of comment-stripped code: its clause, and its specifier. */
   const statements = (code: string): { clause: string; spec: string }[] =>
     [...code.matchAll(/^\s*(?:import|export)\b([^;]*?)\bfrom\s*(['"])([^'"\n]+)\2/gm)].map((m) => ({ clause: m[1]!, spec: m[3]! }));
+  /** Whether comment-stripped code has a dynamic `import()` of the rule core, its specifier a string or template literal. */
+  const dynamicCore = (code: string): boolean =>
+    [...code.matchAll(/\bimport\s*\(\s*(['"`])([^'"`\n]+)\1\s*\)/g)].some((m) => CORE_SPEC.test(m[2]!));
   const importsIt = (code: string): boolean => statements(code).some(({ clause, spec }) => {
     if (new RegExp(`\\b${ANY}\\b`).test(clause)) return true;
     if (!CORE_SPEC.test(spec)) return false;
     if (/^\s*\*\s*$/.test(clause)) return true; // `export * from '.../docsTrackerRule'`
     const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause)?.[1];
     return ns !== undefined && new RegExp(`\\b${ns}\\s*(?:\\.\\s*${ANY}\\b|\\[\\s*['"\`]${ANY}['"\`]\\s*\\])`).test(code);
-  });
+  }) || (dynamicCore(code) && new RegExp(`\\b${ANY}\\b`).test(code)); // wave 117, review 4300 A3: a dynamic import that names it
   const importers = (files: readonly Text[]): string[] => files.filter(([, t]) => importsIt(stallCodeText(t))).map(([n]) => n);
   const DEFINITION = new RegExp(`\\bfunction\\s+${ANY}\\b|\\b(?:const|let|var)\\s+${ANY}\\b`);
   const definers = (files: readonly Text[]): string[] => files.filter(([, t]) => DEFINITION.test(stallCodeText(t))).map(([n]) => n);
@@ -658,6 +663,10 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
       `export { ${NAME} as other } from './docsTrackerRule.js';`,
       `export * from './docsTrackerRule.js';`,
       `import { ${NAME} } from './somewhereElse';`,
+      // A dynamic `import()` of the rule core that takes the runner (wave 117, review 4300 A3): by destructuring, by member, in a `then`.
+      `export async function f() { const { ${NAME} } = await import('../../../shared/docsTrackerRule'); return ${NAME}; }`,
+      `export const f = async () => (await import("./docsTrackerRule.js")).${NAME}([], 'p', 'v');`,
+      `export const f = () => import(\`../../shared/docsTrackerRule\`).then((m) => m['${NAME}']([], 'p', 'v'));`,
     ]);
     for (const s of SPELLINGS) expect(importers([['planted.ts', s]]), s).toEqual(['planted.ts']);
     const FINE = [
@@ -670,6 +679,9 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
       `import * as Rule from '../../../shared/docsTrackerRule';\nexport const c = Rule.checkTrackerRule;`,
       `import type { TrackerRule } from '../../../shared/docsTracker';`,
       `export { checkTrackerRule, checkTrackerRules } from './docsTrackerRule.js';`,
+      `export async function f() { const { checkTrackerRule } = await import('../../../shared/docsTrackerRule'); return checkTrackerRule; }`,
+      ...NAMES.map((NAME) => `export async function f() { const m = await import('./somewhereElse'); return m.x; }\nexport const ${NAME}Words = 1;`),
+      ...NAMES.map((NAME) => `// const { ${NAME} } = await import('../../../shared/docsTrackerRule');`),
     ];
     for (const s of FINE) expect(importers([['planted.ts', s]]), s).toEqual([]);
     // A planted import beside the live corpus is the only new importer, whichever name it takes.

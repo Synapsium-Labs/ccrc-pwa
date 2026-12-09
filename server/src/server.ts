@@ -1484,6 +1484,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
         taskProgress: watcher?.currentTaskProgress(), prStates: watcher?.currentPrStates(),
         hookStates: watcher?.currentHookStates(), records: reg.records, coord: deps.coord,
         usageReadings: watcher?.currentUsage(), headBranches: watcher?.currentHeadBranches(), landings: watcher?.currentLandings(), providerRetries: watcher?.currentProviderRetries(),
+        generationHeadroom: watcher?.currentGenerationHeadroom(),
       }),
       pools: poolsWire(
         poolsRead,
@@ -1954,6 +1955,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
           taskProgress: watcher?.currentTaskProgress(), prStates: watcher?.currentPrStates(),
           hookStates: watcher?.currentHookStates(), records: reg.records, coord: deps.coord,
           usageReadings: watcher?.currentUsage(), headBranches: watcher?.currentHeadBranches(), landings: watcher?.currentLandings(), providerRetries: watcher?.currentProviderRetries(),
+          generationHeadroom: watcher?.currentGenerationHeadroom(),
         })
         : null));
     }
@@ -2329,6 +2331,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     driftAct: (i, a, b, slots) => deps.driftPass?.act(i, a, b, slots) ?? { ok: false, word: 'unavailable' },
     migration: deps.linearMigration ?? undefined, readLinearStore: () => readLinearStore(deps.cfg.ccrcDir),
   });
+  // The Linear migration lane's rollout step (D-9221) acts on the coordination serialiser, bound late like the other lanes.
+  deps.linearMigration?.useSerial(coordRoutes.serial);
 
   // The update control plane (design 2026-09-20 §12, update-management W2),
   // registered from its own file — which is why `auth-gate.test.ts`'s `ROUTES`

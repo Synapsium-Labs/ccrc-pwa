@@ -25,6 +25,7 @@ import type { ApprovalParkWord, ApprovalRulingAuthority, ApprovalRulingFamily } 
 import type { LandingWrite } from './landingLine.js';
 import { hookEventIs, type HookEvent } from './hook-events.js';
 import { providerRetryOf, type ProviderRetryWire } from './provider-retry-wire.js';
+import { sessionGenerationKey, type SessionGeneration } from './sessionGeneration.js';
 import { PROGRAMME_RUN_REFUSAL_MAP, PROGRAMME_STORED_STATES, type ProgrammeLifecycleFields, type ProgrammeRunRefuseCode, type ProgrammesLifecycleAnswer, type ProgrammesWindowAnswer, type ProgrammeStoredState } from './programmeLifecycle.js';
 
 export type SessionStatus = 'busy' | 'idle' | 'dead';
@@ -670,6 +671,9 @@ export interface FleetSession {
   readonly run?: SessionRun | null;
   /** The newest OPEN run that names this incarnation, or `null`: the other named query beside `run`, with its contract. */
   readonly openRun?: SessionRun | null;
+  /** The continuity lane's live generation of this session's identity (wave 355): `SessionGeneration`, in
+   *  `sessionGeneration.ts`, carries the contract; `sessionGenerationOf` there is the field's one reader. */
+  readonly generation?: SessionGeneration;
   /** The landing radar's reading of THIS session's pull request, or ABSENT (landing order wave 4b, `SessionLanding`
    *  below carries the contract). ADDITIVE and optional (`FLEET_PROTO` untouched). Absence DELIBERATELY collapses every
    *  condition in which the radar does not speak for the session now: no radar, no or stale, unreadable, oversized or
@@ -3600,6 +3604,8 @@ export function reviveFleetSession(raw: unknown, unnamedSpawnWord: UnnamedSpawnW
       // nothing), and `sessionRunOf` reads either as null. A present value this build cannot read revives as null.
       ...(o['run'] === undefined ? {} : { run: reviveSessionRun(o, 'run') }),
       ...(o['openRun'] === undefined ? {} : { openRun: reviveSessionRun(o, 'openRun') }),
+      // Wave 355: an absent key stays absent, and a value this build cannot read revives as no key (it reads `unknown`).
+      ...sessionGenerationKey(o['generation']),
       // D-7208 (ARCH-48's two keys, kept by the snapshot): the same form. An absent key stays absent, so a row from a
       // snapshot written before the key reads `unknown` and `sameJson`'s live-frame takeover is unchanged; a word this
       // build does not know revives as no key (it reads `unknown`, never a guess); `deadSince` a finite number or null.
@@ -6869,7 +6875,8 @@ export type MailGate =
   // empty after `C-s` (`stash-failed`). Recorded after the send, beside its `lastError`.
   | 'stash-failed' | 'stash-occupied'
   // Overlord W1a, the renewal act: the recipient's generation is renewing (`draining` to `probing`), so its mail waits
-  // until it is proven again (`renewalHoldsMail`); the handover ask alone passes.
+  // until it is proven again (`renewalHoldsMail`); the handover ask passes while the note is asked for, and the probe notice
+  // in `probing` (wave 350).
   | 'renewing';
 
 /** Total, so a refusal path added to `sweepMail` without a member here is a
@@ -11321,11 +11328,9 @@ export function releasedFromOf(s: FleetSession): ReleasedFrom | null {
 function reviveReleasedFrom(o: RawObj, k: string): ReleasedFrom | null {
   const v = o[k];
   if (v === undefined || v === null || typeof v !== 'object' || Array.isArray(v)) return null;
-  const r = v as RawObj;
-  const { runId, program, programTitle, claimedBy, closedAt, child } = r;
+  const { runId, program, programTitle, claimedBy, closedAt, child } = v as RawObj;
   if (!isPositiveDecimalSafeInteger(runId) || typeof program !== 'string') return null;
-  if (programTitle !== null && typeof programTitle !== 'string') return null;
-  if (claimedBy !== null && typeof claimedBy !== 'string') return null;
+  if ((programTitle !== null && typeof programTitle !== 'string') || (claimedBy !== null && typeof claimedBy !== 'string')) return null;
   if (!isPositiveDecimalSafeInteger(closedAt) || typeof child !== 'boolean') return null;
   return { runId, program, programTitle, claimedBy, closedAt, child };
 }
@@ -11372,8 +11377,7 @@ function reviveSessionRun(o: RawObj, k: string): SessionRun | null {
   const v = o[k];
   if (v === undefined || v === null || typeof v !== 'object' || Array.isArray(v)) return null;
   const { id, state, claimedBy } = v as RawObj;
-  if (!isPositiveDecimalSafeInteger(id) || typeof state !== 'string' || !isRunState(state)) return null;
-  if (claimedBy !== null && typeof claimedBy !== 'string') return null;
+  if (!isPositiveDecimalSafeInteger(id) || typeof state !== 'string' || !isRunState(state) || (claimedBy !== null && typeof claimedBy !== 'string')) return null;
   return { id, state, claimedBy };
 }
 

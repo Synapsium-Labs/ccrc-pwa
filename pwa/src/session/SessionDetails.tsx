@@ -14,11 +14,11 @@
 // header and the overview card together can never know less than the card.
 //
 // Since the session overview card's wave D they are drawn in the overview card, once, at every width: its Programme
-// section draws the coordination line and the Goals door, its Session section the details. The header keeps one line
+// section draws the coordination line, its Session section the details. The header keeps one line
 // (the title, the status and the row's fault), so the header and the overview card together are the card's superset.
 import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { Door, Icon } from '@overlord/ui';
+import { Door } from '@overlord/ui';
 import { navigate } from '../lib/router';
 import { runPath, sessionPath } from '../lib/routes';
 import { SessionMeta } from '../fleet/SessionMeta';
@@ -42,35 +42,15 @@ function CoordLink({ glyph, label, to, children }: { glyph: string; label: strin
   );
 }
 
-/** THE GOALS DOOR (desktop-polish PL11, D-7986; spec §2, D30): the programme's own glyph, the one its box's kicker wears, and
- *  its word, which chat.css shows from 1280; its accessible name and `title` name the programme
- *  (`sessionHeaderView`'s `goals.label`, review 1537 A10). It opens that programme's Goals page. */
-export function GoalsDoor({ goals }: { goals: { readonly href: string; readonly label: string } }): ReactNode {
-  return (
-    <Door
-      className="chat-coord-link chat-coord-goals" glyph={<Icon name="workflow" />} aria-label={goals.label} title={goals.label}
-      onClick={() => navigate(goals.href)}
-    >
-      <span className="chat-coord-goals-word">Goals</span>
-    </Door>
-  );
-}
-
 /** Who this session works for — whose code, its programme and wave (a link to the run board) and its
- *  coordinator with its state (a link to that session). The overview card's Programme section draws it (wave D).
- *
- *  GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1, ruled in fix round 1): `goals` is
- *  the Goals door of the programme this session is in (`sessionHeaderView`'s `goals`), drawn LAST on this line, the line that
- *  already names the programme, so the clauses before it keep their places. Its word shows from 1280 (chat.css). The
- *  programme's own glyph, the one its box's kicker wears. `null`/absent: no door. */
-export function SessionCoordination({ facts, coordination, goals = null }: {
+ *  coordinator with its state (a link to that session). The overview card's Programme section draws it (wave D). */
+export function SessionCoordination({ facts, coordination }: {
   facts: SessionFactSet;
   coordination: Coordination | null;
-  goals?: { readonly href: string; readonly label: string } | null;
 }): ReactNode {
   const { workingOn, run, from } = coordinationClauses(facts, coordination);
   const coordinatorId = coordination?.coordinatorId ?? null;
-  if (workingOn === null && run === null && from === null && goals === null) return null;
+  if (workingOn === null && run === null && from === null) return null;
   return (
     <div className="chat-coord" title={coordination === null ? undefined : coordinationLine(coordination).title}>
       {/* Each clause its own box, with no separator glyph between them: a wrapped line can never start
@@ -88,7 +68,6 @@ export function SessionCoordination({ facts, coordination, goals = null }: {
       ) : (
         <span className="chat-coord-part">{`coordinated from ${from}`}</span>
       ))}
-      {goals !== null && <GoalsDoor goals={goals} />}
     </div>
   );
 }

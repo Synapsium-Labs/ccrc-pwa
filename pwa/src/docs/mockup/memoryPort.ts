@@ -53,9 +53,21 @@ export type MemoryBarState =
   | { readonly kind: 'unsaved-on-leave' }
   | { readonly kind: 'closed-after-drops' };
 
+/** One answer of verdicts, as the console's focus check needs it (design §5.5, §6.3 "Back to the page"): the revision the page stood
+ *  at before the batch (`prev`) and after it (`revision`). */
+export interface MemoryAnswered { readonly prev: number; readonly revision: number }
+
 export interface MemoryPort {
   close(): void;
   onBar(cb: (bar: MemoryBarState) => void): () => void;
+  /** Called once for each answer of verdicts that settled a batch (a refusing verdict included): never for a retry, a
+   *  not-accepted answer or a mismatch, and never after close. Returns the unsubscribe, as `onBar` does. */
+  onAnswered(cb: (a: MemoryAnswered) => void): () => void;
+  /** Resolves once no write of this port is on its way: at once when none is, else when the one write sent answers or fails,
+   *  which the console's write call bounds with its own deadline. Closing does not recall a write already sent, so the view waits
+   *  on this before it reads the page again, and a save that was on its way is in what it reads (M2b review 2, carry 5). A batch
+   *  waiting to be tried again is not on its way: closing drops it. Never rejects. */
+  settled(): Promise<void>;
 }
 
 /** A module worker over `memoryPortWorker.ts`. Throws where there is no `Worker` (jsdom, an old browser). */
@@ -85,6 +97,7 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   const channel = new MessageChannel();
   const worker = deps.spawn();
   const listeners = new Set<(bar: MemoryBarState) => void>();
+  const answeredListeners = new Set<(a: MemoryAnswered) => void>();
   let seen: ReadonlyMap<string, number> = new Map(seed.values.map(([key, , rev]) => [key, rev]));
   // The pending map is mutable and each save sets its one entry: nothing is copied per save. The hold's three tallies run: a
   // save adds to them through `holdVerdict`, a part leaving takes its entries' tally out (`holdAfterSend`), and nothing walks
@@ -94,6 +107,8 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   let hold: HoldTally = { changes: 0, bytes: 0, numbers: 0 };
   const noted = new Set<PageMemoryWhy>();
   let flight: Flight | undefined;
+  // The one write on its way, as a promise that never rejects; null when none is (`settled`).
+  let writing: Promise<void> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let loaded = false;
   let closed = false;
@@ -112,10 +127,16 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   const attempt = async (f: Flight): Promise<void> => {
     let status: number | null = null;
     let body: unknown = null;
+    let done!: () => void;
+    const thisWrite = new Promise<void>((resolve) => { done = resolve; });
+    writing = thisWrite;
     try {
       ({ status, body } = await deps.write(target, f.batch));
     } catch {
       // A write that rejected is read as no answer.
+    } finally {
+      if (writing === thisWrite) writing = null;
+      done();
     }
     if (closed) return;
     const sorted = sortAnswer(status, body);
@@ -134,6 +155,8 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
     if (rows === 'mismatch') return refuseAll(f.part, 'not-accepted');
     tell(rows);
     seen = seenAfter(seen, f.part, sorted.answer);
+    // The console's own batch moved the revision from `prev` to `revision`: the view's focus check must not read that as another hand.
+    for (const cb of [...answeredListeners]) cb({ prev: sorted.answer.prev, revision: sorted.answer.revision });
     bar(barAfter(rows.map((r) => r.answer)));
   };
 
@@ -215,5 +238,12 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
         listeners.delete(cb);
       };
     },
+    onAnswered: (cb) => {
+      answeredListeners.add(cb);
+      return () => {
+        answeredListeners.delete(cb);
+      };
+    },
+    settled: () => writing ?? Promise.resolve(),
   };
 }

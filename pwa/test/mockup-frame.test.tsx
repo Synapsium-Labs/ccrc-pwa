@@ -127,11 +127,42 @@ describe('the memory prop opens the page\'s one port (M2a.3)', () => {
     expect(port.open).toHaveBeenCalledTimes(1);
   });
 
+  // M2b.3: the view listens to the port's bar, so the frame hands it the port, once, right after it is opened.
+  it('onPort is called once with the opened port, after openMemoryPort; never without a port', () => {
+    const order: string[] = [];
+    const given = { close: port.close, tag: 'the port' };
+    port.open.mockImplementation(() => { order.push('open'); return given; });
+    const onPort = vi.fn<(p: unknown) => void>(() => { order.push('onPort'); });
+    const view = render(<MockupFrame {...mockupFrameProps(page, true, 'Mockup: m.html', () => {})} memory={OPENING} onPort={onPort} />);
+    view.rerender(<MockupFrame {...mockupFrameProps(page, true, 'Mockup: m.html', () => {})} memory={OPENING} onPort={onPort} />);
+    expect(onPort).toHaveBeenCalledTimes(1);
+    expect(onPort.mock.calls[0]![0]).toBe(given);
+    expect(order).toEqual(['open', 'onPort']);
+    view.unmount();
+    const none = vi.fn<(p: unknown) => void>();
+    render(<MockupFrame {...mockupFrameProps(page, true, 'Mockup: m.html', () => {})} onPort={none} />);
+    render(<MockupFrame {...mockupFrameProps(page, false, 'Mockup: m.html', () => {})} memory={OPENING} onPort={none} />);
+    expect(none).not.toHaveBeenCalled();
+  });
+
   it('without the prop nothing is opened, and the frame is as it was', () => {
     const { container, unmount } = frameOf(page, true);
     expect(port.open).not.toHaveBeenCalled();
     expect(container.querySelector('iframe')!.getAttribute('sandbox')).toBe('allow-scripts');
     unmount();
     expect(port.close).not.toHaveBeenCalled();
+  });
+
+  // Design §7.1 (brief point 6 of wave M2b): the port is a scripted page's. A static frame has no script to ask a port for
+  // anything, so the frame opens none whatever `memory` says; the view never passes it so, and this is the wall behind that.
+  it('with the prop but without scripts nothing is opened; the same frame with scripts opens one', () => {
+    const off = render(<MockupFrame {...mockupFrameProps(page, false, 'Mockup: m.html', () => {})} memory={OPENING} />);
+    expect(port.open).not.toHaveBeenCalled();
+    expect(off.container.querySelector('iframe')!.getAttribute('sandbox')).toBe('');
+    off.unmount();
+    expect(port.close).not.toHaveBeenCalled();
+    const on = render(<MockupFrame {...mockupFrameProps(page, true, 'Mockup: m.html', () => {})} memory={OPENING} />);
+    expect(port.open).toHaveBeenCalledTimes(1);
+    expect(on.container.querySelector('iframe')!.getAttribute('sandbox')).toBe('allow-scripts');
   });
 });

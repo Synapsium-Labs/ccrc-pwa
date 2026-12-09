@@ -52,6 +52,7 @@ import { askFixture } from './askFixtures';
 import { pairedFrames } from './wirePairing';
 import { runRow } from './ledgersFixture';
 import { withRunBinding } from './runBindingFixture';
+import { api } from '../src/lib/api';
 
 const made = vi.hoisted(() => ({
   terms: [] as unknown[],
@@ -586,13 +587,9 @@ describe("the session screen mounts the skin's chrome", () => {
   });
 });
 
-// GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1, ruled in fix round 1): a session in a
-// programme shows a Goals icon, in both skins, and it opens that programme's Goals page. The session's programme is read off its
-// fleet row and the runs the store holds (`sessionProgramme`), never a field of its own. A session in no programme shows none.
-// Since wave D of the session overview card the header is one line and the ONE Goals door is in the overview card's Programme
-// section (the header, the chip row and the coordination line draw none), so each case opens the card first: the handle on a
-// phone, the header's Overview button at a desk (a float here, the pane unmeasured). Its name names the programme (review 1537 A10).
-describe('the Goals icon in a session\'s overview card', () => {
+// The Programme section asks for the session's plan in both skins, using the existing worker or coordinator run binding.
+// Each case opens the card by its own control: the handle on a phone, the Overview button at a desk.
+describe('the programme plan in a session\'s overview card', () => {
   const COORDINATOR = fleetSession({ id: 'lane-a-project-a', wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: null });
   const RUNS = [runRow({ id: 7, program: 'prog-a', sessionId: WS.id, claimedBy: COORDINATOR.id, homeProject: 'project-a' } as never)];
   /** Open `session`, with the coordinator's row in the fleet too, so a worker's coordination line names it. */
@@ -618,56 +615,41 @@ describe('the Goals icon in a session\'s overview card', () => {
     fireEvent.click(handle ?? document.querySelector<HTMLElement>(".chat-head [data-command='toggle-overview']")!);
     return document.querySelector<HTMLElement>('#overview, [role="dialog"][aria-label="Overview"], [role="dialog"]')!;
   };
-  /** The one Goals door, in the card's Programme section; none is drawn in the header. */
-  const door = (skin: string): HTMLElement => {
-    expect(within(document.querySelector<HTMLElement>('.chat-head')!).queryAllByRole('button', { name: /^Goals/ }), `${skin}: none in the header`).toHaveLength(0);
-    const card = openCard();
-    const all = within(card).getAllByRole('button', { name: /^Goals: / });
-    expect(all, `${skin}: one door`).toHaveLength(1);
-    expect(all[0]!.closest('section[data-section="programme"]'), `${skin}: in the Programme section`).not.toBeNull();
-    return all[0]!;
-  };
-  afterEach(() => { act(() => useFleetStore.setState({ runs: [], runsFrameSeen: false })); });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    act(() => useFleetStore.setState({ runs: [], runsFrameSeen: false }));
+  });
 
   for (const desk of [false, true]) {
-    it(`${desk ? 'at a desk' : 'on a phone'}: the card holds one Goals icon for a session in a programme, in both skins, named by its programme, and it opens that programme's Goals page`, () => {
-      stubWidth(desk);
-      for (const skin of ['Refined', 'Instrument']) {
-        if (skin === 'Instrument') toInstrument();
-        openIn(WS, RUNS);
-        const el = door(skin);
-        expect(el.getAttribute('aria-label'), skin).toBe('Goals: prog-a');
-        expect(el.getAttribute('title'), skin).toBe('Goals: prog-a');
-        fireEvent.click(el);
-        expect(location.pathname, skin).toBe('/programmes/prog-a');
-        cleanup();
-        navigate('/');
-      }
-    });
-
-    // REVIEW 1537 A9: the door for a coordinator, whose programme is the run it claims (its runs bind its workers, not it).
-    it(`${desk ? 'at a desk' : 'on a phone'}: the card holds a coordinator's Goals icon of the programme whose run it claims, and it opens that Goals page`, () => {
-      stubWidth(desk);
-      for (const skin of ['Refined', 'Instrument']) {
-        if (skin === 'Instrument') toInstrument();
-        openIn(COORDINATOR, RUNS);
-        const el = door(skin);
-        fireEvent.click(el);
-        expect(location.pathname, skin).toBe('/programmes/prog-a');
-        cleanup();
-        navigate('/');
-      }
-    });
+    for (const [role, session] of [['worker', WS], ['coordinator', COORDINATOR]] as const) {
+      it(`${desk ? 'at a desk' : 'on a phone'}: the ${role}'s Programme section reads its own plan in both skins`, async () => {
+        const plan = vi.spyOn(api, 'plan').mockRejectedValue(new TypeError('offline'));
+        stubWidth(desk);
+        for (const skin of ['Refined', 'Instrument']) {
+          if (skin === 'Instrument') toInstrument();
+          plan.mockClear();
+          openIn(session, RUNS);
+          const card = openCard();
+          const section = card.querySelector<HTMLElement>('section[data-section="programme"]')!;
+          expect(await within(section).findByText('The plan could not be read.')).toBeInTheDocument();
+          expect(plan.mock.calls, skin).toEqual([['prog-a']]);
+          expect(screen.queryByRole('button', { name: /^Goals:/ }), skin).toBeNull();
+          cleanup();
+          navigate('/');
+        }
+      });
+    }
   }
 
-  it('a session in no programme shows no Goals icon, in the header or in its card', () => {
+  it('a session in no programme asks for no plan in either skin', () => {
+    const plan = vi.spyOn(api, 'plan');
     for (const desk of [false, true]) {
       stubWidth(desk);
       for (const skin of ['Refined', 'Instrument']) {
         if (skin === 'Instrument') toInstrument();
         openIn(WS, []);
-        expect(within(document.querySelector('.chat-head') as HTMLElement).queryByRole('button', { name: /^Goals/ }), skin).toBeNull();
-        expect(within(openCard()).queryByRole('button', { name: /^Goals/ }), `${skin}: none in the card`).toBeNull();
+        expect(openCard().querySelector('section[data-section="programme"]'), skin).toBeNull();
+        expect(plan, skin).not.toHaveBeenCalled();
         cleanup();
         navigate('/');
       }

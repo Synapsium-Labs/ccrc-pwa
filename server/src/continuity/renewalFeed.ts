@@ -24,7 +24,9 @@ import type { GenAction, GenEvent } from './generationMachine.js';
 import { overlordFirst, type OverlordGenerationReading } from './renewalOrder.js';
 import type { SoftAnswer, SoftWait } from './softRenewal.js';
 import type { RenewalPrompt, RenewResult } from './sessionHost.js';
+import type { Reading } from './renewalDue.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
+import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
 
 /** THE FIRST LINE OF A RENEWED GENERATION, BY ROLE (Overlord W1 door process A2, Task 5): the `INJECTED_PROMPTS` row the
  *  renewal act delivers at `first-prompt` and at `renudge-card`. The Overlord has no shell, so its line names its doors
@@ -88,6 +90,61 @@ export interface FeedFacts {
   readonly unansweredClaimAt: number | null;
   /** The row was switched off while this generation's walk is a live one (review 2149 F13). */
   readonly disarmed: boolean;
+  /** In `clearing` (wave 356): when the session's running process started, read this pass (null: not measured), and when this
+   *  `clearing` episode began. Absent: not read, which feeds nothing. */
+  readonly processStartedAt?: number | null;
+  readonly episodeFrom?: number;
+  /** In `clearing` (wave 356 fix round 1, F1): the registry's hibernated marker time (`SessionRecord.hibernatedAt`), measured
+   *  `null` when the row carries no marker; unmeasured when the row was not read. Absent: not read, which feeds nothing. */
+  readonly hibernatedAt?: Reading<number | null>;
+}
+
+/** Did no try of this renewal end the session's conversation (wave 356)? `ccd hibernate --roll --fresh` always replaces the
+ *  session's process, so a process that started at least one lane period before the `clearing` episode began is still the one
+ *  the renewal would have ended, whatever answer was lost: an unreachable answer or a claim never answered, which the machine
+ *  counts as after the first half. A process start that was not measured proves nothing.
+ *
+ *  Unless the roll began (fix round 1, F1): ccd writes the hibernated marker before it stops the unit and kills the pane, so a
+ *  ccd that died between the two leaves the old process running with the marker written. A marker from the episode (or the
+ *  margin before it) therefore keeps the deadline's degrade and its item; only a marker read and found absent, or one older than
+ *  that, lets the kept process count. An unmeasured marker proves nothing, as an unmeasured process start does.
+ *
+ *  The clocks (m1): the process start and the marker are the FLEET box's epoch times, compared unconverted with the SERVER's
+ *  episode start. The margin of one lane period (30 s) assumes the two clocks agree to well within it; a fleet clock lagging by
+ *  more reads a restarted process as old, and a marker written in the episode as an earlier sleep. */
+export function processKept(processStartedAt: number | null | undefined, episodeFrom: number | undefined,
+  hibernatedAt?: Reading<number | null>): boolean {
+  return typeof processStartedAt === 'number' && episodeFrom !== undefined && processStartedAt <= episodeFrom - RENEWAL_LANE_PERIOD_MS
+    && hibernatedAt?.kind === 'measured' && (hibernatedAt.value === null || hibernatedAt.value < episodeFrom - RENEWAL_LANE_PERIOD_MS);
+}
+
+/** The registry row's facts the hibernated marker's reading is decided from: a structural slice of the server's
+ *  `SessionRecord`, so this L1 file imports no adapter. */
+export interface MarkerRowFacts {
+  /** The marker's time, or null: no marker listed, or a listed one that gave no time and had no stop stamp to borrow from. */
+  readonly hibernatedAt: number | null;
+  /** The lifecycle fields listed but not measured this pass; `stopped` among them means the stop stamp did not read. */
+  readonly lifecycleUnmeasured: readonly string[];
+  /** A plain field (the marker's read among them) was listed but unreadable this pass. */
+  readonly plainFieldUnreadable?: true;
+}
+
+/** The hibernated marker's reading for the generations lane's gather (wave 356 fix round 2, F1 and F2): the one decider the
+ *  port in `watch.ts` answers through. Measured only when the row's read of the marker was measured; three conditions answer
+ *  unmeasured, never "no marker":
+ *  - no registry row for the session;
+ *  - the stop stamp did not read (`stopped` unmeasured), since the marker's time can be borrowed from it;
+ *  - a listed field did not read (`plainFieldUnreadable`). A listed marker whose read failed, with no stop stamp to borrow a
+ *    time from, folds to a null time (`hibernatedAtOf` in the registry), and this flag is the record's only trace of it. The flag
+ *    is broader than the marker (any plain field that failed to read sets it), and the record carries nothing narrower, so a
+ *    row with some other unreadable field reads unmeasured too: wider only toward the safe direction, a kept degrade.
+ *  Not covered: a marker that read but whose body gives no time, with no stop stamp, also folds to null with no flag. ccd
+ *  writes the marker by a temporary file and a rename, so only a writer of another format leaves such a body. */
+export function hibernatedReadingOf(row: MarkerRowFacts | undefined): Reading<number | null> {
+  if (row === undefined) return { kind: 'unmeasured', why: 'no registry row' };
+  if (row.lifecycleUnmeasured.includes('stopped')) return { kind: 'unmeasured', why: 'stop stamp unreadable' };
+  if (row.plainFieldUnreadable === true) return { kind: 'unmeasured', why: 'a listed field unreadable, the marker possibly among them' };
+  return { kind: 'measured', value: row.hibernatedAt };
 }
 
 /** An event the feed stamped, before ordering. */
@@ -96,6 +153,17 @@ interface Stamped { readonly at: number; readonly event: GenEvent }
 /** Is a fact stamped `at` in time for a state whose deadline is `deadlineAt`? A state with no deadline takes every fact. */
 export function beforeDeadline(at: number, deadlineAt: number | null): boolean {
   return deadlineAt === null || at < deadlineAt;
+}
+
+/** A `carded` generation's card read, as the lane feeds it (THE CARD READ): the newest full read by the conversation its start
+ *  reported (`cardReadOfStart`), fed as `card-read` with `hashMatches` true only when that read was of the session's current
+ *  card; null when there is no read, or when it was made at or after the state's deadline (the deadline wins, m6). One rule for
+ *  the lane's feed (`cardReadFeed`) and the probe door's `carded` window (`noRoundAnswer`, which waits only for a matching
+ *  event), so the two cannot drift (wave 351, F2). */
+export function cardReadEventOf(read: { readonly at: number; readonly current: boolean } | null, deadlineAt: number | null):
+  Extract<GenEvent, { kind: 'card-read' }> | null {
+  if (read === null || !beforeDeadline(read.at, deadlineAt)) return null;
+  return { kind: 'card-read', hashMatches: read.current };
 }
 
 /** The nudge point of `carded`: its deadline less the lane period (review 1912 F3), never a second stored fact. */
@@ -124,6 +192,10 @@ export function renewalFeed(f: FeedFacts): readonly GenEvent[] {
     stamped.push({ at: f.unansweredClaimAt, event: { kind: 'host-failed', afterEnd: true } });
   }
   const events = stamped.filter((s) => beforeDeadline(s.at, f.deadlineAt)).sort((a, b) => a.at - b.at).map((s) => s.event);
+  // Wave 356: at the clearing deadline the half is measured again, after every answer, so the deadline reads what it finds.
+  if (f.state === 'clearing' && f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(f.processStartedAt, f.episodeFrom, f.hibernatedAt)) {
+    events.push({ kind: 'host-kept' });
+  }
   if (f.deadlineAt !== null && f.now >= f.deadlineAt) events.push({ kind: 'deadline' });
   return events;
 }
@@ -158,7 +230,12 @@ export type RenewalAct =
   | { readonly kind: 'assemble-checkpoint' }
   | { readonly kind: 'raise-item'; readonly why: string; readonly about?: ItemAbout }
   | { readonly kind: 'set-hold-off' }
+  // Wave 356: a late proof settles the stay's renewal item while it is open (`itemsToSettle`), with the proof in words.
+  | { readonly kind: 'settle-item'; readonly why: string }
   | { readonly kind: 'spot-probe' }
+  // The start probe race (wave 350): a start round still unanswered a lane period after it opened (`startNoticeOf`), announced
+  // by the spot round's notice, once a round. The renewing gate lets it through in `probing` (`renewalHoldsMail`).
+  | { readonly kind: 'start-probe'; readonly roundId: string }
   // The PreCompact arm's route field (the renewal hand-offs, Task 6): planned only on a change, live only.
   | { readonly kind: 'precompact-field'; readonly value: 'refuse' | 'allow' };
 
@@ -217,6 +294,7 @@ export function actsOfStep(actions: readonly GenAction[], from: GenerationState,
   for (const a of actions) {
     if (a === 'assemble-checkpoint' || a === 'ask-handover' || a === 'renudge-card' || a === 'set-hold-off') out.push({ kind: a });
     else if (a === 'raise-item') out.push(about === undefined ? { kind: 'raise-item', why: degradeWhy(from, event) } : { kind: 'raise-item', why: degradeWhy(from, event), about });
+    else if (a === 'settle-item' && event.kind === 'late-proof') out.push({ kind: 'settle-item', why: lateProofWords(event.readAt, event.passedAt) });
   }
   if (actions.includes('raise-item') && !actions.includes('set-hold-off')) out.push({ kind: 'set-hold-off' });
   return out;
@@ -228,18 +306,52 @@ export function renewalItemPrefix(sessionId: string, n: number, about?: ItemAbou
   return `Renewal of ${sessionId} (generation ${n}) ${about === 'kill-failed' ? 'stopped its unit' : 'degraded'}`;
 }
 
-/** Where a degraded generation's item stands, as the lane read it: an open one, none on a programme it claims, or no
- *  programme to raise one on (another role, or none claimed or readable). */
-export type ItemStanding = 'open' | 'none' | 'no-programme';
+/** Where a degraded generation's item stands, as the lane read it: one stands (`renewalItemStanding`), none does on a
+ *  programme it claims, or no programme to raise one on (another role, or none claimed or readable). */
+export type ItemStanding = 'stands' | 'none' | 'no-programme';
+
+/** One renewal item as the store holds it, in any state: what `renewalItemStanding` reads of it. `closedAt` is when it was
+ *  closed (done, dismissed or withdrawn), or null while it waits. */
+export interface RenewalItemRead {
+  readonly title: string; readonly state: ItemState; readonly raisedAt: number; readonly closedAt: number | null;
+}
+
+/** Does a renewal item stand for this generation's current stay in its state (wave 352, slug degraded-item-stands-for-its-stay)?
+ *  It does when an item with the prefix was raised in the stay (at or after `stay`, the time the generation entered the state
+ *  it holds), in ANY state: an item the operator ticked and the coordinator confirmed, or one the operator dismissed or the
+ *  coordinator withdrew, closes the stay's ask, and the lane never raises it again for the same stay. An item from an earlier
+ *  stay stands for this one while it is still open or checking (one open item per generation, the renewal act's to keep), and
+ *  once it is closed during this stay (closed at or after `stay`): an answer covers the stay that is still degraded when it is
+ *  given (fix round 1 of wave 352, F1). A stay with none of these is owed its item, so a raise a crash or a throwing raise lost
+ *  is raised on a later pass (review 2149 F3), and a generation that degrades again after its item was answered raises its own
+ *  new one. The one decider of the fact: the lane's standing act and the act's own check before it raises both ask it. */
+export function renewalItemStanding(items: readonly RenewalItemRead[], prefix: string, stay: number): boolean {
+  return items.some((i) => i.title.startsWith(prefix)
+    && (i.raisedAt >= stay || OPEN_ITEM_STATES.includes(i.state) || (i.closedAt !== null && i.closedAt >= stay)));
+}
+
+/** The words a settled renewal item carries (wave 356): what proved the generation after it degraded. */
+export function lateProofWords(readAt: number, passedAt: number): string {
+  return `The server proved the session itself after the renewal degraded: its conversation read its current card by `
+    + `${new Date(readAt).toISOString()} and passed a start round at ${new Date(passedAt).toISOString()}, so it is working again.`;
+}
+
+/** The items a late proof settles (wave 356): the stay's degraded renewal items that still wait on the operator, `open` only.
+ *  Never one the operator ticked (`checking`), answered, dismissed or that is done, and never exit 6's item, whose prefix
+ *  (`stopped its unit`) the degraded prefix does not match. A settled item is `done`, raised in the stay, so it still stands for
+ *  that stay (`renewalItemStanding`, the one decider of standing, which this does not replace). */
+export function itemsToSettle<I extends RenewalItemRead>(items: readonly I[], prefix: string): readonly I[] {
+  return items.filter((i) => i.title.startsWith(prefix) && i.state === 'open');
+}
 
 /** The acts a live generation's state asks for on every pass, whatever stepped (review 2149 F3): a `degraded` one's item,
- *  while it has a programme and no open item stands, so an item a crash or a throwing raise lost is raised on a later pass.
- *  With no programme there is nothing to raise: the step's own item act logged that once. */
+ *  while it has a programme and no item stands for its stay (`renewalItemStanding`), so an item a crash or a throwing raise
+ *  lost is raised on a later pass. With no programme there is nothing to raise: the step's own item act logged that once. */
 export function standingActs(state: GenerationState, item: ItemStanding): readonly RenewalAct[] {
   return state === 'degraded' && item === 'none' ? [{ kind: 'raise-item', why: 'its renewal did not complete' }] : [];
 }
 
-/** The handover ask's subject (the one mail the renewing gate lets through) and its body (notes review 2039 F11). */
+/** The handover ask's subject (the gate lets it through while the note is asked for) and its body (notes review 2039 F11). */
 export const RENEWAL_HANDOVER_SUBJECT = 'handover';
 export const RENEWAL_HANDOVER_BODY = 'Your renewal is starting. Write your handover note now with `ccrc-api note handover`.';
 /** The spot round's notice (ask 415): one system mail telling the session to answer its round. */
@@ -269,12 +381,16 @@ export const RENEWING_STATES: ReadonlySet<GenerationState> = new Set<GenerationS
 const HANDOVER_STATES: ReadonlySet<GenerationState> = new Set<GenerationState>(['draining', 'checkpointed']);
 
 /** Does the renewal hold this delivery? Only while the recipient's generation's `state` column (never `shadowState`: shadow
- *  holds nothing, slug gate-reads-state-only) is renewing, and never the handover ask itself, the operator's mail with
- *  the subject `handover`, while the note is asked for. A delivery whose mail row could not be read is held: an unread
- *  origin is not the ask. */
+ *  holds nothing, slug gate-reads-state-only) is renewing, and never the two notices that ask for what the renewal waits on:
+ *  the handover ask, the operator's mail with the subject `handover`, while the note is asked for, and the probe notice, the
+ *  operator's mail with the subject `probe`, in `probing`, where the start round waits on the session (wave 350, the start
+ *  probe race: before it, every delivery in `probing` was held, so a start round the session missed was never announced). A
+ *  delivery whose mail row could not be read is held: an unread origin is neither notice. */
 export function renewalHoldsMail(state: GenerationState | undefined, origin: { readonly fromId: string; readonly subject: string } | null): boolean {
   if (state === undefined || !RENEWING_STATES.has(state)) return false;
-  return !(HANDOVER_STATES.has(state) && origin !== null && origin.fromId === 'operator' && origin.subject === RENEWAL_HANDOVER_SUBJECT);
+  if (origin === null || origin.fromId !== 'operator') return true;
+  if (HANDOVER_STATES.has(state) && origin.subject === RENEWAL_HANDOVER_SUBJECT) return false;
+  return !(state === 'probing' && origin.subject === SPOT_PROBE_SUBJECT);
 }
 
 /** A handover note belongs to the renewal it was written in (slug handover-belongs-to-its-renewal): the notes door keeps one

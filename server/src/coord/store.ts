@@ -73,6 +73,7 @@ import {
   type CheckpointInsert, type CheckpointRead, type RenewCallKey, type RenewCallsRead, type RulingsRead, type StepResult,
 } from '../continuity/continuityStore.js';
 import * as timers from '../continuity/continuityStore.js';
+import { generationsOfSession } from '../continuity/continuityStore.js';
 import * as probes from '../continuity/continuityStore.js';
 import * as holds from '../continuity/accountHolds.js';
 import { modelSwitchesSinceStart, readerEventsSinceStart, type HookStoreRead, type ModelSwitchRow, type ReaderEvent } from '../continuity/hookReportStore.js';
@@ -5850,7 +5851,19 @@ export class CoordStore {
   programmeOpenRunIds(slug: string): number[] { return acts.openRunIdsOf(this.db, slug); }
   programmeLifecycleRows(): ReturnType<typeof acts.lifecycleRowsOf> { return acts.lifecycleRowsOf(this.db); }
   coordinatorsWithoutProgramme(): ReturnType<typeof acts.coordinatorsWithoutProgrammeOf> { return acts.coordinatorsWithoutProgrammeOf(this.db); }
-  remeasureProgrammesAtBoot(now: number): lifecycle.RemeasureReport { return tx(this.db, () => lifecycle.remeasureAtBootInTx(this.db, now)); }
+  remeasureProgrammesAtBoot(now: number): lifecycle.RemeasureReport {
+    return tx(this.db, () => lifecycle.remeasureAtBootInTx(this.db, now, (s) => this.sessionGenerations(s)));
+  }
+  /** #4537: a renewed coordinator's binding moves to its live incarnation when the continuity record proves the renewal
+   *  (`renewedBinding.ts` decides, `programmeLifecycleStore.ts#carryRenewedBindingsInTx` writes). The generations lane's pass
+   *  calls it; the boot re-measure runs the same carry. */
+  carryRenewedBindings(now: number): lifecycle.RenewalCarryReport {
+    return tx(this.db, () => lifecycle.carryRenewedBindingsInTx(this.db, (s) => this.sessionGenerations(s), now));
+  }
+  private sessionGenerations(sessionId: string): ReturnType<lifecycle.SessionGenerationsRead> {
+    const r = generationsOfSession(this.db, sessionId);
+    return r.ok ? r.rows : 'unread';
+  }
 
   // Overlord W2 overlaps (plan w2-overlaps.md Task 3): one-line delegates over `claimCollisions.ts` and `programmePairsStore.ts`.
   collisionsSince(since: number): collisions.CollisionsRead { return collisions.collisionsSince(this.db, since); }
@@ -12316,6 +12329,8 @@ export class CoordStore {
   itemById(id: number): ItemRow | null { return ledgers.itemById(this.db, id); }
   /** The items still waiting and those cleared inside the 7-day window; `program === null` means every programme. */
   itemsFor(program: string | null, now: number): { open: ItemRow[]; cleared: ItemRow[] } { return ledgers.itemsFor(this.db, program, now); }
+  /** A raiser's items on a programme by title prefix, in any state and held or not (`ledgersStore.ts#itemsTitledFrom`). */
+  itemsTitledFrom(program: string, raisedBy: string, prefix: string): ReturnType<typeof ledgers.itemsTitledFrom> { return ledgers.itemsTitledFrom(this.db, program, raisedBy, prefix); }
   /** One move of one item, atomic with its event; the decider is `nextItemState`. */
   moveItem(id: number, act: ItemAct, actor: ItemActor, fields: { answer?: string | null; note?: string | null }, now: number, ctx: { programmeHasOpenRun: boolean }): ItemMoveResult { return ledgers.moveItem(this.db, id, act, actor, fields, now, ctx); }
   /** The operator's tick and its mail in ONE transaction (the pattern of `correctWithMail`): a throw from `queue` rolls the move back, and `queue` must open no transaction (`tx` does not nest). */

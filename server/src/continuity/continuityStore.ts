@@ -1,6 +1,7 @@
 // L3 adapter: the start report's table and the generations' (Overlord spec §3.3.11, H12, W1a), the card's and the notes'
 // (§3.3.3, §3.3.2; each its own section below), and the probes' (§3.3.5, the last section). `continuity_starts` has one writer, `insertStart`, and its reads:
-// `startsSince` (the generations lane's), `anyStart` (the first-run panel's), `startsOf`, and the act-key claim's `newestMintedStartOf` and `startByNonce`; `continuity_generations` and `continuity_cursor` are written only through the
+// `startsSince` (the generations lane's), `anyStart` (the first-run panel's), `startsOf`, the act-key claim's `newestMintedStartOf` and `startByNonce`, and
+// `generationsOfSession` (the renewed-binding rule's, #4537); `continuity_generations` and `continuity_cursor` are written only through the
 // generation functions below, by the generations lane. `CoordStore` keeps one-line delegates of the same names. Nothing
 // here decides: the door (`routes.ts`) validates, the lane's deciders decide, and this file records and measures.
 // The renewal readings' section (W1, PR A) reads the closed-book spot probes by class and keeps the daily backstop's row,
@@ -458,6 +459,47 @@ export function generationsOf(db: DatabaseSync, identity: string): { ok: true; r
         return { ok: false, detail: `continuity_generations row ${String(raw.id)}: not a generation this build can read` };
       }
       rows.push({ term, n, sessionId, startReportedAt, live: state !== 'ended', conversation: uuid });
+    }
+    return { ok: true, rows };
+  } catch (e) {
+    return { ok: false, detail: `continuity_generations read failed: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** One generation run in a session, text-free, as the renewed-binding rule reads it (#4537; `coord/renewedBinding.ts`). */
+export interface SessionGeneration {
+  readonly identity: string;
+  readonly sessionId: string;
+  readonly term: number;
+  readonly n: number;
+  /** `state <> 'ended'`. */
+  readonly live: boolean;
+  /** The start's `uuid` (`continuity_starts.uuid` through `startId`): the incarnation this generation began under. */
+  readonly uuid: string;
+  /** The registry row incarnation the generation was minted on (`continuity_generations.rowIncarnation`), or null when its
+   *  start reported none. */
+  readonly rowIncarnation: string | null;
+}
+
+/** Every generation run in `sessionId`, of any identity, live or ended, each joined to its start's uuid, with the row
+ *  incarnation it was minted on (#4537): the record a renewed coordinator's binding is carried on. ALL-OR-FAILURE as
+ *  `generationsOf` is: a row whose identity, uuid, term, n, state or row incarnation does not read fails the whole read naming
+ *  its id, so the rule never decides on a partial line. A throw is `ok: false`. */
+export function generationsOfSession(db: DatabaseSync, sessionId: string): { ok: true; rows: SessionGeneration[] } | { ok: false; detail: string } {
+  try {
+    const raws = stmt(db, 'SELECT g.id AS id, g.identity AS identity, g.term AS term, g.n AS n, g.state AS state, '
+      + 'g.rowIncarnation AS rowIncarnation, s.uuid AS uuid '
+      + 'FROM continuity_generations g LEFT JOIN continuity_starts s ON s.id = g.startId WHERE g.sessionId = ? ORDER BY g.id').all(sessionId) as Record<string, unknown>[];
+    const rows: SessionGeneration[] = [];
+    for (const raw of raws) {
+      const { identity, term, n, state, uuid, rowIncarnation } = raw;
+      const whole = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+      const word = (v: unknown): v is string => typeof v === 'string' && v !== '';
+      if (!word(identity) || !whole(term) || !whole(n) || !word(uuid) || !isGenerationState(state)
+        || !(rowIncarnation === null || word(rowIncarnation))) {
+        return { ok: false, detail: `continuity_generations row ${String(raw.id)}: not a generation this build can read` };
+      }
+      rows.push({ identity, sessionId, term, n, live: state !== 'ended', uuid, rowIncarnation });
     }
     return { ok: true, rows };
   } catch (e) {

@@ -1,11 +1,13 @@
 // Collaboration section 3, fix round 1 (review 5129, F9): the work-state card is mounted where the plan puts it, and the
-// client asks the one path. The session page draws it quiet; the run page draws it always, for that run only (F3). The
-// harnesses are `hibernate-wake.test.tsx`'s (the session page) and `run-detail.test.tsx`'s (the run page). Neutral names only.
+// client asks the one path. The session page's Overview card draws it, folded from its heading (wave 241, spec 2.9: it no
+// longer sits in the chat's strips); the run page draws it always, for that run only (F3). The harnesses are
+// `hibernate-wake.test.tsx`'s (the session page) and `run-detail.test.tsx`'s (the run page). Neutral names only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { FleetSession, RunRecordAnswer, RunSpend, RunSummary } from '../../shared/api';
 import { ApiError, api, createApi } from '../src/lib/api';
+import { navigate } from '../src/lib/router';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { RunDetailScreen } from '../src/screens/RunDetailScreen';
 import { WORK_STATE_WORDS } from '../src/session/workStateWords';
@@ -51,16 +53,38 @@ describe('the client asks the one path', () => {
 });
 
 describe('the session page mounts the card', () => {
-  it('a session with a state shows its Work state card', async () => {
+  // Wave 241 (spec 2.9): the session page no longer draws Work state under the chat. Its Overview card holds it, folded
+  // from its heading, so the goal shows once the heading is opened. A desk column (a 1400 px pane) is where the card is open.
+  it('a session with a state shows its Work state in the Overview card, folded until opened, and not in the chat', async () => {
     const read = vi.spyOn(api, 'workState').mockResolvedValue(view(RUN));
-    const store = createSessionStore(ID, { makeSocket: fakeSocket, api: { prompt: vi.fn().mockResolvedValue(undefined) } });
-    const fleet = createFleetStore();
-    const row: FleetSession = fleetSession({ id: ID, project: 'project-a', workdir: '/w/project-a', wrapper: 'lane-a', home: 'lane-a' });
-    act(() => { fleet.setState({ roster: TEST_ROSTER, conn: 'open', sessions: [row] }); });
-    const { container } = render(<SessionScreen id={ID} store={store} fleet={fleet} />);
-    await screen.findByText(GOAL);
-    expect(read).toHaveBeenCalledWith(ID);
-    expect(container.querySelector(`[data-work-state="${ID}"]`)).not.toBeNull();
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: /min-width/.test(q), media: q, onchange: null,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+    }));
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true, get(this: HTMLElement) { return this.classList.contains('session-pane') ? 1400 : 0; },
+    });
+    try {
+      const store = createSessionStore(ID, { makeSocket: fakeSocket, api: { prompt: vi.fn().mockResolvedValue(undefined) } });
+      const fleet = createFleetStore();
+      const row: FleetSession = fleetSession({ id: ID, project: 'project-a', workdir: '/w/project-a', wrapper: 'lane-a', home: 'lane-a' });
+      act(() => { fleet.setState({ roster: TEST_ROSTER, conn: 'open', sessions: [row] }); });
+      // The card's sections read the open session from the route.
+      act(() => { navigate(`/s/${ID}`); });
+      const { container } = render(<SessionScreen id={ID} store={store} fleet={fleet} />);
+      const heading = await screen.findByRole('button', { name: /^Work state/ });
+      expect(read).toHaveBeenCalledWith(ID);
+      expect(heading.getAttribute('aria-expanded'), 'folded by default').toBe('false');
+      expect(screen.queryByText(GOAL)).toBeNull();
+      act(() => { fireEvent.click(heading); });
+      expect(await screen.findByText(GOAL)).toBeInTheDocument();
+      const section = container.querySelector('[data-section="work-state"]')!;
+      expect(section, 'drawn by the card').not.toBeNull();
+      expect(container.querySelector('.chat')!.contains(section), 'and not in the chat').toBe(false);
+      expect(container.querySelector(`[data-work-state="${ID}"]`), 'the run page\'s own frame is not drawn here').toBeNull();
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+    }
   });
 });
 

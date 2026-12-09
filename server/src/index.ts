@@ -87,6 +87,7 @@ import { LinearRefresher } from './linear/refresher.js';
 import { planSyncFor } from './linear/planSync.js';
 import { driftPassFor } from './linear/driftPass.js';
 import { linearMigrationFor } from './linear/migration.js';
+import { noticeSink } from './notice.js';
 import { readLinearStore } from './linear/store.js';
 import { measuredTeamRoutes } from './linear/route.js';
 import { fleetTicketLaneFor } from './coord/fleetTicketLane.js';
@@ -178,8 +179,8 @@ if (!landingReplay.ok) {
 // the rows as they are, saying so, rather than refusing every boot until a rollback.
 try {
   const rm = coord.remeasureProgrammesAtBoot(time.clock.wall());
-  if (rm.started + rm.states + rm.released + rm.bound > 0) {
-    console.warn(`ccrc-server: programme lifecycle re-measure: ${rm.started} started, ${rm.states} states, ${rm.released} released, ${rm.bound} bound`);
+  if (rm.started + rm.states + rm.released + rm.bound + rm.renewed > 0) {
+    console.warn(`ccrc-server: programme lifecycle re-measure: ${rm.started} started, ${rm.states} states, ${rm.released} released, ${rm.bound} bound, ${rm.renewed} renewed`);
   }
 } catch (err) {
   console.warn(`ccrc-server: programme lifecycle re-measure failed and wrote nothing (${err instanceof Error ? err.message : String(err)}); the rows are served as they are`);
@@ -544,6 +545,8 @@ deps.linearMigration = linearMigrationFor({
   coord, plan: deps.plan, planSync: deps.planSync, ccrcDir: cfg.ccrcDir, rate: linearRate, journal: linearJournal, policy: allowAll,
   readLinearStore: () => readLinearStore(cfg.ccrcDir), directory: linearRefresher.directory,
   presenceOf: (id) => coordinatorPresenceIn(watcher.currentFleet(), watcher.currentRegistryIds(), id), privateTrackerKeys: cfg.privateTrackerKeys,
+  // The automatic rollout (D-9221): the journal's `viaFleet` for a share, the feed sink for its lines, the release source for its pilot.
+  rollout: { viaFleet: (ids) => linearJournal.viaFleet(ids), notice: (e, mode, opts) => noticeSink(deps)(e, mode, opts), releaseSource: cfg.releaseSource },
 });
 // The fleet-ticket lane (D-9206): files and settles a ticket for a pull request with no run; ticked by the watcher's `fleetTickets` lane.
 const linearMigration = deps.linearMigration;

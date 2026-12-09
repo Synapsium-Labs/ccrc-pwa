@@ -12,12 +12,13 @@
 //   - the first `load` is the page; any later one means the document navigated, and `onNavigated` runs once. The
 //     caller then unmounts the frame and never remounts it by itself.
 //   - an optional `memory` opening (interactive pages M2a.3) opens the page's one port, once, when the element is mounted, and
-//     closes it on unmount; nothing else here changes with it.
+//     closes it on unmount; nothing else here changes with it. A frame that is not scripted opens none, whatever it is given.
+//     `onPort` hands the opened port to the view (M2b.3), which listens to its bar and decides what it says.
 // There is no `postMessage`, no `MessageChannel` and no message listener in this file. The one port of a scripted opening is
 // opened by `mockup/memoryPort.ts` and held by `mockup/memoryPortWorker.ts` (D-9367, D-9369), and there is still no window
 // message listener anywhere in `pwa/src`.
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { memoryPortDeps, openMemoryPort } from './mockup/memoryPort';
+import { memoryPortDeps, openMemoryPort, type MemoryPort } from './mockup/memoryPort';
 import type { KeepOpening } from './mockup/memoryWire';
 import { MOCKUP_SANDBOX_SCRIPTED, MOCKUP_SANDBOX_STATIC } from './mockup/policy';
 
@@ -37,6 +38,9 @@ export interface MockupFrameProps {
   onNavigated(): void;
   /** A scripted opening that keeps the page's memory: the frame opens the one port for it on mount. Absent: no port. */
   readonly memory?: KeepOpening;
+  /** Called once, right after the port is opened, with the port: the view subscribes to its bar here, in the commit that mounts the
+   *  element, so no event of the port is missed. Never called for a frame that opens no port. */
+  readonly onPort?: (port: MemoryPort) => void;
 }
 
 /** The props object, built here so the `srcdoc` name stays in this one file (clause W8a). */
@@ -65,8 +69,10 @@ export function MockupFrame(p: MockupFrameProps): ReactNode {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount: the opening and the element are fixed for the frame's life
   useLayoutEffect(() => {
     const frame = frameRef.current;
-    if (frame === null || p.memory === undefined) return undefined;
+    // No port without scripts (design §7.1): a static frame has no script to ask one for anything, so `memory` alone opens nothing.
+    if (frame === null || !p.scripted || p.memory === undefined) return undefined;
     const port = openMemoryPort(frame, p.memory, memoryPortDeps());
+    p.onPort?.(port);
     return () => port.close();
   }, []);
   const csp = cspOfPage(p.srcdoc);

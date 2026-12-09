@@ -517,10 +517,19 @@ button.metachip:active {
     gap: var(--sp-1);
     padding-inline: var(--sp-2);
   }
-  /* The Overview button (session overview card, wave B) shows its glyph alone below 1280 and its word beside it from 1280,
-     as the Goals door does (`.chat-coord-goals-word`): with its word at a narrower desk it cost Instrument's shared header
-     a row (measured at a 900 window: 188 to 241 px). Its name, `title` and `aria-expanded` are the same either way. */
+  /* The Overview button (session overview card, wave B) shows its glyph alone below 1280 and its word beside it from 1280.
+     With its word at a narrower desk it cost Instrument's shared header a row (measured at a 900 window: 188 to 241 px).
+     Its name, `title` and `aria-expanded` are the same either way. */
   .chat-head .keycap--overview .keycap-word { display: none; }
+  /* The count the button names while the card is not showing (wave 241, spec §2.9: "2 timers") is its own span, so it stays
+     where the word goes: below 1280 it follows the glyph alone, and from 1280 it follows the word and its separator
+     (`.keycap-sep`, inside the word, which hides with it). The 900 to 1039 band opens with the float closed, so a count tied
+     to the word would show nowhere there. It takes the word's font and ink, and never wraps. */
+  .chat-head .keycap-count {
+    display: inline;
+    white-space: nowrap;
+    font: var(--weight-medium) var(--fs-2xs) / 1 var(--family-mono);
+  }
 }
 @media (min-width: 1280px) {
   .chat-head .keycap--overview .keycap-word { display: inline; }
@@ -2148,14 +2157,20 @@ button.metachip:active {
    THE READING EDGE (desktop polish wave 228, spec 2026-12-01 §3.1 R2-B). The
    prose's measure is the transcript's own, `--chat-reading-edge`: 54ch in the
    reading face, which sets about 72 to 80 characters a line (measured in both
-   skins at 768, 1280 and 1440, `browser/session-polish.browser.test.ts`; the
-   skin measures above set 106 to 130 at a desk). It holds at every width, so
-   a tablet's pane reads at it too, and is inert in a pane narrower than it
-   (a phone's). It starts at the column's left edge, the header's title's edge.
+   skins at 768, `browser/session-polish.browser.test.ts`; the skin measures
+   above set 106 to 130 at a desk, at 1280 and 1440). Below 900 it holds, so a
+   tablet's pane reads at it too, and is inert in a pane narrower than it (a
+   phone's). It starts at the column's left edge, the header's title's edge.
    Both skins draw prose in the same face, so one value sets both: `ch` is
-   resolved in the prose's own font, where its size differs. The skin role
-   `--measure-chat-prose` (tokens.css, skins.css) is no longer the chat's: the
-   ledgers' item column still reads it. */
+   resolved in the prose's own font, where its size differs.
+
+   THE DESK MEASURE (desktop polish wave 237, D-9445, restoring D-8059 for the
+   assistant's prose alone). From 900 the prose's cap is the skin role
+   `--measure-chat-prose` again (90ch Refined, 100ch Instrument), set on
+   `.msg-assist` in the ≥900 block below, after the rule here, so it wins at
+   equal specificity and resolves once in the same font. As a max-width it
+   yields to a pane narrower than it (the overview card's column, Instrument's
+   inspector). The user's bubble and its attachments keep the reading edge. */
 @property --chat-prose-cap {
   syntax: '<length>';
   inherits: true;
@@ -2179,6 +2194,7 @@ button.metachip:active {
     max-width: min(var(--measure-chat), 100%);
     margin-inline: auto;
   }
+  .chat-item .msg-assist { --chat-prose-cap: var(--measure-chat-prose); }
   .msg-user,
   .msg-attach { max-width: min(70%, var(--chat-reading-edge)); }
 }
@@ -2343,27 +2359,6 @@ button.metachip:active {
   font: var(--weight-regular) var(--fs-sm) / var(--lh-normal) var(--family-ui);
   color: var(--ink-secondary);
   background: var(--bg-page);
-}
-
-/* GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1 and review 1548 F1 to F3, ruled in fix
-   rounds 1 and 2): the Goals door, last on the coordination line in the overview card's Programme section (session overview
-   card wave D; the header drew it until then). Its glyph is the line's own height, so it adds none to the line, and its word
-   shows from 1280; below that the glyph stands alone, with the door's `title` and accessible name. Layout and type only: its
-   ink is `.chat-coord-link`'s. */
-.chat-coord-goals svg { width: 1em; height: 1em; }
-/* On a fine pointer it is the line's height, as the line's links are (above). The links' reset reaches only a link inside a
-   `.chat-coord`; the door carries its own, so it holds wherever the door stands. */
-@media (pointer: fine) {
-  .chat-coord-goals { min-height: 0; }
-}
-/* On a touch screen the door takes the tap floor (the operator's ruling of 2026-10-15: a mouse keeps a line its base height,
-   a coarse pointer takes the floor): 44 px tall, as every door there is, and as wide, which the glyph alone is not. */
-@media (pointer: coarse) {
-  .chat-coord-goals { min-width: var(--tap-min); justify-content: center; }
-}
-.chat-coord-goals-word { display: none; }
-@media (min-width: 1280px) {
-  .chat-coord-goals-word { display: inline; }
 }
 
 /* The tool-activity row (desktop polish wave 168, `ToolActivityRow`): one stretch of a turn's tool activity as one

@@ -42,6 +42,10 @@
 //                              the decimal text of every number held). Each: the excess refused `too-fast` by its own number, the
 //                              parent's 20 ms timer under 250 ms through the stall AND through the settle once the write answers,
 //                              every held number told once and no refused one told saved
+//   carried finding 2 of wave M2b (stall, as the rows above)
+//                              the page's own helper saves one key twice; the first send is in flight, held; the hold is filled to its
+//                              changes bound from the raw port; the helper's later number is refused `too-fast` at once, so the page
+//                              reads the earlier value (read and getItem), and still does once the write answers the earlier number
 //   window.localStorage        `window.localStorage.setItem` and the bare `localStorage.setItem` both land as PUTs; CONTROL: the same
 //                              call in a frame built with no opening throws `SecurityError` and reaches nothing
 //   a save lands for the mounted page and only it
@@ -69,6 +73,9 @@
 //   a save not yet saved is answered once
 //                              the stub answers 503 three times, then 200: the page's `pageMemory.save` promise resolves exactly
 //                              once, with `{ok: true}`, and the stub saw the same batch id four times
+//   the port reports each answer (M2b.4)
+//                              the real port, opened by the real frame, tells `onAnswered` each answer of verdicts with that answer's
+//                              `prev` and `revision` (the view's focus check reads them); a 503 that is retried tells it nothing
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts
 // browser/docs-memory-port.browser.test.ts )`, through `ccrc test`.
@@ -86,7 +93,7 @@ import {
 } from '../../shared/pageMemory';
 import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
 import {
-  MEMORY_HOLD_MAX_BYTES, MEMORY_HOLD_MAX_CHANGES, MEMORY_HOLD_MAX_NUMBER_BYTES, type KeepOpening,
+  MEMORY_HOLD_MAX_BYTES, MEMORY_HOLD_MAX_CHANGES, MEMORY_HOLD_MAX_NUMBER_BYTES, type KeepOpening, type MemoryOpening,
 } from '../src/docs/mockup/memoryWire';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
@@ -134,10 +141,13 @@ function entrySource(frameModule: string): string {
     'let root = null;',
     'window.__loads = 0;',
     'window.__navigated = 0;',
+    'window.__answered = [];',
     'window.__mount = (srcdoc, memory) => {',
     "  const el = document.getElementById('root');",
     '  root = createRoot(el);',
-    "  const props = { ...mockupFrameProps(srcdoc, true, 'Mockup: m.html', () => { window.__navigated += 1; }), ...(memory == null ? {} : { memory }) };",
+    // `onPort` is the view's own hook (M2b.3): the opened port's `onAnswered` is recorded here, as the view's focus check reads it (M2b.4).
+    "  const onPort = (port) => { port.onAnswered((a) => { window.__answered.push(a); }); };",
+    "  const props = { ...mockupFrameProps(srcdoc, true, 'Mockup: m.html', () => { window.__navigated += 1; }), onPort, ...(memory == null ? {} : { memory }) };",
     '  flushSync(() => root.render(createElement(MockupFrame, props)));',
     "  el.querySelector('iframe').addEventListener('load', () => { window.__loads += 1; });",
     '};',
@@ -150,6 +160,8 @@ interface HostWin {
   __mount(srcdoc: string, memory: KeepOpening | null): void;
   __loads: number;
   __navigated: number;
+  /** Every `{prev, revision}` the real port reported through `onAnswered` (M2b.4). */
+  __answered: { prev: number; revision: number }[];
   __gaps: { t: number; gap: number }[];
   __msgs: unknown[];
 }
@@ -343,7 +355,7 @@ const pinOf = (p: string): DocPin => ({ kind: 'committed', commit: COMMIT_A, ser
 
 /** The page's bytes for the frame, built the way the viewer builds them (the real pre-scan, parse, extract, plan, load and
  *  build; a fixture with no assets), given `memory` or none. */
-async function buildPage(html: string, memory?: KeepOpening): Promise<string> {
+async function buildPage(html: string, memory?: MemoryOpening): Promise<string> {
   const parsed = parseMockup(html);
   if (!parsed.ok) throw new Error(`the fixture was refused by the pre-scan: ${JSON.stringify(parsed.prescan)}`);
   const context: MockupContext = { project: PROJECT, pin: pinOf(PAGE_PATH), tree: treeOk({ entries: [entry(SECTION, PAGE_PATH)] }) };
@@ -748,6 +760,39 @@ describe('what the port owner holds while the write stalls (M2a.3, fix round 1)'
     expect(settled.gap.max, `the parent's largest gap through the settle stays under ${BOUND_MS} ms`).toBeLessThan(BOUND_MS);
     say(`HOLD-ONEKEY-SETTLE ${fit + 1} numbers told in ${settled.to - settled.from} ms (the next tick included); parent 20 ms timer max gap ${settled.gap.max} ms over ${settled.gap.n} samples`);
   }, 240_000);
+
+  it('carried finding 2 of wave M2b: an earlier save that lands after the hold refused a later save of the same key leaves the earlier value visible, for pageMemory.read and for getItem', async () => {
+    const rig = await openRig();
+    // The page's OWN helper saves `b1` twice (numbers 0 and 1); the raw port fills the hold in between, with numbers well apart.
+    const { frame } = await mount(rig, fixture('', STALL_PAGE));
+    /** What the page reads of `b1`, by its two faces (runs in the frame). */
+    const visible = (): { read: unknown; item: string | null } =>
+      ({ read: (window as unknown as { pageMemory: { read(k: string): unknown } }).pageMemory.read('b1'), item: localStorage.getItem('b1') });
+    rig.stub.stall = true;
+    await frame.evaluate(() => { void (window as unknown as { pageMemory: { save(k: string, v: unknown): Promise<unknown> } }).pageMemory.save('b1', 'one'); });
+    await until('the helper\'s first send in flight, held unanswered', () => rig.stub.held.length >= 1 || null);
+    expect(rig.stub.held[0]!.body.changes.map((c) => c.key), 'the batch in flight is the helper\'s save of b1').toEqual(['b1']);
+    // Fill the hold to its changes bound as the entries row does (half a window each, so every refusal below is the hold's).
+    await frame.evaluate((n) => (window as unknown as StallWin).__start(n), 1_000_000);
+    const half = MEMORY_HOLD_MAX_CHANGES / 2;
+    await frame.evaluate((a) => (window as unknown as StallWin).__fill(a[0]!, a[1]!), [0, half]);
+    await sleep(PAGE_MEMORY_RATE_WINDOW_MS + 100);
+    await frame.evaluate((a) => (window as unknown as StallWin).__fill(a[0]!, a[1]!), [half, half]);
+    await sleep(PAGE_MEMORY_RATE_WINDOW_MS + 200);
+    // The later save of the same key: `b1` is in flight, not held, so it is a fresh entry past the bound and refused at once.
+    await frame.evaluate(() => { void (window as unknown as { pageMemory: { save(k: string, v: unknown): Promise<unknown> } }).pageMemory.save('b1', 'two'); });
+    await until('the later number refused too-fast by the hold', async () => (await opsOf(frame)).some((o) => o.t === 'refused' && o.n === 1 && o.why === 'too-fast') || null);
+    expect(rig.stub.puts.length, 'still only the first batch went out').toBe(1);
+    const mid = await frame.evaluate(visible);
+    expect(mid, 'the earlier save is still out, so its value is what the page reads (the old rule read the confirmed value, none)').toEqual({ read: 'one', item: 'one' });
+    // The write answers: the earlier number lands, and the page still reads its value.
+    await rig.stub.release();
+    await until('the earlier number told saved', async () => (await opsOf(frame)).some((o) => o.t === 'saved' && o.n === 0) || null);
+    const after = await frame.evaluate(visible);
+    expect(after, 'the visible value is the one the server holds').toEqual({ read: 'one', item: 'one' });
+    expect(changesOf(rig.stub).filter((c) => c.key === 'b1').map((c) => c.value), 'the server was sent b1 once, with the earlier value').toEqual(['"one"']);
+    expect(rig.stub.stray, 'nothing but the memory door was asked').toEqual([]);
+  }, 180_000);
 });
 
 // ---- M2a.4: the walls ------------------------------------------------------------------------------------------------------------
@@ -1023,5 +1068,76 @@ window.__save=function(){window.pageMemory.save('k',1).then(function(a){window._
     await sleep(bound);
     expect(rig.stub.puts.length, 'no fifth PUT').toBe(4);
     expect(await frame.evaluate(() => (window as unknown as { __res: unknown[] }).__res.length), 'still one resolution').toBe(1);
+  }, 120_000);
+});
+
+// ---- M2b.3: every scripted opening carries the helper, and the page runs to its end under each ------------------------------------
+//
+// The walls view gives every scripted build an opening (`keep`, `read-only` or `none`), so every scripted page carries the helper
+// (design §4.1; plan M2b.3, review 5050's N15: a jsdom srcdoc frame runs no script, so this is the claim in a real browser). What
+// is mounted is `MockupFrame` (this file's one bundle) over the page `buildMockupSrcdoc` writes for each opening, the walls view's own
+// builder, never the view: the view's choice of opening is the jsdom case "helper on every scripted opening". The fixture page calls
+// `pageMemory.save` and `localStorage.setItem` and then writes "done" into its body, so a call that threw, or a helper that failed to
+// define either, leaves the body without it. Each page also records the answer its `save` gets: `keep` is answered by the console
+// (the stub), `read-only` and `none` by the helper itself, with the word the design gives them.
+describe('every opening runs to its end (M2b.3)', () => {
+  const seed: PageMemorySeed = { nonce: randomBytes(16).toString('hex'), epoch: 1, revision: 2, values: [['old', '"v"', 1]] };
+  const openings: readonly (readonly [string, MemoryOpening, { readonly ok: boolean; readonly why?: string }])[] = [
+    ['keep over a seeded row', keepOpening([['old', '"v"', 1]]), { ok: true }],
+    ['keep over no row (an empty seed)', keepOpening([]), { ok: true }],
+    ['read-only (an earlier version)', { mode: 'read-only', seed }, { ok: false, why: 'not-kept-here' }],
+    ['none (an outside host, a draft, a local default, an unmeasured page, an earlier version off its view, a folder gone)', { mode: 'none' }, { ok: false, why: 'no-memory-here' }],
+  ];
+
+  it.each(openings)('%s: the page saves, sets an item and writes done', async (_name, opening, answer) => {
+    const rig = await openRig();
+    const srcdoc = await buildPage(fixture('<p id="o"></p>', `
+window.__answers=[];
+window.pageMemory.save('k',1).then(function(a){window.__answers.push(a);});
+localStorage.setItem('ls','v');
+document.getElementById('o').textContent='done';`), opening);
+    await rig.page.evaluate(({ s, m }) => (window as unknown as HostWin).__mount(s, m), { s: srcdoc, m: opening.mode === 'keep' ? opening : null });
+    const frame = await frameOf(rig.page);
+    const done = await until('the page to write done into its body', async () => (await read(frame, () => document.getElementById('o')?.textContent)) === 'done' || null);
+    expect(done).toBe(true);
+    const answers = await until('the answer to the page\'s save', async () => {
+      const a = await read(frame, () => (window as unknown as { __answers: unknown[] }).__answers);
+      return a !== null && a.length > 0 ? a : null;
+    }, 30_000);
+    expect(answers, 'the one answer the opening gives a save').toEqual([answer]);
+    if (opening.mode === 'keep') {
+      await until('the PUT carrying the save and the item', () => {
+        const keys = changesOf(rig.stub).map((c) => c.key);
+        return keys.includes('k') && keys.includes('ls') || null;
+      });
+    }
+    expect(rig.stub.stray, 'nothing but the memory door was asked').toEqual([]);
+  }, 120_000);
+});
+
+// ---- M2b.4: the port tells the view each answer ----------------------------------------------------------------------------------
+//
+// The view's focus check (design §5.5) tells the console's own batches from another hand's by the `prev` and `revision` of each
+// answer the real port settles. The real port is opened by the real frame (`__mount` hands it to the entry's `onPort`, which records
+// what `onAnswered` tells), the stub answers each PUT at its next revision, and a 503 is a retry the port does not report.
+describe('the port reports each answer (M2b.4)', () => {
+  it('each answer of verdicts is reported with its prev and revision, once, and a retried 503 reports nothing', async () => {
+    const rig = await openRig();
+    rig.stub.queue.push({ status: 503, body: { ok: false, error: 'unavailable' } });
+    const { frame } = await mount(rig, fixture('', `
+window.__save=function(k){window.pageMemory.save(k,1);};`));
+    const answered = (): Promise<{ prev: number; revision: number }[]> =>
+      rig.page.evaluate(() => (window as unknown as HostWin).__answered);
+    await frame.evaluate(() => (window as unknown as { __save(k: string): void }).__save('a'));
+    // The first try is the 503 (a retry): nothing is reported until the batch is answered 200 on the retry.
+    await until('the first try', () => rig.stub.puts[0] ?? null);
+    expect(await answered(), 'a failed try is not an answer').toEqual([]);
+    await until('the retry to be answered', async () => ((await answered()).length > 0 ? true : null), 30_000);
+    expect(rig.stub.puts.length, 'one 503 and the retry').toBe(2);
+    expect(await answered()).toEqual([{ prev: 0, revision: 1 }]);
+    await frame.evaluate(() => (window as unknown as { __save(k: string): void }).__save('b'));
+    await until('the second answer', async () => ((await answered()).length > 1 ? true : null), 30_000);
+    expect(await answered(), 'each answer, with the stub\'s own prev and revision').toEqual([{ prev: 0, revision: 1 }, { prev: 1, revision: 2 }]);
+    expect(rig.stub.stray, 'nothing but the memory door was asked').toEqual([]);
   }, 120_000);
 });

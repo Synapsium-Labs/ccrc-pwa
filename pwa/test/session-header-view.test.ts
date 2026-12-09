@@ -324,53 +324,19 @@ describe('the header names the session (desktop polish T3c, D-6333)', () => {
   });
 });
 
-// GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30): the view decides the Goals door once, from the
-// session's programme, through the one programme-path builder; the header and Refined's chrome draw what it says.
-describe('the Goals door (PL11)', () => {
+// Goal rows take the session's programme from the view, not a second derivation in the card.
+describe('the programme for the goal rows (desktop polish wave 233)', () => {
   const base = { session: fleetSession({ id: 'project-a-quiet-basin', project: 'project-a', workspace: 'quiet-basin' }),
     status: 'idle' as SessionStatus, statusUpdatedAt: null, now: 0, finePointer: true };
   const PROG_A = { slug: 'prog-a', title: 'Programme A' };
-  it('a session in a programme has a door to that programme\'s Goals page, named by it; one in none has none', () => {
-    // Its name begins with the word it shows and names the programme, as the chip's does (review 1537 A10).
-    expect(sessionHeaderView({ ...base, programme: PROG_A }).goals)
-      .toEqual({ href: '/programmes/prog-a', label: 'Goals: Programme A' });
-    expect(sessionHeaderView({ ...base, programme: null }).goals).toBeNull();
-    expect(sessionHeaderView(base).goals).toBeNull();
+  it('carries the programme slug and title rather than a prebuilt door', () => {
+    expect(sessionHeaderView({ ...base, programme: PROG_A })).toMatchObject({ programme: PROG_A });
+    expect(sessionHeaderView({ ...base, programme: null })).toMatchObject({ programme: null });
+    expect(sessionHeaderView(base)).toMatchObject({ programme: null });
   });
-  it('a programme whose page would refuse its slug has no door, never a dead one', () => {
-    expect(sessionHeaderView({ ...base, programme: { slug: 'old.name', title: 'Old' } }).goals).toBeNull();
+  it('does not pass on a slug the programme screen would refuse', () => {
+    expect(sessionHeaderView({ ...base, programme: { slug: 'old.name', title: 'Old' } })).toMatchObject({ programme: null });
   });
-  // ONE door, in one place (session overview card wave D): the overview card's Programme section, last on the coordination
-  // line, at every width; the header, one line, draws none and is the same markup with and without a programme. Before
-  // wave D the view chose a slot in the header for it (Back's row, the coordination line or the chip row, review 1548 M5).
-  for (const desk of [false, true]) {
-    it(`${desk ? 'at a desk' : 'on a phone'}: the overview card draws the one door, last on the coordination line, and the header none`, () => {
-      vi.stubGlobal('matchMedia', (q: string) => ({
-        matches: desk && q.includes('min-width: 900px'),
-        media: q, addEventListener: () => {}, removeEventListener: () => {},
-        addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false,
-      }));
-      const p = { ...hostProps(allChips(), 'idle'), card: true };
-      const without = render(createElement(SessionHeaderHost, p));
-      const headBefore = without.container.querySelector('.chat-head')!.outerHTML;
-      const coordBefore = without.container.querySelector('.chat-coord')?.children.length;
-      expect(screen.queryByRole('button', { name: /^Goals/ })).toBeNull();
-      cleanup();
-      const withGoals = render(createElement(SessionHeaderHost, { ...p, programme: PROG_A }));
-      expect(withGoals.container.querySelector('.chat-head')!.outerHTML, 'the header is unchanged').toBe(headBefore);
-      const doors = screen.getAllByRole('button', { name: 'Goals: Programme A' });
-      expect(doors).toHaveLength(1);
-      const door = doors[0]!;
-      expect(door.closest('[data-section="programme"]'), "the card's Programme section").not.toBeNull();
-      // Last on the line: the clauses before it keep their places.
-      expect(withGoals.container.querySelector('.chat-coord')!.lastElementChild).toBe(door);
-      expect(withGoals.container.querySelector('.chat-coord')!.children.length).toBe(coordBefore! + 1);
-      history.replaceState(null, '', '/');
-      fireEvent.click(door);
-      expect(location.pathname).toBe('/programmes/prog-a');
-      history.replaceState(null, '', '/');
-    });
-  }
 
 });
 

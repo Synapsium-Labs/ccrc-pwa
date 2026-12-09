@@ -9,7 +9,7 @@
 // THE TASKS WINDOW (wave 231, spec §2.8): folded, the Tasks section follows the work, `taskWindow` its one rule.
 //
 // THE SECTION FOLD (wave H, spec §2.7, D8 to D10): every section but Overview folds from its heading. Which ones start
-// folded is `SECTION_FOLDED_BY_DEFAULT` (Worktrees, Mail and Helpers: long or rarely needed), and what this browser
+// folded is `SECTION_FOLDED_BY_DEFAULT` (Worktrees, Work state, Mail and Helpers: long or rarely needed), and what this browser
 // remembers of the operator's folds is read by `parseSectionFolds`, which keeps only a known section's `open` or
 // `folded` word, so a stored value that does not parse falls back to these defaults. The store of the fold, its one
 // storage owner, is `sectionFold.ts` (L4).
@@ -115,16 +115,17 @@ export const SEE_ALL_LABEL = 'See all';
 /** The rows' door while every row is open. */
 export const FEWER_LABEL = 'Show fewer';
 
-/** Whether each section of the card that folds from its heading starts folded (spec §2.7, D10; §2.8): Worktrees, Mail and
- *  Helpers, which are long or rarely needed; the rest open. The Overview section has no fold, so it is not a key. The keys are
- *  the one list of foldable sections (`FoldableSection`, `FOLDABLE_SECTIONS`), in the card's order. Routing and Lane left the
- *  card in wave 231 and Pull requests in wave 232 (spec §2.8): a fold this browser stored for any of them is not a key, so
- *  `parseSectionFolds` drops it. */
+/** Whether each section of the card that folds from its heading starts folded (spec §2.7, D10; §2.8; §2.9): Worktrees, Work
+ *  state, Mail and Helpers, which are long or rarely needed; the rest open. Work state folds because its body is long (its
+ *  phase stays in the heading's pill); Timers opens because a pending timer is short and has a Cancel. The Overview section
+ *  has no fold, so it is not a key. The keys are the one list of foldable sections (`FoldableSection`, `FOLDABLE_SECTIONS`),
+ *  in the card's order. Routing and Lane left the card in wave 231 and Pull requests in wave 232 (spec §2.8): a fold this
+ *  browser stored for any of them is not a key, so `parseSectionFolds` drops it. */
 export const SECTION_FOLDED_BY_DEFAULT = {
   // The Landing section's id is its section's own, `landing-line`: an identifier or string `landing` in pwa/src reads as a
   // second reader of the row's landing fact (`rings/pwa-one-owner.test.ts`).
-  session: false, worktrees: true, programme: false, 'landing-line': false, tasks: false,
-  mail: true, helpers: true,
+  session: false, worktrees: true, programme: false, 'work-state': true, 'landing-line': false, tasks: false,
+  timers: false, mail: true, helpers: true,
 } as const satisfies Readonly<Record<string, boolean>>;
 
 /** A section of the card that folds from its heading. */
@@ -245,9 +246,41 @@ export function sessionSectionShows(view: SessionHeaderView): boolean {
   return details !== undefined && detailsHaveFacts(details.facts, details.coordination);
 }
 
-/** Whether the Programme section has anything to draw: a clause of the coordination line (`hasCoordinationClause`, the
- *  header's own reading), or the Goals door. A session in no programme that works for nobody draws nothing. */
-export function programmeSectionShows(view: SessionHeaderView): boolean {
+/** The header's coordination chip only when it supplies a real clause to draw. */
+export function programmeCoordinationOf(view: SessionHeaderView) {
   const coord = headerChip(view, 'coordination');
-  return view.goals !== null || (coord !== undefined && hasCoordinationClause(coord.facts, coord.coordination));
+  return coord !== undefined && hasCoordinationClause(coord.facts, coord.coordination) ? coord : undefined;
+}
+
+/** A clause of coordination or an openable programme warrants the section. The programme's open body can show goal rows
+ *  or one line about the plan read when it would otherwise be empty. A folded section doesn't read the plan. */
+export function programmeSectionShows(view: SessionHeaderView): boolean {
+  return view.programme !== null || programmeCoordinationOf(view) !== undefined;
+}
+
+/** The word of the card's door: the name of the open sheet's handle, and the start of the closed handle's. */
+export const OVERVIEW_WORD = 'Overview';
+
+/** What stands between the word and the count in a closed door's name and text (wave 241, spec §2.9): a spaced middle dot. */
+export const OVERVIEW_COUNT_SEPARATOR = ' · ';
+
+/** The count a closed door names (wave 241, spec §2.9): empty for none, or a count nobody measured (`null`: the read in flight,
+ *  or failed), else `1 timer` or `2 timers`, so a door never names a count the answer did not give. The header's button draws
+ *  it in a span of its own, apart from the word, which a narrow desk hides. */
+export function overviewTimersPhrase(pendingTimers: number | null): string {
+  if (pendingTimers === null || pendingTimers <= 0) return '';
+  return `${pendingTimers} ${pendingTimers === 1 ? 'timer' : 'timers'}`;
+}
+
+/** The part of the closed handle's name after the word (wave 241, spec §2.9): empty for none or an unmeasured count, else
+ *  ` · 1 timer` or ` · 2 timers`. The handle draws it in a span of its own. */
+export function overviewHandleCount(pendingTimers: number | null): string {
+  const phrase = overviewTimersPhrase(pendingTimers);
+  return phrase === '' ? '' : `${OVERVIEW_COUNT_SEPARATOR}${phrase}`;
+}
+
+/** The phone handle's name: the word, and while timers are pending how many, so a reader sees them without opening the
+ *  sheet. */
+export function overviewHandleName(pendingTimers: number | null): string {
+  return `${OVERVIEW_WORD}${overviewHandleCount(pendingTimers)}`;
 }

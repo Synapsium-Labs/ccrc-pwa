@@ -118,8 +118,22 @@ function range(from: number, to: number): number[] {
  *  at the foot itself, here and in `heightMove`'s `foot`. The foot left the reader, not the reader the foot, unless they
  *  moved the scroller up from where the foot last stood, or tapped a disclosure: then they `leave` it. Otherwise the list
  *  grew under them, or the view shrank (a phone keyboard opening), and they are taken back (`foot`). While the column
- *  settles (opening, a width change, a skin change) a pinned reader is taken back whatever moved. */
+ *  settles (opening, a width change, a skin change) a pinned reader is taken back whatever moved. A reader who was not at
+ *  the foot is never moved, settling or not.
+ *  The list asks this in three places: when virtuoso reports the reader left the foot; when a prepend's settle ends with
+ *  the list moved since the rows came; and on a height change `heightMove` does not answer `foot` (desktop polish wave
+ *  237, fix round 1). A reopen's fresh backlog settles as a prepend, and the browser clamping the scroller as the content
+ *  shrinks moves it with no write of the list's own: left where it went, a reader at the foot rested a few pixels short
+ *  of it, inside the band where virtuoso reports no move away, and nothing took them back. And as the column opens, its
+ *  rows measure while the list is still moving on its own, against a height that is not yet the list's, so `heightMove`
+ *  found the reader off the foot, or the list moving, and moved nothing: a reader at the foot ended 27px short. Both ask
+ *  with `movedUp` set, so outside the column's settle the reader is left where the list went, and a height change is
+ *  decided by `heightMove` alone, as before. The height change asks in the frame after the report, not in it, and the
+ *  list writes only once the page has the height it reported (`pageTook`): asked in the report, a write to the foot was
+ *  clamped to the foot of a page still shorter than the height reported. */
 export interface FootLeft {
+  /** The list's last word on whether the reader was at the foot (`atBottomStateChange`), before this move. */
+  readonly pinned: boolean;
   /** The column is still settling (`Column.settling`). */
   readonly settling: boolean;
   /** The scroller stands above where it last stood at the foot, by a pixel or more. */
@@ -129,8 +143,33 @@ export interface FootLeft {
 }
 
 export function footLeft(c: FootLeft): 'foot' | 'leave' {
+  if (!c.pinned) return 'leave';
   if (c.settling) return 'foot';
   if (c.movedUp) return 'leave';
   if (c.sinceTap !== null && c.sinceTap < TAP_SETTLE_MS) return 'leave';
   return 'foot';
+}
+
+/** How far below the list's reported height, rounding set aside, the page may stand and still have taken it, px: the
+ *  page's own height is a whole pixel, and so is the header's size in the list's sum. */
+export const PAGE_TOOK_PX = 1;
+
+/** Whether the page has taken the height the list last reported, so a write to the foot lands at the foot (desktop polish
+ *  wave 237, fix round 1). The list reports a height before the page has it: measured at a reopen, the list said 2405 while
+ *  the page stood 2393 tall and reached 2403 a few milliseconds later, so a write to the foot in between was clamped to the
+ *  old foot, 10px short, and the growth brought no further report. The list sums each row's size rounded to the pixel and
+ *  the page lays each out at its own, so the page at rest stands short of the sum by that rounding (2 or 3px over thirty
+ *  rows, measured), which `rounded` carries and which is not a page still growing. */
+export interface PageHeight {
+  /** The list's last reported total height, px. */
+  readonly reported: number;
+  /** The scroller's own height, px. */
+  readonly scrollHeight: number;
+  /** What the list's sum holds over the rows the page drew by rounding alone, px: each drawn row's size as the list knows
+   *  it less its height on the page. */
+  readonly rounded: number;
+}
+
+export function pageTook(c: PageHeight): boolean {
+  return c.reported - c.rounded - c.scrollHeight <= PAGE_TOOK_PX;
 }

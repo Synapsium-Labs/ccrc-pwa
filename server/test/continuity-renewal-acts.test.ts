@@ -12,7 +12,10 @@ import {
 } from '../src/continuity/generationsLane.js';
 import { runOverlordAttempt, runRenewalActs, type OverlordAttemptPort, type RenewalActsDeps } from '../src/continuity/renewalActs.js';
 import { renewalActsOf } from '../src/continuity/renewalWiring.js';
-import { OVERLORD_HANDOVER_BODY, OVERLORD_SPOT_PROBE_BODY, RENEWAL_HANDOVER_BODY, RENEWAL_HANDOVER_SUBJECT, SPOT_PROBE_BODY, SPOT_PROBE_SUBJECT } from '../src/continuity/renewalFeed.js';
+import {
+  OVERLORD_HANDOVER_BODY, OVERLORD_SPOT_PROBE_BODY, RENEWAL_HANDOVER_BODY, RENEWAL_HANDOVER_SUBJECT, SPOT_PROBE_BODY, SPOT_PROBE_SUBJECT,
+  renewalItemPrefix, renewalItemStanding,
+} from '../src/continuity/renewalFeed.js';
 import type { DeliverResult, ReceiptRead, RenewalPrompt, RenewResult, SessionHost } from '../src/continuity/sessionHost.js';
 import type { DrainRead } from '../src/continuity/renewalDrain.js';
 import { snapshotFactsJson } from '../src/continuity/card.js';
@@ -20,7 +23,7 @@ import type { UsageRead } from '../src/usage.js';
 import type { CardFacts } from '../../shared/continuity-card.js';
 import type { AttemptAction } from '../../shared/overlord-designation.js';
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
-import { CARDED_NUDGE_AT_MS, HOLD_OFF_MS, LEAST_AGE_MS, RENEWAL_BUDGET_S, STATE_DEADLINE_S } from '../../shared/continuity.js';
+import { CARDED_NUDGE_AT_MS, HOLD_OFF_MS, LEAST_AGE_MS, RENEWAL_BUDGET_S, RENEWAL_LANE_PERIOD_MS, STATE_DEADLINE_S } from '../../shared/continuity.js';
 import { fakeTime, FAKE_T0, type FakeTime } from './fakeTime.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
@@ -85,6 +88,8 @@ interface Fx {
   /** One pass, then (live) its acts. */
   cycle(readings?: (g: GenRow) => GenReadings | undefined, canRenew?: boolean): Promise<ReturnType<typeof generationsPass>>;
   act(planned: readonly PlannedAct[]): ReturnType<typeof runRenewalActs>;
+  /** The server restarts: the acts' memo, which is this process's alone, is lost (wave 352). */
+  restart(): void;
   start(source: string, uuid: string): number;
   gen(): GenRow;
 }
@@ -123,7 +128,7 @@ function fx(live = true, decide?: GenerationsDeps['decide']): Fx {
     mail: (toId, subject, body) => { mails.push(`${toId} ${subject}: ${body}`); return true; },
   }, planned);
   return {
-    s, t, logs, mails, registry, host, pass, start, act, gen: () => liveRows()[0]!,
+    s, t, logs, mails, registry, host, pass, start, act, gen: () => liveRows()[0]!, restart: () => actsMemo.clear(),
     cycle: async (readings, canRenew) => { const r = pass(readings, canRenew); if (r.live) await act(r.planned); return r; },
   };
 }
@@ -142,10 +147,10 @@ const state = (f: Fx): { state: string; shadowState: string | null } => { const 
 
 let snaps = 0;
 /** Serve the card and record a full read of it by the session's current conversation. */
-function readCard(f: Fx, at = f.t.ports.clock.wall()): void {
+function readCard(f: Fx, at = f.t.ports.clock.wall(), facts: CardFacts = SNAPSHOT_FACTS): void {
   snaps += 1;
   const id = `snap-r${snaps}`; const hash = `${'c'.repeat(60)}${String(1000 + snaps)}`;
-  if (!f.s.insertSnapshot({ id, sessionId: COORD, at, facts: snapshotFactsJson(SNAPSHOT_FACTS), hash }).ok) throw new Error('snapshot');
+  if (!f.s.insertSnapshot({ id, sessionId: COORD, at, facts: snapshotFactsJson(facts), hash }).ok) throw new Error('snapshot');
   if (!f.s.insertCardRead({ sessionId: COORD, uuid: f.registry[0]!.uuid!, snapshotId: id, hash, pages: 1, at }).ok) throw new Error('read');
 }
 /** Answer the open round with every question graded `grade`. */
@@ -362,7 +367,7 @@ describe('the renewal act, live (Task 4)', () => {
     expect(items[0]!.why).toMatch(/hibernated marker/);
   });
 
-  it('exit 7 then a resume of the old conversation: never renewed and no first prompt; the retry is not blocked (review 2149 F2)', async () => {
+  it('exit 7 then a resume of the old conversation: never renewed; the retry is not blocked (review 2149 F2)', async () => {
     const f = await atRest();
     f.host.answers = [{ kind: 'unproven' }, { kind: 'unproven' }];
     await f.cycle(() => hardCap());
@@ -376,12 +381,13 @@ describe('the renewal act, live (Task 4)', () => {
     f.start('resume', U1);
     await f.act(owed.planned);
     expect(f.host.renews).toHaveLength(2);
-    // The resume still mints, as every start does, but it is not the renewal's: no `renewed`, no first prompt.
+    // The resume still mints, as every start does, but it is not the renewal's: no `renewed`. Its `carded` generation is sent to
+    // its card at the mint all the same (wave 356, cause A: without it, only the re-nudge came, and it degraded).
     f.t.advance(PERIOD);
     await f.cycle();
     expect(f.gen()).toMatchObject({ n: 2, state: 'carded' });
     expect(f.s.db.prepare('SELECT outcome FROM continuity_generations WHERE n = 1').get()).not.toEqual({ outcome: 'renewed' });
-    expect(f.host.delivered).toEqual([]);
+    expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`]);
   });
 
   it('a try claimed and never answered reads as after the first half at the clearing deadline: degraded, not back (review 2149 F6)', async () => {
@@ -529,6 +535,173 @@ describe('the renewal act, live (Task 4)', () => {
   });
 });
 
+/** A live coordinator degraded through a wake-failed renewal: its step raised one item for this stay, and the hold-off stands. */
+async function degradedOnce(): Promise<Fx> {
+  const f = await atRest();
+  f.host.answers = [{ kind: 'wake-failed' }];
+  await f.cycle(() => hardCap());
+  f.t.advance(PERIOD);
+  await f.cycle(() => hardCap());
+  expect(f.gen()).toMatchObject({ state: 'degraded', proven: false });
+  expect(f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open).toHaveLength(1);
+  return f;
+}
+const DEGRADED_ITEMS = "SELECT state FROM operator_items WHERE title LIKE 'Renewal of lane-a-project-a (generation 1) degraded%' ORDER BY id";
+const raises = (r: { planned: readonly PlannedAct[] }): PlannedAct[] => r.planned.filter((p) => p.act.kind === 'raise-item');
+/** The hold-off runs out; the hard trigger still stands, so the generation leaves `degraded`, renews, and degrades again. */
+async function degradeAgain(f: Fx): Promise<void> {
+  f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(f.gen().id);
+  f.host.answers = [{ kind: 'wake-failed' }];
+  f.t.advance(PERIOD);
+  await f.cycle(() => hardCap());
+  expect(f.gen().state).toBe('draining');
+  f.t.advance(PERIOD);
+  await f.cycle(() => hardCap());
+  expect(f.gen()).toMatchObject({ n: 1, state: 'degraded' });
+  expect(f.host.renews).toHaveLength(2);
+}
+/** Tick and confirm one item, as the operator and the coordinator do. */
+function confirmItem(f: Fx, id: number): void {
+  const now = f.t.ports.clock.wall();
+  expect(f.s.moveItem(id, 'tick', 'operator', { answer: null }, now, { programmeHasOpenRun: true }).ok).toBe(true);
+  expect(f.s.moveItem(id, 'confirm', 'coordinator', {}, now, { programmeHasOpenRun: true }).ok).toBe(true);
+}
+
+describe('the degraded item stands for its stay in any state (wave 352, slug degraded-item-stands-for-its-stay)', () => {
+  it('(a) the operator ticks the item and the coordinator confirms it: the next pass plans no raise, and none is raised after a restart', async () => {
+    const f = await degradedOnce();
+    const id = f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id;
+    const now = f.t.ports.clock.wall();
+    expect(f.s.moveItem(id, 'tick', 'operator', { answer: null }, now, { programmeHasOpenRun: true }).ok).toBe(true);
+    expect(f.s.moveItem(id, 'confirm', 'coordinator', {}, now, { programmeHasOpenRun: true }).ok).toBe(true);
+    f.restart();
+    for (let i = 0; i < 3; i += 1) {
+      f.t.advance(PERIOD);
+      const r = f.pass();
+      expect(raises(r), `pass ${i}`).toEqual([]);
+      await f.act(r.planned);
+    }
+    expect(f.gen().state).toBe('degraded');
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }]);
+  });
+
+  it('(b) the operator dismisses the item: the next pass plans no raise, and none is raised after a restart', async () => {
+    const f = await degradedOnce();
+    const id = f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id;
+    expect(f.s.moveItem(id, 'dismiss', 'operator', {}, f.t.ports.clock.wall(), { programmeHasOpenRun: false }).ok).toBe(true);
+    f.restart();
+    for (let i = 0; i < 3; i += 1) {
+      f.t.advance(PERIOD);
+      const r = f.pass();
+      expect(raises(r), `pass ${i}`).toEqual([]);
+      await f.act(r.planned);
+    }
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'dismissed' }]);
+  });
+
+  it('(b2) an item held from the operator (the hold set here by hand) stands too: no raise after a restart', async () => {
+    const f = await degradedOnce();
+    f.s.db.prepare('UPDATE operator_items SET heldUntil = ?').run(f.t.ports.clock.wall() + 3_600_000);
+    expect(f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open).toEqual([]);
+    f.restart();
+    f.t.advance(PERIOD);
+    const r = f.pass();
+    expect(raises(r)).toEqual([]);
+    await f.act(r.planned);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'open' }]);
+  });
+
+  it('(c) control: a degraded stay whose raise was lost still raises its item on a later pass (review 2149 F3)', async () => {
+    const f = await degradedOnce();
+    // The raise was lost: no item row stands for the stay, and the process that raised it is gone.
+    f.s.db.exec('DELETE FROM operator_item_events');
+    f.s.db.exec('DELETE FROM operator_items');
+    // Items with the same title from another raiser, and from the same raiser on another programme, are not this stay's (F5).
+    f.s.db.exec("INSERT INTO programs (slug, title, createdAt, state) VALUES ('prog-b', 'Q', 1, 'active')");
+    const title = 'Renewal of lane-a-project-a (generation 1) degraded: its renewal did not complete';
+    const other = { runId: null, kind: 'do' as const, title, why: 'w', how: ['h'], options: null, neededBy: 'soon' as const, soonLabel: 'renewal',
+      secretSlot: null, operatorClass: 'O5' as const };
+    f.s.raiseItem({ ...other, program: 'prog-a', raisedBy: 'lane-b-project-a' }, f.t.ports.clock.wall(), 'ccrc');
+    f.s.raiseItem({ ...other, program: 'prog-b', raisedBy: COORD }, f.t.ports.clock.wall(), 'ccrc');
+    f.restart();
+    f.t.advance(PERIOD);
+    const r = f.pass();
+    expect(raises(r).map((p) => p.act)).toEqual([{ kind: 'raise-item', why: 'its renewal did not complete' }]);
+    await f.act(r.planned);
+    expect(f.s.db.prepare(`${DEGRADED_ITEMS.replace(' ORDER BY id', '')} AND program = 'prog-a' AND raisedBy = ? ORDER BY id`).all(COORD))
+      .toEqual([{ state: 'open' }]);
+    // Raised once: the next pass finds it standing.
+    f.t.advance(PERIOD);
+    expect(raises(f.pass())).toEqual([]);
+  });
+
+  it('(d) control: a second degradation after a hard retry raises its own new item, the first one confirmed', async () => {
+    const f = await degradedOnce();
+    confirmItem(f, f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id);
+    await degradeAgain(f);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }, { state: 'open' }]);
+  });
+
+  it('(d2) control: a second stay whose raise was lost raises its item on a later pass (review 2149 F3 for every stay; F3)', async () => {
+    const f = await degradedOnce();
+    confirmItem(f, f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id);
+    // Every raise throws while the generation degrades again. Only the step's raise reaches `raiseItem` here, so it throws once.
+    const raise = f.s.raiseItem.bind(f.s);
+    let lost = true;
+    let thrown = 0;
+    f.s.raiseItem = ((...a: Parameters<CoordStore['raiseItem']>) => {
+      if (lost) { thrown += 1; throw new Error('the raise was lost'); }
+      return raise(...a);
+    }) as CoordStore['raiseItem'];
+    await degradeAgain(f);
+    expect(thrown).toBe(1);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }]);
+    lost = false;
+    f.t.advance(PERIOD);
+    const r = f.pass();
+    expect(raises(r).map((p) => p.act)).toEqual([{ kind: 'raise-item', why: 'its renewal did not complete' }]);
+    await f.act(r.planned);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }, { state: 'open' }]);
+  });
+
+  it('(e) an earlier stay\'s item answered while the generation is degraded again covers that stay: no raise, after a restart too (F1)', async () => {
+    const f = await degradedOnce();
+    const first = f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id;
+    // The first item is still open when the generation degrades again, so it stands and the step raises nothing.
+    await degradeAgain(f);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'open' }]);
+    f.t.advance(PERIOD);
+    confirmItem(f, first);
+    for (let i = 0; i < 3; i += 1) {
+      if (i === 1) f.restart();
+      f.t.advance(PERIOD);
+      const r = f.pass();
+      expect(raises(r), `pass ${i}`).toEqual([]);
+      await f.act(r.planned);
+    }
+    expect(f.gen().state).toBe('degraded');
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }]);
+  });
+
+  it('(f) the act asks the store itself: a raise planned before the stay\'s item was confirmed raises no second one after a restart (F2)', async () => {
+    const f = await degradedOnce();
+    // A raise planned for this stay while no item stood for it (its first raise lost), kept, then acted on.
+    f.s.db.exec('DELETE FROM operator_item_events');
+    f.s.db.exec('DELETE FROM operator_items');
+    f.restart();
+    f.t.advance(PERIOD);
+    const planned = raises(f.pass());
+    expect(planned).toHaveLength(1);
+    await f.act(planned);
+    confirmItem(f, f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id);
+    // A restart loses the memo of that raise; the same planned raise reaches the act again, and the store's answer stops it.
+    f.restart();
+    const r = await f.act(planned);
+    expect(r).toMatchObject({ raised: 0, skipped: 1 });
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }]);
+  });
+});
+
 describe('the renewal act, shadow (Task 4; Review Focus 3)', () => {
   it('a soft due fed in shadow spends nothing of the live soft budget (review 2149 F14)', async () => {
     const f = await atRest(false, { softRenewalMay: () => ({ start: true }) });
@@ -581,6 +754,62 @@ describe('the renewal mails by role (Overlord W1 door process B1: RENEWAL_MAIL_O
     expect(mails.slice(0, 2).join('\n')).not.toContain('ccrc-api');
     expect(OVERLORD_HANDOVER_BODY).toContain('note handover door');
     expect(OVERLORD_SPOT_PROBE_BODY).toContain('probe door');
+  });
+});
+
+describe('the start round notice (wave 350, the start probe race)', () => {
+  it('mails the role\'s probe notice once per round: a second plan for the same round is skipped, another round is mailed', async () => {
+    const mails: string[] = [];
+    const target = (sessionId: string, role: 'overlord' | 'coordinator') =>
+      ({ genId: 1, identity: sessionId, sessionId, role, n: 2, startId: 3, cls: null, episode: 0 }) as never;
+    const logs: string[] = [];
+    const memo = new Set<string>();
+    const deps = { coord: {} as never, host: {} as never, mail: (to: string, subject: string, body: string) => { mails.push(`${to} ${subject}: ${body}`); return true; },
+      now: () => 0, log: (l: string) => logs.push(l), memo };
+    const first = await runRenewalActs(deps, [
+      { target: target(COORD, 'coordinator'), act: { kind: 'start-probe', roundId: 'r-1' } },
+      { target: target('lane-a-overlord', 'overlord'), act: { kind: 'start-probe', roundId: 'r-2' } },
+    ]);
+    const again = await runRenewalActs(deps, [
+      { target: target(COORD, 'coordinator'), act: { kind: 'start-probe', roundId: 'r-1' } },
+      { target: target(COORD, 'coordinator'), act: { kind: 'start-probe', roundId: 'r-3' } },
+    ]);
+    expect(logs).toEqual([]);
+    expect([first.mailed, again.mailed, again.skipped]).toEqual([2, 1, 1]);
+    expect(mails).toEqual([
+      `${COORD} ${SPOT_PROBE_SUBJECT}: ${SPOT_PROBE_BODY}`, `lane-a-overlord ${SPOT_PROBE_SUBJECT}: ${OVERLORD_SPOT_PROBE_BODY}`,
+      `${COORD} ${SPOT_PROBE_SUBJECT}: ${SPOT_PROBE_BODY}`,
+    ]);
+  });
+
+  it('a notice one is still outstanding for is not queued again, and the round is not mailed later either', async () => {
+    let asked = 0;
+    const memo = new Set<string>();
+    const target = { genId: 1, identity: COORD, sessionId: COORD, role: 'coordinator', n: 2, startId: 3, cls: null, episode: 0 } as never;
+    // `false`: the mail store holds one outstanding (the earlier notice, still undelivered), which says the same.
+    const deps = { coord: {} as never, host: {} as never, mail: () => { asked += 1; return false; }, now: () => 0, log: () => undefined, memo };
+    const r = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }, { target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([r.mailed, r.skipped, asked]).toEqual([0, 2, 1]);
+  });
+
+  it('a notice whose mail throws is not remembered: the act is logged failed, and the next pass sends it (review 5311 F3)', async () => {
+    let calls = 0;
+    const mails: string[] = [];
+    const logs: string[] = [];
+    const memo = new Set<string>();
+    const target = { genId: 1, identity: COORD, sessionId: COORD, role: 'coordinator', n: 2, startId: 3, cls: null, episode: 0 } as never;
+    // Pass 1's mail write throws (another writer holds the database); pass 2's is queued.
+    const deps = { coord: {} as never, host: {} as never, now: () => 0, log: (l: string) => logs.push(l), memo,
+      mail: (to: string, subject: string) => { calls += 1; if (calls === 1) throw new Error('database is locked'); mails.push(`${to} ${subject}`); return true; } };
+    const pass1 = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([pass1.mailed, pass1.failed, pass1.skipped]).toEqual([0, 1, 0]);
+    expect(logs).toEqual([`ccrc-server: renewal: start-probe for ${COORD} n=2 failed: database is locked`]);
+    const pass2 = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([pass2.mailed, pass2.failed, pass2.skipped]).toEqual([1, 0, 0]);
+    expect(mails).toEqual([`${COORD} ${SPOT_PROBE_SUBJECT}`]);
+    // Sent once, it is remembered: a third pass is skipped.
+    const pass3 = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([pass3.mailed, pass3.skipped, calls]).toEqual([0, 1, 2]);
   });
 });
 
@@ -777,5 +1006,347 @@ describe('runOverlordAttempt: the deadline sweep\'s acting side (designation B, 
     const odd = portOf({ expire: async () => { throw 'a bare string'; } });
     expect(await go(odd, { kind: 'expire', sessionId: SESSION, outcome: 'deadline-passed' }))
       .toEqual(['ccrc-server: overlord attempt: expire failed: a bare string']);
+  });
+});
+
+// ---- Wave 356, the renewal degrade recurrence: one case per cause, each from its generation's recorded order, and the late
+// proof's edge out of `degraded`.
+
+/** Readings that carry the session's process start (the clearing re-measure's fact), over `hardCap`. */
+/** A clearing generation's readings: its process start, and the registry's hibernated marker (measured absent unless given). */
+const withProcess = (startedAt: number | null, drain: DrainRead = HELD,
+  hibernatedAt: GenReadings['hibernatedAt'] = { kind: 'measured', value: null }): GenReadings => ({ ...hardCap(drain), processStartedAt: startedAt, hibernatedAt });
+const ITEMS_OF = (n: number): string => `SELECT id, state FROM operator_items WHERE title LIKE 'Renewal of lane-a-project-a (generation ${n}) degraded%' ORDER BY id`;
+
+/** A hard renewal of n=1 whose fresh conversation starts and mints n=2 at `carded`, and never reads its card before the
+ *  deadline: degraded with its item (the 1048 shape, read half done but late). */
+async function cardedThenDegraded(): Promise<Fx> {
+  const f = await atRest();
+  await f.cycle(() => hardCap());
+  f.t.advance(PERIOD);
+  await f.cycle(() => hardCap());
+  f.t.advance(PERIOD);
+  await f.cycle();
+  const carded = f.gen();
+  expect(carded).toMatchObject({ n: 2, state: 'carded' });
+  f.t.advance(carded.deadlineAt! - f.t.ports.clock.wall());
+  await f.cycle();
+  expect(f.gen()).toMatchObject({ n: 2, state: 'degraded', proven: false });
+  expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+  return f;
+}
+
+/** The late proof: the session reads its current card in the stay, the start round opens, and the session answers it. */
+async function proveLate(f: Fx, grade: 'pass' | 'fail'): Promise<void> {
+  f.t.advance(PERIOD);
+  readCard(f);
+  f.t.advance(1_000);
+  const opened = await f.cycle();
+  const round = f.s.openProbeRound(COORD);
+  expect(round.ok && round.rows.length > 0 && round.rows.every((q) => q.kind === 'start')).toBe(true);
+  expect(opened.planned.filter((p) => p.act.kind === 'start-probe')).toEqual([]);
+  answer(f, grade);
+  f.t.advance(1_000);
+  await f.cycle();
+}
+
+describe('wave 356, cause A: every live mint has its first prompt, not only a renewed one (1048, 1023)', () => {
+  it('a start nobody renewed (a swap\'s resume of the same conversation) is sent to its card at the mint, not first at the nudge point', async () => {
+    const f = await atRest();
+    // The recorded order: the swap moved the session and resumed its conversation; no renewal was walking.
+    f.start('resume', U1);
+    await f.cycle();
+    expect(f.gen()).toMatchObject({ n: 2, state: 'carded' });
+    expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`]);
+    // The re-nudge still comes once, at its nudge point.
+    f.t.advance(f.gen().enteredAt + CARDED_NUDGE_AT_MS - f.t.ports.clock.wall());
+    await f.cycle();
+    expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`, `${COORD}: renewal-first-prompt`]);
+  });
+
+  it('a fresh start nobody renewed is sent to its card at the mint too', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    await f.cycle();
+    expect(f.gen()).toMatchObject({ n: 2, state: 'carded' });
+    expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`]);
+  });
+
+  it('a coordinator\'s first generation (minted after its run opened) is sent to its card at the mint', async () => {
+    const f = fx();
+    f.s.db.exec('DELETE FROM runs');
+    f.start('startup', U1);
+    await f.cycle();
+    expect(f.s.liveGenerations()).toMatchObject({ ok: true, rows: [] });
+    f.s.db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind) VALUES ('prog-a', 1, 2, 'project-a', 'working', ?, 1, 'work')").run(COORD);
+    f.t.advance(PERIOD);
+    await f.cycle();
+    expect(f.gen()).toMatchObject({ n: 1, state: 'carded' });
+    expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`]);
+  });
+
+  it('a shadow pass mints and prompts nobody', async () => {
+    const f = fx(false);
+    f.start('startup', U1);
+    const r = await f.cycle();
+    expect(r.planned.filter((p) => p.act.kind === 'first-prompt')).toEqual([]);
+    expect(f.host.delivered).toEqual([]);
+  });
+});
+
+describe('wave 356, cause B: a lost answer re-measured at the clearing deadline (1046)', () => {
+  /** The recorded order: a soft renewal, its handover not fresh (checkpointed's full 60 s), then every try's answer lost. */
+  async function softClearingLost(): Promise<{ f: Fx; episode: number }> {
+    const f = await atRest();
+    const g = f.gen();
+    f.host.answers = Array.from({ length: 10 }, () => ({ kind: 'unreachable', detail: 'link down' }) as RenewResult);
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(STATE_DEADLINE_S.checkpointed * 1000);
+    await f.cycle(() => hardCap(HELD));
+    const clearing = f.gen();
+    expect(clearing.state).toBe('clearing');
+    return { f, episode: clearing.enteredAt };
+  }
+  const toDeadline = async (f: Fx, startedAt: number | null, hibernatedAt?: GenReadings['hibernatedAt']): Promise<void> => {
+    for (let i = 0; i < 8 && f.gen().state === 'clearing'; i += 1) { f.t.advance(PERIOD); await f.cycle(() => withProcess(startedAt, HELD, hibernatedAt)); }
+  };
+
+  it('fix round 1 (F1): a roll ccd stopped part-way (its hibernated marker written in the episode, the old process still running) degrades with its item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - 3_600_000, { kind: 'measured', value: episode + 10_000 });
+    expect(f.gen()).toMatchObject({ n: 1, state: 'degraded', proven: false });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+  });
+
+  it('fix round 1 (F1), control: a hibernated marker from before the episode is an earlier sleep: the kept process is back to active, no item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - 3_600_000, { kind: 'measured', value: episode - 3_000_000 });
+    expect(f.gen()).toMatchObject({ n: 1, state: 'active', proven: true, hostEnded: false });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([]);
+  });
+
+  it('fix round 2 (F4): a hibernated marker at exactly one lane period before the episode is the margin\'s, so the roll began: degraded with its item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - 3_600_000, { kind: 'measured', value: episode - RENEWAL_LANE_PERIOD_MS });
+    expect(f.gen()).toMatchObject({ n: 1, state: 'degraded', proven: false });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+  });
+
+  it('fix round 1 (F1), control: a hibernated marker that could not be measured proves nothing: degraded with its item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - 3_600_000, { kind: 'unmeasured', why: 'no registry row' });
+    expect(f.gen()).toMatchObject({ state: 'degraded' });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toHaveLength(1);
+  });
+
+  it('the process that ran before clearing still runs at the deadline: back to active with a hold-off, and no item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - 3_600_000);
+    expect(f.gen()).toMatchObject({ n: 1, state: 'active', proven: true, hostEnded: false });
+    expect(f.gen().holdOffUntilObservedMs).toBe(f.gen().observed.ms + HOLD_OFF_MS);
+    expect(f.host.renews.length).toBeGreaterThan(1);
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([]);
+  });
+
+  it('control: a process started after the episode began (a fresh one) still degrades with its item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode + 5_000);
+    expect(f.gen()).toMatchObject({ n: 1, state: 'degraded', proven: false });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+  });
+
+  it('control: a process start that could not be measured proves nothing: degraded with its item', async () => {
+    const { f } = await softClearingLost();
+    await toDeadline(f, null);
+    expect(f.gen()).toMatchObject({ state: 'degraded' });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toHaveLength(1);
+  });
+
+  it('control: a process younger than one lane period at the episode\'s start is not read as the old one', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - PERIOD + 1);
+    expect(f.gen()).toMatchObject({ state: 'degraded' });
+  });
+
+  it('a try claimed and never answered, the old process still running: back, not degraded (the unknown half re-measured)', async () => {
+    const f = await atRest();
+    await f.cycle(() => hardCap());
+    f.t.advance(PERIOD);
+    const r = f.pass(() => hardCap());
+    expect(r.planned.map((p) => p.act)).toEqual([{ kind: 'renew', try: 1 }]);
+    const g = f.gen();
+    expect(f.s.claimRenewCall({ generationId: g.id, episode: g.enteredAt, try: 1 }, f.t.ports.clock.wall())).toEqual({ ok: true, claimed: true });
+    f.t.advance(g.deadlineAt! - f.t.ports.clock.wall());
+    await f.cycle(() => withProcess(g.enteredAt - 3_600_000));
+    expect(f.gen()).toMatchObject({ state: 'active', proven: true });
+  });
+
+  it('the gather reads the process start and the hibernated marker of a clearing generation', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const { f } = await softClearingLost();
+    const asked: string[] = [];
+    const ports = {
+      usage: async () => usage(1, 10), eventsStamp: async () => ({ ok: false, reason: 'absent' }) as never,
+      journalStamp: async () => ({ ok: false, reason: 'absent' }) as never, compactions: async () => ({ kind: 'absent' }) as never,
+      turnMark: async () => ({ ok: false, reason: 'absent' }) as never,
+      processStartedAt: async (id: string) => { asked.push(id); return 1234; }, release: async () => ({ kind: 'none' }) as never,
+      hibernatedAt: async (id: string) => { asked.push(`sleep:${id}`); return { kind: 'measured', value: 5678 } as const; },
+    };
+    const got = await gatherGenerationReadings(f.s, ports, new Map());
+    expect(asked).toEqual([COORD, `sleep:${COORD}`]);
+    expect(got.get(f.gen().id)?.processStartedAt).toBe(1234);
+    expect(got.get(f.gen().id)?.hibernatedAt).toEqual({ kind: 'measured', value: 5678 });
+    // A gather with no marker port reads the marker as unmeasured, which feeds nothing.
+    const bare = await gatherGenerationReadings(f.s, { ...ports, hibernatedAt: undefined }, new Map());
+    expect(bare.get(f.gen().id)?.hibernatedAt).toEqual({ kind: 'unmeasured', why: 'hibernated marker not read' });
+  });
+});
+
+describe('wave 356, the late proof: a degraded generation that proves itself leaves degraded and settles its open item', () => {
+  it('a late card read and a late passed start round: active and proven, the item settled once with the proof in words', async () => {
+    const f = await cardedThenDegraded();
+    await proveLate(f, 'pass');
+    expect(f.gen()).toMatchObject({ n: 2, state: 'active', proven: true });
+    const items = f.s.db.prepare(ITEMS_OF(2)).all() as { id: number; state: string }[];
+    expect(items).toEqual([{ id: expect.any(Number), state: 'done' }]);
+    const ev = f.s.db.prepare("SELECT act, actor, note FROM operator_item_events WHERE itemId = ? AND act = 'settle'").all(items[0]!.id);
+    expect(ev).toEqual([{ act: 'settle', actor: 'ccrc', note: expect.stringMatching(/proved the session itself after the renewal degraded: its conversation read its current card by .* and passed a start round at /) }]);
+    expect(f.logs.some((l) => /n=2: it proved itself late, so item \d+ was settled/.test(l))).toBe(true);
+    // Settled once: later passes settle and raise nothing.
+    for (let i = 0; i < 3; i += 1) { f.t.advance(PERIOD); await f.cycle(); }
+    expect(f.s.db.prepare("SELECT COUNT(*) AS c FROM operator_item_events WHERE act = 'settle'").get()).toEqual({ c: 1 });
+    expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id: items[0]!.id, state: 'done' }]);
+  });
+
+  it('the start round of the stay is announced a lane period after it opened, once', async () => {
+    const f = await cardedThenDegraded();
+    f.t.advance(PERIOD);
+    readCard(f);
+    f.t.advance(1_000);
+    await f.cycle();
+    f.t.advance(PERIOD);
+    const r = await f.cycle();
+    expect(r.planned.filter((p) => p.act.kind === 'start-probe')).toHaveLength(1);
+    expect(f.mails.filter((m) => m.startsWith(`${COORD} ${SPOT_PROBE_SUBJECT}: `))).toHaveLength(1);
+  });
+
+  it('the same proof with the item ticked by the operator settles nothing: the item stays checking, the generation is active', async () => {
+    const f = await cardedThenDegraded();
+    const [{ id }] = f.s.db.prepare(ITEMS_OF(2)).all() as { id: number }[];
+    expect(f.s.moveItem(id!, 'tick', 'operator', { answer: null }, f.t.ports.clock.wall(), { programmeHasOpenRun: true }).ok).toBe(true);
+    await proveLate(f, 'pass');
+    expect(f.gen()).toMatchObject({ state: 'active', proven: true });
+    expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id, state: 'checking' }]);
+    expect(f.s.db.prepare("SELECT COUNT(*) AS c FROM operator_item_events WHERE act = 'settle'").get()).toEqual({ c: 0 });
+  });
+
+  it('a dismissed item and a confirmed one are left as they are', async () => {
+    for (const close of ['dismiss', 'confirm'] as const) {
+      const f = await cardedThenDegraded();
+      const [{ id }] = f.s.db.prepare(ITEMS_OF(2)).all() as { id: number }[];
+      const now = f.t.ports.clock.wall();
+      if (close === 'dismiss') expect(f.s.moveItem(id!, 'dismiss', 'operator', {}, now, { programmeHasOpenRun: false }).ok).toBe(true);
+      else confirmItem(f, id!);
+      await proveLate(f, 'pass');
+      expect(f.gen().state, close).toBe('active');
+      expect(f.s.db.prepare(ITEMS_OF(2)).all(), close).toEqual([{ id, state: close === 'dismiss' ? 'dismissed' : 'done' }]);
+      expect(f.s.db.prepare("SELECT COUNT(*) AS c FROM operator_item_events WHERE act = 'settle'").get(), close).toEqual({ c: 0 });
+      // Fix round 1 (m2): a settle that finds no open item says where it looked.
+      expect(f.logs.some((l) => l.includes('it proved itself late; programme prog-a holds no open item titled "Renewal of lane-a-project-a (generation 2) degraded…", so nothing was settled')), close).toBe(true);
+    }
+  });
+
+  it('exit 6\'s "stopped its unit" item is never settled', async () => {
+    const f = await cardedThenDegraded();
+    const unit = 'Renewal of lane-a-project-a (generation 2) stopped its unit: ccd could not end the conversation';
+    f.s.raiseItem({ program: 'prog-a', runId: null, raisedBy: COORD, kind: 'do', title: unit, why: 'w', how: ['h'], options: null,
+      neededBy: 'soon', soonLabel: 'renewal', secretSlot: null, operatorClass: 'O5' }, f.t.ports.clock.wall(), 'ccrc');
+    await proveLate(f, 'pass');
+    expect(f.gen().state).toBe('active');
+    expect(f.s.db.prepare('SELECT state FROM operator_items WHERE title = ?').all(unit)).toEqual([{ state: 'open' }]);
+    expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id: expect.any(Number), state: 'done' }]);
+  });
+
+  it('a generation that never proves itself keeps its item: a failed late round leaves it degraded, and a card read alone proves nothing', async () => {
+    const f = await cardedThenDegraded();
+    await proveLate(f, 'fail');
+    expect(f.gen()).toMatchObject({ state: 'degraded', proven: false });
+    expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+    // No new round opens until the card is read again after the failed one was answered.
+    for (let i = 0; i < 3; i += 1) { f.t.advance(PERIOD); await f.cycle(); }
+    expect(f.s.openProbeRound(COORD)).toMatchObject({ ok: true, rows: [] });
+    expect(f.gen().state).toBe('degraded');
+    // A read again opens one more, and its pass proves it.
+    await proveLate(f, 'pass');
+    expect(f.gen()).toMatchObject({ state: 'active', proven: true });
+  });
+
+  it('a card read before the stay opens no round: only a read made while degraded proves it late', async () => {
+    const f = await atRest();
+    // The conversation read its card while it worked, then a renewal degraded it with that read still its newest.
+    readCard(f);
+    f.t.advance(PERIOD);
+    f.host.answers = [{ kind: 'wake-failed' }];
+    await f.cycle(() => hardCap());
+    f.t.advance(PERIOD);
+    await f.cycle(() => hardCap());
+    expect(f.gen()).toMatchObject({ n: 1, state: 'degraded' });
+    for (let i = 0; i < 3; i += 1) { f.t.advance(PERIOD); await f.cycle(() => hardCap(HELD)); }
+    expect(f.s.openProbeRound(COORD)).toMatchObject({ ok: true, rows: [] });
+    expect(f.gen().state).toBe('degraded');
+  });
+
+  // Fix round 1 (F7 b). LI: the late round's empty-compose path, fed with its proof (mutant LI, `startPassedEvent(eff.state,
+  // undefined)` there, leaves the generation degraded). LJ: only a read of the CURRENT card opens the late round (mutant LJ,
+  // `cardReadCurrent: true`, opens one over a superseded read).
+  it('LI: a late card with nothing to ask over a measured snapshot proves the stay on the read\'s pass: active, the item settled', async () => {
+    const f = await cardedThenDegraded();
+    f.t.advance(PERIOD);
+    readCard(f, f.t.ports.clock.wall(), { ...SNAPSHOT_FACTS, runs: { kind: 'read', value: [] }, itemsRaised: { kind: 'read', value: [] } });
+    f.t.advance(1_000);
+    await f.cycle();
+    expect(f.gen()).toMatchObject({ n: 2, state: 'active', proven: true });
+    expect(f.s.openProbeRound(COORD)).toMatchObject({ ok: true, rows: [] });
+    expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id: expect.any(Number), state: 'done' }]);
+    expect(f.logs.some((l) => /n=2: it proved itself late, so item \d+ was settled/.test(l))).toBe(true);
+  });
+
+  it('LJ: a read in the stay of a card that a newer one replaced opens no round: degraded with its item', async () => {
+    const f = await cardedThenDegraded();
+    f.t.advance(PERIOD);
+    const at = f.t.ports.clock.wall();
+    const facts = snapshotFactsJson(SNAPSHOT_FACTS);
+    const older = { id: 'snap-lj-older', hash: `${'d'.repeat(60)}0001` };
+    const newer = { id: 'snap-lj-newer', hash: `${'d'.repeat(60)}0002` };
+    expect(f.s.insertSnapshot({ id: older.id, sessionId: COORD, at, facts, hash: older.hash }).ok).toBe(true);
+    expect(f.s.insertSnapshot({ id: newer.id, sessionId: COORD, at: at + 1, facts, hash: newer.hash }).ok).toBe(true);
+    expect(f.s.insertCardRead({ sessionId: COORD, uuid: f.registry[0]!.uuid!, snapshotId: older.id, hash: older.hash, pages: 1, at: at + 2 }).ok).toBe(true);
+    for (let i = 0; i < 3; i += 1) { f.t.advance(PERIOD); await f.cycle(); }
+    expect(f.s.openProbeRound(COORD)).toMatchObject({ ok: true, rows: [] });
+    expect(f.gen()).toMatchObject({ n: 2, state: 'degraded' });
+    expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+  });
+
+  it('no card read in the stay opens no round: the generation stays degraded with its item', async () => {
+    const f = await cardedThenDegraded();
+    for (let i = 0; i < 4; i += 1) { f.t.advance(PERIOD); await f.cycle(); }
+    expect(f.s.openProbeRound(COORD)).toMatchObject({ ok: true, rows: [] });
+    expect(f.gen().state).toBe('degraded');
+    expect(f.s.db.prepare(ITEMS_OF(2)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+  });
+
+  it('a settled item still stands for its stay (renewalItemStanding, the one decider): a later pass in that stay raises nothing', async () => {
+    const f = await cardedThenDegraded();
+    const stay = f.gen().enteredAt;
+    const g = f.gen();
+    await proveLate(f, 'pass');
+    const prefix = renewalItemPrefix(COORD, 2);
+    expect(renewalItemStanding(f.s.itemsTitledFrom('prog-a', COORD, prefix), prefix, stay)).toBe(true);
+    // A pass that still reads the stay (the generation put back into it by hand): no raise is planned for it.
+    f.s.db.prepare("UPDATE continuity_generations SET state = 'degraded', enteredAt = ? WHERE id = ?").run(stay, g.id);
+    f.t.advance(PERIOD);
+    expect(raises(f.pass())).toEqual([]);
   });
 });

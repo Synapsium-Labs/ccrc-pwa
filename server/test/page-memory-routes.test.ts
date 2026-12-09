@@ -691,12 +691,12 @@ describe('page memory doors over the real composition', () => {
     });
     try {
       // CONTROL (review 5105's F4): the masker is armed. A value holding the first held secret is refused with the secret word,
-      // so the case below cannot pass on a masker that alters nothing.
+      // so the case below cannot pass on a masker that alters nothing. (A save's answer carries keys and words, never a value,
+      // so no line here reads it for the secret: one did, and stayed green with the write's probe switched off.)
       const armed = await go(rig, 'PUT', `${PM}?${PQ()}`, { payload: batch(9, DEFAULT_PLACE, [set('control', `before ${SECRETS[0]} after`)]) });
       expect({ status: armed.status, results: armed.json.results }).toStrictEqual({
         status: 200, results: [{ key: 'control', ok: false, why: 'looks-secret' }],
       });
-      expect(armed.text).not.toContain(SECRETS[0]);
       // 2 800 runs of 20 bytes, none a held secret, each followed by a space: 58 800 bytes of text, about 64 KB of JSON.
       const runs = (seed: number): string => Array.from({ length: 2_800 }, (_, i) => (seed * 10_000 + i).toString(36).padStart(20, 'm')).join(' ');
       const values = [1, 2, 3, 4].map(runs);

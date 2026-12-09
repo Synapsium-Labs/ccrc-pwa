@@ -481,6 +481,40 @@ export function probeScheduleCases(m: ProbeScheduleModule): Record<string, Suite
       const failed = DONE('r1', 'start', 'failed', { answeredAt: 5000 });
       expect(opens({ state: 'probing', probeRounds: 1, rounds: [failed, OPENR('s1', 'spot')], cardReadAt: M(9000) })).toBeNull();
     },
+    // ---- degraded (wave 356, the late proof)
+    'degraded, a read of the current card in the stay opens a start round; a read before the stay, of another card, or none opens none': () => {
+      const stay = { state: 'degraded' as const, degradedSince: 5_000 };
+      expect(go({ ...stay, cardReadAt: M(5_000), cardReadCurrent: true })).toMatchObject({ feed: null, open: { kind: 'start', depthTokens: null, supersedes: null } });
+      expect(opens({ ...stay, cardReadAt: M(4_999), cardReadCurrent: true })).toBeNull();
+      expect(opens({ ...stay, cardReadAt: M(6_000), cardReadCurrent: false })).toBeNull();
+      expect(opens({ ...stay, cardReadAt: M(6_000) })).toBeNull();
+      expect(opens({ ...stay, cardReadAt: M(null), cardReadCurrent: true })).toBeNull();
+      expect(opens({ ...stay, cardReadAt: { kind: 'unmeasured', why: 'x' }, cardReadCurrent: true })).toBeNull();
+      expect(opens({ state: 'degraded', cardReadAt: M(6_000), cardReadCurrent: true })).toBeNull();
+    },
+    'degraded, a start round of the stay that passed feeds passed with its proof; one before the stay counts for nothing': () => {
+      const stay = { state: 'degraded' as const, degradedSince: 5_000, cardReadAt: M(6_000), cardReadCurrent: true };
+      expect(go({ ...stay, rounds: [DONE('r1', 'start', 'passed', { askedAt: 6_500, answeredAt: 7_000 })] }))
+        .toMatchObject({ feed: { passed: true, lateProof: { readAt: 6_000, passedAt: 7_000 } }, open: null });
+      // A read again after the round was asked: the proof names the round's ask, the latest the read it followed can be.
+      expect(go({ ...stay, cardReadAt: M(9_000), rounds: [DONE('r1', 'start', 'passed', { askedAt: 6_500, answeredAt: 7_000 })] }).feed)
+        .toEqual({ passed: true, lateProof: { readAt: 6_500, passedAt: 7_000 } });
+      expect(go({ ...stay, rounds: [DONE('r0', 'start', 'passed', { askedAt: 4_000, answeredAt: 4_500 })] }))
+        .toMatchObject({ feed: null, open: { kind: 'start' } });
+    },
+    'degraded, a failed round feeds nothing, and the next opens only after the card is read again after it was answered': () => {
+      const failed = DONE('r1', 'start', 'failed', { askedAt: 6_500, answeredAt: 7_000 });
+      const stay = { state: 'degraded' as const, degradedSince: 5_000, cardReadCurrent: true, rounds: [failed] };
+      expect(go({ ...stay, cardReadAt: M(6_000) })).toMatchObject({ feed: null, open: null });
+      expect(go({ ...stay, cardReadAt: M(7_000) })).toMatchObject({ feed: null, open: null });
+      expect(go({ ...stay, cardReadAt: M(7_001) })).toMatchObject({ feed: null, open: { kind: 'start' } });
+    },
+    'degraded, a round still open or graded unmeasured feeds nothing and opens nothing': () => {
+      const stay = { state: 'degraded' as const, degradedSince: 5_000, cardReadAt: M(9_000), cardReadCurrent: true };
+      expect(go({ ...stay, rounds: [round('r1', 'start', { askedAt: 6_500, answeredAt: null, verdict: null })] })).toMatchObject({ feed: null, open: null });
+      expect(go({ ...stay, rounds: [DONE('r1', 'start', 'unmeasured', { askedAt: 6_500, answeredAt: 7_000 })] })).toMatchObject({ feed: null, open: null });
+      expect(go({ ...stay, rounds: [OPENR('s1', 'spot')] })).toMatchObject({ feed: null, open: null });
+    },
     // ---- active
     'active, a compaction since the window opens a compaction round at the depth it reads': () => {
       expect(opens({ compactionsSince: M(1) })).toEqual({ kind: 'compaction', depthTokens: 0, supersedes: null });
@@ -757,6 +791,12 @@ export function roundSnapshotOfCases(m: ProbeScheduleModule): Record<string, Sui
       expect(m.roundSnapshotOf('spot', 'snap-1', M('snap-2'))).toEqual(M(null));
       expect(m.roundSnapshotOf('start', 'snap-1', M('snap-2'))).toEqual(M('snap-1'));
       expect(m.roundSnapshotOf('start', 'snap-1', NOPE)).toEqual(M('snap-1'));
+    },
+    'a degraded generation\'s late start round is drawn from the newest read, the card read in its stay (wave 356)': () => {
+      expect(m.roundSnapshotOf('start', null, M('snap-2'), true)).toEqual(M('snap-2'));
+      expect(m.roundSnapshotOf('start', 'snap-1', M('snap-2'), true)).toEqual(M('snap-2'));
+      expect(m.roundSnapshotOf('start', 'snap-1', NOPE, true)).toEqual(NOPE);
+      expect(m.roundSnapshotOf('start', 'snap-1', M('snap-2'), false)).toEqual(M('snap-1'));
     },
     'a compaction round is drawn from the newest snapshot the conversation read (review 2063 F2)': () => {
       expect(m.roundSnapshotOf('compaction', 'snap-1', M('snap-2'))).toEqual(M('snap-2'));
@@ -1098,9 +1138,9 @@ const SCHEDULE_SET: MutantSet<ProbeScheduleModule> = {
   modulePath: SCHEDULE,
   mutants: [
     { id: 'C1 an unmeasured verdict fed as a failure', old: "target.verdict === 'passed' || target.verdict === 'failed'", new: 'target.verdict !== null' },
-    { id: 'C2 the second start round without a re-read', old: '(prev?.answeredAt != null && reReadAfter(i.cardReadAt, prev.answeredAt))', new: 'prev?.answeredAt != null' },
-    { id: 'C3 a round opened while one is open (probing)', old: 'if (isOpen) return none;', new: '' },
-    { id: 'C4 the first start round as target', old: 'starts[i.probeRounds]', new: 'starts[0]' },
+    { id: 'C2 the second start round without a re-read', old: '(prev?.answeredAt != null && reReadAfter(cardReadAt, prev.answeredAt))', new: 'prev?.answeredAt != null' },
+    { id: 'C3 a round opened while one is open (probing)', old: ' || rounds.some((r) => r.answeredAt === null)) return false;', new: ') return false;' },
+    { id: 'C4 the first start round as target', old: "(r) => r.kind === 'start')[i.probeRounds]", new: "(r) => r.kind === 'start')[0]" },
     { id: 'C5 a re-read in the same millisecond', old: 'card.value > at', new: 'card.value >= at' },
     { id: 'C6 a spot round on a busy session', old: '|| !i.idle.value ||', new: '||' },
     { id: 'C7 the delta read as a 50k bucket', old: 'depth - baseline >= SPOT_PROBE_EVERY_TOKENS', new: 'Math.floor(depth / SPOT_PROBE_EVERY_TOKENS) > Math.floor(baseline / SPOT_PROBE_EVERY_TOKENS)' },
@@ -1114,7 +1154,7 @@ const SCHEDULE_SET: MutantSet<ProbeScheduleModule> = {
     { id: 'C15 any compaction round asks for a re-read', old: "lastComp?.verdict === 'failed' &&", new: 'lastComp !== undefined &&' },
     { id: 'C16 the first mark sets the baseline', old: 'marks[marks.length - 1]!.depthTokens', new: 'marks[0]!.depthTokens' },
     { id: 'C17 a spot round without its depth', old: "open: { kind: 'spot', depthTokens: depth,", new: "open: { kind: 'spot', depthTokens: null," },
-    { id: 'C18 the first round never opens at zero failures', old: 'i.probeRounds === 0 ||', new: 'false ||' },
+    { id: 'C18 the first round never opens at zero failures', old: 'probeRounds === 0 ||', new: 'false ||' },
     { id: 'C19 a fed failure reads as passed', old: "passed: target.verdict === 'passed'", new: 'passed: true' },
     { id: 'C20 an open spot round opens another spot round', old: 'if (openRound !== undefined || i.idle', new: 'if (i.idle' },
     { id: 'C21 a compaction does not reset the baseline', old: "r.kind === 'spot' || r.kind === 'compaction'", new: "r.kind === 'spot'" },
@@ -1131,7 +1171,15 @@ const SCHEDULE_SET: MutantSet<ProbeScheduleModule> = {
     { id: 'C35 in flight not passed on (review 2103 F2)', old: 'ctxSinceCompaction(i.ctx, i.compactedAt, i.compactionInFlight)', new: "ctxSinceCompaction(i.ctx, i.compactedAt, { kind: 'measured', value: false })" },
     { id: 'C31 a stalled flag stalls any round', old: 'if (compactionDue && !i.compactionStalled) return compaction;', new: 'if (i.compactionStalled) return none;\n  if (compactionDue) return compaction;' },
     { id: 'C25 a start round counts as a mark', old: "r.kind === 'spot' || r.kind === 'compaction'", new: 'true' },
-    { id: 'C26 spot rounds opened in probing', old: "    if (isOpen) return none;\n", new: "    if (isOpen && i.rounds.some((r) => r.answeredAt === null && r.kind !== 'spot')) return none;\n" },
+    // Wave 356, the late proof.
+    { id: 'C36 no late proof', old: "  if (i.state === 'degraded') return lateProofSchedule(i, none);\n", new: '' },
+    { id: 'C37 a read before the stay opens the late round', old: 'read.value >= since && i.cardReadCurrent', new: 'i.cardReadCurrent' },
+    { id: 'C38 a read of another card opens it', old: ' && i.cardReadCurrent === true ? read.value', new: ' ? read.value' },
+    { id: 'C39 a round before the stay counts', old: "r.kind === 'start' && r.askedAt >= since", new: "r.kind === 'start'" },
+    { id: 'C40 a failed late round fed as passed', old: "last.verdict === 'passed') {", new: "last.verdict !== null) {" },
+    { id: 'C41 a late round again without a re-read', old: " || !(readAt > last.answeredAt!))) return none;", new: ')) return none;' },
+    { id: 'C42 a late round opened while one is open', old: "if (readAt === null || i.rounds.some((r) => r.answeredAt === null)) return none;", new: 'if (readAt === null) return none;' },
+    { id: 'C26 spot rounds opened in probing', old: ' || rounds.some((r) => r.answeredAt === null)) return false;', new: " || rounds.some((r) => r.answeredAt === null && r.kind !== 'spot')) return false;" },
   ],
   suite: probeScheduleCases,
 };
@@ -1154,7 +1202,8 @@ const ROUND_SNAPSHOT_SET: MutantSet<ProbeScheduleModule> = {
   modulePath: SCHEDULE,
   mutants: [
     { id: 'R1 a spot round drawn from a snapshot', old: "if (kind === 'spot') return measured(null);", new: '' },
-    { id: 'R2 a start round drawn from the newest read', old: "if (kind === 'start') return measured(carded);", new: '' },
+    { id: 'R2 a start round drawn from the newest read', old: "if (kind === 'start' && !late) return measured(carded);", new: '' },
+    { id: 'R6 a late start round drawn from the carded snapshot (wave 356)', old: "if (kind === 'start' && !late) return measured(carded);", new: "if (kind === 'start') return measured(carded);" },
     { id: 'R3 a failed read taken as the carded snapshot', old: 'if (newestRead.kind !== \'measured\') return newestRead;', new: 'if (newestRead.kind !== \'measured\') return measured(carded);' },
     { id: 'R4 no read since leaves no snapshot', old: 'newestRead.value ?? carded', new: 'newestRead.value' },
     { id: 'R5 a compaction round drawn from the carded snapshot', old: 'measured(newestRead.value ?? carded)', new: 'measured(carded)' },

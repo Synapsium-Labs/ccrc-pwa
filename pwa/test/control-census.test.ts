@@ -314,6 +314,10 @@ const CONTROLS: Record<string, string> = {
   'inspector/InspectorSection.tsx <button> insp-link insp-more':
     "TOKEN. The overview card's See all and Show fewer under a list's rows (session overview card A1; wave 221): "
     + '`.insp-link` declares the floor.',
+  'inspector/GoalRows.tsx <a> insp-goal insp-goal-link':
+    'TOKEN. A Programme goal linked to its spec: the whole row clears both tap floors on a coarse pointer.',
+  'inspector/GoalRows.tsx <a> insp-link insp-goals-all':
+    'TOKEN. See all goals opens the Work map; the shared `.insp-link` rule declares the floor.',
   'inspector/OverviewDoorsSection.tsx <button> (computed)':
     "SELECTOR .insp-link. The overview card's History row and the Overview section's closing rows, Move to another account, "
     + 'Renew now and Archive or Restore (session overview card A3; desktop polish wave 232, which removed the ⋯ menu): the '
