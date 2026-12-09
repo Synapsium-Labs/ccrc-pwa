@@ -29,11 +29,12 @@ position (M-b); and the setup suite's pty driver drains its output after the exi
 - [x] The runPty drain, red first on a fake terminal.
 - [x] The final review's fix rounds: linear jq pieces with cost rows, the fed-shell reading, the quote-aware pipe scan.
 - [x] Task note, guards, one push, the fast run, the wave-done.
+- [x] Review 5564 fix round 1: cut rows, one-token wrapper and lead carries, bounded sizing rows, refusal text, rows per arm, documentation.
 
 ## Deviations found
 
 - **D-9476** (`session-hook-growth`) — the hook's twins of the classifier's setup and sizing rows, the command-position
   reading, the fed-shell arms and the quote-aware pipe scan all live in `APPROVAL_FORBIDDEN_JQ`, the static copy the parity
   test compares with the classifier, so they cannot move to a library; `ccd/session-hook.sh` measured +71 net code lines against
-  the merge-base at the run's first fast run, over the growth check's +40. A waiver for that file alone,
-  `server/test/growth-waivers/D-9476-ccd-session-hook-sh.json`, lifts it by the same 71.
+  the merge-base at the run's first fast run, over the growth check's +40, and +72 after review 5564's fix round 1. A waiver
+  for that file alone, `server/test/growth-waivers/D-9476-ccd-session-hook-sh.json`, lifts it by 72.

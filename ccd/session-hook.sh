@@ -5991,12 +5991,19 @@ fi
 # no append, no regex over the whole text. Quotes: single, double (a backslash escapes the next character) and `$'…'` (the same); a backslash
 # outside quotes skips the next character for quote purposes (an escaped `|` still counts as a pipe); outside quotes a `#` that starts a word (at the
 # start, or after an UNESCAPED blank, newline or one of `;&|()` outside quotes, a flag `b` in the scan state, so `a\ #` starts none) is a comment to the next newline, the quotes in it change nothing, and a `|` in it still
-# counts as a pipe (over-refusal only, so a `#` misread as a comment start, in `${…}`, `$((…))` or `[[ … ]]`, hides no pipe); `$'…'` opens only
+# counts as a pipe (over-refusal only, so a `#` misread as a comment start, in `${…}`, `$((…))` or `[[ … ]]`, hides no pipe, EXCEPT the
+# crafted item named below); `$'…'` opens only
 # after an unescaped bare `$` (not the second `$` of `$$`, not `\$`), else the quote is an ordinary single quote; inside single
 # quotes and `$'…'` a `#`, a `$(` and a backtick are literal; once a `$(` or a backtick appears inside double quotes the nested quoting is NOT
 # scoped and every later `|` counts as a pipe; once a `<<` that is not `<<<` appears outside quotes, quotes are no longer tracked and every
 # later `|` counts; a quote still open at the end fails closed (every `|` counts). THIS SCAN IS AN ACCIDENT GUARD READ IN THE FAIL-CLOSED
-# DIRECTION, NOT A BASH PARSER: every doubt makes a `|` count as a pipe, never hides one. The text
+# DIRECTION, NOT A BASH PARSER: almost every doubt makes a `|` count as a pipe. The one known exception is crafted (review 5564, F6;
+# the final re-review 4 item): a `#` glued to a substitution (`$(…)`, `$((…))`, `<(…)`, `>(…)`) is read as a comment start, though
+# bash reads it as part of the word, and a comment line ending in a backslash is joined to the next line, though bash ends a comment
+# at the newline; each lets a later quote desync the scan, so `echo $(true)#'<newline>' ; echo '<verb text>' | bash <newline>#'`
+# answers nothing. It is not a one-line fix: a `)` that closes a subshell starts a comment (`(true)# it's`) and one that closes `$(…)`
+# does not, so dropping `)` from the boundary set only flips the crafted case; a correct fix needs a substitution-depth counter in
+# both pipe scans (`realpipes` here, `realPipes` in the classifier), carried to a follow-up. The text
 # between real pipes is each read through `lnorm`, then judged as before. So a Markdown table in a quoted `--body` or `-m` holds no pipe, and
 # a real newline inside quotes hides nothing. A backslash-newline is joined first (one logical line). Named and left open there: a heredoc body
 # is not parsed (after a `<<` every `|` counts: over-refusal); nested quoting inside a substitution is read fail-closed, not parsed; and `echo '…' | bash # done`
@@ -6016,9 +6023,18 @@ fi
 # safe direction); a real fed shell anywhere in a text makes the WHOLE text anywhere-tested (`echo hi | bash; git commit -m 'adds
 # <prog> setup'` is refused, the safe direction); and the anywhere rows are `WBA <prog> \s+ (?:-\S+\s+)* verb`, whose unbounded
 # flag run is quadratic on `<prog> -=<prog> -=<prog> …` (`=` and `/` are word edges and flag characters), the shape the update and
-# account rows above have too (measured on main, not new in kind).
+# account rows above have too (measured on main, not new in kind). Review 5564 (F3) bounded the sizing rows' run (`FLAGSB`, 32
+# words, as `RFLAGS`); `SETUPANY` keeps main's unbounded run.
 # Residuals, an accident guard as every row here (the cost if wrong is a form that stays approvable, never a wrongly
-# forbidden one, except M1 and M5): (I1b) a quoted assignment value that holds whitespace before the program
+# forbidden one, except M1 and M5). CLASSES the anchored reading does not see (review 5564, F2): (a) wrappers and remote runs:
+# `ssh`, `ssh -t`, `runuser`, `chroot`, `nsenter`, `setpriv`, `unbuffer`, `taskset`, `busybox sh -c "…"`, `parallel ::: "…"`,
+# `builtin`, `systemd-run --user` and `tmux send-keys "…" Enter` run a verb and are allowed; the old match-anywhere setup row
+# refused them on every session. Over `ssh -t` and `runuser` this hook was the only guard and is no longer one, because the
+# scripts' own in-session refusal reads the session's environment (`CLAUDECODE`, and `TMUX_PANE` for a `cc-*` pane), which a
+# remote side or a reset environment does not carry; (b) nine or more assignments, more than 32 flags or four wrappers, a fed
+# shell given an operand (`… | bash /dev/stdin`, `bash /dev/stdin <<< '…'`), and an ANSI-C escape inside the verb word
+# (`$'\x73etup'`); `trap` and `alias`. Closed in the same review, so no longer residuals: `source` and `.` of the sizing script
+# (wrappers), a brace group after a keyword, `time { … }` and `function NAME { … }`. Instances: (I1b) a quoted assignment value that holds whitespace before the program
 # (`NAME='a b' <prog> setup`: `norm` unwraps the value and the lead reads `b` as the program; a collapse before `norm` is a
 # `gsub` over match-dense text, quadratic as C1 was); a wrapper flag with an operand (`sudo -u x …`, `timeout -s KILL 30 …`,
 # `exec -a x …`, `env -u X …`; an optional operand would give each word two parses inside the nested bounded groups and

@@ -50,6 +50,8 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
   has been quiet for 100 ms (at most 2 s) before it resolves, and it never types into an exited terminal. node-pty 1.1.0 already
   waits for its socket before it reports the exit, and the race did not reproduce on an idle box (0 in 160 runs), so the red case
   is a fake terminal (`server/test/pty-run-drain.test.ts`): 2 of its 5 cases failed on the old driver, 5 of 5 pass on the new.
+  The file's real-child case (a child that prints and exits at once) is a control, not the pin: it stays green with the drain
+  removed (review 5564), and only the fake-terminal cases go red.
   `server/test/ccrc-setup.test.ts`'s `runPty` is now a wrapper over it with the same signature, applied as the packet the file's
   claim holder (wave 6) agreed; 67 of 67 pass with the drain test.
 - **F1.** The hook's `fmatch` now has the sizing verb, the sizing script and the setup script, so `class` mode answers what the
@@ -62,16 +64,41 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
 - **M-b.** Both verbs' rows are anchored to the command position: the text is cut into pieces (newline, `;`, `&` outside a
   redirection, `|`, `(`, a backtick, `)`, find's `-exec`/`-execdir`/`-ok`/`-okdir`), and a piece matches only when it begins with
   the lead (keywords incl. `elif`/`until`, assignments, redirections), optional wrappers (`exec`, `env`, `time`, `nohup`,
-  `command`, `sudo`, `doas`, `nice`, `timeout`, `eval`, `coproc`, a shell with flags only) and then the program. A commit message,
-  a `grep -n`, a PR body and a heredoc naming either verb are allowed, and the sizing script's row checks the program like the
-  setup script's.
+  `command`, `sudo`, `doas`, `nice`, `timeout`, `eval`, `coproc`, a shell with flags only) and then the program. Prose that names
+  a verb is allowed where the verb is not at the start of a piece (a plain commit message, a `grep -n` for the phrase, a PR body,
+  a heredoc), and the sizing script's row checks the program like the setup script's. M-b is closed in part only: pieces are cut
+  on the text, so a quoted `;`, `|`, `(`, backtick or newline still cuts, and these stay refused (review 5564, F4): a heredoc
+  body that names the verb in a Markdown code span, a grep alternation (`grep -E 'foo|<prog> setup' f`), a commit message with
+  `; <verb>` in it, `echo "(<verb>)"` and `python3 -c 'print("<verb>")'`. Against the merge base nearly all of these were refused
+  before too, so they are improvements left partial, with two regressions: (a) a backticked sizing verb inside a quoted heredoc
+  is now refused in class and deny mode (the base hook had no sizing row; the base classifier already refused it), and (b)
+  `grep` or `rg` naming the script name `ccrc-setup` or `ccrc-sizing` is now refused in class mode too (the base refused it in
+  deny and account mode only). Account mode, which runs on every session, is unaffected by (a). The account refusal text now
+  tells the user to write such text through a file (`git commit -F <file>`, `gh pr create --body-file <file>`). Cutting pieces
+  only at unquoted separators, by reusing the quote-aware pipe scan, is carried to a later wave.
 - **Kept anchoring, widened instead (automated security reviews).** Anchoring drops forms the old match-anywhere rows refused.
   The anywhere rows are what M-b removed, so they come back only behind a fed shell: a pipe into a shell outside quotes, a
   here-string, `<(…)`, `< <(…)`, a descriptor-numbered feed or `>(bash)` tests the whole text with the anywhere row.
 - **Cost (D-5299).** Every new jq piece is linear and pinned: the normalisation (`lnorm`, equal to `norm`), the single cut per
   `fmatch` call, and the quote-aware pipe scan, each with cost rows naming the four literals in
   `server/test/session-hook-atcmd-linear.test.ts`; the classifier's rows have 256 KB units in `approvalguard.test.ts`. Against
-  the merge base the hook costs about 10 ms more per call (5%), and no input measured adds super-linear cost.
+  the merge base, review 5564 measured the hook at 48e33ec0b6: +8 to +12 ms median per call on short commands (class 45.9 to
+  55.5 ms, deny 50.5 to 59.7, account 51.4 to 55.9), which is +18 to 27% of the jq program's own time; a 27 KB heredoc write
+  costs 86 to 279 ms. That is linear, not super-linear. One input was super-linear (review 5564, F3): the new match-anywhere
+  sizing rows added one more instance of the quadratic class B4 names (an unbounded flag run, reached once a fed pipe is present).
+  Fix round 1 bounds their flag run at 32 words, the way `RFLAGS` is bounded, and the recipe (`echo x | bash; `, the sizing script
+  name with a quote inside it, then `-=<name> ` repeated) now measures linear, one jq run in class mode, median of three:
+
+  | size | merge base 4a35fe6f48 | tip 48e33ec0b6 | now |
+  |---|---|---|---|
+  | 16 KB | 68 ms | 286 ms | 208 ms |
+  | 32 KB | 84 ms | 653 ms | 349 ms |
+  | 64 KB | 115 ms | 1815 ms | 631 ms |
+  | 128 KB | 183 ms | 6096 ms | 1179 ms |
+
+  The doubling ratio is 1.7 to 1.9 now (6.3 at 64 KB against 16 KB before); it stays about 6x the base at 128 KB from the added
+  linear passes. A cost row in `session-hook-atcmd-linear.test.ts` pins it (64 KB against 16 KB, bound 4.5, measured 3.14).
+  The setup rows' `SETUPANY`/`SETUP_ANY` keep main's unbounded flag run, the class B4 names, and stay quadratic there.
 - **Two timeouts.** The kit-find case and the copy-move-extraction case of `session-hook-account-deny.test.ts` run about a hundred
   hook calls per caller; they measured 18.6-19.3 s alone on `main` and up to 21 s here, against the 20 s default, so each has its
   own 60 s budget.
@@ -82,8 +109,8 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
   was refused by the slice hook and reworded.
 - **D-9476, the hook's growth.** Everything the hook gained lives in its static forbidden set, which the parity test compares
   with the classifier, so it cannot move to a library: `ccd/session-hook.sh` measured +71 net code lines at the first fast run,
-  over the growth check's +40. A waiver for that file alone (`server/test/growth-waivers/D-9476-ccd-session-hook-sh.json`, max 71)
-  lifts it; the number is defined in `docs/superpowers/plans/2026-12-08-effortless-install-guards-fix-1.md`, where the growth
+  over the growth check's +40, and +72 after review 5564's fix round 1. A waiver for that file alone
+  (`server/test/growth-waivers/D-9476-ccd-session-hook-sh.json`, max 72) lifts it; the number is defined in `docs/superpowers/plans/2026-12-08-effortless-install-guards-fix-1.md`, where the growth
   check reads it. The first fast run also found the two script names, `ccrc-setup` and `ccrc-sizing`, read as codes by the
   kebab-token scan in `server/test/mail-routes.test.ts`; they are file names, now in its allowlist.
 
@@ -143,7 +170,7 @@ text and of kept escapes behind the four literals.
   quotes, quotes are no longer tracked and every later `|` counts. **This scan is an accident guard read in the fail-closed
   direction, not a bash parser.** Pinned by five
   must-allow rows (the re-review's four and the older shape), two more (a comment with an apostrophe before a quoted body, and a
-  body with literal `$(`, backticks and `#`), fourteen forbidden rows (continuations, quoted newlines, an escaped quote, a
+  body with literal `$(`, backticks and `#`), for 8 escalate rows in all, and 16 forbidden rows (continuations, quoted newlines, an escaped quote, a
   substitution, a nested double quote in a substitution, `$'…'`, an open quote, a comment apostrophe), and cost rows at 16 KB of
   quote-dense and pipe-dense text in `class`, `deny` and `account` mode (64 KB measured the reference's own quadratic: 46 s and
   117 s of CPU with no literal named). Measured at 16 KB, named against none, CPU ms: class 3861/3639, 3914/3524, 2584/2341,
@@ -161,9 +188,28 @@ never a wrongly forbidden one, except M1 and M5, which refuse more than bash wou
 - **I1b.** A quoted assignment value that holds whitespace before the program (`NAME='a b'` then the verb): `norm` unwraps the
   value, so the lead reads its second word as the program. Collapsing the value first is a `replace` over match-dense text,
   quadratic as C1 was.
-- A wrapper flag that takes an operand (`sudo -u x`, `timeout -s KILL 30`, `exec -a x`, `env -u X`): an optional operand gives each
-  word two parses inside nested bounded groups. The wrappers `flock`, `strace`, `script` and `su -c` are not read either.
-- An assembled string, a script file, another interpreter, and a setup verb word held in a variable.
+- **Wrappers and remote runs the anchored reading does not see (review 5564, F2).** Measured at 48e33ec0b6 against the merge
+  base, in all three hook modes and the classifier: `ssh`, `ssh -t`, `runuser`, `chroot`, `nsenter`, `setpriv`, `unbuffer`,
+  `taskset`, `busybox sh -c "…"`, `parallel ::: "…"`, `builtin`, `systemd-run --user` and `tmux send-keys "…" Enter` run a verb
+  and are allowed by both copies. The merge base's match-anywhere setup row refused every one of them on every session (account
+  mode). **Over `ssh -t` and `runuser` the hook was the only guard and is no longer one:** the scripts' own in-session refusal
+  reads the session's environment (`CLAUDECODE`, and `TMUX_PANE` for a `cc-*` pane), which a remote side or a reset environment
+  does not carry. Most of the others inherit the environment and still meet the script's own refusal. Landing is ruled
+  acceptable on this list, because each gap is a form left unrefused and never a wrongly refused command, both verbs refuse
+  themselves inside a session, and for sizing the hook gains a row it never had. A fail-closed match-anywhere fallback is NOT
+  added: it would bring back the M-b refusals in account mode, which runs on every session, to catch forms the fed-shell arms
+  already cover.
+- **Wrapper flags that take an operand, and wrappers that take the command as a string** (`sudo -u x`, `timeout -s KILL 30`,
+  `exec -a x`, `env -u X`: an optional operand gives each word two parses inside nested bounded groups; `flock`, `strace`,
+  `script -c` and `su -c`).
+- **Other classes (review 5564, F2):** nine or more assignments before the program; more than 32 flags or more than four
+  wrappers; a fed shell given an operand (`… | bash /dev/stdin`, `bash /dev/stdin <<< '…'`); an ANSI-C escape inside the verb word
+  (`$'\x73etup'`); `trap` and `alias`; an assembled string, a script file, another interpreter, and a setup verb word held in a
+  variable.
+- **Closed in fix round 1, no longer residuals:** `source` and `.` of the sizing script (`source ~/ccrc/ccd/ccrc-sizing apply`;
+  both are now wrappers in `RWRAP`/`RUN_WRAP`), a brace or parenthesis group after a keyword (`then { …; }`, `do { …; }`,
+  `else { …; }`), `time { … }`, and `function NAME { …; }` (the lead takes `time` and `function NAME`, and a group after a
+  keyword). Each has corpus rows that go red when its token is removed.
 - **M1.** A quoted mention whose own piece begins with the verb is read as a command, including a Markdown code span in a PR
   body (the backtick cuts). M-b is closed for the four shapes named above and partial for this one; it refuses prose, the safe
   direction.
@@ -180,12 +226,47 @@ never a wrongly forbidden one, except M1 and M5, which refuse more than bash wou
 - **Final re-review 4, crafted, left open under the stop ruling.** A `#` right after `$(…)`, `$((…))`, `<(…)` or `>(…)` is read as
   a comment start, though bash reads it as part of the word, and a comment line ending in a backslash is joined to the next line,
   though bash ends a comment at the newline; each lets a following quote desync the scan, so a crafted command built on either
-  runs a fed shell unrefused. Both are one-line fail-closed fixes for a follow-up.
+  runs a fed shell unrefused (for example `echo $(true)#'<newline>' ; echo '<verb text>' | bash <newline>#'`, answered nothing in
+  all three modes). Named in both copies' comments since review 5564 (F6), which also corrected the note: the fix is not one
+  line. A `)` that closes a subshell starts a comment (`(true)# it's`) while one that closes `$(…)` does not, so dropping `)`
+  from the word-boundary set only flips the crafted case. A correct fix needs a substitution-depth counter in both pipe scans
+  (`realpipes`, `realPipes`), carried to a follow-up. The scan is therefore not fail-closed for this input. Reachability is
+  low: a session must glue a `#` to a substitution, balance a stray quote across lines and pipe the verb's text into a shell.
 - **B4 (re-review), out of scope.** The match-anywhere rows, like the update and account rows before them, have an unbounded flag
   run (`WBA <prog> \s+ (?:-\S+\s+)* verb`): `=` and `/` are word edges and flag characters, so `<prog> -=<prog> -=<prog> …` is
   quadratic (measured on `main` too: the hook at the merge base took 2.3 s and 9.2 s in `class` mode at 16 and 32 KB). It wants its
-  own follow-up that bounds every such run, not this branch.
+  own follow-up that bounds every such run, not this branch. Fix round 1 bounded the sizing rows' run only (F3, above);
+  `SETUPANY`/`SETUP_ANY` keep main's unbounded run.
 - The two split-word corpus rows (`se'tu'p`, `a\pply`) were green on arrival; they do guard the quote-tolerant scan: narrowing it
   to a plain literal test turns `class` mode silent on the quoted form and reds the parity row.
 - **M6.** The corpus rows for a flag between `sizing` and `apply`, or before `sizing`, say what they pin: the script rejects that
   flag order, so the form runs nothing, and it is refused all the same, a harmless over-refusal kept for a simple row.
+
+## Review 5564, fix round 1
+
+Part A (code, tests) and part B (this documentation). The corpus now holds 1,096 rows, 133 of them `guards-fix-1` rows (34
+escalate, 99 forbidden); the round added 20 (1 escalate, 19 forbidden).
+
+- **F1.** Six corpus rows, a newline, a backtick and a pipe before each verb (setup, sizing apply). Each cut, removed from both
+  copies, now reds its two rows.
+- **F2.** Code carries, one token each in both copies: `source` and `.` as wrappers, `time` and `function NAME` as lead words, and
+  a group after a keyword. Rows for each. The residual list is completed by class (above), the unfixed classes named in both
+  copies' comments.
+- **F3.** The sizing match-anywhere rows' flag run is bounded at 32 (`FLAGSB` in the hook, `{0,32}` in the classifier), with a
+  cost row in `session-hook-atcmd-linear.test.ts`. The note's "no super-linear input" sentence is corrected (above).
+- **F4.** The account refusal text names the file workaround; the M-b wording is corrected (above); quote-aware cutting of pieces
+  is carried to a later wave.
+- **F5.** The deny and account case now filters on `startsWith('guards-fix-1')`, so the final-fix rows are held in all three
+  modes, with no loosening. Rows added for `-execdir`, `-ok`, `-okdir`, `coproc`, the sizing script's `$` arm, the pipe scan's
+  text-before-the-pipe rule and its `$'…'` state; a hook test for the account script row (`AOPRUN`) with five refused forms for
+  both callers and two read controls. Mutants measured, class mode over the whole corpus, hook by a jq probe and classifier by
+  a tsx probe, each restored: each cut removed reds its own two rows; `source`, `.`, the keyword-group arm, `time` and
+  `function NAME` each red their rows (the keyword-group arm five); each find-action word, `coproc`, the `$` arm, the
+  pipe scan's previous-text rule and its `$'…'` state each red their own row; removing `AOPRUN`'s lead leaves all five hook-test
+  forms unrefused.
+- **F6.** The crafted item (a `#` glued to a substitution, a comment line ending in a backslash) is named in both copies and its
+  fix is recorded as a substitution-depth counter in both pipe scans, not a one-line change (above). The "never hides a pipe"
+  and "hides no pipe" claims are reworded in both copies. The per-call cost and the counts are corrected (above).
+- **The pty drain test.** The real-child case is a control, not the pin (above).
+- **Growth.** `ccd/session-hook.sh` is +72 net code lines; the waiver's max and reason read 72.
+- **Not done.** F6's code fix (the substitution-depth counter) and every residual class above.

@@ -403,10 +403,19 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  Named and left open (B3, B4), the same as the hook's comment: `bash -s -- x` (positional words), `printf '<verb>\n' | bash`
  *  (`pruneNorm` reads `\n` in quotes as `n`), a table whose shell word is not the first cell (refused, safe), a real fed shell
  *  anywhere making the whole text anywhere-tested (`echo hi | bash; git commit -m 'adds <prog> setup'` is refused, safe), and the
- *  anywhere rows' unbounded flag run, quadratic on `<prog> -=<prog> -=<prog> …` as the update and account rows are.
+ *  setup anywhere row's unbounded flag run, quadratic on `<prog> -=<prog> -=<prog> …` as the update and account rows are (the
+ *  sizing rows' run is bounded at 32 since review 5564, F3).
  *
  *  Residuals, an accident guard as every row here (named in both copies; the cost if wrong is a form that stays approvable,
- *  never a wrongly forbidden one, except where said): a quoted assignment value that holds whitespace before the program
+ *  never a wrongly forbidden one, except where said). CLASSES the anchored reading does not see (review 5564, F2): (a) wrappers
+ *  and remote runs: `ssh`, `ssh -t`, `runuser`, `chroot`, `nsenter`, `setpriv`, `unbuffer`, `taskset`, `busybox sh -c "…"`,
+ *  `parallel ::: "…"`, `builtin`, `systemd-run --user` and `tmux send-keys "…" Enter` run a verb and are allowed; the old
+ *  match-anywhere setup row refused them on every session. Over `ssh -t` and `runuser` the session hook was the only guard and is
+ *  no longer one, because the scripts' own in-session refusal reads the session's environment (`CLAUDECODE`, and `TMUX_PANE` for
+ *  a `cc-*` pane), which a remote side or a reset environment does not carry; (b) nine or more assignments, more than 32 flags or
+ *  four wrappers, a fed shell given an operand (`… | bash /dev/stdin`, `bash /dev/stdin <<< '…'`), an ANSI-C escape inside the
+ *  verb word (`$'\x73etup'`), `trap` and `alias`. Closed in the same review, so no longer residuals: `source` and `.` of the
+ *  sizing script (wrappers), a brace group after a keyword, `time { … }` and `function NAME { … }`. Instances: a quoted assignment value that holds whitespace before the program
  *  (`NAME='a b' <prog> setup`: `pruneNorm` unwraps the value, so the lead reads `b` as the program; a collapse before the
  *  norm would be a `replace` over match-dense text, quadratic as C1 was); a wrapper flag that takes an operand (`sudo -u x …`,
  *  `timeout -s KILL 30 …`, `exec -a x …`, `env -u X …`; an optional operand would give each word two parses inside the
@@ -443,13 +452,19 @@ const SHELL_FED = new RegExp(String.raw`^(?:\s*#[^\n]*\n){0,8}` + RUN_LEAD0 + RU
  *  quotes, double quotes (a backslash escapes the next character in them) and `$'…'` (the same); a backslash outside quotes
  *  skips the next character for quote purposes, and an escaped `|` still counts as a pipe (the safe direction). Outside quotes a
  *  `#` that starts a word (at the start, or after an unescaped blank, newline or one of `;&|()` outside quotes; a flag in the scan state, so `a\ #` starts none) is a comment to the next newline, quotes
- *  in it change nothing and a `|` in it still counts (a `#` misread as a comment start hides no pipe). `$'…'` opens only after
+ *  in it change nothing and a `|` in it still counts (a `#` misread as a comment start hides no pipe, except the crafted item
+ *  below). `$'…'` opens only after
  *  an unescaped bare `$` (not the second `$` of `$$`). Inside single quotes and `$'…'` a `#`, `$(` and a backtick are literal.
  *  Once a `$(` or a backtick appears inside double quotes, nested quoting is not scoped and every later `|` counts. Once a `<<`
  *  that is not `<<<` appears outside quotes, quotes are no longer tracked and every later `|` counts. A quote still open at the
  *  end fails closed: every `|` counts. THIS SCAN IS AN ACCIDENT GUARD READ IN THE FAIL-CLOSED DIRECTION, NOT A BASH PARSER.
  *  Named and left open: heredoc bodies are not parsed (over-refusal), and nested quoting inside a substitution is read
- *  fail-closed, not parsed. The hook's
+ *  fail-closed, not parsed. One crafted input is NOT read fail-closed (review 5564, F6): a `#` glued to a substitution
+ *  (`$(…)`, `$((…))`, `<(…)`, `>(…)`) is read as a comment start, though bash reads it as part of the word, and a comment line
+ *  ending in a backslash is joined to the next line, though bash ends a comment at the newline; each lets a later quote desync
+ *  the scan, so `echo $(true)#'<newline>' ; echo '<verb text>' | bash <newline>#'` answers nothing. It is no one-line fix: a `)`
+ *  that closes a subshell starts a comment and one that closes `$(…)` does not, so a correct fix needs a substitution-depth
+ *  counter here and in the hook's `realpipes`, carried to a follow-up. The hook's
  *  `realpipes` is the twin; the input is the text with backslash-newline already joined. */
 const realPipes = (a: string): number[] => {
   const out: number[] = [];
