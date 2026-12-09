@@ -1,0 +1,221 @@
+# closeout-parity-carries: the parts view, the line cutter, print and tracker links (wave 124, run 5578)
+
+The task note for wave 124 of the native Docs reader programme, closeout E, ticket `close-e9-parity-carries`, for the coordinator to
+fold into the ledger. It takes eight carries of waves 117 and 118. Read at `main` `b4cab22d44`. The rule they serve: a document too
+large to render whole is shown and printed in parts, and a part never shows or prints what the whole render hides (an HTML
+comment), and loses no text. Every point ended in one of two states the brief names for a shape: cured with a case that was red on
+`main` first, or named as a residual class in the plan with a case that pins today's behaviour. All three issued deviation numbers
+are used: D-9508, D-9509 and D-9510. The code was written in the worker's own main thread (no implementer subagents), so there was
+no implementer diff to read between points.
+
+## The points
+
+| # | Ticket | The finding | The code on `main` | Still holds? | Outcome |
+|---|---|---|---|---|---|
+| 1 | `x2-fu-parts-view-review2-word-carries` | Review 5545 F4(b): the `tailSpans` comment says a fence read inside a comment makes a stretch "longer, never shorter"; F6: no parts-lattice row pins F10's floor shape; F9: a test comment says the `<!-->` case is kept whole to the next `-->`'s paragraph | The comment, the lattice and the test comment as the review read them | Yes, all three | Fixed, `5779cdcaa1` (the `tailSpans` comment was rewritten again by point 3, once the cure made it true). The merged note's words (F4(a), F7, F8) are under "For the ledger" |
+| 2 | `x2-fu-footnote-comment-doubt-and-quote-leaks` | Review 5524 F4: a comment opened on a definition's label line, and a definition nested in a quote with a reference, show a hidden comment at small part sizes; review 5545 F5: indented code drawn out of a definition does too | `renderTree.ts#noteStart` keeps the first drawn line in doubt; a quote keeps its items; `detachedStart` skips code | Yes: each shape shows the hidden comment in a part on `main` (the label line and the quote at 20 bytes, the code's 40 lines at 30 bytes) | Fixed, `ae5c4ce6cf` |
+| 3 | `x2-fu-tail-walk-fence-misread` | Review 5545 F1: where the unread tail's walk reads a fence differently from the library, a stretch starts inside the library's fence and a part shows a later comment as code | `BlockCutter.tailSpans` reads fences once, as the line cutter does | Yes: one part shows it at 120 bytes in each of the three shapes | Fixed, `6545eca793`, D-9508 (the coordinator's call 4549: a second fence reading, within five bounds, below) |
+| 4 | `x2-fu-footnote-definition-parted-from-reference` | Review 5545 F2: in the unread tail, a stretch that starts at a comment line directly above a definition's label line parts the definition from its reference, and the library drops it; F3: on the block path the same loss wherever the two fall in different parts | The F11 rule refuses a start at the label line only; the block path cuts at block starts | Yes, both | The tail: fixed, `6edb57f509`, D-9509. The block path: a residual, class 11 in the plan, pinned by a case (the coordinator's call 4550) |
+| 5 | `x2-fu-line-cutter-added-lines-leak-comment-text` | Review 5555 F1: a fence's reopen line copies a comment's text past a lone carriage return into every later part; F2: a mid-line cut puts fence lines between a token's halves, so the print rule sees no token | `opened` ends the reopen word at a space or a tab; `codePointCut` cuts at any code point | Yes: three print cases pinned the leak | Fixed, `82cc50c9cf`; the three pins flipped |
+| 6 | `x2-fu-print-bounds-review3-word-carries` | Review 5561 F1 to F4: the print rule's header and the test file's words about those residuals (what they print, their trigger, the count of hand-cut cases, a message at 24 bytes) | The words as written in wave 118 | Moot after point 5 for the residuals themselves; the counts held | Fixed, written once after point 5, in `82cc50c9cf`. The wave 118 note's words are under "For the ledger" |
+| 7 | `x2-fu-print-bounds-part-above-the-cutter-size` | Review 5569 F1: since D-9500 a part can be as large as the unread tail, so "plain parts are bounded by the text budget alone" is untrue; F2: no print case goes through the tail path | `printPlan.ts`'s header and `withinCeiling` say so; D-9503 says so | Yes | Said so, no new bound (a new print bound is not a carry): `aacf2ee3f6`, a print case, a dated addition to D-9503 and dated clauses on class 10 |
+| 8 | `x2-fu-tracker-template-pattern-probe` | Review 5524 F7: Save checks a template by one fill, so a template with a placeholder after a percent sign, a capture holding a backslash, or a filled link past 4 096 characters saves and then draws no link | `checkTrackerRule` fills each placeholder with one letter | Yes | Fixed for what the template alone decides, `837e70ff1c`, D-9510; the other two are residuals pinned by cases (the coordinator's call 4551) |
+
+## Point 1, the words
+
+- **F4(b), the `tailSpans` comment.** Rewritten to say the walk can take a line inside the library's fence for one outside it,
+  so a stretch can start inside it, shorter, not longer, and a part can show a later hidden comment as code. Point 3 then cured
+  that, and the comment now describes the two readings (`BlockCutter.tailSpans`).
+- **F6, the lattice row.** `a lazy line stops the scan (the floor)` joins the nested-definition lattice in
+  `docs-md-parts-comments.test.ts`. With the floor given to `detachedStart` set to 0: 1 failed of 2 (`parts of 400 … (per part:
+  0,0,40,0,0)`).
+- **F9, the test comment.** The `<!-->` case's comment now says the rest is the tail's and holds a closer but no opener, so the
+  tail's scan keeps nothing whole and the line cutter cuts it as on `main`.
+
+## Point 2, three older footnote shapes
+
+The cause is the same in all three: a part started on an indented line the library drew out of a footnote definition, and alone it
+read that line, and a comment after it, as code. The cures are in `pwa/src/lib/renderTree.ts`:
+
+- **A comment opened on the label line.** `noteScan` answers `doubt` where `noteStart` used to keep the first drawn line; in doubt
+  the definition's block now joins the block before it (`noteStart`), so no part starts on its drawn line. The render-tree case
+  that pinned the old start (`[4, 5]` and `[5, 6]`) flips to the joined block.
+- **A definition nested in a quote, with a reference.** A quote whose item starts on a line indented four columns after its marks
+  (`quoteDetached`) carries no items, so the quote is one unit.
+- **Indented code drawn out of a definition.** Code indented eight columns or more, in a source with footnotes, is detached and
+  joins the block before it. The cost, pinned by a render-tree case: real top-level indented code whose own content is indented
+  four columns, in a source holding `[^`, joins the block before it too (a larger unit, no lost or shown text). Code indented four
+  columns is untouched.
+
+Red on `main`: the three parts cases, 3 of 3 (per part `0,1,0,…` at 20 bytes; `0,0,1,…` at 20 bytes; 40 lines at 30 bytes), and 2
+of 37 render-tree cases. Each cure removed alone reds its own parts case, 1 of 3 each. The code shape is read at 30, 70, 140, 400
+and 700 bytes, LF and CRLF.
+
+## Point 3, the unread tail reads fences twice (D-9508)
+
+The three shapes review 5545 F1 measured, each now a case (red on `main` at 120 bytes, one part showing the hidden word):
+
+- (a) a list item's fence that the library ends with its item at a column-0 fence line;
+- (c) one the library closes four or five columns in, followed by such a line;
+- (d) a fence line inside a comment, then a fence with a blank line inside it.
+
+The second reading uses the same functions as the first (`converted`, `stateAfter`), read two ways differently: a line left of an
+item's content column ends the item's fence and is read again, and a line inside a comment the walk keeps does not move the
+reading. A line starts a stretch only where both readings say outside. A third rule was written and taken out: an item's fence
+closing up to three columns past the content column. With it removed (and with it kept at zero columns), no case went red, because
+the column-0 line after such a closer ends the item, and only a column-0 line can start a stretch. Shape (c) is cured by the
+item-end rule.
+
+The coordinator's five bounds (call 4549), each met:
+
+1. A case holds that, over the tail fixtures of the wave 117 block and the new shapes (LF and CRLF, both tail starts), every start
+   the walk takes now it took before wave 124, with a control that some start was taken away. Point 4 widened it: every stretch
+   kept before lies inside one kept now, with a control that some grew.
+2. The work-bound constants did not move, and the existing work-bound cases pass unchanged. The tail walk's work, in characters
+   examined per byte of text, measured on `main` and on the branch on the eight work fixtures:
+
+   | Fixture | `main` | Branch |
+   |---|---|---|
+   | 20 000 small comments | 5.579 | 6.421 |
+   | 20 000 openers, one closer far away | 5.857 | 5.857 |
+   | 20 000 openers, no closer | 5.750 | 5.750 |
+   | 20 000 indented openers | 5.527 | 6.316 |
+   | 20 000 fences, each after a comment | 5.630 | 6.445 |
+   | 20 000 comments, each opened on a walked line | 5.296 | 5.963 |
+   | 20 000 unclosed fences after one opener (the worst) | 8.604 | 8.604 |
+   | 20 000 item fences, each after a comment | 5.637 | 6.364 |
+
+   The bound the cases hold is 24.
+3. Each shape is a case that reads the drawn parts, red on `main` first (3 of 3). Each rule of the second reading removed alone
+   reds its own shape: the item-end rule, (a), 1 of 4; the comment rule, (d), 1 of 4.
+4. Two readings are all. No shape measured here fools both. What would stays in class 10 (the plan's dated note of 2026-12-09).
+5. D-9508 in the plan says the walk reads fences twice, and why.
+
+## Point 4, a definition parted from its reference (D-9509, class 11)
+
+**The tail.** A start whose paragraph holds a later line beginning `[^` in column 0 is refused: the stretch starts at the safe line
+before it, or, with none since the last stretch ended, joins that stretch. It only grows a stretch (bound 1's case covers it).
+Three cases, red on `main` 3 of 3, where the definition showed 0 times at 120 bytes against once in the whole: a one-line comment
+above the label line (review 5545 F2's shape), a hidden comment above a 30-line indented definition, and a reference inside the
+stretch before. With the rule
+removed, 3 of 3 red; with the join branch removed, its own shape red.
+
+**The block path.** A residual, class 11 in the plan's "The cutter's residuals", with a case that pins today's answer (a reference
+at the top and a one-line definition after 30 paragraphs: in no part at 60, 200 and 400 bytes). In plain words: a part can show a
+footnote's reference with no note, and the whole render and the file hold the note. A cure would have a part carry its references'
+definitions, which changes what a part is for the parts view and for print, so it is a design change (the coordinator's call 4550).
+
+## Point 5, the line cutter's added lines (and point 6's words)
+
+Two changes in `pwa/src/docs/range/mdParts.ts`:
+
+- `opened` ends a fence's reopen word at a lone carriage return too, which the library reads as a line end. Past it the info
+  string is the next line, and a reopen line that carried it printed that line in every later part.
+- `codePointCut` (the mid-line cut every cutter path uses) steps back to the start of a `<!--` or `-->` it would land inside, when
+  that start is after the part's start, so no close and reopen line falls between a token's halves.
+
+The print cases: the three pins of wave 118 flip, and two join them (every part size from 24 to 160 bytes with both tokens on long
+lines inside a fence the cutter believes open; review 5561's F1 and F2 shapes). Red on `main`: 5 of 5. With the reopen word
+change alone removed: 2 of 5 (the carriage-return shape and the closer after a carriage return). With the step-back removed: the
+mid-line opener case, and the long-lines case at 27 bytes. With only its `-->` arm removed: the long-lines case, at 38 bytes. The
+cutter's other test files (the parts, blocks and fuzz files, and the comments file with wave 64's byte-for-byte digest of
+documents with no opener) pass unchanged.
+
+Point 6's words, written once after the cure: the print rule's header (`printComments.ts`) no longer lists the cutter's residuals
+and says instead what the rule depends on in the line cutter since wave 124; the test file's header counts four hand-cut cases,
+says which cases sweep sizes and how, and names the cases that carry no hazard check; the flipped message no longer calls the
+24-byte cut a line-end cut (it is a mid-line cut there).
+
+## Point 7, a part above the cutter size
+
+Since D-9500 a comment the unread tail keeps whole is one part as large as the tail. Printed plain (a part holding a comment is
+marked), it has no render to be bounded by the render gate or the HTML cap; above the text budget the plan prints the part on
+screen alone, and no ceiling holds a single part. So it prints whole. Measured by a case through the tail path: a comment drawn in
+a paragraph, 9 437 229 code units, kept as one part and printed alone above the budget under the "too long" sentence. Bounding it
+would be a new print bound, which the brief puts outside a carry, so the wave says so: `printPlan.ts`'s header and `withinCeiling`
+are corrected in place, D-9503 has a dated addition, and the class 10 notes that still said "the unread tail" have dated clauses
+(under Wave P6 and under "The cutter's residuals"). The case is green on `main` too: it pins behaviour, it cures nothing.
+
+## Point 8, tracker links (D-9510)
+
+What the template alone decides, Save decides: a placeholder right after `%` or `%5` (judged on the template's own text with the
+other placeholders removed) is refused, `template-percent`, with its own sentence in Settings. Before the change such a template
+drew links for some items (`…/%{1}` drew `…/%41` for the item `41`) and links the frame drops for others; after it, it draws none.
+
+Measured first, as the coordinator asked: the settings read parses a stored row by shape only, and the tracker job checks each rule
+before it runs it, so a stored rule that Save now refuses is skipped whole, and the settings read and the other rules are unharmed
+(a case). Saving the list then names that rule's row until it is fixed or removed, as for every refusal; removing works while
+sign-in is dark (an existing case).
+
+Red without the check: 6 of 156 server tracker cases (the five refusals and the stored-rule case); without its `%5` arm, 2 of 156.
+
+Left with the per-link check, which drops that link alone, each pinned by a case: a capture holding a backslash (filled as `%5C`),
+and a filled link past 4 096 characters (eight placeholders of a 100-character item of two-byte characters). No limit on
+placeholders: the design promises placeholders 0 to 9, and a refusal by the longest fill would turn away templates whose real
+fills are short.
+
+**Why no pattern probe was built**, though the ticket's title says "probe the pattern": the design says no rule runs outside the
+tracker job, and the server tests a pattern against the empty string only. A probe with sample values, or a read of the pattern's
+source, would break one of those promises (the coordinator's call 4551). The checker's comment and the design's rule paragraph
+(a dated clause, §4.5) say this.
+
+## Met on the way, not hunted
+
+- The block cutter's mid-line cut (`BlockCutter`, the loop that keeps a part's tail from starting with a fence-looking run) steps
+  back past white space and one character after `codePointCut` answers, and that step could land inside a `-->` that sits right
+  before such a run on a line inside a fence it cuts. Not measured; no case. A shape for the cutter's next carry if one is wanted.
+
+## Measured before the push
+
+Each file alone through the fleet test wrapper, two workers, foreground, on the branch's last commit before this note:
+
+- pwa: `docs-md-parts-comments` 72, `render-tree` 37, `print-comments` 47, `print-plain-budget` 6, `docs-settings` 6,
+  `docs-md-parts` 47, `docs-md-parts-blocks` 45, `docs-md-parts-fuzz` 2, `reader-render-job` 25, `reader-tracker` 52,
+  `print-tree` 18, `doc-comment-heading-lines` 17, `docs-comments-sheet` 95, `docs-comments-words` 73,
+  `docs-markdown-parts-fallback` 5, `docs-print-figures` 20, `docs-print` 65, `markdown-purity` 46, `markdown-runner` 90,
+  `reader-part-changes` 37: all passed.
+- server: `docs-tracker` 156, `docs-settings-routes` 41, `single-definition/docs-ring` 89, `deviation-refs` 35, `anchors` 9,
+  `citations` 4: all passed.
+- Compile checks: the console (`pwa`, `tsc --noEmit`), the server, and the server's tests (`test/tsconfig.tests.json`, once the
+  agent package's dependencies were installed in this worktree; before that, its 8 errors were all in that package): no errors.
+
+## For the ledger
+
+Corrections of merged notes, which are never edited:
+
+- **`closeout-parts-view-carries.md` (wave 117).**
+  - Its residual bullet "Every shape measured here, the review's included, shows no hidden text after fix round 1" overstated it
+    (review 5545 F4(a)): the review's F4 shapes were in its own table as still leaking, and the tail's fence misreads leaked.
+    Read: "Every tail shape measured here, the review's F1, F2, F5 and F11 included, shows no hidden text after fix round 1; the
+    F4 shapes and the fence misreads are open". Wave 124 then closed all of them (points 2 and 3).
+  - Its table row "F11, a comment opened on the label line | shows `VISW` 6 times | 6" names round 1's smaller shape; the tree's
+    F11 case shows `VISW` 40 times, in the whole and in the parts (review 5545 F7).
+  - Its mutation row M117-4 "3 failed" was 8 failed of 61 on the review's run; its row M117-2 omits one failure each in the
+    comments file and in the render job's file (review 5545 F8).
+  - Its two open footnote shapes (`x2-fu-footnote-comment-doubt-and-quote-leaks`) are closed by wave 124's point 2, with the
+    detached indented code of review 5545 F5.
+  - Commit `47bb0b6a0f`'s `Ledger-Edit` trailer says it "defines" D-9500; that commit amends it (review 5545 F10). A pushed
+    commit is not rewritten.
+- **`closeout-print-bounds.md` (wave 118).**
+  - It says in three places that the two residuals print comment text "as code", and in "What a person sees" that hidden text "no
+    longer prints dressed up as ordinary paragraphs". A closer cut printed a comment's prose as an ordinary paragraph (review 5561
+    F1).
+  - It says the mid-line residual "needs a line longer than the part"; the trigger was a line that does not fit beside the fence
+    lines the cutter adds, whose reopen line carries up to 64 bytes (review 5561 F2).
+  - It counts three hand-cut cases; there were four (review 5561 F3).
+  - Both residuals it names are cured by wave 124's point 5, and their pinning cases flipped.
+- **D-numbers.** D-9508, D-9509 and D-9510 are used, each defined once in the parity plan after D-9503. None is unused.
+
+## What a person sees
+
+- A long document opened in parts no longer shows, in a few unusual layouts around footnotes and code blocks, the text of a
+  comment the author hid.
+- A footnote whose note sits just under a hidden comment line stays with its reference near the end of a long document, so its
+  note is no longer missing from that part. Elsewhere, a part can still show a footnote mark with no note under it when the note
+  is far from the mark; the full document and the file have it.
+- Printing a long document in parts no longer prints a hidden comment's text in the layouts the reviews found (a line ending in a
+  lone carriage return, or a line too long for its part).
+- One very large hidden comment near the end of a long document can make one very large part, and printing it prints all of it as
+  plain text. That is said now, not changed.
+- In Settings, a tracker link template with a placeholder right after a percent sign can no longer be saved, and Settings says why.
+  A rule already saved that way stops drawing links; the other rules keep working.
