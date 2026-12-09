@@ -14,8 +14,8 @@ import {
 
 const m = <T>(value: T) => ({ kind: 'measured', value }) as const;
 const u = (why: string) => ({ kind: 'unmeasured', why }) as const;
-const NOT_RESUMED = m({ resumed: false, otherClass: false });
-const RESUMED = m({ resumed: true, otherClass: false });
+const NOT_RESUMED = m(false);
+const RESUMED = m(true);
 
 /** A coordinator with a 400k window (its cap is half of it, 200k, below HARD_CAP_TOKENS), a fresh start, nothing else read. */
 const coordinator = (o: Partial<HeadroomInputs> = {}): HeadroomInputs => ({
@@ -33,7 +33,7 @@ const dueInputs = (h: HeadroomInputs): RenewalInputs => {
   const blind = u('not this test');
   return {
     ...h, idleMs: blind, backstopDue: blind, installBehind: blind, probeFailedUnfixed: blind, modelDrift: blind,
-    startOtherOrg: blind, entryRetired: blind, termRaised: blind, accountOutsideSet: blind, classUnservable: blind,
+    startOtherClass: blind, startOtherOrg: blind, entryRetired: blind, termRaised: blind, accountOutsideSet: blind, classUnservable: blind,
     accountLoadMove: blind, compactionRefused: blind, classChanged: blind, evaluationDue: blind, notLocal: blind,
     waveBoundary: blind, renewNow: false,
   };
@@ -84,8 +84,9 @@ describe('renewalHeadroom against renewalDue\'s own thresholds', () => {
 
   it('a measured not-resumed start drops resumed-long; an unmeasured start report makes the gauge unmeasured', () => {
     expect(renewalHeadroom(coordinator({ contextTokens: m(98_000) }))).toEqual({ kind: 'measured', fraction: 0.49, row: 'hard-cap' });
-    expect(renewalHeadroom(coordinator({ contextTokens: m(98_000), startResumed: u('model unknown') })))
-      .toEqual({ kind: 'unmeasured', why: 'start report: model unknown' });
+    // A start report that was never read stays unmeasured, never 0 (wave 357, fix A: the model class no longer rides this reading).
+    expect(renewalHeadroom(coordinator({ contextTokens: m(98_000), startResumed: u('start report unread') })))
+      .toEqual({ kind: 'unmeasured', why: 'start report: start report unread' });
   });
 
   it('the overlord: its soft ceiling wins over the hard cap, and fires past its own threshold', () => {

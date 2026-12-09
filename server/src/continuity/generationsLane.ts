@@ -941,10 +941,15 @@ export function renewalInputsOf(g: GenRow, r: GenReadings | undefined, wave: Rea
     if (r.turn.state === 'working') return { kind: 'measured', value: 0 };
     return r.turn.stopAt === null ? later('turn marker has no stop') : { kind: 'measured', value: Math.max(0, nowMs - r.turn.stopAt) };
   })();
-  const startResumed = ((): RenewalInputs['startResumed'] => {
-    if (!g.resumed) return { kind: 'measured', value: { resumed: false, otherClass: false } };
-    if (g.model === null || g.prevModel === null) return later('model unknown');
-    return { kind: 'measured', value: { resumed: true, otherClass: familyClassOf(g.model) !== familyClassOf(g.prevModel) } };
+  // The start report's two facts, each its own reading (wave 357, fix A): whether the start resumed, which every minted row
+  // carries from its start report, and the class relation, which needs both models. A first generation has no predecessor,
+  // so its class relation is unmeasured; that blinds `resumed-other-class` alone, never `resumed-long` or the gauge.
+  const startResumed: Reading<boolean> = { kind: 'measured', value: g.resumed };
+  const startOtherClass = ((): Reading<boolean> => {
+    if (!g.resumed) return { kind: 'measured', value: false };
+    if (g.model === null) return later('model unknown');
+    if (g.prevModel === null) return later('previous model unknown');
+    return { kind: 'measured', value: familyClassOf(g.model) !== familyClassOf(g.prevModel) };
   })();
   // Table 3 of the account organization plan: the relation of this generation's account to the previous one's. An unknown
   // relation is unmeasured, never "same" (slug unknown-org-is-no-preference), and blinds `resumed-other-org` alone.
@@ -958,7 +963,7 @@ export function renewalInputsOf(g: GenRow, r: GenReadings | undefined, wave: Rea
   return {
     role: g.role, contextTokens: usage('ctxTokens'), windowTokens: usage('ctxWindow'), fittedCeilingTokens: W1, turns: W1,
     compactions, idleMs, backstopDue: W1, installBehind: r === undefined ? unread : r.behind,
-    probeFailedUnfixed, modelDrift: W1, startResumed, startOtherOrg, entryRetired: W1, termRaised: W1, accountOutsideSet: W1,
+    probeFailedUnfixed, modelDrift: W1, startResumed, startOtherClass, startOtherOrg, entryRetired: W1, termRaised: W1, accountOutsideSet: W1,
     classUnservable: W1, accountLoadMove: W1, compactionRefused: later('compaction'), classChanged: W1, evaluationDue: W1,
     notLocal: W1, waveBoundary: wave, renewNow,
     ...definedOf(r?.w1),

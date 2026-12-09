@@ -33,10 +33,15 @@ export interface RenewalInputs {
   readonly probeFailedUnfixed: Reading<boolean>;
   /** Overlord: the model-switch journal (W1). */
   readonly modelDrift: Reading<boolean>;
-  /** The start report: this generation's start resumed a conversation, and on another model class. */
-  readonly startResumed: Reading<{ readonly resumed: boolean; readonly otherClass: boolean }>;
+  /** The start report: this generation's start resumed a conversation. Its own reading (wave 357, fix A), measured whenever
+   *  the start report was read, apart from the model class: a first generation has no predecessor's model, and that must not
+   *  blind `resumed-long` or the gauge. */
+  readonly startResumed: Reading<boolean>;
+  /** The start resumed on another model class than the previous generation's: measured false when it did not resume, and
+   *  unmeasured when either model is unknown, which blinds `resumed-other-class` alone. */
+  readonly startOtherClass: Reading<boolean>;
   /** Overlord: the start resumed the conversation in another organization (the relation of the generation's account to the
-   *  previous generation's, `orgRelation`). Apart from `startResumed`, so an unknown organization blinds only its own row
+   *  previous generation's, `orgRelation`). Apart from `startResumed`, as `startOtherClass` is, so an unknown organization blinds only its own row
    *  (slug `other-org-reading-apart`); unknown is unmeasured, never "same" (`unknown-org-is-no-preference`). */
   readonly startOtherOrg: Reading<boolean>;
   readonly entryRetired: Reading<boolean>;
@@ -130,11 +135,6 @@ function contextPast(i: RenewalInputs, fraction: number, atCap: boolean): Verdic
 const ge = (r: Reading<number>, t: number): Verdict => { const v = num(r); return v === null ? 'blind' : v >= t; };
 const gt = (r: Reading<number>, t: number): Verdict => { const v = num(r); return v === null ? 'blind' : v > t; };
 
-function resumed(i: RenewalInputs, otherClass: boolean): Verdict {
-  if (i.startResumed.kind === 'unmeasured') return 'blind';
-  return i.startResumed.value.resumed && (!otherClass || i.startResumed.value.otherClass);
-}
-
 /** One predicate per trigger, so a trigger without one is a compile error. */
 const PREDICATES: Readonly<Record<RenewalTrigger, (i: RenewalInputs) => Verdict>> = {
   operator: (i) => i.renewNow,
@@ -151,7 +151,7 @@ const PREDICATES: Readonly<Record<RenewalTrigger, (i: RenewalInputs) => Verdict>
   'new-install': (i) => flag(i.installBehind),
   'probe-failed': (i) => flag(i.probeFailedUnfixed),
   'model-drift': (i) => flag(i.modelDrift),
-  'resumed-other-class': (i) => resumed(i, true),
+  'resumed-other-class': (i) => all(flag(i.startResumed), flag(i.startOtherClass)),
   'resumed-other-org': (i) => flag(i.startOtherOrg),
   'entry-retired': (i) => flag(i.entryRetired),
   'term-raised': (i) => flag(i.termRaised),
@@ -162,7 +162,7 @@ const PREDICATES: Readonly<Record<RenewalTrigger, (i: RenewalInputs) => Verdict>
   'class-changed': (i) => flag(i.classChanged),
   'evaluation-due': (i) => flag(i.evaluationDue),
   'not-local': (i) => flag(i.notLocal),
-  'resumed-long': (i) => all(resumed(i, false), contextPast(i, RESUMED_LONG_FRACTION, false)),
+  'resumed-long': (i) => all(flag(i.startResumed), contextPast(i, RESUMED_LONG_FRACTION, false)),
   'wave-boundary': (i) => all(flag(i.waveBoundary), contextPast(i, WAVE_BOUNDARY_FLOOR_FRACTION, false)),
 };
 
@@ -232,7 +232,7 @@ function rowForecast(i: HeadroomInputs, row: GenerationHeadroomRow): Forecast {
     case 'hard-cap': return contextShare(i, HARD_CAP_SHARE);
     case 'resumed-long': {
       if (i.startResumed.kind === 'unmeasured') return { kind: 'unmeasured', why: `start report: ${i.startResumed.why}` };
-      return i.startResumed.value.resumed ? contextShare(i, RESUMED_LONG_FRACTION) : { kind: 'dropped' };
+      return i.startResumed.value ? contextShare(i, RESUMED_LONG_FRACTION) : { kind: 'dropped' };
     }
     case 'soft-ceiling': return ceilingShare(i, SOFT_CEILING_FRACTION);
     case 'turns': return countShare('turns', i.turns, TURNS_SOFT);
