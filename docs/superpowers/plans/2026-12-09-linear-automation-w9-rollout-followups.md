@@ -31,6 +31,8 @@ comment and one plan sentence. Task 3 extends the existing L1 decider `rolloutOr
 
 Today a settled `linear-report` item (Done by the lane) draws Put back whatever its migration's state. P13 says only
 while the migration is `applied`. The server refuses otherwise (`putBackVerdict`), so this is a console fix only.
+Amended 2026-12-09 (D-9518, review fix round 2): a settled report also keeps Put back while its migration is `failed`,
+as `putBackVerdict` and P8 allow. Read "`applied`" in the steps below as "`applied` or `failed`".
 
 - [ ] Step 1: Write failing tests. On the item page, a settled report whose loaded migration reads `applied` draws Put
   back. One reading `put-back`, `reversing` or any other non-`applied` state draws none. A settled report whose
@@ -95,24 +97,31 @@ every other team in its workspace is done, and the summary shows it as edited by
   files to gate. Gating both with one decider made each import the other, so `linearOf`, `ROW_LINEAR_VERBS` and
   `ControlsPlace` moved to a new L1 module, `pwa/src/ledgers/linearItemPolicy.ts`, which imports shared vocabulary only.
   Both files import it, and nothing re-exports it. `linearOf` takes the migration's state as its third argument and admits a
-  settled report only on `applied`.
+  settled report only on `applied`, or `failed` since D-9518.
 - **D-9516** — `hand-edited-waits-for-deferred-share` (Task 3, from the final review): Step 1 lists `too-many` and
   `unmeasured` as the teams a hand-edited team ranks after. A ready team whose share read is deferred and not yet due is
   also one of "every other ready team in its workspace". So when the best-ranked team of a workspace is edited by hand and
   a ready peer there waits for its share, that workspace yields no pick. An ordinary team is still picked beside a waiting
   peer, as before.
   **This departs from the parent plan's P10** (`2026-12-01-linear-automation-w9-auto-rollout.md`, "a share only ranks; it
-  never gates"). Within its own workspace, a deferred peer's share read now gates a hand-edited team, because the spec
-  (§3, "Hand-edited share") requires that team to wait until every other team in its workspace is done. With D-9517 it gates
-  no other workspace. Two P10 cases in `server/test/rollout-policy.test.ts` used the `share()` default of 5 of 10 unmarked
+  never gates") **and from its Order constraint** ("ranking is never an eligibility gate"; a share above `0.2` "orders the
+  team and never excludes it"). Within its own workspace, a deferred peer's share read now gates a hand-edited team, because
+  the spec (§3, "Hand-edited share") requires that team to wait until every other team in its workspace is done. With D-9517
+  it gates no other workspace.
+  "Ready" narrows the spec's "every other team in its workspace is done". Only ready peers hold a hand-edited team, because
+  `rolloutOrder` sees only ready teams. A peer with no live owner, or whose owner is unmeasured, does not hold it, so a
+  hand-edited team can start before such a peer. Two P10 cases in `server/test/rollout-policy.test.ts` used the `share()` default of 5 of 10 unmarked
   for the team they expect picked as an ordinary measured team; that default is now edited by hand. Both now use
   `unmarked: 1` (0.1), with their assertions unchanged: "an unmeasured share ranks last and is still picked" and "a deferred
   team not yet due is skipped and another ready team is measured and picked".
   When nothing in any workspace can be measured or picked, `rolloutStep` rests. It shows `waiting-owner` first when a team
   with no live owner stands, and otherwise `waiting-share`. The status names no held team; that would take a new status word,
-  and it is recorded in the task note as a possible follow-up. The wait is bounded by the share retry ladder: the fourth
-  attempt is a final `unmeasured`, so only the 5, 15 and 60 minute rungs wait. That is about 80 minutes by default, and at
-  most about 180 minutes with a Retry-After at its cap.
+  and it is recorded in the task note as a possible follow-up.
+  The share retry ladder bounds the attempts for one deferred peer, not the hold's clock time. The fourth attempt is a final
+  `unmeasured`, so only the 5, 15 and 60 minute rungs wait: about 80 minutes by default, and at most about 180 minutes with
+  a Retry-After at its cap. Since D-9517, though, the held team also waits while later workspaces' migrations run, because a
+  running migration makes `rolloutStep` return before it re-reads a due share. And a peer that becomes ready later starts a
+  fresh ladder and can hold the team again.
 - **D-9517** — `hand-edited-hold-passes-the-workspace-over` (review fix round 1, coordinator call 4622): D-9516 as first
   built held the whole walk, so a hand-edited team waiting on a deferred peer also stopped every later workspace. Now
   `rolloutOrder` passes such a workspace over, as it already passes over a workspace whose only ready teams are deferred and
@@ -120,3 +129,13 @@ every other team in its workspace is done, and the summary shows it as edited by
   2026-11-29 ruling). Teams in later workspaces are measured and started meanwhile (P10, the 2026-11-30 ruling). The single
   summary at the end still waits while the hold stands, because step 7 summarises only when no share read is waiting. Task 3
   Step 1's sentence on the next workspace carries a dated amendment naming this entry.
+  This bends the spec's §3 order, "the pilot's workspace first, then each other workspace": a later workspace can now go
+  before a held team in the pilot's workspace. It keeps the parent plan's Order constraint: no team is excluded, it only
+  waits, and only for its own workspace's deferred peers.
+- **D-9518** — `put-back-on-a-failed-cutover` (review fix round 2, coordinator call 4640): Task 1 and P13 drew Put back on
+  a settled report only while its migration is `applied`. That assumed a failed cutover's report never settles. But the
+  operator's Done settles it (P8), the server's `putBackVerdict` admits `applied` and `failed`, and the summary then names the
+  item as "Put back from item N". So `linearOf` admits a settled report on `applied` or `failed`. Every other state, an
+  unread or failed read, and a read still loading draw none. P13 carries a dated amendment naming this entry. The console
+  reads only the report's own migration. If a later migration of the same team stands, the server refuses Put back as
+  `migration-in-flight`, and that verdict stays the authority (review 5611 F6, ruled a known limit).

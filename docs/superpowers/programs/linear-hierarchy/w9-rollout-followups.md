@@ -1,15 +1,15 @@
 # Run 5575 (`w9-rollout-followups`): the three findings review 5444 accepted on #3952
 
 Linear hierarchy wave 9, the rollout's follow-ups. The plan is
-`docs/superpowers/plans/2026-12-09-linear-automation-w9-rollout-followups.md`; its Deviations section defines D-9515,
-D-9516 and D-9517. D-9492 to D-9494 are defined in `docs/superpowers/plans/2026-11-30-linear-automation-w9-auto-ticket.md` and only
+`docs/superpowers/plans/2026-12-09-linear-automation-w9-rollout-followups.md`; its Deviations section defines D-9515 to
+D-9518. D-9492 to D-9494 are defined in `docs/superpowers/plans/2026-11-30-linear-automation-w9-auto-ticket.md` and only
 cited here. The spec is `docs/superpowers/specs/2026-11-30-linear-automation-design.md` §3.
 
 ## What changed, and the test that pins it
 
 | Finding | Change | Pinned by |
 |---|---|---|
-| D-9492 | The console draws Put back on a settled `linear-report` only while its migration reads `applied`. `linearOf` is the one decider and takes the migration's state; it moved to `pwa/src/ledgers/linearItemPolicy.ts` so the controls and `ItemActs.tsx` do not import each other (D-9515). `ItemView` carries `migration.state` from the read it already makes. No request was added, and the server's `putBackVerdict` is unchanged. A read that failed or has not answered draws no Put back on a settled report; an open report is unchanged. | `pwa/test/linear-item-controls.test.tsx` ("a settled report draws nothing unless its migration reads applied", "linearOf admits a settled report only while its migration is applied…"); `pwa/test/waiting-routes.test.tsx` (settled report with an applied, put-back, failed and pending read; an open report with a failed read) |
+| D-9492 | The console draws Put back on a settled `linear-report` only while its migration reads `applied` or, since review fix round 2, `failed` (D-9518). `linearOf` is the one decider and takes the migration's state; it moved to `pwa/src/ledgers/linearItemPolicy.ts` so the controls and `ItemActs.tsx` do not import each other (D-9515). `ItemView` carries `migration.state` from the read it already makes. No request was added, and the server's `putBackVerdict` is unchanged. A read that failed or has not answered draws no Put back on a settled report; an open report is unchanged. | `pwa/test/linear-item-controls.test.tsx` ("a settled report draws nothing unless its migration reads applied", "linearOf admits a settled report only while its migration is applied…"); `pwa/test/waiting-routes.test.tsx` (settled report with an applied, put-back, failed and pending read; an open report with a failed read) |
 | D-9493 | The doc comment above `SERVER_ITEM_CLASS` says no server item is O7, and one is O8: the rollout summary (`rolloutSummaryInput`), whose proof is a fixed citation of the operator's ruling of 2026-11-30. The ask-list plan gets two dated amendment lines; its sentences are left as written. | No behaviour change. `deviation-refs`, `anchors` and `citations` pass. |
 | D-9494 | `HAND_EDITED_BOUND = 0.2` and one predicate, `handEdited`, beside `RANK` in `rolloutPolicy.ts`. In `rolloutOrder`, a measured team above the bound ranks after every other ready team in its workspace (too-many and unmeasured included). While a ready peer there still waits for a deferred share read, that workspace yields no pick (D-9516) and is passed over, so later workspaces go on (D-9517). At exactly 0.2 a team is ordinary. `TeamOutcome.handEdited` is set by the lane from the shares it already holds, and the summary line says `edited by hand`. | `server/test/rollout-policy.test.ts` (exactly 0.2; after too-many and unmeasured; two above by ratio then key; pilot workspace first; measure first; the hold and the next workspace; the predicate); `server/test/migration-rollout.test.ts` (the summary names only the team above 0.2) |
 
@@ -36,6 +36,8 @@ Every run went through the fleet test slice with `--maxWorkers=2`.
 | Review fix round 1: `waiting.length === 0` dropped from the summary gate | 3 of 87 red: "a deferred team waits and the summary waits with it", (b1), and (c) "no summary is raised while a hand-edited team is held by a deferred peer"; restored |
 | Review fix round 1: `>` changed to `>=` | 3 of 87 red in `rollout-policy` plus 1 of 38 in `migration-rollout`; restored |
 | After review fix round 1 | server `rollout-policy`, `migration-rollout`, `plan-store-rollout` 136 passed; pwa `linear-item-controls`, `waiting-routes` 116 passed; server, server test tree and pwa compiles exit 0 |
+| Review fix round 2 (D-9518): `failed` dropped from `linearOf`'s admission | 2 of 117 red in `linear-item-controls`: "a settled report with a failed migration shows Put back and not Done, and sends put-back (D-9518)" and the `linearOf` admission case; restored |
+| After review fix round 2 | server `rollout-policy`, `migration-rollout` 125 passed; pwa `linear-item-controls`, `waiting-routes`, `item-view` 233 passed; server test tree and pwa compiles exit 0. Rollout order cases renamed or given explicit counts under the bound (F5), with no assertion changed |
 
 The full-suite word in the wave-done mail is the pull request's own fast run on the pushed head.
 
@@ -55,16 +57,25 @@ neither assertion changed.
 - Review fix round 1 (coordinator call 4622): the held workspace is passed over, as a deferred-only workspace is, so teams in
   later workspaces are measured and started meanwhile (D-9517). Task 3 Step 1 carries a dated amendment. The one summary at
   the end still waits while the hold stands.
-- The hold is bounded by the share retry ladder. `shareRefusalVerdict` makes the fourth attempt a final `unmeasured` before
-  it reads the fourth rung, so only the 5, 15 and 60 minute rungs wait. That is about 80 minutes by default, and at most
-  about 180 minutes when each refusal carries a Retry-After at its 3600-second cap. The 6-hour rung in `SHARE_RETRY_MS` is
-  never read. It predates this range, so no code changes here.
+- The share retry ladder bounds the attempts for one deferred peer, not the hold's clock time. `shareRefusalVerdict` makes
+  the fourth attempt a final `unmeasured` before it reads the fourth rung, so only the 5, 15 and 60 minute rungs wait. That
+  is about 80 minutes by default, and at most about 180 minutes when each refusal carries a Retry-After at its 3600-second
+  cap. The 6-hour rung in `SHARE_RETRY_MS` is never read. It predates this range, so no code changes here. The clock time can
+  run longer, for two reasons (review fix round 2, F2). Since D-9517 the held team also waits while later workspaces'
+  migrations run, because a running migration makes `rolloutStep` return before it re-reads a due share. And a peer that
+  becomes ready later starts a fresh ladder and can hold the team again.
+- "Ready" narrows spec §3's "every other team in its workspace is done": a peer with no live owner, or whose owner is
+  unmeasured, does not hold a hand-edited team (D-9516). D-9516 and D-9517 name the parent plan's Order constraint and the
+  spec's "the pilot's workspace first, then each other workspace", which D-9517 bends.
 - While nothing in any workspace can be measured or picked, `rolloutStep` rests. It shows `waiting-owner` first when a team
   with no live owner stands, and otherwise `waiting-share`.
 - Possible follow-up (not built; review finding F5, status half overruled): the rollout status names no held hand-edited
   team. Showing one would take a new status word outside this range, and since D-9517 the hold affects only its own
   workspace.
-- A settled report on a `failed` migration draws no Put back, though `putBackVerdict` admits one there. P13 keeps a failed
-  cutover's report open, where Put back stays, so the lane never settles such a report.
+- A settled report on a `failed` migration draws Put back too (D-9518, review fix round 2). As first built, only `applied`
+  drew it, on the reading that a failed cutover's report never settles. The operator's Done does settle it (P8), and
+  `putBackVerdict` admits it. P13 carries a dated amendment.
+- Known limit (review 5611 F6, ruled): the console reads only the report's own migration. When a later migration of the
+  same team stands, the server refuses Put back as `migration-in-flight`, and that verdict is the authority.
 - The summary reads `handEdited` from the shares the lane holds when it writes the summary. Share rows are never deleted,
   so a migrated team keeps its word.
