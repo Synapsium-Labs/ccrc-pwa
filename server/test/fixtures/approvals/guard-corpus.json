@@ -11852,5 +11852,19 @@
     "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
     "class": "forbidden",
     "why": "guards-fix-1 review-5564 (pipe scan): an ANSI-C quote ends only at an unescaped quote, so the pipe after it is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "git commit -m 'Close the gap (both copies). ccrc setup now refuses in a session'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 review-5574 (prose): a quoted piece that starts with a dot after a closing parenthesis, then the program and the setup verb, is prose, not a dot-sourced run"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "source ~/ccrc/ccd/ccrc-setup" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 review-5574 (source): sourcing the setup script is allowed, its dispatch is guarded behind a direct run, so source and dot belong to the sizing script's rows only"
   }
 ]

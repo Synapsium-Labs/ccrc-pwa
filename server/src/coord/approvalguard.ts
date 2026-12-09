@@ -362,7 +362,9 @@ const runsWorktreePrune = (t: string): boolean => {
  *  `<` or `>`, so `>&1` cannot also read as `>` plus the target `&1`; the fused target starts with a non-space and the
  *  separate one with a space. An assignment starts with a letter and a redirection with a digit, `<`, `>` or `&`. */
 const RUN_REDIR = String.raw`(?:\d*(?:&>>?|[<>]{1,2}&?)(?:[^\s&<>]\S*\s+|\s+[^\s&<>]\S*\s+)){0,4}`;
-/** What both copies of a run row begin with: leading `(`, backtick or `{`, up to two shell keywords, assignments, then redirections. */
+/** What both copies of a run row begin with: leading `(`, backtick or `{`, up to two lead words (the keywords `then`, `do`,
+ *  `else`, `elif`, `if`, `while`, `until` and `!`, and the words `time` and `function NAME`, each with up to four groups after
+ *  it), assignments, then redirections. */
 const RUN_LEAD0 = String.raw`\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|elif|if|while|until|!|time|function\s+[A-Za-z_]\w*)\s+(?:[(\x60{]\s*){0,4}){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}` + RUN_REDIR;
 const RUN_LEAD = `^${RUN_LEAD0}`;
 /** One redirection word as the flag runs read it: an optional descriptor, the operator and a target, fused or a separate word
@@ -414,8 +416,12 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  no longer one, because the scripts' own in-session refusal reads the session's environment (`CLAUDECODE`, and `TMUX_PANE` for
  *  a `cc-*` pane), which a remote side or a reset environment does not carry; (b) nine or more assignments, more than 32 flags or
  *  four wrappers, a fed shell given an operand (`… | bash /dev/stdin`, `bash /dev/stdin <<< '…'`), an ANSI-C escape inside the
- *  verb word (`$'\x73etup'`), `trap` and `alias`. Closed in the same review, so no longer residuals: `source` and `.` of the
- *  sizing script (wrappers), a brace group after a keyword, `time { … }` and `function NAME { … }`. Instances: a quoted assignment value that holds whitespace before the program
+ *  verb word (`$'\x73etup'`), `trap` and `alias`. THE LEAD'S OWN BOUNDS (review 5574, F1), so this list is complete by
+ *  construction: the lead takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple
+ *  command; three keywords, `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open.
+ *  Closed in the same review, so no longer residuals: `source` and `.` of the sizing script (a prefix of
+ *  `SIZING_SCRIPT_RUN` only, not of the shared `RUN_WRAP`, so sourcing the setup script and prose such as
+ *  `(both copies). <prog> <verb>` stay allowed), a brace group after a keyword, `time { … }` and `function NAME { … }`. Instances: a quoted assignment value that holds whitespace before the program
  *  (`NAME='a b' <prog> setup`: `pruneNorm` unwraps the value, so the lead reads `b` as the program; a collapse before the
  *  norm would be a `replace` over match-dense text, quadratic as C1 was); a wrapper flag that takes an operand (`sudo -u x …`,
  *  `timeout -s KILL 30 …`, `exec -a x …`, `env -u X …`; an optional operand would give each word two parses inside the
@@ -443,7 +449,7 @@ const RUN_CUT_IN = /[\n;|\x60]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
 const feedsIn = (piece: string): boolean => SHELL_IN.test(piece) || SHELL_OUT.test(piece);
 /** Up to four wrapper commands before a program, each optionally path-qualified and followed by up to eight words that are
  *  a flag, an assignment or a duration (disjoint by first character; a flag takes no operand, so `sudo -u x …` is a residual). */
-const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|${SHELL_WORDS}|source|\.)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
+const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|${SHELL_WORDS})\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
 /** What follows a pipe, up to the next cut, when it is a shell and its flags or redirection words and nothing else (the
  *  program flag run's word shapes, disjoint by first character): its input comes from the pipe, `echo '…' | bash 2>/dev/null`.
  *  Tested on the text after a `|` or `|&` (`fedPipe`), so the text holds no `|` and each word is scanned once per segment. */
@@ -462,9 +468,11 @@ const SHELL_FED = new RegExp(String.raw`^(?:\s*#[^\n]*\n){0,8}` + RUN_LEAD0 + RU
  *  fail-closed, not parsed. One crafted input is NOT read fail-closed (review 5564, F6): a `#` glued to a substitution
  *  (`$(…)`, `$((…))`, `<(…)`, `>(…)`) is read as a comment start, though bash reads it as part of the word, and a comment line
  *  ending in a backslash is joined to the next line, though bash ends a comment at the newline; each lets a later quote desync
- *  the scan, so `echo $(true)#'<newline>' ; echo '<verb text>' | bash <newline>#'` answers nothing. It is no one-line fix: a `)`
- *  that closes a subshell starts a comment and one that closes `$(…)` does not, so a correct fix needs a substitution-depth
- *  counter here and in the hook's `realpipes`, carried to a follow-up. The hook's
+ *  the scan, so `echo $(true)#'<newline>' ; echo '<verb text>' | bash <newline>#'` answers nothing. Dropping `)` from the
+ *  boundary set only flips the crafted case (a `)` that closes a subshell starts a comment, one that closes `$(…)` does not).
+ *  Review 5574 (M2) measured the fix: a fail-closed clause, setting the fed flag on a comment-starting `#` right after a `)`,
+ *  would close the four glued forms (`$(…)#`, `$((…))#`, `<(…)#`, `>(…)#`) but not the comment line that ends in a backslash;
+ *  it is left for a follow-up, here and in the hook's `realpipes`. The hook's
  *  `realpipes` is the twin; the input is the text with backslash-newline already joined. */
 const realPipes = (a: string): number[] => {
   const out: number[] = [];
@@ -559,7 +567,7 @@ const runsSetupScript = runsAtCommand('ccrc-setup', SETUP_RUN, SETUP_SCRIPT_ANY)
  *  `SETUPV`, `SIZEV` and `SIZERUN` are the twins. */
 const SETUP_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`setup(?![\w-])`);
 const SIZING_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
-const SIZING_SCRIPT_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?ccrc-sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
+const SIZING_SCRIPT_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:(?:source|\.)\s+)?(?:\S*/)?ccrc-sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
 
 /** Every forbidden shape, matched anywhere in a Bash command's text (spec §6.5 "forbidden"). Each test is linear in
  *  the text's length (D-5299). */

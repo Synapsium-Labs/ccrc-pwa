@@ -6001,9 +6001,11 @@ fi
 # the final re-review 4 item): a `#` glued to a substitution (`$(…)`, `$((…))`, `<(…)`, `>(…)`) is read as a comment start, though
 # bash reads it as part of the word, and a comment line ending in a backslash is joined to the next line, though bash ends a comment
 # at the newline; each lets a later quote desync the scan, so `echo $(true)#'<newline>' ; echo '<verb text>' | bash <newline>#'`
-# answers nothing. It is not a one-line fix: a `)` that closes a subshell starts a comment (`(true)# it's`) and one that closes `$(…)`
-# does not, so dropping `)` from the boundary set only flips the crafted case; a correct fix needs a substitution-depth counter in
-# both pipe scans (`realpipes` here, `realPipes` in the classifier), carried to a follow-up. The text
+# answers nothing. Dropping `)` from the boundary set only flips the crafted case (a `)` that closes a subshell starts a comment,
+# `(true)# it's`, and one that closes `$(…)` does not). Review 5574 (M2) measured the fix: a fail-closed clause, setting the fed
+# flag on a comment-starting `#` right after a `)`, would close the four glued forms (`$(…)#`, `$((…))#`, `<(…)#`, `>(…)#`) but
+# not the comment line that ends in a backslash; it is left for a follow-up, in both pipe scans (`realpipes` here, `realPipes`
+# in the classifier). The text
 # between real pipes is each read through `lnorm`, then judged as before. So a Markdown table in a quoted `--body` or `-m` holds no pipe, and
 # a real newline inside quotes hides nothing. A backslash-newline is joined first (one logical line). Named and left open there: a heredoc body
 # is not parsed (after a `<<` every `|` counts: over-refusal); nested quoting inside a substitution is read fail-closed, not parsed; and `echo '…' | bash # done`
@@ -6033,8 +6035,12 @@ fi
 # scripts' own in-session refusal reads the session's environment (`CLAUDECODE`, and `TMUX_PANE` for a `cc-*` pane), which a
 # remote side or a reset environment does not carry; (b) nine or more assignments, more than 32 flags or four wrappers, a fed
 # shell given an operand (`… | bash /dev/stdin`, `bash /dev/stdin <<< '…'`), and an ANSI-C escape inside the verb word
-# (`$'\x73etup'`); `trap` and `alias`. Closed in the same review, so no longer residuals: `source` and `.` of the sizing script
-# (wrappers), a brace group after a keyword, `time { … }` and `function NAME { … }`. Instances: (I1b) a quoted assignment value that holds whitespace before the program
+# (`$'\x73etup'`); `trap` and `alias`. THE LEAD'S OWN BOUNDS (review 5574, F1), so this list is complete by construction: the lead
+# takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple command; three keywords,
+# `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open. Closed in the same review, so no
+# longer residuals: `source` and `.` of the sizing script (a prefix of `SIZERUN`'s row only, not of the shared `RWRAP`, so sourcing
+# the setup script and prose such as `(both copies). <prog> <verb>` stay allowed), a brace group after a keyword, `time { … }` and
+# `function NAME { … }`. Instances: (I1b) a quoted assignment value that holds whitespace before the program
 # (`NAME='a b' <prog> setup`: `norm` unwraps the value and the lead reads `b` as the program; a collapse before `norm` is a
 # `gsub` over match-dense text, quadratic as C1 was); a wrapper flag with an operand (`sudo -u x …`, `timeout -s KILL 30 …`,
 # `exec -a x …`, `env -u X …`; an optional operand would give each word two parses inside the nested bounded groups and
@@ -6242,13 +6248,13 @@ def norm: gsub("\\\\\n"; "") | gsub("\\$(?=[" + $q + "\"])"; "") | gsub("\\\\(?<
 def RREDIR: "(?:[0-9]*(?:&>>?|[<>]{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*" + SP + "+|" + SP + "+[^" + WS + "&<>]" + NS + "*" + SP + "+)){0,4}";
 def RLEAD0: SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|elif|if|while|until|!|time|function" + SP + "+[A-Za-z_][A-Za-z0-9_]*)" + SP + "+(?:[(`{]" + SP + "*){0,4}){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}" + RREDIR;
 def RLEAD: "^" + RLEAD0;
-def RWRAP: "(?:(?:" + NS + "*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh|source|\\.)" + SP + "+(?:(?:-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=" + NS + "*|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}";
+def RWRAP: "(?:(?:" + NS + "*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)" + SP + "+(?:(?:-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=" + NS + "*|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}";
 def RDW: "[0-9]*(?:&>>?|[<>]{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*|" + SP + "+[^" + WS + "&<>]" + NS + "*)";
 def RFLAGS: "(?:(?:-" + NS + "+|" + RDW + ")" + SP + "+){0,32}";
 def RPROG: "(?:" + NS + "*/)?(?:ccrc|overlord)" + SP + "+" + RFLAGS;
 def SETUPV: RLEAD + RWRAP + RPROG + "setup" + NW;
 def SIZEV: RLEAD + RWRAP + RPROG + "sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
-def SIZERUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
+def SIZERUN: RLEAD + RWRAP + "(?:(?:source|\\.)" + SP + "+)?(?:" + NS + "*/)?ccrc-sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
 def SETUPRUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-setup" + BT;
 def WBA: "(?:^|" + SP + "|[;&|()`" + $q + "\"=/<])";
 def SETUPANY: WBA + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "setup" + NW;

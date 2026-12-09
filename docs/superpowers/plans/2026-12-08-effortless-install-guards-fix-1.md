@@ -30,6 +30,7 @@ position (M-b); and the setup suite's pty driver drains its output after the exi
 - [x] The final review's fix rounds: linear jq pieces with cost rows, the fed-shell reading, the quote-aware pipe scan.
 - [x] Task note, guards, one push, the fast run, the wave-done.
 - [x] Review 5564 fix round 1: cut rows, one-token wrapper and lead carries, bounded sizing rows, refusal text, rows per arm, documentation.
+- [x] Review 5574 fix round 2: the lead's bounds named, source and dot in the sizing script rows only, a verb cost recipe, the file hint pinned, the cost figures.
 
 ## Deviations found
 

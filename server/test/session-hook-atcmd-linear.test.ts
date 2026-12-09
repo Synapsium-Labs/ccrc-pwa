@@ -180,7 +180,8 @@ describe('the match-anywhere sizing rows bound their flag run (guards-fix-1, rev
   // (`(?:-NS+SP+)*`), so a run of `-=<script name> ` units, each a fresh start for the word edge and the script name, cost
   // quadratic time: measured at 16, 32, 64 and 128 KB, 286, 653, 1815 and 6096 CPU ms before the bound (a ratio of 6.3 from
   // 16 to 64 KB), 208, 349, 631 and 1179 after (a ratio of 3.0). The row bounds the ratio of the cost at 64 KB to the cost at
-  // 16 KB, each the faster of two samples: a linear pass reads about 3.0 and at most 4, the quadratic one 6.3.
+  // 16 KB, each the faster of two samples: a linear pass reads about 3.0 (at most 4 on a loaded box), against a bound of 4.5,
+  // and the quadratic one 6.3. This recipe names the script, so it pins `SIZERUNANY`'s bound; the verb recipe below pins `SIZEANY`'s.
   const program = hookProgram();
   const NAME = "ccrc-si'zing";
   const payload = (kb: number): string => {
@@ -197,6 +198,30 @@ describe('the match-anywhere sizing rows bound their flag run (guards-fix-1, rev
     const small = Math.min(cpu(16), cpu(16));
     const large = Math.min(cpu(64), cpu(64));
     const measured = `class: 16 KB ${small} cpu ms, 64 KB ${large} cpu ms, ratio ${(large / small).toFixed(2)}`;
+    console.info(measured);
+    expect(large, measured).toBeLessThanOrEqual(4.5 * small);
+  }, scaled(900_000));
+
+  // The verb recipe (review 5574, M1) pins `SIZEANY`'s bound. The verb's own text is `ccrc`, which older rows with an unbounded
+  // flag run also read, so the unit starts after a `<` (`-<ccrc `): the word edge `WBA` takes a `<` and those rows' edge does not,
+  // and the text names no `setup`, so the unbounded setup row never runs. `sizing` stands last, so the prefilter fires and no
+  // start finds the verb after its flags. Measured at 64 KB against 16 KB (wall time, the faster of two): 3.35 with the bound
+  // and 8.92 with `SIZEANY`'s bound dropped on a scratch copy; against the bound 4.5 below. Dropping the bound on `SIZERUNANY`
+  // alone leaves it green (that is the script recipe above).
+  const verbPayload = (kb: number): string => {
+    const unit = '-<ccrc ';
+    return JSON.stringify({ tool_name: 'Bash', tool_input: { command: `echo x | bash; ccrc ${unit.repeat(Math.ceil((kb * 1024) / unit.length))}sizing` } });
+  };
+  const verbCpu = (kb: number): number => {
+    const r = childCpu(['jq', '-r', '--arg', 'q', "'", '--arg', 'mode', 'class', program], verbPayload(kb));
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim(), 'flags and no apply is no verb').toBe('');
+    return r.cpuMs;
+  };
+  it('class: the cost at 64 KB of flag units behind a fed shell and the verb is at most 4.5 times the cost at 16 KB', () => {
+    const small = Math.min(verbCpu(16), verbCpu(16));
+    const large = Math.min(verbCpu(64), verbCpu(64));
+    const measured = `class, verb recipe: 16 KB ${small} cpu ms, 64 KB ${large} cpu ms, ratio ${(large / small).toFixed(2)}`;
     console.info(measured);
     expect(large, measured).toBeLessThanOrEqual(4.5 * small);
   }, scaled(900_000));

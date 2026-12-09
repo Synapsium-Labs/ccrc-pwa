@@ -149,6 +149,15 @@ describe('the account arm denies on every session (D-6202)', () => {
     ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
   });
 
+  it.each(CALLERS)('%s: the refusal of the setup verb names the file workaround for text that only names it (guards-fix-1, review 5574 M3)', (_c, id, extra) => {
+    for (const command of ['ccrc setup', 'overlord setup --yes', 'bash ccd/ccrc-setup']) {
+      const why = fire(id, 'Bash', { command }, extra);
+      expect(why, command).not.toBeNull();
+      expect(why, command).toContain('`git commit -F <file>`');
+      expect(why, command).toContain('`gh pr create --body-file <file>`');
+    }
+  });
+
   it.each(CALLERS)('%s: a direct run of the setup script by any path is refused, a read of it is not (effortless install wave 9, D-9454)', (_c, id, extra) => {
     for (const command of [
       'bash ccd/ccrc-setup', './ccd/ccrc-setup --claude', 'bash ./ccd/ccrc-setup', 'bash /srv/home/ccrc/ccd/ccrc-setup --github',
