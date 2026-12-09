@@ -218,6 +218,19 @@ describe('continuity_checkpoints and continuity_renew_calls', () => {
     expect(c.answerRenewCall({ generationId: 1, episode: 100, try: 1 }, 'started')).toEqual({ ok: false });
     const r = c.renewCallsOf(1, 100);
     expect(r.ok).toBe(false);
+    expect(c.renewEpisodeBefore(1, 100).ok).toBe(false);
+  });
+
+  it('renewEpisodeBefore: the generation\'s newest episode strictly before the one asked, or null (wave 357 fix round 1, F2)', () => {
+    const c = store();
+    const k = (generationId: number, episode: number, t: number) => ({ generationId, episode, try: t });
+    expect(c.renewEpisodeBefore(1, 900)).toEqual({ ok: true, episode: null });
+    c.claimRenewCall(k(1, 100, 1), NOW); c.claimRenewCall(k(1, 100, 2), NOW + 1); c.claimRenewCall(k(1, 500, 1), NOW + 2);
+    c.claimRenewCall(k(1, 900, 1), NOW + 3); c.claimRenewCall(k(2, 800, 1), NOW + 4);
+    expect(c.renewEpisodeBefore(1, 900)).toEqual({ ok: true, episode: 500 });
+    expect(c.renewEpisodeBefore(1, 500)).toEqual({ ok: true, episode: 100 });
+    expect(c.renewEpisodeBefore(1, 100)).toEqual({ ok: true, episode: null });
+    expect(c.renewEpisodeBefore(2, 900)).toEqual({ ok: true, episode: 800 });
   });
 
   it('answerRenewCall records the word once; a try never claimed has no row to answer', () => {

@@ -131,7 +131,7 @@ describe('the generation day\'s invariants go red on a hand-made sequence', () =
     expect(byName('G6').check(timed([['gen', 'o#1', 'checkpointed', 'lane', 0], ['gen', 'o#1', 'clearing', 'lane', 60_000],
       ['gen', 'o#1', 'active', 'lane', 100_000]]))).toBeNull();
   });
-  it('CONTROL: G6 widens a state\'s bound by the act-held span past its deadline, measured from the acts\' own lines, and no further than the longest hang (wave 357, call 4573)', () => {
+  it('CONTROL: G6 widens a state\'s bound by the act-held span past its deadline, measured from the acts\' own lines, and no further than the longest hang (wave 357, calls 4573 and 4620)', () => {
     // carded: 45 s and one lane period, 75 s; the host's longest hang is 40 s.
     const carded = (end: number, ...acts: Array<[from: number, to: number]>): SequenceLine[] => timed([
       ['gen', 'o#2', 'carded', 'mint', 0],
@@ -141,10 +141,14 @@ describe('the generation day\'s invariants go red on a hand-made sequence', () =
     expect(byName('G6').check(carded(90_000))?.invariant).toBe('G6');
     // An act that ended before the deadline holds nothing past it.
     expect(byName('G6').check(carded(90_000, [10_000, 44_000]))?.invariant).toBe('G6');
-    // The seed-114 shape: acts from 30 s to 70 s hold the beat after the deadline; the state's bound is 75 s and 40 s.
+    // The seed-114 shape: acts from 30 s to 70 s hold the beat after the deadline; only their 25 s past the 45 s deadline
+    // counts (call 4620), so the state's bound is 75 s and 25 s.
     expect(byName('G6').check(carded(90_000, [30_000, 70_000]))).toBeNull();
-    expect(byName('G6').check(carded(115_000, [30_000, 70_000]))).toBeNull();
-    expect(byName('G6').check(carded(115_001, [30_000, 70_000]))?.invariant).toBe('G6');
+    expect(byName('G6').check(carded(100_000, [30_000, 70_000]))).toBeNull();
+    expect(byName('G6').check(carded(100_001, [30_000, 70_000]))?.invariant).toBe('G6');
+    // Two spans past the deadline add their capped credits, as ruled: 25 s and 40 s widen 75 s to 140 s.
+    expect(byName('G6').check(carded(140_000, [30_000, 70_000], [71_000, 111_000]))).toBeNull();
+    expect(byName('G6').check(carded(140_001, [30_000, 70_000], [71_000, 111_000]))?.invariant).toBe('G6');
     // The other control the ruling keeps red: a span longer than the longest hang widens the bound by that hang only.
     expect(byName('G6').check(carded(115_000, [30_000, 130_000]))).toBeNull();
     expect(byName('G6').check(carded(160_000, [30_000, 130_000]))?.invariant).toBe('G6');

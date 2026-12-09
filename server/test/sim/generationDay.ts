@@ -91,8 +91,8 @@ const MIN = 60_000;
 const COORD = 'lane-a-coordinator';
 const WHO: ReadonlyArray<readonly [string, FleetRole]> = [['overlord', 'overlord'], [COORD, 'coordinator']];
 const TRANSIENT = new Set(['draining', 'checkpointed', 'clearing', 'carded', 'probing']);
-/** The host's longest hang: a pass's acts hang at most once, for 30 to this many seconds. G6 credits an act-held span up to it
- *  and no further (wave 357, call 4573), so the widening never absorbs an act the scenario cannot make. */
+/** The host's longest hang: a pass's acts hang at most once, for 30 to this many seconds. G6 credits the part of an act-held span
+ *  past a deadline up to it and no further (wave 357, calls 4573 and 4620), so the widening never absorbs an act the scenario cannot make. */
 const HANG_MAX_S = 40;
 /** No acts start in the day's last ten minutes, so no call is left hanging at its end. */
 const ACTS_END = START + DAY_MS - 10 * MIN;
@@ -889,7 +889,7 @@ export const GEN_DAY_INVARIANTS: readonly Invariant[] = [
       }
       return null;
     } },
-  { name: 'G6', says: 'each transient state ends within its deadline plus one lane period plus the act-held span (the time the lane spent inside acts that reached past that deadline, each span counted up to the host\'s longest hang), and a renewal that lands (a later generation active) spends at most RENEWAL_BUDGET_S from checkpointed or clearing, plus one lane period per state, unless the server was down or frozen meanwhile',
+  { name: 'G6', says: 'each transient state ends within its deadline plus one lane period plus the act-held span (the time the lane spent inside acts after that deadline, each span counted up to the host\'s longest hang), and a renewal that lands (a later generation active) spends at most RENEWAL_BUDGET_S from checkpointed or clearing, plus one lane period per state, unless the server was down or frozen meanwhile',
     check(lines) {
       // The lane sees a deadline at its next pass, so each state may run one period past it (review 1912, F10).
       const slack = RENEWAL_LANE_PERIOD_MS;
@@ -897,8 +897,9 @@ export const GEN_DAY_INVARIANTS: readonly Invariant[] = [
       const cur = new Map<string, { state: string; at: number; n: number; waived: boolean }>();
       const began = new Map<string, { at: number; n: number; waived: boolean }>();
       // The lane runs one pass at a time, so a beat that falls inside acts is skipped and a deadline is judged after them (wave
-      // 357, call 4573). Each act-held span, from the acts' own start and end lines, that reaches past a state's deadline widens
-      // that state's bound by its length, up to HANG_MAX_S: a longer span widens it no further.
+      // 357, calls 4573 and 4620). Each act-held span, from the acts' own start and end lines, widens a state's bound by the part
+      // of it past that state's deadline, up to HANG_MAX_S: the part before the deadline held no judgement, and a longer span
+      // widens it no further. The credits of several spans add up.
       const spans: Array<{ from: number; to: number }> = [];
       let open: number | null = null;
       const heldPast = (deadline: number, end: number): number => {
@@ -906,7 +907,7 @@ export const GEN_DAY_INVARIANTS: readonly Invariant[] = [
         const all = open === null ? spans : [...spans, { from: open, to: end }];
         for (const s of all) {
           const to = Math.min(s.to, end);
-          if (s.from < end && to > deadline) held += Math.min(to - s.from, HANG_MAX_S * 1_000);
+          if (s.from < end && to > deadline) held += Math.min(to - Math.max(s.from, deadline), HANG_MAX_S * 1_000);
         }
         return held;
       };

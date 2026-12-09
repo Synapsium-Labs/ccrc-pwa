@@ -40,22 +40,31 @@ export const PENDING_DEADLINE_MS = (STATE_DEADLINE_S.clearing + STATE_DEADLINE_S
 
 /** THE DESIGNATION'S OWN FIRST PROMPTS (wave 357, fix B). Create and Restart type the Overlord's first prompt themselves (X4), and
  *  the generations lane's mint of the generation that start begins plans one too. `recordFirstPrompts` wraps the doors' host: a sent
- *  `overlord-first-prompt` is remembered by session id, and `prompted(id)` answers whether one was sent within `PENDING_DEADLINE_MS`,
- *  the window the designation's own first turn is given, so the renewal act types no second one. A process memo, never a decision's
- *  durable state: a restart forgets it, which can type the line once more, never leave it untyped. A mint whose act ran before
- *  the door's line was sent is not covered (the lane's line is then the first, and the door's the second). */
+ *  `overlord-first-prompt` is remembered by session id, and `prompted(id, genId)` answers whether it covers that generation: one was
+ *  sent within `PENDING_DEADLINE_MS`, the window the designation's own first turn is given, and the generation is the one the door's
+ *  start minted, so the renewal act types no second one. The door cannot name that generation (its start is reported later, by the
+ *  hook), so the first generation to ask after the send is bound to it and no other generation is ever covered by it: a renewal
+ *  that ends the door's generation inside the window still has its first prompt typed (wave 357 fix round 1, F3). A process memo,
+ *  never a decision's durable state: a restart forgets it, which can type the line once more, never leave it untyped. A mint whose
+ *  act ran before the door's line was sent is not covered (the lane's line is then the first, and the door's the second), and the
+ *  line is then bound to the next generation that asks inside the window, which goes without its first prompt: the residual. */
 export function recordFirstPrompts(host: Pick<SessionHost, 'deliver'>, wall: () => number):
-  { readonly host: Pick<SessionHost, 'deliver'>; readonly prompted: (sessionId: string) => boolean } {
-  const sentAt = new Map<string, number>();
+  { readonly host: Pick<SessionHost, 'deliver'>; readonly prompted: (sessionId: string, genId: number) => boolean } {
+  const sent = new Map<string, { readonly at: number; gen: number | null }>();
   return {
     host: {
       deliver: async (id, prompt) => {
         const d = await host.deliver(id, prompt);
-        if (d.kind === 'sent' && prompt === 'overlord-first-prompt') sentAt.set(id, wall());
+        if (d.kind === 'sent' && prompt === 'overlord-first-prompt') sent.set(id, { at: wall(), gen: null });
         return d;
       },
     },
-    prompted: (id) => { const at = sentAt.get(id); return at !== undefined && wall() - at <= PENDING_DEADLINE_MS; },
+    prompted: (id, genId) => {
+      const s = sent.get(id);
+      if (s === undefined || wall() - s.at > PENDING_DEADLINE_MS) return false;
+      if (s.gen === null) s.gen = genId;
+      return s.gen === genId;
+    },
   };
 }
 

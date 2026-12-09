@@ -40,14 +40,19 @@ const readingsOf = (ctxTokens: number): GenReadings => ({
   behind: { kind: 'measured', value: false }, drain: FREE,
 });
 
-function fixture() {
+/** A fifth session, resumed and below `resumed-long`'s threshold (wave 357 fix round 1, F8a). */
+const E = 'lane-a-project-e';
+const BELOW_RESUMED_LONG = CAP * RESUMED_LONG_FRACTION - 20_000;
+
+function fixture(withBelow = false) {
   const s = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-resumed-bound-'), '.ccrc', 'coord.db')));
   s.db.exec("INSERT INTO programs (slug, title, createdAt, state) VALUES ('prog-a', 'P', 1, 'active')");
   const t = fakeTime({ wallMs: FAKE_T0, monoMs: 1_000 });
   let reports = 0;
   const ctx = new Map<string, number>();
-  for (const [id, source, tokens] of [[A, 'resume', PAST_RESUMED_LONG], [B, 'resume', PAST_RESUMED_LONG], [C, 'resume', PAST_RESUMED_LONG],
-    [H, 'startup', PAST_HARD_CAP]] as const) {
+  const sessions: Array<readonly [string, 'resume' | 'startup', number]> = [[A, 'resume', PAST_RESUMED_LONG], [B, 'resume', PAST_RESUMED_LONG],
+    [C, 'resume', PAST_RESUMED_LONG], [H, 'startup', PAST_HARD_CAP], ...(withBelow ? [[E, 'resume', BELOW_RESUMED_LONG] as const] : [])];
+  for (const [id, source, tokens] of sessions) {
     // Each session claims an open work run, so `roleOf` reads it as a coordinator.
     s.db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt) VALUES ('prog-a', 1, 2, 'project-a', 'working', ?, 1)").run(id);
     reports += 1;
@@ -63,7 +68,7 @@ function fixture() {
   // At rest: no walk in flight, as after a card read and its probes.
   s.db.exec("UPDATE continuity_generations SET state = 'active', shadowState = NULL, walk = NULL, deadlineAt = NULL, shadowDeadlineAt = NULL, walkClass = NULL");
   s.setLaneArm(CONTINUITY_LANE, 'live', 1);
-  const registry: RegistryFacts[] = [A, B, C, H].map((id) => ({ id, uuid: U, lane: 'lane-a', child: { kind: 'none' } }));
+  const registry: RegistryFacts[] = sessions.map(([id]) => id).map((id) => ({ id, uuid: U, lane: 'lane-a', child: { kind: 'none' } }));
   const logs: string[] = [];
   const deps: GenerationsDeps = { coord: s, clock: t.ports.clock, entropy: t.ports.entropy, proc: 'p1', log: (l) => logs.push(l),
     retried: new Set(), emptyTries: new Map(), gate: () => null };
@@ -121,5 +126,13 @@ describe('wave 357, fix A: at most one generation newly fed by resumed-long per 
     const before = f.logs.filter((l) => l.includes('resumed with the model class unread')).length;
     f.pass();
     expect(f.logs.filter((l) => l.includes('resumed with the model class unread')).length).toBe(before);
+  });
+
+  it('the line\'s second count is only those past the threshold: a resumed generation below it is counted judged, not past (fix round 1, F8a)', () => {
+    const f = fixture(true);
+    f.pass();
+    expect(f.stateOf(E).state).toBe('active');
+    expect(f.logs.filter((l) => l.includes('resumed with the model class unread')))
+      .toEqual(['ccrc-server: generations: resumed-long: 4 judged generation(s) read resumed with the model class unread, 3 past the resumed-long threshold']);
   });
 });

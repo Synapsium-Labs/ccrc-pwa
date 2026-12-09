@@ -588,6 +588,90 @@ describe('the renewal act, live (Task 4)', () => {
     expect(f.gen().state).not.toBe('active');
   });
 
+  it('wave 357 fix round 1, F8c: fix H end to end through the gather, which reads the drain itself: held, the note waits; free, it is taken', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const f = await atRest();
+    const g = f.gen();
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(30_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'gathered' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    let drain: DrainRead = HELD;
+    const gathered = () => gatherGenerationReadings(f.s, {
+      usage: async () => usage(10_000, 1_000_000), eventsStamp: async () => ({ ok: false, reason: 'absent' }) as never,
+      journalStamp: async () => ({ ok: false, reason: 'absent' }) as never, compactions: async () => ({ kind: 'absent' }) as never,
+      turnMark: async () => ({ ok: false, reason: 'absent' }) as never, release: async () => ({ kind: 'none' }) as never,
+      processStartedAt: async () => null, drainOf: async () => drain,
+    }, new Map(), f.t.ports.clock.wall());
+    f.t.advance(1_000);
+    const held = await gathered();
+    await f.cycle((x) => held.get(x.id));
+    expect(f.gen().state).toBe('checkpointed');
+    expect(f.host.renews).toEqual([]);
+    drain = FREE;
+    f.t.advance(PERIOD);
+    const free = await gathered();
+    await f.cycle((x) => free.get(x.id));
+    expect(f.host.renews).toHaveLength(1);
+  });
+
+  it('wave 357 fix round 1, F2: a note written in this walk is sealed though the session never drained and the deadline beat came late', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    const checkpointed = f.gen();
+    expect(checkpointed.state).toBe('checkpointed');
+    // The note comes 10 s into the walk; the session's turn never ends, so the note is never fed.
+    f.t.advance(10_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'late beat' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: checkpointed.enteredAt })).toMatchObject({ fresh: true });
+    f.t.advance(1_000);
+    await f.cycle(() => hardCap(HELD));
+    expect(f.gen().state).toBe('checkpointed');
+    // The deadline beat is judged 60 s late (a lane period and a held act): clearing is entered 240 s after checkpointed.
+    f.t.advance(checkpointed.enteredAt + STATE_DEADLINE_S.checkpointed * 1000 + 60_000 - f.t.ports.clock.wall());
+    await f.cycle(() => hardCap(HELD));
+    expect(f.host.renews).toHaveLength(1);
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
+    expect(cp?.handover ?? '').toContain('late beat');
+  });
+
+  it('wave 357 fix round 1, departure 4 (call 4627), the residual pinned: an earlier walk that claimed no renew call leaves no episode, so a later walk with no note seals the earlier note', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    const soft = (): void => { f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall()); };
+    // The first walk writes its note in checkpointed, then the row is switched off: the walk is disarmed and goes back to
+    // active before any renew call is claimed.
+    soft();
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(5_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'unclaimed walk' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    f.s.setLaneArm(CONTINUITY_LANE, 'shadow', f.t.ports.clock.wall());
+    f.t.advance(1_000);
+    await f.cycle(() => hardCap(HELD));
+    expect(f.gen().state).toBe('active');
+    expect(f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER)).toEqual({ ok: true, episode: null });
+    // Live again, the hold-off out: the second walk writes no note and leaves checkpointed at its deadline.
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', f.t.ports.clock.wall());
+    f.t.advance(HOLD_OFF_MS);
+    f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(g.id);
+    soft();
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(STATE_DEADLINE_S.checkpointed * 1000);
+    await f.cycle(() => hardCap());
+    expect(f.host.renews).toHaveLength(1);
+    // What the seal does today: no earlier episode, so the earlier walk's note is sealed. A stored checkpointed entry would
+    // refuse it (the follow-up departure 4 names); a change to this answer must show here.
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
+    expect(cp?.handover ?? '').toContain('unclaimed walk');
+  });
+
   it('wave 357, fix H: the gather reads the drain of a checkpointed generation', async () => {
     const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
     const f = await atRest();
@@ -1246,6 +1330,20 @@ describe('wave 357, fix B: the first prompt is typed once', () => {
     expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`]);
   });
 
+  it('wave 357 fix round 1, F4: a store that cannot be read is told apart from a generation that is gone: logged as the read, counted failed', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const r = f.pass();
+    // The acts' store, with its live read failing: the generation is still live, only the read failed.
+    const blind = Object.assign(Object.create(f.s) as CoordStore, { liveGenerations: () => ({ ok: false as const, detail: 'disk gone' }) });
+    const counts = await runRenewalActs({ coord: blind, host: f.host, now: () => f.t.ports.clock.wall(), log: (l) => f.logs.push(l),
+      memo: new Set(), mail: () => true }, firstPrompts(r.planned));
+    expect(f.host.delivered).toEqual([]);
+    expect(counts).toMatchObject({ failed: 1, skipped: 0 });
+    expect(f.logs.some((l) => l.includes('could not be read') && l.includes('disk gone'))).toBe(true);
+    expect(f.logs.some((l) => l.includes('no longer the live carded one'))).toBe(false);
+  });
+
   it('the act re-reads: a generation that left carded before the act gets no first prompt', async () => {
     const f = await atRest();
     f.start('startup', U2);
@@ -1274,24 +1372,50 @@ describe('wave 357, fix B: the first prompt is typed once', () => {
     expect(f.host.delivered).toEqual([`${COORD}: overlord-first-prompt`]);
   });
 
+  it('wave 357 fix round 1, F3: the door\'s prompt covers the generation its start minted, never the renewal that ends it inside the window', async () => {
+    const { recordFirstPrompts } = await import('../src/coord/overlordStartSteps.js');
+    const f = await atRest();
+    const rec = recordFirstPrompts({ deliver: async () => ({ kind: 'sent' }) }, () => f.t.ports.clock.wall());
+    const run = (planned: readonly PlannedAct[]) => runRenewalActs({
+      coord: f.s, host: f.host, now: () => f.t.ports.clock.wall(), log: (l) => f.logs.push(l), memo: new Set(),
+      mail: () => true, designationPrompted: rec.prompted,
+    }, firstPrompts(planned).map((p) => ({ ...p, target: { ...p.target, role: 'overlord' as const } })));
+    // A door's Restart: its start mints the next generation, and the door types the first prompt itself.
+    f.start('startup', U2);
+    expect(await rec.host.deliver(COORD, 'overlord-first-prompt')).toEqual({ kind: 'sent' });
+    const doorMint = f.pass();
+    await run(doorMint.planned);
+    expect(f.host.delivered).toEqual([]);
+    // The door's generation falls due by resumed-long at once and renews 60 s later, inside the door's window: the renewal's
+    // fresh conversation is a generation the door never prompted, so its first prompt is typed.
+    f.t.advance(60_000);
+    f.start('startup', U3);
+    const renewalMint = f.pass();
+    expect(firstPrompts(renewalMint.planned).map((p) => p.target.n)).toEqual([3]);
+    await run(renewalMint.planned);
+    expect(f.host.delivered).toEqual([`${COORD}: overlord-first-prompt`]);
+  });
+
   it('the designation\'s record: a sent Overlord first prompt is remembered for the pending window, a refused one is not', async () => {
     const { recordFirstPrompts, PENDING_DEADLINE_MS } = await import('../src/coord/overlordStartSteps.js');
     let now = 1_000;
     let answer: DeliverResult = { kind: 'sent' };
     const typed: string[] = [];
     const rec = recordFirstPrompts({ deliver: async (id, p) => { typed.push(`${id}: ${p}`); return answer; } }, () => now);
-    expect(rec.prompted('body-a')).toBe(false);
+    expect(rec.prompted('body-a', 1)).toBe(false);
     expect(await rec.host.deliver('body-a', 'overlord-first-prompt')).toEqual({ kind: 'sent' });
     expect(typed).toEqual(['body-a: overlord-first-prompt']);
-    expect(rec.prompted('body-a')).toBe(true);
-    expect(rec.prompted('body-b')).toBe(false);
+    expect(rec.prompted('body-a', 1)).toBe(true);
+    expect(rec.prompted('body-b', 1)).toBe(false);
+    // Bound to the first generation that asked (fix round 1, F3): another generation of the session is not covered.
+    expect(rec.prompted('body-a', 2)).toBe(false);
     now += PENDING_DEADLINE_MS;
-    expect(rec.prompted('body-a')).toBe(true);
+    expect(rec.prompted('body-a', 1)).toBe(true);
     now += 1;
-    expect(rec.prompted('body-a')).toBe(false);
+    expect(rec.prompted('body-a', 1)).toBe(false);
     answer = { kind: 'refused', reason: 'a dialog' };
     await rec.host.deliver('body-b', 'overlord-first-prompt');
-    expect(rec.prompted('body-b')).toBe(false);
+    expect(rec.prompted('body-b', 1)).toBe(false);
   });
 });
 

@@ -13,9 +13,9 @@ mutants measured against it, the departures from the brief's words, and what the
 | B | One session minted twice in one batch (two starts) was typed the first prompt twice. A first prompt planned for a generation that left `carded` before the act was still typed. The Overlord's first generation was prompted twice: by the designation's own start and by the mint. | The batch keeps one first prompt per session, for its newest start. The act re-reads the generation and types nothing unless it is the live `carded` one. The act types nothing for a session the designation's start prompted within the pending window (`designationPrompted`, recorded by a wrapper around the Overlord's host). | `generationsLane.ts`, `renewalActs.ts`, `overlordStartSteps.ts#recordFirstPrompts`, `server.ts`, `watch.ts`, `renewalWiring.ts` |
 | C | ccd writes the hibernated marker before it stops the unit. A marker written after the tick's registry listing and before the process read read as "no marker" beside the old process, so the deadline read a kept conversation. | Within one lane period of the `clearing` deadline, or past it, the gather reads the one registry row again after the process start (`GatherPorts.hibernatedAtAgain`). The deadline is judged from that second read. | `generationsLane.ts#nearClearingDeadline`, `watch.ts` |
 | D | The renewed binding compared the row incarnations from the stored uuid's newest generation. A generation on another row between two resumes of the stored uuid was not compared. | The compared span starts at the stored uuid's first generation. | `renewedBinding.ts` |
-| E | The review carries of the session generation row (review 5512's F2, F4 to F9). | F4: the read-only line speaks the gauge once. F5: the no-threshold scan reads the three shares too. F6: an unmeasured row is never hidden by a full one. The disabled Renew now's reason reaches a screen reader. F2, F7, F8 and F9 are words in `session-generation-row.md`. | `generationWords.ts`, `OverviewDoorsSection.tsx`, `renewal-headroom.test.ts`, `session-generation-row.md` |
+| E | The review carries of the session generation row (review 5512's F2 to F9). | F3: the gauge is spoken once, and the disabled Renew now's reason reaches a screen reader as its description. F4: the read-only line carries no id a button points at. F5: the no-threshold scan reads the three shares too. F6 changes no code: a test pin that an unmeasured row is never hidden by a full one. F2, F7, F8 and F9 are words in `session-generation-row.md`. | `generationWords.ts`, `OverviewDoorsSection.tsx`, `renewal-headroom.test.ts`, `session-generation-row.md` |
 | F | The handover door kept the first note per generation. A later walk of the same generation could never store its own note, and its seal read the earlier walk's note as outside its window. | The store replaces a stored note older than the generation's current entry into `checkpointed`, and the door answers `fresh: true`. A resend within the same walk keeps the first note (`fresh: false`). | `continuityStore.ts#putHandover`, `store.ts`, `continuity/routes.ts` |
-| G | `checkpointed`'s 60 s was too short for a busy session to write its note. | `STATE_DEADLINE_S.checkpointed` is 180. The budget relation (the four states' sum) moves `RENEWAL_BUDGET_S` from 360 to 480. `handoverInRenewal` still refuses an earlier walk's note: its window is `checkpointed` and one lane period. | `shared/continuity.ts` |
+| G | `checkpointed`'s 60 s was too short for a busy session to write its note. | `STATE_DEADLINE_S.checkpointed` is 180. The budget relation (the four states' sum) moves `RENEWAL_BUDGET_S` from 360 to 480. `handoverInRenewal` still refuses an earlier walk's note; fix round 1's F2 changed how (section 8). | `shared/continuity.ts` |
 | H | See section 2. | The handover note is fed only while the session is drained again. The gather reads the drain of a `checkpointed` generation. | `renewalFeed.ts#renewalFeed`, `generationsLane.ts` |
 | I | Renew now's recorded words said the session renews "once its turn ends", which read as a claim that an idle session was mid-turn. | The words are "Renew now recorded: the renewal starts once the session is drained." See departure 3. | `pwa/src/lib/refusalWords.ts` |
 
@@ -59,8 +59,10 @@ to rule.
    once. No read door answers that from this session, so no count was taken. The bound keeps a deploy from renewing many
    coordinators in one pass. Only `resumed-long` is bounded: a hard due renews at the session's drain, with no fleet-wide
    bound, and is left as it was.
-2. **The report line (A2).** It stands in for the missing count. It counts what the bound would otherwise hide, once per
-   pass and only when non-zero.
+2. **The report line (A2).** It stands in for the missing count, once per pass and only when non-zero. It counts every
+   generation the pass judged whose start reads resumed while its model class is unread, and how many of those stand past
+   the `resumed-long` threshold. Those below the threshold are counted too, and so are those the bound does not hold. The
+   generations the bound holds show only in the pass's `waits['resumed-long-bound']`.
 3. **Fix I's words.** The coordinator's words were "once the session is drained and has written its handover note".
    Renew now is a hard renewal (`TRIGGER_CLASS.operator` is `hard`), and a hard walk steps from `draining` straight to
    `clearing`. It skips `checkpointed` and asks no note, so the words say only "drained".
@@ -115,9 +117,11 @@ G changes a value, so it has no mutant. The pins in section 5 are its tests.
   running across the beat that would judge a `carded` deadline, and the simulation skips a beat while acts run, as the
   lane serialises them. With A2 and G the full run was green, seed 140 included. Fix H shifted the day again, and seed
   114 reached the same window. The window is older than this wave, and main's seeds never reached it.
-- **G6 widened (call 4573, option a).** The simulation now writes a line when the acts start and one when they end. G6
-  widens a state's bound by each act-held span that reaches past its deadline, and counts each span only up to the host's
-  longest hang (`HANG_MAX_S`, 40 s, the bound the scenario draws its hang from). Two controls stay red: a beat skipped with
+- **G6 widened (call 4573, option a; call 4620).** The simulation now writes a line when the acts start and one when they
+  end. G6 widens a state's bound by the part of each act-held span that lies past its deadline, and counts each span's part
+  only up to the host's longest hang (`HANG_MAX_S`, 40 s, the bound the scenario draws its hang from). The parts of several
+  spans add up. Fix round 1 (F1) made the credit the part past the deadline: before it, a span that reached past the
+  deadline counted whole. Two controls stay red: a beat skipped with
   no act running, and a span longer than the longest hang. There are no known-failing seeds, and the full sweep is green.
   The renewal budget's half of G6 is unchanged. The live lane has the same property: a hung host act delays every deadline
   judged after it. That is the coordinator's follow-up, which measures the live renew call's bound and decides whether
@@ -126,3 +130,66 @@ G changes a value, so it has no mutant. The pins in section 5 are its tests.
   tools. The edit is one parameter and is in the diff.
 - **An environmental failure.** The mutation-floors baseline fails for `pwa/src/face/mood.ts` with
   `Cannot find package '@overlord/ui'` in the test box's checkout. It is unrelated to this change.
+
+## 8. Fix round 1 (review 5592)
+
+The review found eight things. The coordinator ruled every one a fix. Each code fix below was built red first: its new case
+failed on the reviewed code and passes now.
+
+| Finding | What changed | Where |
+|---|---|---|
+| F1 | G6 credits only the part of an act-held span past the state's deadline, each span's part capped at `HANG_MAX_S` (call 4620). The carded control's bound moves from 115 s to 100 s. A two-span case pins that the capped parts add up, as ruled. | `sim/generationDay.ts`, `sim/generation-day.test.ts` |
+| F2 | The seal no longer drops a note written in this walk when the deadline beat that left `checkpointed` came late. Its window opens after the generation's newest earlier renewal episode, not at a fixed span before its own (departure 4). | `renewalFeed.ts#handoverInRenewal`, `renewalActs.ts` (seal), `continuityStore.ts#renewEpisodeBefore`, `store.ts`, `ports.ts` |
+| F3 | The doors' first-prompt record is bound to one generation: the first generation that asks after the door's prompt, inside the window. A renewal that ends the door's generation inside 300 s has its first prompt typed. | `overlordStartSteps.ts#recordFirstPrompts`, `renewalActs.ts`, `overlordRoutes.ts` |
+| F4 | The act's re-read tells `gone` from `unread`. On an unreadable store the first prompt is skipped, logged with the read's own detail and counted failed. The hold-off act and the renew answer's feed also log the read failure as itself, each counted failed. The degraded item's stay takes both the same on purpose: the stay only keys the process memo, and the item rows are asked anyway. | `renewalActs.ts` |
+| F5 | `handoverSince`'s comment says fix F replaces an earlier walk's note, and that a later walk that writes none still holds it. | `renewalFeed.ts` |
+| F6 | Fix E's row in section 1 names the labels the code carries. | this note |
+| F7 | Departure 2 describes the log line as the code counts it. | this note |
+| F8a | A fifth fixture session, resumed and below the threshold, pins the line's second count. | `continuity-resumed-long-bound.test.ts` |
+| F8b | Not made red, because it cannot be. See the list after the table. | |
+| F8c | Fix H gets an end-to-end case that takes its readings from the real gather, with only the drain port scripted. | `continuity-renewal-acts.test.ts` |
+| F8d | `overlordLanePortOf` carries the doors' record to the acts unchanged. The case reaches it without a host harness. The rest of the wiring is checked by reading: `server.ts` builds the record and hands its `prompted` to the port's deps, `watch.ts` passes `lane?.designationPrompted` to `renewalActsOf`, and `renewalWiring.ts` puts it on the acts' deps. | `overlord-lane-port.test.ts` |
+
+- **F8b cannot go red under mutant F1.** Mutant F1 keeps the first note: the store's write becomes `DO NOTHING` on a
+  conflict. The case "a later walk that writes no note seals none" writes one note only, in the first walk, so the
+  second walk never reaches the write the mutant changes. Both stores hold the same row. The case guards the seal's window,
+  and the mutant changes the door's replacement. The fix F wedge case and the notes-route case are red under that mutant.
+- **Departure 4 (F2): the window opens at the earlier renewal, not at this walk's `checkpointed` entry.** The ruling
+  (call 4621) asked for the window to open at the walk's own entry into `checkpointed`, which is `handoverSince`'s input. A
+  generation in `clearing` does not keep that time: `enteredAt` moves on to the `clearing` entry, and no column holds the
+  earlier one. The seal runs again before every retry in later passes, so the lane's knowledge at the step does not reach it.
+  Storing the time would take a schema slot. So the window opens after the generation's newest earlier renewal episode,
+  read from `continuity_renew_calls`. That is the time an earlier walk entered `clearing`. A note can be written only in
+  `checkpointed`, so an earlier walk's note is older than its own episode. This walk entered `checkpointed` after that
+  episode, so every note it writes is newer than the episode, however late its deadline beat comes. The ruling's property,
+  that no note of this walk is dropped, holds without bound.
+  The coordinator accepted this form and asked for no column (call 4627).
+- **What stands (F2).** An earlier walk that wrote a note and then ended without claiming a renew call leaves no episode.
+  It might have been disarmed in `checkpointed`, refused at the Overlord's write-set step on every try, or have reached its
+  `clearing` deadline before a claim. If the next walk then writes no note, its seal takes that earlier note. Before this
+  round, a fixed window refused such a note when it was older than 210 s. The case "departure 4 (call 4627), the residual
+  pinned" in `continuity-renewal-acts` asserts today's answer: a walk disarmed in `checkpointed` after its note, then a
+  walk with no note, seals the earlier note. A change to that answer goes red there; mutant F24, which seals no note
+  without an earlier episode, turns it red.
+- **The follow-up that would close it (call 4627, for the ledger).** A stored `checkpointed` entry: a column on the
+  generation row that the step into `checkpointed` writes and the seal reads as its window's start. It takes a schema slot.
+- **What stands (F3).** The door cannot name the generation its start mints, because the start is reported later, by the
+  hook. So the record binds to the first generation that asks. If the lane's first prompt for the door's generation ran
+  before the door's line was sent, the record is bound to the next generation that asks inside the window. That generation
+  then goes without its first prompt, and its re-nudge at `carded`'s nudge point remains.
+
+### Mutants of fix round 1
+
+| Row | Mutant | Red in |
+|---|---|---|
+| R1-F1 | the whole span counted, as before the round | `sim/generation-day`: the carded control at 100 001 ms |
+| R1-F1b | the part past the deadline uncapped | `sim/generation-day`: the act-held span control (a 100 s span) |
+| R1-F1c | a flat allowance of the longest hang | `sim/generation-day`: both G6 controls |
+| R1-F2 | the reviewed seal window (210 s before the episode) | `continuity-renewal-acts`: the F2 case (the note dropped) |
+| R1-F2b | F10, F11 and F24 in the feed's decider set: any note, a note at the earlier episode itself, none without an earlier episode | `sim/mutation-floors` (`renewalFeed`), killed by the decider set's window case |
+| R1-D4 | no earlier episode seals no note (F24, applied to the source) | `continuity-renewal-acts`: the residual pinned, and the F2 case |
+| R1-F3 | the record answers yes for any generation of the session | `continuity-renewal-acts`: the F3 case and the record's case |
+| R1-F4 | an unreadable store read as a gone generation | `continuity-renewal-acts`: the F4 case |
+| R1-F8a | the past-threshold count incremented for every resumed generation | `continuity-resumed-long-bound`: the below-threshold case |
+| R1-F8c | no drain read for `checkpointed` (mutant H2) | `continuity-renewal-acts`: the new end-to-end case and the gather case |
+| R1-F8d | the port drops the doors' record | `overlord-lane-port`: the first-prompt case |

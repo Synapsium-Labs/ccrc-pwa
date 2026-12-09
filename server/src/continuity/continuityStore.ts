@@ -1424,6 +1424,21 @@ export function answerRenewCall(db: DatabaseSync, k: RenewCallKey, answer: strin
   }
 }
 
+/** The generation's newest renewal episode before `episode` (the time an earlier walk entered `clearing`), or null when no
+ *  earlier walk claimed a call: where the walk the seal serves can have begun at the earliest (wave 357 fix round 1, F2). */
+export type RenewEpisodeRead = { ok: true; episode: number | null } | { ok: false; detail: string };
+export function renewEpisodeBefore(db: DatabaseSync, generationId: number, episode: number): RenewEpisodeRead {
+  try {
+    const row = stmt(db, 'SELECT MAX(episode) AS episode FROM continuity_renew_calls WHERE generationId = ? AND episode < ?')
+      .get(generationId, episode) as { episode?: unknown } | undefined;
+    if (row === undefined || row.episode === null || row.episode === undefined) return { ok: true, episode: null };
+    const ep = intOrNull(row.episode);
+    return ep === null ? { ok: false, detail: `continuity_renew_calls episode ${String(row.episode)} does not read` } : { ok: true, episode: ep };
+  } catch (e) {
+    return { ok: false, detail: `continuity_renew_calls read failed: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
 /** One renewal's calls (a generation's episode), in try order. */
 export function renewCallsOf(db: DatabaseSync, generationId: number, episode: number): RenewCallsRead {
   try {

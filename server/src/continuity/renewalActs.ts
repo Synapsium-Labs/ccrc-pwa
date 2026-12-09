@@ -46,7 +46,7 @@ export const degradedItemTitle = (sessionId: string, n: number, why: string, abo
 
 /** The store members the acts reach, declared by this consumer. */
 export type RenewalActsCoord = Pick<CoordStore, 'liveGenerations' | 'stepGeneration' | 'setHoldOff' | 'claimRenewCall'
-  | 'answerRenewCall' | 'putCheckpoint' | 'liveNotes' | 'handoverOf' | 'rulingRowsOf' | 'itemsTitledFrom' | 'raiseItem'
+  | 'answerRenewCall' | 'putCheckpoint' | 'liveNotes' | 'handoverOf' | 'renewEpisodeBefore' | 'rulingRowsOf' | 'itemsTitledFrom' | 'raiseItem'
   | 'moveItem' | 'bindingRunsOf' | 'run'>;
 
 export interface RenewalActsDeps {
@@ -66,10 +66,10 @@ export interface RenewalActsDeps {
    *  ordered list written again from the designation. Asked before the call is claimed; `ok: false` fails this try and claims
    *  nothing, so the next pass asks again. Never asked for another role. Absent: no step (a test, a box with no designation). */
   readonly beforeRenew?: (t: ActTarget) => Promise<{ readonly ok: true } | { readonly ok: false; readonly detail: string }>;
-  /** Did the designation's own Create or Restart type the Overlord's first prompt into this session within its pending window
-   *  (wave 357, fix B; `overlordStartSteps.ts#recordFirstPrompts`)? Then the mint's first prompt is not typed again. Absent:
-   *  never (a test, a box with no designation). */
-  readonly designationPrompted?: (sessionId: string) => boolean;
+  /** Did the designation's own Create or Restart type the Overlord's first prompt into this generation within its pending window
+   *  (wave 357, fix B and fix round 1, F3; `overlordStartSteps.ts#recordFirstPrompts`)? Then the mint's first prompt is not typed
+   *  again. Absent: never (a test, a box with no designation). */
+  readonly designationPrompted?: (sessionId: string, genId: number) => boolean;
 }
 
 /** The deadline sweep's port (designation B, plan Task 7), declared by its consumer: the composition root builds it from the
@@ -93,7 +93,7 @@ export type OverlordLanePort = OverlordAttemptPort & {
    *  item its stop raises pushes once. Absent: no pass (a test port, a server with no consent store wired). */
   readonly startPass?: (itemReach?: ItemReachOf) => Promise<unknown>;
   /** The designation's own first prompts (wave 357, fix B), as `RenewalActsDeps.designationPrompted` reads them. Absent: none. */
-  readonly designationPrompted?: (sessionId: string) => boolean;
+  readonly designationPrompted?: (sessionId: string, genId: number) => boolean;
 };
 
 /** Run the start lane's pass once a generations sweep, after the attempt action, with the watcher's item reach. A pass that throws
@@ -176,9 +176,10 @@ async function act(deps: RenewalActsDeps, t: ActTarget, a: RenewalAct, r: Counts
       // (a later start may have ended it since the pass planned it), and never after the designation's own Create or Restart
       // typed it into the same session (X4).
       if (a.kind === 'first-prompt') {
-        const g = reread(deps, t.genId);
-        if (g === null || g.state !== 'carded') { r.skipped += 1; say('the first prompt was not typed: the generation is no longer the live carded one'); return; }
-        if (deps.designationPrompted?.(t.sessionId) === true) { r.skipped += 1; say('the first prompt was not typed: the designation\'s own start sent it'); return; }
+        const now = reread(deps, t.genId);
+        if (now.kind === 'unread') { r.failed += 1; say(`the first prompt was not typed: the generation could not be read (${now.detail})`); return; }
+        if (now.kind === 'gone' || now.g.state !== 'carded') { r.skipped += 1; say('the first prompt was not typed: the generation is no longer the live carded one'); return; }
+        if (deps.designationPrompted?.(t.sessionId, t.genId) === true) { r.skipped += 1; say('the first prompt was not typed: the designation\'s own start sent it'); return; }
       }
       const d = await deps.host.deliver(t.sessionId, FIRST_PROMPT_OF_ROLE[t.role]);
       if (d.kind === 'sent') r.delivered += 1;
@@ -202,8 +203,10 @@ async function act(deps: RenewalActsDeps, t: ActTarget, a: RenewalAct, r: Counts
     case 'raise-item': return raiseDegraded(deps, t, a, r, say);
     case 'settle-item': return settleDegraded(deps, t, a, r, say);
     case 'set-hold-off': {
-      const g = reread(deps, t.genId);
-      if (g === null || !deps.coord.setHoldOff(g.id, genExpectOf(g)).changed) { r.failed += 1; say('the hold-off could not be set'); }
+      const now = reread(deps, t.genId);
+      if (now.kind === 'unread') { r.failed += 1; say(`the hold-off could not be set: the generation could not be read (${now.detail})`); return; }
+      if (now.kind === 'gone') { r.failed += 1; say('the hold-off could not be set: the generation is no longer live'); return; }
+      if (!deps.coord.setHoldOff(now.g.id, genExpectOf(now.g)).changed) { r.failed += 1; say('the hold-off could not be set'); }
       return;
     }
     case 'precompact-field': {
@@ -219,10 +222,14 @@ async function act(deps: RenewalActsDeps, t: ActTarget, a: RenewalAct, r: Counts
   }
 }
 
-/** The generation as it stands now, or null when it is no longer live or the read failed. */
-function reread(deps: RenewalActsDeps, genId: number): GenRow | null {
+/** The generation as it stands now: `live`, `gone` when it is no longer live, or `unread` when the store could not be read, which
+ *  says nothing about the generation (wave 357 fix round 1, F4: one null for both put a false cause on an unreadable store). */
+type Reread = { readonly kind: 'live'; readonly g: GenRow } | { readonly kind: 'gone' } | { readonly kind: 'unread'; readonly detail: string };
+function reread(deps: RenewalActsDeps, genId: number): Reread {
   const rows = deps.coord.liveGenerations();
-  return rows.ok ? (rows.rows.find((g) => g.id === genId) ?? null) : null;
+  if (!rows.ok) return { kind: 'unread', detail: rows.detail };
+  const g = rows.rows.find((x) => x.id === genId);
+  return g === undefined ? { kind: 'gone' } : { kind: 'live', g };
 }
 
 async function renew(deps: RenewalActsDeps, t: ActTarget, tryN: number, r: Counts, say: (l: string) => void): Promise<void> {
@@ -245,7 +252,9 @@ async function renew(deps: RenewalActsDeps, t: ActTarget, tryN: number, r: Count
   deps.coord.answerRenewCall(key, answer.kind);
   if (answer.kind === 'started') r.renewed += 1; else say(`try ${tryN}: ${answer.kind}${'reason' in answer ? ` (${answer.reason})` : 'detail' in answer ? ` (${answer.detail})` : ''}`);
   for (const extra of answerActs(answer)) await actOnce(deps, t, extra, r);
-  const g = reread(deps, t.genId);
+  const now = reread(deps, t.genId);
+  if (now.kind === 'unread') { r.failed += 1; say(`try ${tryN}'s answer was not fed: the generation could not be read (${now.detail})`); return; }
+  const g = now.kind === 'live' ? now.g : null;
   if (g === null || g.state !== 'clearing' || g.enteredAt !== t.episode || g.attempts !== tryN) { say(`try ${tryN}'s answer was not fed: the generation moved on`); return; }
   const event = renewAnswerEvent(answer);
   const step = generationStep(genViewOf(g, true), event);
@@ -261,8 +270,10 @@ function seal(deps: RenewalActsDeps, t: ActTarget): boolean {
   const notes = deps.coord.liveNotes(t.sessionId); // notes are keyed by session id (review 2349 F2)
   const handover = deps.coord.handoverOf(t.genId);
   const rulings = t.role === 'coordinator' ? deps.coord.rulingRowsOf(t.sessionId, CHECKPOINT_RULINGS_MAX) : { ok: true as const, rulings: [] };
-  if (!notes.ok || !handover.ok || !rulings.ok) return false;
-  const h = handover.handover !== null && handoverInRenewal(handover.handover.at, t.episode) ? handover.handover : null;
+  // The walk's own start is not kept past `checkpointed`, so the window opens at the newest earlier renewal (F2).
+  const earlier = deps.coord.renewEpisodeBefore(t.genId, t.episode);
+  if (!notes.ok || !handover.ok || !rulings.ok || !earlier.ok) return false;
+  const h = handover.handover !== null && handoverInRenewal(handover.handover.at, earlier.episode) ? handover.handover : null;
   const cp = assembleCheckpoint({
     role: t.role, trigger: t.cls ?? 'hard',
     notes: notes.notes.map((n) => ({ id: n.id, at: n.at, kind: n.kind, key: n.key, waitsOn: n.waitsOn, next: n.next })),
@@ -306,8 +317,11 @@ function settleDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalA
 /** One item of each kind per stay of a degraded generation, on the coordinator's programme (slug degraded-item-on-the-programme): an item
  *  that stands for the stay (`renewalItemStanding`), or one this process raised for it, is not raised again (the header). */
 function raiseDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAct, { kind: 'raise-item' }>, r: Counts, say: (l: string) => void): void {
-  // The stay is the generation's entry into the state it holds now (a degrade written by this run's `renew` included).
-  const stay = reread(deps, t.genId)?.enteredAt ?? t.episode;
+  // The stay is the generation's entry into the state it holds now (a degrade written by this run's `renew` included). A
+  // generation gone or unread falls back to the target's episode alike: the stay only keys the memo, and the store check below
+  // asks the item rows themselves (F4: this caller takes both the same on purpose).
+  const held = reread(deps, t.genId);
+  const stay = held.kind === 'live' ? held.g.enteredAt : t.episode;
   const raisedKey = `raised:${t.genId}:${stay}:${a.about === 'kill-failed' ? 'unit' : 'degraded'}`;
   if (deps.memo?.has(raisedKey) === true) { r.skipped += 1; return; }
   const once = (line: string): void => {
