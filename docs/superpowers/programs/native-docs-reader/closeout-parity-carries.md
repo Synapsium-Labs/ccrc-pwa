@@ -7,7 +7,8 @@ comment), and loses no text. Every point ended in one of two states the brief na
 `main` first, or named as a residual class in the plan with a case that pins today's behaviour. All three issued deviation numbers
 are used: D-9508, D-9509 and D-9510, and D-9513, issued for fix round 1. The code was written in the worker's own main thread (no
 implementer subagents), so there was no implementer diff to read between points. Fix round 1 (review 5586, the coordinator's call
-4584) is its own section below; where it changed what a point's section says, that section says so.
+4584) and fix round 2 (review 5598) are sections of their own below; where one changed what a point's section says, that section
+says so. Fix round 2 used no new number.
 
 ## The points
 
@@ -41,8 +42,9 @@ read that line, and a comment after it, as code. The cures are in `pwa/src/lib/r
 - **A comment opened on the label line.** `noteScan` answers `doubt` where `noteStart` used to keep the first drawn line; in doubt
   the definition's block now joins the block before it (`noteStart`), so no part starts on its drawn line. The render-tree case
   that pinned the old start (`[4, 5]` and `[5, 6]`) flips to the joined block. (Fix round 1, review 5586 F1: with no block before
-  it, it kept the drawn line and still leaked; it now starts at the label line of the definition that holds the opener, in
-  `noteStart` and `detachedStart` both.)
+  it, it kept the drawn line and still leaked; round 1 moved it to the label line at or above the opener, and a block drawn out of
+  a definition to the nearest label line above it, either of which can lie inside an earlier closed comment, review 5598 F1. Since
+  fix round 2, with no block before it, it starts at line 0, in `noteStart` and `detachedStart` both.)
 - **A definition nested in a quote, with a reference.** A quote whose item starts on a line indented four columns after its marks
   (`quoteDetached`) carries no items, so the quote is one unit.
 - **Indented code drawn out of a definition.** Code indented eight columns or more, in a source with footnotes, is detached and
@@ -88,8 +90,9 @@ The coordinator's five bounds (call 4549), each met:
    | 20 000 unclosed fences after one opener (the worst) | 8.604 | 8.604 |
    | 20 000 item fences, each after a comment | 5.637 | 6.364 |
 
-   The bound the cases hold is 24. Since fix round 1 (review 5586 F9) the eighth fixture, the one that runs reading B's item-end
-   path, is a case under that bound too. The eight figures were measured again on the round's code and did not move.
+   The bound the cases hold is 24. Since fix round 1 (review 5586 F9) the eighth fixture is a case under that bound too: it bounds
+   the walk's work on that text and runs the item-end path once, since its fixture holds one list (review 5598 F6). The eight
+   figures were measured again on the round's code and did not move.
 3. Each shape is a case that reads the drawn parts, red on `main` first (3 of 3). Each rule of the second reading removed alone
    reds its own shape: the item-end rule, (a), 1 of 4; the comment rule, (d), 1 of 4.
 4. Two readings are all. No shape measured here fools both. What would stays in class 10 (the plan's dated note of 2026-12-09).
@@ -130,7 +133,7 @@ third case, which only the step-back cures, its closer shape only by the `-->` a
 step-back removed at `afa446fd32`.) Measured again by me on fix round 1's code, the whole print file each time: with the step-back
 removed, 5 of 51 (those three, the round's `<!-->` sweep, and its pin of the two cuts left inside a token); with the `-->` arm removed, 3 of 51 (the long-lines case,
 review 5561's two shapes, and the round's `<!-->` sweep); with the carriage-return stop removed, 3 of 51 (the two above and the
-round's F6 case). The comments file stays 82 of 82 with the step-back removed. The cutter's other test files (the parts, blocks
+round's F6 case). The comments file stays 83 of 83 with the step-back removed. The cutter's other test files (the parts, blocks
 and fuzz files, and the comments file with wave 64's byte-for-byte digest of documents with no opener) pass unchanged.
 
 Point 6's words, written once after the cure: the print rule's header (`printComments.ts`) no longer lists the cutter's residuals
@@ -180,7 +183,7 @@ that answer put back), then green.
 
 | Finding | Ruling | What changed | Red, then green |
 |---|---|---|---|
-| F1, a comment on a label line with no block before the definition | Cure (a) | `renderTree.ts#labelAbove`: in doubt with no block before it, a definition's block starts at the label line of the definition that holds the opener; a block the library draws out of one, with no block before it, at the nearest label line above it. The source comment that stated the old fallback is corrected | 6 of 6 (the report's text, after a closed comment, after a link reference definition; LF and CRLF; hidden text in part 1 or 2 at 20 bytes), then green at every fifth size from 20 to 200 bytes. The `detachedStart` half: 1 of 1 with its old answer put back (40 hidden lines at 400 bytes; the case's three shapes, LF and CRLF), then green. The control with a block before it stayed green |
+| F1, a comment on a label line with no block before the definition | Cure (a) | `labelAbove` in `renderTree.ts`: in doubt with no block before it, a definition's block started at the nearest label line at or above the opener; a block the library draws out of one, with no block before it, at the nearest label line above it. Either can lie inside an earlier closed comment, so fix round 2 replaced it: both start at line 0 (review 5598 F1, below). The source comment that stated the old fallback is corrected | 6 of 6 (the report's text, after a closed comment, after a link reference definition; LF and CRLF; hidden text in part 1 or 2 at 20 bytes), then green at every fifth size from 20 to 200 bytes. The `detachedStart` half: 1 of 1 with its old answer put back (40 hidden lines at 400 bytes; the case's three shapes, LF and CRLF), then green. The control with a block before it stayed green |
 | F2 and F4, `<!-->` and `<!--->` at a part's start | Cure | `mdParts.ts#codePointCut`: tokens that overlap are one span (`tokenSpan`); the cut steps back to the span's start when that is past the part's start, else goes past the span when it fits, else keeps the opener whole when its four bytes fit. The print rule's header says what is true of the branch | 1 of 1: 12 cuts inside an opener (`<!-->` at 24, 34, 54 and 74 bytes; `<!--->` at 24, 25, 34, 35, 54, 55, 74 and 75; info words of 10 to 60 bytes), then none, and nothing hidden printed at any size from 24 to 160 |
 | F3, a label after spaces or in a quote | Cure (indent and quote, one prefix strip) | `BlockCutter.tailSpans` reads a label line after up to three spaces and any quote marks, in the same pass (`labelAt`), for the refused start and the moved start alike | 3 of 3 (one space, three spaces, `> `; LF and CRLF, both tail starts), then green; the definition before its reference is pinned (class 11) |
 | F5, the point 5 mutation lists | Words | Point 5's section, above | Measured again on the round's code, above |
@@ -199,12 +202,78 @@ reopen line has no close line, and the next part no reopen, so the print rule re
 `-->` that a whole opener overlaps, after the opener, which ends nothing that opener begins. A case pins one of each. On the
 block cutter, class 12 above.
 
+## Fix round 2 (review 5598)
+
+Review 5598 read `41a370d889` and answered "can land: no" for F1, a regression of fix round 1's own F1 cure. F2 to F7 and M1 to
+M7 were words, one small case (M4), and one line left (M7). The coordinator's ruling put every one in this round, with the same
+fifteen files and no new number.
+
+**F1, a label line inside an earlier closed comment.** Round 1's start for a block with no marked block before it, the nearest
+label line at or above the opener (`noteStart`) or above the block (`detachedStart`), could lie inside an earlier closed comment.
+A part that started there showed that comment's text as a paragraph. The rule now kept: a block start is never moved to a line
+inside a comment. Two ways were measured on the same probe (300 texts, every size from 6 to 120 bytes, 34 500 cuts), and neither
+showed hidden text in any part:
+
+| Way | Leaking cuts | Parts | Largest parts, summed (bytes) |
+|---|---|---|---|
+| Line 0 when no marked block comes before | 0 | 71 956 | 3 830 861 |
+| The nearest label line not after an opener left open above it | 0 | 109 178 | 3 081 277 |
+
+Line 0 was taken. Every line above it is unmarked, so a part that starts at the text's start reads it as the whole does, by
+construction, whatever the comments above hold; the second way is safe only while its text test agrees with the library about
+where a comment ends, and needs a walk of its own to stay linear. Line 0 costs size only: fewer, larger parts, here about a quarter
+more bytes in the largest parts. `labelAbove` is gone, and both starts end in one line, `floor > 0 ? floor - 1 : 0`.
+
+The case, in the comments file, holds four inputs, LF and CRLF, every size from 6 to 120 bytes, no part showing the hidden word:
+review 5598's block-path input, its draft input and its doubt-arm input (whose code line is a detached block, so `detachedStart`
+answers it), and a definition in doubt that reaches `noteStart`'s arm (a link reference definition whose title holds `<!--` draws
+no block and puts the label line in doubt). Each has its control with a heading in front. Sizes at which some part shows the
+hidden text, of 115:
+
+| Input | `main` `9fecbc0f65` | `afa446fd32` | `41a370d889` | This round |
+|---|---|---|---|---|
+| The block path, LF / CRLF | 0 / 0 | 0 / 0 | 63 / 71 | 0 / 0 |
+| The draft, LF / CRLF | 0 / 0 | 0 / 0 | 81 / 90 | 0 / 0 |
+| The doubt arm, LF / CRLF | 0 / 0 | 0 / 0 | 76 / 86 | 0 / 0 |
+| A definition in doubt, LF / CRLF | 0 / 0 | 0 / 0 | 72 / 81 | 0 / 0 |
+| Each control with a heading in front | 0 | 0 | 0 | 0 |
+
+Red first: on `41a370d889` the first three inputs' cases were red, 6 of 6, and their controls green (the fourth input was found
+after the cure, measured on `41a370d889` by the probe as above, and its case reddens with round 1's `noteStart` put back). With the
+cure removed (round 1's walk put back in both starts) the comments file is 8 of 99 red, the eight inputs; with it put back in
+`detachedStart` alone, 6 of 99 (the first three inputs); in `noteStart` alone, 2 of 99 (the definition in doubt).
+
+The sweep, of my own: six closed comments that hold a label line (in column 0, indented, two labels, the label last, after another
+comment, a draft), five ways to the next block (directly, after one or three blank lines, after a link reference definition, after
+a plain comment), and eight detached or doubted starts (review 5598's three, the two link-title shapes, round 1's nested
+definition after a lazy line and its comment on a label line, and a nested definition indented four columns, which the whole shows
+after a comment and is left out), LF and CRLF: 420 texts, every size from 6 to 120 bytes, 48 300 cuts. Leaking cuts: `main` 11 796
+and `afa446fd32` 11 796, each in 120 texts, every one of them in the two shapes round 1 cured (60 texts each), which leak there
+whatever the comment above; `41a370d889` 19 045, in 232 texts, every one of them in review 5598's three shapes and the two
+link-title shapes; this round 0. Every cut has a part whose source holds the hidden word, so the sweep could see a leak.
+
+| Finding | Ruling | What changed | Measured |
+|---|---|---|---|
+| F1 | Cure, red first | `renderTree.ts#noteStart`, `renderTree.ts#detachedStart`; the header, both comments and the case comments that named `labelAbove` | Above |
+| F2 | Words; the code is ticketed | Class 11 and D-9509 in the plan, each a further dated addition; the cutter's header, `tailSpans` and `labelAt` comments. Ticket `x4-fu-parts-tail-list-item-label-and-reopen-word` (epic parity) carries the two losses: a label in a list item under a comment line, and the line cutter's own parting of a definition from its reference in the tail outside every kept stretch. `labelAt` is not widened | Review 5598's figures, in the plan's addition |
+| F3 | Words | `renderTree.ts`'s header, and this note's point 2 and its round 1 row | none |
+| F4 | Words | Class 12 and D-9513 in the plan, the cutter's header, the print rule's header and the class 12 case's comment: measured, no part printed hidden text at any class 12 split; the case pins the split and its sizes and does not show that the rule is what prevents a leak; the rule failing closed is by reading | none |
+| F5 and M1 | Words | "A token on a line"; the sizes grow with the info word; the first way's sizes are among others (the plan, the cutter's header, the case's comment) | Review 5598's figures, in the plan's addition |
+| F6 | Words | Point 3, bound 2: the case bounds the walk's work and runs the item-end path once | none |
+| F7 | Words | Point 5: 83 of 83 | none |
+| M2, M3, M5, M6 | Words | The print case's comment (12 cuts), the reopen word's sentence in the print rule's header, `labelAt`'s comment (it tests `[^` alone), `codePointCut`'s opening sentence | none |
+| M4 | A case | A quoted label after a blank line, with the opener on its line, in the tail's label cases | With the walk's start test put back to `startsWith('[^')`, 1 of 100 red, then green |
+| M7 | No code | One line under "Met on the way" | none |
+
 ## Met on the way, not hunted
 
 - The block cutter's mid-line cut (`BlockCutter`, the loop that keeps a part's tail from starting with a fence-looking run) steps
   back past white space and one character after `codePointCut` answers, and that step could land inside a `-->` that sits right
   before such a run on a line inside a fence it cuts. Not measured; no case. A shape for the cutter's next carry if one is wanted.
   (Fix round 1, review 5586 F7: measured, ruled named, not cured, and now class 12 of the plan with a pin case, D-9513; below.)
+- Left (review 5598 M7, ticket `x4-fu-parts-tail-list-item-label-and-reopen-word`): on the line cutter, a fence-looking line inside
+  a comment gives later parts a reopen line with the comment's info word, and those parts, marked, print it plain, a word their own
+  source does not hold; no new exposure, since the part that holds the comment is marked and prints it plain by design.
 
 ## Measured before the push
 
