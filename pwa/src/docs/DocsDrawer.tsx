@@ -163,8 +163,11 @@ function Opening(p: {
   // THE ASK LAPSES (wave 122, D-9506): at the first follow to another address, and at the first focusin on the page that lands
   // anywhere but Previous or the panel (the panel is where the focus rests while the head is drawn anew). Otherwise a later
   // Previous drawn for the same step takes the focus again: below 600 px after a link followed, and after a resize down across
-  // 600 px (measured). A click into the reader frame gives the page no focusin, and a click on the drawer's own text focuses the
-  // panel, so neither lapses it; a Tab away and back lapses it for good. Those gaps are `close-fu-drawer-previous-focus-ask-gaps`.
+  // 600 px (measured). A click into the reader frame gives the page no focusin, and a click on ordinary text of the panel focuses
+  // the panel, so neither lapses it; a click on a heading or note the drawer makes focusable by script (tabIndex -1) focuses
+  // that element and lapses it, and a Tab away and back lapses it for good. Those gaps are
+  // `close-fu-drawer-previous-focus-ask-gaps`. From 600 px up Previous is not drawn again for the page, and a follow moves no
+  // focus: one that reaches the page before it hears the frame took the focus leaves it on Previous, as on main (measured).
   // `at` is the address the step showed, read in the first render of its arrival, where the step and the count land together.
   const [previousFocusAt, setPreviousFocusAt] = useState<{ readonly arrival: number; readonly at: string | null } | null>(null);
   let focusAsk = previousFocusAt;
