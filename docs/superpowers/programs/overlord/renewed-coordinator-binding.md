@@ -110,11 +110,12 @@ hand-over keeps the stored uuid; a hand-over to another session and back works t
   never blocks a carry, or every generation recorded before the field existed would never carry. So a workspace removed
   and added again under the same id, whose starts arrive with no row incarnation (a pane spawned without the variable),
   is carried as a renewal would be. Where the row incarnation is recorded on both sides, the carry stops (`row-changed`).
-  Exactly: the chain the carry compares is every generation under the stored uuid, the live one and every generation of
-  the identity between them, and it carries when its recorded row incarnations are all one value, or all null. The same
-  residual can be
-  reached in two hops (review 5468's L1-2, refuted and kept): generation 1 on R1 is bound, a null renewal (generation 2)
-  is carried, and a re-created row's generation 3 on R2 is then carried from generation 2, whose own record names no row.
+  Exactly: the chain the carry compares is every generation of the identity from the stored uuid's first generation to
+  the live one, and it carries when its recorded row incarnations are all one value, or all null. (Before wave 357's fix
+  D the chain started at the stored uuid's newest generation, so a generation on another row between two resumes of the
+  stored uuid was not compared; it is now.) The same residual can be reached in two hops (review 5468's L1-2, refuted and
+  kept): generation 1 on R1 is bound, a null renewal (generation 2) is carried, and a re-created row's generation 3 on R2
+  is then carried from generation 2, whose own record names no row.
 - **The window, and what the renewed incarnation sees in it.** From the renewed start until the next lane pass mints its
   generation and carries the binding (one or two lane periods, up to about a minute), a run open by the renewed
   incarnation is refused `claimed-by-another` naming its own session id, and the item, call and return doors answer

@@ -84,18 +84,30 @@ combine an event with a floor (`idle`, `wave-boundary`) and pure events are not 
 of the role needs and that is not measured makes the whole gauge `unmeasured`, never 0: the start report for `resumed-long`,
 and for the overlord the fitted ceiling and the turns, which stay unmeasured until W1's readings answer them.
 
-The list of forecastable rows is `FORECAST_ROWS` in L1 (`renewalDue.ts`), typed `RenewalTrigger[]`, so a name that is not a
-trigger is a compile error. It is spelled once, as `GENERATION_HEADROOM_ROWS` in the import-free `shared/sessionGeneration.ts`,
-because the wire's reader checks `row` against it and that file may import nothing; L1 takes it from there. A test ties it in
-both directions: every trigger a role takes is forecastable or an event (the test's own list), and none is both. It replaces
-the old pin that named only the two rows. A second test reads `renewalHeadroom` and `rowForecast` and fails on any number in
-either.
+The forecastable rows are one list, `GENERATION_HEADROOM_ROWS`, spelled once in the import-free
+`shared/sessionGeneration.ts`, because the wire's reader checks `row` against it and that file may import nothing. L1
+(`renewalDue.ts`) names that same list `FORECAST_ROWS`, typed `RenewalTrigger[]`, so a name that is not a trigger is a compile
+error. A test ties it in both directions: every trigger a role takes is forecastable or an event (the test's own list), and
+none is both. It replaces the old pin that named only the two rows. A second test reads `renewalHeadroom`, `rowForecast` and
+the three shares they read (`contextShare`, `ceilingShare` and `countShare`, since wave 357) and fails on any number in them
+but the bare 0 of a positive-size test (`f > 0`), which restates no threshold.
+
+The forecast is legitimately different from the verdict (`renewalDue`), and is not a second mechanism beside it: it is a
+continuous number shown beside a yes or no, read from the same constants and helpers. Its two degenerate edges, where the
+two answer differently, are both "unmeasured" on the gauge's side:
+
+- **An unmeasured window above the hard cap.** With the window unmeasured, the verdict still fires `hard-cap` for a context
+  past `HARD_CAP_TOKENS` (the cap is at most that bound whatever the window), while the gauge has no cap to divide by and
+  reads `unmeasured` (`window: …`).
+- **A fitted ceiling of 0.** The verdict's `soft-ceiling` predicate reads any context above 0 as past it, while the gauge
+  reads a ceiling that is not a positive size as `unmeasured` (`fitted ceiling: not a positive size`).
 
 The inputs are the generations lane's own (`HeadroomInputs` adds `startResumed`, `fittedCeilingTokens` and `turns`, which
 `renewalInputsOf` already carries; no new read). After each pass, the watcher maps every live generation to
 `renewalHeadroom(renewalInputsOf(…))`, using the readings that pass gathered, and hands the map to every assembly
-(`currentGenerationHeadroom`). It builds the map as soon as `generationsPass` returns, before any act, and empties it when the
-lane body throws (F2), so a failing lane never serves an old fraction as measured. The console never reads usage or
+(`currentGenerationHeadroom`). It builds the map as soon as `generationsPass` returns, before any act. On any throw of the lane
+body, wherever it comes from, the watcher empties the map (F2), so every generation then reads "not judged", which the wire
+carries as `unmeasured`: a safe answer, and never an old fraction served as measured. The console never reads usage or
 compactions a second way. A generation the pass has not yet judged reads `unmeasured`.
 
 ## Measured: which sessions have a live generation
@@ -118,16 +130,23 @@ The palette and the fleet list are unchanged.
 
 Each mutant below was applied by hand, and the named test went red; the code was then restored.
 
+**Round 0 (the first build).** The tests credited here are named as they stand after wave 357, which renamed or widened some
+of them (review 5512, F2); a credit the round could not have measured is not given.
+
 | Mutant | Red in |
 |---|---|
-| read the generations once per session | `session-generation-wire`: the counted read |
-| fold unmeasured into none (server, the generations arm) | `session-generation-wire`: the failed read carries unmeasured |
-| fold unmeasured into none (reader) | `session-generation-row`: unmeasured is never folded into none |
-| show the term always | `session-generation-row`: the words; the panel's Renew row |
-| compute the fraction against a literal cap | `renewal-headroom`: just under and at the cap; the larger fraction; no threshold restated |
-| fold an unmeasured context into 0 | `renewal-headroom`: never 0; no threshold restated |
-| give a role without the row a gauge | `renewal-headroom`: a role that takes neither row |
-| stop building the watcher's map | `session-generation-watcher` |
+| read the generations once per session | `session-generation-wire`: "reads the generations and the designation once per assembly, never once per session" |
+| fold unmeasured into none (server, the generations arm) | `session-generation-wire`: "a failed generations read carries unmeasured on every row, and the rest of the frame is unchanged" |
+| fold unmeasured into none (reader) | `session-generation-row`: "unmeasured is never folded into none, and a value this build cannot read is unknown, never a guess" |
+| show the term always | `session-generation-row`: the words; the panel's "term 2 shows the term; renewing says so" |
+| compute the fraction against a literal cap | `renewal-headroom`: "the context against the hard cap for its window: just under the cap, and at it, where hard-cap fires"; "the larger fraction wins and names its row" |
+| fold an unmeasured context into 0 | `renewal-headroom`: "a reading a row of the role needs that is not measured is unmeasured with its reason, never 0" |
+| give a role without the row a gauge | `renewal-headroom`: "a role that takes no forecastable row has no gauge, whatever its readings say" |
+| stop building the watcher's map | `session-generation-watcher`: "empty before a pass; after one, every live generation has an answer, and one with no usage reading is unmeasured" |
+
+Round 0's "no threshold restated" credit on the literal-cap and fold-to-0 rows is withdrawn: that scan read only
+`renewalHeadroom` and `rowForecast` then, and the cap is divided in `contextShare`. Since wave 357 it reads the shares too
+(the F5 row of `renewal-follow-ups.md`).
 
 Fix round 1 (review 5490) added these, each measured the same way:
 
