@@ -73,8 +73,8 @@ import { OVERLORD_OPERATOR_MARK } from '../../../shared/operatorMessages.js';
 import { familyClassOf } from '../../../shared/models.js';
 import { orgRelation } from '../../../shared/accountOrg.js';
 import type { ChildMark, RunKind } from '../../../shared/api.js';
-import type { CoordStore, SessionRebind } from '../coord/store.js';
-import type { RegistryUuidRead } from '../coord/incarnationRebindPolicy.js';
+import type { CoordStore, RegistryReading, SessionRebind } from '../coord/store.js';
+import type { IncarnationRead, RegistryUuidRead } from '../coord/incarnationRebindPolicy.js';
 import type { TurnMarkRead } from '../coord/stall.js';
 import { laneArmRowViewOf } from '../coord/laneArm.js';
 import { newestClaimedWorkRuns } from '../coord/bindingReads.js';
@@ -114,7 +114,7 @@ import { pendingDeadlineOf } from '../coord/overlordDesignation.js';
 import type { LadderLatchCause } from '../../../shared/overlord-ladder.js';
 import {
   actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalItemStanding, renewalPermit,
-  renewOwed, standingActs, STRANDED_ITEM_SOON_LABEL, strandedItemStands, strandedItemTitle, strandedItemWords, strandedRaisesAt, type ItemAbout, type ItemStanding, type PermitWait,
+  renewOwed, standingActs, strandedItemOf, strandedItemStands, strandedRaisesAt, type ItemAbout, type ItemStanding, type PermitWait,
   type RenewalAct,
 } from './renewalFeed.js';
 
@@ -149,6 +149,10 @@ export interface RegistryFacts {
   /** The route's `precompact` field as the registry read it (null: not set), or `unread` when it could not be read. Absent
    *  reads `unread`, so the PreCompact field is never written over a value nobody read (the hand-offs piece, Task 6). */
   readonly precompact?: string | null | 'unread';
+  /** The row's current incarnation (`$REG/<id>.generation`), read for a coordinator with a live generation (D-9495): the
+   *  go-live rebind reads another row's conversations by it before it strands a binding. Absent reads `unmeasured`, so
+   *  nothing is stranded on that pass. */
+  readonly incarnation?: IncarnationRead;
 }
 
 /** The fleet reads of one generation, made by `gatherGenerationReadings`. */
@@ -348,6 +352,8 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
     if (reg === undefined) return { kind: 'absent' };
     return reg.uuid === null || reg.uuid === '' ? { kind: 'unmeasured', detail: `${sessionId}'s uuid could not be read this pass` } : { kind: 'measured', uuid: reg.uuid };
   };
+  const registryAt = (sessionId: string): RegistryReading => ({ uuid: registryUuidAt(sessionId),
+    incarnation: registry.get(sessionId)?.incarnation ?? { kind: 'unmeasured', detail: `${sessionId}'s registry incarnation was not read this pass` } });
   // A binding left behind for want of proof (review G1 (b); every start class) is never a silent lockout: its item is
   // raised after the step's or the retry's transaction, and a throw is logged, so the next pass's retry raises it.
   const raiseStrandedLogged = (r: SessionRebind): void => {
@@ -358,7 +364,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
     }
   };
   const stepper: Pick<GenerationsCoord, 'stepGeneration'> = { stepGeneration: (id, e, next, l, at, card = null) => {
-    const w = coord.stepGeneration(id, e, next, l, at, card, registryUuidAt);
+    const w = coord.stepGeneration(id, e, next, l, at, card, registryAt);
     if (!w.changed && w.why === 'stamp-refused') deps.log(`ccrc-server: generations: generation ${id}'s step was not written: the sequence refused its line`);
     const line = w.changed && w.rebound !== undefined ? reboundLine(id, w.rebound) : null;
     if (line !== null) deps.log(line);
@@ -417,7 +423,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       // `carded` has its chance to read its card first.
       if (input.registry !== null && g.state === 'active') {
         try {
-          const r = coord.retryGoLiveRebind(g.id, registryUuidAt, now);
+          const r = coord.retryGoLiveRebind(g.id, registryAt, now);
           const line = r === null ? null : reboundLine(g.id, r, 'retry');
           if (line !== null) {
             retryLines.add(line);
@@ -884,16 +890,17 @@ export function raiseStrandedItems(coord: Pick<GenerationsCoord, 'itemsTitledFro
   if (stranded === undefined || session === null) return [];
   const lines: string[] = [];
   for (const b of stranded) {
-    const title = strandedItemTitle(b.slug, session, b.uuid);
+    const item = strandedItemOf(b.slug, session, b.uuid, b.origin);
+    const title = item.title;
     if (strandedItemStands(coord.itemsTitledFrom(b.slug, session, title), title)) continue;
-    const words = strandedItemWords(b.slug, session, b.origin);
     coord.raiseItem({
-      program: b.slug, runId: null, raisedBy: session, kind: 'do', title, why: words.why, how: words.how,
-      options: null, neededBy: 'soon', soonLabel: STRANDED_ITEM_SOON_LABEL, secretSlot: null,
+      program: b.slug, runId: null, raisedBy: session, kind: 'do', title, why: item.why, how: item.how,
+      options: null, neededBy: 'soon', soonLabel: item.soonLabel, secretSlot: null,
       // Whether the session's current conversation is the programme's coordinator is a fact only the operator can check.
       operatorClass: 'O5',
     }, now, 'ccrc');
-    lines.push(`ccrc-server: generations: ${b.slug} is still bound to an earlier conversation of ${session} (${b.origin}): an item asks the operator to hand it over`);
+    lines.push(`ccrc-server: generations: ${b.slug} is still bound to an earlier conversation of ${session} (${b.origin}): `
+      + (item.kind === 'hand-over' ? 'an item asks the operator to hand it over' : 'an item asks the operator to check which workspace it belongs to'));
   }
   return lines;
 }

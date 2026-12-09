@@ -26,8 +26,10 @@
 // `proven` flag is not asked (review G1): a degrade clears it on a generation that read its card, and a cleared shadow walk sets
 // it with no read. So the generation that went live is proven the same way, by its own read, never by its walk or its mode.
 // A binding left unmoved for want of proof while the registry confirms the session's conversation (`StrandedBinding`) is never
-// moved: the lane raises the operator an item for it, whose fix is Hand over on the programme (G1 (b); every start class since
-// #4542's consolidation). A binding of another row raises nothing.
+// moved: the lane raises the operator an item for it (G1 (b); every start class since #4542's consolidation). Its fix is Hand
+// over on the programme only for a binding shown to be of the row the registry holds now; any other gets a neutral item that
+// asks the operator to check and recommends no Hand over (`STRANDED_ITEM_OF`, the security review's ruling). A binding of
+// another row, by the generation's incarnation or the registry row's current one (`RegistryRowRead`), raises nothing.
 // A placeholder is never moved here (review F2): a placeholder's rebinding waits for the join sweep's rule, and the operator's
 // tick of an item whose programme is a placeholder bound to the session refuses `programme-placeholder`.
 // A binding with a null uuid (seeded by the migration) already matches by the session id alone, so it is never moved here.
@@ -75,9 +77,17 @@ export type IncarnationLineage =
   | { readonly kind: 'absent' }
   | { readonly kind: 'unmeasured'; readonly detail: string };
 
+/** The registry row the session holds NOW, as the go-live rebind's stranding reads it (the security review's ruling): its
+ *  current incarnation (`$REG/<id>.generation`; null when the row records none) and the conversations that generations of any
+ *  OTHER incarnation of the session recorded, read by that current incarnation, whatever the generation's own (null or
+ *  unreadable) incarnation says. `unmeasured`: the incarnation, or those conversations, could not be read this pass. */
+export type RegistryRowRead =
+  | { readonly kind: 'measured'; readonly incarnation: string | null; readonly otherRows: readonly string[] }
+  | { readonly kind: 'unmeasured'; readonly detail: string };
+
 /** What proves the session's current conversation is the coordinator the programme was bound to. */
 export type RebindProof =
-  | { readonly kind: 'proven-generation'; readonly lineage: GenerationLineage }
+  | { readonly kind: 'proven-generation'; readonly lineage: GenerationLineage; readonly registryRow: RegistryRowRead }
   | { readonly kind: 'operator'; readonly program: string; readonly registryIncarnation: IncarnationRead;
       readonly itemLineage: IncarnationLineage;
       /** The item's programme is an unfiled placeholder bound to this session (review F2): it is refused, never moved. */
@@ -108,18 +118,28 @@ export function isIncarnationRebindWord(tok: string): boolean {
 }
 
 /** Why a binding was left behind for want of proof (review G1 (b); every start class since #4542's consolidation):
- *  `unproven`, bound to a conversation of the same row that never read its card by its own uuid; `unrecorded`, bound to one no
- *  generation with an incarnation records; `own-card-unread`, the conversation now live never read its own card, so nothing moves
- *  to it; `no-incarnation`, its start recorded no row incarnation, so there is no lineage; `lineage-unreadable`, the
- *  generation's lineage could not be read. */
+ *  `unproven`, bound to a conversation of the same row that never read its card by its own uuid; `own-card-unread`, bound to a
+ *  conversation of the same row while the conversation now live never read its own card, so nothing moves to it; `unrecorded`,
+ *  bound to one no generation with an incarnation records; `no-incarnation`, its start recorded no row incarnation, so there is
+ *  no lineage; `lineage-unreadable`, the generation's lineage could not be read. */
 export const STRANDED_ORIGINS = ['unproven', 'unrecorded', 'own-card-unread', 'no-incarnation', 'lineage-unreadable'] as const;
 export type StrandedOrigin = (typeof STRANDED_ORIGINS)[number];
 
+/** Which item a binding left behind raises (the security review's ruling). `hand-over` only for a binding SHOWN to be a
+ *  conversation of the row the registry holds now (`unproven`, `own-card-unread`): Hand over to the same session mends it.
+ *  `check` for every other origin: the server could not tell which workspace the binding belongs to, so its item names the
+ *  programme and the session and asks the operator to check, and never recommends Hand over (it could hand the programme to
+ *  a workspace that reused the id). Keyed by the type, so a new origin is a compile error until it is placed. */
+export const STRANDED_ITEM_OF: Readonly<Record<StrandedOrigin, 'hand-over' | 'check'>> = {
+  'unproven': 'hand-over', 'own-card-unread': 'hand-over', 'unrecorded': 'check', 'no-incarnation': 'check', 'lineage-unreadable': 'check',
+};
+
 /** A binding a go-live or a later pass leaves behind: the registry measures the session (and, but for an unreadable lineage,
  *  names the conversation that went live), but the programme is bound to another conversation that cannot be proven the same
- *  coordinator, so it is not moved and its coordinator would be refused every call. A conversation another row recorded is
- *  never stranded: the session id was reused, and that programme is not this coordinator's. With no incarnation, or no
- *  readable lineage, another row cannot be told apart, so such a binding is stranded too. */
+ *  coordinator, so it is not moved and its coordinator would be refused every call. A conversation another row recorded, by
+ *  the generation's incarnation or by the registry row's current one (`RegistryRowRead`), is never stranded: the session id was
+ *  reused, and that programme is not this coordinator's. Nothing is stranded while the registry row's incarnation is
+ *  unmeasured: the next listed pass asks again. */
 export interface StrandedBinding { readonly slug: string; readonly uuid: string; readonly origin: StrandedOrigin }
 
 export type RebindDecision =
@@ -146,7 +166,7 @@ export function decideIncarnationRebind(input: {
     if (l.kind === 'unreadable') {
       const off = registry.kind === 'measured'
         ? bound.filter((b): b is { slug: string; uuid: string } => b.uuid !== null && b.uuid !== registry.uuid) : [];
-      return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail, ...strandedOf(off, () => 'lineage-unreadable') };
+      return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail, ...strandedOf(off, proof.registryRow, () => 'lineage-unreadable') };
     }
     // No binding on an earlier conversation, other than one of another row or one already on the registry's conversation:
     // nothing to move or leave behind, before any refusal (so a pass that asks again, review A5, is quiet for every generation
@@ -207,20 +227,32 @@ export function decideIncarnationRebind(input: {
   const l = proof.lineage;
   if (l.kind !== 'read') return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail };
   // The registry confirms the conversation that went live: from here every stale binding left unmoved for want of proof is
-  // stranded, whatever start began the generation, and only one of another row is not.
-  if (l.incarnation === null) return { kind: 'none', why: 'no-lineage', ...strandedOf(stale, () => 'no-incarnation') };
+  // stranded, whatever start began the generation, and only one of another row is not. The Hand over item is raised only for
+  // a binding shown to be of the row the registry holds now: a conversation of the generation's own incarnation, which is the
+  // registry row's current one; any other binding raises the neutral item.
+  const row = proof.registryRow;
+  const shownSameRow = (u: string): boolean => l.incarnation !== null && row.kind === 'measured' && row.incarnation === l.incarnation
+    && (l.earlier.includes(u) || l.unproven.includes(u));
+  if (l.incarnation === null) return { kind: 'none', why: 'no-lineage', ...strandedOf(stale, row, () => 'no-incarnation') };
   const ownRow = stale.filter((b) => !l.otherRows.includes(b.uuid));
-  if (!l.ownRead) return { kind: 'none', why: 'own-card-unread', ...strandedOf(ownRow, () => 'own-card-unread') };
+  if (!l.ownRead) {
+    return { kind: 'none', why: 'own-card-unread', ...strandedOf(ownRow, row, (b) => (shownSameRow(b.uuid) ? 'own-card-unread' : 'unrecorded')) };
+  }
   const covered = stale.filter((b) => l.earlier.includes(b.uuid));
-  const left = strandedOf(ownRow.filter((b) => !l.earlier.includes(b.uuid)), (b) => (l.unproven.includes(b.uuid) ? 'unproven' : 'unrecorded'));
+  const left = strandedOf(ownRow.filter((b) => !l.earlier.includes(b.uuid)), row,
+    (b) => (l.unproven.includes(b.uuid) && shownSameRow(b.uuid) ? 'unproven' : 'unrecorded'));
   if (covered.length === 0) return { kind: 'none', why: 'not-in-lineage', ...left };
   return { kind: 'rebind', toUuid, moves: covered.map((b) => ({ slug: b.slug, fromUuid: b.uuid })), ...left };
 }
 
-/** The `stranded` field of a decision: the bindings left behind with their origin, or nothing when there are none. */
-function strandedOf(left: readonly { slug: string; uuid: string }[], origin: (b: { slug: string; uuid: string }) => StrandedOrigin):
-  { stranded?: readonly StrandedBinding[] } {
-  return left.length === 0 ? {} : { stranded: left.map((b) => ({ slug: b.slug, uuid: b.uuid, origin: origin(b) })) };
+/** The `stranded` field of a decision: the bindings left behind with their origin, or nothing when there are none. Nothing
+ *  while the registry row's current incarnation is unmeasured (a later listed pass asks again), and never a conversation
+ *  that a generation of another incarnation than the registry row's current one recorded (the security review's ruling). */
+function strandedOf(left: readonly { slug: string; uuid: string }[], row: RegistryRowRead,
+  origin: (b: { slug: string; uuid: string }) => StrandedOrigin): { stranded?: readonly StrandedBinding[] } {
+  if (row.kind === 'unmeasured') return {};
+  const mine = left.filter((b) => !row.otherRows.includes(b.uuid));
+  return mine.length === 0 ? {} : { stranded: mine.map((b) => ({ slug: b.slug, uuid: b.uuid, origin: origin(b) })) };
 }
 
 /** Why the writer (`programmeLifecycleStore.ts#rebindIncarnationInTx`) wrote nothing for one move. `binding-moved`: the

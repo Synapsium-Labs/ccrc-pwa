@@ -26,7 +26,7 @@ import type { SoftAnswer, SoftWait } from './softRenewal.js';
 import type { RenewalPrompt, RenewResult } from './sessionHost.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
-import type { StrandedOrigin } from '../coord/incarnationRebindPolicy.js';
+import { STRANDED_ITEM_OF, type StrandedOrigin } from '../coord/incarnationRebindPolicy.js';
 
 /** THE FIRST LINE OF A RENEWED GENERATION, BY ROLE (Overlord W1 door process A2, Task 5): the `INJECTED_PROMPTS` row the
  *  renewal act delivers at `first-prompt` and at `renudge-card`. The Overlord has no shell, so its line names its doors
@@ -289,25 +289,50 @@ export function strandedRaisesAt(state: GenerationState): boolean {
   return state === 'active' || state === 'degraded';
 }
 
+/** The `soonLabel` of the NEUTRAL item the rebind raises for a binding it leaves behind whose workspace it could not check
+ *  (the security review's ruling: `STRANDED_ITEM_OF`'s `check`). Never `STRANDED_ITEM_SOON_LABEL`: it recommends no Hand over. */
+export const UNCHECKED_ITEM_SOON_LABEL = 'check first';
+
+/** The title of that neutral item, which is also its key, one per programme and bound conversation, ever, as the Hand over
+ *  item's is (`strandedItemStands` reads both). */
+export function uncheckedItemTitle(slug: string, sessionId: string, uuid: string): string {
+  return `Check which workspace programme ${slug}'s binding to ${sessionId} (${uuid}) belongs to`;
+}
+
 /** Why a binding was left behind, per the policy's origin (`StrandedOrigin`), as the item says it. Keyed by the type, so a new
  *  origin is a compile error until it has its words. */
 const STRANDED_BECAUSE: Readonly<Record<StrandedOrigin, (slug: string) => string>> = {
   'unproven': (slug) => `${slug} is still bound to an earlier conversation of the same workspace that never read its card`,
   'unrecorded': (slug) => `${slug} is still bound to an earlier conversation that no generation of its workspace records`,
-  'own-card-unread': (slug) => `its current conversation has not read its card, and ${slug} is still bound to an earlier conversation`,
+  'own-card-unread': (slug) => `its current conversation has not read its card, and ${slug} is still bound to an earlier conversation of the same workspace`,
   'no-incarnation': (slug) => `its start recorded no workspace incarnation, and ${slug} is still bound to an earlier conversation`,
   'lineage-unreadable': (slug) => `the record of its conversations could not be read, and ${slug} is still bound to another conversation`,
 };
 
-/** The words of that item: why the binding was left behind and how the operator moves it (Hand over to the same session takes
- *  its current conversation, `incarnationRebindPolicy.ts#identityPathUuid`). `origin` is the policy's (`StrandedBinding`). Any
- *  start can leave one (a renewal, a /clear, a crash respawn, a swap or a wake), so the words name none. */
-export function strandedItemWords(slug: string, sessionId: string, origin: StrandedOrigin): { why: string; how: string[] } {
+/** The item a binding left behind raises (D-9495, review G1 (b), the security review's ruling): its title (the key), label
+ *  and words, by the policy's origin (`StrandedBinding`). `hand-over` (a binding shown to be of the row the registry holds now)
+ *  says how to mend it: Hand over to the same session takes its current conversation (`incarnationRebindPolicy.ts#identityPathUuid`).
+ *  `check` says only that the server could not check which workspace the binding belongs to, names the programme and the
+ *  session, and asks the operator to check before changing the coordinator: it never recommends Hand over, because the bound
+ *  conversation may be another workspace's that reused the id. Any start can leave one, so the words name none. */
+export function strandedItemOf(slug: string, sessionId: string, uuid: string, origin: StrandedOrigin):
+  { readonly kind: 'hand-over' | 'check'; readonly title: string; readonly soonLabel: string; readonly why: string; readonly how: string[] } {
+  if (STRANDED_ITEM_OF[origin] === 'hand-over') {
+    return {
+      kind: 'hand-over', title: strandedItemTitle(slug, sessionId, uuid), soonLabel: STRANDED_ITEM_SOON_LABEL,
+      why: `${sessionId} is in a new conversation, but ${STRANDED_BECAUSE[origin](slug)}, so it `
+        + `cannot be proven to be the same coordinator and was not moved. Until it is moved, every call ${sessionId} makes for ${slug} is refused.`,
+      how: ['Open the session and check that it is the coordinator of this programme.',
+        `Then use Hand over on the programme's page and hand ${slug} to ${sessionId}: its current conversation keeps the programme.`],
+    };
+  }
   return {
-    why: `${sessionId} is in a new conversation, but ${STRANDED_BECAUSE[origin](slug)}, so it `
-      + `cannot be proven to be the same coordinator and was not moved. Until it is moved, every call ${sessionId} makes for ${slug} is refused.`,
-    how: ['Open the session and check that it is the coordinator of this programme.',
-      `Then use Hand over on the programme's page and hand ${slug} to ${sessionId}: its current conversation keeps the programme.`],
+    kind: 'check', title: uncheckedItemTitle(slug, sessionId, uuid), soonLabel: UNCHECKED_ITEM_SOON_LABEL,
+    why: `${sessionId} is in a new conversation, but ${STRANDED_BECAUSE[origin](slug)} (${uuid}). The server could not check `
+      + `which workspace that conversation belongs to: it may be another workspace that used the session id ${sessionId} before. `
+      + `Nothing was moved, and calls for ${slug} from ${sessionId}'s current conversation are refused.`,
+    how: [`Check which workspace conversation ${uuid} belonged to (its session's history or transcript) before you change ${slug}'s coordinator.`,
+      'Dismiss this item once you have checked.'],
   };
 }
 

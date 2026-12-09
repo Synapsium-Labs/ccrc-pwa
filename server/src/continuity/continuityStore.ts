@@ -23,7 +23,7 @@ import { isDigestCorrectionSubject } from '../coord/digest.js';
 import { isRulingSource, type Checkpoint, type CheckpointHandover, type CheckpointNote, type Ruling } from './checkpoint.js';
 import { provesConversation, type GenView } from './generationMachine.js';
 import { tx } from '../coord/tx.js';
-import type { GenerationLineage, IncarnationLineage, RowConversations } from '../coord/incarnationRebindPolicy.js';
+import type { GenerationLineage, IncarnationLineage, IncarnationRead, RegistryRowRead, RowConversations } from '../coord/incarnationRebindPolicy.js';
 import { stampSequenceInTx } from '../coord/overlordSequenceStore.js';
 import type { SpotProbe } from './probes.js';
 import { isBackstopHour, isBackstopZone, type BackstopRead } from '../../../shared/renewal-readings.js';
@@ -535,6 +535,29 @@ function conversationsByRow(db: DatabaseSync, identity: string, session: string,
   }
   const notOther = (u: string): boolean => !other.has(u);
   return { proven: [...proven].filter(notOther), unproven: [...same].filter((u) => !proven.has(u) && notOther(u)), otherRows: [...other] };
+}
+
+/** The registry row a session holds NOW, as the go-live rebind's stranding reads it (D-9495, the security review's ruling):
+ *  the row's current incarnation, as the registry read it (`IncarnationRead`; `absent`, a row that records none, reads null),
+ *  and the conversations that generations of the session under any OTHER incarnation recorded. A generation that recorded no
+ *  incarnation is of no row here. Read by the registry's incarnation, never the generation's, so a generation that recorded
+ *  none, or one whose lineage cannot be read, still never strands another row's binding. `unmeasured` when the incarnation
+ *  was not measured or the read fails. */
+export function registryRowOfSession(db: DatabaseSync, session: string, current: IncarnationRead): RegistryRowRead {
+  if (current.kind === 'unmeasured') return { kind: 'unmeasured', detail: current.detail };
+  const incarnation = current.kind === 'measured' ? current.incarnation : null;
+  try {
+    const rows = stmt(db, 'SELECT DISTINCT s.uuid AS uuid, g.rowIncarnation AS inc FROM continuity_generations g '
+      + 'JOIN continuity_starts s ON s.id = g.startId WHERE g.sessionId = ?').all(session) as { uuid: unknown; inc: unknown }[];
+    const other = new Set<string>();
+    for (const r of rows) {
+      if (typeof r.uuid !== 'string' || r.uuid === '' || typeof r.inc !== 'string' || r.inc === '') continue;
+      if (r.inc !== incarnation) other.add(r.uuid);
+    }
+    return { kind: 'measured', incarnation, otherRows: [...other] };
+  } catch (e) {
+    return { kind: 'unmeasured', detail: `${session}'s recorded conversations could not be read: ${e instanceof Error ? e.message : String(e)}` };
+  }
 }
 
 /** The lineage of a session's generation `n` (D-9495, reviews A3 and R1), the generation a degraded renewal's item is about: its

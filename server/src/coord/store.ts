@@ -866,6 +866,10 @@ export type ReclaimProgramResult =
 /** What one rebind of a session's programme binding decided and wrote (D-9495): the policy's
  *  decision and, for each move it asked, the writer's answer. `session` is null only when the generation's own row could not be
  *  read, which refuses as unmeasured. */
+/** The registry's reading of one session at a generations pass, as the go-live rebind asks it (D-9495): the row's conversation
+ *  uuid, and its current incarnation, which the stranding reads (`continuityStore.ts#registryRowOfSession`). */
+export interface RegistryReading { readonly uuid: RegistryUuidRead; readonly incarnation: IncarnationRead }
+
 export interface SessionRebind {
   readonly session: string | null;
   readonly decision: RebindDecision;
@@ -6058,7 +6062,7 @@ export class CoordStore {
    *  `active`) carries the session's programme binding to that conversation in the step's own transaction
    *  (D-9495, proof `proven-generation`), and `rebound` says what it decided and wrote. */
   stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null,
-    registryOf?: (sessionId: string) => RegistryUuidRead): StepResult & { readonly rebound?: SessionRebind } {
+    registryOf?: (sessionId: string) => RegistryReading): StepResult & { readonly rebound?: SessionRebind } {
     let rebound: SessionRebind | undefined;
     const onProven = registryOf === undefined ? null : (): void => {
       rebound = this.goLiveRebindInTx(id, registryOf, now, (n) => `went live (generation ${n} read its card and passed its probes)`);
@@ -6072,7 +6076,7 @@ export class CoordStore {
    *  asks again, in its own transaction. In shadow, where no walk goes live, it is the only ask (the proof is the
    *  conversation's own card read, not the walk mode). Idempotent: a binding already on the registry's conversation reads `none`, and
    *  every move is a compare-and-set on the uuid the policy read. A throw rolls the pass back and answers `null` (logged). */
-  retryGoLiveRebind(id: number, registryOf: (sessionId: string) => RegistryUuidRead, now: number): SessionRebind | null {
+  retryGoLiveRebind(id: number, registryOf: (sessionId: string) => RegistryReading, now: number): SessionRebind | null {
     try {
       return tx(this.db, () => this.goLiveRebindInTx(id, registryOf, now, (n) => `is live (generation ${n}, asked on a later pass)`));
     } catch (e) {
@@ -6085,14 +6089,17 @@ export class CoordStore {
    *  the registry's reading, the policy's decision under `proven-generation`, and each move through the one writer. A row that
    *  cannot be read refuses `lineage-unreadable` with a null session; a lineage that cannot be read under a known session is
    *  the policy's to refuse, so a binding it leaves behind is stranded. */
-  private goLiveRebindInTx(id: number, registryOf: (sessionId: string) => RegistryUuidRead, now: number,
+  private goLiveRebindInTx(id: number, registryOf: (sessionId: string) => RegistryReading, now: number,
     what: (n: number | null) => string): SessionRebind {
     const l = timers.generationLineageOf(this.db, id);
     if (l.sessionId === null) {
       const detail = l.lineage.kind === 'unreadable' ? l.lineage.detail : `generation ${id}'s lineage cannot be read`;
       return { session: null, decision: { kind: 'refuse', why: 'lineage-unreadable', detail }, results: [] };
     }
-    return this.rebindSessionInTx(l.sessionId, registryOf(l.sessionId), { kind: 'proven-generation', lineage: l.lineage }, RENEWAL_ACTOR,
+    const reg = registryOf(l.sessionId);
+    const proof: RebindProof = { kind: 'proven-generation', lineage: l.lineage,
+      registryRow: timers.registryRowOfSession(this.db, l.sessionId, reg.incarnation) };
+    return this.rebindSessionInTx(l.sessionId, reg.uuid, proof, RENEWAL_ACTOR,
       `its new conversation ${what(l.n)}`, { generation: id }, now);
   }
 
@@ -6105,6 +6112,9 @@ export class CoordStore {
       result: lifecycle.rebindIncarnationInTx(this.db, { program: m.slug, session, fromUuid: m.fromUuid, toUuid: decision.toUuid, actor, why, cause }, now) }));
     return { session, decision, results };
   }
+  /** The sessions among `sessions` that hold a live programme binding (D-9495): the generations lane reads the registry row's
+   *  current incarnation for these only, which the go-live rebind's stranding reads (`RegistryReading`). */
+  boundSessionsOf(sessions: readonly string[]): string[] { return sessions.filter((s) => lifecycle.liveBindingsOfSession(this.db, s).length > 0); }
   clearShadowWalk(id: number, e: GenExpect, now: number): { changed: boolean } { return clearShadowWalk(this.db, id, e, now); }
   setGenerationDue(id: number, e: GenExpect, due: DueWrite, blind: readonly RenewalTrigger[], c: CursorAdvance | null = null): { changed: boolean } { return setGenerationDue(this.db, id, e, due, blind, c); }
   advanceObserved(id: number, e: GenExpect, o: Observed): { changed: boolean } { return advanceObserved(this.db, id, e, o); }
