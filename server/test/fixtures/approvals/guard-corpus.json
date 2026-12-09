@@ -11771,6 +11771,20 @@
   },
   {
     "tool": "Bash",
+    "input": { "command": "source -- ~/ccrc/ccd/ccrc-sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-2 F2 (source --): source with an end-of-options marker before the sizing script with apply is a real run"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": ". -- ~/ccrc/ccd/ccrc-sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-2 F2 (dot --): a dot with an end-of-options marker before the sizing script with apply is a real run"
+  },
+  {
+    "tool": "Bash",
     "input": { "command": "if true; then { ccrc setup; }; fi" },
     "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
     "class": "forbidden",
