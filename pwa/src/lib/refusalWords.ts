@@ -721,7 +721,9 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   // conversation, so the tick was refused and the item stays open.
   'rebind-refused': 'The renewed session\'s programme could not be moved to its new conversation, so this item was not marked done. Check that the session is running and is the same one that was renewed, then try again, or hand the programme over from its page.',
   // ...and when that programme is still a placeholder (review F2): a placeholder is not moved, and Hand over refuses it too.
-  'rebind-placeholder': 'This item\'s programme is still a placeholder, so it was not moved to the renewed session\'s new conversation and this item was not marked done. File the programme first, then tick this item again.',
+  // No operator door files a programme (review G2), so the sentence names the one way to close the item: Dismiss, which the
+  // item model admits only while the programme has no open run (`programme-live`).
+  'rebind-placeholder': 'This item\'s programme is not filed yet, so it cannot be moved to the renewed session\'s new conversation, and this item was not marked done. Dismiss closes the item once the programme has no open run.',
 };
 
 /** The account gate's three refusals of a switch item's tap (`POST /api/items/:id/act`, overlord wave 311, review 4828 C), in

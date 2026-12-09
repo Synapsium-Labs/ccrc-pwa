@@ -23,7 +23,7 @@ import { isDigestCorrectionSubject } from '../coord/digest.js';
 import { isRulingSource, type Checkpoint, type CheckpointHandover, type CheckpointNote, type Ruling } from './checkpoint.js';
 import { provesConversation, type GenView } from './generationMachine.js';
 import { tx } from '../coord/tx.js';
-import type { GenerationLineage, IncarnationLineage } from '../coord/incarnationRebindPolicy.js';
+import type { GenerationLineage, IncarnationLineage, RowConversations } from '../coord/incarnationRebindPolicy.js';
 import { stampSequenceInTx } from '../coord/overlordSequenceStore.js';
 import type { SpotProbe } from './probes.js';
 import { isBackstopHour, isBackstopZone, type BackstopRead } from '../../../shared/renewal-readings.js';
@@ -488,24 +488,45 @@ export function generationLineageOf(db: DatabaseSync, id: number):
   const prev = stmt(db, 'SELECT outcome FROM continuity_generations WHERE identity = ? AND term = ? AND n = ?')
     .get(identity, term, n - 1) as { outcome: unknown } | undefined;
   const incarnation = typeof inc === 'string' && inc !== '' ? inc : null;
-  const earlier = incarnation === null ? []
-    : conversationsOfIncarnation(db, identity, session, incarnation, id).filter((u) => u !== uuid);
+  const rows: RowConversations = incarnation === null ? { proven: [], unproven: [], otherRows: [] }
+    : conversationsByRow(db, identity, session, incarnation, id);
+  const notThis = (u: string): boolean => u !== uuid;
   return { sessionId: session, n,
-    lineage: { kind: 'read', conversation: uuid, renewal: prev?.outcome === 'renewed', incarnation, earlier } };
+    lineage: { kind: 'read', conversation: uuid, renewal: prev?.outcome === 'renewed', incarnation, earlier: rows.proven.filter(notThis),
+      unproven: rows.unproven.filter(notThis), otherRows: rows.otherRows.filter(notThis) } };
 }
 
-/** THE same-incarnation filter of the rebind (D-9495): the conversations of the PROVEN generations of one session AND one
- *  registry row incarnation, those minted before generation `beforeId` when it is given. Go-live's lineage and the tick's both
- *  read it, so a conversation of another row is never in either. A start report is stored as sent, so a minted generation
- *  proves nothing about its conversation (review F1): one counts only when it is `proven` AND a card read by its own uuid
- *  stands at or after its start (`cardReadOfStart`'s match, the machine's one way to `active` through probing). `proven` alone
- *  is not enough: `clearShadowWalk` marks a shadow walk's `active` row proven without any read. */
-function conversationsOfIncarnation(db: DatabaseSync, identity: string, session: string, incarnation: string, beforeId: number | null): string[] {
-  return (stmt(db, 'SELECT DISTINCT s.uuid AS uuid FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId '
-    + 'WHERE g.identity = ? AND g.sessionId = ? AND g.rowIncarnation = ? AND g.id < ? AND g.proven = 1 '
-    + 'AND EXISTS (SELECT 1 FROM continuity_card_reads r WHERE r.sessionId = s.sessionId AND r.uuid = s.uuid AND r.at >= s.receivedAt)')
-    .all(identity, session, incarnation, beforeId ?? Number.MAX_SAFE_INTEGER) as { uuid: unknown }[])
-    .flatMap((r) => (typeof r.uuid === 'string' && r.uuid !== '' ? [r.uuid] : []));
+/** THE same-incarnation filter of the rebind (D-9495): the conversations of one session's generations, minted before generation
+ *  `beforeId` when it is given, sorted by what they prove. Go-live's lineage and the tick's both read it, so a conversation of
+ *  another row is never proven here.
+ *  - `proven`: a generation of the same registry row incarnation whose start has a card read by its own uuid at or after it
+ *    (`cardReadOfStart`'s match). A start report is stored as sent, so a minted generation alone proves nothing about its
+ *    conversation (review F1); the card read is the conversation's own act. Whether the row was marked `proven` is not asked
+ *    (review G1): a degrade writes `proven` false for a generation that read its card and passed (`degrade`, after its host
+ *    ended), and `clearShadowWalk` writes it true with no read at all, so the flag says nothing about the conversation.
+ *  - `unproven`: a conversation of the same row with no such read (a walk cleared from shadow, a generation minted before the
+ *    lane went live, a renewal that degraded before its card was read). It is never moved; go-live makes it visible (G1 (b)).
+ *  - `otherRows`: a conversation of a generation that recorded another row incarnation (the session id was reused), unless this
+ *    row proved it; one this row recorded without a read is the other row's.
+ *  A conversation of a generation that recorded no incarnation is in none of the three. */
+function conversationsByRow(db: DatabaseSync, identity: string, session: string, incarnation: string, beforeId: number | null): RowConversations {
+  const rows = stmt(db, 'SELECT s.uuid AS uuid, g.rowIncarnation AS inc, EXISTS (SELECT 1 FROM continuity_card_reads r '
+    + 'WHERE r.sessionId = s.sessionId AND r.uuid = s.uuid AND r.at >= s.receivedAt) AS readOwn '
+    + 'FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId WHERE g.identity = ? AND g.sessionId = ? AND g.id < ? ORDER BY g.id')
+    .all(identity, session, beforeId ?? Number.MAX_SAFE_INTEGER) as { uuid: unknown; inc: unknown; readOwn: unknown }[];
+  const proven = new Set<string>();
+  const same = new Set<string>();
+  const other = new Set<string>();
+  for (const r of rows) {
+    if (typeof r.uuid !== 'string' || r.uuid === '' || typeof r.inc !== 'string' || r.inc === '') continue;
+    if (r.inc !== incarnation) other.add(r.uuid);
+    else if (r.readOwn === 1) proven.add(r.uuid);
+    else same.add(r.uuid);
+  }
+  // A conversation another row also records is that row's unless this row proved it: a start report names any incarnation, so
+  // an unread record under this row is no claim against the other row's.
+  return { proven: [...proven], unproven: [...same].filter((u) => !proven.has(u) && !other.has(u)),
+    otherRows: [...other].filter((u) => !proven.has(u)) };
 }
 
 /** The lineage of a session's generation `n` (D-9495, reviews A3 and R1), the generation a degraded renewal's item is about: its
@@ -519,7 +540,8 @@ export function incarnationLineageOf(db: DatabaseSync, sessionId: string, n: num
     const inc = rows[0]!.inc;
     if (inc === null || inc === '') return { kind: 'absent' };
     if (typeof inc !== 'string') return { kind: 'unmeasured', detail: 'its incarnation is not text' };
-    return { kind: 'measured', incarnation: inc, conversations: conversationsOfIncarnation(db, sessionId, sessionId, inc, null) };
+    const sorted = conversationsByRow(db, sessionId, sessionId, inc, null);
+    return { kind: 'measured', incarnation: inc, conversations: sorted.proven, unproven: sorted.unproven, otherRows: sorted.otherRows };
   } catch (e) {
     return { kind: 'unmeasured', detail: `the generations could not be read: ${e instanceof Error ? e.message : String(e)}` };
   }

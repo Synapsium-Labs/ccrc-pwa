@@ -20,8 +20,11 @@
 //     ticked after the id was reused binds nothing, and only a binding whose uuid is the conversation of a generation of that
 //     same session AND incarnation (review R1: the generation the item is about may be the first of a recreated row, so the
 //     two incarnation readings agree while the binding is the old row's; that binding refuses `not-in-lineage`).
-// A conversation counts in a lineage only when its generation was PROVEN through a card read by that conversation's own uuid
-// (review F1): a start report is stored as sent, so a minted generation alone proves nothing about its conversation.
+// A conversation counts in a lineage only when a card read by that conversation's own uuid stands at or after its start (review
+// F1): a start report is stored as sent, so a minted generation alone proves nothing about its conversation. The generation's
+// `proven` flag is not asked (review G1): a degrade clears it on a generation that read its card, and a cleared shadow walk sets
+// it with no read. A binding go-live leaves on a conversation of the same row that it cannot prove (`StrandedBinding`) is never
+// moved: the lane raises the operator an item for it, whose fix is Hand over on the programme (G1 (b)).
 // A placeholder is never moved here (review F2): a placeholder's rebinding waits for the join sweep's rule, and the operator's
 // tick of an item whose programme is a placeholder bound to the session refuses `programme-placeholder`.
 // A binding with a null uuid (seeded by the migration) already matches by the session id alone, so it is never moved here.
@@ -42,17 +45,27 @@ export type IncarnationRead =
   | { readonly kind: 'absent' }
   | { readonly kind: 'unmeasured'; readonly detail: string };
 
+/** A session's conversations as the store sorted them (`continuityStore.ts#conversationsByRow`): `proven`, of the same row
+ *  incarnation with a card read by their own uuid; `unproven`, of the same row with none; `otherRows`, of generations that
+ *  recorded another row incarnation. A conversation no generation with an incarnation records is in none of them. */
+export interface RowConversations {
+  readonly proven: readonly string[]; readonly unproven: readonly string[]; readonly otherRows: readonly string[];
+}
+
 /** The lineage of the generation that went live, as the store read it: its conversation, whether the generation it replaced
- *  ended `renewed`, its row incarnation, and the conversations of the earlier generations of the same session AND incarnation. */
+ *  ended `renewed`, its row incarnation, and the conversations of the earlier generations of the same session: `earlier`, the
+ *  proven ones of the same incarnation, then `unproven` and `otherRows` (`RowConversations`). */
 export type GenerationLineage =
   | { readonly kind: 'read'; readonly conversation: string; readonly renewal: boolean; readonly incarnation: string | null;
-      readonly earlier: readonly string[] }
+      readonly earlier: readonly string[]; readonly unproven: readonly string[]; readonly otherRows: readonly string[] }
   | { readonly kind: 'unreadable'; readonly detail: string };
 
-/** The generation a degraded renewal's item is about, as the store read it: its row incarnation and the conversations of every
- *  generation of the same session AND that incarnation (`continuityStore.ts#incarnationLineageOf`), or why it cannot say. */
+/** The generation a degraded renewal's item is about, as the store read it: its row incarnation and the proven conversations
+ *  of every generation of the same session AND that incarnation (`continuityStore.ts#incarnationLineageOf`), with the session's
+ *  `unproven` and `otherRows` conversations (`RowConversations`), or why it cannot say. */
 export type IncarnationLineage =
-  | { readonly kind: 'measured'; readonly incarnation: string; readonly conversations: readonly string[] }
+  | { readonly kind: 'measured'; readonly incarnation: string; readonly conversations: readonly string[];
+      readonly unproven: readonly string[]; readonly otherRows: readonly string[] }
   | { readonly kind: 'absent' }
   | { readonly kind: 'unmeasured'; readonly detail: string };
 
@@ -88,12 +101,22 @@ export function isIncarnationRebindWord(tok: string): boolean {
     || (REBIND_WRITE_REFUSALS as readonly string[]).includes(tok);
 }
 
+/** A binding a renewal's go-live leaves behind (review G1 (b)): the renewal is confirmed (the registry names the conversation
+ *  that went live), but the programme is bound to an earlier conversation the lineage cannot prove, so it is not moved and its
+ *  coordinator would be refused every call. `unproven`: a conversation of the same row that never read its card by its own
+ *  uuid; `unrecorded`: one no generation with an incarnation records. A conversation of another row is never stranded: the
+ *  session id was reused, and that programme is not this coordinator's. */
+export interface StrandedBinding { readonly slug: string; readonly uuid: string; readonly origin: 'unproven' | 'unrecorded' }
+
 export type RebindDecision =
-  | { readonly kind: 'rebind'; readonly toUuid: string; readonly moves: readonly { readonly slug: string; readonly fromUuid: string }[] }
+  /** `stranded`, under `proven-generation` only and only when there are any: the bindings this go-live leaves behind. */
+  | { readonly kind: 'rebind'; readonly toUuid: string; readonly moves: readonly { readonly slug: string; readonly fromUuid: string }[];
+      readonly stranded?: readonly StrandedBinding[] }
   /** Nothing to move: every covered binding is on the registry's conversation (`current`), none the generation's lineage
-   *  covers (`not-in-lineage`), the generation is no renewal (`not-a-renewal`) or recorded no incarnation (`no-lineage`), or
-   *  the item's programme is not bound to the session at all (`not-bound`). */
-  | { readonly kind: 'none'; readonly why: RebindNoneWhy }
+   *  covers (`not-in-lineage`, with `stranded` when the renewal is confirmed and a binding is left behind), the generation is no
+   *  renewal (`not-a-renewal`) or recorded no incarnation (`no-lineage`), or the item's programme is not bound to the session at
+   *  all (`not-bound`). */
+  | { readonly kind: 'none'; readonly why: RebindNoneWhy; readonly stranded?: readonly StrandedBinding[] }
   | { readonly kind: 'refuse'; readonly why: RebindRefusal; readonly detail: string };
 
 /** Decide which of `bound` (the session's live bindings) move to the registry's uuid, under `proof`. */
@@ -107,9 +130,11 @@ export function decideIncarnationRebind(input: {
     if (l.kind === 'unreadable') return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail };
     if (!l.renewal) return { kind: 'none', why: 'not-a-renewal' };
     if (l.incarnation === null) return { kind: 'none', why: 'no-lineage' };
-    // No binding on an earlier conversation of this lineage: nothing to move, whatever the registry reads (so a pass that asks
-    // again, review A5, is quiet for every generation whose programme is not stuck).
-    if (!bound.some((b) => b.uuid !== null && l.earlier.includes(b.uuid))) return { kind: 'none', why: 'not-in-lineage' };
+    // No binding on an earlier conversation, other than one of another row: nothing to move or leave behind, whatever the
+    // registry reads (so a pass that asks again, review A5, is quiet for every generation whose programme is not stuck).
+    if (!bound.some((b) => b.uuid !== null && b.uuid !== l.conversation && !l.otherRows.includes(b.uuid))) {
+      return { kind: 'none', why: 'not-in-lineage' };
+    }
   }
   // The operator's proof covers only the item's own programme (review A2): one not bound to the session has nothing to move,
   // whatever the registry reads, so its item can still be ticked (after a hand-over to another session, say).
@@ -143,18 +168,30 @@ export function decideIncarnationRebind(input: {
       return { kind: 'refuse', why: 'incarnation-changed',
         detail: `${session} is another registry row than the one whose renewal the item is about: the session id was reused` };
     }
-    // Review R1: the binding must be a conversation of that same row. The two readings above agree for the first generation of
-    // a recreated row, so without this the old row's binding would move to the new row.
+    // Review R1: the binding must be a proven conversation of that same row. The two readings above agree for the first
+    // generation of a recreated row, so without this the old row's binding would move to the new row. The detail says which
+    // (review G1 (c)): another row only when a generation of another row records the conversation.
     const own = stale.filter((b) => item.conversations.includes(b.uuid));
     if (own.length === 0) {
-      return { kind: 'refuse', why: 'not-in-lineage',
-        detail: `${stale.map((b) => b.slug).join(', ')} is bound to a conversation of another registry row than ${session}'s now` };
+      const slugs = stale.map((b) => b.slug).join(', ');
+      const detail = stale.some((b) => item.otherRows.includes(b.uuid))
+        ? `${slugs} is bound to a conversation of another registry row than ${session}'s now: the session id was reused`
+        : stale.some((b) => item.unproven.includes(b.uuid))
+          ? `${slugs} is bound to an earlier conversation of ${session}'s own registry row that never read its card, so it is not proven to be the same coordinator: Hand over on the programme moves it`
+          : `${slugs} is bound to a conversation of ${session} that no generation of its row records, so it is not proven to be the same coordinator: Hand over on the programme moves it`;
+      return { kind: 'refuse', why: 'not-in-lineage', detail };
     }
     return { kind: 'rebind', toUuid, moves: own.map((b) => ({ slug: b.slug, fromUuid: b.uuid })) };
   }
-  const covered = stale.filter((b) => proof.lineage.kind === 'read' && proof.lineage.earlier.includes(b.uuid));
-  if (covered.length === 0) return { kind: 'none', why: 'not-in-lineage' };
-  return { kind: 'rebind', toUuid, moves: covered.map((b) => ({ slug: b.slug, fromUuid: b.uuid })) };
+  const l = proof.lineage;
+  if (l.kind !== 'read') return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail };
+  const covered = stale.filter((b) => l.earlier.includes(b.uuid));
+  // What this confirmed renewal leaves behind (review G1 (b)): every other stale binding but one of another row.
+  const stranded: StrandedBinding[] = stale.filter((b) => !l.earlier.includes(b.uuid) && !l.otherRows.includes(b.uuid))
+    .map((b) => ({ slug: b.slug, uuid: b.uuid, origin: l.unproven.includes(b.uuid) ? 'unproven' : 'unrecorded' }));
+  const left = stranded.length === 0 ? {} : { stranded };
+  if (covered.length === 0) return { kind: 'none', why: 'not-in-lineage', ...left };
+  return { kind: 'rebind', toUuid, moves: covered.map((b) => ({ slug: b.slug, fromUuid: b.uuid })), ...left };
 }
 
 /** Why the writer (`programmeLifecycleStore.ts#rebindIncarnationInTx`) wrote nothing for one move. `binding-moved`: the
@@ -173,8 +210,9 @@ export type TickRebindVerdict =
   | { readonly kind: 'stand' }
   | { readonly kind: 'refuse'; readonly code: TickRebindRefusalCode; readonly why: string; readonly detail: string };
 
-/** The tick door's answer word for a refused tick: `rebind-placeholder` for a placeholder (its own console sentence: file it
- *  first), `rebind-refused` for every other reason, which the body's `why` names. */
+/** The tick door's answer word for a refused tick: `rebind-placeholder` for a placeholder (its own console sentence: it is
+ *  not filed yet, so it cannot be moved, and Dismiss closes the item), `rebind-refused` for every other reason, which the
+ *  body's `why` names. */
 export type TickRebindRefusalCode =
   | typeof LEDGER_ROUTE_REFUSALS.renewalRebindRefused | typeof LEDGER_ROUTE_REFUSALS.renewalRebindPlaceholder;
 

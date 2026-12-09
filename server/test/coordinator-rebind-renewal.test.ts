@@ -12,6 +12,8 @@ import { GEN_ACTIVE } from '../src/continuity/generationMachine.js';
 import { generationsPass, type EmptyTries, type GenerationsDeps, type RegistryFacts } from '../src/continuity/generationsLane.js';
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
 import { mintInTx } from '../src/coord/programmeLifecycleStore.js';
+import { degradedItemTitle } from '../src/continuity/renewalActs.js';
+import { RENEWAL_ITEM_SOON_LABEL, STRANDED_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
 import { snapshotFactsJson } from '../src/continuity/card.js';
 import type { CardFacts } from '../../shared/continuity-card.js';
 import { fakeTime, FAKE_T0, type FakeTime } from './fakeTime.js';
@@ -350,5 +352,165 @@ describe('the go-live rebind: a renewed generation that proves its conversation 
     expect(warn).toHaveBeenCalledWith(`ccrc-server: continuity: generation ${g.id}'s step to active was rolled back: boom`);
     warn.mockRestore();
     expect(l.gen()).toMatchObject({ n: 2, state: 'probing' });
+  });
+});
+
+// Review G1 (round 4's probe, ported): the lineage counts a conversation by its own card read, never by the generation's
+// `proven` flag, which a degrade clears; and a binding a confirmed renewal leaves behind raises the operator ONE item.
+describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a binding left behind is never silent', () => {
+  const U3 = '33333333-3333-4333-8333-333333333333';
+  const U4 = '44444444-4444-4444-8444-444444444444';
+  /** The degraded renewal's item exactly as `renewalActs.ts#raiseDegraded` raises it. */
+  const raise = (l: Lane, n: number): number => l.s.raiseItem({ program: 'prog-a', runId: null, raisedBy: COORD, kind: 'do',
+    title: degradedItemTitle(COORD, n, 'probes failed twice'), why: 'w', how: ['h'], options: null, neededBy: 'soon',
+    soonLabel: RENEWAL_ITEM_SOON_LABEL, secretSlot: null, operatorClass: 'O5' }, l.t.ports.clock.wall(), 'ccrc');
+  /** The operator's tick, with the registry read the tick door gives (`registryRowOf`). */
+  const tickAs = (l: Lane, id: number, uuid: string) => l.s.tickWithMail(id, null, l.t.ports.clock.wall(), () => 1,
+    { registry: { kind: 'measured', uuid }, registryIncarnation: { kind: 'measured', incarnation: INC }, actor: OPERATOR });
+  /** Two failed probe rounds after the renewal's card read: the generation ends `degraded`. */
+  const degradeTwice = (l: Lane, u: string): void => {
+    l.pass(); l.readCard(u); l.pass(); l.answer('fail'); l.pass();
+    l.t.advance(5_000);
+    l.readCard(u); l.pass(); l.answer('fail'); l.pass();
+    expect(l.gen()).toMatchObject({ state: 'degraded' });
+  };
+  /** A renewal that degrades before its conversation reads its card (its walk never reached probing). */
+  const degradeUnread = (l: Lane): void => {
+    l.pass();
+    l.s.db.prepare("UPDATE continuity_generations SET state = 'degraded', walk = NULL, deadlineAt = NULL WHERE id = ?").run(l.gen().id);
+  };
+  const strandedItems = (l: Lane) => l.s.db.prepare(
+    "SELECT id, program, raisedBy, kind, title, why, how, soonLabel, state FROM operator_items WHERE soonLabel = ? ORDER BY id",
+  ).all(STRANDED_ITEM_SOON_LABEL) as { id: number; program: string; raisedBy: string; kind: string; title: string; why: string; soonLabel: string; state: string }[];
+
+  it('case 1: a degraded renewal ticked to U2, then a later PASSED renewal to U3 moves the programme to U3', () => {
+    const l = lane();
+    l.start('startup', U1); proveGeneration(l, U1);
+    renew(l, U2); degradeTwice(l, U2);
+    expect(tickAs(l, raise(l, 2), U2)).toMatchObject({ ok: true });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U2 });
+    renew(l, U3); proveGeneration(l, U3);
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U3 });
+    expect(strandedItems(l)).toEqual([]);
+  });
+
+  it('case 2: a tick, a second degraded renewal, and its tick: each tick moves the programme', () => {
+    const l = lane();
+    l.start('startup', U1); proveGeneration(l, U1);
+    renew(l, U2); degradeTwice(l, U2);
+    expect(tickAs(l, raise(l, 2), U2)).toMatchObject({ ok: true });
+    renew(l, U3); degradeTwice(l, U3);
+    expect(tickAs(l, raise(l, 3), U3)).toMatchObject({ ok: true });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U3 });
+  });
+
+  it('case 3: the old generation degraded after its host ended (its proven flag cleared); the tick of its item still moves the programme', () => {
+    const l = lane();
+    l.start('startup', U1); proveGeneration(l, U1);
+    // What `degrade({ ...g, hostEnded: true })` writes from clearing: degraded, proven 0.
+    l.s.db.prepare("UPDATE continuity_generations SET state = 'degraded', proven = 0, walk = NULL WHERE id = ?").run(l.gen().id);
+    l.registry[0] = { ...l.registry[0]!, uuid: U2 };
+    expect(tickAs(l, raise(l, 1), U2)).toMatchObject({ ok: true });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U2 });
+  });
+
+  it('a forged start (its conversation never read its card after it) still counts for nothing, at either proven flag', () => {
+    for (const proven of [0, 1]) {
+      const l = lane();
+      l.start('startup', U1); l.pass();
+      // Generation 1's walk is cleared to active without any card read by U1 (a shadow walk's clearing marks it proven).
+      l.s.db.prepare("UPDATE continuity_generations SET state = 'active', proven = ?, walk = NULL WHERE id = ?").run(proven, l.gen().id);
+      renew(l, U2); degradeTwice(l, U2);
+      const res = tickAs(l, raise(l, 2), U2);
+      expect(res).toMatchObject({ ok: false, why: 'rebind-refused', verdict: { why: 'not-in-lineage' } });
+      expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    }
+  });
+
+  it('case 4: a binding on a same-row conversation that never read its card is not moved, and ONE item asks the operator to hand it over', () => {
+    const l = lane();
+    l.start('startup', U1); l.pass();
+    l.s.db.prepare("UPDATE continuity_generations SET state = 'active', proven = 1, walk = NULL WHERE id = ?").run(l.gen().id);
+    renew(l, U2); proveGeneration(l, U2);
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    const items = strandedItems(l);
+    expect(items).toEqual([expect.objectContaining({ program: 'prog-a', raisedBy: COORD, kind: 'do', state: 'open',
+      title: `Programme prog-a is still bound to an earlier conversation of ${COORD} (${U1})` })]);
+    expect(items[0]!.why).toContain('never read its card');
+    expect(JSON.parse(String((items[0] as unknown as { how: string }).how)).join(' ')).toContain('Hand over');
+    expect(l.s.raiseOriginOf(items[0]!.id)).toBe('ccrc');
+    expect(l.logs).toContain(`ccrc-server: generations: prog-a is still bound to an earlier conversation of ${COORD} (unproven): an item asks the operator to hand it over`);
+    // Later passes, and a later lane instance (the dedupe is the store's), raise no second item.
+    l.pass(); l.pass(); l.t.advance(60_000); l.pass();
+    expect(strandedItems(l)).toHaveLength(1);
+    // ...nor after the operator dismissed it.
+    l.s.db.prepare("UPDATE operator_items SET state = 'dismissed' WHERE id = ?").run(items[0]!.id);
+    l.pass();
+    expect(strandedItems(l)).toHaveLength(1);
+  });
+
+  it('its tick is a plain tick: it is no degraded renewal\'s item, so it moves nothing and refuses nothing', () => {
+    const l = lane();
+    l.start('startup', U1); l.pass();
+    l.s.db.prepare("UPDATE continuity_generations SET state = 'active', proven = 1, walk = NULL WHERE id = ?").run(l.gen().id);
+    renew(l, U2); proveGeneration(l, U2);
+    const [item] = strandedItems(l);
+    const res = tickAs(l, item!.id, U2);
+    expect(res).toMatchObject({ ok: true });
+    expect('rebound' in res).toBe(false);
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+  });
+
+  it('a renewal that degraded before its card was read, ticked to U2: the next passed renewal leaves U2 behind and raises its item', () => {
+    const l = lane();
+    l.start('startup', U1); proveGeneration(l, U1);
+    renew(l, U2); degradeUnread(l);
+    expect(tickAs(l, raise(l, 2), U2)).toMatchObject({ ok: true });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U2 });
+    renew(l, U3); proveGeneration(l, U3);
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U2 });
+    expect(strandedItems(l).map((i) => i.title)).toEqual([`Programme prog-a is still bound to an earlier conversation of ${COORD} (${U2})`]);
+  });
+
+  it('a go-live with the registry unlisted raises nothing; the first listed pass raises the item, once', () => {
+    const l = lane();
+    l.start('startup', U1); l.pass();
+    l.s.db.prepare("UPDATE continuity_generations SET state = 'active', proven = 1, walk = NULL WHERE id = ?").run(l.gen().id);
+    renew(l, U2);
+    l.pass(); l.readCard(U2); l.pass(); l.answer('pass');
+    l.passUnlisted();
+    expect(l.gen()).toMatchObject({ n: 2, state: 'active' });
+    expect(strandedItems(l)).toEqual([]);
+    l.pass();
+    expect(strandedItems(l)).toHaveLength(1);
+    l.pass();
+    expect(strandedItems(l)).toHaveLength(1);
+  });
+
+  it('a binding no generation of the session records is left behind visibly too (unrecorded)', () => {
+    const l = lane();
+    l.s.db.prepare("UPDATE programs SET coordinatorUuid = 'u-foreign' WHERE slug = 'prog-a'").run();
+    l.start('startup', U1); proveGeneration(l, U1);
+    renew(l, U2); proveGeneration(l, U2);
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: 'u-foreign' });
+    const items = strandedItems(l);
+    expect(items.map((i) => i.title)).toEqual([`Programme prog-a is still bound to an earlier conversation of ${COORD} (u-foreign)`]);
+    expect(items[0]!.why).toContain('no generation of its workspace records');
+  });
+
+  it('a healthy renewed coordinator, and a binding of another row, raise no item over many passes', () => {
+    const healthy = lane();
+    healthy.start('startup', U1); proveGeneration(healthy, U1);
+    renew(healthy, U2); proveGeneration(healthy, U2);
+    renew(healthy, U3); proveGeneration(healthy, U3);
+    for (let i = 0; i < 4; i += 1) healthy.pass();
+    expect(healthy.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U3 });
+    expect(strandedItems(healthy)).toEqual([]);
+    const reused = lane();
+    reused.start('startup', U1); proveGeneration(reused, U1);
+    renew(reused, U4, INC_REUSED); proveGeneration(reused, U4);
+    for (let i = 0; i < 3; i += 1) reused.pass();
+    expect(reused.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    expect(strandedItems(reused)).toEqual([]);
   });
 });

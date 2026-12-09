@@ -260,6 +260,31 @@ export function renewalItemGenerationOf(sessionId: string, title: string): numbe
 /** The `soonLabel` the server writes on a degraded renewal's item (`renewalActs.ts#raiseDegraded`), the one spelling. */
 export const RENEWAL_ITEM_SOON_LABEL = 'renewal';
 
+/** The `soonLabel` of the item a renewal's go-live raises for a binding it leaves behind (D-9495, review G1 (b)). Never
+ *  `RENEWAL_ITEM_SOON_LABEL`: that item is no degraded renewal's (`isDegradedRenewalItem`), so its tick is a plain tick and
+ *  moves no binding. */
+export const STRANDED_ITEM_SOON_LABEL = 'hand over';
+
+/** The title of that item, which is also its key: one item per programme and bound conversation, ever
+ *  (`generationsLane.ts#raiseStrandedItems`), so a later pass, a restart or a dismiss never raises it again. */
+export function strandedItemTitle(slug: string, sessionId: string, uuid: string): string {
+  return `Programme ${slug} is still bound to an earlier conversation of ${sessionId} (${uuid})`;
+}
+
+/** The words of that item: why the binding was left behind and how the operator moves it (Hand over to the same session takes
+ *  its current conversation, `incarnationRebindPolicy.ts#identityPathUuid`). `origin` is the policy's (`StrandedBinding`). */
+export function strandedItemWords(slug: string, sessionId: string, origin: 'unproven' | 'unrecorded'): { why: string; how: string[] } {
+  const which = origin === 'unproven'
+    ? 'an earlier conversation of the same workspace that never read its card'
+    : 'an earlier conversation that no generation of its workspace records';
+  return {
+    why: `${sessionId} was renewed and its new conversation passed its probes, but ${slug} is still bound to ${which}, so it `
+      + `cannot be proven to be the same coordinator and was not moved. Until it is moved, every call ${sessionId} makes for ${slug} is refused.`,
+    how: ['Open the session and check that it is the coordinator of this programme.',
+      `Then use Hand over on the programme's page and hand ${slug} to ${sessionId}: its current conversation keeps the programme.`],
+  };
+}
+
 /** Is this item the server-minted item of a degraded renewal (D-9495)? Keyed on its ORIGIN, the
  *  actor of its `raise` event, which only the server writes as `ccrc` (a coordinator's raise is `coordinator`), and on the fields
  *  the server's raise sets: a `do` item with no action, labelled `renewal`, raised in the renewed session's name. Never on its

@@ -114,7 +114,8 @@ import { pendingDeadlineOf } from '../coord/overlordDesignation.js';
 import type { LadderLatchCause } from '../../../shared/overlord-ladder.js';
 import {
   actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalItemStanding, renewalPermit,
-  renewOwed, standingActs, type ItemAbout, type ItemStanding, type PermitWait, type RenewalAct,
+  renewOwed, standingActs, STRANDED_ITEM_SOON_LABEL, strandedItemTitle, strandedItemWords, type ItemAbout, type ItemStanding, type PermitWait,
+  type RenewalAct,
 } from './renewalFeed.js';
 
 /** The lane's key in `continuity_cursor`, and its `LANE_SCHEDULE` row's name. */
@@ -137,7 +138,9 @@ export type GenerationsCoord = Pick<CoordStore, 'startsSince' | 'startsOf' | 'li
   // renewal readings PR H: the account hold's one write here, and the sandbox check's read of the newest start's report
   | 'holdAccount' | 'startLoadsOfNewestStart'
   // D-9495, review A5: the go-live rebind asked again for an active generation whose programme is still stale
-  | 'retryGoLiveRebind'>;
+  | 'retryGoLiveRebind'
+  // D-9495, review G1 (b): the item for a binding a renewal's go-live leaves behind
+  | 'raiseItem'>;
 
 /** What the registry says of one row at the pass: its current conversation (null: unreadable), its account and its child
  *  mark. */
@@ -337,11 +340,21 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
     if (reg === undefined) return { kind: 'absent' };
     return reg.uuid === null || reg.uuid === '' ? { kind: 'unmeasured', detail: `${sessionId}'s uuid could not be read this pass` } : { kind: 'measured', uuid: reg.uuid };
   };
+  // A binding a confirmed renewal leaves behind (review G1 (b)) is never a silent lockout: its item is raised after the step's
+  // or the retry's transaction, and a throw is logged, so the next pass's retry raises it.
+  const raiseStrandedLogged = (r: SessionRebind): void => {
+    try {
+      for (const l of raiseStrandedItems(coord, r, now)) deps.log(l);
+    } catch (e) {
+      deps.log(`ccrc-server: generations: ${r.session ?? 'a session'}'s item for a programme left behind could not be raised: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
   const stepper: Pick<GenerationsCoord, 'stepGeneration'> = { stepGeneration: (id, e, next, l, at, card = null) => {
     const w = coord.stepGeneration(id, e, next, l, at, card, registryUuidAt);
     if (!w.changed && w.why === 'stamp-refused') deps.log(`ccrc-server: generations: generation ${id}'s step was not written: the sequence refused its line`);
     const line = w.changed && w.rebound !== undefined ? reboundLine(id, w.rebound) : null;
     if (line !== null) deps.log(line);
+    if (w.changed && w.rebound !== undefined) raiseStrandedLogged(w.rebound);
     return w;
   } };
   // Every read that failed, each with what it stopped at the point it failed (review 2006 N3); `unread` is the first.
@@ -393,6 +406,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
           const r = coord.retryGoLiveRebind(g.id, registryUuidAt, now);
           const line = r === null ? null : reboundLine(g.id, r, 'retry');
           if (line !== null) deps.log(line);
+          if (r !== null) raiseStrandedLogged(r);
         } catch (e) {
           deps.log(`ccrc-server: generations: generation ${g.id}'s go-live rebind could not be asked again: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -838,6 +852,32 @@ export function reboundLine(genId: number, r: SessionRebind, when: 'went-live' |
   }
   const parts = r.results.map((x) => (x.result.ok ? `${x.slug} rebound` : `${x.slug} not rebound (${x.result.kind} ${x.result.by})`));
   return `ccrc-server: generations: generation ${genId} ${at}: ${who}'s ${parts.join(', ')} to its new conversation`;
+}
+
+/** The item for each binding a renewal's go-live left behind (D-9495, review G1 (b); `StrandedBinding`), raised on the
+ *  programme itself in the coordinator's name, through the item writer the degraded renewal's item uses, by the server
+ *  (`ccrc`). One per programme and bound conversation, ever: an item with its title in any state (open, ticked, dismissed)
+ *  stands for it, so a later pass, a restart or a dismiss never raises it again, and a binding moved to another conversation
+ *  that is left behind again raises its own. Answers a line for each item raised. */
+export function raiseStrandedItems(coord: Pick<GenerationsCoord, 'itemsTitledFrom' | 'raiseItem'>, r: SessionRebind, now: number): string[] {
+  const d = r.decision;
+  const stranded = d.kind === 'refuse' ? undefined : d.stranded;
+  const session = r.session;
+  if (stranded === undefined || session === null) return [];
+  const lines: string[] = [];
+  for (const b of stranded) {
+    const title = strandedItemTitle(b.slug, session, b.uuid);
+    if (coord.itemsTitledFrom(b.slug, session, title).length > 0) continue;
+    const words = strandedItemWords(b.slug, session, b.origin);
+    coord.raiseItem({
+      program: b.slug, runId: null, raisedBy: session, kind: 'do', title, why: words.why, how: words.how,
+      options: null, neededBy: 'soon', soonLabel: STRANDED_ITEM_SOON_LABEL, secretSlot: null,
+      // Whether the session's current conversation is the programme's coordinator is a fact only the operator can check.
+      operatorClass: 'O5',
+    }, now, 'ccrc');
+    lines.push(`ccrc-server: generations: ${b.slug} is still bound to an earlier conversation of ${session} (${b.origin}): an item asks the operator to hand it over`);
+  }
+  return lines;
 }
 
 /** One event for one generation, and the card it read when the event is a card read. */

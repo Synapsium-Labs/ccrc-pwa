@@ -41,8 +41,8 @@ const PASS = 'correct horse battery staple';
 const FAST: ScryptParams = { n: 1024, r: 8, p: 1, keylen: 32 };
 
 /** One generation of lane-a as the fixture mints it: its conversation, the outcome the mint records on the one before it, its
- *  row incarnation, and whether it was proven (`proven`) and its own conversation read its card after its start (`read`), as a
- *  walk through probing leaves it. The lineage counts a conversation only when both hold (review F1). */
+ *  row incarnation, and whether it was marked proven (`proven`) and its own conversation read its card after its start (`read`),
+ *  as a walk through probing leaves it. The lineage counts a conversation by its read alone (reviews F1, G1). */
 interface GenSeed { readonly uuid: string; readonly outcome: GenerationOutcome; readonly inc: string | null; readonly proven: boolean; readonly read: boolean }
 
 const SNAPSHOT_FACTS: CardFacts = {
@@ -263,25 +263,45 @@ describe('B1: the tick of a degraded renewal\'s item rebinds the renewed coordin
 
   // Review F1: a start report is stored as sent, so the recreated row can mint a generation under the OLD row's conversation.
   // Generation 1 (row INC, OLD, proven); 2 (row INC_REUSED, U2, proven); 3 (row INC_REUSED, OLD again: the planted start); 4 (row
-  // INC_REUSED, NEW, the degraded renewal the item is about). prog-a is bound to OLD. Neither guard alone may let OLD count.
+  // INC_REUSED, NEW, the degraded renewal the item is about). prog-a is bound to OLD. A start with no card read by OLD after it
+  // never lets OLD count, whatever the proven flag says (review G1 dropped the flag: the read is the proof).
   const U2 = 'u-lane-a-second';
+  const plantedGens = (planted: { proven: boolean; read: boolean }): GenSeed[] => [
+    { uuid: OLD, outcome: 'woken', inc: INC, ...PROVEN }, { uuid: U2, outcome: 'renewed', inc: INC_REUSED, ...PROVEN },
+    { uuid: OLD, outcome: 'woken', inc: INC_REUSED, ...planted }, { uuid: NEW, outcome: 'renewed', inc: INC_REUSED, ...UNPROVEN },
+  ];
   for (const [name, planted] of [
-    ['never proven, though a card read by OLD stands after its start', { proven: false, read: true }],
     ['proven (as a shadow walk\'s clearing marks it) with no card read by OLD after its start', { proven: true, read: false }],
     ['neither proven nor read', UNPROVEN],
   ] as const) {
     it(`F1: a planted start of the old row's conversation under the new row (${name}) never puts it in the lineage: the tick refuses`, async () => {
-      const r = await rig(NEW, { regInc: INC_REUSED, gens: [
-        { uuid: OLD, outcome: 'woken', inc: INC, ...PROVEN }, { uuid: U2, outcome: 'renewed', inc: INC_REUSED, ...PROVEN },
-        { uuid: OLD, outcome: 'woken', inc: INC_REUSED, ...planted }, { uuid: NEW, outcome: 'renewed', inc: INC_REUSED, ...UNPROVEN },
-      ] });
+      const r = await rig(NEW, { regInc: INC_REUSED, gens: plantedGens(planted) });
       const id = raiseDegraded(r, 'ccrc', 'prog-a', 4);
       const res = await tick(r, id);
       expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'not-in-lineage']);
+      // G1 (c): OLD is the old row's (generation 1 read its card there), and the words say so.
+      expect(res.json().detail).toContain('prog-a is bound to a conversation of another registry row than lane-a\'s now: the session id was reused');
       expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: OLD });
       expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
     });
   }
+
+  it('G1: a conversation that read its card after its start counts though its generation\'s proven flag is clear (a degrade clears it)', async () => {
+    const r = await rig(NEW, { gens: [{ uuid: OLD, outcome: 'woken', inc: INC, proven: false, read: true }, { uuid: NEW, outcome: 'renewed', inc: INC, ...UNPROVEN }] });
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: NEW });
+  });
+
+  it('G1 (c): a binding on a same-row conversation that never read its card refuses in words that name the same row, never another', async () => {
+    const r = await rig(NEW, { gens: [{ uuid: OLD, outcome: 'woken', inc: INC, proven: true, read: false }, { uuid: NEW, outcome: 'renewed', inc: INC, ...UNPROVEN }] });
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'not-in-lineage']);
+    expect(res.json().detail).toContain('prog-a is bound to an earlier conversation of lane-a\'s own registry row that never read its card, so it is not proven to be the same coordinator: Hand over on the programme moves it');
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: OLD });
+  });
 
   it('F1: the live case still rebinds: the binding is the previous generation\'s, proven by its own card read before the renewal degraded', async () => {
     const r = await rig(NEW, { gens: [{ uuid: OLD, outcome: 'woken', inc: INC, ...PROVEN }, { uuid: NEW, outcome: 'renewed', inc: INC, ...UNPROVEN }] });
