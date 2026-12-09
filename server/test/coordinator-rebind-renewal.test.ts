@@ -538,7 +538,8 @@ describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a
 
   // #4573's late proof: a degraded generation whose conversation reads its current card in the stay and passes a start round
   // opened on that read goes back to `active`, and the go-live rebind moves the binding in that same step (`provesConversation`'s
-  // `degraded` to `active`), beside the settle of its renewal item; the lineage's card reads are still the proof.
+  // `degraded` to `active`), inside that step's transaction; the settle of its renewal item is a planned act outside it. The
+  // lineage's card reads are still the proof.
   it('a degraded renewal that proves itself late moves the binding in the step that leaves degraded, once', () => {
     const l = lane();
     l.start('startup', U1); proveGeneration(l, U1);
