@@ -109,7 +109,10 @@ export function classToStore(stated: StatedClassRead | null, laneLive: boolean):
 
 /** The class of each item the server raises with an action, by its verb (D-9315): one place a server item's class is decided,
  *  a `Record` over every verb, so a new verb is a compile error until it has a row. `raiser-states`: the switch item's
- *  coordinator states its class through the item door. No server item is O7 or O8, whose proof the server cannot write. */
+ *  coordinator states its class through the item door. No server item is O7. One is O8: the Linear rollout summary
+ *  (`linear/rolloutPolicy.ts#rolloutSummaryInput`), whose proof is a fixed citation of the operator's recorded ruling of
+ *  2026-11-30, which the server can write (D-9493). Every other server item takes its class from this table or its
+ *  builder. */
 export const SERVER_ITEM_CLASS: Readonly<Record<ItemAction['verb'], StatedClass | 'raiser-states'>> = {
   'end-run': 'O1',
   'close-refused': 'O1',
