@@ -298,6 +298,15 @@ Fix round 1, the same way, on the round's code commit:
 - server: `docs-tracker` 156, `ci-ledger-guard` 32, `deviation-refs` 35 (after one fetch): all passed.
 - The console's compile check exits 0.
 
+Fix round 2, the same way, on the round's code commit (round 1's counts in brackets):
+
+- pwa: `docs-md-parts-comments` 100 (83; 16 new for F1, one for M4), `print-comments` 51 (51), `render-tree` 37 (37),
+  `docs-settings` 6 (6), `print-plain-budget` 6 (6), `docs-md-parts` 47, `docs-md-parts-blocks` 45, `docs-md-parts-fuzz` 2,
+  `docs-markdown-parts-fallback` 5, `reader-render-job` 25, `print-tree` 18: all passed.
+- server: `docs-tracker` 156 (156), `ci-ledger-guard` 32 (32), `deviation-refs` 35 (35), `anchors` 9, `citations` 4: all passed.
+- The console's compile check exits 0. The ledger guard, run on the branch: passed by the trailer, layout ok. The trial merge
+  with `main` `be99ff1712`: clean.
+
 ## For the ledger
 
 Corrections of merged notes, which are never edited:
