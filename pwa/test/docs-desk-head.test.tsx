@@ -550,7 +550,9 @@ describe("the desk row's probe watch, pinned before one hook serves both probes 
     probe(801);
     await tick();
     const one = layout.reads() - start;
-    expect(one, 'CONTROL: a probe reads the crumbs\' box').toBeGreaterThan(0);
+    // The count itself (review 5549 F4): a change that doubles every probe doubles `one` too, so a comparison with a count measured
+    // here would stay green. A probe at a fine pointer reads the crumbs' box three times (a read for each stage it leaves).
+    expect(one, 'CONTROL: a probe reads the crumbs\' box three times').toBe(3);
     const before = layout.reads();
     // Same row, a different tree: the GitHub action becomes its refusal, whose words differ.
     view.rerender(<DocsHead page={page} visit={visit} tree={{ ...treeOk(), github: { state: 'none' } }} exportBody={null} />);
@@ -685,6 +687,74 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
       } else {
         expect(within(panel).getByText(words)).toBeTruthy();
       }
+    });
+    // Review 5549 F3 (the coordinator's ruling): the loading sentence promises Comment only when the size the tree listing holds
+    // passes the offer's own size gate (512 KiB), so a listed file between that gate and the Markdown class cap, which opens and then
+    // gets no Comment, is told nothing while it loads. Where the listing holds no size, today's sentence stays. Only the loading
+    // sentence moves: the failed and the too-large sentences, for the same sizes, are the ones they were.
+    const GATE = 524_288;
+    const sized = (size: number | null): ReturnType<typeof treeOk> => treeOk({
+      entries: [entry('specs', 'a.md', { committed: { kind: 'file', blob: 'c'.repeat(40), size } })],
+    });
+    const loadingAt = (size: number | null, file: DocsVisit['file'] = { s: 'loading', pin: PIN_A } as DocsVisit['file']): HTMLElement => {
+      atWidth(1280);
+      render(<DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visitWith(file)} tree={sized(size)} exportBody={null} />);
+      return openPanel();
+    };
+    it.each([
+      ['a small file', 100, DESK_DETAILS_TEXT.opening],
+      ['exactly the gate', GATE, DESK_DETAILS_TEXT.opening],
+      ['no size in the listing', null, DESK_DETAILS_TEXT.opening],
+      ['one byte over the gate', GATE + 1, null],
+      ['1.5 MiB, under the class cap', 1_572_864, null],
+    ])('a listed Markdown file of %s still loading: the open panel says the opening sentence only where Comment will be offered', (_name, size, words) => {
+      const panel = loadingAt(size);
+      if (words === null) {
+        for (const w of Object.values(DESK_DETAILS_TEXT)) expect(within(panel).queryByText(w), w).toBeNull();
+      } else {
+        expect(within(panel).getByText(words)).toBeTruthy();
+      }
+    });
+    it('the same sizes, for a file that failed or is too large, say what they said before', () => {
+      expect(within(loadingAt(1_572_864, { s: 'failed', pin: PIN_A, body: { failure: 'not-found' } } as unknown as DocsVisit['file']))
+        .getByText(DESK_DETAILS_TEXT.failed)).toBeTruthy();
+      cleanup();
+      expect(within(loadingAt(1_572_864, { s: 'too-large', pin: PIN_A, size: 9_000_000, cap: 2_097_152 } as DocsVisit['file']))
+        .getByText(DESK_DETAILS_TEXT['too-large'])).toBeTruthy();
+    });
+    // Review 5549 F7: since the path test joined `commentable` (review 5530 F5), the failed and the too-large sentences also differ for
+    // `x.markdown` and `X.MD`, which are Markdown by class and never offered Comment: they are not told of Comment, and with a Print
+    // drawn the too-large file is told nothing. `x.md` is the control.
+    it.each([
+      ['x.md', DESK_DETAILS_TEXT.failed, DESK_DETAILS_TEXT['too-large']],
+      ['x.markdown', DESK_DETAILS_TEXT['failed-no-comment'], DESK_DETAILS_TEXT['too-large-no-print']],
+      ['X.MD', DESK_DETAILS_TEXT['failed-no-comment'], DESK_DETAILS_TEXT['too-large-no-print']],
+    ])('%s: the open panel says the failed sentence and the too-large sentence that fit what it offers', (name, failed, tooLarge) => {
+      const at = (file: DocsVisit['file'], print = false): HTMLElement => {
+        atWidth(1280);
+        const head = <DocsHead page={pageAt(`/docs/demo/specs/${name}`)} visit={visitWith(file)} tree={treeOk()} exportBody={null} />;
+        render(print ? <PrintControlContext value={{ offer: 'print', progress: null, disabledWhy: null, note: null, tooLong: null, press: () => {} }}>{head}</PrintControlContext> : head);
+        return openPanel();
+      };
+      const sentences = Object.values(DESK_DETAILS_TEXT);
+      const only = (panel: HTMLElement, words: string): void => {
+        expect(within(panel).getByText(words)).toBeTruthy();
+        for (const w of sentences.filter((s) => s !== words)) expect(within(panel).queryByText(w), w).toBeNull();
+      };
+      only(at({ s: 'failed', pin: PIN_A, body: { failure: 'not-found' } } as unknown as DocsVisit['file']), failed);
+      cleanup();
+      only(at({ s: 'too-large', pin: PIN_A, size: 9_000_000, cap: 2_097_152 } as DocsVisit['file']), tooLarge);
+      cleanup();
+      const withPrint = at({ s: 'too-large', pin: PIN_A, size: 9_000_000, cap: 2_097_152 } as DocsVisit['file'], true);
+      if (name === 'x.md') only(withPrint, DESK_DETAILS_TEXT['too-large-print']);
+      else for (const w of sentences) expect(within(withPrint).queryByText(w), `${w}, Print drawn`).toBeNull();
+    });
+    it('the decider asks the listed size only of the loading sentence', () => {
+      expect(deskDetailsNoteFor({ s: 'loading' }, 'markdown', false, true, false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'loading' }, 'markdown', false, true, true)).toBe('opening');
+      expect(deskDetailsNoteFor({ s: 'loading' }, 'markdown', false, true)).toBe('opening');
+      expect(deskDetailsNoteFor({ s: 'failed' }, 'markdown', false, true, false)).toBe('failed');
+      expect(deskDetailsNoteFor({ s: 'too-large', size: 9_000_000 }, 'markdown', false, true, false)).toBe('too-large');
     });
     it.each([
       ['still loading', { s: 'loading', pin: PIN_A } as DocsVisit['file'], DESK_DETAILS_TEXT.opening],

@@ -39,7 +39,7 @@ import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
 import { artifactPageKey, useArtifactPageStay } from './artifact/useArtifacts';
 import { DocCommentsMount } from './comments/DocComments';
-import { commentPathOffered } from './comments/commentWords';
+import { commentPathOffered, commentSizeOffered } from './comments/commentWords';
 import { drawerFold, drawerLineTwo, type DrawerLineTwo, type DrawerTruthFacts } from './docsDrawerPolicy';
 import { DrawerBarLead, DrawerBarTail, useDrawerBar } from './drawerBar';
 import {
@@ -89,6 +89,18 @@ const READ_AT_TEXT = 'as read at {time}';
 
 function modeOf(page: DocsPageLocation): EntryMode {
   return page.kind !== 'index' && page.ref !== null ? 'ref' : 'default';
+}
+
+/** The size the tree listing holds for the file a leaf page opens (review 5549 F3): the draft's where the page opens a draft, else
+ *  the committed side's. `null` is one answer, "the listing names no size for it": no such file, a file that opens nothing, a
+ *  listing with no size, and a version page (it reads another commit's blob, which the listing at the served commit does not size). */
+function listedSizeOf(tree: DocsTreeOk, page: Leaf): number | null {
+  if (page.at !== null) return null;
+  const k = docsPathKind(tree, page.section, page.path, modeOf(page));
+  const pin = pinFor(tree, page);
+  if (k.kind !== 'leaf' || pin === null) return null;
+  const size = pin.kind === 'draft' ? k.entry.draft?.size : k.entry.committed?.size;
+  return typeof size === 'number' ? size : null;
 }
 
 function notOkSentence(answer: DocsNotOk): string {
@@ -1633,6 +1645,8 @@ interface MovedGithub {
 function DeskPageDetails(p: {
   readonly toggle: PageDetailsToggle; readonly page: Leaf; readonly file: DocsVisit['file']; readonly body: ExportBody | null;
   readonly place: string | null;
+  /** The size the tree listing holds for the page's file (`listedSizeOf`); `null`: the listing holds none, or names another commit's file. */
+  readonly listedSize: number | null;
   /** In the session drawer (wave 93, D-9287): the whole truth line, drawn first, since line two leaves part of it out. */
   readonly truth: ReactNode;
   /** View on GitHub, when the row's last stage moved it here; `null`: it is in the row (or not offered). */
@@ -1647,12 +1661,15 @@ function DeskPageDetails(p: {
   // Print only where none is drawn. Comment is named only where what is known before the file opens passes the offer's own tests:
   // Markdown, in a section that takes comments, at a path the offer takes (`commentPathOffered`, review 5530 F5). The section is asked
   // of the page's own section (`page.section`), because a slot that is not yet read carries no pin; the pin the Comment mount asks
-  // (`DocCommentsMount`) is built from that same page section, so the two agree wherever both exist. The offer's other tests, the
-  // size, the view (the reader's render, not plain or raw) and the encoding, cannot be known while the file loads, so a loading file
-  // that fails one of them is still told Comment will appear; the sentence goes when the file opens.
+  // (`DocCommentsMount`) is built from that same page section, so the two agree wherever both exist. The offer's size test is asked
+  // of the size the tree listing holds (`p.listedSize`, review 5549 F3), so a loading file over the gate is told nothing; where the
+  // listing holds no size, the loading sentence stays. The view (the reader's render, not plain or raw) and the encoding cannot be
+  // known while the file loads, so a loading file that fails one of them is still told Comment will appear; the sentence goes
+  // when the file opens.
   const cls = contentClass(page.path);
   const note = deskDetailsNoteFor(p.file, cls, printed,
-    cls === 'markdown' && docSectionTakesComments(page.section) && commentPathOffered(page.path));
+    cls === 'markdown' && docSectionTakesComments(page.section) && commentPathOffered(page.path),
+    p.listedSize === null || commentSizeOffered(p.listedSize));
   // Closed, the panel draws nothing and asks nothing (fix round 2): View on GitHub, Print, the Layout row, the sentence and the artifact
   // list mount only while it is open, so no pin, Tab or request meets them in a closed panel. The comment root stays mounted, hidden:
   // it asks nothing until the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
@@ -1737,6 +1754,7 @@ function HeadRowAndLine(p: {
       {leaf !== null && p.listed !== null && (
         <DeskPageDetails
           toggle={details} page={leaf} file={p.visit.file} body={p.actionInputs.exportBody} place={p.explicitPlace}
+          listedSize={listedSizeOf(p.listed.tree, leaf)}
           github={githubIn}
           truth={lineTwo && <TruthLine page={leaf} visit={p.visit} tree={p.listed.tree} receivedAt={p.receivedAt} now={p.now} />}
         />
