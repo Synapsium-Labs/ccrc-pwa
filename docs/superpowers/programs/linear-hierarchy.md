@@ -7,7 +7,7 @@ Home project: `ccrc-pwa`   Coordinator: the claimant of the programme's runs (`c
 Workspace: **a fresh child per wave** (one PR per child; every wave builds on the previous wave's merged code)
 Deviation blocks: numbers 8672 to 8681 (allocated 2026-11-16 at run-open; D-8672..D-8674 defined in the plan, the rest issued
 by this coordinator in briefs), 8699 to 8708 (2026-11-16), 8720 to 8725 (2026-11-17) and 8733 to 8742 (2026-11-18, for the
-wave 4 follow-ups and waves 5 to 7). The waves' own numbers stay D-8182..D-8186.
+wave 4 follow-ups and waves 5 to 7), and 9515 to 9518 (2026-12-09, for run 5575). The waves' own numbers stay D-8182..D-8186.
 
 **What this programme is.** ccrc's plan gains epics, checkpoints and tickets, and ccrc keeps a matching Linear
 hierarchy itself: product = team, programme = initiative, epic = project, checkpoint = project milestone, ticket =
@@ -203,8 +203,9 @@ They decide every question the plan leaves open.
   first team after the pilot migrates live, and the pilot itself still waits on the operator's go in the console.
   Run 5575 (wave 9, ticket `w9-rollout-followups`) was opened planned before 4498 closed, so the programme stayed
   active; it carries D-9492 to D-9494. Mail read through 58209 (from 56715). The checkpoint's title in the plan said
-  "after a clean report", wording from before the 2026-11-30 ruling; it now reads "The first team after the pilot
-  migrates by itself, its problems recorded for the summary" (plan put, call 4595; no other plan object changed).
+  "after a clean report", wording from before the 2026-11-30 ruling (call 4595). A first retitle of 88 characters
+  failed the Linear sync with `linear-invalid`; it now reads "The first team after the pilot migrates by itself"
+  (plan put; no other plan object changed).
 - **2026-12-02 — keep Linear write attribution at the Kit gateway boundary (call 2780).** The shared proxy entry is
   the right seam, but the packet moved attribution outside the existing HTTP deadline. Asked for a revised packet
   that preserves that deadline and the route contract. Keep the write policy and journal unchanged; recommend verified
@@ -598,14 +599,21 @@ Reviewers of every wave get these.
 
 ## Next-wave brief
 
-Plan `w9-auto-rollout` in run 4498 from §3–5 of the [automation design](../specs/2026-11-30-linear-automation-design.md).
-The pilot applied, but its report is not yet verified delivered. No other team starts until the pilot report reaches the
-operator and is marked done. After that, the same server migration executor validates maps, checks snapshots, respects
-wave boundaries and keeps Put back. Issue moves and other recorded problems never require a clean report, a watch period
-or an intermediate approval. Continue to the next team and summarize afterwards. Pass over teams without a live owner
-and revisit; distinguish a failed migration from a successful one. A code merge is not live proof: the first successful
-post-pilot automatic migration meets `auto-rollout-landed`; completion with a summary is separate evidence for
-`teams-migrated`. Fixtures only during the build.
+Run 5575 (`w9-rollout-followups`) was dispatched on 2026-12-09 to worker `ccrc-pwa-linear-w9-followups`. Its plan is
+`docs/superpowers/plans/2026-12-09-linear-automation-w9-rollout-followups.md`, written by this coordinator as commit
+`ad055f45be` on branch `plan/linear-hierarchy-w9-followups`. The worker cherry-picks it into its own PR, so the plan does
+not ride this ledger PR. Tasks: Put back only on an applied migration (D-9492), the O8 note (D-9493) and the 0.2
+edited-by-hand bound (D-9494). Block D-9515 to D-9518. Route: Opus at high effort, Sonnet subagents at high effort,
+workflow off. **Call 4598** ranks a team above the bound after every other ready team in its workspace, `unmeasured`
+included, as spec §3 says ("waits until every other team in its workspace is done"). Call 2497's "an unmeasured share
+ranks last" was written before the bound existed: it keeps an unmeasured team eligible. It does not place that team
+after a hand-edited one. The reviewer should read the two together.
+
+The rollout itself is merged but has not migrated a team live. No other team starts until the pilot report reaches the
+operator and is marked done, and the pilot waits on the operator's go in the console. After that, the server's
+migration executor migrates every team and summarises problems at the end: no clean report, watch period or
+intermediate approval. The first successful post-pilot migration meets `auto-rollout-landed`; completion with a
+summary is separate evidence for `teams-migrated`.
 
 Wave 8's follow-ups are merged: #3242 (`w8-linking-measurement-record`), #3245 (`w8-suggest-workspace-id`) and #3247
 (`w8-pair-refusal-pins`). Known limits they leave, each recorded by its accepting call: no route pin of the suggest
