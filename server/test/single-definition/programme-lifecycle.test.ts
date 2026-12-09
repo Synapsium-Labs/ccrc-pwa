@@ -78,8 +78,8 @@ describe('the programme lifecycle has one writer (D-8983)', () => {
       'server/src/coord/programmeLifecycleStore.ts#startOwnedInTx',
     ]);
   });
-  it('rebindIncarnationInTx is called by CoordStore#rebindSessionInTx alone, the one composition of the rebind', () => {
-    expect(callersOf('rebindIncarnationInTx', SOURCES)).toEqual(['server/src/coord/store.ts#rebindSessionInTx']);
+  it('rebindIncarnationInTx is called by incarnationRebindStore.ts#rebindSessionInTx alone, the one composition of the rebind', () => {
+    expect(callersOf('rebindIncarnationInTx', SOURCES)).toEqual(['server/src/coord/incarnationRebindStore.ts#rebindSessionInTx']);
   });
   it('moveBindingInTx is called by CoordStore#reclaimProgrammeInTx alone, the one mover between sessions', () => {
     expect(callersOf('moveBindingInTx', SOURCES)).toEqual(['server/src/coord/store.ts#reclaimProgrammeInTx']);

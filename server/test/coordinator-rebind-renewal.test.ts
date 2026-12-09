@@ -536,6 +536,30 @@ describe('G1: a renewed coordinator\'s lineage survives degraded renewals, and a
     });
   }
 
+  // #4573's late proof: a degraded generation whose conversation reads its current card in the stay and passes a start round
+  // opened on that read goes back to `active`, and the go-live rebind moves the binding in that same step (`provesConversation`'s
+  // `degraded` to `active`), beside the settle of its renewal item; the lineage's card reads are still the proof.
+  it('a degraded renewal that proves itself late moves the binding in the step that leaves degraded, once', () => {
+    const l = lane();
+    l.start('startup', U1); proveGeneration(l, U1);
+    renew(l, U2);
+    degradeTwice(l, U2);
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    l.t.advance(5_000);
+    l.readCard(U2); l.pass();
+    l.answer('pass');
+    const r = l.pass();
+    expect(l.gen()).toMatchObject({ n: 2, state: 'active', proven: true });
+    expect(r.planned.filter((p) => p.act.kind === 'settle-item').map((p) => p.target.n)).toEqual([2]);
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U2 });
+    expect(l.s.claimsProgramme(COORD, 'prog-a', U2)).toBe(true);
+    const moves = () => (l.s.db.prepare("SELECT COUNT(*) AS n FROM programme_events WHERE program = 'prog-a' AND edge = 'coordinator' AND sessionUuid = ?").get(U2) as { n: number }).n;
+    expect(moves()).toBe(1);
+    l.pass();
+    expect(moves()).toBe(1);
+    expect(strandedItems(l)).toEqual([]);
+  });
+
   it('case 1: a degraded renewal ticked to U2, then a later PASSED renewal to U3 moves the programme to U3', () => {
     const l = lane();
     l.start('startup', U1); proveGeneration(l, U1);

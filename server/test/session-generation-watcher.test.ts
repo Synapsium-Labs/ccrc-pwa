@@ -110,7 +110,7 @@ describe('the generations lane is handed the registry row\'s current incarnation
   const INC = 'cccccccc-0000-4000-8000-000000000001';
   const UUID = '11111111-2222-3333-4444-555555555555';
   const rec = (uuid: string): SessionRecord =>
-    ({ id: ID, uuid, wrapper: 'lane-a', unmeasured: [], child: { kind: 'none' }, route: null } as unknown as SessionRecord);
+    ({ id: ID, uuid, wrapper: 'lane-a', unmeasured: [], lifecycleUnmeasured: [], hibernatedAt: null, child: { kind: 'none' }, route: null } as unknown as SessionRecord);
   const readingOf = async (w: FleetWatcher, coord: CoordStore): Promise<RegistryReading | undefined> => {
     let reading: RegistryReading | undefined;
     const spy = vi.spyOn(coord, 'retryGoLiveRebind').mockImplementation((_id, registryOf) => { reading = registryOf(ID); return null; });

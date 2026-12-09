@@ -25,11 +25,10 @@ import type { CoordinatorAdvisorSetting } from '../../../shared/coordinatorAdvis
 import type { CallRow, NewCall } from './coordCalls.js';
 import * as planStore from './planStore.js';
 import * as lifecycle from './programmeLifecycleStore.js';
-import {
-  decideIncarnationRebind, identityPathUuid, tickRebindVerdict, type IncarnationLineage, type IncarnationRead, type RebindDecision, type RebindProof, type RegistryUuidRead,
-  type TickRebindVerdict,
-} from './incarnationRebindPolicy.js';
-import { isDegradedRenewalItem, renewalItemGenerationOf } from '../continuity/renewalFeed.js';
+import { identityPathUuid } from './incarnationRebindPolicy.js';
+import * as rebind from './incarnationRebindStore.js';
+import type { RegistryReading, SessionRebind } from './incarnationRebindStore.js';
+export type { RegistryReading, SessionRebind } from './incarnationRebindStore.js';
 import * as acts from './programmeLifecycleActs.js';
 import { endRecorded, isEnded, lifecycleOf } from '../../../shared/programmeLifecycle.js';
 import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
@@ -862,29 +861,6 @@ export type ReclaimProgramResult =
   /** Programme lifecycle W1 (R11 rule 4, D-8993): the heir owns another live real programme, or claims an open run in a
    *  programme other than this one that it does not own. `by` names it. Nothing was written. */
   | { ok: false; kind: 'owns-another-programme'; by: string };
-
-/** The registry's reading of one session at a generations pass, as the go-live rebind asks it (D-9495): the row's conversation
- *  uuid, and its current incarnation, which the stranding reads (`continuityStore.ts#registryRowOfSession`). */
-export interface RegistryReading { readonly uuid: RegistryUuidRead; readonly incarnation: IncarnationRead }
-
-/** What one rebind of a session's programme binding decided and wrote (D-9495): the policy's
- *  decision and, for each move it asked, the writer's answer. `session` is null only when the generation's own row could not be
- *  read, which refuses as unmeasured. */
-export interface SessionRebind {
-  readonly session: string | null;
-  readonly decision: RebindDecision;
-  readonly results: readonly { readonly slug: string; readonly result: lifecycle.RebindResult }[];
-}
-
-/** Thrown inside the tick's transaction when the tick's rebind is refused (`tickRebindVerdict`, review A4), so the whole tick
- *  rolls back and the item stays open for the operator to tick again: a tick that stood with its rebind refused would leave the
- *  item in `checking`, where it can be ticked no more, and the coordinator still refused. Caught by `CoordStore#tickWithMail`. */
-class TickRebindRefused extends Error {
-  constructor(readonly rebound: SessionRebind, readonly verdict: Extract<TickRebindVerdict, { kind: 'refuse' }>) { super(verdict.why); }
-}
-
-/** The actor a go-live rebind records: the continuity lane, a system act. */
-const RENEWAL_ACTOR: lifecycle.ProgrammeActor = { kind: 'system', id: 'renewal' };
 
 /** The move's attribution (programme lifecycle W1 review, S8): who moved the binding, recorded on its `coordinator` event,
  *  and the heir's measured uuid, the incarnation the binding names (D-8985). Absent: `system`/`unmeasured`, a null uuid. */
@@ -6059,13 +6035,13 @@ export class CoordStore {
   mintGeneration(i: MintInput, e: GenExpect | null, live: boolean, c: CursorAdvance | null = null): MintResult { return mintGeneration(this.db, i, e, live, c); }
   /** One step of a generation's walk (`continuityStore.ts#stepGeneration`). `registryOf`, given by the generations lane, is the
    *  registry's reading of a session at this pass: with it, a live step that proves the generation's conversation (`probing` to
-   *  `active`) carries the session's programme binding to that conversation in the step's own transaction
+   *  `active`, or the late proof out of `degraded`) carries the session's programme binding to that conversation in the step's own transaction
    *  (D-9495, proof `proven-generation`), and `rebound` says what it decided and wrote. */
   stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null,
     registryOf?: (sessionId: string) => RegistryReading): StepResult & { readonly rebound?: SessionRebind } {
     let rebound: SessionRebind | undefined;
     const onProven = registryOf === undefined ? null : (): void => {
-      rebound = this.goLiveRebindInTx(id, registryOf, now, (n) => `went live (generation ${n} read its card and passed its probes)`);
+      rebound = rebind.goLiveRebindInTx(this.db, id, registryOf, now, (n) => `went live (generation ${n} read its card and passed its probes)`);
     };
     const r = stepGeneration(this.db, id, e, next, live, now, card, onProven);
     return r.changed && rebound !== undefined ? { ...r, rebound } : r;
@@ -6078,40 +6054,13 @@ export class CoordStore {
    *  every move is a compare-and-set on the uuid the policy read. A throw rolls the pass back and answers `null` (logged). */
   retryGoLiveRebind(id: number, registryOf: (sessionId: string) => RegistryReading, now: number): SessionRebind | null {
     try {
-      return tx(this.db, () => this.goLiveRebindInTx(id, registryOf, now, (n) => `is live (generation ${n}, asked on a later pass)`));
+      return tx(this.db, () => rebind.goLiveRebindInTx(this.db, id, registryOf, now, (n) => `is live (generation ${n}, asked on a later pass)`));
     } catch (e) {
       console.warn(`ccrc-server: continuity: generation ${id}'s go-live rebind was rolled back: ${e instanceof Error ? e.message : String(e)}`);
       return null;
     }
   }
 
-  /** The go-live rebind's one composition (D-9495, review A1): the generation's lineage (`continuityStore.ts#generationLineageOf`),
-   *  the registry's reading, the policy's decision under `proven-generation`, and each move through the one writer. A row that
-   *  cannot be read refuses `lineage-unreadable` with a null session; a lineage that cannot be read under a known session is
-   *  the policy's to refuse, so a binding it leaves behind is stranded. */
-  private goLiveRebindInTx(id: number, registryOf: (sessionId: string) => RegistryReading, now: number,
-    what: (n: number | null) => string): SessionRebind {
-    const l = timers.generationLineageOf(this.db, id);
-    if (l.sessionId === null) {
-      const detail = l.lineage.kind === 'unreadable' ? l.lineage.detail : `generation ${id}'s lineage cannot be read`;
-      return { session: null, decision: { kind: 'refuse', why: 'lineage-unreadable', detail }, results: [] };
-    }
-    const reg = registryOf(l.sessionId);
-    const proof: RebindProof = { kind: 'proven-generation', lineage: l.lineage,
-      registryRow: timers.registryRowOfSession(this.db, l.sessionId, reg.incarnation) };
-    return this.rebindSessionInTx(l.sessionId, reg.uuid, proof, RENEWAL_ACTOR,
-      `its new conversation ${what(l.n)}`, { generation: id }, now);
-  }
-
-  /** The rebind's one composition (D-9495), inside the caller's transaction: the session's live
-   *  bindings, the policy's decision over them, and each move through the one writer (`rebindIncarnationInTx`). */
-  private rebindSessionInTx(session: string, registry: RegistryUuidRead, proof: RebindProof, actor: lifecycle.ProgrammeActor, why: string,
-    cause: Readonly<Record<string, unknown>>, now: number): SessionRebind {
-    const decision = decideIncarnationRebind({ session, registry, bound: lifecycle.liveBindingsOfSession(this.db, session), proof });
-    const results = decision.kind !== 'rebind' ? [] : decision.moves.map((m) => ({ slug: m.slug,
-      result: lifecycle.rebindIncarnationInTx(this.db, { program: m.slug, session, fromUuid: m.fromUuid, toUuid: decision.toUuid, actor, why, cause }, now) }));
-    return { session, decision, results };
-  }
   /** The sessions among `sessions` that hold a live programme binding (D-9495): the generations lane reads the registry row's
    *  current incarnation for these only, which the go-live rebind's stranding reads (`RegistryReading`). */
   boundSessionsOf(sessions: readonly string[]): string[] { return sessions.filter((s) => lifecycle.liveBindingsOfSession(this.db, s).length > 0); }
@@ -12423,30 +12372,16 @@ export class CoordStore {
    *  conversation of that same row (R1). An item whose programme is an unfiled placeholder bound to the session refuses (F2). Any refusal, by the
    *  policy or by the writer, refuses the whole tick (`tickRebindVerdict`, A4): nothing is written and the item stays open. */
   tickWithMail<T>(id: number, answer: string | null, now: number, queue: (item: ItemRow) => T,
-    renewal?: { readonly registry: RegistryUuidRead; readonly registryIncarnation: IncarnationRead; readonly actor: lifecycle.ProgrammeActor }) {
+    renewal?: rebind.TickRenewal) {
     let rebound: SessionRebind | undefined;
     let r: ReturnType<typeof ledgers.tickWithMail<T>>;
     try {
       r = ledgers.tickWithMail(this.db, id, answer, now, (item) => {
-        if (renewal !== undefined && isDegradedRenewalItem({ ...item, origin: ledgers.raiseOriginOf(this.db, item.id) })) {
-          const n = renewalItemGenerationOf(item.raisedBy, item.title);
-          const itemLineage: IncarnationLineage = n === null
-            ? { kind: 'unmeasured', detail: `item ${item.id}'s title names no generation of ${item.raisedBy}` }
-            : timers.incarnationLineageOf(this.db, item.raisedBy, n);
-          const row = lifecycle.programmeRowOf(this.db, item.program);
-          const placeholderBound = row !== null && row.placeholder === 'unfiled' && row.coordinator === item.raisedBy;
-          rebound = this.rebindSessionInTx(item.raisedBy, renewal.registry,
-            { kind: 'operator', program: item.program, registryIncarnation: renewal.registryIncarnation, itemLineage, placeholderBound },
-            renewal.actor,
-            `the operator ticked item ${item.id}, the degraded renewal of ${item.raisedBy}: its current conversation keeps the programme`,
-            { item: item.id }, now);
-          const verdict = tickRebindVerdict(rebound.decision, rebound.results);
-          if (verdict.kind === 'refuse') throw new TickRebindRefused(rebound, verdict);
-        }
+        if (renewal !== undefined) rebound = rebind.tickRenewalRebindInTx(this.db, item, renewal, now) ?? undefined;
         return queue(item);
       });
     } catch (e) {
-      if (e instanceof TickRebindRefused) return { ok: false as const, why: e.verdict.code, rebound: e.rebound, verdict: e.verdict };
+      if (e instanceof rebind.TickRebindRefused) return { ok: false as const, why: e.verdict.code, rebound: e.rebound, verdict: e.verdict };
       throw e;
     }
     return r.ok && rebound !== undefined ? { ...r, rebound } : r;

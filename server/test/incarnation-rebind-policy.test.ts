@@ -288,10 +288,10 @@ describe('strandedRaisesAt (L1): a binding left behind raises its item only once
   });
 });
 
-describe('provesConversation (L1): only probing to active proves a renewed conversation', () => {
-  it('is true for probing -> active and for no other pair', () => {
+describe('provesConversation (L1): probing to active, and the late proof out of degraded, prove a renewed conversation', () => {
+  it('is true for probing -> active and degraded -> active, and for no other pair', () => {
     const yes = GENERATION_STATES.flatMap((from) => GENERATION_STATES.filter((to) => provesConversation(from, to)).map((to) => `${from}->${to}`));
-    expect(yes).toEqual(['probing->active']);
+    expect(yes.sort()).toEqual(['degraded->active', 'probing->active']);
   });
 });
 
