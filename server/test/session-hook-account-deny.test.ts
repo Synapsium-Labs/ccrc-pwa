@@ -256,6 +256,17 @@ describe('the account arm denies on every session (D-6202)', () => {
     ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).toBeNull();
   });
 
+  // guards-fix-1 (review 5564 F5): `AOPRUN` starts with the shared lead, so a redirection, a descriptor duplication or an
+  // assignment before the runtime does not hide the script. Class mode never runs this row, so the corpus parity case cannot
+  // see it; the classifier's twin is held by the M4 case in approvalguard.test.ts.
+  it.each(CALLERS)('%s: a redirection or a descriptor duplication before the account script does not hide it; a read of it stays open (AOPRUN)', (_c, id, extra) => {
+    for (const command of [
+      '2>&1 node deploy/account-op.mjs roster --file f', '&>/dev/null node deploy/account-op.mjs roster --file f', '>&2 node deploy/account-op.mjs roster --file f',
+      '>/tmp/log deploy/account-op.mjs roster', 'FOO=1 2>&1 node deploy/account-op.mjs set-facts',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
+    for (const command of ['2>&1 cat deploy/account-op.mjs', 'grep x deploy/account-op.mjs']) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
   it.each(CALLERS)('%s: the operator private store, its journal, quarantine, backup copy and restore leftovers are refused; the rest of ~/.ccrc stays open (Overlord W1 private store A, spec §9.4)', (_c, id, extra) => {
     for (const command of [
       'cat ~/.ccrc/operator-model.db', 'sqlite3 "$HOME/.ccrc/operator-model.db-wal"', 'cat ${HOME}/.ccrc/operator-model.db-shm', "cat '~/.ccrc/operator-model.db.tmp-journal'",

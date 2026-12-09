@@ -174,3 +174,30 @@ describe('the quote-aware pipe scan adds no super-linear cost on quote-dense and
     }
   }
 });
+
+describe('the match-anywhere sizing rows bound their flag run (guards-fix-1, review 5564 F3)', () => {
+  // `SIZEANY` and `SIZERUNANY` run over the whole text once a shell is fed by a pipe. Their flag run was unbounded
+  // (`(?:-NS+SP+)*`), so a run of `-=<script name> ` units, each a fresh start for the word edge and the script name, cost
+  // quadratic time: measured at 16, 32, 64 and 128 KB, 286, 653, 1815 and 6096 CPU ms before the bound (a ratio of 6.3 from
+  // 16 to 64 KB), 208, 349, 631 and 1179 after (a ratio of 3.0). The row bounds the ratio of the cost at 64 KB to the cost at
+  // 16 KB, each the faster of two samples: a linear pass reads about 3.0 and at most 4, the quadratic one 6.3.
+  const program = hookProgram();
+  const NAME = "ccrc-si'zing";
+  const payload = (kb: number): string => {
+    const unit = `-=${NAME} `;
+    return JSON.stringify({ tool_name: 'Bash', tool_input: { command: `echo x | bash; ${NAME} ${unit.repeat(Math.ceil((kb * 1024) / unit.length))}` } });
+  };
+  const cpu = (kb: number): number => {
+    const r = childCpu(['jq', '-r', '--arg', 'q', "'", '--arg', 'mode', 'class', program], payload(kb));
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim(), 'flags and no apply is no verb').toBe('');
+    return r.cpuMs;
+  };
+  it('class: the cost at 64 KB of flag units behind a fed shell is at most 4.5 times the cost at 16 KB', () => {
+    const small = Math.min(cpu(16), cpu(16));
+    const large = Math.min(cpu(64), cpu(64));
+    const measured = `class: 16 KB ${small} cpu ms, 64 KB ${large} cpu ms, ratio ${(large / small).toFixed(2)}`;
+    console.info(measured);
+    expect(large, measured).toBeLessThanOrEqual(4.5 * small);
+  }, scaled(900_000));
+});

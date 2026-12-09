@@ -138,7 +138,7 @@ describe('the hook\'s forbidden match is held equal to approvalClass over Task 1
 // after `norm` has read the quotes as bash does.
 describe('guards-fix-1: the setup and sizing rows in deny and account modes', () => {
   interface Row { tool: string; input: Record<string, unknown>; class: ApprovalClass; why: string }
-  const rows = (JSON.parse(fs.readFileSync(CORPUS_FILE, 'utf8')) as Row[]).filter((r) => r.why.startsWith('guards-fix-1: '));
+  const rows = (JSON.parse(fs.readFileSync(CORPUS_FILE, 'utf8')) as Row[]).filter((r) => r.why.startsWith('guards-fix-1'));
   const asPayloads = rows.map((r) => ({ tool_name: r.tool, tool_input: r.input }));
   const isSizing = (r: Row): boolean => /sizing/.test(String(r.input.command));
   it('has rows of every kind to hold', () => {
