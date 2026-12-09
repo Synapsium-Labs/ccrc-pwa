@@ -76,16 +76,21 @@ function GenerationWord({ line }: { line: GenerationLine }): ReactNode {
   return <span className="insp-switch-word" data-generation="" aria-hidden="true" title={line.title ?? undefined}>{line.text}</span>;
 }
 
-/** The generation's words and the title's reason for a screen reader, visually hidden: the row's description. */
-function GenerationSpoken({ id, line }: { id: string; line: GenerationLine }): ReactNode {
+/** The generation's words and the title's reason for a screen reader, visually hidden: the row's description. `id` only where
+ *  a button points at it (the read-only line's words are read in place, so they carry none: wave 357, F4). */
+function GenerationSpoken({ id, line }: { id?: string; line: GenerationLine }): ReactNode {
   return <span id={id} className="sr-only" data-generation-spoken="">{line.spoken}</span>;
 }
 
 /** One row that runs its act's command: a door (History, and Docs) or a closing act (Move, Renew, Archive, Restore). Renew now
- *  carries the session's generation after its label (`word`, wave 355), and describes the button with it. */
+ *  carries the session's generation after its label (`word`, wave 355), and describes the button with it. A description by id
+ *  hides the button's title from a screen reader, so a row that has both says its title as a second description (wave 357,
+ *  F3: a disabled Renew now's reason). */
 function ActRow({ entry, word = null }: { entry: SessionMenuEntry; word?: GenerationLine | null }): ReactNode {
   const spokenId = useId();
+  const titleId = useId();
   if (entry.docs !== undefined) return <DocsRow entry={entry} docs={entry.docs} />;
+  const titled = word !== null && entry.title !== undefined;
   return (
     <li>
       <button
@@ -93,7 +98,7 @@ function ActRow({ entry, word = null }: { entry: SessionMenuEntry; word?: Genera
         className={cn('insp-link', entry.danger === true && 'insp-link--danger')}
         disabled={!entry.enabled}
         title={entry.title}
-        aria-describedby={word === null ? undefined : spokenId}
+        aria-describedby={word === null ? undefined : titled ? `${spokenId} ${titleId}` : spokenId}
         {...commandDoor(entry.id)}
       >
         <Icon name={OVERVIEW_DOOR_ICONS[entry.id as keyof typeof OVERVIEW_DOOR_ICONS]} />
@@ -101,19 +106,19 @@ function ActRow({ entry, word = null }: { entry: SessionMenuEntry; word?: Genera
         {word !== null && <GenerationWord line={word} />}
       </button>
       {word !== null && <GenerationSpoken id={spokenId} line={word} />}
+      {titled && <span id={titleId} className="sr-only" data-act-title="">{entry.title}</span>}
     </li>
   );
 }
 
 /** The generation where no Renew now row is drawn (wave 355): a read-only line in the row's place, never a button. */
 function GenerationRow({ line }: { line: GenerationLine }): ReactNode {
-  const spokenId = useId();
   return (
     <li className="insp-switch-row">
       <span className="insp-switch-line">
         <Icon name={OVERVIEW_DOOR_ICONS['session-renew']} />
         <GenerationWord line={line} />
-        <GenerationSpoken id={spokenId} line={line} />
+        <GenerationSpoken line={line} />
       </span>
     </li>
   );

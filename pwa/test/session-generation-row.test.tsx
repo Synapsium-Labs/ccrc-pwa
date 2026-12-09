@@ -72,7 +72,8 @@ describe('generationLine: the words', () => {
   it('the gauge: the nearest row to renewal, named in its trigger\'s own words; renewal due with the trigger\'s words', () => {
     const gauge = generationLine(sessionGenerationOf({ generation: live({ headroom: { kind: 'measured', fraction: 0.629, row: 'hard-cap' } }) }));
     expect(gauge).toEqual({ text: 'Generation 70 · 62% to renewal', title: '62% to renewal (context at the hard cap).',
-      spoken: 'Generation 70 · 62% to renewal. 62% to renewal (context at the hard cap).' });
+      // Spoken once: the percent is not said twice (wave 357, fix E, F3).
+      spoken: 'Generation 70 · 62% to renewal (context at the hard cap).' });
     expect(generationLine(sessionGenerationOf({ generation: live({ headroom: { kind: 'measured', fraction: 0.5, row: 'turns' } }) }))?.title)
       .toBe('50% to renewal (more than 40 operator messages and answered holds).');
     const due = generationLine(sessionGenerationOf({ generation: live({ due: { kind: 'due', why: 'two-compactions', cls: 'soft' },
@@ -133,6 +134,31 @@ describe('the Overview section draws the generation (wave 355)', () => {
     expect(w.closest('button, a, [role="switch"]')).toBeNull();
     const li = w.closest('li')!;
     expect(li.previousElementSibling?.querySelector('[data-command="session-swap"]')).not.toBeNull();
+    // Wave 357, fix E (F4): the line's spoken words, which nothing points at by id, so it carries none.
+    const spoken = li.querySelector<HTMLElement>('[data-generation-spoken]')!;
+    expect(spoken.textContent).toBe('Generation 5.');
+    expect(spoken.className).toBe('sr-only');
+    expect(spoken.hasAttribute('id')).toBe(false);
+  });
+
+  it('under a substrate fault Renew now is disabled, and its reason reaches a screen reader beside the generation (wave 357, F3)', () => {
+    const faulted = { ...row('coordinator', live({ headroom: { kind: 'measured', fraction: 0.62, row: 'hard-cap' } })),
+      substrate: { at: NOW - 60_000, text: 'tmux socket gone' } } as FleetSession;
+    const c = panel(faulted);
+    const button = renewButton(c)! as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const reason = button.title;
+    expect(reason).toContain('tmux socket gone');
+    const ids = (button.getAttribute('aria-describedby') ?? '').split(' ').filter((s) => s !== '');
+    expect(ids).toHaveLength(2);
+    const texts = ids.map((id) => c.querySelector<HTMLElement>(`#${CSS.escape(id)}`)!.textContent);
+    expect(texts).toEqual(['Generation 70 · 62% to renewal (context at the hard cap).', reason]);
+    expect(within(c).getByRole('button', { name: 'Renew now', description: texts.join(' ') })).toBe(button);
+    cleanup();
+    // A faulted row with no generation: the reason alone describes it.
+    const bare = panel({ ...row('coordinator', { kind: 'none' }), substrate: { at: NOW - 60_000, text: 'tmux socket gone' } } as FleetSession);
+    const b = renewButton(bare)!;
+    expect(within(bare).getByRole('button', { name: 'Renew now', description: b.title })).toBe(b);
   });
 
   it('none, and an older server, draw nothing', () => {
@@ -161,7 +187,7 @@ describe('the Overview section draws the generation (wave 355)', () => {
     expect(word(c)!.getAttribute('aria-hidden')).toBe('true');
     const described = c.querySelector<HTMLElement>(`#${CSS.escape(button.getAttribute('aria-describedby') ?? '')}`)!;
     expect(described.className).toBe('sr-only');
-    expect(described.textContent).toBe('Generation 70 · 62% to renewal. 62% to renewal (context at the hard cap).');
+    expect(described.textContent).toBe('Generation 70 · 62% to renewal (context at the hard cap).');
     expect(within(c).getByRole('button', { name: 'Renew now' })).toBe(button);
     expect(within(c).getByRole('button', { name: 'Renew now', description: described.textContent! })).toBe(button);
     cleanup();
