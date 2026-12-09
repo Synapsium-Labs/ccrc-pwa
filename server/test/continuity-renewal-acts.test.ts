@@ -23,7 +23,7 @@ import type { UsageRead } from '../src/usage.js';
 import type { CardFacts } from '../../shared/continuity-card.js';
 import type { AttemptAction } from '../../shared/overlord-designation.js';
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
-import { CARDED_NUDGE_AT_MS, HOLD_OFF_MS, LEAST_AGE_MS, RENEWAL_BUDGET_S, STATE_DEADLINE_S } from '../../shared/continuity.js';
+import { CARDED_NUDGE_AT_MS, HOLD_OFF_MS, LEAST_AGE_MS, RENEWAL_BUDGET_S, RENEWAL_LANE_PERIOD_MS, STATE_DEADLINE_S } from '../../shared/continuity.js';
 import { fakeTime, FAKE_T0, type FakeTime } from './fakeTime.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
@@ -1125,6 +1125,13 @@ describe('wave 356, cause B: a lost answer re-measured at the clearing deadline 
     await toDeadline(f, episode - 3_600_000, { kind: 'measured', value: episode - 3_000_000 });
     expect(f.gen()).toMatchObject({ n: 1, state: 'active', proven: true, hostEnded: false });
     expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([]);
+  });
+
+  it('fix round 2 (F4): a hibernated marker at exactly one lane period before the episode is the margin\'s, so the roll began: degraded with its item', async () => {
+    const { f, episode } = await softClearingLost();
+    await toDeadline(f, episode - 3_600_000, { kind: 'measured', value: episode - RENEWAL_LANE_PERIOD_MS });
+    expect(f.gen()).toMatchObject({ n: 1, state: 'degraded', proven: false });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
   });
 
   it('fix round 1 (F1), control: a hibernated marker that could not be measured proves nothing: degraded with its item', async () => {

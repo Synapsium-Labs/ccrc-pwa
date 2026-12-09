@@ -189,7 +189,7 @@ import { casesPass } from './coord/casesLane.js';
 import { overlapsPass } from './coord/overlapsLane.js';
 import { gatherGenerationReadings, generationsPass, type CompactionsMemo, type EmptyTries } from './continuity/generationsLane.js';
 import { iso } from './continuity/card.js';
-import { renewalHoldsMail } from './continuity/renewalFeed.js';
+import { hibernatedReadingOf, renewalHoldsMail } from './continuity/renewalFeed.js';
 import { renewalActsOf } from './continuity/renewalWiring.js';
 import { runOverlordAttempt, runOverlordStartPass, type OverlordLanePort } from './continuity/renewalActs.js';
 import { renewalReadingsOf } from './continuity/renewalReadingsWiring.js';
@@ -6452,14 +6452,9 @@ export class FleetWatcher {
         compactions: (id) => readCompactionsMeasured(io, cfg.registryDir, id),
         turnMark: async (id) => { const r = rec(id); return r === undefined ? { ok: false, reason: 'unmeasured' } : turnMarkFor(reads, r); },
         processStartedAt: async (id) => { const r = rec(id); return r === undefined ? null : processStartedAtFor(reads, r); },
-        // Wave 356 fix round 1 (F1): the row's hibernated marker. A row not listed, or one whose stop stamp did not read (the
-        // marker's time can be borrowed from it), is unmeasured, never read as "no marker".
-        hibernatedAt: async (id) => {
-          const r = rec(id);
-          return r === undefined ? { kind: 'unmeasured', why: 'no registry row' }
-            : r.lifecycleUnmeasured.includes('stopped') ? { kind: 'unmeasured', why: 'stop stamp unreadable' }
-            : { kind: 'measured', value: r.hibernatedAt };
-        },
+        // Wave 356 fix rounds 1 and 2 (F1): the row's hibernated marker, decided by `hibernatedReadingOf` (L1), which lists
+        // the conditions it answers unmeasured, never as "no marker".
+        hibernatedAt: async (id) => hibernatedReadingOf(rec(id)),
         release: () => this.nodeRelease(),
         drainOf: acts.drainOf, w1: w1.w1,
       }, this.generationsCompactions);

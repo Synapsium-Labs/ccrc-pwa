@@ -118,6 +118,35 @@ export function processKept(processStartedAt: number | null | undefined, episode
     && hibernatedAt?.kind === 'measured' && (hibernatedAt.value === null || hibernatedAt.value < episodeFrom - RENEWAL_LANE_PERIOD_MS);
 }
 
+/** The registry row's facts the hibernated marker's reading is decided from: a structural slice of the server's
+ *  `SessionRecord`, so this L1 file imports no adapter. */
+export interface MarkerRowFacts {
+  /** The marker's time, or null: no marker listed, or a listed one that gave no time and had no stop stamp to borrow from. */
+  readonly hibernatedAt: number | null;
+  /** The lifecycle fields listed but not measured this pass; `stopped` among them means the stop stamp did not read. */
+  readonly lifecycleUnmeasured: readonly string[];
+  /** A plain field (the marker's read among them) was listed but unreadable this pass. */
+  readonly plainFieldUnreadable?: true;
+}
+
+/** The hibernated marker's reading for the generations lane's gather (wave 356 fix round 2, F1 and F2): the one decider the
+ *  port in `watch.ts` answers through. Measured only when the row's read of the marker was measured; three conditions answer
+ *  unmeasured, never "no marker":
+ *  - no registry row for the session;
+ *  - the stop stamp did not read (`stopped` unmeasured), since the marker's time can be borrowed from it;
+ *  - a listed field did not read (`plainFieldUnreadable`). A listed marker whose read failed, with no stop stamp to borrow a
+ *    time from, folds to a null time (`hibernatedAtOf` in the registry), and this flag is the record's only trace of it. The flag
+ *    is broader than the marker (any plain field that failed to read sets it), and the record carries nothing narrower, so a
+ *    row with some other unreadable field reads unmeasured too: wider only toward the safe direction, a kept degrade.
+ *  Not covered: a marker that read but whose body gives no time, with no stop stamp, also folds to null with no flag. ccd
+ *  writes the marker by a temporary file and a rename, so only a writer of another format leaves such a body. */
+export function hibernatedReadingOf(row: MarkerRowFacts | undefined): Reading<number | null> {
+  if (row === undefined) return { kind: 'unmeasured', why: 'no registry row' };
+  if (row.lifecycleUnmeasured.includes('stopped')) return { kind: 'unmeasured', why: 'stop stamp unreadable' };
+  if (row.plainFieldUnreadable === true) return { kind: 'unmeasured', why: 'a listed field unreadable, the marker possibly among them' };
+  return { kind: 'measured', value: row.hibernatedAt };
+}
+
 /** An event the feed stamped, before ordering. */
 interface Stamped { readonly at: number; readonly event: GenEvent }
 

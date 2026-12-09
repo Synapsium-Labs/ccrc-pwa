@@ -429,6 +429,35 @@ export function cardReadEventCases(m: FeedModule): Record<string, SuiteCase> {
   };
 }
 
+// ------------------------------------------------------------------------------------------------------ hibernatedReadingOf
+
+/** The registry row's hibernated marker as the generations lane's gather reads it (wave 356 fix round 2, F1 and F2): measured
+ *  only when the row's read of the marker was measured, so a roll ccd stopped part-way is never read as "no marker". */
+export function hibernatedReadingCases(m: FeedModule): Record<string, SuiteCase> {
+  const clean = { hibernatedAt: null, lifecycleUnmeasured: [] } as const;
+  return {
+    'no registry row is unmeasured': () => {
+      expect(m.hibernatedReadingOf(undefined)).toEqual({ kind: 'unmeasured', why: 'no registry row' });
+    },
+    'a stop stamp that did not read is unmeasured, whatever time the row carries': () => {
+      expect(m.hibernatedReadingOf({ ...clean, lifecycleUnmeasured: ['stopped'] })).toEqual({ kind: 'unmeasured', why: 'stop stamp unreadable' });
+      expect(m.hibernatedReadingOf({ hibernatedAt: T0, lifecycleUnmeasured: ['started', 'stopped'] }).kind).toBe('unmeasured');
+    },
+    'a listed marker that did not read, with no stop stamp, is unmeasured, never "no marker" (F1)': () => {
+      expect(m.hibernatedReadingOf({ ...clean, plainFieldUnreadable: true }))
+        .toEqual({ kind: 'unmeasured', why: 'a listed field unreadable, the marker possibly among them' });
+      expect(m.hibernatedReadingOf({ hibernatedAt: T0, lifecycleUnmeasured: [], plainFieldUnreadable: true }).kind).toBe('unmeasured');
+    },
+    'a listed marker with a time is measured with that time': () => {
+      expect(m.hibernatedReadingOf({ hibernatedAt: T0, lifecycleUnmeasured: [] })).toEqual({ kind: 'measured', value: T0 });
+      expect(m.hibernatedReadingOf({ hibernatedAt: T0, lifecycleUnmeasured: ['started'] })).toEqual({ kind: 'measured', value: T0 });
+    },
+    'no marker is a measured null': () => {
+      expect(m.hibernatedReadingOf(clean)).toEqual({ kind: 'measured', value: null });
+    },
+  };
+}
+
 // ------------------------------------------------------------------------------------------- raiseDegraded's own re-check
 
 const ACT_COORD = 'lane-a-project-a';
@@ -477,10 +506,11 @@ export function settleActCases(m: ActsModule): Record<string, SuiteCase> {
     s.db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind) VALUES ('prog-a', 1, 2, 'project-a', 'working', ?, 1, 'work')").run(ACT_COORD);
     const raise = (title: string) => s.raiseItem({ program: 'prog-a', runId: null, raisedBy: ACT_COORD, kind: 'do', title, why: 'w', how: ['h'],
       options: null, neededBy: 'soon', soonLabel: 'renewal', secretSlot: null, operatorClass: 'O5' }, 5_000, 'ccrc');
+    const logs: string[] = [];
     const run = (role: 'coordinator' | 'overlord' = 'coordinator') => m.runRenewalActs({ coord: s, host: {} as SessionHost, mail: () => true,
-      now: () => 9_000, log: () => {}, memo: new Set() }, [{ target: { ...target, role }, act: { kind: 'settle-item', why: WHY } }]);
+      now: () => 9_000, log: (line: string) => { logs.push(line); }, memo: new Set() }, [{ target: { ...target, role }, act: { kind: 'settle-item', why: WHY } }]);
     const rows = () => s.db.prepare('SELECT state FROM operator_items ORDER BY id').all();
-    return { s, raise, run, rows };
+    return { s, raise, run, rows, logs };
   };
   const DEGRADED = `Renewal of ${ACT_COORD} (generation ${N}) degraded: x`;
   const UNIT = `Renewal of ${ACT_COORD} (generation ${N}) stopped its unit: x`;
@@ -512,6 +542,15 @@ export function settleActCases(m: ActsModule): Record<string, SuiteCase> {
       f.raise(DEGRADED);
       expect((await f.run('overlord')).settled).toBe(0);
       expect(f.rows()).toEqual([{ state: 'open' }]);
+    },
+    'a settle that finds no open item says so, naming the programme and the prefix (fix round 1, m2)': async () => {
+      const f = setUp();
+      f.raise(UNIT);
+      expect((await f.run()).settled).toBe(0);
+      const said = f.logs.filter((l) => l.includes('holds no open item titled'));
+      expect(said, f.logs.join('\n')).toHaveLength(1);
+      expect(said[0]).toContain('programme prog-a');
+      expect(said[0]).toContain(`"Renewal of ${ACT_COORD} (generation ${N}) degraded`);
     },
   };
 }
@@ -686,8 +725,22 @@ const SETTLE_ACT_SET: MutantSet<ActsModule> = {
     { id: 'D3 the settle in the coordinator\'s name', old: "moveItem(item.id, 'settle', 'ccrc',", new: "moveItem(item.id, 'withdraw', 'coordinator'," },
     { id: 'D4 the proof dropped from the note', old: "{ note: a.why }, now, { programmeHasOpenRun: true });\n    if (res.ok) { r.settled", new: "{ note: null }, now, { programmeHasOpenRun: true });\n    if (res.ok) { r.settled" },
     { id: 'D5 the settle never taken', old: "    case 'settle-item': return settleDegraded(deps, t, a, r, say);\n", new: "    case 'settle-item': return;\n" },
+    // Fix round 1 (m2), committed in fix round 2 (F3): the empty settle's log line.
+    { id: 'M2 the empty settle says nothing', old: '  if (found === 0) say(', new: '  if (false) say(' },
   ],
   suite: settleActCases,
+};
+
+// Wave 356 fix round 2 (F1, F2): each unmeasured arm of the marker's reading.
+const HIBERNATED_READING_SET: MutantSet<FeedModule> = {
+  modulePath: FEED_TS,
+  mutants: [
+    { id: 'H1 no registry row read as no marker', old: "if (row === undefined) return { kind: 'unmeasured', why: 'no registry row' };",
+      new: "if (row === undefined) return { kind: 'measured', value: null };" },
+    { id: 'H2 an unreadable stop stamp ignored', old: "  if (row.lifecycleUnmeasured.includes('stopped')) return { kind: 'unmeasured', why: 'stop stamp unreadable' };\n", new: '' },
+    { id: 'H3 an unreadable marker read as no marker', old: "  if (row.plainFieldUnreadable === true) return { kind: 'unmeasured', why: 'a listed field unreadable, the marker possibly among them' };\n", new: '' },
+  ],
+  suite: hibernatedReadingCases,
 };
 
 export const RENEWAL_ACT_MUTANT_SETS: Record<string, MutantSet<never>> = {
@@ -697,6 +750,7 @@ export const RENEWAL_ACT_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'server/src/continuity/renewalFeed.ts#renewAnswerEvent': ANSWER_SET as MutantSet<never>,
   'server/src/continuity/renewalFeed.ts#renewalHoldsMail': HOLDS_MAIL_SET as MutantSet<never>,
   'server/src/continuity/renewalFeed.ts#cardReadEventOf': CARD_READ_EVENT_SET as MutantSet<never>,
+  'server/src/continuity/renewalFeed.ts#hibernatedReadingOf': HIBERNATED_READING_SET as MutantSet<never>,
   'server/src/continuity/renewalOrder.ts#overlordFirst': ORDER_SET as MutantSet<never>,
   'server/src/continuity/renewalDrain.ts#drainVerdict': DRAIN_SET as MutantSet<never>,
   'server/src/continuity/compactOwner.ts#compactRefusal': COMPACT_SET as MutantSet<never>,
