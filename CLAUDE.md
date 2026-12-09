@@ -351,7 +351,8 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   ones named in the summary and left to the queue: the full run RECORDS which tests list a root (a setup file wraps fs's
   listers, `.github/ci/tree-scanners.mjs`, published as the `tree-scanners` artifact beside `testtimes`), unioned with
   the static `scansSourceTree`, which stands alone when no artifact is readable), and every `session-hook*` suite when `ccd/ccd`,
-  `ccd/session-hook.sh` or `shared/api.ts` changed (`.github/ci/fast-plan.mjs`, the `fast-plan` job), packed by measured duration behind the
+  `ccd/session-hook.sh` or `shared/api.ts` changed, and every server test that imports a package's `manualText` helper
+  when the manual (`docs/manual/README.md`) changed, since a test reads it as text and no import relates it (`manualReaders`) (`.github/ci/fast-plan.mjs`, the `fast-plan` job), packed by measured duration behind the
   required summary `test (server)`; and the agent and pwa TESTS only when the change can reach them
   (`.github/ci/reach.mjs`: a package skips only when every changed file is under a directory it never reads, so `agent`
   skips for `pwa/` and `ui/` only, `pwa` for `agent/`, `server/`, `ccd/` and `deploy/` only). The browser suite,
@@ -372,7 +373,9 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   of them infrastructure: `reach.mjs` `docsOnly`; a root `.md` is not one; D-7868, the operator's direction of
   2026-11-03) runs only what can see it: in the queue, the server tests a pull request runs for it (the fast plan, from
   the queue's base), no node floor or agent tests, and the pwa suite whole; on a pull request without `full-ci`, no
-  agent tests, pwa typecheck, pwa build or Storybook. Every skip is by step, so the required checks still report. **A docs-only
+  agent tests, pwa typecheck, pwa build or Storybook. The one exception is the manual, `docs/manual/README.md`: an agent
+  test reads it (`reach.mjs` `READS.agent`), so a docs-only change to it runs the agent tests, on a pull request and, by
+  `queueScope`, whole in the queue. Every skip is by step, so the required checks still report. **A docs-only
   follow-up push** (D-8396, the operator's approval of 2026-11-12) runs none of the heavy pull-request jobs: when every
   file changed since the PR's newest head with a passing `ci.yml` run (an ancestor of this head) is `docs/**` or a root
   `*.md` (`.github/ci/docs-followup.mjs` `FOLLOWUP_DOCS_PATTERNS`, the one list; wider than `docsOnly` because the head

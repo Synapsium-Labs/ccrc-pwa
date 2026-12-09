@@ -32,9 +32,13 @@ const CODE = /\.(?:ts|tsx|mts|cts|mjs|cjs|js)$/;
 /** The three helpers themselves: each defines the manual's path, and none names the README by its old path. */
 const HELPERS = new Set(TEST_ROOTS.map((r) => `${r}/manualText.ts`));
 
-/** The tests allowed to read the root README: they pin the front page itself. Empty while the front page is the
- *  placeholder the move left (a heading, one line and a link): the rewrite adds its own front-page pins here. */
-const FRONT_PAGE_READERS: readonly string[] = [];
+/** The tests allowed to read the root README: they pin the front page itself. A file here may also import `manualText`
+ *  when it pins the front page and reads the manual too. The rewrite adds its own front-page pins here. */
+const FRONT_PAGE_READERS: readonly string[] = [
+  // The front page's title is the full product name and no other front-page line names it or its abbreviation, and the
+  // front page names no old command; the same file reads the manual for the commands it moved.
+  'server/test/single-definition/docs-command-names.test.ts',
+];
 
 /** Why a file names the README without reading this repository's. */
 const FIXTURE_REPO = 'a fixture repository\'s README.md, written and read in a temp directory';
@@ -159,9 +163,10 @@ describe('every test that names the README follows the manual, pins the front pa
     expect(listedTwice, 'a file in both lists').toEqual([]);
     const stale = [...FRONT_PAGE_READERS, ...Object.keys(NOT_A_READER)].filter((f) => {
       const text = FILES.get(f);
-      return text === undefined || !namesReadme(text) || importsManualText(text);
+      return text === undefined || !namesReadme(text) || (Object.hasOwn(NOT_A_READER, f) && importsManualText(text));
     });
-    expect(stale, 'a list entry that is gone, no longer names the README, or now imports manualText').toEqual([]);
+    expect(stale, 'a list entry that is gone, no longer names the README, or (not a reader) now imports manualText')
+      .toEqual([]);
   });
 
   it('the matchers catch each shape and pass the rest (the guard on the guard)', () => {
