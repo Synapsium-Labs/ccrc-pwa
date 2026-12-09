@@ -10,7 +10,7 @@ import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import { parseMarkdown } from '../src/lib/markdownParse';
 import { READER_BLOCKS_MAX_BYTES } from '../src/lib/readerLimits';
 import { answerRenderJob, type ReaderRenderOutcome, type ReaderRenderReply } from '../src/lib/readerRenderJob';
-import { collectMdBlocks, cutMarkdownText, MarkdownCutter, partText, splitMarkdownParts, splitMarkdownPartsAt, type BlocksJob, type MdPart, type TextBlock } from '../src/docs/range/mdParts';
+import { collectMdBlocks, cutMarkdownText, MarkdownCutter, partText, splitMarkdownParts, splitMarkdownPartsAt, tailSafeStarts, type BlocksJob, type MdPart, type TextBlock } from '../src/docs/range/mdParts';
 import { askLibrary, blocksOf } from './mdPartsJudge';
 
 /** The parts cover the text in order, and each part's text (its reopen and close counted) is at most `max` bytes. */
@@ -1436,6 +1436,57 @@ describe('the unread tail reads fences, walked openers and footnote labels as th
     // (The definition is larger than every part size, so no part holds it beside its reference unless the stretch starts there.)
     const text = 'para\n\nSee[^1].\n\n[^1]: a <!--\n' + '    VISW line\n'.repeat(20) + '\n' + '    VISW line\n'.repeat(20) + '-->\n\n' + filler;
     tailHolds('a comment opened on the label line', text, [], ['VISW', 'filler']);
+  });
+
+  // Wave 124, ticket `x2-fu-tail-walk-fence-misread` (review 5545 F1, the coordinator's call 4549, D-9508): three shapes where the line
+  // cutter's fence reading and the library's differ, and a stretch started inside the library's fence. Each was red on main b4cab22d44.
+  // The cure reads the fences a second time (`BlockCutter.tailSpans`), and a line starts a stretch only where both readings say outside.
+  const P3: readonly (readonly [string, string])[] = [
+    ['(a) an item\'s fence that the library ends with its item, at a column-0 fence line', 'para\n\n- item\n  ```\n' + '  code line\n'.repeat(6) + '```\n' + 'code2\n'.repeat(6) + '\n<!-- a -->\n```\ny <!-- SECRETW -->\n\n' + filler],
+    ['(c) an item\'s fence that the library closes four columns in', 'para\n\n- item\n  ```\n' + '  code line\n'.repeat(6) + '    ```\n```\n' + 'code2\n'.repeat(6) + '\n<!-- a -->\n```\ny <!-- SECRETW -->\n\n' + filler],
+    ['(d) a fence line inside a comment, then a fence with a blank line inside', 'para\n\n<!-- x\n```\n-->\n\n```\ncode\n\ncode\n```\n\ntext <!-- SECRETW -->\n\n' + filler],
+  ];
+
+  for (const [name, text] of P3) {
+    it(`md parts tail fences: a line starts a stretch only where both fence readings say outside, ${name} (wave 124, review 5545 F1)`, () => {
+      for (const eol of ['\n', '\r\n']) tailHolds(`${name} ${JSON.stringify(eol)}`, text.replace(/\n/g, eol), ['SECRETW'], ['filler']);
+      // (c) with five columns: the library still closes the item's fence there.
+      if (name.startsWith('(c)')) tailHolds('(c) five columns', text.replace('    ```\n```', '     ```\n```'), ['SECRETW'], ['filler']);
+    });
+  }
+
+  it('md parts tail fences: the second reading only takes safe starts away (the coordinator\'s call 4549, bound 1)', () => {
+    // Over the tail fixtures of this block and the three shapes above: every start the walk takes with both readings, it took with the
+    // line cutter's reading alone, so a part may show less than before wave 124, never more.
+    const H = 'SECRETW line\n'.repeat(30);
+    const fixtures: readonly string[] = [
+      ...['```', '~~~'].flatMap((m) => [
+        'para\n\n' + m + '\n' + 'code line\n'.repeat(30) + '\n<!-- a -->\n' + m + '\ny <!-- SECRETW -->\n\n' + filler,
+        'para\n\nx <!-- a -->\n' + m + '\n' + 'c line\n'.repeat(5) + '\n' + 'CODEW line\n'.repeat(20) + m + '\n' + 'TEXTW line\n'.repeat(20) + '\nEnd.\n\n' + filler,
+      ]),
+      'para\n\nx <!-- a -->\n<!-- b\n\n' + H + '-->\n\nEnd.\n\n' + filler,
+      'para\n\n<!-- a -->\n<!-- b\n\n' + H + '-->\n\nEnd.\n\n' + filler,
+      'para\n\n```\nc1\n```\nx <!-- a -->\n```\nc2\n```\n<!-- b\n\n' + H + '-->\n\nEnd.\n\n' + filler,
+      'para\n\n--- d\nx <!-- a -->\n<!-- b\n\n' + H + '-->\n\nEnd.\n\n' + filler,
+      'para\n\nSee[^1].\n\n[^1]: a <!--\n' + '    VISW line\n'.repeat(20) + '\n' + '    VISW line\n'.repeat(20) + '-->\n\n' + filler,
+      'para\n\n' + 'x <!-- a -->\n```\ncode\n```\n\n'.repeat(200),
+      'para\n\n' + 'x <!-- a -->\n<!-- b\n\nz\n-->\n'.repeat(200) + '\nend\n',
+      'para\n\nx <!-- a -->\n' + '```\n\n'.repeat(200),
+      ...P3.map(([, t]) => t),
+    ];
+    let taken = 0;
+    for (const base of fixtures) {
+      for (const text of [base, base.replace(/\n/g, '\r\n')]) {
+        for (const from of [0, text.indexOf('\n\n') < 0 ? text.indexOf('\r\n\r\n') + 4 : text.indexOf('\n\n') + 2]) {
+          const before = new Set(tailSafeStarts(text, from, text.length, true));
+          const after = tailSafeStarts(text, from, text.length, false);
+          for (const s of after) expect(before.has(s), `start ${s} of ${JSON.stringify(text.slice(0, 40))}, from ${from}: taken by both readings, not by one`).toBe(true);
+          taken += before.size - after.length;
+        }
+      }
+    }
+    // CONTROL: the second reading takes some start away (the three shapes), so the comparison is not vacuous.
+    expect(taken, 'starts the second reading took away').toBeGreaterThan(0);
   });
 
   it('md parts tail: the walk stays linear with fences and openers on walked lines', () => {

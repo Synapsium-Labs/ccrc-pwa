@@ -926,14 +926,24 @@ class BlockCutter {
    *  inside or not, wherever it opens (F2), or one in a paragraph whose lines may be indented, which a part starting on its indented
    *  line would read as code. An opener with no such line since the last stretch ended joins that stretch.
    *
-   *  The fence state is read from every line, inside comments too, as the line cutter would read the text, not as the library does.
-   *  Where the two differ, the walk can take a line inside a fence for one outside it: a fence line inside a comment, a list item's
-   *  fence that the library ends with its item or closes four or five columns in. A stretch may then START inside the library's fence,
-   *  so it is shorter, not longer, and a part can show a later hidden comment as code (review 5545 F1 and F4; ticket
-   *  `x2-fu-tail-walk-fence-misread`). One forward pass: each line is read once by the walk
-   *  and its fence state, and the opener and closer searches only move forward, so the scan is linear in the tail; a tail with no
-   *  opener costs one search. */
-  private tailSpans(from: number, to: number): { start: number; end: number }[] {
+   *  THE FENCES ARE READ TWICE (wave 124, D-9508, ticket `x2-fu-tail-walk-fence-misread`; review 5545 F1). Reading A is the line
+   *  cutter's, from every line, inside comments too (`converted`, `stateAfter`). Where it and the library differ, A takes a line inside
+   *  a fence for one outside it, and a stretch that started there showed a later hidden comment as code: a list item's fence that the
+   *  library ends with its item (A reads the column-0 line as a closer, the library as a new opener), one the library closes four or
+   *  five columns in (past the item's content column, which A's closer does not reach), and a fence line inside a comment (A reads
+   *  it, the library does not). Reading B uses the same functions, read two ways differently: a line left of an item's content column
+   *  ends the item's fence with the item and is then read again as a possible opener (which also cures the closer four or five columns
+   *  in: the column-0 line after it ends the item, and only a column-0 line starts a stretch); and a line that starts inside a comment
+   *  the walk is keeping does not move it. A line may START a stretch only
+   *  where both readings say it is outside every fence, so a start the change takes was a start before it too, and a stretch can only
+   *  grow. Its end is read by A alone, as before: a stretch that ends inside the library's fence can swap code and text in the line
+   *  cutter's part after it, never show a comment (the stretches hold every opener). Two readings are all: a shape that fools both
+   *  stays a residual (the parity plan, class 10).
+   *
+   *  One forward pass: each line is read once by the walk and by each reading, and the opener and closer searches only move forward, so
+   *  the scan is linear in the tail; a tail with no opener costs one search. `safes`, for a test, receives every line the walk takes as
+   *  a safe start; `oneReading`, for a test only, reads A alone, as before wave 124. */
+  private tailSpans(from: number, to: number, safes?: number[], oneReading = false): { start: number; end: number }[] {
     const t = this.text;
     const find = (s: string, at: number): number => {
       const i = at < to ? t.indexOf(s, at) : -1;
@@ -950,12 +960,19 @@ class BlockCutter {
     let fence: Fence | null = null;
     let zone: Zone | null = null;
     let list: ListState = 0;
+    // Reading B (above): its own fence, zone and list states, and the content column of the item that holds its fence.
+    let fenceB: Fence | null = null;
+    let zoneB: Zone | null = null;
+    let listB: ListState = 0;
+    let itemColB = 0;
     let off = from;
     while (off < to && (inside || open >= 0)) {
       const { content, next } = this.lineAt(off);
       const lineTo = Math.min(next, to);
       const isBlank = BLANK_RE.test(content);
       const outside = fence === null && zone === null;
+      const outsideB = oneReading || (fenceB === null && zoneB === null);
+      const commented = inside && closed > off; // a comment the walk keeps is open where this line starts
       if (this.probe !== undefined) this.probe.chars += content.length;
       if (inside && isBlank && outside && off >= closed) {
         out[out.length - 1] = { start: out[out.length - 1]!.start, end: off };
@@ -963,9 +980,12 @@ class BlockCutter {
         safe = -1;
       }
       if (!inside) {
-        if (off > from && blank && !isBlank && outside) {
+        if (off > from && blank && !isBlank && outside && outsideB) {
           const c = t.charCodeAt(off);
-          if (c !== 32 && c !== 9 && c !== 58 && !t.startsWith('---', off) && !t.startsWith('[^', off)) safe = off;
+          if (c !== 32 && c !== 9 && c !== 58 && !t.startsWith('---', off) && !t.startsWith('[^', off)) {
+            safe = off;
+            safes?.push(off);
+          }
         }
         if (open >= 0 && open < lineTo) {
           if (safe < 0) out[out.length - 1] = { start: out[out.length - 1]!.start, end: to };
@@ -984,10 +1004,27 @@ class BlockCutter {
       const before = fence === null && zone === null;
       ({ fence, zone } = stateAfter(fence, zone, content, list));
       list = listNext(list, before, { fence, zone }, content);
+      if (!oneReading && !commented) {
+        if (this.probe !== undefined) this.probe.chars += content.length;
+        // An item's fence ends with its item: a line left of the item's content column ends both, and is then read again.
+        if (fenceB !== null && fenceB.list && !isBlank && indentOf(content) < itemColB) { fenceB = null; listB = 0; }
+        const beforeB = fenceB === null && zoneB === null;
+        const listBefore = listB;
+        ({ fence: fenceB, zone: zoneB } = stateAfter(fenceB, zoneB, content, listB));
+        if (beforeB && fenceB !== null) itemColB = Math.abs(listBefore);
+        listB = listNext(listB, beforeB, { fence: fenceB, zone: zoneB }, content);
+      }
       blank = isBlank;
       off = lineTo;
     }
     return out;
+  }
+
+  /** Test hook (wave 124): every line the unread tail's walk takes as a safe start, with both readings or with reading A alone. */
+  safeStarts(from: number, to: number, oneReading: boolean): number[] {
+    const safes: number[] = [];
+    this.tailSpans(from, to, safes, oneReading);
+    return safes;
   }
 
   /** Whether `text.slice(a, b)` holds a comment opener, `<!--` (the conservative rule, wave 64). It reads the text, not the parse: an
@@ -1611,6 +1648,12 @@ export class MarkdownCutter {
     this.emitted += out.length;
     return out;
   }
+}
+
+/** Test hook (wave 124, D-9508): every line the unread tail `[from, to)`'s walk takes as a safe start for a kept stretch, with both
+ *  fence readings, or with the line cutter's reading alone (`oneReading`, the walk before wave 124). It cuts nothing. */
+export function tailSafeStarts(text: string, from: number, to: number, oneReading: boolean): number[] {
+  return new BlockCutter(text, 1, undefined).safeStarts(from, to, oneReading);
 }
 
 /** The Markdown parts of `text`, cut at the block boundaries of the shared library's own parse (`collectMdBlocks`), in parts of at
