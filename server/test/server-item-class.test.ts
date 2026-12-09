@@ -118,8 +118,12 @@ const RAISE_SITES: Record<string, { readonly n: number; readonly classFrom: stri
   'src/diskLaneStallLane.ts': { n: 1, classFrom: 'disk-lane-stall (diskLaneStallItemOf)' },
   'src/linear/driftPass.ts': { n: 4, classFrom: 'linear-drift (its private raiseItem and its two calls)' },
   'src/linear/inboundLane.ts': { n: 2, classFrom: 'linear-team-workspace (sharedKeyItemInput) and linear-owner (ownerItemInput)' },
-  'src/linear/migration.ts': { n: 3, classFrom: 'linear-map, linear-owner and linear-report' },
+  'src/linear/migration.ts': {
+    n: 5,
+    classFrom: 'linear-map (O1); linear-owner (O5, ownerItemInput and rolloutOwnerItemInput); linear-report (O1, failedReportItemInput and reportItemInput)',
+  },
   'src/linear/planSync.ts': { n: 1, classFrom: 'linear-initiatives (initiativesItemInput)' },
+  'src/linear/rollout.ts': { n: 1, classFrom: 'rolloutSummaryInput names O8 with the operator reservation in classProof' },
 };
 
 describe('the census of raise calls in server/src', () => {

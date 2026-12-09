@@ -431,6 +431,76 @@ describe('retry', () => {
   });
 });
 
+describe('settled: the write on its way (M2b review 2, carry 5)', () => {
+  /** Whether `p` has resolved after a few real turns of the loop. */
+  async function isDone(p: Promise<void>): Promise<boolean> {
+    let done = false;
+    void p.then(() => { done = true; });
+    await turns(4);
+    return done;
+  }
+
+  it('answers at once when no write is on its way: before any save, and once a write has answered', async () => {
+    const w = openWorld();
+    await handshake(w);
+    expect(await isDone(w.port.settled())).toBe(true);
+    send(w, 0, 'a', '1');
+    await turns(4);
+    await tick();
+    await until(() => answered(w, 'saved').length === 1, 'the answer');
+    expect(await isDone(w.port.settled())).toBe(true);
+  });
+
+  it('waits for a write sent before close, and answers when that write answers; close recalls nothing', async () => {
+    let release!: (a: Answer) => void;
+    const held = new Promise<Answer>((r) => { release = r; });
+    const w = openWorld();
+    w.write.mockImplementationOnce(() => held);
+    await handshake(w);
+    send(w, 0, 'a', '1');
+    await turns(4);
+    await tick();
+    expect(w.write).toHaveBeenCalledTimes(1);
+    const before = w.port.settled();
+    expect(await isDone(before)).toBe(false);
+    w.port.close();
+    const after = w.port.settled();
+    expect(await isDone(after)).toBe(false);
+    release(okAnswer(batchAt(w, 0)));
+    expect(await isDone(before)).toBe(true);
+    expect(await isDone(after)).toBe(true);
+    // The port is closed: the answer reaches neither the page nor the bar.
+    expect(w.got).toEqual([]);
+  });
+
+  it('a write that rejects settles too', async () => {
+    let fail!: (e: Error) => void;
+    const held = new Promise<Answer>((_r, reject) => { fail = reject; });
+    const w = openWorld();
+    w.write.mockImplementationOnce(() => held);
+    await handshake(w);
+    send(w, 0, 'a', '1');
+    await turns(4);
+    await tick();
+    w.port.close();
+    const p = w.port.settled();
+    expect(await isDone(p)).toBe(false);
+    fail(new Error('network'));
+    expect(await isDone(p)).toBe(true);
+  });
+
+  it('a batch waiting to be tried again is not on its way: closing drops it, and settled answers at once', async () => {
+    const w = openWorld({ responses: [{ status: 500, body: null }] });
+    await handshake(w);
+    send(w, 0, 'a', '1');
+    await turns(4);
+    await tick();
+    await until(() => w.bars.some((b) => b.kind === 'waiting'), 'the wait');
+    w.port.close();
+    expect(await isDone(w.port.settled())).toBe(true);
+  });
+});
+
 describe('not-accepted', () => {
   const bodies: Array<[string, Answer]> = [
     ['a 400 bad-batch', { status: 400, body: { ok: false, error: 'bad-batch' } }],

@@ -136,10 +136,11 @@ The operator, 2026-12-08: "Can work state and timers pull into the side card? On
 - **Where they sit.** Work state follows Programme (row 3b): it is what this session is doing inside its programme's goal. Timers follows Tasks (row 5b): both are what is pending. Each folds from its heading like the others and is drawn only when it has something to show, as the strips are now: Work state when the session keeps one, Timers while a timer is pending. A failed read still says so, in the section, never as an empty one.
 - **Work state's pill** reads the phase; **Timers' pill** reads the count of pending timers. Work state starts folded, since its body is long; Timers starts open, since a pending timer is short and has a Cancel.
 - **A pending timer is never hidden on a phone.** While the sheet is closed, the handle above the composer says how many timers are pending beside its name ("Overview · 2 timers"), in its accessible name too, and nothing when none is. That count and the section come from one read of the session's timers, never two.
+- **Nor at a desk (the operator, 2026-12-08, item 1042: "Put the count on the desk button inside wave 241 before it lands").** While the card is not showing (a floating card closed, or the column folded to its rail), the header's Overview button carries the same count beside its name, in its accessible name too ("Overview · 2 timers"), and nothing when none is pending or while the card is open, where the Timers section already shows it. It is the same one read as the handle's count and the section, never a third. It lands in wave 241, before that wave's pull request merges.
 - **Mail, Helpers and Tasks keep their placement** (in the card at a desk, in the strips on a phone, as 2.5 says). Moving them off the phone's chat too was not asked for.
 - The run page keeps its own Work state section as it is.
 
-*My calls, recorded as one design call the operator may overturn: the two sections' places and fold defaults, the pills, and the handle's count.*
+*My calls, recorded as one design call the operator may overturn: the two sections' places and fold defaults, the pills, and the handle's count. The desk button's count is the operator's; that it hides while the card is open is my call.*
 
 ### 2.6 The left panel, next
 
@@ -203,6 +204,7 @@ Ruled by the operator where marked; the rest are my calls, which the operator ma
 - The header in both skins: a case per remaining door and the fault beside the status; the chip rail and facts line absent.
 - Browser files at 900, 1280, 1440 and 1920 px in both skins, light and dark: the card is an open column wherever the pane is 1040 px or wider, on every session open, floats below that, never covers the composer, and the chat does not reflow when it floats. On a phone width: the handle opens and closes the sheet by tap and by pull, and the composer stays reachable. Before and after screenshots of the header.
 - Keyboard: `i` opens and closes; Escape closes a floating card and returns focus to the Overview button.
+- The pending-timer count (section 2.9): on the phone's handle while the sheet is closed, and on the desk's Overview button while the card is closed or folded to its rail, absent while it is open and when no timer is pending, from one read of the timers.
 - The contrast suite over the card in every theme.
 
 ## Where things stand
@@ -215,6 +217,7 @@ Ruled by the operator where marked; the rest are my calls, which the operator ma
 - The note as a whole (the operator, 2026-11-30: "Overall good").
 - The card matches the reference panel's folding: sections fold from their headings, the doors and list rows are one-line rows with icons (the operator, 2026-12-02; section 2.7).
 - The left panel leads with programmes, repositories inside them, and answers four questions at a glance: which coordinators need the operator, which programmes are stalled, how close each is to done, how much it has done (the operator, 2026-11-30; section 2.6).
+- Timers and Work state leave the chat strips for the card at every width (the operator, 2026-12-08; section 2.9), and a pending timer's count shows on the desk's Overview button too (the operator, 2026-12-08, item 1042).
 
 ### Waiting on you
 

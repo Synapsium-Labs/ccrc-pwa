@@ -155,14 +155,19 @@ export function noMemoryHereWhy(target: PageMemoryTarget | null): NoMemoryWhy {
   return target.view === DEFAULT_VIEW ? 'default-changed' : 'unmeasured';
 }
 
-/** Whether an answered read still answers for the page shown (fix round 1 of review 5332, F1): it was read for the target the page
- *  and context now name, and, when it needed an anchor read, the anchor was read against the ref now served. Any other answer is
- *  another page's, another view's or another served commit's, and the view reads again. */
+/** Whether an answered read still answers for the page shown (fix round 1 of review 5332, F1; M2b review 2, carry 4): it was read
+ *  for the target the page and context now name, while the tree read served a ref of the same NAME (`ref.served`, such as
+ *  `refs/remotes/origin/main`). Any other answer is another page's, another view's, or one whose place came from another served
+ *  ref (the default view's `defaultRef`, a branch view's side or its anchor read), and the view reads again.
+ *  What it does not compare: the commit that name points at. A re-list that only moves the commit (a push to the branch, a
+ *  fetch, a rebase) keeps the answer, so a page whose bytes are unchanged keeps its running frame and its port, and the anchor
+ *  and the default ref are checked again at the next Run scripts or Reload. A branch place's `servedAt` is the commit read when
+ *  the answer was taken. */
 export function memoryAnswerStands(
-  readFor: { readonly target: PageMemoryTarget | null; readonly anchorServed: string | null },
+  readFor: { readonly target: PageMemoryTarget | null; readonly served: string },
   page: Leaf, context: MockupContext,
 ): boolean {
-  if (readFor.anchorServed !== null && readFor.anchorServed !== context.tree.ref.served) return false;
+  if (readFor.served !== context.tree.ref.served) return false;
   return sameTarget(readFor.target, memoryTargetOf(page, context));
 }
 

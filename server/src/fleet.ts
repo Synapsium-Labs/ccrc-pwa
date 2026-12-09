@@ -17,9 +17,11 @@ import type { FleetSession, HookAsk, LifecycleInput, PrState, SessionLanding, Se
 // producer and the two must not be able to disagree — see its own docstring.
 import { readSession } from './sessionReading.js';
 import { RADAR_PROBE_FRESH_S, freshWithin, sessionBucket, sessionLifecycle, spawnVerdict } from '../../shared/api.js';
-import { sessionRoleOf } from './roleOf.js';
+import { designationFactFrom, sessionRoleOf } from './roleOf.js';
+import { fleetGenerationOf, type FleetGenerationReads } from './continuity/fleetGeneration.js';
 import { providerRetryShown } from './coord/providerRetry.js';
 import type { ProviderRetryWire } from '../../shared/provider-retry-wire.js';
+import type { GenerationHeadroom } from '../../shared/sessionGeneration.js';
 import type { Roster } from '../../shared/roster.js';
 // Task 19: the chip's own read. No cycle — `coord/store.ts` imports nothing
 // from this file, the same pairing `watch.ts` already has with both.
@@ -350,6 +352,29 @@ function readReleased(coord: WatcherCoordPort | undefined, sessionIds: readonly 
 }
 
 /**
+ * `FleetSession.generation`'s batched, guarded read (Overlord wave 355): the live generations and the designation, read ONCE
+ * per assembly beside `readReleased`, never once per row, and decided per row by `fleetGenerationOf`. `coord` absent (a dark
+ * box, every older test) reads nothing and answers null, so no row carries the key: this server does not say. A refusal or a
+ * synchronous `node:sqlite` throw is caught and warned, never thrown out of `assembleFleet`, and answers what could not be
+ * read, so every row says `unmeasured` this tick and no other field moves.
+ */
+function readGenerations(coord: WatcherCoordPort | undefined): FleetGenerationReads | null {
+  if (!coord) return null;
+  const failed = (what: string, why: string): FleetGenerationReads => {
+    console.warn(`ccrc-server: ${what} could not be read while assembling the fleet — ${why} — generation reads unmeasured this tick`);
+    return { ok: false, what };
+  };
+  const thrown = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+  let gens: ReturnType<WatcherCoordPort['liveGenerations']>;
+  try { gens = coord.liveGenerations(); } catch (err) { return failed('the generations', thrown(err)); }
+  if (!gens.ok) return failed('the generations', gens.detail);
+  let designation: ReturnType<typeof designationFactFrom>;
+  try { designation = designationFactFrom(coord.designationRead()); } catch (err) { return failed('the designation', thrown(err)); }
+  if (designation === 'unmeasured') return failed('the designation', 'its read answered unmeasured');
+  return { ok: true, rows: gens.rows, designation };
+}
+
+/**
  * `FleetSession.run` and `.openRun`'s guarded read (ARCH-61, #796): each row's binding, decided by `bindingOf` over the
  * session's series, one read per row in this assembly. `coord` absent (a dark box, every older test) answers no run for every
  * row, as `readReleased` does. A series this process cannot represent, or a throw from `node:sqlite`, is caught and warned
@@ -589,6 +614,10 @@ export interface AssembleFleetOptions {
   /** What the provider-failure ladder says of each session (`FleetWatcher.currentProviderRetries()`), keyed by session id.
    *  Absent on every caller that builds no fleet frame and in older tests. */
   providerRetries?: ReadonlyMap<string, ProviderRetryWire>;
+  /** Wave 355: each live generation's headroom as the generations lane's last pass judged it (`renewalHeadroom` over the
+   *  lane's own inputs; `FleetWatcher.currentGenerationHeadroom()`), keyed by GENERATION id. Absent on every caller the lane
+   *  feeds nothing and in older tests: no row's generation then carries `headroom`. */
+  generationHeadroom?: ReadonlyMap<number, GenerationHeadroom>;
   /** Console speed S1: the tick's one tmux listing. An ok one replaces the per-row `sessionVerdict` and `panePid`. */
   paneListing?: PaneListing;
   /** The limits the caller already read; absent = read here. */
@@ -630,7 +659,7 @@ export async function assembleFleetWithPanePids(
   opts: AssembleFleetOptions = {},
 ): Promise<FleetAssembly> {
   const { pendingDialogs, statuslines, taskProgress, prStates, hookStates, records, coord, usageReadings, headBranches, landings, providerRetries,
-    paneListing, limitsRead } = opts;
+    paneListing, limitsRead, generationHeadroom } = opts;
   const panePids = new Map<string, number | null>();
   // Reached by TESTS alone (spec §2.3): every production caller passes the rows it read itself, and
   // registry-refused-census.test.ts pins all six production assemblies, so this fallback decides nothing a user
@@ -650,6 +679,8 @@ export async function assembleFleetWithPanePids(
   const placements = readCoordPlacements(coord, recs.length);
   // Workspace lifecycle §5.1: ONE run read for the whole assembly, like the placement read above.
   const released = readReleased(coord, recs.map((r) => r.id));
+  // Wave 355: ONE generations read for the whole assembly, like the run read above.
+  const generations = readGenerations(coord);
   const nowMs = now * 1000;
   // The coordinator advisor's readout (plan 2026-11-23-coordinator-advisor PR D): ONE batched read, like the two above.
   const advisors = advisorReadoutsOf(coord, recs, nowMs);
@@ -1016,6 +1047,8 @@ export async function assembleFleetWithPanePids(
       // ARCH-61 (#796): the two named queries over the row's binding, decided once, here.
       run: sessionRun.ok ? sessionRun.run : null,
       openRun: sessionRun.ok ? sessionRun.openRun : null,
+      // Wave 355: the identity's live generation, `none` or `unmeasured`; no key at all when this server has no store to ask.
+      ...(generations === null ? {} : { generation: fleetGenerationOf(generations, r.id, generationHeadroom) }),
       // Wave 4b: absent means unknown, so an entry the radar no longer speaks for leaves the key out, never `null` (D-7481).
       ...(landing !== undefined && freshWithin(landing.at, RADAR_PROBE_FRESH_S, Date.now()) ? { landing } : {}),
       bucket: 'idle', bucketSince: null,   // replaced immediately below

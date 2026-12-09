@@ -63,6 +63,11 @@ export interface MemoryPort {
   /** Called once for each answer of verdicts that settled a batch (a refusing verdict included): never for a retry, a
    *  not-accepted answer or a mismatch, and never after close. Returns the unsubscribe, as `onBar` does. */
   onAnswered(cb: (a: MemoryAnswered) => void): () => void;
+  /** Resolves once no write of this port is on its way: at once when none is, else when the one write sent answers or fails,
+   *  which the console's write call bounds with its own deadline. Closing does not recall a write already sent, so the view waits
+   *  on this before it reads the page again, and a save that was on its way is in what it reads (M2b review 2, carry 5). A batch
+   *  waiting to be tried again is not on its way: closing drops it. Never rejects. */
+  settled(): Promise<void>;
 }
 
 /** A module worker over `memoryPortWorker.ts`. Throws where there is no `Worker` (jsdom, an old browser). */
@@ -102,6 +107,8 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   let hold: HoldTally = { changes: 0, bytes: 0, numbers: 0 };
   const noted = new Set<PageMemoryWhy>();
   let flight: Flight | undefined;
+  // The one write on its way, as a promise that never rejects; null when none is (`settled`).
+  let writing: Promise<void> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let loaded = false;
   let closed = false;
@@ -120,10 +127,16 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   const attempt = async (f: Flight): Promise<void> => {
     let status: number | null = null;
     let body: unknown = null;
+    let done!: () => void;
+    const thisWrite = new Promise<void>((resolve) => { done = resolve; });
+    writing = thisWrite;
     try {
       ({ status, body } = await deps.write(target, f.batch));
     } catch {
       // A write that rejected is read as no answer.
+    } finally {
+      if (writing === thisWrite) writing = null;
+      done();
     }
     if (closed) return;
     const sorted = sortAnswer(status, body);
@@ -231,5 +244,6 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
         answeredListeners.delete(cb);
       };
     },
+    settled: () => writing ?? Promise.resolve(),
   };
 }

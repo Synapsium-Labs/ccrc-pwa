@@ -61,7 +61,7 @@ import { MockupContextMismatch } from './mockup/plan';
 import { MOCKUP_MAX_SRCDOC_CHARS } from './mockup/frameCap';
 import {
   anchorAnswerOf, anchorReadOf, focusVerdictOf, keptOf, knownAfterAnswer, memoryAnswerStands, memoryOpeningOf, memoryPlaceOf,
-  memoryReadOutcomeOf, memoryTargetOf, noMemoryHereWhy, pageMemoryClearedOf,
+  memoryReadOutcomeOf, memoryTargetOf, noMemoryHereWhy, pageMemoryClearedOf, sameTarget,
   type AnchorRead, type Known, type MemoryPlaceVerdict, type MemoryReadOutcome, type NoMemoryWhy,
 } from './mockup/memoryPlace';
 import type { MemoryBarState, MemoryPort } from './mockup/memoryPort';
@@ -231,15 +231,16 @@ const UNREAD: MemoryReadOutcome = { kind: 'unchecked', why: 'no-answer' };
 
 /** One answered read: the outcome, the anchor read it needed (`null`: none was needed), and the nonce drawn for the opening it
  *  gives. `id` is the read it answers; an answer of an older id is never used. `target` is the key the read was made for and
- *  `anchorServed` the served ref the anchor pin was built from (null: no anchor read), both measured when the read STARTED, so
- *  `memoryAnswerStands` can say whether the page now shown is still the one it answers for (review 5332, F1). */
+ *  `served` the name of the ref the tree read served then (the anchor pin, when one was read, was built from it), both measured
+ *  when the read STARTED, so `memoryAnswerStands` can say whether the page now shown is still the one it answers for (review 5332,
+ *  F1; M2b review 2, carry 4). */
 interface MemoryAnswer {
   readonly id: number;
   readonly outcome: MemoryReadOutcome;
   readonly anchor: AnchorRead;
   readonly nonce: string;
   readonly target: PageMemoryTarget | null;
-  readonly anchorServed: string | null;
+  readonly served: string;
 }
 
 /** What the view decided for a scripted build: Figure 3's verdict, the read it stood on and the opening built from both. */
@@ -342,7 +343,9 @@ function MockupLive(p: MockupViewProps & {
   const [kept, setKept] = useState<Kept>(NOTHING_KEPT);
   const [bar, setBar] = useState<MemoryBarState | null>(null);
   const [leftUnsaved, setLeftUnsaved] = useState(false);
-  const [clearing, setClearing] = useState(false);
+  // The Clear sheet, by the answer it was opened on: it shows only while that answer is still the one the view stands on, so a move
+  // of the page under an open sheet closes it, and it never comes back over another page (M2b review 2, carry 3).
+  const [clearing, setClearing] = useState<MemoryAnswer | null>(null);
   // The bar's Clear was not done by the door (F11): its sentence shows until the next Clear, Reload, Run or Stop.
   const [clearFailed, setClearFailed] = useState(false);
   // The focus check (M2b.4; design §5.5). `changedElsewhere` is the sentence's state; `known` is the revision and epoch the console last
@@ -353,6 +356,8 @@ function MockupLive(p: MockupViewProps & {
   const known = useRef<Known>({ revision: 0, epoch: 0 });
   const answerCount = useRef(0);
   const answeredId = useRef(-1);
+  // The last port a keep opening opened: a read waits until no write of it is on its way (carry 5).
+  const lastPort = useRef<MemoryPort | null>(null);
   const rereading = useRef({ busy: false, again: false });
   // What the async parts read when they run: the freshest page, context, loaders, calls and read id (never closed over stale).
   const assetsNow = assets;
@@ -562,6 +567,15 @@ function MockupLive(p: MockupViewProps & {
       // after an await, so the anchor pin is the pin of the page the target was read for (review 5332, F1).
       const now = latest.current;
       const target = memoryTargetOf(now.page, now.context);
+      // A save the last port sent before it closed (a Reload, a rebuilt frame, Stop then Run) is still on its way: the read waits for
+      // it, within the write's own deadline, so the new seed holds it and the page's next save of that key is not refused as changed
+      // elsewhere (M2b review 2, carry 5). Until then the static frame shows, as for any read that is out. With no port yet opened
+      // nothing is awaited, so a read that needs no request answers in the same turn, as before the wait was added.
+      const port = lastPort.current;
+      if (port !== null) {
+        await port.settled();
+        if (!live) return;
+      }
       let outcome: MemoryReadOutcome = UNREAD;
       if (target !== null) {
         try {
@@ -586,7 +600,7 @@ function MockupLive(p: MockupViewProps & {
       if (!live) return;
       answeredId.current = id;
       setKept(keptOf(outcome));
-      setAnswer({ id, outcome, anchor, nonce: newNonce(), target, anchorServed: pin === null ? null : now.context.tree.ref.served });
+      setAnswer({ id, outcome, anchor, nonce: newNonce(), target, served: now.context.tree.ref.served });
     })();
     return () => { live = false; };
   }, [wantRead, readId]);
@@ -739,11 +753,19 @@ function MockupLive(p: MockupViewProps & {
   /** Clear, once the sheet is confirmed: the page's handle (from the read the opening came from, or read again when that read found
    *  no row, so the handle is the one a save has since created), the post, then the memory is read again and the frame remounts, the
    *  page reloading empty. The door's answer is read through `pageMemoryClearedOf`, as the card's Clear reads it: a clear that was
-   *  refused, rejected or never posted (no handle could be named) shows the card's own sentence and reloads nothing (F11). */
+   *  refused, rejected or never posted (no handle could be named) shows the card's own sentence and reloads nothing (F11). The guard
+   *  after the post compares the ROW the clear removed: the target of the answer the sheet stood on against the target of the page
+   *  now shown (project, view, section and path, as the store keys a row), never the read id and never the served ref name. A clear
+   *  whose view moved to another target says nothing under the page now shown, because the move has read that page's memory again
+   *  (carry 3). A clear on the same target answers there whatever read is current: Reload or Stop then Run moves the read id
+   *  (review 5426, F2), and a branch page served from origin and then from its local ref, or the default view's main then master,
+   *  moves the served name (review 5439, F-A), all on the same row, and the read each makes can answer before the clear lands with
+   *  the values being cleared. The served name stays compared where an answer is shown (`answered`, through `memoryAnswerStands`). */
   const confirmClear = async (): Promise<void> => {
-    setClearing(false);
+    setClearing(null);
     setClearFailed(false);
     const now = latest.current;
+    const openedOn = answered;
     let handle = answered !== null && answered.outcome.kind === 'held' ? kept.handle ?? answered.outcome.read.handle : null;
     if (handle === null && opening !== undefined && opening.mode === 'keep') {
       try {
@@ -763,6 +785,8 @@ function MockupLive(p: MockupViewProps & {
         // A post that rejected is not done.
       }
     }
+    const after = latest.current;
+    if (openedOn !== null && !sameTarget(openedOn.target, memoryTargetOf(after.page, after.context))) return;
     if (cleared) reloadMemory();
     else setClearFailed(true);
   };
@@ -787,6 +811,16 @@ function MockupLive(p: MockupViewProps & {
   const wallsNote = build !== null && !build.ok ? tooLargeNote : overBudgetNote;
   // The `memory` prop is given for a `keep` opening only, the one that opens a port; read-only and none open none.
   const keepOpening: KeepOpening | undefined = opening !== undefined && opening.mode === 'keep' ? opening : undefined;
+  // The port's state line is the keep opening's: when the opening stops being one (Load external confirmed, a re-list that ends the
+  // keeping, a read awaited again), the line goes in the same render, so a waiting or refused line from before never stands under
+  // another opening's own sentence (M2b review 3, carry 6). Adjusted while rendering, as `framedFor` is; a new keep opening's port
+  // clears it again in `onPort`.
+  const keeping = keepOpening !== undefined;
+  const [barKeeping, setBarKeeping] = useState(keeping);
+  if (barKeeping !== keeping) {
+    setBarKeeping(keeping);
+    if (!keeping) setBar(null);
+  }
   let region: ReactNode;
   if (build === null) {
     region = <p className="docs-loading">{DOCS_VIEW_TEXT.loading}</p>;
@@ -810,6 +844,7 @@ function MockupLive(p: MockupViewProps & {
     const onPort = keepOpening === undefined ? undefined : (port: MemoryPort): void => {
       const id = readId;
       const keep = keepOpening;
+      lastPort.current = port;
       setBar(null);
       // A new keep opening starts the focus check over: known is its seed (a page whose read found no row is seeded revision 0,
       // epoch 0, which is what the revision door answers for a page with no row), and no sentence is carried over.
@@ -930,7 +965,7 @@ function MockupLive(p: MockupViewProps & {
       {memoryBar && placed !== null && (
         <MemoryBar
           placed={placed} kept={kept} bar={bar} view={context.tree.ref.name} changed={changedElsewhere && !stateCarriesReload}
-          clearFailed={clearFailed} onClear={() => setClearing(true)} onReload={reloadMemory}
+          clearFailed={clearFailed} onClear={() => setClearing(answered)} onReload={reloadMemory}
         />
       )}
       {!full && leftUnsaved && <p className="docs-note" role="status">{UNSAVED_ON_LEAVE}</p>}
@@ -1001,15 +1036,15 @@ function MockupLive(p: MockupViewProps & {
           </div>
         </Sheet>
       )}
-      {clearing && (
+      {clearing !== null && clearing === answered && (
         <Sheet
           open
-          onClose={() => setClearing(false)}
+          onClose={() => setClearing(null)}
           title={clearSheet(kept.count).text}
           footer={
             <div className={QC_ACTIONS}>
               <Button variant="primary" onClick={() => { void confirmClear(); }}>{clearSheet(kept.count).confirm}</Button>
-              <Button variant="ghost" onClick={() => setClearing(false)}>{clearSheet(kept.count).keep}</Button>
+              <Button variant="ghost" onClick={() => setClearing(null)}>{clearSheet(kept.count).keep}</Button>
             </div>
           }
         >

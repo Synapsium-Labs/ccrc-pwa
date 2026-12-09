@@ -19,6 +19,7 @@ import {
 import { END_PROGRAMME_VERB, OPEN_ITEM_STATES, isEndProgrammeAction } from '../../../shared/ledgers.js';
 import { itemById, moveItemInTx, type ItemRow } from './ledgersStore.js';
 import type { RebindWriteRefusal } from './incarnationRebindPolicy.js';
+import { renewedBindingOf, type GenerationFact } from './renewedBinding.js';
 import { PROGRAM_FLOW_PIN_COLUMNS, PROGRAM_FLOW_PIN_VALUES } from '../flows/flowPinSql.js';
 
 const TERMINAL_SQL = `('${TERMINAL_RUN_STATES.join("','")}')`;
@@ -263,8 +264,9 @@ export function ownedLiveProgrammeOf(
  * refused `owns-another-programme`, naming it, and nothing is written; the partial unique index
  * `programs_one_per_coordinator` stands behind this check for any path that forgets it. Its callers are a closed list,
  * pinned by `single-definition/programme-lifecycle.test.ts`: `reclaimProgram`, `mintInTx`, `fileInTx`, `decideInTx`'s end
- * release, the boot re-measure and `rebindIncarnationInTx`. `quiet` writes no event (the end names the release in its own
- * `ended` event); `detail` adds fields to the `coordinator` event's detail beside `from` and `to`.
+ * release, the boot re-measure, the renewal carry (`carryRenewedBindingsInTx`, #4537) and `rebindIncarnationInTx`. `quiet`
+ * writes no event (the end names the release in its own `ended` event); `detail` adds fields to the `coordinator` event's
+ * detail beside `from` and `to`, which it never overrides.
  */
 export function bindCoordinatorInTx(
   db: DatabaseSync, slug: string, to: { readonly session: string; readonly uuid: string | null } | null,
@@ -415,6 +417,62 @@ export interface RemeasureReport {
   readonly states: number;
   readonly released: number;
   readonly bound: number;
+  /** Bindings carried to a renewed incarnation (`carryRenewedBindingsInTx`, #4537). */
+  readonly renewed: number;
+}
+
+/** The record the renewal carry reads, declared here by its consumer (#4537): every generation run in a session, or
+ *  `'unread'`. `CoordStore` hands the continuity store's `generationsOfSession`, so this file reads no continuity table. */
+export type SessionGenerationsRead = (sessionId: string) => readonly GenerationFact[] | 'unread';
+
+/** The why of a carry's `coordinator` event, and its actor: the system, no device. */
+export const RENEWAL_CARRY_WHY = 'renewed: the continuity record shows this incarnation continues the bound one';
+const RENEWAL_ACTOR: ProgrammeActor = { kind: 'system', id: 'unmeasured' };
+
+/** A rebind verdict the binding's writer refused, by programme and the uuid it would have carried to. */
+export interface RenewalRefusal {
+  readonly slug: string;
+  readonly toUuid: string;
+  /** The writer's own refusal words, derived from its result so a new refusal is one row there (R2-F6). */
+  readonly kind: Extract<BindResult, { ok: false }>['kind'];
+  readonly by: string;
+}
+
+/** What one carry wrote: bindings moved, and rebind verdicts the binding's writer refused (another live programme of the
+ *  new incarnation, R11 rule 4), which are left as they are: the first programme stays bound to the old incarnation until
+ *  the operator acts. The caller logs a refusal once per programme and target uuid (F5). */
+export interface RenewalCarryReport {
+  readonly carried: number;
+  readonly refused: readonly RenewalRefusal[];
+}
+
+/**
+ * THE RENEWAL CARRY (#4537): every live bound programme (a real one, or an unfiled placeholder) whose binding carries a uuid
+ * is put through `renewedBindingOf` against its coordinator's recorded generations, and a `rebind` verdict moves the binding
+ * to the live generation's uuid through `bindCoordinatorInTx`, with a `coordinator` event whose why says it is a renewal.
+ * The session id never changes here: a move between sessions is `moveBindingInTx`'s alone. Two triggers call it, the
+ * generations lane's pass (a renewal carried without a restart) and the boot re-measure (a binding already stuck). A second
+ * call writes nothing. Runs inside the caller's transaction.
+ */
+export function carryRenewedBindingsInTx(db: DatabaseSync, read: SessionGenerationsRead, now: number): RenewalCarryReport {
+  let carried = 0; const refused: RenewalRefusal[] = [];
+  const rows = db.prepare(
+    'SELECT slug, coordinator, coordinatorUuid FROM programs WHERE coordinator IS NOT NULL AND coordinatorUuid IS NOT NULL '
+    + `AND state NOT IN ${ENDED_SQL} AND (placeholder IS NULL OR placeholder = 'unfiled') AND slug != ? ORDER BY slug`,
+  ).all(LINEAR_SYNC_PROGRAMME) as { slug: string; coordinator: string; coordinatorUuid: string }[];
+  const reads = new Map<string, readonly GenerationFact[] | 'unread'>();
+  for (const r of rows) {
+    let gens = reads.get(r.coordinator);
+    if (gens === undefined) { gens = read(r.coordinator); reads.set(r.coordinator, gens); }
+    const v = renewedBindingOf(r, gens);
+    if (v.kind !== 'rebind') continue;
+    const b = bindCoordinatorInTx(db, r.slug, { session: r.coordinator, uuid: v.to }, RENEWAL_ACTOR, RENEWAL_CARRY_WHY, now, {
+      detail: { renewal: { fromUuid: v.from, toUuid: v.to, identity: v.identity, fromN: v.fromN, toN: v.toN } },
+    });
+    if (b.ok && b.changed) carried++;
+    else if (!b.ok) refused.push({ slug: r.slug, toUuid: v.to, kind: b.kind, by: b.by });
+  }
+  return { carried, refused };
 }
 
 /**
@@ -423,9 +481,11 @@ export interface RemeasureReport {
  * `planEnd` disagrees with an ended state, goes through the migration's step 4 rule with a `migrated` event; an ended
  * row's binding is released; a live row whose open runs one session claims and whose binding differs is put through step
  * 3's rule (an unambiguous pair whose session owns no other live programme binds; anything else is left, a conflict the
- * backfill door lists). Nothing is ever bound by guess. Runs inside the caller's transaction.
+ * backfill door lists). Last, the renewal carry (#4537): a binding that still names an incarnation the continuity record
+ * shows was renewed moves to the live one, so a restart clears a binding a renewal left stuck. Nothing is ever bound by
+ * guess. Runs inside the caller's transaction.
  */
-export function remeasureAtBootInTx(db: DatabaseSync, now: number): RemeasureReport {
+export function remeasureAtBootInTx(db: DatabaseSync, now: number, generations: SessionGenerationsRead): RemeasureReport {
   let started = 0; let states = 0; let released = 0; let bound = 0;
   const rows = db.prepare(
     'SELECT slug, createdAt, state, planEnd, coordinator, coordinatorUuid, placeholder FROM programs WHERE slug != ? ORDER BY slug',
@@ -488,7 +548,8 @@ export function remeasureAtBootInTx(db: DatabaseSync, now: number): RemeasureRep
     const b = bindCoordinatorInTx(db, program, { session: s, uuid: null }, SYSTEM, REMEASURE_WHY, now);
     if (b.ok && b.changed) bound++;
   }
-  return { started, states, released, bound };
+  const { carried: renewed } = carryRenewedBindingsInTx(db, generations, now);
+  return { started, states, released, bound, renewed };
 }
 
 /** The migration's step 4 rule for one row, or null when the rule keeps a live state as it is. */

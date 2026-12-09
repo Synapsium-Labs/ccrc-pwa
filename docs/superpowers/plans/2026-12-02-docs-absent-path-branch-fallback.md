@@ -375,7 +375,11 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W90-M38 | `ccd/ccd` (`verb_where`) | the extra read's second arm deleted: it reads a candidate's other sides but not the ref an `origin/<rest>` name with no local branch serves | `ccd-docs-where` (1 of 73: a name `origin/foo` whose newer remote ref lacks the path while origin's `foo`, older and past a cut of 3, carries it; with the arm gone the helper fails); measured red in wave 90's review fix round 2 |
 | W90-M39 | `branchFallback.ts` (`landedLine`) | the configured-default arm's default-view check replaced by true | `docs-branch-fallback` (1 of 65: that note's kind on a ref view reads as today); measured red in wave 90's review fix round 2 |
 
-The counts in W90-M31 to W90-M37 were measured before fix round 2 added one case to each of those two files.
+The counts in W90-M31 to W90-M35 were measured before fix round 2 added one case to each of the two files they name,
+`ccd-docs-where` (72, now 73) and `docs-branch-fallback` (64, now 65). The counts of W90-M36 and W90-M37 are of
+`docs-branch-fallback-screen`, which fix round 2 did not add to (37 of 37, re-counted in review 4762), so they stand. Review 4762
+re-measured W90-M31 at 6 of 73 (its four named cases, an ancestor case and M38's new case) and W90-M34 at 3 of 65, matching its
+own figure (amended 2026-12-08, review 4762 F5).
 
 ## Later
 

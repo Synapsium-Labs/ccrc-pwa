@@ -5,8 +5,9 @@
 import { CONTINUITY_LANE, laneArmGate } from '../../../shared/lane-arm.js';
 import { laneArmRowViewOf } from '../coord/laneArm.js';
 import type { CoordStore } from '../coord/store.js';
-import { designationFactFrom, identityOf as generationIdentityOf, type DesignationFact } from '../roleOf.js';
+import { designationFactFrom, type DesignationFact } from '../roleOf.js';
 import { effectiveGeneration } from './continuityStore.js';
+import { identityGenerationOf } from './fleetGeneration.js';
 
 /** The designation as this call reads it, or `unmeasured` (a read that throws included). */
 export function designationReadOf(coord: Pick<CoordStore, 'designationRead'>): DesignationFact | 'unmeasured' {
@@ -21,7 +22,7 @@ export function liveGenerationOf(
   const gens = coord.liveGenerations();
   const fact = designationReadOf(coord);
   if (!gens.ok || fact === 'unmeasured') return 'unmeasured' as const;
-  const row = gens.rows.find((g) => g.identity === generationIdentityOf(id, fact));
+  const row = identityGenerationOf(gens.rows, fact, id);
   if (row === undefined) return 'no-generation' as const;
   const live = laneArmRowViewOf(CONTINUITY_LANE, coord.laneArmSetting(CONTINUITY_LANE), (continuityGate ?? laneArmGate)(CONTINUITY_LANE)).live;
   return { row, state: effectiveGeneration(row, live).state };

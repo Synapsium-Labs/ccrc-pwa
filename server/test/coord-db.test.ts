@@ -829,9 +829,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[163] (the stale arm's four partial activity indexes on mail and mail_deliveries, #4434),
     // and MIGRATIONS[164] (work_state_entries and the work-state row, seeded shadow, collaboration section 3),
     // and MIGRATIONS[165] (flow_outcomes.entry and .clientKey, and the flows-engine row, seeded shadow, Kit W15),
-    // and MIGRATIONS[166] (run_tip_seen and the stall-produced row, seeded shadow, collaboration 6.1 A).
-    expect(COORD_SCHEMA_VERSION).toBe(167);
-    expect(MIGRATIONS.length).toBe(167);
+    // and MIGRATIONS[166] (run_tip_seen and the stall-produced row, seeded shadow, collaboration 6.1 A),
+    // and MIGRATIONS[167] (linear_rollout, linear_rollout_shares and linear_migrations.startedBy, the automatic rollout, D-9221).
+    expect(COORD_SCHEMA_VERSION).toBe(168);
+    expect(MIGRATIONS.length).toBe(168);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -862,6 +863,19 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     expect(cols('project_linking')).toContain('autoTickets');
     expect(cols('fleet_pr_tickets')).toEqual(expect.arrayContaining(['project', 'pr', 'ticketId', 'author', 'sessionId', 'lastPhase', 'observedAt', 'rereadAt', 'settledAt']));
     expect(cols('plan_ticket_notes')).toEqual(expect.arrayContaining(['ticketId', 'reviewRunId', 'body', 'queuedAt', 'sentAt', 'givenUpWord', 'givenUpAt']));
+    db.close();
+  });
+
+  it('a fresh file carries the automatic rollout: the two tables, no seeded row, and linear_migrations.startedBy', () => {
+    const db = openCoordDb(dbPathIn(mkTmp('ccrc-coord-')));
+    const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as unknown as { name: string }[]).map((c) => c.name);
+    expect(cols('linear_rollout')).toEqual([
+      'id', 'choice', 'choiceAt', 'choiceBy', 'pilotWorkspaceId', 'pilotTeamKey', 'pilotProject', 'pilotAdoptedAt', 'summaryItemId', 'summarisedAt', 'completedAt',
+    ]);
+    expect(cols('linear_rollout_shares')).toEqual(['workspaceId', 'teamKey', 'open', 'unmarked', 'word', 'attempts', 'retryAt', 'at']);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM linear_rollout').get()).toEqual({ n: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM linear_rollout_shares').get()).toEqual({ n: 0 });
+    expect(cols('linear_migrations')).toContain('startedBy');
     db.close();
   });
 });
@@ -1040,8 +1054,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[163] (the stale arm's activity indexes, #4434),
     // and MIGRATIONS[164] (the work state's table, collaboration section 3),
     // and MIGRATIONS[165] (the flow entry columns and the flows-engine row, Kit W15),
-    // and MIGRATIONS[166] (the tip row and the stall-produced row, collaboration 6.1 A); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(167);
+    // and MIGRATIONS[166] (the tip row and the stall-produced row, collaboration 6.1 A),
+    // and MIGRATIONS[167] (the automatic rollout's two tables and startedBy); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(168);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
