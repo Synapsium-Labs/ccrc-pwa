@@ -51,7 +51,8 @@ export const COMMENT_TEXT = {
   maybeSecond: 'The earlier send may have arrived, so this may be a second comment.',
   checkAgain: 'Check again',
   draftSection: 'Kept from before: this comment goes to the section chosen then. You can change it.',
-  draftTwin: 'Kept from before: more than one section of this version reads the same as the one chosen then. Check that this is the section you mean.',
+  // True of both states the mark is kept in (review 5530 F1): two sections still reading the same, and a later commit that left one.
+  draftTwin: 'Kept from before: this section was a guess, because more than one section read the same as the one chosen then. Check that this is the section you mean.',
   unkept: 'This tab cannot keep your text, so it is lost if the composer closes.',
 } as const;
 
@@ -70,6 +71,10 @@ export interface CommentOfferInput {
   readonly sectionTakesComments: boolean;
 }
 
+/** The offer's own path test: a path ending in lowercase `.md`. `x.markdown` and `X.MD` are Markdown by class and never offered.
+ *  The one copy of this rule: the desk head's loading sentence asks it too (review 5530 F5). */
+export const commentPathOffered = (path: string): boolean => path.endsWith('.md');
+
 /** Is the Comment action offered? Only on a project's Markdown file the reader renders whole, in a section that takes section
  *  comments: not a docs-folder page (an outside folder has no git version), not a programme ledger or task note (N16), not a
  *  file that did not open, not another type (HTML, PDF, an image), not a text above the render gate (the reader then reads
@@ -77,7 +82,7 @@ export interface CommentOfferInput {
  *  reaches the head that asks. */
 export function commentOffer(d: CommentOfferInput): { readonly offered: boolean } {
   return {
-    offered: d.place === 'project' && d.sectionTakesComments && d.fileOk && d.path.endsWith('.md')
+    offered: d.place === 'project' && d.sectionTakesComments && d.fileOk && commentPathOffered(d.path)
       && d.bytes <= DOCS_RENDER_GATE_BYTES && d.body === 'reader',
   };
 }

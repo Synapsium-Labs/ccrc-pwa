@@ -160,8 +160,9 @@ it('a late font moves an icon out of the drawer title’s way without resizing t
 });
 
 // The give-way's watch, pinned before one hook serves both width probes (x6-fu-head-probe-hook-shared, review 4866 F8). Its
-// ResizeObserver compares the row's contentRect width; its MutationObserver watches the row's own children only (childList, no subtree)
-// and ignores a change made only of the give-way's own icons. A probe is counted by its reads of the title's box, `fits`' one read.
+// ResizeObserver compares the row's contentRect width; its MutationObserver watches the row's own children only (childList, no subtree).
+// The give-way's own icon moves start nothing because the hook takes its probe's own records back, not by a filter (review 5530 F6).
+// A probe is counted by its reads of the title's box, `fits`' one read.
 describe("the drawer's give-way watch, pinned before one hook serves both probes (x6-fu-head-probe-hook-shared)", () => {
   type Resized = (entries: { readonly contentRect: { readonly width: number } }[]) => void;
   let resized: Resized | null = null;
@@ -235,6 +236,28 @@ describe("the drawer's give-way watch, pinned before one hook serves both probes
     await tick();
     expect(m.reads(), 'no read after the probe settled').toBe(settled);
     expect(settled, 'one probe: a read for each count it tried').toBeLessThanOrEqual(all + 3);
+  });
+
+  // Review 5530 F6: the give-way's own moves are taken back by the shared hook after its probe, so the watch needs no filter of its
+  // own icons; and an icon replaced outside a probe is a real change of the row, which starts one probe, and then it settles.
+  it('(h) an icon replaced outside a probe starts one probe, and the row settles', async () => {
+    const m = measure();
+    mount();
+    resize(300);
+    await tick();
+    const original = icons()[0]!;
+    const clone = original.cloneNode(true) as Element;
+    const before = m.reads();
+    act(() => { original.replaceWith(clone); });
+    await tick();
+    expect(m.reads(), 'one probe for the replaced icon').toBe(before + 1);
+    // Put React's own node back: a second change of the row, a second probe.
+    act(() => { clone.replaceWith(original); });
+    await tick();
+    expect(m.reads(), 'one probe for putting it back').toBe(before + 2);
+    await tick();
+    await tick();
+    expect(m.reads(), 'settled: no read after the probes').toBe(before + 2);
   });
 
   it('(g) a change below the row\'s children starts none: the title\'s own content', async () => {

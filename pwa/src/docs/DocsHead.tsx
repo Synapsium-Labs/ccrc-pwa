@@ -39,6 +39,7 @@ import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
 import { artifactPageKey, useArtifactPageStay } from './artifact/useArtifacts';
 import { DocCommentsMount } from './comments/DocComments';
+import { commentPathOffered } from './comments/commentWords';
 import { drawerFold, drawerLineTwo, type DrawerLineTwo, type DrawerTruthFacts } from './docsDrawerPolicy';
 import { DrawerBarLead, DrawerBarTail, useDrawerBar } from './drawerBar';
 import {
@@ -1643,11 +1644,15 @@ function DeskPageDetails(p: {
   const { open } = p.toggle;
   // The panel says why it holds no Print and no Comment (wave 91): one sentence, drawn only while open, chosen from positive evidence
   // only (reviews 4775 F1, 4798 F1, 4822 F1, F2, F3, F4, F8). A document read by range may still print by parts, so the sentence names
-  // Print only where none is drawn. Comment is named only where the page would offer it: Markdown in a section that takes comments.
-  // That is asked of the page's own section (`page.section`), because a slot that is not yet read carries no pin; the pin the Comment
-  // mount asks (`DocCommentsMount`) is built from that same page section, so the two agree wherever both exist.
+  // Print only where none is drawn. Comment is named only where what is known before the file opens passes the offer's own tests:
+  // Markdown, in a section that takes comments, at a path the offer takes (`commentPathOffered`, review 5530 F5). The section is asked
+  // of the page's own section (`page.section`), because a slot that is not yet read carries no pin; the pin the Comment mount asks
+  // (`DocCommentsMount`) is built from that same page section, so the two agree wherever both exist. The offer's other tests, the
+  // size, the view (the reader's render, not plain or raw) and the encoding, cannot be known while the file loads, so a loading file
+  // that fails one of them is still told Comment will appear; the sentence goes when the file opens.
   const cls = contentClass(page.path);
-  const note = deskDetailsNoteFor(p.file, cls, printed, cls === 'markdown' && docSectionTakesComments(page.section));
+  const note = deskDetailsNoteFor(p.file, cls, printed,
+    cls === 'markdown' && docSectionTakesComments(page.section) && commentPathOffered(page.path));
   // Closed, the panel draws nothing and asks nothing (fix round 2): View on GitHub, Print, the Layout row, the sentence and the artifact
   // list mount only while it is open, so no pin, Tab or request meets them in a closed panel. The comment root stays mounted, hidden:
   // it asks nothing until the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
@@ -2088,13 +2093,12 @@ function useDrawerGiveWay(ref: RefObject<HTMLDivElement | null>, active: boolean
   return active ? moved : 0;
 }
 
-/** The drawer give-way's own icons: its own moves, which start no probe. */
-const giveWayOwn = (n: Node): boolean => n instanceof Element && n.matches('.docs-share, .docs-export, .docs-reader-mode, .docs-tool');
-
-/** The give-way's watch (`useDrawerGiveWay`): the row's own children, joining or leaving, unless every one is the give-way's own icon. */
+/** The give-way's watch (`useDrawerGiveWay`): any of the row's own children joining or leaving. The give-way's own icon moves start
+ *  nothing because the shared hook takes a probe's own records back (`takeRecords`); an icon replaced outside a probe is a real change
+ *  of the row and starts one (review 5530 F6: the filter of the give-way's own icons that stood here is gone). */
 const GIVE_WAY_WATCH: ProbeWatch = {
   init: { childList: true },
-  starts: (records) => records.some((r) => ![...r.addedNodes, ...r.removedNodes].every(giveWayOwn)),
+  starts: (records) => records.length > 0,
 };
 
 /** The compact panel's tail, after the crumbs and the truth line: the links (GitHub, Open in browser, Open committed version),

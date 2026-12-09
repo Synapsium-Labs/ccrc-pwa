@@ -226,8 +226,10 @@ describe('request ids, draft keys and drafts', () => {
     expect(COMMENT_TEXT.draftSection).toBe('Kept from before: this comment goes to the section chosen then. You can change it.');
   });
   it('says, when more than one section reads the same, that the person should check the section, never that it is the one chosen then', () => {
+    // True whether two sections still read the same or a later commit left one (review 5530 F1: the mark is kept until a pick).
     expect(COMMENT_TEXT.draftTwin).toBe(
-      'Kept from before: more than one section of this version reads the same as the one chosen then. Check that this is the section you mean.');
+      'Kept from before: this section was a guess, because more than one section read the same as the one chosen then. '
+      + 'Check that this is the section you mean.');
     expect(COMMENT_TEXT.draftTwin).not.toContain('goes to the section chosen then');
   });
   it('reads a saved draft only when it is well formed, field by field', () => {

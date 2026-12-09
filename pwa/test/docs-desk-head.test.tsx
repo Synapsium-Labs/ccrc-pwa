@@ -545,21 +545,27 @@ describe("the desk row's probe watch, pinned before one hook serves both probes 
     const view = render(<DocsHead page={page} visit={visit} tree={treeOk()} exportBody={null} />);
     probe(800);
     await tick();
+    // One probe's reads, measured: a width change starts exactly one (review 5530 F8: each change below must cost that, no more).
+    const start = layout.reads();
+    probe(801);
+    await tick();
+    const one = layout.reads() - start;
+    expect(one, 'CONTROL: a probe reads the crumbs\' box').toBeGreaterThan(0);
     const before = layout.reads();
     // Same row, a different tree: the GitHub action becomes its refusal, whose words differ.
     view.rerender(<DocsHead page={page} visit={visit} tree={{ ...treeOk(), github: { state: 'none' } }} exportBody={null} />);
     await tick();
-    expect(layout.reads()).toBeGreaterThan(before);
+    expect(layout.reads() - before, 'one probe, never a second').toBe(one);
     // A text change in an action of the row, outside the crumbs, is one too (characterData is watched).
     const settled = layout.reads();
     const text = document.createTextNode('a');
     row().querySelector('.docs-actions')!.append(text);
     await tick();
     const afterAdd = layout.reads();
-    expect(afterAdd, 'a node added to the actions').toBeGreaterThan(settled);
+    expect(afterAdd - settled, 'a node added to the actions: one probe').toBe(one);
     act(() => { text.data = 'b'; });
     await tick();
-    expect(layout.reads(), 'character data in the row').toBeGreaterThan(afterAdd);
+    expect(layout.reads() - afterAdd, 'character data in the row: one probe').toBe(one);
   });
 
   it('(c) Open in browser leaving the row at stage 3 is the stage\'s own move: it starts no other probe (no loop)', async () => {
@@ -663,6 +669,23 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
       fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more }));
       return head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
     };
+    // Review 5530 F5: while the file loads, Comment is promised only where the path passes the offer's own path test (a
+    // lowercase `.md`). `x.markdown` and `X.MD` are Markdown by class, but the offer never draws Comment on them.
+    it.each([
+      ['x.md', DESK_DETAILS_TEXT.opening],
+      ['x.markdown', null],
+      ['X.MD', null],
+    ])('%s still loading: the open panel says the opening sentence only where Comment will be offered', (name, words) => {
+      atWidth(1280);
+      render(<DocsHead page={pageAt(`/docs/demo/specs/${name}`)} visit={visitWith({ s: 'loading', pin: PIN_A } as DocsVisit['file'])}
+        tree={treeOk()} exportBody={null} />);
+      const panel = openPanel();
+      if (words === null) {
+        for (const w of Object.values(DESK_DETAILS_TEXT)) expect(within(panel).queryByText(w), w).toBeNull();
+      } else {
+        expect(within(panel).getByText(words)).toBeTruthy();
+      }
+    });
     it.each([
       ['still loading', { s: 'loading', pin: PIN_A } as DocsVisit['file'], DESK_DETAILS_TEXT.opening],
       ['failed', { s: 'failed', pin: PIN_A, body: { failure: 'not-found' } } as unknown as DocsVisit['file'], DESK_DETAILS_TEXT.failed],
