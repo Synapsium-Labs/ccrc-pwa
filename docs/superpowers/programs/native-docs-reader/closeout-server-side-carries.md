@@ -2,7 +2,8 @@
 
 The task note for wave 119 of the native Docs reader programme, for the coordinator to fold into the ledger. It closes four
 carried follow-ups that live on the server: a missing `/assets` path, the ledger scan's link targets, three page memory
-follow-ups, and the reach census's blind spot. Base: `main` at `470d585bd1`. Each fixed point is its own commit, except
+follow-ups, and the reach census's blind spot, which lands in its own pull request (point 4). Base: the branch's merge
+base with `main`, `7c5b94d84e`. Each fixed point is its own commit, except
 points 3b and 3c, which share one commit because they touch the same two files.
 
 ## The findings, measured on `main` first
@@ -25,13 +26,16 @@ points 3b and 3c, which share one commit because they touch the same two files.
   - `pwaNotFound` sends it. `server.ts` now registers `app.setNotFoundHandler(pwaNotFound)`, which is net five lines
     fewer.
 - **Red first.** `server/test/pwa-static-cache.test.ts` gained these cases:
-  - five missing asset paths, among them a query string and a nested path;
+  - five missing asset paths: a script, a stylesheet, the script with a query string, the folder with a trailing slash
+    and the folder itself;
   - a present asset, the console's own routes, and paths that only look like `/assets`;
   - `/api` and a `POST`;
   - sixteen rows of `pwaNotFoundAnswer`;
   - a source pin that `server.ts` registers one not-found handler and that it is `pwaNotFound`.
 
-  Before the fix, 11 of 58 cases failed. Now all 58 pass.
+  With the `/assets` arm of the decision removed, 10 of those 58 cases fail: the five paths through the server and five
+  rows of the decider. After the review, two more cases go through the server: `HEAD` for a missing asset is a 404, and
+  `/assets.json` keeps the shell. Now all 60 pass.
 - **The precache hole, and how it was checked.** The service worker precaches the build's assets (`globPatterns` in
   `pwa/vite.config.ts`). I read workbox-precaching 7.4.1, the version in the lock file:
   - Its install refuses any response with a status of 400 or more (`PrecacheStrategy`, the
@@ -61,11 +65,17 @@ points 3b and 3c, which share one commit because they touch the same two files.
     under the asset's URL.
   - **The runtime rule for listed libraries:** a 404, not cached. Before, an HTML page, which the rule already refused
     to cache.
-  - **The reader, Mermaid and PDF frames' chunks, and the Markdown worker's script:** a 404, so the frame or worker
-    fails to load, as it did on the HTML before, but with an honest status.
+  - **The reader, Mermaid and PDF frames' chunks, and the scripts of the Markdown worker, the highlight worker and the
+    mockup memory-port worker:** a 404, so the frame or worker fails to load, as it did on the HTML before, but with an
+    honest status. (The PDF worker is not a caller: it is built from a blob address.)
   - **Fonts and stylesheets:** a 404 in place of an HTML body.
   - **The browser test harness** (`pwa/browser/app.ts`, its `serveDist`): it still answers `index.html` for any
     missing path. It is test infrastructure and was left as it is.
+
+  The comment above the listed-library rule in `pwa/vite.config.ts` now says the server answers a missing `/assets`
+  address with a 404 and that the rule's script check stays as a guard. In `pwaStatic.ts`, the review-page filter's
+  comment now says a refused spelling under `/assets/` gets the 404 and any other the shell, never the page; and the file's
+  reason line in the `fastify-l4` rings data names its not-found handler. All three are words only.
 
   An HTML page sent for an asset was never cached long by the browser: the shell carries `no-cache`
   (`PWA_SHELL_CACHE`), and only a real asset gets the year-long `immutable` header.
@@ -75,9 +85,10 @@ points 3b and 3c, which share one commit because they touch the same two files.
 - **The fix.**
   - `LedgerScanOptions` gains a required `targetMax`, and the programme set passes the path gate's own figure,
     `DOCS_PATH_MAX_BYTES` (1 024). No new figure.
-  - In the link pass, a target longer than `targetMax` as written is skipped by its length alone. No character of it
-    is read, it never reaches `resolveDocRef`, and it uses up no part of the reference cap (`maxRefs`, 5 000). So a
-    ledger full of overlong links can no longer push a real link past the cap.
+  - In the link pass, a target longer than `targetMax` as written is skipped by its length alone. The passes before it
+    still count its characters, but it is never sliced, cleaned or resolved (it never reaches `resolveDocRef`), and it
+    uses up no part of the reference cap (`maxRefs`, 5 000). So a ledger full of overlong links can no longer push a
+    real link past the cap.
 - **Red first.** 7 cases failed with the scanner ignoring the option, all 7 new:
   - 6 in `server/test/docs-ledger-scan.test.ts`: exactly the cap versus one over, with a small cap and at 1 024 and
     1 025; neighbours still counted; overlong links not using up `maxRefs`; 5 001 overlong lines then one real link;
@@ -89,7 +100,8 @@ points 3b and 3c, which share one commit because they touch the same two files.
 - **A known edge, kept.** The cap measures the target as written. A target over 1 024 characters is no longer counted,
   even when the path the gate reads is shorter. That can happen with a long fragment, percent escapes, or a long
   `../` prefix around a near-limit path. Such a link is not a reference the console could have opened in a sane ledger,
-  and the cap's whole point is to stop reading early.
+  and the cap's whole point is to stop reading early. D-9505 and the scanner's comments say this cost in those words;
+  the programme documents design holds no such rule and is not changed.
 
 ## Point 3: page memory follow-ups
 
@@ -102,6 +114,13 @@ points 3b and 3c, which share one commit because they touch the same two files.
   owner", checks every file of the four source roots. The only file whose code, comments aside, spells
   `.includes(SECRET_MASK_TOO_LARGE)` is the owner. A control case on planted text shows that a copy is named and that a
   comment or an import is not. **Red first:** 1 case failed, naming `probeDoor.ts`.
+- **The mutation sets file.** Moving the check left mutant A11 of the probe door's `gradeAnswers` set
+  (`server/test/sim/probeDoorSets.ts`) with text that no longer occurs in the module, which the mutation floors suite
+  refuses. A11 now replaces the one line `const hasPlaceholder = hasSecretMaskNotice;` with a check that reads the
+  ordinary notice only, so it still means "the too-large placeholder not read"; no mutant was dropped and no floor
+  changed. The set passes with every mutant killed. That file is held by another session,
+  which was not asked before the line was committed; asked after the review, it agreed to the exact diff before the next
+  push.
 - **Not a copy.** The console's session store checks one notice only. That is a different check, and it stays.
 
 ### 3b. The folder list on the read lane
@@ -152,6 +171,16 @@ points 3b and 3c, which share one commit because they touch the same two files.
 - **A small edge, kept.** At the cap, a new page's batch whose value looks like a secret is answered `not-accepted`, not
   `looks-secret`. A key that looks like a secret still gets its own keyless row. Both answers keep nothing; only the
   sentence differs, and only on a box that holds 4 096 pages.
+- **The cap's two wiring links, pinned after the review.** The write door hands the policy `pages: deps.pageCount()`, and
+  the composition binds `pageCount` to the store's own count. Two cases in `server/test/page-memory-routes.test.ts` hold
+  them:
+  - through the door's deps, with the count at the cap: a set on a page with no row is answered `not-accepted`, the
+    verdict the door hands the store lands nothing and no row is made, and a set on a page that has a row lands;
+  - through the real composition, with 4 096 rows made in the store: the same two answers.
+
+  Replacing `pages: deps.pageCount()` with `pages: 0` turns both cases red; binding `pageCount: () => 0` in the composition
+  turns the second red. The door hands every verdict to the store, a refused one included, and the store writes nothing
+  for it, so the first case checks what was handed over rather than that nothing was.
 - **The authors' page** (`docs/conventions/interactive-pages.md`) is in another worker's area. That worker agreed to the
   exact diff first, and I applied it as sent:
   - the whole-console limit reads "64 MB, and at most 4 096 pages";
@@ -161,69 +190,39 @@ points 3b and 3c, which share one commit because they touch the same two files.
 
 ## Point 4: the reach census sees a docs read joined from the repository root
 
-- **Where it landed.** It was built here as commit `bfac50c733`, then taken out of this pull request by the coordinator's
-  ruling, because the review judge takes the census test as a rules file, and a pull request that changes one may change
-  nothing else. This pull request restores the census test to `main`'s bytes in a commit of its own, and the change lands
-  byte for byte from `bfac50c733` in its own pull request (wave 120). The ticket stays open until that pull request merges.
-  The measurements below are of that commit. The census pull request's review then narrowed the stated form (below): a
-  read or a helper call must sit inside a test case or a hook of the measured block, because the block's own body runs on
-  an ordinary run, and a block must end at its exact closer. The lab case's comment here says the narrowed form; its read
-  is in a `beforeAll` hook, so it stays admitted.
-- **The fix.** `server/test/ci-reach-census.test.ts`:
-  - It scans text as well as files (`targetsOfText`), so planted cases need no files on disk. The existing scan is
-    unchanged: the 14 cases that passed before still pass.
-  - A new arm, `rootJoinedReads`, finds a file's root bindings and every `path.join` or `path.resolve` on them. A root
-    binding is a top-level `const NAME = path.resolve(<this file's directory>, …)` that lands inside the repository.
-  - For the browser leg's files, a root-joined read that is not in the stated measured form is judged like any other
-    read the leg makes.
-- **The stated form for a read behind the measure switch**, written as the census's rule:
-  - The file imports `MEASURE` from `./measurement`.
-  - The read sits inside a top-level `describe.runIf(MEASURE)(` block, or inside a top-level, unexported helper.
-  - If it is in a helper, every use of that helper is a call inside such a block, and there is at least one.
-
-  No CI leg sets `CCRC_MEASURE`.
-- **Guarding the guard.** A case checks that the arm sees the lab pages browser case's read of `docs/` and admits it in
-  that form. Planted cases pin these:
-  - a read at import time is an offender;
-  - a read inside the block is admitted;
-  - a helper called only inside the block is admitted, and the same helper called once at the top level is an offender;
-  - a helper never called, or used without a call, is an offender;
-  - no `MEASURE` import, or one from elsewhere, makes it an offender;
-  - a read that resolves under `pwa/src/docs` is not a read of `docs/`.
-
-  **Red without the arm:** 4 of 21 fail.
-- **The lab case's comment** now says the census sees its read and admits it only in the measured form. That comment
-  stays in this pull request, and it is true once the census pull request is on `main`; the coordinator lands that one
-  first.
-- **What a person runs.** The brief expected this point to change a file of CI's own pipeline, which would make the
-  pull request run the whole suite. It does not: the census is a server test, and nothing under `.github/` changed. So
-  the pull request gets the fast run, and the merge queue runs the whole suite as always.
-- **Strictness, kept.** A helper's name counts wherever it appears, comments included, so a comment naming the helper
-  outside the block turns the census red. The arm also judges every root-joined target, not only `docs/`. Today no other
-  read is flagged.
+- **Where it landed.** The census change lands in its own pull request, #4578. It was built here as commit `bfac50c733`
+  and taken out of this pull request by the coordinator's ruling, because the review judge takes the census test as a
+  rules file, which a pull request must change alone. This pull request restores the census test to `main`'s bytes in a
+  commit of its own. The rule, its cases and their measurements are that pull request's, and the ticket stays open until
+  it merges.
+- **The lab case's comment** stays here. It says the census sees the lab read and admits it only inside a test case or a
+  hook of the measured block; the read is in a `beforeAll` hook. It is true once #4578 is on `main`, which the coordinator
+  lands first.
 
 ## Tests run
 
 All runs used the test slice with two workers or one, one file or a small set at a time, in the foreground. Counts:
 
-- **Point 1:** `pwa-static-cache` passes 58 of 58.
-- **Points 1, 2 and 4 together:** 391 of 391 across the static files, ledger scan, programme set and reach census files.
-- **Point 3:** 357 of 357 across the three continuity probe files, the five page memory files, the folder routes file and
-  the read index file.
-- **The `fastify-l4` rings file:** 5 of 5.
-- **Typecheck:** the server typecheck is clean.
-- **Whole-tree guards:** anchors, citations, growth check and caps, ownership, deviation refs, the box-token census, OSS
-  metadata, the `ccd` context map and `dtbd` pass, 306 with 3 skipped.
-- **The test-files typecheck guard:** it was killed twice by the shared test slice's memory cap. Other sessions' runs held
-  about 9 of its 12 GB. See the wave-done for its final word.
+- **First round:** the static files 58 of 58; the static files, ledger scan, programme set and reach census files
+  together 391 of 391; the three continuity probe files, the five page memory files, the folder routes file and the read
+  index file 357 of 357; the `fastify-l4` rings file 5 of 5; the server typecheck clean; the whole-tree guards (anchors,
+  citations, growth check and caps, ownership, deviation refs, the box-token census, OSS metadata, the `ccd` context map
+  and `dtbd`) 306 with 3 skipped.
+- **After the review, each file alone:** `pwa-static-cache` 60 of 60; `page-memory-routes` 30 of 30;
+  `page-memory-batch` 103 of 103; `page-memory-store` 35 of 35; `docs-ledger-scan` 182 of 182; `docs-programme-set`
+  130 of 130; `single-definition/page-memory` 7 of 7; the `fastify-l4` rings file 5 of 5; the mutation floors' probe door
+  sets every mutant killed.
 
 ## For the ledger
 
 - **D-9504** (interactive pages plan): the box-wide page row cap, `PAGE_MEMORY_MAX_PAGES` = 4 096, refused
   `not-accepted`. A Clear keeps its row, so nothing frees a place yet. The freeing design is ticket
   `x5-later-pages-free-cleared-rows`.
-- **D-9505** (programme documents plan): a link target longer than the path gate's figure is skipped by the ledger scan
-  before it is read, and counts toward no cap.
+- **D-9505** (programme documents plan): a link target longer than the path gate's figure, as written, is dropped by the
+  ledger scan before it is sliced, cleaned or resolved, and counts toward no cap, even when it would resolve to a path the
+  gate admits: a deliberate cost.
+- **The interactive pages plan** is held by another session. It agreed to the exact entry text of D-9504 before the
+  commit that adds it, and the merge of `main` keeps that text byte for byte after the entry `main` added.
 - **The design's dated clause** on the interactive pages design's "The whole box" limit row: the cap, its word and the
   catch. It is written after the coordinator's mail that the pull request holding that file has merged.
 - **A slip in my own routing:** the first launch of point 4's implementer named no model. I stopped it before it made
