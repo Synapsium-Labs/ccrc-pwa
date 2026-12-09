@@ -88,6 +88,9 @@ then is the front page rewritten.*
   endpoint) are not part of the sign-in story and stay in "Also in the box". The manual keeps its engineering
   description, as D8 says.
 - **No plan type is named** (owner, 2026-12-09): no copy says which Claude plan a person uses.
+- **No capability is reduced** (owner, 2026-12-09: "there should be NO reduction in any overlord capabilities, even
+  if we don't mention everything it can do"). Leaving a feature out of the README changes only the words: no code,
+  command, flag or behaviour changes, the manual keeps describing all of it, and no test that pins it is loosened.
 - **Comparisons** use one form only: "as of <month year> we found no other tool that …". The README names no other
   product.
 - The clone address is `https://github.com/Synapsium-Labs/overlord.git`, in the new README and in the manual's own
@@ -256,6 +259,7 @@ The owner ruled D1, D2 and D8 on 2026-12-09 and approved the spec with D3 to D7 
 - "Overlord ADE" only as the H1, and the clone address fixed.
 - The sign-in line keeps "the real", and the sign-in story names login lanes only; token lanes go unmentioned
   (owner, 2026-12-09).
+- No capability is reduced; the README may leave a feature unmentioned, never removed (owner, 2026-12-09).
 - The copy names no plan type: Overlord is self-hosted and runs unmodified Claude Code under the person's own
   sign-in (owner, 2026-12-09).
 - The repository description: "Overlord: built for agentic work that takes days, weeks or months. Self-hosted, and
