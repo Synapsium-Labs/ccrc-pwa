@@ -432,15 +432,31 @@ describe('reader mode: the container, the sheets and the frame (XR1.2)', () => {
 });
 
 describe('focus: the wrap around the frame (XR1.2)', () => {
-  /** Presses `key` until the console's active element is not the reader's iframe (at most `cap` presses): the press that left the
-   *  frame. Returns how many presses it took. */
+  /** Presses `key` until the focus has left the reader's iframe (at most `cap` presses): the press that left the frame. Returns
+   *  how many presses it took. */
   async function leaveFrame(page: Page, key: string, cap = 40): Promise<number> {
+    const frame = await frameOf(page);
     for (let n = 1; n <= cap; n += 1) {
       await page.keyboard.press(key);
-      const inFrame = await page.evaluate(() => document.activeElement === document.querySelector('.docs-reader iframe'));
-      if (!inFrame) return n;
+      if (await settledFocus(page, frame) === 'out') return n;
     }
     return cap;
+  }
+  /** Where the focus is once it has settled after a key press: `in` the frame (its document has the focus) or `out` of it (the
+   *  console's active element is not the iframe). Not read straight after the press (wave 123): the press that leaves the frame
+   *  blurs the frame's document at once, but the console's document is handed the focus 3 to 101 ms later (measured in 30 runs),
+   *  and a read in that gap saw the iframe in 2 of them, so the helper pressed again, past Exit to the turn control. The bound is
+   *  that slowest hand-back many times over. */
+  async function settledFocus(page: Page, frame: Frame, ms = 10_000): Promise<'in' | 'out'> {
+    const until = Date.now() + ms;
+    for (;;) {
+      if (await page.evaluate(() => document.activeElement !== document.querySelector('.docs-reader iframe'))) return 'out';
+      if (await frame.evaluate(() => document.hasFocus())) return 'in';
+      if (Date.now() > until) {
+        throw new Error(`the focus settled neither in the frame nor out of it within ${ms} ms: the console's active element is the iframe, and the frame's document has no focus`);
+      }
+      await page.waitForTimeout(20);
+    }
   }
   const activeOf = (page: Page): Promise<{ cls: string; tag: string; inFrame: boolean }> => page.evaluate(() => {
     const a = document.activeElement;
