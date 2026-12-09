@@ -1401,6 +1401,33 @@ it('the version reader and pinned controls are hittable at the end at 360×844: 
   }, { height: 844, tree: FRESH_TREE, links: [VERSION_LINK] });
 }, T);
 
+// The open Page details panel is held to the body the rest stop shows, at both stops, so its words stay reachable on a short
+// window (D-9286's cap). Pinned by figure before the cap's height came from the Sheet (wave 122, ticket
+// `x6-fu-drawer-details-cap-rest-height`): the panel's maximum equals the Sheet body's height at rest.
+for (const { width, height } of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  it(`the open Page details panel is capped at the rest stop's body height, at rest and expanded, ${width}×${height}`, async () => {
+    await withSession({ width, skin: REFINED, theme: 'light' }, async ({ page }) => {
+      await openDrawer(page, refLink(page));
+      await waitStop(page, 'rest');
+      await page.locator(`${FIRST_LINE} .docs-title`).click();
+      const details = page.locator(`${PANEL} .docs-more-panel:not([hidden])`);
+      await details.waitFor({ timeout: 15_000 });
+      const read = (): Promise<{ cap: number; body: number }> => details.evaluate((el) => ({
+        cap: parseFloat(getComputedStyle(el).maxBlockSize),
+        body: el.closest<HTMLElement>('.sheet-body')!.clientHeight,
+      }));
+      const atRest = await read();
+      expect(atRest.cap, 'the cap is a length').toBeGreaterThan(0);
+      expect(Math.abs(atRest.cap - atRest.body), `at rest the cap (${atRest.cap}) is the body's height (${atRest.body})`).toBeLessThanOrEqual(1);
+      await control(page, DRAWER_EXPAND).click();
+      await waitStop(page, 'expanded');
+      const expanded = await read();
+      expect(expanded.body, 'the expanded body is taller').toBeGreaterThan(atRest.body);
+      expect(expanded.cap, 'expanded, the cap is still the rest stop\'s body height').toBeCloseTo(atRest.cap, 0);
+    }, { height });
+  }, T);
+}
+
 interface Wordy { readonly name: string; readonly tree: DocsTreeOk; readonly link?: Link; readonly fact: string }
 const WORDY: readonly Wordy[] = [
   { name: 'a draft', tree: WORDY_DRAFT, fact: '.docs-truth-source' },
