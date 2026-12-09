@@ -75,8 +75,12 @@ export const LISTED_FILES: readonly ListedFile[] = [
   },
 ];
 
+/** The two CDN hosts a page may write (design §3.2), jsDelivr's npm path and unpkg's, and the listed names after them: one
+ *  copy, which the file and the directory patterns below both read (closeout wave 115, review 5527's F12). */
+const CDN_PREFIX = String.raw`^https:\/\/(?:cdn\.jsdelivr\.net\/npm|unpkg\.com)\/(chart\.js|three|d3|mermaid)@(\d+\.\d+\.\d+)\/`;
+
 /** The two CDN spellings a page may write (design §3.2): jsDelivr's and unpkg's, `https` only. */
-const CDN_ADDRESS = /^https:\/\/(?:cdn\.jsdelivr\.net\/npm|unpkg\.com)\/(chart\.js|three|d3|mermaid)@(\d+\.\d+\.\d+)\/([A-Za-z0-9._/-]+)$/;
+const CDN_ADDRESS = new RegExp(String.raw`${CDN_PREFIX}([A-Za-z0-9._/-]+)$`);
 
 /** The listed file an address names, or null. Only the exact address answers: `https`, the jsDelivr or unpkg host, the
  *  listed name at the listed version (no range, no tag), and one of the row's spellings, with no query, no fragment and
@@ -97,7 +101,7 @@ export interface ListedRelease {
 }
 
 /** The two CDN spellings of a directory: a listed name at an exact version, then a path that ends in `/` (possibly empty). */
-const CDN_DIRECTORY = /^https:\/\/(?:cdn\.jsdelivr\.net\/npm|unpkg\.com)\/(chart\.js|three|d3|mermaid)@(\d+\.\d+\.\d+)\/((?:[A-Za-z0-9._-]+\/)*)$/;
+const CDN_DIRECTORY = new RegExp(String.raw`${CDN_PREFIX}((?:[A-Za-z0-9._-]+\/)*)$`);
 
 /** The listed release a directory address belongs to, or null (LIB.2's prefix form, design §3.2: `"three/addons/":
  *  "https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/"`). It answers only when some listed file's spelling lies under

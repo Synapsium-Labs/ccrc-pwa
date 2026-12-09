@@ -25,6 +25,8 @@ The Docs reader shows an HTML page in a frame of its own, with scripts off. Its 
     image, or a file that is not in the page's commit;
   - an entry starts with `/`, holds a `\` or a space inside it, or climbs with `../` out of the docs sections;
   - an entry is an address but not an `https` one (`data:`, `blob:`, `http:`, `javascript:`), or is a fragment (`#…`);
+  - an entry is an `https:` address that does not name a host right after `https://`, such as `https:///lib.js` or
+    `https:lib.js`;
   - its text is not JSON, it has no `imports` object, or it has any top-level key but `imports` and `integrity`, a `scopes`
     key included;
   - its `integrity` is not an object whose values are all strings;

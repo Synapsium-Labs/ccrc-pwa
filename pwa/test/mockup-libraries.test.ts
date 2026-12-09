@@ -10,8 +10,9 @@ import { PAGE_MEMORY_NOT_HELD } from '../../shared/refusal';
 import { PAGE_MEMORY_WHY } from '../../shared/pageMemory';
 import { MOCKUP_TEXT, fillSentence } from '../src/docs/docsText';
 import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
-import { LISTED_FILES, listedFileOf, type ListedFile, type ListedLibrary } from '../src/docs/mockup/libraries';
+import { LISTED_FILES, listedDirectoryOf, listedFileOf, type ListedFile, type ListedLibrary } from '../src/docs/mockup/libraries';
 import { listedDigest, loadListedFile } from '../src/docs/mockup/libraryAssets';
+import { readImportMap } from '../src/docs/mockup/modules';
 import { refusedSentence } from '../src/docs/mockup/memoryWords';
 
 const root = path.join(import.meta.dirname, '..');
@@ -101,6 +102,33 @@ describe('LIB.1: the list and its digests', () => {
       'https://cdn.jsdelivr.net/npm/three@^0.185.1/build/three.module.js',
       ' https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js',
     ]) expect(listedFileOf(miss), miss).toBeNull();
+  });
+
+  // Closeout wave 115 (C1): the only wrong-host case above is the suffix trap, so a third host added to the matcher's host group
+  // left every case green. A real CDN host that is not jsDelivr or unpkg answers null for the same listed paths.
+  // The host set (closeout wave 115; review 5527's F12): it goes red when a host joins the matcher, for each of the hosts it
+  // names; a host it does not name is not tried. The file and the directory patterns read one host group, so both are held.
+  it('host set: a listed path or directory at five other CDN hosts, another path at jsDelivr or a suffix trap answers null, at unpkg a row', () => {
+    for (const host of ['https://esm.sh/', 'https://cdnjs.cloudflare.com/ajax/libs/', 'https://cdn.skypack.dev/', 'https://esm.run/',
+      'https://cdn.jsdelivr.net/gh/', 'https://fastly.jsdelivr.net/npm/', 'https://unpkg.com.example.org/']) {
+      expect(listedDirectoryOf(`${host}three@0.185.1/examples/jsm/`), host).toBeNull();
+    }
+    expect(listedDirectoryOf('https://unpkg.com/three@0.185.1/examples/jsm/')).not.toBeNull();
+    const tails = [
+      'three@0.185.1/build/three.module.js',
+      'three@0.185.1/build/three.module.min.js',
+      'chart.js@4.6.1/dist/chart.umd.min.js',
+      'd3@7.9.2/dist/d3.js',
+      'mermaid@12.1.0/dist/mermaid.esm.min.mjs',
+    ];
+    for (const tail of tails) {
+      // An accepted host answers a row for each path, so a null below is the host's doing alone.
+      expect(listedFileOf(`https://unpkg.com/${tail}`), tail).not.toBeNull();
+      for (const host of ['https://esm.sh/', 'https://cdnjs.cloudflare.com/ajax/libs/', 'https://cdn.skypack.dev/', 'https://esm.run/',
+        'https://cdn.jsdelivr.net/gh/', 'https://fastly.jsdelivr.net/npm/', 'https://unpkg.com.example.org/']) {
+        expect(listedFileOf(`${host}${tail}`), `${host}${tail}`).toBeNull();
+      }
+    }
   });
 
   it('classic texts: the two classic rows are written inline, so neither can close or comment out its script element', () => {
@@ -231,6 +259,36 @@ describe('LIB.5: the notices', () => {
       expect(holding[0]!.body.includes(`\n${files[0]}:\n\n${own}`), `${name}: its entry holds ${files[0]} as installed`).toBe(true);
     }
   });
+
+  // Closeout wave 115 (C2): the shipped d3 file is the minified build, which drops the `//` comments the unminified build keeps.
+  // d3-array adapts mourner's quickselect, and the comment that says so (ISC, Copyright 2018 Vladimir Agafonkin) is in no licence
+  // file the entries above hold. The check reads the installed unminified build: each holder and year a `//` comment there names
+  // is in the notices file, so a copyright a bundled package keeps only in a comment is seen when d3 moves to a new version.
+  it('bundled code: every holder and year a comment of the installed d3 build names is in the notices file', () => {
+    const text = readFileSync(NOTICES, 'utf8');
+    const build = readFileSync(path.join(root, 'node_modules', 'd3', 'dist', 'd3.js'), 'utf8');
+    const pairs = new Set<string>();
+    for (const line of build.split('\n')) {
+      if (!/^\s*\/\//.test(line)) continue;
+      const at = line.indexOf('Copyright');
+      if (at < 0) continue;
+      // A line names one or more `<years> <holder>` pairs after the word, joined by commas or semicolons (`2010-2026 Mike Bostock,
+      // 2001 Robert Penner`). A holder is a run of capitalised words, which may join by `, `, ` and ` or `, and ` and end in a
+      // word with a full stop (`Observable, Inc.`, `Cynthia Brewer, Mark Harrower, and The Pennsylvania State University`,
+      // `Vladimir Agafonkin.`). It stops before a year, a `;`, a lower-case word and an upper-case run such as a licence's
+      // `HOLDERS BE LIABLE` (review 5527's F13 e: the narrower pattern cut the first and missed the second's last two holders).
+      const word = String.raw`[A-Z][a-z][A-Za-z]*\.?`;
+      const holder = new RegExp(String.raw`(\d{4}(?:-\d{4})?) (${word}(?:(?:,? and |, | )${word})*)`, 'g');
+      for (const m of line.slice(at).matchAll(holder)) pairs.add(`${m[1]} ${m[2]}`);
+    }
+    // A measured floor: the comments name Mike Bostock's years, the other holders of the adapted modules and quickselect's author.
+    expect(pairs.size).toBeGreaterThanOrEqual(10);
+    // The three holder forms the narrower pattern missed are read (each names a holder the notices carry).
+    expect([...pairs]).toEqual(expect.arrayContaining([
+      '2018-2026 Observable, Inc.', '2002 Cynthia Brewer, Mark Harrower, and The Pennsylvania State University',
+    ]));
+    for (const pair of pairs) expect(text, `Copyright ${pair}`).toContain(`Copyright ${pair}`);
+  });
 });
 
 // ---- Task AP.1: the authors' page -------------------------------------------------------------------------------------------
@@ -258,6 +316,17 @@ describe('AP.1: the authors\' page', () => {
     const named = [...page.matchAll(/\b(three|chart\.js|d3|mermaid)@(\d+\.\d+\.\d+)/g)].map((m) => `${m[1]}@${m[2]}`);
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((n) => !listed.has(n))).toEqual([]);
+  });
+
+  // Closeout wave 115 (AP review 3, M-4): the page lists the `https:` spellings that name no host, and the map reader refuses a
+  // map holding any of them whole, while the same map with a host is read.
+  it('the authors\' page names each hostless https spelling the map reader refuses', () => {
+    const page = authorsPage();
+    for (const value of ['https:///lib.js', 'https:lib.js']) {
+      expect(page.includes(`\`${value}\``), `the page names ${value}`).toBe(true);
+      expect(readImportMap(JSON.stringify({ imports: { lib: value } })), value).toEqual({ ok: false });
+    }
+    expect(readImportMap(JSON.stringify({ imports: { lib: 'https://cdn.example/lib.js' } })).ok).toBe(true);
   });
 
   it('the integrity values: each pinned digest as the browser checks it, for the address the page gives', () => {

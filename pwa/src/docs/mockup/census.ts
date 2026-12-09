@@ -99,9 +99,10 @@ export function loaderOverBudget(rows: readonly MockupAssetRow[]): boolean {
 export function loaderUnfit(loaded: readonly MockupAssetRow[], built: readonly MockupAssetRow[]): 'budget' | 'page' | null {
   if (loaderOverBudget(loaded)) return 'budget';
   // A listed library the cut kept out (LIB.2, review 5052's F3) is a script or a module the plan had to write in, as an
-  // inline one is.
+  // inline one is. So is a listed file that failed: the build writes it as a block nothing resolves through, and a block the
+  // cut kept out leaves its reference as written (closeout wave 115, the coordinator's ruling on point 1, F5).
   const cut = built.some((r, i) => r.verdict.v === 'skipped' && r.verdict.why === 'over-budget'
-    && (loaded[i]?.verdict.v === 'inline' || loaded[i]?.verdict.v === 'listed')
+    && (loaded[i]?.verdict.v === 'inline' || loaded[i]?.verdict.v === 'listed' || loaded[i]?.verdict.v === 'listed-failed')
     && (r.ref.kind === 'module' || r.ref.kind === 'script' || r.ref.kind === 'fetch'));
   return cut ? 'page' : null;
 }
