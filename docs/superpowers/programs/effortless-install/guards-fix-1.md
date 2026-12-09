@@ -117,9 +117,10 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
   | `account` | 539 / 279 = 1.93 (1.96) | 1278 / 820 = 1.56 (1.57) | 3824 / 2845 = 1.34 (1.32) |
 
   The earlier figures (review 5574: class 3.1 / 4.6 / 6.3, `deny` 1.73 / 1.39-1.53 / 1.21-1.35, `account` 1.98 / 1.39-1.68 at the
-  three sizes) agree within that spread; the class figures are about 6x at 64 KB, not more.
+  three sizes) are close to these (within about 10%) but not inside the spread: the figures above are this branch's measurement,
+  and the class figure at 64 KB is about 5.5x, not 6x.
 - **Two timeouts.** The kit-find case and the copy-move-extraction case of `session-hook-account-deny.test.ts` have
-  their own 60 s budget: they measured 18.6-19.3 s alone on `main` and up to 21 s here, against the 20 s default. The kit-find case
+  their own 60 s budget: they measured 18.6-19.3 s alone at `4a35fe6f48` (the merge base, before guards-fix-1 merged) and up to 21 s here, against the 20 s default. The kit-find case
   makes 86 hook calls per caller (guards-fix-2 counted it; the copy-move-extraction case was not re-counted), 19.8-20.5 s a caller
   at guards-fix-2's tip (the test box, wall time, once through the slice). The whole hook costs 17.6 ms more CPU a call than at
   `4a35fe6f48` on that case's 86 commands (135.6 against 118.0 ms, median of 7 interleaved runs, one caller: a top-level
@@ -202,7 +203,7 @@ text and of kept escapes behind the four literals.
 - **Named and left open (observations):** `echo '…' | bash # done` (a trailing comment after the fed shell) answers escalate, and a
   `|` inside the comment that follows a pipe (`echo '…' | # a | b`, then the shell on the next line) does too; bash runs both.
 - The kit-find case of `session-hook-account-deny.test.ts` has its own 60 s timeout (86 hook calls per caller, 18.6-19.3 s
-  alone on main and 19.6-20.3 s here, 19.8-20.5 s at guards-fix-2's tip, against the 20 s default; the whole hook costs 17.6 ms
+  alone at `4a35fe6f48` and 19.6-20.3 s here, 19.8-20.5 s at guards-fix-2's tip, against the 20 s default; the whole hook costs 17.6 ms
   more CPU a call than at the merge base, 135.6 against 118.0 ms, median of 7, one caller).
 
 What stays open, named in the comments of both copies (an accident guard: the cost of each is a form that stays approvable,
@@ -235,14 +236,16 @@ never a wrongly forbidden one, except M1 and M5, which refuse more than bash wou
   the program; a redirection glued to the program name (`<prog>>/dev/null setup`); a sourced sizing script that takes its verb
   from positional parameters (`set -- apply; source <script>`); a wrapper duration that is not read as a number (`timeout inf …`,
   `timeout 1e3 …`, `timeout $T …`; `5`, `1.5`, `5s`, `1m` and `1d` are read and refused); a glob in the program name (`ccr? setup`,
-  `/usr/bin/ccr[c] setup`); and five nested `{` groups.
+  `/usr/bin/ccr[c] setup`); and, since a final review, bash 5.3's `source -p PATH -- <the sizing script> apply` (a `-p` option
+  with an operand before `--`), which the rows do not read.
 - **The wrapper trade (guards-fix-1), beside `ssh -t` and `runuser`:** a wrapper followed by a redirection word
   (`sudo >/dev/null <prog> setup`, `nice >/dev/null …`, `timeout 5 >/dev/null …`) was refused on every session by the merge
   base's match-anywhere setup row and is now allowed (for the sizing verb only the classifier's match-anywhere row refused it
   there). For the setup verb the other listed classes split: a redirection before an assignment, a
   here-string, `>|`, `{fd}>`, `timeout inf|1e3|$T` and five groups were refused on every session by that row and are open now,
   while the glued redirection, the sourced script with positional parameters and the program-name globs were open there too; for
-  the sizing verb the merge base's hook had no row at all.
+  the sizing verb the merge base's hook had no row at all, and its classifier's match-anywhere row refused the same forms it
+  refused for setup (so the sizing trade is classifier-only).
 - **The lead's own bounds (review 5574, F1):** the lead takes at most two keywords
   and four groups, `time` without a flag and `coproc` only before a simple command. Three keywords (`if a; then if ! <prog>
   <verb>`), `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open.

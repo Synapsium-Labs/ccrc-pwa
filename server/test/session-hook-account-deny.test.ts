@@ -532,7 +532,7 @@ describe('the account arm denies on every session (D-6202)', () => {
   // `-exec`/`-execdir`/`-ok`/`-okdir` or a pipe into an `xargs` writer removes or replaces every pin and route together, so it is refused
   // WHATEVER its root when a `-name`, `-iname`, `-path`, `-ipath`, `-regex` or `-iregex` predicate names `kit`, `.kit` or `.kitpin` (a word, a
   // suffix or a glob, any case). Each row stays red with the F1 row of `dmatch` deleted.
-  // 86 hook calls per caller: measured 18.6-19.3 s alone on origin/main and 19.8-20.5 s on this branch (test box, wall) against the 20 s default; the whole hook costs 17.6 ms more CPU a call than at the merge base (135.6 against 118.0, median of 7, one caller).
+  // 86 hook calls per caller: measured 18.6-19.3 s alone at 4a35fe6f48 (the merge base of guards-fix-1, before it merged) and 19.8-20.5 s on this branch (test box, wall) against the 20 s default; the whole hook costs 17.6 ms more CPU a call than at the merge base (135.6 against 118.0 ms, median of 7, one caller).
   it.each(CALLERS)('%s: a find with a writer, whatever its root, whose predicate names kit, .kit or .kitpin is refused, and one that does not name them stays open (Kit W2 PR B review 4491, F1)', (_c, id, extra) => {
     for (const command of [
       // the review's seven measured forms
