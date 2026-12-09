@@ -49,6 +49,9 @@ export interface MockupRef {
    *  The build keys the frame's import map by it (an exact key beats the page's prefix key), so the bare name resolves to the
    *  console's copy, or, when that copy failed, to nothing. Absent where the page wrote the address itself. */
   readonly bare?: string;
+  /** Closeout wave 115, fix round 2: a `<link>` element's `href` (a stylesheet link's, the one `link` the census lists as a
+   *  row). Once a listed file has failed on the page, the build removes a `link` naming it, so its row reads `listed-failed`. */
+  readonly link?: true;
 }
 
 /** Why the in-walls loader does not follow what a script names (X2 P6.2, spec 4.8): a dynamic `import()` whose argument is not
@@ -165,7 +168,8 @@ export interface MockupAssetResult {
   readonly listed?: ReadonlyMap<string, string>;
   /** Closeout wave 115 (the coordinator's call 4452): the `file` of each listed file the loader read that did not check, or
    *  was still being read when the result was taken: a page's own reference's file, or a listed file one of them imports.
-   *  The build strips every element attribute and preload naming one of them. Absent on a result built by hand. */
+   *  The build removes every SVG `script` `href`/`xlink:href` and every `link` naming one of them. Absent on a result built
+   *  by hand. */
   readonly failedListed?: ReadonlySet<string>;
 }
 

@@ -5,8 +5,10 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOCS_CLASS_CAP, contentClass, docsApi, type DocPin, type DocsEntry } from '../../shared/docs';
+import { EXPORT_MISSING_SENTENCE } from '../src/docs/docsText';
 import { createFetchQueue, DOCS_PWA_FETCH_CONCURRENCY } from '../src/docs/fetchQueue';
 import { loaderUnfit, originsOf } from '../src/docs/mockup/census';
+import { buildMockupSnapshot } from '../src/docs/mockup/exportMockup';
 import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
 import { LISTED_FILES, type ListedFile } from '../src/docs/mockup/libraries';
 import {
@@ -843,14 +845,16 @@ describe('LIB.2: a listed library written in', () => {
     expect(r.build.ok && r.build.page).not.toContain('window.Chart');
   });
 
-  // Closeout wave 115 (the coordinator's rulings on point 1, F5, calls 4372 and 4452): once a listed file has failed on a page
-  // (its copy could not be loaded or checked), no reference the planner reads reaches it, in any form and as either kind,
-  // whatever hosts the reader confirmed. The state: the listed file failed, the page also names an UNLISTED file on the same CDN
-  // host (which Load external offers), and the build is given that host as a confirmed extra origin. No script element keeps a
-  // `src` naming it, every specifier the page writes that would resolve to it is mapped to null in the import map (an import
-  // map resolves a null as blocked), and no element attribute or preload names it. What a page's own script builds at run
-  // time is outside the rule (design T13).
-  describe('no reference the planner reads reaches a listed file that failed, though its host is confirmed (F5)', () => {
+  // Closeout wave 115 (the coordinator's rulings on point 1, F5, calls 4372, 4452 and 4477): once a listed file has failed on a
+  // page (its copy could not be loaded or checked), whatever hosts the reader confirmed, the built page holds (a) no `script`,
+  // HTML or SVG, and no `link` of any `rel` that names it, and (b) a null import map entry (which the browser answers as
+  // blocked) for every specifier the planner read for its address and every bare name the page's prefix keys resolve to it.
+  // The state: the listed file failed, the page also names an UNLISTED file on the same CDN host (which Load external offers),
+  // and the build is given that host as a confirmed extra origin. Outside the rule, each a stated limit: an image, a font, CSS
+  // that is not a `link` and a fetch keep their elements; an import in a script the planner does not read is left as written;
+  // an HTML `script` `src`, a specifier and a map value are matched by exact text; what a page's own script builds at run time
+  // (design T13).
+  describe('a listed file that failed: no script or link names it and every import the planner read of it is nulled, though its host is confirmed (F5)', () => {
     const HOST = ['https://cdn.jsdelivr.net' as HttpsOrigin];
     const FONT = `${CDN}/three@0.185.1/examples/jsm/loaders/FontLoader.js`;
     const PLUGIN = `${CDN}/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js`;
@@ -972,8 +976,8 @@ describe('LIB.2: a listed library written in', () => {
       expect(over.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
     }, 120_000); // a page of the cap's own size, a few seconds a build
 
-    // Closeout wave 115 (the coordinator's rule, call 4452): once a listed file has failed on a page, no reference the planner
-    // reads reaches that file, in any form and as either kind. What a page's own script builds at run time is outside the rule.
+    // Closeout wave 115 (calls 4452 and 4477): the forms the rule above covers beyond a `src` and a read import, each for both
+    // reasons with a control where nothing failed, and the forms outside it that keep their elements.
     type Run = Awaited<ReturnType<typeof listedRun>>;
     /** The elements of kind `tag` in the built page with an attribute (any namespace) whose value is exactly `address`. */
     const naming = (r: Run, address: string, tag: string): Element[] =>
@@ -1036,6 +1040,88 @@ describe('LIB.2: a listed library written in', () => {
       expect(naming(r, THREE, 'link')).toHaveLength(1);
       expect(naming(r, CHART, 'link')).toHaveLength(2);
       expect(r.out.querySelectorAll('link')).toHaveLength(4);
+    });
+
+    // Fix round 2 (call 4477), F1: every `link` naming a failed listed address goes, whatever its rel list holds. A stylesheet
+    // link keeps its census row, which reads `listed-failed`, since its element is gone.
+    const STYLE_LINKS = [
+      ['stylesheet', `<link rel="stylesheet" href="${CHART}">`],
+      ['stylesheet modulepreload', `<link rel="stylesheet modulepreload" href="${CHART}">`],
+      [' Stylesheet preload', `<link rel=" Stylesheet preload" as="script" href="${CHART}">`],
+    ] as const;
+    const styleRows = (r: Run, raw: string) => rowsNaming(r, raw).filter((x) => x.ref.kind === 'css');
+    const stylePage = (link: string): string =>
+      `<!doctype html><html><head><script src="${CHART}"></script>${link}<script src="${PLUGIN}"></script></head><body></body></html>`;
+
+    it.each(REASONS)('%s: a link whose rel list holds stylesheet, alone or with a preload, naming a failed listed address is removed, its row listed-failed', async (why) => {
+      for (const [rel, link] of STYLE_LINKS) {
+        const r = await listedRun(stylePage(link), failing(why, ['dist/chart.umd.min.js']));
+        expect(naming(r, CHART, 'link'), rel).toEqual([]);
+        expect(styleRows(r, CHART).map((x) => x.verdict.v), rel).toEqual(['listed-failed']);
+      }
+    });
+
+    it('control: the same stylesheet links with nothing failed stay as written, their rows external', async () => {
+      for (const [rel, link] of STYLE_LINKS) {
+        const r = await listedRun(stylePage(link), { extra: HOST });
+        expect(naming(r, CHART, 'link'), rel).toHaveLength(1);
+        expect(styleRows(r, CHART).map((x) => x.verdict.v), rel).toEqual(['external']);
+      }
+    });
+
+    // F2: a `link` and an SVG `script` are resolved as a browser resolves them, and a browser drops the `#fragment` before it
+    // requests the file, so the fragment is dropped before the address is recognised.
+    const FRAGMENT_LINK = `<!doctype html><html><head><script type="module" src="${THREE}"></script><link rel="modulepreload" href="${THREE}#x"></head>`
+      + '<body></body></html>';
+    const FRAGMENT_SVG = `<!doctype html><html><head><script src="${CHART}"></script></head><body><svg><script href="${CHART}#x"></script></svg>`
+      + `<svg xmlns:xlink="http://www.w3.org/1999/xlink"><script xlink:href="${CHART}#x"></script></svg></body></html>`;
+
+    it.each(REASONS)('%s: a modulepreload link naming a failed listed address with #x is removed', async (why) => {
+      const r = await listedRun(FRAGMENT_LINK, failing(why, ['build/three.module.min.js']));
+      expect(builtRow(r, THREE).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(naming(r, `${THREE}#x`, 'link')).toEqual([]);
+    });
+
+    it.each(REASONS)('%s: an SVG <script> naming a failed listed address with #x by href or xlink:href loses that attribute', async (why) => {
+      const r = await listedRun(FRAGMENT_SVG, failing(why, ['dist/chart.umd.min.js']));
+      expect(builtRow(r, CHART).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(naming(r, `${CHART}#x`, '*')).toEqual([]);
+      expect(r.out.querySelectorAll('svg script')).toHaveLength(2);
+    });
+
+    it('control: the same link and SVG <script>s with #x and nothing failed stay as written', async () => {
+      const link = await listedRun(FRAGMENT_LINK, { extra: HOST });
+      expect(naming(link, `${THREE}#x`, 'link')).toHaveLength(1);
+      const svg = await listedRun(FRAGMENT_SVG, { extra: HOST });
+      expect(naming(svg, `${CHART}#x`, 'svg script')).toHaveLength(2);
+    });
+
+    // F3 of fix round 2: a reference that cannot run or preload the file (an image, an SVG image) keeps its element, so its row
+    // stays `external` and Export answers for it as main does.
+    const IMAGE_PAGE = `<!doctype html><html><head><script src="${CHART}"></script></head><body><img src="${CHART}">`
+      + `<svg><image href="${CHART}"></image></svg></body></html>`;
+    const exportAlt = (html: string, r: Run): string | null => {
+      const parsed = parseMockup(html);
+      if (!parsed.ok) throw new Error('refused by the pre-scan');
+      const snap = buildMockupSnapshot(parsed.doc, r.result);
+      return new DOMParser().parseFromString(snap.html, 'text/html').querySelector('img')?.getAttribute('alt') ?? null;
+    };
+
+    it.each(REASONS)('%s: an <img> and an SVG <image> naming a failed listed address keep their elements and rows external; Export answers external', async (why) => {
+      const r = await listedRun(IMAGE_PAGE, failing(why, ['dist/chart.umd.min.js']));
+      expect(builtRow(r, CHART).verdict).toMatchObject({ v: 'listed-failed', why });
+      expect(rowsNaming(r, CHART).filter((x) => x.ref.kind === 'image').map((x) => x.verdict.v)).toEqual(['external', 'external']);
+      expect(r.result.plan.rows.filter((x) => x.ref.kind === 'image').map((x) => x.verdict.v)).toEqual(['external', 'external']);
+      expect(naming(r, CHART, 'img')).toHaveLength(1);
+      expect(naming(r, CHART, 'image')).toHaveLength(1);
+      expect(exportAlt(IMAGE_PAGE, r)).toBe(EXPORT_MISSING_SENTENCE.external);
+    });
+
+    it('control: the same image page with nothing failed: rows external, elements kept, Export answers external', async () => {
+      const r = await listedRun(IMAGE_PAGE, { extra: HOST });
+      expect(rowsNaming(r, CHART).filter((x) => x.ref.kind === 'image').map((x) => x.verdict.v)).toEqual(['external', 'external']);
+      expect(naming(r, CHART, 'img')).toHaveLength(1);
+      expect(exportAlt(IMAGE_PAGE, r)).toBe(EXPORT_MISSING_SENTENCE.external);
     });
 
     // F3: a listed address named as the other kind is `external` while nothing failed (Chart.js's and D3's UMD builds also run as

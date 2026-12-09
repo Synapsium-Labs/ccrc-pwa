@@ -309,8 +309,8 @@ window.__out = { revision: THREE.REVISION, centre: [...px] };
 });
 
 // Closeout wave 115 (the coordinator's ruling on point 1, F5): the page the console writes for a listed file whose copy failed to
-// load, with the host of an UNLISTED file beside it confirmed, names that file nowhere it could be fetched from, and runs without
-// it. The reader here is the console's own with one file's text rejecting (a chunk that did not load), and the build is given the
+// load, with the host of an UNLISTED file beside it confirmed, keeps no `src` naming that file and maps its imports to null, and
+// runs without it. The reader here is the console's own with one file's text rejecting (a chunk that did not load), and the build is given the
 // CDN host as a confirmed extra origin. The proof is the written page and the drawn output: the built page holds no `src` naming
 // the failed address and its map maps the address to null, and in the frame the classic library is absent, the static import
 // does not run and the dynamic import fails. The rest is supporting evidence, not proof of what was fetched:
@@ -319,7 +319,7 @@ window.__out = { revision: THREE.REVISION, centre: [...px] };
 //     route aborted is not shown here. MEASURED: the route (and a `request` listener) missed, in most runs, a request a
 //     sandboxed frame made while it loaded (a script the page named in its markup was downloaded, 5,027 bytes, and neither saw
 //     it); the unlisted file is therefore loaded late, after the frame has settled, where the route does see it.
-describe('a listed file that failed is written so that the frame names it nowhere and runs without it, though its host is confirmed (F5)', () => {
+describe('a listed file that failed is written with no src naming it and its imports mapped to null, and runs without it, though its host is confirmed (F5)', () => {
   const PLUGIN = `${JSD}/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js`;
   const DOWN = new Set(['dist/chart.umd.min.js', 'build/three.module.min.js']);
   const failing: MockupListedReader = {

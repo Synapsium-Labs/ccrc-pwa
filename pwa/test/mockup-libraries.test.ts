@@ -108,7 +108,7 @@ describe('LIB.1: the list and its digests', () => {
   // left every case green. A real CDN host that is not jsDelivr or unpkg answers null for the same listed paths.
   // The host set (closeout wave 115; review 5527's F12): it goes red when a host joins the matcher, for each of the hosts it
   // names; a host it does not name is not tried. The file and the directory patterns read one host group, so both are held.
-  it('host set: a listed path or directory at any of seven other CDN hosts answers null, at unpkg a row', () => {
+  it('host set: a listed path or directory at five other CDN hosts, another path at jsDelivr or a suffix trap answers null, at unpkg a row', () => {
     for (const host of ['https://esm.sh/', 'https://cdnjs.cloudflare.com/ajax/libs/', 'https://cdn.skypack.dev/', 'https://esm.run/',
       'https://cdn.jsdelivr.net/gh/', 'https://fastly.jsdelivr.net/npm/', 'https://unpkg.com.example.org/']) {
       expect(listedDirectoryOf(`${host}three@0.185.1/examples/jsm/`), host).toBeNull();
