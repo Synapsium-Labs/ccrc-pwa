@@ -24,6 +24,7 @@ afterEach(removeTmpFixtures);
 const COORD = 'lane-a-project-a';
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
+const U3 = '33333333-3333-4333-8333-333333333333';
 const OPERATOR = { kind: 'operator' as const, id: 'unmeasured' };
 /** The registry row's incarnation every start of the fixture reports, unless a case reuses the id under another. */
 const INC = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -52,8 +53,9 @@ interface Lane {
   gen(): GenRow;
 }
 
-/** A live continuity lane over a programme bound to `COORD` under conversation U1, which claims its open run. */
-function lane(): Lane {
+/** A live continuity lane over a programme bound to `COORD` under conversation U1, which claims its open run. `memo` is the
+ *  watcher's retry-line throttle (`GenerationsDeps.renewalRefusals`); absent, every pass logs every retry line. */
+function lane(memo?: Set<string>): Lane {
   const s = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-rebind-'), '.ccrc', 'coord.db')));
   const t = fakeTime({ wallMs: FAKE_T0, monoMs: 1_000 });
   const started = s.startProgramme({ slug: 'prog-a', title: 'P', actor: OPERATOR, why: 'fixture', coordinator: { session: COORD, uuid: U1 } }, 1);
@@ -65,7 +67,7 @@ function lane(): Lane {
   const retried = new Set<number>();
   const emptyTries: EmptyTries = new Map();
   const deps = (): GenerationsDeps => ({ coord: s, clock: t.ports.clock, entropy: t.ports.entropy, proc: 'p1', log: (l) => logs.push(l),
-    retried, emptyTries, gate: () => null });
+    retried, emptyTries, gate: () => null, ...(memo === undefined ? {} : { renewalRefusals: memo }) });
   let n = 0;
   let snaps = 0;
   const l: Lane = {
@@ -95,6 +97,10 @@ function lane(): Lane {
   };
   return l;
 }
+
+/** Open wave `wave` of `prog-a` as `COORD` under conversation `uuid`, as a coordinator's run open does. */
+const openWave = (l: Lane, wave: number, uuid: string): ReturnType<CoordStore['openRun']> =>
+  l.s.openRun({ program: 'prog-a', title: `wave ${wave}`, project: 'project-a', wave, waveOf: null, claimedBy: COORD, claimedByUuid: uuid });
 
 /** Walk the live generation from its mint through its card read and a passed probe round to `active`. */
 function proveGeneration(l: Lane, uuid: string): void {
@@ -140,8 +146,9 @@ describe('the go-live rebind: a renewed generation that proves its conversation 
     l.pass();
     l.readCard(U2);
     l.pass();
-    // Carded and probing prove nothing: the binding has not moved yet.
+    // Carded and probing prove nothing: the binding has not moved yet, and the renewed conversation is refused its programme.
     expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    expect(openWave(l, 2, U2)).toEqual({ refused: 'claimed-by-another', by: COORD });
     l.answer('pass');
     l.pass();
     expect(l.gen()).toMatchObject({ n: 2, state: 'active', proven: true });
@@ -149,11 +156,48 @@ describe('the go-live rebind: a renewed generation that proves its conversation 
     expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U2 });
     expect(l.s.claimsProgramme(COORD, 'prog-a', U2)).toBe(true);
     expect(l.s.claimsProgramme(COORD, 'prog-a', U1)).toBe(false);
+    // #4542's case (a), on the proven path: the renewed conversation opens a run and passes the call door, and one coordinator
+    // event records the move; a later pass writes nothing.
+    expect(openWave(l, 2, U2)).toHaveProperty('id');
+    l.s.insertCall('prog-a', COORD, { class: 'routine', runId: null, question: null, options: null, chosen: 'review wave 1', why: 'w',
+      reversible: true, wakeOn: null }, null, l.t.ports.clock.wall());
+    expect(coordEvents(l).filter((e) => e.sessionUuid === U2)).toHaveLength(1);
+    l.pass();
+    expect(coordEvents(l).filter((e) => e.sessionUuid === U2)).toHaveLength(1);
     const ev = coordEvents(l).at(-1)!;
     expect(ev).toMatchObject({ actorKind: 'system', actor: 'renewal', session: COORD, sessionUuid: U2 });
     expect(JSON.parse(ev.detail)).toMatchObject({ from: COORD, to: COORD, fromUuid: U1, generation: l.gen().id });
     expect(l.logs.filter((x) => x.includes(`generation ${l.gen().id} went live`)))
       .toEqual([`ccrc-server: generations: generation ${l.gen().id} went live: ${COORD}'s prog-a rebound to its new conversation`]);
+  });
+
+  it('a retry line that stands is logged once while it stands, and again when it stands again (#4542\'s F5 throttle, kept)', () => {
+    const memo = new Set<string>();
+    const l = lane(memo);
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    renew(l, U2);
+    l.pass(); l.readCard(U2); l.pass(); l.answer('pass');
+    const retryLines = (since: number): string[] => l.logs.slice(since).filter((x) => x.includes(' is live, but '));
+    const mark = l.logs.length;
+    l.registry[0] = { ...l.registry[0]!, uuid: U3 };
+    l.pass(); l.pass(); l.pass();
+    expect(retryLines(mark)).toHaveLength(1);
+    expect(retryLines(mark)[0]).toContain('registry-names-another-conversation');
+    // The registry row cannot be read: another refusal stands, and the first one stops standing.
+    l.registry[0] = { ...l.registry[0]!, uuid: null };
+    l.pass(); l.pass();
+    expect(retryLines(mark)).toHaveLength(2);
+    expect(retryLines(mark)[1]).toContain('registry-unmeasurable');
+    // The first refusal stands again, and is logged again, once.
+    l.registry[0] = { ...l.registry[0]!, uuid: U3 };
+    l.pass(); l.pass();
+    expect(retryLines(mark)).toHaveLength(3);
+    expect(retryLines(mark)[2]).toBe(retryLines(mark)[0]);
+    // A pass with the registry unlisted forgets nothing: the standing line is not logged again after it.
+    l.passUnlisted(); l.pass();
+    expect(retryLines(mark)).toHaveLength(3);
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
   });
 
   it('the first generation going live says in one line that nothing moved (no renewal)', () => {
@@ -262,8 +306,7 @@ describe('the go-live rebind: a renewed generation that proves its conversation 
 
   for (const readAfter of [false, true]) {
     it(`F1: a planted start of the old row's conversation under the recreated row never counts${readAfter ? ', though a card read by it is recorded after the planted start' : ''}, so a later renewal moves nothing`, () => {
-      const U3 = '33333333-3333-4333-8333-333333333333';
-      const l = lane();
+          const l = lane();
       l.start('startup', U1);
       proveGeneration(l, U1);
       renew(l, U2, INC_REUSED);

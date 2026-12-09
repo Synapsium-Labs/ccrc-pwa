@@ -140,9 +140,7 @@ export type GenerationsCoord = Pick<CoordStore, 'startsSince' | 'startsOf' | 'li
   // D-9495, review A5: the go-live rebind asked again for an active generation whose programme is still stale
   | 'retryGoLiveRebind'
   // D-9495, review G1 (b): the item for a binding a renewal's go-live leaves behind
-  | 'raiseItem'
-  // #4537: the renewal carry, once a pass after the mints
-  | 'carryRenewedBindings'>;
+  | 'raiseItem'>;
 
 /** What the registry says of one row at the pass: its current conversation (null: unreadable), its account and its child
  *  mark. */
@@ -212,9 +210,11 @@ export interface GenerationsDeps {
    *  passes, never a decision's durable state. A restart re-asks, and the hold's write answers `changed: false` for a start it
    *  has seen. Absent: no start is asked and no hold is written. */
   readonly holdsSettled?: Set<number>;
-  /** The renewal carry's refusals already logged, by programme and target uuid (#4537, review 5445 F5): a memo kept by the
-   *  caller across passes, never a decision's durable state. A refusal is logged when it first stands and forgotten when it no
-   *  longer does; a restart logs a standing one once again. Absent: every pass logs every refusal. */
+  /** The go-live rebind's retry lines already logged (D-9495, review A5; the throttle #4542 gave its renewal carry for #4537,
+   *  review 5445 F5, kept when D-9495 replaced that carry): a memo kept by the caller across passes, never a decision's durable
+   *  state. A line a retry answers (a refusal, or a move the binding's writer refused) is logged when it first stands and
+   *  forgotten when a listed pass no longer answers it; a restart logs a standing one once again. Absent: every pass logs
+   *  every line. */
   readonly renewalRefusals?: Set<string>;
 }
 
@@ -340,9 +340,11 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   // A step that proves a renewed conversation carries the session's programme binding to it (D-9495), against the registry
   // this pass listed: a row the listing could not read, or no listing, is unmeasured, never a
   // uuid to bind. What the rebind did, short of nothing to do, is logged.
+  // The registry this pass listed, by row id: the rebind's reading below and the mints' and the role's further down.
+  const registry = new Map((input.registry ?? []).map((r) => [r.id, r]));
   const registryUuidAt = (sessionId: string): RegistryUuidRead => {
     if (input.registry === null) return { kind: 'unmeasured', detail: 'the registry could not be listed this pass' };
-    const reg = input.registry.find((r) => r.id === sessionId);
+    const reg = registry.get(sessionId);
     if (reg === undefined) return { kind: 'absent' };
     return reg.uuid === null || reg.uuid === '' ? { kind: 'unmeasured', detail: `${sessionId}'s uuid could not be read this pass` } : { kind: 'measured', uuid: reg.uuid };
   };
@@ -391,6 +393,9 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   // mint carries the identity's accumulator to this pass; a walk begun in shadow is cleared once the row is live.
   const cap = observedStepCapMs(RENEWAL_LANE_PERIOD_MS);
   const before = coord.liveGenerations();
+  // The retry lines this pass answered: a line that stands is logged once (`renewalRefusals`), and one a listed pass no longer
+  // answers is forgotten, so it logs again if it stands again.
+  const retryLines = new Set<string>();
   if (!before.ok) fail('generations', before.detail, 'no observed time advances');
   else {
     for (const g0 of before.rows) {
@@ -411,13 +416,19 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
         try {
           const r = coord.retryGoLiveRebind(g.id, registryUuidAt, now);
           const line = r === null ? null : reboundLine(g.id, r, 'retry');
-          if (line !== null) deps.log(line);
+          if (line !== null) {
+            retryLines.add(line);
+            if (deps.renewalRefusals?.has(line) !== true) { deps.renewalRefusals?.add(line); deps.log(line); }
+          }
           if (r !== null) raiseStrandedLogged(r);
         } catch (e) {
           deps.log(`ccrc-server: generations: generation ${g.id}'s go-live rebind could not be asked again: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
     }
+  }
+  if (before.ok && live && input.registry !== null) {
+    for (const line of [...(deps.renewalRefusals ?? [])]) if (!retryLines.has(line)) deps.renewalRefusals?.delete(line);
   }
   // Each operator mark's `quiet` advances by the same cap (ruling R4, slug operator-mark-observed): a compare-and-set on the
   // `at` it read, so a prompt that lands meanwhile is never overwritten, and a mark that reads as no activity stops aging.
@@ -432,7 +443,6 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
 
   // The role as this pass reads it, for the mints below and for the renewal permit (review 2149 F12: a generation's role is
   // fixed at its mint, so a coordinator whose programme closed is re-read before its renewal starts).
-  const registry = new Map((input.registry ?? []).map((r) => [r.id, r]));
   let openCoordinators: ReadonlySet<string> | 'unmeasured';
   try { openCoordinators = new Set(coord.openCoordinatorIds()); } catch { openCoordinators = 'unmeasured'; }
   // A child's run kind; a run row that cannot be read, or whose read throws (a malformed row), is unmeasured for this one
@@ -557,29 +567,6 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       deps.retried.clear();
       for (const id of heldNow) deps.retried.add(id);
     }
-  }
-
-  // ---- THE RENEWAL CARRY (#4537): a bound coordinator renewed or `/clear`ed under a new uuid keeps its programme. After the
-  // mints, so a renewal minted this pass is carried in the same pass, and every pass, so a carry a throw stopped is tried
-  // again. In shadow too: it acts on no session, it moves only a binding the recorded generations prove
-  // (`coord/renewedBinding.ts` decides). A throw is logged and the pass goes on.
-  // A refused carry (the renewed incarnation owns another programme) stands until the operator acts, so it is logged once per
-  // programme and target uuid while it stands (`renewalRefusals`, the caller's memo), not on every pass (review 5445 F5).
-  try {
-    const c = coord.carryRenewedBindings(now);
-    if (c.carried > 0) deps.log(`ccrc-server: generations: renewal carry: ${c.carried} carried`);
-    const standing = new Set<string>();
-    for (const r of c.refused) {
-      const key = `${r.slug}\n${r.toUuid}`;
-      standing.add(key);
-      if (deps.renewalRefusals?.has(key) === true) continue;
-      deps.renewalRefusals?.add(key);
-      deps.log(`ccrc-server: generations: renewal carry: ${r.slug} stays bound to its old incarnation: the binding's writer refused `
-        + `the carry to ${r.toUuid} (${r.kind}: ${r.by}); it stays so until the operator acts`);
-    }
-    for (const key of [...(deps.renewalRefusals ?? [])]) if (!standing.has(key)) deps.renewalRefusals?.delete(key);
-  } catch (e) {
-    deps.log(`ccrc-server: generations: the renewal carry failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // ---- THE CARD READ: a `carded` generation's read of its card, fed to the machine and written with what it read.

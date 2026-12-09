@@ -2182,7 +2182,7 @@ export class FleetWatcher {
   private readonly generationsRetried = new Set<number>(); private readonly generationsEmptyTries: EmptyTries = new Map(); private readonly renewalMemo = new Set<string>();
   /** The Overlord's starts whose account-hold verdict is settled (`GenerationsDeps.holdsSettled`, renewal readings PR H): a memo. */
   private readonly generationsHoldsSettled = new Set<number>();
-  /** The renewal carry's refusals already logged (`GenerationsDeps.renewalRefusals`, #4537): a log throttle, never a decision's memory. */
+  /** The go-live rebind's retry lines already logged (`GenerationsDeps.renewalRefusals`, D-9495; #4537): a log throttle, never a decision's memory. */
   private readonly generationsRenewalRefusals = new Set<string>();
   /** The launch-profile lane's last logged line (`ProfileLaneMemory`): a log throttle, never a decision's memory. */
   private readonly launchProfileMemory: ProfileLaneMemory = { lastLine: null };

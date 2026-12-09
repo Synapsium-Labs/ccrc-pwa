@@ -65,12 +65,10 @@ describe('the programme lifecycle has one writer (D-8983)', () => {
   it('bindCoordinatorInTx is called from a closed list of functions', () => {
     // The lifecycle store's own writers (`mintInTx`, `startOwnedInTx`, `fileInTx`, `decideInTx`'s end release, the boot
     // re-measure) and `moveBindingInTx`, the binding's half of a move between sessions (spec §3, plan W1 item 8). The
-    // registry lane's uuid stamp and seeded-binding release join it in W4. The renewal carry (#4537) moves a binding to the
-    // live incarnation of its own session only, when the continuity record proves the renewal. `rebindIncarnationInTx` is the
-    // binding following its session to a renewed conversation (D-9495): not a move between sessions, so not
-    // `moveBindingInTx`, and still only this file.
+    // registry lane's uuid stamp and seeded-binding release join it in W4. `rebindIncarnationInTx` is the binding following
+    // its session to a renewed conversation (D-9495, the one writer of that move since it replaced #4542's renewal carry for
+    // #4537): not a move between sessions, so not `moveBindingInTx`, and still only this file.
     expect(callersOf('bindCoordinatorInTx', SOURCES)).toEqual([
-      'server/src/coord/programmeLifecycleStore.ts#carryRenewedBindingsInTx',
       'server/src/coord/programmeLifecycleStore.ts#decideInTx',
       'server/src/coord/programmeLifecycleStore.ts#fileInTx',
       'server/src/coord/programmeLifecycleStore.ts#mintInTx',
