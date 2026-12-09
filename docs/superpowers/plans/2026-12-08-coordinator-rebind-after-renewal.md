@@ -54,7 +54,8 @@ lane and no second writer. The registry is read fresh for every move, and an unr
 6. **A binding left behind is never silent.** When a renewal goes live and the registry names its conversation, but a
    programme is bound to an earlier conversation that the lineage cannot prove (one of the same row that never read its
    card, or one no generation records), the binding is not moved. The lane raises one server-minted item on that
-   programme instead, one per programme and bound conversation, saying that Hand over on the programme fixes it. A
+   programme instead, one per programme and bound conversation, saying that Hand over on the programme fixes it. Only the
+   server's own item stands for it, so a look-alike raised by the coordinator never quiets it. A
    binding of another row incarnation raises nothing. The item is no degraded renewal's, so its tick moves nothing. The
    tick's `not-in-lineage` refusal names which case it met: another registry row, an unread conversation of the same
    row, or a conversation no generation records.

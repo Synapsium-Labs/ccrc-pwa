@@ -199,8 +199,14 @@ export function raiseItemWithMail<T>(
  *  wrote), the item's origin, which no caller of a coordinator door can forge. Null when the item has no raise event. */
 export function raiseOriginOf(db: DatabaseSync, id: number): ItemActor | null {
   const r = db.prepare("SELECT actor FROM operator_item_events WHERE itemId = ? AND act = 'raise' ORDER BY id LIMIT 1").get(id) as
-    { actor: string } | undefined;
-  return r === undefined ? null : r.actor === 'operator' || r.actor === 'coordinator' || r.actor === 'ccrc' ? r.actor : null;
+    { actor: unknown } | undefined;
+  return r === undefined ? null : raiseOriginWord(r.actor);
+}
+
+/** A raise event's stored actor as an origin: one of the three raisers, or null for anything else. The one reading of it,
+ *  shared by `raiseOriginOf` and `itemsTitledFrom`. */
+function raiseOriginWord(actor: unknown): ItemActor | null {
+  return actor === 'operator' || actor === 'coordinator' || actor === 'ccrc' ? actor : null;
 }
 
 export function itemById(db: DatabaseSync, id: number): ItemRow | null {
@@ -369,8 +375,7 @@ export function itemsTitledFrom(db: DatabaseSync, program: string, raisedBy: str
     + "(SELECT e.actor FROM operator_item_events e WHERE e.itemId = i.id AND e.act = 'raise' ORDER BY e.id LIMIT 1) AS actor "
     + 'FROM operator_items i WHERE i.program = ? AND i.raisedBy = ? AND substr(i.title, 1, ?) = ? ORDER BY i.raisedAt, i.id')
     .all(program, raisedBy, prefix.length, prefix) as { title: string; state: ItemState; raisedAt: number; closedAt: number | null; actor: unknown }[];
-  return rows.map(({ actor, ...r }) => ({ ...r,
-    origin: actor === 'operator' || actor === 'coordinator' || actor === 'ccrc' ? actor : null }));
+  return rows.map(({ actor, ...r }) => ({ ...r, origin: raiseOriginWord(actor) }));
 }
 
 /** D-8293: has the operator released this review run's report? True only for a release-review item of it that the operator's
