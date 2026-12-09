@@ -162,6 +162,8 @@ describe('the record closes when the session lands or the sign clears', () => {
 
   it('a REFUSED swap leaves it open: nothing moved', () => {
     seed(); put(OPEN);
+    // None under its account, one under another: refused (#4536; with none anywhere the swap moves it).
+    fs.mkdirSync(path.join(h.home, '.claude-b', 'projects', '-x'), { recursive: true }); fs.writeFileSync(path.join(h.home, '.claude-b', 'projects', '-x', `${UUID}.jsonl`), 'HISTORY\n');
     h.sh(`${SWAP} cmd_swap ${ID} claude-d >/dev/null 2>&1 || true`, { TMUX: '' });
     expect(h.reg(ID, 'wrapper')).toBe('claude');
     expect(field(record(), 'state')).toBe('open');
