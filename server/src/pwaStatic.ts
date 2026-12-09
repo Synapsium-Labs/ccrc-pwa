@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { FastifyStaticOptions } from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { refuseRoute } from './refuse.js';
 
 /** The cache policy of the PWA's non-hashed files (`index.html`, `sw.js`, the web manifest, icons). */
 export const PWA_SHELL_CACHE = 'no-cache';
@@ -98,5 +99,5 @@ export function pwaNotFound(req: FastifyRequest, reply: FastifyReply): FastifyRe
   if (pwaNotFoundAnswer(req.method, req.url) === 'shell') {
     return reply.type('text/html').sendFile('index.html');
   }
-  return reply.code(404).send({ ok: false, error: 'not-found' });
+  return refuseRoute(reply, 'not-found');
 }

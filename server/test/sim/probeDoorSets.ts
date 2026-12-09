@@ -986,7 +986,7 @@ const GRADE_ANSWERS_SET: MutantSet<ProbeDoorModule> = {
     { id: 'A8 colliding choices accepted', old: 'new Set(folded).size === folded.length && ', new: '' },
     { id: 'A9 an expected answer outside the choices accepted', old: ' && folded.filter((c) => c === fold(q.expected)).length === 1', new: '' },
     { id: 'A10 choices compared unfolded', old: 'q.choices.map(fold)', new: 'q.choices' },
-    { id: 'A11 the too-large placeholder not read', old: ' || answer.includes(SECRET_MASK_TOO_LARGE)', new: '' },
+    { id: 'A11 the too-large placeholder not read', old: 'const hasPlaceholder = hasSecretMaskNotice;', new: 'const hasPlaceholder = (answer: string): boolean => answer.includes(SECRET_MASK);' },
     { id: 'A12 a placeholder answer that matches a choice masked away', old: ' && !q.choices.some((c) => fold(c) === fold(answer))', new: '' },
     { id: 'A13 an answer to a question with no choices masked away (review 2068 F2)', old: 'q.choices !== null && hasPlaceholder(answer)', new: 'hasPlaceholder(answer)' },
     { id: 'A14 a placeholder answer matched unfolded', old: '.some((c) => fold(c) === fold(answer))', new: '.some((c) => c === answer)' },
