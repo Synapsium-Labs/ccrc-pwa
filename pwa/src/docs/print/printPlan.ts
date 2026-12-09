@@ -9,16 +9,18 @@
 // The plan is `{ parts, line, notice }`: the print view's inputs. `null`: nothing is published, so there is no print view and the
 // browser prints the page as it is. With nothing prepared at all the plan is the one line "Docs is preparing this page for
 // print; print again in a moment."; a part not yet prepared, beside a prepared one, prints as its plain text under
-// `PRINT_NOT_READY`. A part of a Markdown text in parts that begins inside a comment an earlier part opens (the line cutter can cut
-// there) prints as its plain text under `PRINT_PART_IN_COMMENT`, prepared or not: rendered alone it would show what the whole document
-// hides (ticket x2-fu-plain-view-print-comments, `printComments.ts`).
+// `PRINT_NOT_READY`. A part of a Markdown text in parts that may hold a comment, or begin or end inside one, prints as its plain text
+// under `PRINT_PART_IN_COMMENT`, prepared or not: rendered alone it could show what the whole document hides (ticket
+// x2-fu-plain-view-print-comments, `printComments.ts`, whose rule fails closed).
 //
 // THE WHOLE-PRINT CEILING (D-9163). A document in parts prints every part (PL3) only while the prepared trees hold at most
-// `PRINT_WHOLE_MAX_ELEMENTS` elements and its parts at most `PRINT_WHOLE_MAX_CHARS` characters of text (D-9503: a text file's weight
-// is its text, not its elements); above either the plan holds the part on screen alone, with `notice` saying so and how to print the
-// rest, so Print is never a silent short print and never the tap that kills the tab. The measure is counted here, from what is
-// prepared, before anything mounts. Printing every part above it, one part a print, is ticket x2-fu-print-bounded-sequence (D-9163);
-// no print selects or moves to another part.
+// `PRINT_WHOLE_MAX_ELEMENTS` elements and its parts at most `PRINT_WHOLE_MAX_CHARS` UTF-16 code units of text (D-9503: a text file's
+// weight is its text, not its elements); above either the plan holds the part on screen alone, with `notice` saying so and how to
+// print the rest, so Print is never a silent short print and never the tap that kills the tab. The measure is counted here, from what
+// is prepared, before anything mounts. The two bounds are checked separately: a part printed plain (not ready, or marked for a
+// comment) holds no element, so plain parts are bounded by the text budget alone, and the weight of a document near both bounds at
+// once (about 120 000 elements and 8 MiB of text) is unmeasured. Printing every part above it, one part a print, is ticket
+// x2-fu-print-bounded-sequence (D-9163); no print selects or moves to another part.
 import type { DocListPin, DocPin, DocsPageLocation, DocsTreeOk } from '../../../../shared/docs';
 import type { PrintNode } from '../../lib/printAllow';
 import type { DocLinkContextValue } from '../DocLink';
@@ -42,12 +44,16 @@ export type Prepared = readonly (PrintPart | null)[];
  *  ticket x2-fu-print-bounded-sequence (D-9163). */
 export const PRINT_WHOLE_MAX_ELEMENTS = 120000;
 
-/** The most characters of text a whole print lays out: 8 MiB of characters (D-9503, ticket x2-fu-print-plain-budget). The element
- *  count above sees almost nothing of a text file (its print tree is a few elements a part, each holding a 2 MiB `pre`) or of a part
- *  printed plain, so a text file up to the range read's 64 MiB printed whole. Measured on the browser leg (desktop Chromium, one whole
- *  print of a plain-text file, summed browser resident memory): 4 MiB, 3 parts, peak 2 111 MiB; 16 MiB, 9 parts, peak 4 173 MiB in
- *  104 s; about 166 MiB a MiB of text above the page's own; just under the bound, 7.9 MiB, 4 parts, peak 2 834 MiB in 72 s. Above
- *  this, the same as above the element ceiling, under the same sentence. */
+/** The most text a whole print lays out: 8 * 1 048 576 UTF-16 code units (`String.length`), about 8 MiB for ASCII text (D-9503, ticket
+ *  x2-fu-print-plain-budget). The element count above sees almost nothing of a text file (its print tree is a few elements a part,
+ *  each holding a 2 MiB `pre`) or of a part printed plain, so a text file up to the range read's 64 MiB printed whole. Measured on
+ *  the browser leg (desktop Chromium, one whole print of an ASCII plain-text file, summed browser resident memory): 4 MiB, 3 parts,
+ *  peak 2 111 MiB; 16 MiB, 9 parts, peak 4 173 MiB in 104 s, so about 166 MiB more peak for each MiB of text between the two (a
+ *  slope, not a ratio); just under the bound, 7.9 MiB, 4 parts, peak 2 834 MiB in 72 s, about 1 GiB under the element ceiling's
+ *  measured 3.8 GiB. Parts are cut by UTF-8 bytes and counted here in code units, so multi-byte text passes with more bytes: a 2 MiB
+ *  part of 3-byte characters is about 0.7 M units, and about 24 MiB of such a file prints whole; its cost is unmeasured. Main bounded
+ *  a text file by nothing short of the 64 MiB read, so this loosens nothing. Above this, the same as above the element ceiling, under
+ *  the same sentence. */
 export const PRINT_WHOLE_MAX_CHARS = 8 * 1048576;
 
 export interface PrintPlan {
@@ -74,7 +80,7 @@ export function printElementCount(parts: readonly (PrintPart | null)[]): number 
   return n;
 }
 
-/** The characters of text among `parts`: every text node of a tree, and a plain part's whole text (D-9503). Iterative. */
+/** The text among `parts`, in UTF-16 code units: every text node of a tree, and a plain part's whole text (D-9503). Iterative. */
 export function printCharCount(parts: readonly (PrintPart | null)[]): number {
   let n = 0;
   for (const part of parts) {
@@ -162,7 +168,7 @@ export function printPlanFor(source: PrintSource | null, prepared: Prepared): Pr
     : prepared[k] ?? { kind: 'plain', text, why: PRINT_NOT_READY })));
 }
 
-/** `partsInComment` once per cut: a cut's parts are one array for its life (a new cut is a new array), and the plan is asked on every render. */
+/** `partsInComment` once per cut (one linear read of the parts, holding no copy of them): a cut's parts are one array for its life (a new cut is a new array), and the plan is asked on every render. */
 const commentMarksOf = new WeakMap<readonly string[], readonly boolean[]>();
 function commentMarks(parts: readonly string[]): readonly boolean[] {
   let marks = commentMarksOf.get(parts);
@@ -173,8 +179,8 @@ function commentMarks(parts: readonly string[]): readonly boolean[] {
   return marks;
 }
 
-/** Every part when the whole print is at most `PRINT_WHOLE_MAX_ELEMENTS` elements and `PRINT_WHOLE_MAX_CHARS` characters (PL3; the
- *  characters D-9503); above either, the part on screen alone (`source.at`)
+/** Every part when the whole print is at most `PRINT_WHOLE_MAX_ELEMENTS` elements and `PRINT_WHOLE_MAX_CHARS` code units of text
+ *  (PL3; the text D-9503); above either, the part on screen alone (`source.at`)
  *  and the sentence that says so, decided here before anything mounts. A source with one part has no part to choose, so it is never
  *  held to the ceiling: one part, a one-part Markdown text or the part on screen printed alone, is bounded by the render gate and the
  *  HTML cap its render ran under, not by this count (review 4301 A2). */

@@ -1,145 +1,130 @@
-// Which parts of a text in parts begin INSIDE an HTML comment an earlier part opened (ticket x2-fu-plain-view-print-comments). Ring L1:
-// pure, no DOM, no I/O, no React, no imports.
+// Which parts of a Markdown text in parts Print prints as their plain text because of an HTML comment (ticket
+// x2-fu-plain-view-print-comments). Ring L1: pure, no DOM, no I/O, no React, no imports.
 //
-// Why Print asks. The plain view above 2 MiB cuts a Markdown text with the line cutter (`splitMarkdownParts`) when the reader's own
-// block cut is not held, and that cutter knows fences but not comments: a part can begin in the middle of a comment whose `<!--` is in
-// part k-1 and whose `-->` is in part k or later. Rendered alone, that part shows the commented text as prose, though the whole text's
-// render hides it. Print therefore never renders such a part; the plan prints it as its plain source (a comment is text there, by
-// definition).
+// Why Print asks. Print renders each part of a text in parts alone. The library hides a comment only when its `-->` follows the
+// `<!--` in the same source, and the cutters can put the two in different parts, so a part rendered alone could show, as prose or as
+// code, text the whole text's render hides. Print never renders such a part: the plan prints it as its plain source (a comment is
+// text there, by definition), under `PRINT_PART_IN_COMMENT`.
 //
-// The answer is deliberately CONSERVATIVE: a false "open" only prints one part plain, a false "closed" leaks hidden text onto paper.
-// One pass over the concatenated texts (nothing between the parts), a character state machine, linear in the text, no regular
-// expression. Its state carries across parts, so a line, a `<!--` or a `-->` that straddles a cut is read as one.
-//   - Outside a comment, a top-level fenced code block (a line at most 3 spaces in, three or more backticks or tildes) hides `<!--`
-//     from the scan until a line of the same character, at least as long, at most 3 spaces in, with only blanks after it. A fence
-//     inside a list or a quote is not recognised, so a `<!--` there counts as an opener. A backtick line whose info string holds a
-//     backtick is no fence (CommonMark), so a line that begins with inline code such as ```a``` is prose, read whole.
-//   - Outside a fence and a comment, `<!--` anywhere on a line opens a comment (an inline one too).
-//   - Inside a comment the first `-->` closes it, on the same line or a later one; a fence line there is comment text. The rest of
-//     that line is read for another `<!--`.
+// THE RULE, which fails closed: it reads no grammar (no fence block, no code, no list, no quote), only the two tokens and one
+// lexical shape on a closer's line (below), so where it cannot tell it marks. The parts are read in order as one text, linear in it,
+// holding a few numbers a part and no copy of any of the text.
+//   - `<!--` is an opener and `-->` a closer, wherever they stand, a token cut across parts included.
+//   - An opener is pending until a closer that starts after the opener's own four characters ends it (so `<!-->` and `<!--->` end
+//     nothing they may begin). A closer that follows a run of three or more backticks or tildes on its line (since the last `\n`) ends
+//     nothing: a cutter's fence reopen line copies the first word of the opener's info string, which may hold `-->`.
+//   - The cut between two parts is OPEN when an opener is pending there and a closer that may end it comes later in the text. Both
+//     parts beside an open cut are marked. An opener that no closer follows marks nothing: the library shows it as text in the whole
+//     render too.
+//   - A part after the first that holds an opener with a closer after it is marked too, even when the comment closes inside it: alone,
+//     a part's start can be read in another context than in the whole (a fence the cutter reopens that the library never opened, a
+//     list item's indented line read as indented code, a code span whose first backtick the cut took away), and in that context the
+//     comment's text shows. The first part starts where the whole text does, so a comment closed inside it hides there too.
+// What it guarantees: no part the rule leaves unmarked shows, rendered alone, a word of a comment the whole text's render hides. The
+// library hides a block comment from its opener to the first `-->` at or after it, an inline one from its opener to the first `-->`
+// after the opener's four characters (`blockComment` and `safeInlineHtml` in its `allowlist.js`), so a hidden span never runs past
+// the first closer after its opener's four characters: a cut inside such a span is open, and every other span lies in a part the
+// rule marks or in the first part. The cases in `pwa/test/print-comments.test.ts` hold it end to end, through the real cutters, the
+// render job and the plan.
+// What it costs: a part is marked whenever a comment, or text that only looks like one (`<!--` in code, a `-->` on a fence line),
+// may be involved; the plain view shows the same text as plain text, so nothing is lost but the formatting of those parts.
+// Residuals: none known for comments. Text the whole render hides that is not a comment is not this rule's: a link reference
+// definition at the start of a part cut inside a list item prints as indented code, as the parts view shows it (the line cutter's
+// residual class 5, `mdParts.ts`).
+// Why a reader beside `pwa/src/docs/range/` (legitimately different, not a second parser): the cutters decide where a part ends;
+// this decides how a part prints, and reads no grammar of its own, only the two tokens. What it depends on in the cutters as they are: a `-->` a cutter adds at a part's end is
+// followed by `<!--` at the next part's start (the comment cutter's close and reopen lines). The end-to-end cases guard that.
 
-/** Entry k is true when the texts of parts 0..k-1, read in order as one text, leave an HTML comment open where part k begins. Part 0
- *  is always false. */
+/** The characters the scan reads one by one (`<`, `!`, `-`, `>`, a line feed, a backtick, a tilde), by ASCII code; any other only
+ *  breaks a token or a fence run. */
+const TOKEN_CHAR = ((): Uint8Array => {
+  const t = new Uint8Array(128);
+  for (const ch of '<!->\n`~') t[ch.charCodeAt(0)] = 1;
+  return t;
+})();
+
+/** Entry k is true when part k must print as its plain text (see the header). One part, or none, marks nothing. */
 export function partsInComment(parts: readonly string[]): boolean[] {
-  const out: boolean[] = [];
-  // Where we are: 0 = prose, 1 = inside a comment, 2 = inside a fenced code block.
-  let mode = 0;
-  let fenceCh = 0;
-  let fenceLen = 0;
-  // The current line. `ph`: 0 = counting leading spaces, 1 = in a run of fence characters, 2 = blanks after a run (a closing fence
-  // may carry them), 3 = this line cannot be a fence line any more.
-  let ph = 0;
-  let sp = 0;
-  let runCh = 0;
+  const n = parts.length;
+  const out = new Array<boolean>(n).fill(false);
+  if (n < 2) return out;
+  const ends = new Array<number>(n).fill(0); // the offset each part ends at, in the parts read in order as one text
+  const pendingAt = new Array<number>(n - 1).fill(-1); // the cut after part k: the pending opener there, or -1
+  const firstOpener = new Array<number>(n).fill(-1); // the start of the first opener that starts in part k, or -1
+  let pos = 0;
+  let opn = 0; // progress through `<!--`
+  let dashes = 0; // consecutive `-`
+  let runCh = 0; // the fence character of the run being read on this line, and its length
   let runLen = 0;
-  let openCand = false; // a prose line that opens a fence: its info string is held, not yet scanned for `<!--`
-  let held: number[] = []; // that info string so far, read again as prose if a backtick shows the line is no fence
-  let opn = 0; // progress through `<!--` (prose)
-  let dashes = 0; // consecutive `-` (inside a comment)
-
-  const feed = (c: number): void => {
-    if (c === 10) {
-      if (mode === 0) {
-        if (openCand || (ph === 1 && runLen >= 3)) {
-          mode = 2;
-          fenceCh = runCh;
-          fenceLen = runLen;
-        }
-      } else if (mode === 2) {
-        if ((ph === 1 || ph === 2) && runCh === fenceCh && runLen >= fenceLen) mode = 0;
-      }
-      ph = 0;
-      sp = 0;
-      runLen = 0;
-      openCand = false;
-      held = [];
-      opn = 0;
-      dashes = 0;
-      return;
-    }
-    if (mode === 1) {
-      ph = 3;
-      if (c === 45) dashes++;
-      else if (c === 62 && dashes >= 2) {
-        mode = 0;
+  let fenceRun = false; // a run of three or more backticks or tildes stands earlier on this line
+  let pending = -1; // the start of the earliest opener no closer has ended, or -1
+  let lastOpener = -1;
+  let lastCloser = -1; // the start of the last `-->` read, on any line
+  for (let k = 0; k < n; k += 1) {
+    const s = parts[k] ?? '';
+    for (let i = 0; i < s.length; i += 1, pos += 1) {
+      // Characters that are none of `<!->`, a line feed, a backtick or a tilde only break a token or a run: skip them in a tight loop.
+      let j = i;
+      for (let c = s.charCodeAt(j); j < s.length && !(c < 128 && TOKEN_CHAR[c] === 1); c = s.charCodeAt(j)) j += 1;
+      if (j > i) {
         opn = 0;
         dashes = 0;
-      } else dashes = 0;
-      return;
-    }
-    if (mode === 2) {
-      if (ph === 0) {
-        if (c === 32) {
-          sp++;
-          if (sp > 3) ph = 3;
-        } else if (c === fenceCh) {
-          ph = 1;
-          runCh = c;
-          runLen = 1;
-        } else ph = 3;
-      } else if (ph === 1) {
-        if (c === runCh) runLen++;
-        else if (c === 32 || c === 9 || c === 13) ph = 2;
-        else ph = 3;
-      } else if (ph === 2) {
-        if (c !== 32 && c !== 9 && c !== 13) ph = 3;
+        runLen = 0;
+        pos += j - i;
+        i = j;
+        if (i >= s.length) break;
       }
-      return;
-    }
-    // Prose.
-    if (openCand) {
-      if (runCh === 96 && c === 96) {
-        // No fence after all: the line is prose, and what was held is read as prose now, then this backtick.
-        openCand = false;
-        const again = held;
-        held = [];
-        for (const h of again) feed(h);
-        feed(c);
-        return;
-      }
-      held.push(c);
-      return;
-    }
-    if (ph === 0) {
-      if (c === 32) {
-        sp++;
-        if (sp > 3) ph = 3;
-        return;
-      }
-      if (c === 96 || c === 126) {
-        ph = 1;
+      const c = s.charCodeAt(i);
+      if (c === 10) {
+        fenceRun = false;
+        runLen = 0;
+      } else if (c === 96 || c === 126) {
+        runLen = c === runCh ? runLen + 1 : 1;
         runCh = c;
-        runLen = 1;
-        return;
-      }
-      ph = 3;
-    } else if (ph === 1) {
-      if (c === runCh) {
-        runLen++;
-        return;
-      }
-      ph = 3;
-      if (runLen >= 3) {
-        openCand = true;
-        held = [c];
-        return;
+        if (runLen >= 3) fenceRun = true;
+      } else runLen = 0;
+      if (c === 60) opn = 1;
+      else if (opn === 1 && c === 33) opn = 2;
+      else if (opn === 2 && c === 45) opn = 3;
+      else if (opn === 3 && c === 45) {
+        opn = 0;
+        const o = pos - 3;
+        lastOpener = o;
+        if (pending === -1) pending = o;
+        // The part the opener starts in, and the cuts it straddles (a cut inside its four characters): pending there too.
+        let at = k;
+        while (at > 0 && ends[at - 1]! > o) {
+          at -= 1;
+          if (pendingAt[at] === -1) pendingAt[at] = o;
+        }
+        if (firstOpener[at] === -1) firstOpener[at] = o;
+      } else opn = 0;
+      if (c === 45) dashes += 1;
+      else {
+        if (c === 62 && dashes >= 2) {
+          const q = pos - 2;
+          lastCloser = q;
+          // An opener whose four characters this closer overlaps is not ended by it; only the latest opener can overlap it.
+          if (pending !== -1 && q >= pending + 4 && !fenceRun) pending = lastOpener > pending && lastOpener + 4 > q ? lastOpener : -1;
+        }
+        dashes = 0;
       }
     }
-    // Feed `<!--`.
-    if (c === 60) opn = 1;
-    else if (opn === 1 && c === 33) opn = 2;
-    else if (opn === 2 && c === 45) opn = 3;
-    else if (opn === 3 && c === 45) {
-      mode = 1;
-      dashes = 0;
-      opn = 0;
-    } else opn = 0;
-  };
-
-  for (let k = 0; k < parts.length; k++) {
-    out.push(k > 0 && mode === 1);
-    const s = parts[k] ?? '';
-    for (let i = 0; i < s.length; i++) feed(s.charCodeAt(i));
+    ends[k] = pos;
+    if (k < n - 1) pendingAt[k] = pending;
+  }
+  for (let k = 0; k < n - 1; k += 1) {
+    const p = pendingAt[k]!;
+    // Open: a closer that may end the pending opener comes after the cut (it ends after it, or it overlaps the opener and the cut
+    // is inside the two).
+    if (p !== -1 && (lastCloser >= p + 4 || (lastCloser >= p + 2 && lastCloser + 3 > ends[k]!))) {
+      out[k] = true;
+      out[k + 1] = true;
+    }
+  }
+  for (let k = 1; k < n; k += 1) {
+    const o = firstOpener[k]!;
+    if (o !== -1 && lastCloser >= o + 2) out[k] = true;
   }
   return out;
 }
