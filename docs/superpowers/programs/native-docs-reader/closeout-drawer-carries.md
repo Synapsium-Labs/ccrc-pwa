@@ -51,8 +51,10 @@ again. Measured in Chrome on `main`'s build, two steps of history, Previous pres
 | Control, no Previous pressed: focus on Close, the same resize | stays on Close (the same element) | falls to the panel (Close is a new element when the head takes its phone form) |
 
 **The lapse rule.** The ask lapses at the first of: (a) a follow to another address than the one the step showed; (b) a focus
-that lands anywhere but Previous or the drawer's panel. It is read in the drawer alone; nothing in the Sheet or the Docs screen
-moved for it (the coordinator's call 4547).
+that lands on another control of the page, read from the page's focusin. A click into the reader frame gives the page no focusin
+(the frame is another process: the page sees a focusout and a window blur), and a click on the drawer's own text focuses the
+panel, so neither lapses the ask (review 5595 F1). It is read in the drawer alone; nothing in the Sheet or the Docs screen moved
+for it (the coordinator's call 4547).
 
 After the change: the follow leaves the focus on the panel at both widths, checked at once and 1.5 s later. The resize leaves it
 where it lands with no Previous at all: on Close from 390, on the panel from 1280. The coordinator's bound asked for Close after
@@ -64,6 +66,24 @@ Cases, real browser, `main`'s build then the change's: the follow case red at 39
 green; the resize case red at 1280 (`at 390 px … expected 'previous' to be 'panel'`) and green. The six cases of the group, the
 existing keep-the-focus cases among them, are green at both widths with the change (6 of 6 each).
 
+**Two landings the lapse does not reach (review 5595 F1 and F2, the coordinator's call 4614).** Measured in Chrome on a build of
+`main` at `e045c5f135` and on a build of this branch, two steps of history, Previous by Enter at 1280:
+
+| Then | `main` | this branch |
+|---|---|---|
+| A click into the document's text, then a resize to 390 | the focus is on Previous | the focus is on Previous |
+| Tab away from Previous and Shift+Tab back to it, then a resize to 390 | the focus is on Previous | the focus is on the panel |
+
+The first is `main`'s own landing, unchanged: the click gives the page no focusin, so the ask stands, and the phone head's new
+Previous takes the focus out of the document. The second is a loss against `main`: the Tab away lapses the ask, the Shift+Tab
+back raises nothing (only a new press of Previous does), so the phone head's new Previous does not take the focus, and it falls
+to the panel. The coordinator accepted it for this wave (call 4614): there is no second press, so it is outside the written rule;
+the focus stays in the dialog; and it is the landing call 4579 accepted for Close. Two cases pin both landings as today's, not as
+the wanted end, each message naming the ticket `close-fu-drawer-previous-focus-ask-gaps`: beside the resize case in the drawer's
+second real-browser file (the ways-in file), in the desktop view only, because both start at 1280, where the head is drawn in its
+desktop form; the head's change of form is a media query the jsdom file cannot drive truthfully. On `main`'s build the first is
+green and the second red (`expected 'previous' to be 'panel'`); on this branch's build both are green.
+
 ## Mutation rows
 
 Each one change, measured once, restored by hand before the next.
@@ -71,7 +91,7 @@ Each one change, measured once, restored by hand before the next.
 | Case | Mutation | Result |
 |---|---|---|
 | 1b, Collapse with no resize | the Sheet body is not observed (`resized.observe(body)` removed) | red: line one 281 px below the frame's top bound of 240.5 |
-| 1a, fresh 360×844 | the reader's minimum a flat `8rem` | red: the fresh reader is 210 px, not 320 |
+| 1a, fresh 360×844 | the reader's minimum a flat `8rem` | red: the fresh reader is 210 px, not 320. The red is the frame-height assertion this wave added before the end check; the case's older assertion with Page details open catches the same mutant (review 5595 F4). The end check with Page details shut has no row of its own: this mutation does not show it catching anything the case did not already catch |
 | 3, the floor | the floor removed (`min(room, 20rem)`) | red: the frame is 120 px, not 128 |
 | 3, the floor | the floor changed to `6rem` | red: the frame is 120 px, not 128 |
 | 7a, Previous's place | the count held back (`arrival={0}`), stored positions cleared | red at 390 and 1280 (`expected false to be true`), 2 of 2 |
@@ -114,7 +134,16 @@ cap now shrinks with the rest stop.
 - Keeping Close's focus across a resize from a desk width to a phone width: ticket `close-fu-drawer-close-focus-across-head-forms`
   (the coordinator's call 4579). The control on `main`, with no Previous pressed: focus on Close, a resize from 1280 to 390, and
   the focus falls to the panel, because the head's phone form draws a new Close; from 390 to 800 and back Close is the same
-  element and keeps it. The resize case pins the panel landing as `main`'s behaviour, not as the wanted end state.
+  element and keeps it. The resize case pins the panel landing as `main`'s behaviour, not as the wanted end state; its title and
+  its 1280 message say so and name the ticket (review 5595 F5).
+- Previous's focus ask, three gaps: ticket `close-fu-drawer-previous-focus-ask-gaps` (review 5595 F1 to F3, the coordinator's
+  call 4614).
+  - F1: a click into the reader frame or on the drawer's own text lapses nothing, so after Previous by Enter at 1280 a resize
+    to 390 still moves the focus out of the document onto Previous, as on `main` (measured above; a case pins it).
+  - F2, a loss against `main`: after Previous by Enter at 1280, Tab away and Shift+Tab back to Previous, a resize to 390 leaves
+    the focus on the panel, where `main` kept it on Previous (measured above; a case pins it).
+  - F3: the address arm also lapses the ask at the Docs screen's own redirect, so the head drawn below 600 px for the
+    redirected page would not take the focus where `main`'s ask survived. Not measured; no case.
 
 ## For the ledger: merged notes, not edited here
 
@@ -132,6 +161,9 @@ cap now shrinks with the rest stop.
 ## What a person sees
 
 - In the session drawer, after pressing Previous with the keyboard, the focus no longer jumps back onto Previous when they follow
-  a link inside the document or resize the window; it stays where they put it, or rests on the drawer.
+  a link inside the document, or when they move it to another control of the drawer and then resize the window; it stays there,
+  or rests on the drawer. After a click into the document, a resize to a phone width still moves the focus onto Previous, as
+  before. And if they Tab away from Previous and back before resizing to a phone width, the focus now rests on the drawer, where
+  it used to stay on Previous.
 - On a phone with the keyboard up, an open Page details panel in the drawer is held to the space the drawer actually shows.
 - Nothing else they see changes: the other points add checks, correct comments and record measurements.

@@ -970,10 +970,18 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   Measured in Chrome on `main` with two steps of history: after Previous by Enter and a link followed inside the frame, the
   focus was on the new page's Previous at 390 px and on the panel at 1280 px; after Previous by Enter and the focus moved to
   Close, a resize from 1280 to 390 pulled it back to Previous (from 390 to 800 and back it stayed on Close). The rule stands;
-  the ask now lapses at the first follow to another address and at the first focus that lands anywhere but Previous or the
-  panel (`DocsDrawer.tsx`, the coordinator's call 4547). After the change the follow leaves the focus on the panel at both
-  widths, and the resize leaves it where it lands with no Previous at all: on Close from 390, and on the panel from 1280,
-  where the head is drawn in its phone form and Close is a new element (measured the same on `main` with no Previous pressed).
+  the ask now lapses at the first follow to another address and at the first focus that lands on another control of the page
+  (`DocsDrawer.tsx`, the coordinator's call 4547). A click into the reader frame gives the page no focusin, and a click on the
+  drawer's own text focuses the panel, so neither lapses the ask: after Previous by Enter at 1280 and a click into the
+  document, a resize to 390 still moves the focus onto Previous, as on `main` (measured on both, review 5595 F1). After the
+  change the follow leaves the focus on the panel at both widths, and the resize with the focus on Close leaves it where it
+  lands with no Previous at all: on Close from 390, and on the panel from 1280, where the head is drawn in its phone form and
+  Close is a new element (measured the same on `main` with no Previous pressed). One landing is a loss against `main`: after
+  Previous by Enter at 1280, Tab away and Shift+Tab back to Previous, a resize to 390 leaves the focus on the panel, where
+  `main` kept it on Previous, because the Tab away lapsed the ask and nothing raises it again (measured on both, review 5595
+  F2; accepted for this wave by the coordinator's call 4614). Both landings are pinned as today's, not as the wanted end, and
+  with the address arm's lapse at the Docs screen's own redirect (review 5595 F3) they are the ticket
+  `close-fu-drawer-previous-focus-ask-gaps`.
 - **D-9507** (native Docs reader wave 122, ticket `x6-fu-drawer-details-cap-rest-height`) — closes D-9286's residual about the
   open Page details cap, a second derivation of the Sheet's rest body that left out the keyboard inset. The stops arm now
   provides that height once, with the caller's bar only: `--sheet-rest-body` on the panel, the rest height it computes
