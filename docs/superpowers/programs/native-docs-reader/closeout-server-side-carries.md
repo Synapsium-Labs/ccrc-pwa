@@ -14,7 +14,7 @@ points 3b and 3c, which share one commit because they touch the same two files.
 | 3a | The probe door keeps its own copy of the two-notice check | Yes: `probeDoor.ts` spelled `includes(SECRET_MASK) \|\| includes(SECRET_MASK_TOO_LARGE)` | Fixed |
 | 3b | Page memory's folder doors list folders outside the Docs read lane | Yes: the composition root called the primary node's reader directly | Fixed |
 | 3c | Page rows are not bounded | Yes: no count of rows was checked anywhere | Measured, ruled, fixed |
-| 4 | The reach census cannot see a docs read joined from the repository root | Yes: `path.join(REPO, 'docs', …)` has no `..` segment, so the census skipped it | Fixed |
+| 4 | The reach census cannot see a docs read joined from the repository root | Yes: `path.join(REPO, 'docs', …)` has no `..` segment, so the census skipped it | Fixed, in its own pull request (below) |
 
 ## Point 1: a missing `/assets` path answers 404
 
@@ -161,6 +161,11 @@ points 3b and 3c, which share one commit because they touch the same two files.
 
 ## Point 4: the reach census sees a docs read joined from the repository root
 
+- **Where it landed.** It was built here as commit `bfac50c733`, then taken out of this pull request by the coordinator's
+  ruling, because the review judge takes the census test as a rules file, and a pull request that changes one may change
+  nothing else. This pull request restores the census test to `main`'s bytes in a commit of its own, and the change lands
+  byte for byte from `bfac50c733` in its own pull request (wave 120). The ticket stays open until that pull request merges.
+  The measurements below are of that commit.
 - **The fix.** `server/test/ci-reach-census.test.ts`:
   - It scans text as well as files (`targetsOfText`), so planted cases need no files on disk. The existing scan is
     unchanged: the 14 cases that passed before still pass.
@@ -184,7 +189,9 @@ points 3b and 3c, which share one commit because they touch the same two files.
   - a read that resolves under `pwa/src/docs` is not a read of `docs/`.
 
   **Red without the arm:** 4 of 21 fail.
-- **The lab case's comment** now says the census sees its read and admits it only in the measured form.
+- **The lab case's comment** now says the census sees its read and admits it only in the measured form. That comment
+  stays in this pull request, and it is true once the census pull request is on `main`; the coordinator lands that one
+  first.
 - **What a person runs.** The brief expected this point to change a file of CI's own pipeline, which would make the
   pull request run the whole suite. It does not: the census is a server test, and nothing under `.github/` changed. So
   the pull request gets the fast run, and the merge queue runs the whole suite as always.
