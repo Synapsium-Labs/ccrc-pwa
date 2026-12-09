@@ -569,7 +569,7 @@ for (const view of MAIN) {
       });
     }, T);
 
-    it('over the plain Docs page, the same sheet takes the focus back from the reader frame', async () => {
+    it('over the plain Docs page, the same sheet takes the focus back from the reader frame and gives it back to that frame at its close', async () => {
       await withDocsPage(view, async (app) => {
         const { page } = app;
         const frame = await (await page.locator('.docs-reader iframe').elementHandle())?.contentFrame();
@@ -588,6 +588,11 @@ for (const view of MAIN) {
         await expectSheetHoldsFocus(page, sheet, frame);
         expect(await frameTakesFocus(frame, 'outside'), 'the frame took the focus').toBe('a');
         await expectSheetHoldsFocus(page, sheet, frame);
+        // The give-back on the Docs page itself, as the drawer's cases check it (review 4750 F2).
+        await page.keyboard.press('Escape');
+        await expect.poll(() => sheet.count(), { timeout: 10_000, message: 'the sheet closed' }).toBe(0);
+        await expect.poll(() => page.evaluate(() => document.activeElement?.matches('.docs-reader iframe') ?? false),
+          { timeout: 10_000, message: 'the focus is back on the Docs page\'s reader frame whose link opened the sheet' }).toBe(true);
         expect(app.errors).toEqual([]);
       });
     }, T);
