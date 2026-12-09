@@ -554,7 +554,7 @@ describe('the box keeps at most PAGE_MEMORY_MAX_PAGES page rows', () => {
     return db;
   }
 
-  it('pageCount is the store\'s own count of rows, and a refused batch on an empty box leaves it at zero', () => {
+  it('pageCount is the store\'s own count of rows: zero on an empty box, one per page saved, and a Clear keeps every row it counted', () => {
     const { db } = fresh();
     expect(pageCount(db)).toBe(0);
     save(db, page(), one(1));

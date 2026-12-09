@@ -168,6 +168,19 @@ describe('a missing /assets/* path is a 404, never the app shell', () => {
     }
   });
 
+  it('HEAD for a missing asset is a 404 through the server, never the shell', async () => {
+    const res = await app.inject({ method: 'HEAD', url: '/assets/index-Old00000.js' });
+    expect(res.statusCode).toBe(404);
+    expect(String(res.headers['content-type'])).not.toMatch(/text\/html/);
+    expect(res.body).not.toContain(SHELL);
+  });
+
+  it('/assets.json is a page route, not the assets folder: it keeps the shell through the server', async () => {
+    const res = await get('/assets.json');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toBe(SHELL);
+  });
+
   it('an /api GET is still the not-found JSON, and so is a POST to a page route', async () => {
     const api = await get('/api/nothing');
     expect(api.statusCode).toBe(404);
