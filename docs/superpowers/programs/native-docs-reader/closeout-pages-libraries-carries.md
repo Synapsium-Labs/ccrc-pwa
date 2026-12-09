@@ -44,7 +44,7 @@ holds:
 
 - **(a)** no `script` element, HTML or SVG, and no `link` element of any `rel`, that names that file. A `link`'s `href`
   and an SVG `script`'s `href` or `xlink:href` are resolved as a browser resolves them, with the `#fragment` dropped
-  (`load.ts#carrierFileOf`). An HTML `script`'s `src` is matched by its exact text, as the planner reads it.
+  (`load.ts#resolvedFileOf`). An HTML `script`'s `src` is matched by its exact text, as the planner reads it.
 - **(b)** for module imports, a null entry for every specifier the planner read for that address, and for every bare
   name the page's prefix keys resolve to it.
 
@@ -243,7 +243,7 @@ coordinator's call 4477 sharpened the rule to its (a) and (b) above, with the li
 | Finding | Outcome |
 |---|---|
 | F1: a `link` whose `rel` list holds `stylesheet` kept its `href` | fixed: every `link` naming the file is removed whatever its `rel`; a stylesheet link's row reads `listed-failed`; red 2 |
-| F2: a `#fragment` on a `link` or an SVG `script` address | fixed: dropped before the address is recognised (`carrierFileOf`); red 4 |
+| F2: a `#fragment` on a `link` or an SVG `script` address | fixed: dropped before the address is recognised (`resolvedFileOf`); red 4 |
 | F3: the other-kind arm took any kind | fixed: gated to a script or module reference and a stylesheet link; an image and an SVG image stay `external` with their elements, and Export answers as `main` does; red 2. The two comments in `exportMockup.ts#missingWhy` now say that `listed-failed` arrives there only as a stylesheet link |
 | F4: a generated null over the page's own exact key | not changed here: a known gap, stated above and in D-9496; the follow-up is `x5-fu-pages-libs-prefix-null-over-own-key` |
 | F5: sentences wider than the code | this note, D-9496, the describe block's title and comments in `mockup-load.test.ts`, the `MockupLoaderWrite.blocked` and `apply` comments in `load.ts` and `MockupAssetResult.failedListed` in `ports.ts` are brought to the rule; "in any form" is gone; "unchecked" is gone from "What a person sees" |

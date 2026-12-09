@@ -93,7 +93,7 @@ export interface MockupLoaderWrite {
   readonly unpinned?: ReadonlySet<string>;
   /** Closeout wave 115 (the coordinator's calls 4452 and 4477): the `file` (`ListedFile.file`) of each listed file the build
    *  treats as failed on the page. `apply` removes every SVG `script` `href` or `xlink:href` attribute, and every `link` of any
-   *  `rel`, whose address `carrierFileOf` resolves to one of them, so no `script` or `link` keeps an address that reaches such a
+   *  `rel`, whose address `resolvedFileOf` resolves to one of them, so no `script` or `link` keeps an address that reaches such a
    *  file once its host is confirmed. An image, a font, CSS that is not a `link` and a fetch keep theirs (they cannot run or
    *  preload the file). A removal adds nothing to the frame, so it is charged nothing. */
   readonly blocked?: ReadonlySet<string>;
@@ -150,7 +150,7 @@ export function parseSrcset(text: string): { candidates: SrcsetCandidate[]; drop
  *  segment), `https` only, and its `#fragment` dropped, as a browser drops it before it requests the file (fix round 2, call
  *  4477); then `listedFileOf`. An HTML `script`'s `src`, an import specifier and a map value are matched by their exact text
  *  instead, as the planner reads them. */
-export function carrierFileOf(value: string): ListedFile | null {
+export function resolvedFileOf(value: string): ListedFile | null {
   try {
     const url = new URL(value, 'https://page.invalid/');
     if (url.protocol !== 'https:') return null;
@@ -199,7 +199,7 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
   /** LIB.2: each `<script src>` element by its reference's key, for the build's listed writes. */
   const scriptEls = new Map<string, Element>();
   /** Closeout wave 115 (calls 4452 and 4477): the elements the build may need to strip a reference from, by the listed file
-   *  their address names (`carrierFileOf`). An SVG `script`'s `href` or `xlink:href` (the attribute, no row), and a `link` of
+   *  their address names (`resolvedFileOf`). An SVG `script`'s `href` or `xlink:href` (the attribute, no row), and a `link` of
    *  any `rel` (the element: a stylesheet link's row stays in the census, any other link is listed as unsupported). They are
    *  removed at `apply` only when the build treats that file as failed (`MockupLoaderWrite.blocked`). */
   const listedAttrs: { readonly attr: Attr; readonly file: ListedFile }[] = [];
@@ -306,7 +306,7 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
       } else if (name === 'script') {
         scriptTexts.push(el.textContent ?? '');
         for (const attr of [el.getAttributeNode('href'), el.getAttributeNodeNS(XLINK_NS, 'href')]) {
-          const file = attr === null ? null : carrierFileOf(attr.value);
+          const file = attr === null ? null : resolvedFileOf(attr.value);
           if (attr !== null && file !== null) listedAttrs.push({ attr, file });
         }
       }
@@ -343,7 +343,7 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
           }
           // Fix round 2 (call 4477): every `link` naming a listed file, whatever its `rel` list holds, is the build's to remove
           // once that file failed on the page.
-          const file = href === null ? null : carrierFileOf(href.value);
+          const file = href === null ? null : resolvedFileOf(href.value);
           if (file !== null) listedLinks.push({ el, file });
           break;
         }
@@ -696,12 +696,12 @@ export function startMockupLoad(
       // Closeout wave 115 (calls 4452 and 4477): an `external` row naming a listed file that the loader read and that did not
       // check reads `listed-failed` exactly when the build removes or nulls its reference: a script or module reference of the
       // other kind (its `src` is emptied, its specifier nulled, its map entry dropped), matched by exact text, and a stylesheet
-      // link, resolved as `carrierFileOf` resolves it (its element is removed). Load external then does not offer it. Any other
+      // link, resolved as `resolvedFileOf` resolves it (its element is removed). Load external then does not offer it. Any other
       // row (an image, CSS that is not a link, a font, a fetch) keeps its element and stays `external`, as does a row of a file
       // the loader never read or one that checked.
       if (row.verdict.v === 'external') {
         const { ref } = row;
-        const file = ref.link === true ? carrierFileOf(ref.raw) : ref.kind === 'script' || ref.kind === 'module' ? listedFileOf(ref.raw) : null;
+        const file = ref.link === true ? resolvedFileOf(ref.raw) : ref.kind === 'script' || ref.kind === 'module' ? listedFileOf(ref.raw) : null;
         if (file === null || !listed.has(file.file)) return row;
         const outcome = listedOutcome(file);
         if (outcome === 'ok') return row;

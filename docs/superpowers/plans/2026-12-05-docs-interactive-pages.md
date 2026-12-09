@@ -1941,7 +1941,7 @@ D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
   element, HTML or SVG, and no `link` element of any `rel`, that names that file, and (b) for module imports, a null entry
   for every specifier the planner read for that address and for every bare name the page's prefix keys resolve to it. A
   `link`'s `href` and an SVG `script`'s `href` or `xlink:href` are resolved as a browser resolves them, the `#fragment`
-  dropped (`load.ts#carrierFileOf`); an HTML `script`'s `src`, an import specifier and a map value are matched by their
+  dropped (`load.ts#resolvedFileOf`); an HTML `script`'s `src`, an import specifier and a map value are matched by their
   exact text. A census row reads `listed-failed` exactly when the block removed or nulled its reference; a row whose
   element stays reads `external`, and Export answers for it as before. In detail:
   - An element naming its address by `src`, classic or module, is written with no `src`, `integrity` or `crossorigin` and
