@@ -101,8 +101,8 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
   (class mode, review 5574: 3.1x, 4.6x, 6.3x, 6.6x and 7.3x at 16, 32, 64, 128 and 256 KB), growing linearly, from the added
   linear passes. Cost rows in `session-hook-atcmd-linear.test.ts` pin it (64 KB against 16 KB, bound 4.5): the script recipe
   above pins `SIZERUNANY`'s bound and reads about 3.0 (at most 4), and the verb recipe (review 5574, M1: `echo x | bash; `, the
-  program name, then `-=<program> ` units, so `SIZEANY`'s flag run is what grows) pins `SIZEANY`'s bound; its measured ratios,
-  with the bound and without it, are in the round 2 section below. The classifier's two `{0,32}` bounds need no row, because
+  program name, then `-<program> ` units, so `SIZEANY`'s flag run is what grows) pins `SIZEANY`'s bound, at 3.35 with the bound
+  and 8.92 without it (details in the round 2 section below). The classifier's two `{0,32}` bounds need no row, because
   its 16 KB input cap answers first. The setup rows' `SETUPANY`/`SETUP_ANY` keep main's unbounded flag run, the class B4 names,
   and stay quadratic there. These figures are class mode. In `deny` and `account` mode the same recipe stays super-linear through
   older rows, at 16, 32 and 64 KB times the merge base: `deny` 1.73 / 1.39-1.53 / 1.21-1.35 and `account` 1.98 / 1.39-1.68
@@ -269,8 +269,9 @@ escalate, 99 forbidden); the round added 20 (1 escalate, 19 forbidden).
 - **F2.** Code carries, one token each in both copies: `source` and `.` as wrappers (moved to the sizing script's rows only in
   round 2), `time` and `function NAME` as lead words, and a group after a keyword. Rows for each. The residual list is completed by class (above), the unfixed classes named in both
   copies' comments.
-- **F3.** The sizing match-anywhere rows' flag run is bounded at 32 (`FLAGSB` in the hook, `{0,32}` in the classifier), with a
-  cost row in `session-hook-atcmd-linear.test.ts`. The note's "no super-linear input" sentence is corrected (above).
+- **F3.** The sizing match-anywhere rows' flag run is bounded at 32 (`FLAGSB` in the hook, `{0,32}` in the classifier), with
+  two cost rows in `session-hook-atcmd-linear.test.ts`: the script recipe pins `SIZERUNANY`'s bound (about 3.0 with it, 6.2 to
+  7.2 without it), and the verb recipe added in fix round 2 pins `SIZEANY`'s (3.35 with it, 8.92 without it). The note's "no super-linear input" sentence is corrected (above).
 - **F4.** The account refusal text names the file workaround; the M-b wording is corrected (above); quote-aware cutting of pieces
   is carried to a later wave.
 - **F5.** The deny and account case now filters on `startsWith('guards-fix-1')`, so the final-fix rows are held in all three
