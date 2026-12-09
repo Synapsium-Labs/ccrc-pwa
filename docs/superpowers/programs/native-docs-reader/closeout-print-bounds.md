@@ -162,14 +162,14 @@ overlap rule, `<!-->` after a false opener leaks the inline comment it opens. Th
 And an opener that no closer follows marks nothing, because the whole render shows its text too, as each part alone does; a case
 renders the whole and each part for that shape.
 
-**Tests**, `pwa/test/print-comments.test.ts`, 37 cases. The end-to-end cases cut each shape with the real line cutter at every part
+**Tests**, `pwa/test/print-comments.test.ts`, 39 cases. The end-to-end cases cut each shape with the real line cutter at every part
 size from 24 to 160 bytes (the block cutter for its own case, and the real part size for the 2.2 MiB fixture), prepare every part
 with the real print render job, plan it with `printPlanFor`, and check that no part printed as a tree shows a marker word the
 whole text's render hides; each also checks that some part printed alone does show one, so every case is a real hazard. On the
-first round's rule, 31 of the 37 fail. Removal checks on the new rule: the rule answering "never marked", 29 of 37 fail; the clause
-for a later part holding a whole comment removed, 10 fail (all four F3 shapes, the four other-context shapes and two unit cases);
-the fence-run clause removed, 2 fail; the overlap rule (`<!-->` ending what it may begin) removed, 2 fail; the plan's use removed,
-19 fail.
+first round's rule, 32 of the 39 fail. Removal checks on the new rule: the rule answering "never marked", 29 of 39 fail; the clause
+for a later part holding a whole comment removed, 10 of 39 fail (all four F3 shapes, the four other-context shapes and two unit
+cases). Measured on the first 37 cases, before the last two were added (neither depends on these three): the fence-run clause
+removed, 2 fail; the overlap rule (`<!-->` ending what it may begin) removed, 2 fail; the plan's use removed, 19 fail.
 
 **The cost of failing closed.** A part is marked whenever a comment, or text that only looks like one, may be involved; it prints
 as plain text, as the plain view shows it, so only its formatting is lost. The review's F5 document (`` Use `<!--` to open. ``, then
