@@ -5,11 +5,13 @@ into the ledger. It takes three print follow-ups: `x2-fu-print-bounded-sequence`
 print, within the memory gate), `x2-fu-print-plain-budget` (bound the print of a very large plain text) and
 `x2-fu-plain-view-print-comments` (Print from the plain view prints, in parts the line cutter made, text the whole render hides).
 Read at `main` `470d585bd1`; the parity plan is the same at `7c5b94d84e` (#4559 merged). Two are fixed; the first is measured and
-kept as `main` has it, because no approach passed its gate. One deviation is defined, D-9503; D-9502 was issued and is unused.
+kept as `main` has it, because no approach passed its gate. One deviation number is used, D-9503. Review 5542 read the first round
+and found point 3's rule unsound; fix round 1 replaced it (point 3 below) and corrected the words of points 1 and 2.
 
 ## The approach, written first
 
-**Point 1.** The gate is X2 P5.5's, word for word (that note's "Still open"): seven real prints of the frozen 3.4 MiB fixture back to
+**Point 1.** The gate is X2 P5.5's (that note's "Still open", here in paraphrase: "frozen" and the place of "on the hosted runner"
+are this note's words): seven real prints of the frozen 3.4 MiB fixture back to
 back, no forced collection, pause or narrower accounting, every section once and in order, no part printed plain, every view emptied,
 and the browser's summed resident peak under 4 096 MiB on the hosted runner. The hosted runner has read about 1.3 times this box's
 figures (4 940 and 4 976 MiB there against 3 712 to 3 835 here, P5.5), so a change has to read about 3 150 MiB here to be worth a
@@ -21,8 +23,8 @@ shipped.
 **Point 2.** Measure the whole print of plain-text files of several sizes; set a bound in characters of text beside the element
 ceiling, from those figures; above it, print as above the element ceiling does, under its sentence.
 
-**Point 3.** Never render, alone, a part that begins inside a comment an earlier part opened; print it as its plain text. The cut
-itself belongs to wave 117's line cutter (`pwa/src/docs/range/`), which this wave does not touch.
+**Point 3.** Never render, alone, a part that could show what the whole text's render hides because of a comment; print it as its
+plain text. The cut itself belongs to the cutters (`pwa/src/docs/range/`), which this wave does not touch.
 
 ## The points
 
@@ -30,7 +32,7 @@ itself belongs to wave 117's line cutter (`pwa/src/docs/range/`), which this wav
 |---|---|---|---|---|
 | `x2-fu-print-bounded-sequence` | above the whole-print ceiling only the part on screen prints; printing every part, one a print, was withdrawn in P5.5 fix round 2 because its gate was red on the hosted runner | `printPlan.ts#withinCeiling` returns the part on screen under `printWords.ts#PRINT_TOO_LONG` | yes | **measured and kept**: no approach passed the gate (below); `main`'s behaviour stays |
 | `x2-fu-print-plain-budget` (review 4301 F4) | the ceiling counts elements, and a text file prints as a few elements a part, so any text up to the range read's 64 MiB prints whole | `printPlan.ts#printElementCount` is the only measure | yes | **fixed**, `cd25942b19`, D-9503 |
-| `x2-fu-plain-view-print-comments` | a part cut inside a comment, rendered alone, prints the commented text as prose | `printPlan.ts#printPlanFor` renders every prepared part of a `markdown-parts` source as it is | yes | **fixed**, `5efe0eaf30` |
+| `x2-fu-plain-view-print-comments` | a part cut inside a comment, rendered alone, prints the commented text as prose | `printPlan.ts#printPlanFor` renders every prepared part of a `markdown-parts` source as it is | yes | **fixed**, `5efe0eaf30`, its rule replaced in fix round 1 |
 
 ## Point 1: measured and kept
 
@@ -80,8 +82,10 @@ because a part's 10 s print wait ended the worker before every part was prepared
 every assertion, the 4 096 MiB one included, but its figures were not kept (a passing case's console line is dropped, and the run's
 line file was not yet set), and eight runs measured nothing for the same two reasons.
 
-One `page.pdf()`-alone run read 3 463 MiB, above about 3 150, so the coordinator's condition cannot be met and point 1 ends here. The
-two readings lie within each other's spread on this box, so the media switch is not shown to be where the memory goes.
+One `page.pdf()`-alone run read 3 463 MiB, above about 3 150. The condition is read as "every run counts": the cursor ships only
+if the runs read at or below about 3 150 MiB, so one run above it fails the condition whatever later runs read, and point 1 ends
+here. The two arrangements' spreads overlap (`page.pdf()` alone 2 915 to 3 463 MiB, mean 3 189; the media switch 3 212 to 3 949,
+mean 3 581), so the media switch is not shown to be where the memory goes.
 
 ### Not measured
 
@@ -101,39 +105,104 @@ The whole print of a plain-text file, one print, a browser of its own, summed br
 | 4 MiB, again, at the bound's run | 3 | 2 095 | 1 066 | 30 |
 | 7.9 MiB (8 283 750 bytes), just under the bound | 4 | 2 834 | 1 646 | 72 |
 
-That is about 166 MiB a MiB of text, so a whole print of the range read's 64 MiB would need about 11 GiB. At the bound a whole print
-peaks at about 2.8 GiB, under the element ceiling's own measured 3.8 GiB at 115 303 elements (D-9163). `printPlan.ts` gains
-`PRINT_WHOLE_MAX_CHARS`, 8 MiB of characters, counted by `printCharCount` over every text node of a prepared tree and every plain part,
-before anything mounts. A document in parts above it prints as one above the element ceiling does, under the same sentence; nothing
-else changes. The guard: four cases in `pwa/test/print-plain-budget.test.ts`; with the character term removed, 2 of 4 fail (the text
-file over the budget, and the Markdown text whose parts print plain).
+Each run is an ASCII text file. Between the 4 and 16 MiB rows the peak rises about 166 MiB for each MiB of text ((2 949 - 952) / 12,
+a slope, not a ratio: the rows' own peaks above the open page are, in table order, 238, 184, 266 and 208 MiB a MiB), so a whole print of the range
+read's 64 MiB would need about 11.8 GiB (2 111 + 166.4 x 60 MiB). At the bound a whole print peaked at 2 834 MiB: about 1 GiB under
+the element ceiling's own measured 3.8 GiB at 115 303 elements (D-9163), and, at the hosted runner's measured factor of about 1.3,
+about 3 684 MiB against the 4 096 MiB gate. `printPlan.ts` gains `PRINT_WHOLE_MAX_CHARS`, 8 * 1 048 576 UTF-16 code units
+(`String.length`, about 8 MiB for ASCII text), counted by `printCharCount` over every text node of a prepared tree and every plain
+part, before anything mounts. A document in parts above it prints as one above the element ceiling does, under the same sentence;
+nothing else changes.
 
-## Point 3: fixed (`5efe0eaf30`)
+Limits, named. Parts are cut by UTF-8 bytes and counted in code units, so multi-byte text passes with more bytes: a 2 MiB part of
+3-byte characters is 2 097 150 bytes and 699 050 units, so 12 such parts, about 24 MiB of file, print whole, and that cost is
+unmeasured (text of 4-byte characters counts two units a character, the strict direction). It loosens nothing against `main`, which
+bounded a text file by nothing short of the 64 MiB read. The two bounds are checked separately: a part printed plain (not ready, or
+marked for a comment) holds no element, so plain parts are bounded by the text budget alone, and a document near both bounds at once
+(about 120 000 elements and 8 MiB of text) is unmeasured. These measurements cannot be re-run from the tree: no committed browser case
+or lab prints a text file whole (`pwa/browser/` is untouched, as ruled).
 
-The plain view draws a comment as literal text, and the line cutter can cut inside one. Print rendered each part alone through the
-library, so a part that began inside a comment printed the commented text as formatted prose. `printComments.ts#partsInComment` (L1)
-reads the parts in order, in one linear pass that errs toward "inside": outside a comment a top-level code fence hides `<!--` (a backtick
-line whose info string holds a backtick is no fence, as CommonMark says), any other `<!--` opens a comment, and the first `-->` closes
-it. `printPlan.ts#printPlanFor` prints every part it marks as that part's plain text under `PRINT_PART_IN_COMMENT`, prepared or not, so
-the paper shows what the plain view shows. The block cut never cuts inside a comment, so its parts are never marked. Guards, in
-`pwa/test/print-comments.test.ts` (21 cases): the decider answering "never inside" fails 10 of 17 unit and cutter cases; the info-string
-rule removed fails its case (1); the plan's use removed fails the plan case (1). A part's own text is printed as it is; whether wave
-117's cutter stops cutting inside comments does not change this rule.
+The guard: five cases in `pwa/test/print-plain-budget.test.ts`. With the text term removed, 3 of 5 fail (the text file over the
+budget, the case exactly at the budget, and the Markdown text whose parts print plain); with its `>` made `>=`, exactly 1 fails (the
+case at the budget, which prints whole at exactly 8 * 1 048 576 units and holds to the part on screen one unit over).
+
+## Point 3: fixed (`5efe0eaf30`, its rule replaced in fix round 1)
+
+The plain view draws a comment as literal text, and the cutters can cut inside one. Print rendered each part alone through the
+library, so a part could print commented text as formatted prose. `printPlan.ts#printPlanFor` prints every part the rule marks as
+that part's plain text under `PRINT_PART_IN_COMMENT`, prepared or not.
+
+**The first round's rule was unsound** (review 5542, F1 to F4). It read fences and comments with a state machine of its own and
+marked only a part that began inside a comment, so: the part holding the opener was never marked (the wave's own 2.2 MiB fixture
+printed "hidden line" in its part 1, and its test pinned that as correct); a false opener (`<!--` in inline code, a quote, indented
+code, `<!-->`) turned into a false close at a `-->` inside a fence, hiding every later opener; fences the library ends or never opens
+(under a list item, front matter) stayed open; and a lone carriage return was no line end. Its sentence and this note also said "a
+part that begins inside a comment" of parts it marked for other reasons, and that the block cut's parts were never marked, which
+was untrue (they reach the same source). This note said the decider answering "never inside" failed 10 of 17 cases; it failed 12 of
+21 (10 of the 17 unit cases, the cutter case and the plan case).
+
+**The rule now** (`printComments.ts#partsInComment`, L1) fails closed and reads no grammar: no fence block, no code, no list, no
+quote, only `<!--`, `-->` and one lexical shape on a closer's line. Read in order as one text: an opener is pending until a closer that
+starts after its four characters ends it; a cut is open when an opener is pending there and a closer that may end it comes later,
+and both parts beside it are marked; a part after the first that holds an opener with a closer after it is marked too; and a `-->`
+after a run of three backticks or tildes on its line ends nothing. The library hides a comment from its opener up to the first
+`-->` after it at the latest (`blockComment` and `safeInlineHtml`), so no hidden span crosses an unmarked cut, and every other span
+lies in a marked part or in the first part, which starts where the whole text does. Known residuals for comments: none.
+
+**Why not the narrower rule the fix round recommended** (mark a part when a comment is open at its start or at its end). Measured
+end to end, it still leaks in every F3 shape and in four more where a part alone is read in another context than in the whole: a
+fence the cutter reopens after a comment that held its opener line, a list item's comment indented four columns (alone, indented
+code), a code span whose first backtick the cut took away, and a fence a lone carriage return closed. In each the comment closes
+inside the part, so no cut is open; alone, its text shows. Hence the clause that marks a later part holding a whole comment. The
+fence-run clause closes one more leak, a cutter's reopen line that copies `-->` from the opener's info string. And an opener that
+no closer follows marks nothing, because the whole render shows it as text too.
+
+**Tests**, `pwa/test/print-comments.test.ts`, 37 cases. The end-to-end cases cut each shape with the real line cutter at every part
+size from 24 to 160 bytes (the block cutter for its own case, and the real part size for the 2.2 MiB fixture), prepare every part
+with the real print render job, plan it with `printPlanFor`, and check that no part printed as a tree shows a marker word the
+whole text's render hides; each also checks that some part printed alone does show one, so every case is a real hazard. On the
+first round's rule, 31 of the 37 fail. Removal checks on the new rule: the rule answering "never marked", 29 of 37 fail; the clause
+for a later part holding a whole comment removed, 10 fail (all four F3 shapes, the four other-context shapes and two unit cases);
+the fence-run clause removed, 2 fail; the overlap rule (`<!-->` ending what it may begin) removed, 2 fail; the plan's use removed,
+19 fail.
+
+**The cost of failing closed.** A part is marked whenever a comment, or text that only looks like one, may be involved; it prints
+as plain text, as the plain view shows it, so only its formatting is lost. The review's F5 document (`` Use `<!--` to open. ``, then
+about 4.4 MiB of prose, no comment): 9 parts at the real part size, none marked (the first round marked all but the first). The
+same document with one closed comment added at its end: 9 of 9 marked, because the inline-code opener stays pending until that
+closer. That over-marking stays.
+
+**Its cost in time** (F6). The rule holds no line and no copy of the text, only a few numbers a part. Measured side by side in one
+run on the fleet box (load 13 to 20): a 30 MiB single line behind `~~~ `, the first round's rule 3.2 to 4.0 s and +524 to 529 MiB
+of heap, the new one 0.88 to 0.92 s and 0 MiB; 30 MiB of plain text or prose, about 1 s each, either rule.
+
+**Not a comment.** Text the whole render hides that is not a comment is not this rule's: a link reference definition at the start
+of a part cut inside a list item prints as indented code (measured: 30 of 35 line cuts of one such shape), as the parts view shows
+it (the line cutter's residual class 5, `mdParts.ts`).
+
+**A reader beside `pwa/src/docs/range/`.** It is legitimately different, not a second parser: the cutters decide where a part
+ends, this decides how a part prints, and it reads no grammar. It depends on one thing in the cutters as they are: a `-->` a cutter
+adds at a part's end is followed by `<!--` at the next part's start (the comment cutter's close and reopen lines). The end-to-end
+cases, the block cutter's among them, guard that.
 
 ## Deviations
 
-- **D-9503**: defined in the parity plan's Deviations found, after D-9186.
-- **D-9502**: issued for point 1 and unused; written nowhere else.
+- **D-9503**: defined in the parity plan's Deviations found, after D-9186; its words corrected in fix round 1 (UTF-16 code units,
+  the slope, the margin, the limits).
 
 ## For the ledger
 
 - `x2-fu-print-bounded-sequence` stays open, with this note's measurements; P5.5's "Still open" is unchanged.
-- `x2-fu-print-plain-budget` and `x2-fu-plain-view-print-comments`: closed by this wave.
+- `x2-fu-print-plain-budget` and `x2-fu-plain-view-print-comments`: closed by this wave. Left as named above: the text budget's
+  cost for multi-byte text and for a document near both bounds is unmeasured; a link reference definition at the start of a part
+  cut inside a list item prints as indented code, as the parts view shows it (not a comment).
 - The P5.5 note's records stand as merged; none of its figures is corrected here.
 
 ## What a person sees
 
 Printing a very long document works as before: Print prints the part on screen and says how to print the rest. A plain-text file
-bigger than about 8 MiB now prints the same way, one part on screen, instead of trying to print all of it at once, which could stall
-or close the tab. And when a long document is shown in parts and a part starts in the middle of a hidden comment, that part prints as
-plain text with a sentence saying why, so a print never shows hidden text dressed up as ordinary paragraphs.
+bigger than about 8 MiB of plain English text (more, for text in other scripts) now prints the same way, one part on screen,
+instead of trying to print all of it at once, which could stall or close the tab. And when a long document is shown in parts and a
+part may hold a hidden comment, or start or end inside one, that part prints as plain text with a sentence saying why, so a print
+never shows a hidden comment's text dressed up as ordinary paragraphs. A part that only looks as if it might, such as one after a
+`<!--` written in code, prints as plain text too.
