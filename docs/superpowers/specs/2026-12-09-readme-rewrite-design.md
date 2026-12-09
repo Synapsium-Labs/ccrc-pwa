@@ -87,6 +87,7 @@ then is the front page rewritten.*
   sign-in", and says nothing of lanes that run on a minted token. Lanes on an API key (OpenRouter, a compatible
   endpoint) are not part of the sign-in story and stay in "Also in the box". The manual keeps its engineering
   description, as D8 says.
+- **No plan type is named** (owner, 2026-12-09): no copy says which Claude plan a person uses.
 - **Comparisons** use one form only: "as of <month year> we found no other tool that …". The README names no other
   product.
 - The clone address is `https://github.com/Synapsium-Labs/overlord.git`, in the new README and in the manual's own
@@ -255,14 +256,15 @@ The owner ruled D1, D2 and D8 on 2026-12-09 and approved the spec with D3 to D7 
 - "Overlord ADE" only as the H1, and the clone address fixed.
 - The sign-in line keeps "the real", and the sign-in story names login lanes only; token lanes go unmentioned
   (owner, 2026-12-09).
+- The copy names no plan type: Overlord is self-hosted and runs unmodified Claude Code under the person's own
+  sign-in (owner, 2026-12-09).
+- The repository description: "Overlord: built for agentic work that takes days, weeks or months. Self-hosted, and
+  you drive Claude Code from your phone." (owner, 2026-12-09; set the same day).
 - The draft README in §3, and D3 to D7 (owner, 2026-12-09).
 
 ### Waiting on you
 
-- **The new repository description.** Proposed: "Overlord: built for agentic work that takes days, weeks or months.
-  Self-hosted, and you drive Claude Code from your phone." (It does not spell out ADE, which the naming rule
-  forbids.) Changing it is a repository setting, so it waits
-  for your yes.
+- Nothing.
 
 ### Later
 
