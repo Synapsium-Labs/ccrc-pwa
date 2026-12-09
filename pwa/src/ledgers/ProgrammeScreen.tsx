@@ -53,7 +53,7 @@ import { WAITING_BADGE_UNIT } from '../fleet/navBadges';
 import { inAppClick } from '../fleet/settingsText';
 import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import { FLEET_PATH, epicPath, runPath, waitingPath } from '../lib/routes';
-import { lifecycleOf, lifecycleWord } from '../screens/programmeLifecycleWords';
+import { boundCoordinatorOf, lifecycleOf, lifecycleWord } from '../screens/programmeLifecycleWords';
 import { isStuckRun } from '../screens/StuckBand';
 import { DocsDrawerOpenerContext } from '../session/docsDrawerOpener';
 import { useSessionDocsDrawer } from '../session/useSessionDocsDrawer';
@@ -332,7 +332,7 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
     <DocsDrawerOpenerContext value={docs.opener}>
       <div className="wl pv" data-program={slug} data-hue={hue}>
         <ProgrammeHeader slug={slug} title={title} hue={hue} counters={counters} pickerRows={programmePickerRows(runsView.rows, slug)}
-          lifecycle={lifecycle} onOpenTab={openTab} onRefresh={refresh} onChanged={refresh}
+          lifecycle={lifecycle} coordinator={boundCoordinatorOf(row)} sessions={fleetSessions} project={home} onOpenTab={openTab} onRefresh={refresh} onChanged={refresh}
           back={<Back to={FLEET_PATH} label="Back to Fleet" />}
           {...(state === undefined ? {} : { call: state })}
           {...(secrets?.stepUpDeps === undefined ? {} : { stepUpDeps: secrets.stepUpDeps })}>

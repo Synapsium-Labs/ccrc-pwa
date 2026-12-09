@@ -179,11 +179,14 @@ export interface ProgrammeClaimConflict {
 }
 
 /** The lifecycle fields `GET /api/programmes` adds to a row (spec §15), each additive: absent from an older server, and
- *  read by one PWA reader (W6). `coordinator` is the bound session, named only when the line is `led`. */
+ *  read by one PWA reader (W6). `coordinator` is the bound session, named only when the line is `led`. `boundSession` is the
+ *  stored binding's session whatever the line reads (D-9495, review A7): a renewed coordinator's line reads
+ *  `no-coordinator` until its binding follows it, and the Hand over sheet starts on this session to mend exactly that. */
 export interface ProgrammeLifecycleFields {
   lifecycle?: ProgrammeLifecycle | null;
   coordinatorLine?: CoordinatorLine;
   coordinator?: string | null;
+  boundSession?: string | null;
   placeholder?: PlaceholderState | null;
   pausedOpenRuns?: number;
   claimConflict?: ProgrammeClaimConflict | null;

@@ -37,6 +37,8 @@ import { liveStateReaderOver, readLiveState, readLiveStateMeasured } from './liv
 import { mailTurnIdle, mailTurnModeOf, mailTurnReadsMark, type MailTurnMode } from './turnidle.js';
 import { readTurnMarkMeasured } from './turnmark.js';
 import { finishedAfter } from './coord/finished.js';
+import { registryIncarnationOf } from './coord/attribution.js';
+import type { IncarnationRead } from './coord/incarnationRebindPolicy.js';
 import { redactCommand } from './coord/redact.js';
 import { withCleanupHeldBy } from './cleanupHeldBy.js';
 import { foldHookStateRead, readHookState, readHookStateRawMeasured, type HookState, type HookStateRawRead } from './hookstate.js';
@@ -2182,7 +2184,7 @@ export class FleetWatcher {
   private readonly generationsRetried = new Set<number>(); private readonly generationsEmptyTries: EmptyTries = new Map(); private readonly renewalMemo = new Set<string>();
   /** The Overlord's starts whose account-hold verdict is settled (`GenerationsDeps.holdsSettled`, renewal readings PR H): a memo. */
   private readonly generationsHoldsSettled = new Set<number>();
-  /** The renewal carry's refusals already logged (`GenerationsDeps.renewalRefusals`, #4537): a log throttle, never a decision's memory. */
+  /** The go-live rebind's retry lines already logged (`GenerationsDeps.renewalRefusals`, D-9495; #4537): a log throttle, never a decision's memory. */
   private readonly generationsRenewalRefusals = new Set<string>();
   /** The launch-profile lane's last logged line (`ProfileLaneMemory`): a log throttle, never a decision's memory. */
   private readonly launchProfileMemory: ProfileLaneMemory = { lastLine: null };
@@ -6476,6 +6478,12 @@ export class FleetWatcher {
         release: () => this.nodeRelease(),
         drainOf: acts.drainOf, w1: w1.w1,
       }, this.generationsCompactions);
+      // D-9495: the registry row's current incarnation, for each session with a live generation that holds a programme binding:
+      // the go-live rebind reads another row's conversations by it before it strands a binding. A read that throws is unmeasured.
+      const liveNow = coord.liveGenerations();
+      const bound = coord.boundSessionsOf([...new Set(liveNow.ok ? liveNow.rows.map((g) => g.sessionId) : [])]);
+      const incarnations = new Map<string, IncarnationRead>(await Promise.all(bound.map(async (id) => [id,
+        await registryIncarnationOf(io, cfg, id).catch((e: unknown): IncarnationRead => ({ kind: 'unmeasured', detail: String(e) }))] as const)));
       this.generationsProc ??= this.deps.time.entropy.uuid();
       const pass = generationsPass({ coord, clock: this.deps.time.clock, entropy: this.deps.time.entropy, proc: this.generationsProc,
         log: (line) => console.warn(line), retried: this.generationsRetried, emptyTries: this.generationsEmptyTries,
@@ -6483,7 +6491,8 @@ export class FleetWatcher {
         holdsSettled: this.generationsHoldsSettled }, {
         registry: records.map((r) => ({ id: r.id, uuid: r.unmeasured.includes('uuid') ? null : r.uuid,
           lane: r.unmeasured.includes('wrapper') ? null : r.wrapper, child: r.child,
-          precompact: r.route === null ? null : r.route.unreadable.includes('precompact') ? 'unread' : r.route.fields.precompact ?? null })),
+          precompact: r.route === null ? null : r.route.unreadable.includes('precompact') ? 'unread' : r.route.fields.precompact ?? null,
+          ...(incarnations.has(r.id) ? { incarnation: incarnations.get(r.id)! } : {}) })),
         // When this tick's registry read began: a start received since is held a pass (review 2006 R1).
         listedAt,
         readings,

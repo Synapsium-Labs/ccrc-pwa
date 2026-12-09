@@ -22,12 +22,13 @@ the incarnation attributed with, and `continuity_generations` links each generat
 **A compaction keeps the uuid; a `/clear` rotates it.** Five transcripts on the fleet box with a compaction boundary each
 carry one `sessionId` from first line to last, before and after the boundary. The lane never mints from a `compact` start
 (`generationStart.ts#startReadSkip`). A `/clear` starts a new conversation under a new uuid and mints the next generation,
-outcome `cleared`. So the rule below carries a renewal and a `/clear`, and has nothing to do for a compaction.
+outcome `cleared`. So the rule below moves a binding after a renewal and a `/clear`, and has nothing to do for a compaction.
 
 **A resume keeps the uuid and still mints a generation** (review fix round 1, F2). Every account swap and every wake from
 hibernation is a resume: the lane mints the next generation under the same uuid (`continuity-generations-lane.test.ts`
 pins `minted: 1` for it). So the stored uuid can begin several ended generations of one identity, and the rule takes the
-newest of them.
+newest of them (the carry did; the rule below asks each conversation's own card read instead, so a resumed line needs no
+newest).
 
 **The registry row incarnation separates a seat from a reused name** (fix round 1, F1). For a coordinator a generation's
 identity is its session id, and the lane mints the next generation for any start under that id, so the line alone cannot
@@ -43,150 +44,148 @@ says a start reports null only from a pane spawned without the variable or from 
 without it on a contended lock and when no lock tool is installed, and warns then; the resume retry whose lock cannot be
 taken again drops it without a warning (fix round 2, R2-F5), and a swap or a wake is such a resume.
 
-## The rule (the coordinator's call)
+## The rule since the consolidation with D-9495
 
-The binding moves to a new incarnation only when the server's own record proves that incarnation continues the bound
-one:
-- the stored uuid began one or more ended generations run in the bound session, all of one identity and at most one non-null
-  row incarnation, and the carry starts from the newest of them;
-- the new uuid is that identity's one live generation in the bound session, later in its line; and
-- every generation under the stored uuid, the live one and every generation of the identity between them agree on the
-  registry row incarnation. A null row incarnation agrees with any: it is "not recorded", never another row. The stored
-  uuid's older generations count too (fix round 2, R2-F1), so a null on the newest of them never hides an older recorded
-  row.
+#4542 landed this wave's renewal carry while D-9495 (#4554) was in review for the same bug. The two were two writers of one
+fact, so #4554 keeps one: its rebind. `server/src/coord/incarnationRebindPolicy.ts#decideIncarnationRebind` decides, and
+`programmeLifecycleStore.ts#rebindIncarnationInTx` writes (a compare-and-set on the bound uuid, the heir rung, the
+withdrawal of an unfiled placeholder the new conversation holds, then `bindCoordinatorInTx`). The carry, its decider
+(`coord/renewedBinding.ts`), its read (`generationsOfSession`), its lane step and its boot step are deleted. The measurements
+above still hold, and so does the scope of the cases this wave set out to fix: whatever start began the conversation (a
+renewal, a `/clear`, a crash respawn, a swap or a wake), the binding moves to it when the record proves it. What proves it
+is stricter than the carry:
 
-Anything else is left as it is, with its reason: `no-uuid` (a migration-seeded binding, which compares by id already),
-`unread`, `bound-to-live`, `no-earlier-generation`, `no-live-generation`, `ambiguous` (two live generations, or the stored
-uuid under two identities or two non-null row incarnations) and `row-changed` (the session id was reused by a re-created
-row). A name match alone never moves it. A crash respawn, a swap and a wake of the same coordinator on the same row keep
-their row incarnation, so they carry.
+- **The uuid it moves to is the registry's.** The binding moves only to the uuid the registry reads for the session on the
+  pass that asks (`RegistryUuidRead`), and only when that is the conversation of the session's live generation. An unlisted
+  registry, an unreadable row or another conversation refuses, and nothing moves. The carry read no registry.
+- **The row incarnation is the lineage, and another row wins.** The live generation must have recorded a row incarnation; a
+  start that recorded none is no lineage (`no-lineage`). The bound uuid must be the conversation of an earlier generation of
+  the same session AND the same row incarnation; a conversation that any generation of another row ever recorded never
+  counts, even when a start planted under this row names it. The carry let a null row incarnation through (its residual
+  below), and judged a chain of rows, not each conversation.
+- **A conversation proves itself by its own card read.** A start report is stored as sent, so a minted generation proves
+  nothing alone. Both the live conversation and the bound one must have a card read by their own uuid at or after their own
+  start (`continuityStore.ts`'s `READ_OWN_CARD_SQL`, one text for both). The carry asked for none. The generation's `proven`
+  flag is not asked: a degrade clears it on a generation that read its card, and a shadow walk's clearing sets it with none.
+- **The start's class is not asked.** A first review round of #4554 narrowed the rebind to a renewal (the generation it
+  replaced ended `renewed`); that narrowing locked #4537's own `/clear`, crash-respawn, swap and wake cases out with no
+  item, which #4542 had carried. It is gone: a same-row `/clear`, respawn, swap and wake move by the same proof as a renewal.
+- **A binding left behind raises an item.** When the registry measures the session, a binding the rule leaves on another
+  conversation for want of proof raises a server item on its programme. Its origin decides which item:
+  - shown to be a conversation of the row the registry holds now (the generation's own incarnation, equal to the registry
+    row's current one): `unproven` (it never read its card) and `own-card-unread` (the live conversation has not read its
+    own). That item's fix is Hand over to the same session, which takes the session's current conversation;
+  - anything else: `unrecorded` (no generation records it), `no-incarnation` (the start recorded none) and
+    `lineage-unreadable`. That item is neutral: it names the programme and the session, says the server could not check which
+    workspace the binding belongs to, and asks the operator to check before changing the coordinator. It never recommends
+    Hand over, because the bound conversation may be another workspace's that reused the id (the coordinator's ruling,
+    after an automated security review found the previous round recommended it there).
 
-- **Decide in L1:** `server/src/coord/renewedBinding.ts#renewedBindingOf`, pure, imports nothing.
-- **Act through the one writer:** `programmeLifecycleStore.ts#carryRenewedBindingsInTx` walks every live bound programme
-  (a real one or an unfiled placeholder) with a stored uuid, asks the decider, and moves a `rebind` through
-  `bindCoordinatorInTx`, which journals a `coordinator` event: actor `system`, why "renewed: the continuity record shows
-  this incarnation continues the bound one", `sessionUuid` the new uuid, detail `{from, to, renewal: {fromUuid, toUuid,
-  identity, fromN, toN}}`. It joins `bindCoordinatorInTx`'s closed list and its pin. A rebind the writer refuses (the new
-  incarnation owns another live programme, R11 rule 4) is reported by programme and target uuid and left; the lane logs it
-  once while it stands (below).
-- **The read:** `continuityStore.ts#generationsOfSession`, every generation run in the session with its start's uuid and
-  the row incarnation it was minted on, all-or-failure. The lifecycle store declares the port it needs (`SessionGenerationsRead`) and `CoordStore` hands it this
-  read, so the lifecycle store reads no continuity table.
+  Before either, every conversation that a generation of another incarnation than the registry row's CURRENT one recorded
+  is excluded, read by that current incarnation (`$REG/<id>.generation`, read by the watcher for each bound session with
+  a live generation; `continuityStore.ts#registryRowOfSession`), whatever the generation's own incarnation says. A binding
+  of another row raises nothing, and while the registry row's incarnation cannot be read nothing is raised. The item is
+  raised once the generation's walk has ended on the column the pass reads (`renewalFeed.ts#strandedRaisesAt`), so a
+  conversation still inside its walk has its chance to read its card first. Only the server's own item, by its title, in
+  any state, stands for it: a later pass, a restart or a dismiss never raises it again. The two kinds have different
+  titles, so both can stand for one binding when what the server can show changes between passes (a neutral item while the
+  start had no incarnation, then the Hand over item once a later generation shows the binding on the registry's current
+  row). The carry left such a binding silent. A coordinator with no generation is not covered (Residuals).
 
-## The two triggers
+## When it is asked
 
-**(a) Without a restart: the generations lane's pass.** `generationsPass` calls `coord.carryRenewedBindings(now)` once a
-pass, after step TWO's mints, through `GenerationsCoord`, the port the lane declares onto `CoordStore`; continuity
-imports nothing of coord's store. Why there and not on the refusal path's re-check:
+- **On the live walk:** in the step that makes a generation `active` (`probing` to `active`: its card read and a probe round
+  passed), in the same transaction.
+- **On the late proof (#4573):** in the step that takes a `degraded` generation back to `active` (its conversation read its
+  current card in the stay and passed a start round opened on that read), in the same transaction, beside the settle of its
+  renewal item (`generationMachine.ts#provesConversation`). The lineage's card reads are still the proof.
+- **On every later pass** that lists the registry, for each generation whose `state` is `active` (review A5): a pass whose
+  registry was unlisted, or whose move was refused, leaves nothing stuck. The policy answers nothing to do unless a binding
+  is stale, so the steady state is quiet.
+- **In shadow too.** The card door records a read whatever the continuity row's mode (only the anchor slot that tells a
+  session to read its card is gated, by its own Shadow lanes row), so the proof is the same in shadow. A shadow mint leaves
+  `state` at `active`, so every live generation is asked on every listed pass, and the move needs no walk to go live: the
+  conversation's read is the proof. #4542 carried in shadow for the same reason ("the carry acts on no session and moves
+  only a binding the record proves"). What differs is what a shadow box has to show: a session reads its card in shadow
+  only when something tells it to, so where the anchor slot is also in shadow a new conversation usually reads none, and
+  its binding raises the item when its shadow walk ends (about 45 s after the mint, or `probing`'s 165 s after a read)
+  instead of moving.
+- **Not at boot.** The boot re-measure has no registry listing to prove a conversation by, so it moves nothing. The lane's
+  first pass after a restart that lists the registry asks for every `active` generation, so a restart still clears a
+  binding the record proves, one lane period later than #4542's boot carry did.
 
-- The refusal path is a read. `openRunOwnershipOf` and `coordinatesProgramme` are asked inside many transactions and by
-  read doors; making them write would hide a binding change inside an answer.
-- Both places need the same fact, the minted live generation, so the refusal path would not carry any sooner. The lane
-  carries within one lane period (30 s) of the mint, whether or not the coordinator acts, so the console's coordinator
-  line reads `led` again without the coordinator having to be refused first.
-- Every pass, not only a pass that minted: a carry a throw stopped is tried again on the next pass, and the steady state
-  is one read of the live bound programmes that finds nothing to do.
-- In shadow too: the carry acts on no session and moves only a binding the record proves.
-
-**(b) A binding already stuck: the boot re-measure.** `remeasureAtBootInTx` runs the same carry after step 3, and its
-report gains `renewed`. The rollout's restart clears today's stuck programmes with no operator act, as long as the
-generations lane recorded both incarnations (below).
+The watcher's log throttle #4542 added is kept: it throttles the rebind's lines on the later passes, so a refusal that
+stands is logged once, and again only after a listed pass no longer answers it and it stands again. It forgets on a shadow
+pass too.
 
 ## The hand-over door
 
-Its same-heir rule stays as it is: naming the bound session as its own heir keeps the stored uuid, so a door never hands
-a reused name anything. **No new ticket for the console's Hand over control:** it is the programme lifecycle plan's W6
-(`2026-11-24-programme-lifecycle.md`, "controls"), and it would not have cleared this defect anyway, because a self
-hand-over keeps the stored uuid; a hand-over to another session and back works through the API today.
+Its same-heir rule changed with D-9495: the operator's Hand over that names the bound session as its own heir now takes
+that session's current conversation, as the registry reads it, so it is the repair for any binding left behind. A session
+naming itself, or any other identity path, still keeps the stored uuid, so a new incarnation reusing the name is handed
+nothing by a door.
 
 ## Residuals
 
-- **A binding with no recorded generation under its uuid stays refused.** A coordinator's first generation is minted from
-  its newest start (`firstMintOf`), so a coordinator bound and then renewed before the lane ever minted for it (the lane
-  read failed throughout, or the binding predates the generations lane) has no generation under the stored uuid. The
-  rule leaves it (`no-earlier-generation`), the same answer it gives a reused name. Its way out is the hand-over to another
-  session and back, or the W6 control.
-- **A re-created row whose starts report no row incarnation is still carried by the line alone.** A null row incarnation
-  never blocks a carry, or every generation recorded before the field existed would never carry. So a workspace removed
-  and added again under the same id, whose starts arrive with no row incarnation (a pane spawned without the variable),
-  is carried as a renewal would be. Where the row incarnation is recorded on both sides, the carry stops (`row-changed`).
-  Exactly: the chain the carry compares is every generation under the stored uuid, the live one and every generation of
-  the identity between them, and it carries when its recorded row incarnations are all one value, or all null. The same
-  residual can be
-  reached in two hops (review 5468's L1-2, refuted and kept): generation 1 on R1 is bound, a null renewal (generation 2)
-  is carried, and a re-created row's generation 3 on R2 is then carried from generation 2, whose own record names no row.
-- **The window, and what the renewed incarnation sees in it.** From the renewed start until the next lane pass mints its
-  generation and carries the binding (one or two lane periods, up to about a minute), a run open by the renewed
-  incarnation is refused `claimed-by-another` naming its own session id, and the item, call and return doors answer
-  `not-your-programme`. The coordinator skill's clause 8 reads `claimed-by-another` as a stop, and its open-run reference
-  says the refusal does not lapse, with no exception for a refusal naming the caller itself. So a renewed coordinator
-  that opens a run in that window stops and waits to be woken, rather than retrying after the pass. The window is
-  older than this change (the refusal path is unchanged); this change only shortens it from "until an operator acts" to
-  one or two lane periods. The skill and its references are not touched here.
-- **A refused carry stands until the operator acts.** When the renewed incarnation started a second programme before the
-  carry (a start is allowed: the old incarnation's `coordinator` events name the old uuid, so the new one reads as never
-  joined), `bindCoordinatorInTx` refuses the carry `owns-another-programme`, and the first programme stays bound to the old
-  incarnation. The lane logs it once per programme and target uuid while it stands (a memo the watcher keeps, so a server
-  restart logs a standing one once again), and the boot pass logs no refusal line.
-- **The join sweep (W4) is not built.** When it is, it should read a carried binding as joined (it does: the binding
-  names the new uuid, and the carry's `coordinator` event names it), and it should not mint a placeholder for a renewed
-  incarnation before the carry: the carry's `bindCoordinatorInTx` would then meet the partial unique index and throw. In
-  the lane that throw is caught and logged each pass; at boot it rolls back the whole re-measure, steps 1 to 3 included.
-  **Deferred** (the coordinator's call in fix round 1): running the boot carry in its own transaction, or counting a
-  collision as refused, is recorded for the W4 join sweep's plan, since no writer in the tree can make that placeholder
-  today.
+- **A coordinator that claims no open run gets no generation.** When it `/clear`s or respawns, the lane's role facts read
+  `undecided` for it, so `startVerdict` skips the start: no generation is minted, nothing is asked, nothing moves and no
+  item is raised. Its calls answer `not-your-programme`. When the live generation's conversation is the bound one, later
+  passes answer nothing to do and log nothing; when the binding is on an earlier generation's conversation, they refuse
+  `registry-names-another-conversation` and log it once while it stands. This predates #4542, whose carry needed a live
+  generation too. The repair is the same-id Hand over. Paths to it: a plan put on a new slug, the operator's start door, a
+  Hand over to an idle session, and closing wave N before opening wave N+1.
+- **An open Hand over item can go stale.** If the workspace is later removed and recreated under the same id while the item
+  is open, the same-id Hand over then takes the new row's conversation. The Hand over's step-up and the item's first line
+  ("check that it is the coordinator of this programme") are the guard.
+- **A swap or a wake before the move lands needs a fresh card read.** It starts a new generation, and the live generation's
+  own conversation must read its card at or after its own start, so a read from before the swap or wake does not count.
+  Without a new read, the binding raises the Hand over item (`own-card-unread`). #4542 carried it with no read.
+- **A bound conversation that never read its card is not moved, whatever else proves it.** A coordinator bound before the
+  card existed, or before its sessions were told to read it, has no read under the bound uuid: its first new conversation
+  raises the item, and Hand over moves it. From then on its conversations read their cards, where the anchor slot is live.
+- **What the registry row's incarnation cannot exclude.** A conversation no generation with an incarnation recorded is in
+  no row, so a binding on it raises the neutral item even when it was another workspace's. The operator's check is the guard
+  there; the item recommends no Hand over, and nothing moves on its own.
+- **On the live walk a conversation that never reads its card ends `degraded`,** and the later-pass ask does not reach a
+  degraded generation. There a coordinator, of any start class, gets the degraded renewal's item instead, raised on its
+  newest claimed run's programme, and its tick moves that programme's binding only when the bound conversation is a proven
+  one of the same row (otherwise it refuses `not-in-lineage` and names the case). A closed run counts as the newest claimed
+  one, but only for a generation that already exists: the start mints one only while the session claims an open run (its
+  role reads coordinator through `roleOf`'s `claimsOpenRun`), so a run closed before the `/clear` or respawn leaves no
+  generation (the first residual above). A conversation that reads its current card in the stay and passes a start round
+  opened on that read leaves `degraded` by #4573's late proof, which moves the binding and settles the item. A stale binding on another programme of the same session is reached by Hand over only.
+- **A read after the item does not close it.** A conversation that reads its card after its walk ended moves the binding on
+  the next pass, and the item stands until the operator dismisses it.
+- **The window.** From the new start until its conversation reads its card and the next listed pass asks (one lane period
+  after the read in shadow; the go-live step on the live walk), a run open by the new conversation is refused
+  `claimed-by-another` naming its own session id, and the item, call and return doors answer `not-your-programme`. The
+  coordinator skill's clause 8 reads that refusal as a stop. The window is older than this change.
+- **A refused move stands until the operator acts.** When the new conversation started a second programme first, the writer
+  refuses the move `owns-another-programme`, the first programme stays bound to the old conversation, and the lane logs the
+  line once while it stands.
+- **The join sweep (W4) is not built.** When it is, it should read a moved binding as joined (the binding names the new
+  uuid, and the rebind's `coordinator` event names it), and it should not mint a placeholder for a new conversation before
+  the move: the rebind withdraws an unfiled placeholder the new conversation holds, but a placeholder is never itself moved
+  (#4554's review F2).
 
 ## Tests
 
-- `server/test/renewed-coordinator-binding.test.ts` imports nothing this change adds, so it runs on `main` too. The
-  coordinator's starts report a row incarnation, as a ccd-spawned pane's do.
-  - Red on main and green after: (a) a renewal carried by the lane, then a run open and the call door's gate accepted,
-    with one renewal event; (b) a stuck binding carried by the boot re-measure; (e2) a `/clear` carried.
-  - The controls, green on both: (c) a reused session id with no recorded generation under the bound uuid is refused and
-    the binding is unchanged, by the lane and the boot; (e1) a compaction mints nothing and moves nothing.
-  - Fix round 1:
-    - (a) records another session's compaction first, so generation ids and start ids differ (F4).
-    - (d) puts the stored uuid on an ended Overlord generation inside the bound session, and expects no carry (F3).
-    - (f) a resume under the same uuid mints generation 2, the renewal mints 3, and the binding follows (F2).
-    - (g) a re-created row under the same id is not carried; a respawn on the same row is, and so is a line whose first
-      start reported no row incarnation (F1).
-    - (h) a pass that mints nothing still carries (F6).
-    - (i) a carry refused because the renewed incarnation owns another programme logs one line over three passes and a
-      boot (F5).
-  - Fix round 2: (i) also pins the memo's key and its forgetting. A refusal that stops standing (the programme handed to
-    another session) and stands again (handed back) logs again, once. A further renewal whose incarnation owns a third
-    programme logs its own line for the same programme (R2-F2).
-- `server/test/renewed-binding-decider.test.ts`: every verdict of the decider, the resume line, the row-incarnation span,
-  a null row incarnation, the leave words and their guard, and the why the behaviour file spells. Fix round 2 adds R1,
-  null, then R2 live under the stored uuid (`row-changed`; the same chain on one row carries, R2-F1), and another
-  identity's generation on another row inside the span (`rebind`, R2-F3).
-- `server/test/continuity-generations-store.test.ts`: `generationsOfSession` read directly over two sessions (M13), after
-  a start that mints nothing, so generation ids and start ids differ; and an empty row incarnation fails the whole read
-  (R2-F4).
-- `server/test/continuity-renewal-readings-wiring.test.ts`: the watcher hands every generations pass its refusal memo
-  (R2-F2). The field is optional on the lane's deps, so only this pin sees it dropped.
-
-Mutants, each run at fix round 2's code against the four files above in a scratch clone of the branch. All 20 are killed:
-
-| Mutant | Killed by |
-|---|---|
-| M1: rebind to any one live generation of the session, whatever the stored uuid | 14 cases: (a), (c), (d), (f), (g), 9 decider cases |
-| M2: the lane's pass does not run the carry | (a), (e2), (f), (g), (h), both (i) cases |
-| M3: the boot re-measure does not run the carry | (b) |
-| MF2: the stored uuid on two generations is `ambiguous` again | (f), the decider's resume and R2-F1 cases |
-| MF2b: `from` is the first earlier generation, not the newest | (f), the decider's resume and R2-F1 cases |
-| MF1: the row-incarnation check dropped | (g) re-created row, the decider's seat and R2-F1 cases |
-| MF1b: the span is only `from` and `to` | the decider's seat case (a generation between on another row) |
-| MF1c: a null row incarnation counts as a row | (g) respawn, the decider's null and R2-F1 cases |
-| MF1d: the stored uuid under two rows is not `ambiguous` | the decider's ambiguity case |
-| MF3: the live generation of any identity | (d), the decider's identity case |
-| MF4: the read joins a generation to the start of the same id | (a), the store's direct read case |
-| M13: the read drops its session filter | the store's direct read case, (d) |
-| MF6: the carry runs only on a pass that minted | (h), both (i) cases |
-| MF5: every refusal logged on every pass | both (i) cases |
-| X1r: the R2-F1 fix reverted, the span alone compared | the decider's R2-F1 case |
-| X2: the span without its identity filter | the decider's R2-F3 case |
-| X3: the refusal memo keyed on the programme alone | the second (i) case (a new target uuid) |
-| X4: the refusal memo never forgets | the second (i) case (stands again) |
-| X5: the read's row-incarnation check dropped | the store's empty row incarnation case |
-| X6: the watcher hands the pass no memo | the readings wiring pin |
+- `server/test/renewed-coordinator-binding.test.ts`, #4542's file, runs the lane in shadow, the production default, with the
+  card reads its rule never asked for. (a) a renewal moves once both conversations read their cards, and the new one opens a
+  run and passes the call door; unread, it stays and raises its item once its walk ends. (b) a stuck binding is moved by the
+  first listed pass after a restart (a new store over the same database, fresh memos), not by the boot or an unlisted pass;
+  one the record cannot prove raises its item. (c) and (d) are the controls. (e) a `/clear`, (f) a resume then a renewal and
+  (g) a crash respawn on the same row move; a re-created row does not and raises nothing; a start with no row incarnation, on
+  either side, stays and raises the neutral item. (h) a pass that mints nothing moves. (i) a move the writer refuses is logged once
+  while it stands, again when it stands again, and a new generation's refusal is its own line.
+- `server/test/coordinator-rebind-renewal.test.ts`: the live walk, the retry, the go-live transaction, a `/clear` and a
+  crash respawn that move, an `active` generation whose own conversation read no card (a cleared shadow walk) that moves
+  only after its read, a `/clear` and a crash respawn on the live walk that end `degraded` unread (their degraded item is
+  planned, and its tick moves the binding), the shadow rule, an unreadable lineage, every item case, which item each origin
+  raises, and the exclusion by the registry row's current incarnation (a start with no incarnation and an unreadable lineage
+  raise nothing for another row's conversation; nothing while that incarnation is unread).
+- `server/test/incarnation-rebind-policy.test.ts`: every verdict of the policy, which item each origin raises and that the
+  neutral one recommends no Hand over, and `strandedRaisesAt`.
+- `server/test/session-generation-watcher.test.ts`: the watcher reads the registry row's incarnation for a bound session
+  and hands it to the lane, and reads none for an unbound one.
+- Mutants of the consolidation are listed in #4554's body, each red.

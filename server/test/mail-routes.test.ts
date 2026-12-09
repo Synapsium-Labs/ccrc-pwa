@@ -10,6 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { isItemMoveRefusal } from '../../shared/ledgers.js';
 import { NAME_POOL_REFUSALS, isOverlordRefusal, isReviewRoundsRefusal } from '../../shared/refusal.js';
 import { isNamePoolWord } from '../../shared/namePool.js';
+import { isIncarnationRebindWord } from '../src/coord/incarnationRebindPolicy.js';
 import { isOtherLaneKebab } from '../src/coord/otherLanes.js';
 import { PROGRAMME_MIGRATION_RULES, PROGRAMME_STORE_REFUSALS, isProgrammeDoorWord } from '../../shared/programmeLifecycle.js';
 import { MAIL_REJECT_CODES, RUN_REFUSE_CODES, ASK_REFUSE_CODES, isRunRefuseCode, isLifecycleGapReason, isClaimRefuseCode, isSessionLifecycle, isReclaimRefuseCode, isAskRefuseCode, isRunRouteRefuseCode, isSetAccountPoolsRefuseCode, isUpdateStoreRefuseCode, isCollectLaneRefusal, isTestboxAdminRouteRefusal } from '../../shared/api.js';
@@ -113,7 +114,6 @@ import { isConsentDoorKebab } from '../src/coord/overlordConsent.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
 import { isDoneTestKebab } from '../src/coord/doneTests.js';
 import { isTurnReportKebab } from '../src/coord/turnReport.js';
-import { isRenewedBindingLeave } from '../src/coord/renewedBinding.js';
 import { isSequenceStampKebab } from '../src/coord/overlordSequenceStore.js';
 import { OVERLORD_DOORS } from '../src/coord/overlordDoors.js';
 import { ACTOR_ISSUERS } from '../../shared/overlord-identity.js';
@@ -1558,11 +1558,11 @@ describe('the rejection table is total, in both directions', () => {
         // word rides the store's answer to its caller, never a `refused` or `reject.code`. Admitted through the module's guard,
         // derived from its map, never NOT_CODES.
         || isResearchMoveRefusal(tok)
-        // THE RENEWAL CARRY (#4537): `coord/renewedBinding.ts` names why a programme's binding is left where it is as
-        // literals. A word rides the decider's `why`, never a `refused` or `reject.code`. Admitted through the module's
-        // guard, derived from its record, never NOT_CODES.
-        || isRenewedBindingLeave(tok),
-        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word, code shortlist word, mail fetch word, request measures word, next-step word, spend word, doc comment word, name pool word, ask class word, turn report word, research move word or renewal leave word`).toBe(true);
+        // THE RENEWAL REBIND (D-9495): `coord/incarnationRebindPolicy.ts` names its proof kinds, its refusals and why nothing
+        // moved as literals. A word rides the decision to the continuity lane's log line or the tick's refusal `why`, never a
+        // mail or run code. Admitted through the module's guard, derived from its lists, never NOT_CODES.
+        || isIncarnationRebindWord(tok),
+        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word, code shortlist word, mail fetch word, request measures word, next-step word, spend word, doc comment word, name pool word, ask class word, turn report word, research move word or renewal rebind word`).toBe(true);
     }
   });
 });

@@ -166,6 +166,17 @@ const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Mo
   ended: (g) => same(g),
 };
 
+/** Does this step PROVE a new conversation (D-9495)? `probing` to `active`: the generation read its card and passed a probe
+ *  round, the machine's one way to a proven conversation after a start; and `degraded` to `active`, the late proof (wave 356),
+ *  whose only edge is `late-proof`: the conversation read its current card in the stay and passed a start round opened on that
+ *  read, so the go-live rebind moves the binding in the step that leaves `degraded`, beside the settle of its renewal item.
+ *  `back()` to `active` keeps the conversation it had, and a degrade proves nothing. The store asks it to know when a live step
+ *  may carry the session's programme binding to the generation's conversation; the rebind's own proof is still the lineage's
+ *  card reads (`decideIncarnationRebind`), never this edge alone. */
+export function provesConversation(from: GenerationState, to: GenerationState): boolean {
+  return to === 'active' && (from === 'probing' || from === 'degraded');
+}
+
 /** Every field of a view, so `changed` compares the whole of it: a record over `keyof GenView`, so a new field is a compile
  *  error here until it is listed. */
 const VIEW_FIELDS: Readonly<Record<keyof GenView, true>> = {

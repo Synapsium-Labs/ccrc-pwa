@@ -27,6 +27,7 @@ import type { RenewalPrompt, RenewResult } from './sessionHost.js';
 import type { Reading } from './renewalDue.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
+import { STRANDED_ITEM_OF, type StrandedOrigin } from '../coord/incarnationRebindPolicy.js';
 
 /** THE FIRST LINE OF A RENEWED GENERATION, BY ROLE (Overlord W1 door process A2, Task 5): the `INJECTED_PROMPTS` row the
  *  renewal act delivers at `first-prompt` and at `renudge-card`. The Overlord has no shell, so its line names its doors
@@ -304,6 +305,113 @@ export function actsOfStep(actions: readonly GenAction[], from: GenerationState,
  *  item (review 2149 F4) has its own, so neither stands in for the other. */
 export function renewalItemPrefix(sessionId: string, n: number, about?: ItemAbout): string {
   return `Renewal of ${sessionId} (generation ${n}) ${about === 'kill-failed' ? 'stopped its unit' : 'degraded'}`;
+}
+
+/** The generation a renewal item is about, read back from its title (`renewalItemPrefix`), or null when the title is not one
+ *  of `sessionId`'s renewal items (D-9495, review A3). Read only on an item `isDegradedRenewalItem` holds is the server's
+ *  own, so the title is the server's spelling. */
+export function renewalItemGenerationOf(sessionId: string, title: string): number | null {
+  const head = `Renewal of ${sessionId} (generation `;
+  if (!title.startsWith(head)) return null;
+  const rest = title.slice(head.length);
+  const close = rest.indexOf(')');
+  const digits = close < 0 ? '' : rest.slice(0, close);
+  if (!/^[1-9][0-9]{0,8}$/.test(digits)) return null;
+  const n = Number(digits);
+  return title.startsWith(renewalItemPrefix(sessionId, n)) || title.startsWith(renewalItemPrefix(sessionId, n, 'kill-failed')) ? n : null;
+}
+
+/** The `soonLabel` the server writes on a degraded renewal's item (`renewalActs.ts#raiseDegraded`), the one spelling. */
+export const RENEWAL_ITEM_SOON_LABEL = 'renewal';
+
+/** The `soonLabel` of the item the rebind raises for a binding it leaves behind (D-9495, review G1 (b)). Never
+ *  `RENEWAL_ITEM_SOON_LABEL`: that item is no degraded renewal's (`isDegradedRenewalItem`), so its tick is a plain tick and
+ *  moves no binding. */
+export const STRANDED_ITEM_SOON_LABEL = 'hand over';
+
+/** The title of that item, which is also its key: one Hand over item per programme and bound conversation, ever
+ *  (`generationsLane.ts#raiseStrandedItems`), so a later pass, a restart or a dismiss never raises it again. The neutral
+ *  item has its own title, and both can stand for one binding (`uncheckedItemTitle`). */
+export function strandedItemTitle(slug: string, sessionId: string, uuid: string): string {
+  return `Programme ${slug} is still bound to an earlier conversation of ${sessionId} (${uuid})`;
+}
+
+/** Does the server's item for a binding left behind stand (D-9495, reviews G1 (b) and H2)? It does when an item with exactly
+ *  this title, raised by the server (`ccrc`, its raise event's actor), exists in ANY state: open, ticked, done, dismissed or
+ *  withdrawn, so a later pass, a restart or a dismiss never raises it again. An item the coordinator raised with the same title
+ *  never stands for it: the bound session cannot quiet the server's ask by raising a look-alike first. */
+export function strandedItemStands(items: readonly { readonly title: string; readonly origin: string | null }[], title: string): boolean {
+  return items.some((i) => i.origin === 'ccrc' && i.title === title);
+}
+
+/** Whether a binding a rebind left behind raises its item on this pass: only once the generation's walk, as the pass reads
+ *  it (`effectiveGeneration`), has ended, `active` or `degraded`. Live, the rebind is asked only at go-live and for an `active`
+ *  generation, so it holds there; in shadow every live generation is asked on every pass, and a shadow walk still in flight (a
+ *  mint is `carded` on the shadow column) gives its conversation the walk's seconds to read its card before the operator is
+ *  asked. */
+export function strandedRaisesAt(state: GenerationState): boolean {
+  return state === 'active' || state === 'degraded';
+}
+
+/** The `soonLabel` of the NEUTRAL item the rebind raises for a binding it leaves behind whose workspace it could not check
+ *  (the security review's ruling: `STRANDED_ITEM_OF`'s `check`). Never `STRANDED_ITEM_SOON_LABEL`: it recommends no Hand over. */
+export const UNCHECKED_ITEM_SOON_LABEL = 'check first';
+
+/** The title of that neutral item, which is also its key: one neutral item per programme and bound conversation, ever, as
+ *  there is one Hand over item (`strandedItemStands` is asked with the title being raised). The two titles differ, so both
+ *  kinds can stand for one binding when what the server can show changes between passes: a neutral item raised while the
+ *  start had no row incarnation, then the Hand over item once a later generation shows the binding on the registry's
+ *  current row (or the other way round). Each says what was shown when it was raised; neither moves anything. */
+export function uncheckedItemTitle(slug: string, sessionId: string, uuid: string): string {
+  return `Check which workspace programme ${slug}'s binding to ${sessionId} (${uuid}) belongs to`;
+}
+
+/** Why a binding was left behind, per the policy's origin (`StrandedOrigin`), as the item says it. Keyed by the type, so a new
+ *  origin is a compile error until it has its words. */
+const STRANDED_BECAUSE: Readonly<Record<StrandedOrigin, (slug: string) => string>> = {
+  'unproven': (slug) => `${slug} is still bound to an earlier conversation of the same workspace that never read its card`,
+  'unrecorded': (slug) => `${slug} is still bound to an earlier conversation that no generation of its workspace records`,
+  'own-card-unread': (slug) => `its current conversation has not read its card, and ${slug} is still bound to an earlier conversation of the same workspace`,
+  'no-incarnation': (slug) => `its start recorded no workspace incarnation, and ${slug} is still bound to an earlier conversation`,
+  'lineage-unreadable': (slug) => `the record of its conversations could not be read, and ${slug} is still bound to another conversation`,
+};
+
+/** The item a binding left behind raises (D-9495, review G1 (b), the security review's ruling): its title (the key), label
+ *  and words, by the policy's origin (`StrandedBinding`). `hand-over` (a binding shown to be of the row the registry holds now)
+ *  says how to mend it: Hand over to the same session takes its current conversation (`incarnationRebindPolicy.ts#identityPathUuid`).
+ *  `check` says only that the server could not check which workspace the binding belongs to, names the programme and the
+ *  session, and asks the operator to check before changing the coordinator: it never recommends Hand over, because the bound
+ *  conversation may be another workspace's that reused the id. Any start can leave one, so the words name none. */
+export function strandedItemOf(slug: string, sessionId: string, uuid: string, origin: StrandedOrigin):
+  { readonly kind: 'hand-over' | 'check'; readonly title: string; readonly soonLabel: string; readonly why: string; readonly how: string[] } {
+  if (STRANDED_ITEM_OF[origin] === 'hand-over') {
+    return {
+      kind: 'hand-over', title: strandedItemTitle(slug, sessionId, uuid), soonLabel: STRANDED_ITEM_SOON_LABEL,
+      why: `${sessionId} is in a new conversation, but ${STRANDED_BECAUSE[origin](slug)}, so it `
+        + `cannot be proven to be the same coordinator and was not moved. Until it is moved, every call ${sessionId} makes for ${slug} is refused.`,
+      how: ['Open the session and check that it is the coordinator of this programme.',
+        `Then use Hand over on the programme's page and hand ${slug} to ${sessionId}: its current conversation keeps the programme.`],
+    };
+  }
+  return {
+    kind: 'check', title: uncheckedItemTitle(slug, sessionId, uuid), soonLabel: UNCHECKED_ITEM_SOON_LABEL,
+    why: `${sessionId} is in a new conversation, but ${STRANDED_BECAUSE[origin](slug)} (${uuid}). The server could not check `
+      + `which workspace that conversation belongs to: it may be another workspace that used the session id ${sessionId} before. `
+      + `Nothing was moved, and calls for ${slug} from ${sessionId}'s current conversation are refused.`,
+    how: [`Check which workspace conversation ${uuid} belonged to (its session's history or transcript) before you change ${slug}'s coordinator.`,
+      'Dismiss this item once you have checked.'],
+  };
+}
+
+/** Is this item the server-minted item of a degraded renewal (D-9495)? Keyed on its ORIGIN, the
+ *  actor of its `raise` event, which only the server writes as `ccrc` (a coordinator's raise is `coordinator`), and on the fields
+ *  the server's raise sets: a `do` item with no action, labelled `renewal`, raised in the renewed session's name. Never on its
+ *  title or text: a session can raise an item that reads the same, and its raise is its own. */
+export function isDegradedRenewalItem(i: {
+  readonly origin: 'operator' | 'coordinator' | 'ccrc' | null; readonly kind: string; readonly soonLabel: string | null;
+  readonly action: unknown; readonly raisedBy: string;
+}): boolean {
+  return i.origin === 'ccrc' && i.kind === 'do' && i.action === null && i.soonLabel === RENEWAL_ITEM_SOON_LABEL && i.raisedBy !== '';
 }
 
 /** Where a degraded generation's item stands, as the lane read it: one stands (`renewalItemStanding`), none does on a
