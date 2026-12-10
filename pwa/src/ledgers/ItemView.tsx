@@ -120,7 +120,9 @@ export interface ItemViewProps {
   readonly itemHref?: (id: number) => string | null;
   /** A map approval's or migration report's body (D-8737, D-8186): counts, entries, each programme's epics and checkpoints, and the
    *  report's lists. `ItemRoute` reads it from `GET /api/migrations/:id`. Absent, such an item draws its why and how with its controls. */
-  readonly migration?: { readonly counts: MapCounts; readonly entries: readonly MapEntry[]; readonly structure?: MigrationView['structure']; readonly report?: MigrationView['report'] };
+  readonly migration?: { readonly counts: MapCounts; readonly entries: readonly MapEntry[]; readonly structure?: MigrationView['structure']; readonly report?: MigrationView['report'];
+                                  /** The migration's state: a settled report draws Put back only at `applied` (D-9492, P13). */
+                                  readonly state?: MigrationView['state'] };
 }
 
 /** Sends a secret item's value to its own route (`api.saveItemSecret`): the slot's state comes back, never the value. */
@@ -458,8 +460,8 @@ function Field({ label, value, onChange, maxLength, hint }: {
   );
 }
 
-function Panel({ item, programmeLive, onTick, onDismiss, saveSecret = saveItemSecret, removeSecret = removeStoredSecret, stepUpDeps = NO_STEP_UP_DEPS, authStatus = readSignIn, current = true, runs = null, acts, onActed, stuck = false, links }:
-  Pick<ItemViewProps, 'item' | 'programmeLive' | 'onTick' | 'onDismiss' | 'saveSecret' | 'removeSecret' | 'stepUpDeps' | 'authStatus' | 'current' | 'runs' | 'onActed'> & { acts: ItemActs; stuck?: boolean; links: TextLinkSplitter }): ReactNode {
+function Panel({ item, programmeLive, onTick, onDismiss, saveSecret = saveItemSecret, removeSecret = removeStoredSecret, stepUpDeps = NO_STEP_UP_DEPS, authStatus = readSignIn, current = true, runs = null, acts, onActed, stuck = false, links, migrationState = null }:
+  Pick<ItemViewProps, 'item' | 'programmeLive' | 'onTick' | 'onDismiss' | 'saveSecret' | 'removeSecret' | 'stepUpDeps' | 'authStatus' | 'current' | 'runs' | 'onActed'> & { acts: ItemActs; stuck?: boolean; links: TextLinkSplitter; migrationState?: MigrationView['state'] | null }): ReactNode {
   const [pick, setPick] = useState<string | null>(null);
   const [own, setOwn] = useState('');
   const [note, setNote] = useState('');
@@ -578,7 +580,7 @@ function Panel({ item, programmeLive, onTick, onDismiss, saveSecret = saveItemSe
       {/* The operator's two answer marks (Overlord W1), before and after the answer; off on a saved copy. */}
       <AnswerMarkBoxes item={item} current={current} />
       <div className="wi-actions">
-        {acting && <ItemControls item={item} runs={runs} acts={acts} enabled={current} {...(onActed === undefined ? {} : { onActed })} />}
+        {acting && <ItemControls item={item} runs={runs} acts={acts} enabled={current} migrationState={migrationState} {...(onActed === undefined ? {} : { onActed })} />}
         {mayTick && (
           <Button variant="primary" size="fit" disabled={busy || !ready || !current}
                   onClick={() => void run(() => (answer === null ? onTick() : onTick(answer)))}>Mark done</Button>
@@ -638,7 +640,7 @@ export function ItemView({ item, onTick, onDismiss, programmeLive, now, programm
             <History item={item} now={now} links={links} />
           </section>
         </div>
-        <Panel item={item} programmeLive={programmeLive} onTick={onTick} onDismiss={onDismiss} current={current} runs={runs} acts={acts} links={links}
+        <Panel item={item} programmeLive={programmeLive} onTick={onTick} onDismiss={onDismiss} current={current} runs={runs} acts={acts} links={links} migrationState={migration?.state ?? null}
                {...(onActed === undefined ? {} : { onActed })} stuck={migration !== undefined && (item.action?.verb === 'linear-map' || item.action?.verb === 'linear-report')}
                {...(saveSecret === undefined ? {} : { saveSecret })} {...(removeSecret === undefined ? {} : { removeSecret })}
                {...(stepUpDeps === undefined ? {} : { stepUpDeps })}

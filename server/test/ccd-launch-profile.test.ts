@@ -18,6 +18,7 @@ import path from 'node:path';
 import { makeCcdHarness, ghContainedEnv, CCD, type CcdHarness } from './ccdWsHelpers.js';
 import { COMPACT_WINDOW_MAX_TOKENS, COMPACT_WINDOW_MIN_TOKENS } from '../src/continuity/launchProfile.js';
 import { FLEET_ROLES } from '../../shared/fleetRoles.js';
+import { IS_DARWIN, platformContrast } from './platformFixtures.js';
 
 const ID = 'lane-a-project-a';
 const UUID = 'deadbeef-0000-4000-8000-000000000000';
@@ -62,7 +63,60 @@ const settingsOf = (l: string): Record<string, unknown> => {
   return JSON.parse(all[0]!) as Record<string, unknown>;
 };
 // ── The recording (branch point d24da2880), normalised by `norm`. ────────────────────────────────────────────────
-const RECORDED = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/launch-profile/branch-point.json'), 'utf8')) as Record<string, string[]>;
+// It was taken on Linux, so its spawn lines carry ccd's two Linux arms. A darwin spawn differs from it in exactly
+// those two places, and in nothing else:
+//   1. the pane's entry-identity writer (`_plat_workdirid_pane`) reads BSD `stat -f %d:%i:%B` and renames without
+//      GNU `mv -T`;
+//   2. the tool-child priority (`_tool_adj_env`) is Linux only (no /proc/self/oom_score_adj), so no shell prefix.
+// So on darwin each line is the recording with those bytes swapped, each found exactly once, and the pin stays byte
+// for byte. macOS run 47343601094 measured all 14 of this file's spawn lines that way. Stderr is not swapped.
+const RECORDED_LINUX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/launch-profile/branch-point.json'), 'utf8')) as Record<string, string[]>;
+const WORKDIRID_ARM = {
+  linux: ['stat -c %d:%i:%W .', 'mv -fT "$t" "$f" 2>/dev/null || rm -f "$t"'],
+  darwin: ['stat -f %d:%i:%B .', 'if [ -d "$f" ] && [ ! -L "$f" ]; then rm -f "$t"; exit 0; fi; [ -L "$f" ] && rm -f "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"'],
+} as const;
+const TOOL_ADJ_ENV = `CCD_TOOL_ADJ_INNER="\${CLAUDE_CODE_SHELL_PREFIX-}" CLAUDE_CODE_SHELL_PREFIX='<HOME>/.local/bin/ccd-tool-adj' `;
+/** One recorded Linux spawn line in darwin's bytes; a piece that is not there exactly once throws, so a recording that
+ *  drifted from these arms is a red, never a line left half in Linux's bytes. */
+const darwinSpawnLine = (l: string): string => {
+  const once = (s: string, from: string, to: string): string => {
+    const n = s.split(from).length - 1;
+    if (n !== 1) throw new Error(`the recorded spawn line holds ${JSON.stringify(from)} ${n} times, not once`);
+    return s.replace(from, () => to);
+  };
+  let out = l;
+  WORKDIRID_ARM.linux.forEach((piece, i) => { out = once(out, piece, WORKDIRID_ARM.darwin[i]!); });
+  return once(out, TOOL_ADJ_ENV, '');
+};
+const RECORDED: Record<string, string[]> = IS_DARWIN
+  ? Object.fromEntries(Object.entries(RECORDED_LINUX).map(([k, v]) => [k, k.endsWith('(stderr)') ? v : v.map(darwinSpawnLine)]))
+  : RECORDED_LINUX;
+
+describe('the spawn carries this platform\'s arms, which is all the darwin recording swaps', () => {
+  platformContrast('a first start\'s spawn line', {
+    darwin: ['BSD stat, a rename with no -T, and no tool-child prefix', () => {
+      seed();
+      const [l] = spawn('new').lines;
+      for (const piece of WORKDIRID_ARM.darwin) expect(l).toContain(piece);
+      for (const piece of WORKDIRID_ARM.linux) expect(l).not.toContain(piece);
+      expect(l).not.toContain('CLAUDE_CODE_SHELL_PREFIX');
+      expect(l).toBe(darwinSpawnLine(RECORDED_LINUX['first start']![0]!));
+    }],
+    linux: ['GNU stat, mv -fT, and the tool-child prefix', () => {
+      seed();
+      const [l] = spawn('new').lines;
+      for (const piece of WORKDIRID_ARM.linux) expect(l).toContain(piece);
+      expect(l).toContain(TOOL_ADJ_ENV);
+      expect(l).toBe(RECORDED_LINUX['first start']![0]);
+    }],
+  });
+  it('composed for darwin on any host (CCD_OS set after the source), a first start is the recording in darwin\'s bytes, with the recording\'s stderr', () => {
+    seed();
+    const { lines, err } = spawn('new', 'CCD_OS=darwin;');
+    expect(lines).toStrictEqual([darwinSpawnLine(RECORDED_LINUX['first start']![0]!)]);
+    expect(err.split('\n').filter((x) => x !== '')).toStrictEqual(RECORDED_LINUX['first start (stderr)']);
+  });
+});
 
 describe('no profile, no change: the spawn is byte for byte the branch point (Review Focus 1)', () => {
   const cases: [string, 'new' | 'resume', readonly (readonly [string, string])[], string][] = [

@@ -15,6 +15,7 @@
 // paths and the mode are its arguments, never spliced into the script.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -271,7 +272,7 @@ describe('graph settings: _graph_knobs reads them through _ccrc_knob, _gr_knobs 
     // GR2's count, held as it was: the test box keys TB1 appends after these (D-7403) are counted by testbox-knobs.test.ts.
     // D-7857 adds CCRC_CARRY_COPY_WARN_BYTES, outside the graph and test box keys: 43 -> 44; D-7876 adds
     // CCRC_GRAPH_PRESSURE_MAX, a graph key: 44 -> 45; D-8121 adds the two browser MCP settings: 45 -> 47; D-8122 the memory gate's four: 47 -> 51.
-    expect(settings.filter((s) => !s.startsWith('CCRC_TESTBOX_')), 'counted exit: CCRC_SETTINGS 21 -> 43 (wave 29 added four), 44 with D-7857, 45 with D-7876, 47 with D-8121, 51 with D-8122, 53 with D-8123, 54 with D-8125, 55 with D-8124, 54 with D-8165 (the coordinator lift retires)').toHaveLength(54);
+    expect(settings.filter((s) => !s.startsWith('CCRC_TESTBOX_')), 'counted exit: CCRC_SETTINGS 21 -> 43 (wave 29 added four), 44 with D-7857, 45 with D-7876, 47 with D-8121, 51 with D-8122, 53 with D-8123, 54 with D-8125, 55 with D-8124, 54 with D-8165 (the coordinator lift retires), 57 with effortless install wave 2 (the three pane-scope keys)').toHaveLength(57);
     expect(raw(box()).map((f) => f[0])).toEqual(SPEC_KEYS);
   });
 
@@ -311,6 +312,46 @@ describe('graph settings: _graph_knobs reads them through _ccrc_knob, _gr_knobs 
       expect(k.warn, `mode ${mode || 'sweep'}`).toEqual([]);
       expect(k.gk, `mode ${mode || 'sweep'}`).toEqual(GOOD);
     }
+  });
+
+  // Effortless install wave 2 (plan step 6): the sizing layer's `sized` source word is a measured value like `file`, so the
+  // graph path keeps it, with no warning and no fall back to the default, and the unit renders the sized budget.
+  it('a value only in ~/.ccrc/sized.env keeps its sized word: _gr_knobs reads it, warns nothing, and the unit renders the sized budget', () => {
+    const b = box();
+    writeFileSync(path.join(b.home, '.ccrc', 'sized.env'), 'CCRC_GRAPH_MAX_WORKERS=2\nCCRC_GRAPH_BUDGET=3\n');
+    const lines = raw(b);
+    const word = (key: string): string[] => lines.filter((l) => l[0] === key).map((l) => `${l[2]}|${l[3]}`);
+    expect([word('CCRC_GRAPH_MAX_WORKERS'), word('CCRC_GRAPH_BUDGET')]).toEqual([['2|sized'], ['3|sized']]);
+    for (const mode of ['', 'file'] as const) {
+      const k = gr(b, mode);
+      expect(k.status, k.stderr).toBe(0);
+      expect(k.warn, `mode ${mode || 'sweep'}`).toEqual([]);
+      expect([k.gk['CCRC_GRAPH_MAX_WORKERS'], k.gk['CCRC_GRAPH_BUDGET']], `mode ${mode || 'sweep'}`).toEqual(['2', '3']);
+    }
+    // ccrc.env still wins over the sized file, and the environment over both (outside file mode).
+    writeFileSync(path.join(b.home, '.ccrc', 'ccrc.env'), 'CCRC_GRAPH_BUDGET=6\n');
+    const over = gr({ home: b.home, env: { ...b.env, CCRC_GRAPH_MAX_WORKERS: '5' } });
+    expect([over.gk['CCRC_GRAPH_MAX_WORKERS'], over.gk['CCRC_GRAPH_BUDGET'], over.warn]).toEqual(['5', '6', []]);
+    // A sized value that is not its shape keeps the default and names the sized file, not ccrc.env.
+    const bad = box();
+    writeFileSync(path.join(bad.home, '.ccrc', 'sized.env'), 'CCRC_GRAPH_BUDGET=0\n');
+    const badK = gr(bad);
+    expect(badK.warn).toEqual(["CCRC_GRAPH_BUDGET: '0' from ~/.ccrc/sized.env is not a whole number, 1 or more; using 4"]);
+    // The unit: TimeoutStartSec= is BUDGET x (SLOT_WAIT_SECS + BUILD_TIMEOUT) + 600, here the sized budget 3 over the defaults.
+    const b2 = box();
+    writeFileSync(path.join(b2.home, '.ccrc', 'sized.env'), 'CCRC_GRAPH_MAX_WORKERS=2\nCCRC_GRAPH_BUDGET=3\n');
+    const dest = path.join(b2.home, 'unit.out');
+    const template = path.join(REPO, 'deploy', 'systemd', 'ccd-graph-sweep.service');
+    // The driver is a script file run with its paths as arguments, so no command string carries a path.
+    const driver = path.join(b2.home, 'unit-driver.sh');
+    writeFileSync(driver, '. "$1" || exit 97\n_inst_graph_service "$2" "$3"\n');
+    const r = spawnSyncGroup('bash', [driver, CCRC, template, dest],
+      { env: { ...b2.env, LC_ALL: 'C' }, encoding: 'utf8', cwd: b2.home, timeout: 60000 });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).not.toMatch(/WARN/);
+    const slot = Number(specDefault(b2.home, 'CCRC_GRAPH_SLOT_WAIT_SECS'));
+    const build = Number(specDefault(b2.home, 'CCRC_GRAPH_BUILD_TIMEOUT'));
+    expect(readFileSync(dest, 'utf8').split('\n').filter((l) => l.startsWith('TimeoutStartSec='))).toEqual([`TimeoutStartSec=${3 * (slot + build) + 600}`]);
   });
 
   it('with no ccrc.env every key is its spec default and nothing is warned', () => {

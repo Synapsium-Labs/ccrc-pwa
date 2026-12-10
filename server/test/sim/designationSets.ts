@@ -594,16 +594,17 @@ const DESIGNATE_SET: MutantSet<DesignationModule> = { modulePath: MODULE, mutant
     { id: 'M13 the many-agents detail read as the no-agent sentence', old: 'historyUnreachableText(history)', new: "historyUnreachableText('no-agent')" },
   ], suite: designateVerdictCases };
 const ACCOUNTS_SET: MutantSet<DesignationModule> = { modulePath: MODULE, mutants: [
-    { id: 'A1 an API-key lane listed', old: "if (provider !== 'anthropic') return;", new: '' },
-    { id: 'A2 an account outside the set listed', old: 'if (!poolRule(pool, side).ok) return;', new: '' },
-    { id: 'A3 a disabled account listed', old: 'if (f.limits[a.id]?.disabled === true) return;', new: '' },
+    { id: 'A1 an API-key lane listed', old: "if (provider !== 'anthropic') continue;", new: '' },
+    { id: 'A2 an account outside the set listed', old: 'if (!poolRule(resolvedAccountPool(a.id, a, f.edges), side).ok) continue;', new: '' },
+    { id: 'A3 a disabled account listed', old: 'if (f.limits[a.id]?.disabled === true) continue;', new: '' },
     { id: 'A4 roster order only', old: 'x.rank - y.rank || x.at - y.at', new: 'x.at - y.at' },
     { id: 'A5 untagged before every pool', old: 'named >= 0 ? named : set.pools.length', new: 'named >= 0 ? named : -1' },
     { id: 'A6 a signed-out account counted', old: 'if (f.limits[id]?.authDead === true) continue;', new: '' },
     { id: 'A7 an unmeasured account counted', old: "else if (s.kind !== 'unservable') unmeasured.push(id);", new: "else if (s.kind !== 'unservable') counted.push(id);" },
     { id: 'A8 an unservable account counted', old: "if (s.kind === 'servable') counted.push(id);", new: "if (s.kind !== 'unmeasured') counted.push(id);" },
     { id: 'A9 asked as a project session', old: "'set-side', f.nowS", new: "'other', f.nowS" },
-    { id: 'A10 central edges ignored', old: 'resolvedAccountPool(a.id, a, f.edges)', new: 'resolvedAccountPool(a.id, a, new Map())' },
+    { id: 'A10 central edges ignored', old: 'if (!poolRule(resolvedAccountPool(a.id, a, f.edges), side).ok)', new: 'if (!poolRule(resolvedAccountPool(a.id, a, new Map()), side).ok)' },
+    { id: 'A10b central edges ignored by the order', old: 'const pool = resolvedAccountPool(a.id, a, f.edges);', new: 'const pool = resolvedAccountPool(a.id, a, new Map());' },
     { id: 'A13 a missing lane counted', old: 'if (lane === undefined) { unmeasured.push(id); continue; }', new: '' },
     { id: 'A12 an unmeasured account dropped', old: "else if (s.kind !== 'unservable') unmeasured.push(id);", new: '' },
     { id: 'A14 the holds ignored', old: 'const list = kept === null ? all : kept.list;', new: 'const list = all;' },
@@ -795,7 +796,7 @@ export function failPendingEndsGenerationCases(m: DesignationStoreModule): Recor
   };
 }
 const FAIL_END_SET: MutantSet<DesignationStoreModule> = { modulePath: STORE_MODULE, mutants: [
-    { id: 'E4 failPending leaves the generation live', old: 'endOverlordGeneration(db, sessionId, at);', new: '' },
+    { id: 'E4 failPending leaves the generation live', old: 'endOverlordGeneration(db, p.sessionId, at);', new: '' },
   ], suite: failPendingEndsGenerationCases };
 
 // ------------------------------------------------------------------------- designation B: rebind, Restart, the deadline sweep

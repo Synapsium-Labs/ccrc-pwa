@@ -25,6 +25,7 @@ import type { ApprovalParkWord, ApprovalRulingAuthority, ApprovalRulingFamily } 
 import type { LandingWrite } from './landingLine.js';
 import { hookEventIs, type HookEvent } from './hook-events.js';
 import { providerRetryOf, type ProviderRetryWire } from './provider-retry-wire.js';
+import { sessionGenerationKey, type SessionGeneration } from './sessionGeneration.js';
 import { PROGRAMME_RUN_REFUSAL_MAP, PROGRAMME_STORED_STATES, type ProgrammeLifecycleFields, type ProgrammeRunRefuseCode, type ProgrammesLifecycleAnswer, type ProgrammesWindowAnswer, type ProgrammeStoredState } from './programmeLifecycle.js';
 
 export type SessionStatus = 'busy' | 'idle' | 'dead';
@@ -670,6 +671,9 @@ export interface FleetSession {
   readonly run?: SessionRun | null;
   /** The newest OPEN run that names this incarnation, or `null`: the other named query beside `run`, with its contract. */
   readonly openRun?: SessionRun | null;
+  /** The continuity lane's live generation of this session's identity (wave 355): `SessionGeneration`, in
+   *  `sessionGeneration.ts`, carries the contract; `sessionGenerationOf` there is the field's one reader. */
+  readonly generation?: SessionGeneration;
   /** The landing radar's reading of THIS session's pull request, or ABSENT (landing order wave 4b, `SessionLanding`
    *  below carries the contract). ADDITIVE and optional (`FLEET_PROTO` untouched). Absence DELIBERATELY collapses every
    *  condition in which the radar does not speak for the session now: no radar, no or stale, unreadable, oversized or
@@ -3600,6 +3604,8 @@ export function reviveFleetSession(raw: unknown, unnamedSpawnWord: UnnamedSpawnW
       // nothing), and `sessionRunOf` reads either as null. A present value this build cannot read revives as null.
       ...(o['run'] === undefined ? {} : { run: reviveSessionRun(o, 'run') }),
       ...(o['openRun'] === undefined ? {} : { openRun: reviveSessionRun(o, 'openRun') }),
+      // Wave 355: an absent key stays absent, and a value this build cannot read revives as no key (it reads `unknown`).
+      ...sessionGenerationKey(o['generation']),
       // D-7208 (ARCH-48's two keys, kept by the snapshot): the same form. An absent key stays absent, so a row from a
       // snapshot written before the key reads `unknown` and `sameJson`'s live-frame takeover is unchanged; a word this
       // build does not know revives as no key (it reads `unknown`, never a guess); `deadSince` a finite number or null.
@@ -5627,8 +5633,12 @@ export type QuestionRuleBody =
   | { readonly kind: 'approval'; readonly fromId: string; readonly fromUuid: string; readonly verdict: 'allow' | 'deny'; readonly reason: string };
 
 /** `POST /api/questions/<ask|approval>-<n>/release`'s body, the claimant's hand-over (replacing `/api/asks/:id/release`
- *  and `/api/approvals/:id/release`, retired in K5 Q3l). */
-export interface QuestionReleaseBody { readonly kind: 'ask' | 'approval'; readonly fromId: string; readonly fromUuid: string }
+ *  and `/api/approvals/:id/release`, retired in K5 Q3l). `class`, `notInferable` and `reservedBy` are the ask arm's only
+ *  (the ask list, collaboration spec 2026-12-01 §4.3): the class the parent releases it with, O1 to O8 (`shared/overlord.ts`),
+ *  with O7's `notInferable` or O8's `reservedBy`. An N code is refused `not-an-ask`; on the approval arm any of the three is
+ *  refused `bad-request` (D-9320). Optional on the wire: an older coordinator omits them. One code line: this file is at its
+ *  growth cap. */
+export interface QuestionReleaseBody { readonly kind: 'ask' | 'approval'; readonly fromId: string; readonly fromUuid: string; readonly class?: string; readonly notInferable?: string; readonly reservedBy?: string }
 
 /** The dialog arms of `QuestionAnswerBody`, read off a request body: the multiSelect set when `multi` is `true`, the
  *  free-text row when `text` is given, the plain row otherwise. `null` is `400 bad-request`: a field of the wrong type, a
@@ -6865,7 +6875,8 @@ export type MailGate =
   // empty after `C-s` (`stash-failed`). Recorded after the send, beside its `lastError`.
   | 'stash-failed' | 'stash-occupied'
   // Overlord W1a, the renewal act: the recipient's generation is renewing (`draining` to `probing`), so its mail waits
-  // until it is proven again (`renewalHoldsMail`); the handover ask alone passes.
+  // until it is proven again (`renewalHoldsMail`); the handover ask passes while the note is asked for, and the probe notice
+  // in `probing` (wave 350).
   | 'renewing';
 
 /** Total, so a refusal path added to `sweepMail` without a member here is a
@@ -10782,9 +10793,10 @@ export type BoxSettingState = 'ok' | 'refused' | 'unmeasured';
 const BOX_SETTING_STATE_MAP: Record<BoxSettingState, true> = { ok: true, refused: true, unmeasured: true };
 export const BOX_SETTING_STATES: readonly BoxSettingState[] = Object.keys(BOX_SETTING_STATE_MAP) as BoxSettingState[];
 
-/** Where a setting's value came from: `_ccrc_knob`'s `KNOB_FROM` words. */
-export type BoxSettingSource = 'environment' | 'file' | 'empty' | 'default';
-const BOX_SETTING_SOURCE_MAP: Record<BoxSettingSource, true> = { environment: true, file: true, empty: true, default: true };
+/** Where a setting's value came from: `_ccrc_knob`'s `KNOB_FROM` words. `sized` is `~/.ccrc/sized.env`, the derived layer below
+ *  `ccrc.env` and above the default (effortless install, spec 2026-12-05 §2.6). */
+export type BoxSettingSource = 'environment' | 'file' | 'sized' | 'empty' | 'default';
+const BOX_SETTING_SOURCE_MAP: Record<BoxSettingSource, true> = { environment: true, file: true, sized: true, empty: true, default: true };
 export const BOX_SETTING_SOURCES: readonly BoxSettingSource[] = Object.keys(BOX_SETTING_SOURCE_MAP) as BoxSettingSource[];
 
 /** Which environment the verb read: the timer's own run, or an interactive shell's (which can disagree with the card). */
@@ -10823,10 +10835,7 @@ export const BOX_SETTING_CLASSES: readonly BoxSettingClass[] = Object.keys(BOX_S
 export type BoxSettingFamily = 'updates' | 'session-slice' | 'test-runs' | 'graph' | 'testbox' | 'keepalive' | 'usage-sweep' | 'carry-copies' | 'browser-tools' | 'memory-gate' | 'limit-rescue' | 'admin-merge';
 const BOX_SETTING_FAMILY_MAP: Record<BoxSettingFamily, true> = {
   updates: true, 'session-slice': true, 'test-runs': true, graph: true, keepalive: true, 'usage-sweep': true, testbox: true, 'carry-copies': true,
-  'browser-tools': true,
-  'memory-gate': true,
-  'limit-rescue': true,
-  'admin-merge': true,
+  'browser-tools': true, 'memory-gate': true, 'limit-rescue': true, 'admin-merge': true,
 };
 export const BOX_SETTING_FAMILIES: readonly BoxSettingFamily[] = Object.keys(BOX_SETTING_FAMILY_MAP) as BoxSettingFamily[];
 
@@ -10848,6 +10857,10 @@ export const BOX_SETTING_TABLE = {
   CCRC_MODELS_ADVANCE_BUDGET_S: { cls: 'value', family: 'updates', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_SESSION_SLICE_MEMORY_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'update' },
   CCRC_SESSION_SLICE_SWAP_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'update' },
+  // Effortless install wave 2: the per-session pane scope's limits, which `ccd/ccd-cap-scopes` applies on its timer.
+  CCRC_PANE_SCOPE_MEMORY_HIGH: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'run' },
+  CCRC_PANE_SCOPE_MEMORY_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'run' },
+  CCRC_PANE_SCOPE_SWAP_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_TEST_SLICE_MEMORY_MAX: { cls: 'value', family: 'test-runs', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_TEST_SLICE_SWAP_MAX: { cls: 'value', family: 'test-runs', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_TEST_SLICE_CPU_WEIGHT: { cls: 'value', family: 'test-runs', roles: ['fleet', 'both'], applies: 'run' },
@@ -10980,8 +10993,8 @@ export const BOX_SETTING_REFUSAL_WORDS = [
   'a whole number of seconds, 1 or more',
   'a whole number with a K, M or G suffix',
   'a whole number with a K, M, G or T suffix, or 1% to 100%',
-  'a whole number with an optional K, M, G, T, P or E suffix, at least 1G, or a whole percentage from 1% to 100%',
-  'a whole number with an optional K, M, G, T, P or E suffix, at least 1M, or 0',
+  'a whole number with an optional K, M, G, T, P or E suffix, at least 1G and below 8E, or a whole percentage from 1% to 100%',
+  'a whole number with an optional K, M, G, T, P or E suffix, at least 1M and below 8E, or 0',
   'a whole number with an s, m, h or d suffix',
   'a whole number, 0 or more',
   'a whole number, 1 or more',
@@ -11315,11 +11328,9 @@ export function releasedFromOf(s: FleetSession): ReleasedFrom | null {
 function reviveReleasedFrom(o: RawObj, k: string): ReleasedFrom | null {
   const v = o[k];
   if (v === undefined || v === null || typeof v !== 'object' || Array.isArray(v)) return null;
-  const r = v as RawObj;
-  const { runId, program, programTitle, claimedBy, closedAt, child } = r;
+  const { runId, program, programTitle, claimedBy, closedAt, child } = v as RawObj;
   if (!isPositiveDecimalSafeInteger(runId) || typeof program !== 'string') return null;
-  if (programTitle !== null && typeof programTitle !== 'string') return null;
-  if (claimedBy !== null && typeof claimedBy !== 'string') return null;
+  if ((programTitle !== null && typeof programTitle !== 'string') || (claimedBy !== null && typeof claimedBy !== 'string')) return null;
   if (!isPositiveDecimalSafeInteger(closedAt) || typeof child !== 'boolean') return null;
   return { runId, program, programTitle, claimedBy, closedAt, child };
 }
@@ -11366,8 +11377,7 @@ function reviveSessionRun(o: RawObj, k: string): SessionRun | null {
   const v = o[k];
   if (v === undefined || v === null || typeof v !== 'object' || Array.isArray(v)) return null;
   const { id, state, claimedBy } = v as RawObj;
-  if (!isPositiveDecimalSafeInteger(id) || typeof state !== 'string' || !isRunState(state)) return null;
-  if (claimedBy !== null && typeof claimedBy !== 'string') return null;
+  if (!isPositiveDecimalSafeInteger(id) || typeof state !== 'string' || !isRunState(state) || (claimedBy !== null && typeof claimedBy !== 'string')) return null;
   return { id, state, claimedBy };
 }
 
@@ -11708,7 +11718,7 @@ export const MAIL_REPLAY_MS = 600_000;
 export const STALL_LEVEL_TEXT = {
   off: {
     label: 'Off',
-    does: "The stall watch does not run: nothing is checked, recorded or sent. The mail gate stays as the fleet box's files set it. For a stop that survives a rollback or a lost setting, use the fleet box's kill switch (README: Fleet coordination, The stall watch).",
+    does: "The stall watch does not run: nothing is checked, recorded or sent. The mail gate stays as the fleet box's files set it. For a stop that survives a rollback or a lost setting, use the fleet box's kill switch (the manual: Fleet coordination, The stall watch).",
   },
   log: {
     label: 'Log only',
@@ -12457,7 +12467,7 @@ export function backgroundOnlyRefusal(body: unknown): { count: number | null; ki
 
 /** One capability word the server advertises. Spelled once, as the keys of `SERVER_CAP_MAP`. */
 export type ServerCap = 'dispatch-live-gate-v1' | 'hook-main-state-v1' | 'ask-pairing-v1' | 'questions-v1' | 'review-rounds-v1' | 'goals-read-v1' | 'calls-v1' | 'plan-v1'
-  | 'timers-v1' | 'push-outbox-v1' | 'plan-phases-v1' | 'plan-inbound-v1' | 'plan-ticket-done-v1' | 'continuity-v1' | 'overlord-v1';
+  | 'timers-v1' | 'push-outbox-v1' | 'plan-phases-v1' | 'plan-inbound-v1' | 'plan-ticket-done-v1' | 'continuity-v1' | 'overlord-v1' | 'overlord-readers-v1' | 'work-state-v1';
 
 /** Every word, with what it promises. The value is `true`; the promise is the comment, which a word's reader may
  *  rely on and nothing weaker. `PR_REASON_MAP`'s idiom: a word added to `ServerCap` and not here is TS2741. */
@@ -12543,8 +12553,18 @@ const SERVER_CAP_MAP: Readonly<Record<ServerCap, true>> = {
    *  `overlord-v1` (Overlord W1, Table 11.1d; on this line because the growth cap allows no new one): the Overlord's own
    *  doors pass step 2 of the gate (the designated session only; step 1 still refuses every other caller), `ccrc-api`'s
    *  Overlord rows send rather than refuse `capability-missing` unsent, the card door renders the Overlord's W1 card, and the
-   *  console draws the Overlord. Added by the change that completes W1, cut after every other W1 piece. */
-  'continuity-v1': true, 'overlord-v1': true,
+   *  console draws the Overlord. Added by the change that completes W1, cut after every other W1 piece.
+   *
+   *  `overlord-readers-v1` (Overlord W2r PR 1, C94; on this line for the growth cap): the Overlord's five reader doors
+   *  (`coord/overlordReaderRoutes.ts`: documents, one item, a programme's story, the landing line, the feed) pass step 2 of the
+   *  gate, and `ccrc-api`'s five reader rows send rather than refuse `capability-missing` unsent.
+   *
+   *  `work-state-v1` (collaboration section 3, D-9401; on this line because a cap word rides an existing line): this server
+   *  answers the work state's two doors (`POST` and `GET /api/sessions/:id/work-state`) and the hook's `?form=hook` answer
+   *  (`{ok, part:'work-state', dark:true}` while the work-state Shadow lanes row is not live), `ccrc-api`'s `work-state`
+   *  rows send rather than refuse `capability-missing` unsent, and the session hook's work-state slot asks it. Listed only
+   *  once the doors, the client rows and the hook's print all exist. */
+  'continuity-v1': true, 'overlord-v1': true, 'overlord-readers-v1': true, 'work-state-v1': true,
 };
 
 /** The words this server advertises, in `GET /health`'s `caps`, and in the file a `server` or `both` node writes. */
@@ -13389,7 +13409,7 @@ const childDenyHeads = (prog: string): readonly string[] =>
   CHILD_DENY_PATH_QUALIFIED ? [prog, `*/${prog}`, `~/.local/bin/${prog}`] : [prog];
 
 /** The deny list for a box whose roster's upstream id is `upstreamId` (D-5696, spec §7.6): the forbidden `ccd` verbs
- *  (`roll` and the operator's `claude …` switches among them), then the child-scope verbs (`ws-add`, D-8978), then `ccrc update`, `rollback` and `rollout`, then Claude
+ *  (`roll` and the operator's `claude …` switches among them), then the child-scope verbs (`ws-add`, D-8978), then `ccrc update`, `rollback`, `rollout`, `setup` (the operator's terminal finish, effortless install wave 9) and `sizing apply` (wave 3), then Claude
  *  Code's own `install` and `update` under its name and, when the roster names the upstream account otherwise, under
  *  that id too. `upstreamId` is a roster id `parseRoster` has already admitted, or `null` for no roster. The bash twin
  *  reads the id from the generated roster (`CCRC_UPSTREAM`) and is held equal to this by iteration. */
@@ -13398,7 +13418,7 @@ export function childDenyRules(upstreamId: string | null): readonly string[] {
   return [
     ...CHILD_DENY_CCD_VERBS.flatMap((v) => commandNames('ccd').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
     ...CHILD_SCOPE_DENY_CCD_VERBS.flatMap((v) => commandNames('ccd').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
-    ...['update', 'rollback', 'rollout'].flatMap((v) => commandNames('ccrc').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
+    ...['update', 'rollback', 'rollout', 'setup', 'sizing apply'].flatMap((v) => commandNames('ccrc').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
     ...claudes.flatMap((p) => ['install', 'update'].flatMap((v) => childDenyHeads(p).map((h) => `Bash(${h} ${v}:*)`))),
   ];
 }
@@ -14088,14 +14108,14 @@ export const ACCOUNT_DENY_SUBS: readonly string[] =
   'add|auth-start|auth-code|auth-cancel|set|check|enable|disable|credential|remove|seed|openrouter-management'.split('|');
 
 /** The account paths the guard covers (spec §3.1; the Linear slot store and legacy key, D-7675; the operator's pasted
- *  secrets, programme ledgers plan PL6; the Overlord's private store, W1; the door process's directory, which holds its launch nonce, W1 door process A1), `~`-anchored: Read (and Bash) of every one of these fourteen, writes under `ACCOUNT_WRITE_DIRS`' eight (the Kit entries are the ccrc package, a session's kit route file and pin, and the package store, Kit W2 PR B). Exact, never a parent: a session confirming a move reads `~/.cc-sessions/swap.log`
+ *  secrets, programme ledgers plan PL6; the Overlord's private store, W1; the door process's directory, which holds its launch nonce, W1 door process A1; a launch's gateway credential, Kit W4), `~`-anchored: Read (and Bash) of every one of these fifteen, writes under `ACCOUNT_WRITE_DIRS`' nine (the Kit entries are the ccrc package, a session's kit route file, pin and launch credential digest record, Kit W2 PR B and W4, and the package store). Exact, never a parent: a session confirming a move reads `~/.cc-sessions/swap.log`
  *  and `~/.cc-sessions/<id>.wrapper`; a read of `.accounts/<id>.json` (spec §3.1 lists writes only) or `~/.ccrc/linear.json` is not refused. */
 export const ACCOUNT_SECRET_PATHS: readonly string[] =
   ['~/.cc-secrets/**', '~/.ccrc/auth-scratch/**', '~/.ccrc/codex/*/runtime.env', '~/.ccrc/agent.env', '~/.ccrc/linear/**', '~/.ccrc/linear.key', '~/.ccrc/operator-secrets/**',
    // Overlord W1 private store A (spec §9.4): the operator's private store, its journal, quarantine, backup copy and restore leftovers
    '~/.ccrc/operator-model.db*', '~/.ccrc/privacy-journal.log', '~/.ccrc/privacy-journal.torn/**', '~/ccrc-backups/*/operator-model.db*',
-   '~/.ccrc/coordination-restore.stage/*/operator-model.db*', '~/.ccrc/coordination-restore.foreign/*/operator-model.db*', '~/.cc-sessions/.door/**'];
-export const ACCOUNT_WRITE_DIRS: readonly string[] = ['~/.cc-sessions/.auth/**', '~/.cc-sessions/.accounts/**', '~/.cc-sessions/.door/**', '~/.ccrc/authority-witness.json', '~/.cc-sessions/kit/**', '~/.cc-sessions/*.kit', '~/.cc-sessions/*.kitpin', '~/.ccrc/kit/**'];
+   '~/.ccrc/coordination-restore.stage/*/operator-model.db*', '~/.ccrc/coordination-restore.foreign/*/operator-model.db*', '~/.cc-sessions/.door/**', '~/.cc-sessions/kit/cred/**'];
+export const ACCOUNT_WRITE_DIRS: readonly string[] = ['~/.cc-sessions/.auth/**', '~/.cc-sessions/.accounts/**', '~/.cc-sessions/.door/**', '~/.ccrc/authority-witness.json', '~/.cc-sessions/kit/**', '~/.cc-sessions/*.kit', '~/.cc-sessions/*.kitpin', '~/.cc-sessions/*.launchcred', '~/.ccrc/kit/**'];
 /** The roster and its generated mirror: the files that carry an account's placement, pool and billing and continuity
  *  facts (`set-facts` writes them, behind the door's step-up). Writes only; a read stays open. Exact files, as above. */
 export const ACCOUNT_ROSTER_FILES: readonly string[] = ['~/.ccrc/accounts.json', '~/.ccrc/accounts.sh'];
@@ -14121,7 +14141,8 @@ export const LINEAR_MCP_DENY: readonly string[] = ['mcp__claude_ai_Linear'];
  *  `ccrc`'s, no parent directory. The installer's bash copy is held equal to this list by iteration (`account-deny.test.ts`). */
 export const ACCOUNT_DENY_RULES: readonly string[] = [
   ...[...ACCOUNT_DENY_SUBS, 'openrouter-management ceiling'].flatMap((w) => commandNames('ccrc').map((c) => `Bash(${c} account ${w}:*)`)),   // `ceiling` named on its own
-  'Bash(ccd-account-auth:*)', ...commandNames('ccd').map((c) => `Bash(${c} account-pane:*)`),   // one line: the file's growth cap
+  // then the operator's terminal finish (`ccrc setup`, which signs Claude and GitHub in) and its script run directly, the hook reading any path (effortless install wave 9, D-9454)
+  'Bash(ccd-account-auth:*)', ...commandNames('ccd').map((c) => `Bash(${c} account-pane:*)`), ...[...commandNames('ccrc').map((c) => `${c} setup`), 'bash ccd/ccrc-setup', 'bash ./ccd/ccrc-setup', './ccd/ccrc-setup'].map((r) => `Bash(${r}:*)`),   // one line: the file's growth cap
   ...ACCOUNT_SECRET_PATHS.map((p) => `Read(${p})`),
   ...ACCOUNT_WRITE_DIRS.map((p) => `Edit(${p})`),
   ...ACCOUNT_ROSTER_FILES.map((p) => `Edit(${p})`),

@@ -17,6 +17,7 @@ import { boardPortsOf } from '../src/coord/overlordBoardRoutes.js';
 import { capNowOf } from '../src/coord/caps.js';
 import { CoordStore } from '../src/coord/store.js';
 import { openCoordDb } from '../src/coord/db.js';
+import { CAP_ADAPTIVE_LANE } from '../../shared/lane-arm.js';
 import type { HostMachineReading } from '../../shared/pressure.js';
 import { SWITCHES, ccrcFileSwitchNames, settingSwitchNames } from '../../shared/switches.js';
 import { BOARD_SETTING_ROW_NAMES } from '../src/coord/overlordBoardRead.js';
@@ -76,6 +77,7 @@ function fakeStore(over: Partial<Record<keyof BoardStore | 'caps', unknown>> = {
     plainAutoMemorySettings: vi.fn(() => ({ kind: 'row', choice: 'on' }) as unknown),
     coordinatorAdvisorSettings: vi.fn(() => ({ kind: 'row', choice: 'opus', cap: 5, scope: { kind: 'all' } }) as unknown),
     ladderRungRead: vi.fn(() => ({ kind: 'current', current: { kind: 'rung', rung: 'advise' } }) as unknown),
+    consentRead: vi.fn(() => ({ word: 'on', values: { opKey: 'k', model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] }, tryAgainAt: null }) as unknown),
   };
   const store = {
     ...base,
@@ -286,11 +288,14 @@ describe('the capacity part reads the cap in force, and the switches part a meas
   const GiB = 1024 ** 3;
   const HOST: HostMachineReading = { kind: 'measured', machine: { memTotalBytes: 64 * GiB, cores: 16, sessionMemLimit: 'none' } };
   const STORED = 3;
+  const NO_ADAPTIVE = { adaptiveCapRead: () => ({ kind: 'absent' as const }), laneArmSetting: () => ({ kind: 'absent' as const }) };
 
   it('boardPortsOf answers capNow over the store and the watcher\'s host reading: an automatic cap is the derived one, never the stored number', async () => {
     const derived = capNowOf({ maxConcurrentWorkers: STORED }, 'automatic', HOST);
     expect(derived.cap).not.toBe(STORED);
-    const coord = { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'automatic' } as unknown as CoordStore;
+    // capNow also asks the adaptive cap's row and its Shadow lanes row (collaboration spec section 5): both absent, so the
+    // cap in force is the ceiling, as before.
+    const coord = { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'automatic', ...NO_ADAPTIVE } as unknown as CoordStore;
     const deps = testDeps(mkTmp('ccrc-board-cap-'));
     const ports = boardPortsOf({
       coord, io: deps.io, cfg: deps.cfg, cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never,
@@ -299,7 +304,7 @@ describe('the capacity part reads the cap in force, and the switches part a meas
     expect(ports.capNow?.()).toEqual(derived);
     // An override is the stored number, through the same reader.
     const over = boardPortsOf({
-      coord: { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'override' } as unknown as CoordStore, io: deps.io, cfg: deps.cfg,
+      coord: { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'override', ...NO_ADAPTIVE } as unknown as CoordStore, io: deps.io, cfg: deps.cfg,
       cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never, watcher: { hostMachine: () => HOST } as never,
       ladder: undefined, readiness: undefined, isolation: undefined, now: () => NOW,
     });
@@ -307,6 +312,34 @@ describe('the capacity part reads the cap in force, and the switches part a meas
     // No store: no cap reader, so the part reads no-store.
     expect(boardPortsOf({ coord: undefined, io: deps.io, cfg: deps.cfg, cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never,
       watcher: undefined, ladder: undefined, readiness: undefined, isolation: undefined, now: () => NOW }).capNow).toBeUndefined();
+  });
+
+  it('D-9364: the board\'s cap in force reads the adaptive lane\'s last pass from the watcher: none is the ceiling, a fresh one the cut', () => {
+    // A live cut of 2 under a ceiling of 8, in a real store; the stored number and its mode stay stubbed so the ceiling is 8.
+    const real = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-board-adaptive-'), '.ccrc', 'coord.db')));
+    try {
+      real.setAdaptiveCap({
+        effective: 2, ceiling: 8, movedAt: Date.now() - 60_000, move: 'lower', signals: ['memory', 'oom-end'],
+        lastLowerAt: Date.now() - 60_000, lastRaiseAt: null,
+      });
+      real.setLaneArm(CAP_ADAPTIVE_LANE, 'live', Date.now());
+      const coord = {
+        caps: () => ({ maxConcurrentWorkers: 8 }), capMode: () => 'override',
+        adaptiveCapRead: () => real.adaptiveCapRead(), laneArmSetting: (lane: string) => real.laneArmSetting(lane as never),
+      } as unknown as CoordStore;
+      const deps = testDeps(mkTmp('ccrc-board-adaptive-deps-'));
+      const portsWith = (lanePass: () => number | null) => boardPortsOf({
+        coord, io: deps.io, cfg: deps.cfg, cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never,
+        watcher: { hostMachine: () => HOST, adaptiveLanePass: lanePass } as never, ladder: undefined, readiness: undefined,
+        isolation: undefined, now: () => NOW,
+      });
+      // No pass yet (a lane that is not running): the ceiling.
+      expect(portsWith(() => null).capNow?.().cap).toBe(8);
+      // A pass a moment ago: the stored cut is the cap in force.
+      expect(portsWith(() => Date.now()).capNow?.().cap).toBe(2);
+    } finally {
+      real.db.close();
+    }
   });
 
   it('the gatherer\'s capacity is the cap reader\'s cap with the store\'s running, and asks the stored number nothing', async () => {
@@ -395,7 +428,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
     return b.brakes.settings;
   };
   const readers = ['stallSettings', 'collectLaneRow', 'rollSettings', 'dispatchAbandonSetting', 'runCloseSetting', 'plainAutoMemorySettings',
-    'coordinatorAdvisorSettings', 'ladderRungRead'] as const;
+    'coordinatorAdvisorSettings', 'ladderRungRead', 'consentRead'] as const;
 
   it('the reader table answers exactly the switchboard\'s settings rows, both ways', () => {
     expect([...BOARD_SETTING_ROW_NAMES].sort()).toEqual([...settingSwitchNames].sort());
@@ -417,6 +450,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       'plain-auto-memory': { state: 'measured', stored: 'row', value: 'on' },
       'coordinator-advisor': { state: 'measured', stored: 'row', value: 'opus' },
       'overlord-rung': { state: 'measured', stored: 'row', value: 'advise' },
+      'overlord-auto-start': { state: 'measured', stored: 'row', value: 'on' },
     });
     // A second board read reads each reader again, once.
     await gatherBoard(fixturePorts({}, store).ports);
@@ -472,6 +506,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       plainAutoMemorySettings: vi.fn(() => ({ kind: 'unreadable', detail: SENTINEL })),
       coordinatorAdvisorSettings: vi.fn(() => ({ kind: 'absent' })),
       ladderRungRead: vi.fn(() => ({ kind: 'current', current: { kind: 'default' } })),
+      consentRead: vi.fn(() => ({ word: 'unconfirmed', why: 'never' })),
     });
     const b = composeBoard(await gatherBoard(fixturePorts({}, store).ports));
     const rows = settingsOf(b);
@@ -483,6 +518,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       'stall-watch-level': absent('follow'), 'collect-lane-choice': failed, 'roll-idle-targets': { state: 'measured', stored: 'seed', value: 'all' },
       'dispatch-abandon-choice': absent(null), 'run-close-never-started-choice': failed, 'run-close-claimant-crashed-choice': failed,
       'run-close-claimant-gone-choice': failed, 'plain-auto-memory': failed, 'coordinator-advisor': absent('off'), 'overlord-rung': absent('chat'),
+      'overlord-auto-start': absent('unconfirmed'),
     });
     // The stall row's own parse reads an unreadable store as unreadable, and the rung reader a store it cannot read as unmeasured.
     const worse = fakeStore({
@@ -561,7 +597,21 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       'dispatch-abandon-choice': m('row', 'on'), 'run-close-never-started-choice': m(null, 'shadow'),
       'run-close-claimant-crashed-choice': m(null, 'shadow'), 'run-close-claimant-gone-choice': m(null, 'shadow'),
       'plain-auto-memory': m('row', 'off'), 'coordinator-advisor': m('row', 'off'), 'overlord-rung': m('absent', 'chat'),
+      'overlord-auto-start': m('absent', 'unconfirmed'),
     });
+  });
+
+  it('the auto-start consent row answers unconfirmed (never confirmed, or held), on, off, or read-failed', async () => {
+    const values = { opKey: 'k', model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] };
+    const answer = async (read: unknown) => {
+      const store = fakeStore({ consentRead: vi.fn(() => read) });
+      return settingsOf(composeBoard(await gatherBoard(fixturePorts({}, store).ports)))['overlord-auto-start'];
+    };
+    expect(await answer({ word: 'unconfirmed', why: 'never' })).toEqual({ state: 'measured', stored: 'absent', value: 'unconfirmed' });
+    expect(await answer({ word: 'unconfirmed', why: 'held', values })).toEqual({ state: 'measured', stored: 'row', value: 'unconfirmed' });
+    expect(await answer({ word: 'on', values, tryAgainAt: null })).toEqual({ state: 'measured', stored: 'row', value: 'on' });
+    expect(await answer({ word: 'off', values })).toEqual({ state: 'measured', stored: 'row', value: 'off' });
+    expect(await answer({ word: 'unmeasured', detail: SENTINEL })).toEqual({ state: 'unmeasured', reason: 'read-failed' });
   });
 });
 

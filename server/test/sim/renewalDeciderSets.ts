@@ -61,7 +61,7 @@ export function roleFactsOfCases(m: RoleOfModule): Record<string, SuiteCase> {
     'the facts whose readers come later are fixed, and the run kind is read only for a child': () => {
       for (const i of cases) {
         const f = m.roleFactsOf(ROLE_ID, i);
-        expect([f.designation, f.auditBody, f.replayBody], show(i)).toEqual(['none', false, false]);
+        expect([f.designation, f.auditBody, f.replayBody, f.researchBody], show(i)).toEqual(['none', false, false, false]);
         expect(f.child, show(i)).toBe(i.child);
         expect(f.childRunKind, show(i)).toBe(i.child.kind === 'child' ? i.childRunKind : 'unmeasured');
       }
@@ -228,7 +228,7 @@ export const ROWS_WRITTEN: Record<FleetRoleName, readonly Trig[]> = {
     'term-raised', 'account-outside-set', 'class-unservable', 'account-load', 'not-local', 'resumed-long', 'soft-ceiling',
     'turns', 'two-compactions', 'idle', 'daily-backstop', 'new-install', 'probe-failed', 'compaction-refused',
     'class-changed', 'evaluation-due'],
-  auditor: [], replay: [], worker: [], reviewer: [],
+  auditor: [], replay: [], researcher: [], worker: [], reviewer: [],
   coordinator: ['operator', 'hard-cap', 'not-local', 'resumed-long', 'two-compactions', 'new-install', 'probe-failed',
     'compaction-refused', 'wave-boundary'],
   plain: [],
@@ -236,7 +236,8 @@ export const ROWS_WRITTEN: Record<FleetRoleName, readonly Trig[]> = {
 const HARD_WRITTEN = new Set<Trig>(['operator', 'hard-cap', 'model-drift', 'resumed-other-class', 'resumed-other-org',
   'entry-retired', 'term-raised', 'account-outside-set', 'class-unservable', 'account-load', 'not-local', 'resumed-long']);
 
-const BOOL_FIELDS = ['startOtherOrg', 'backstopDue', 'installBehind', 'probeFailedUnfixed', 'modelDrift', 'entryRetired',
+// `startResumed` and `startOtherClass` are two readings since wave 357 (fix A): the class relation no longer blinds `resumed-long`.
+const BOOL_FIELDS = ['startResumed', 'startOtherClass', 'startOtherOrg', 'backstopDue', 'installBehind', 'probeFailedUnfixed', 'modelDrift', 'entryRetired',
   'termRaised', 'accountOutsideSet', 'classUnservable', 'accountLoadMove', 'compactionRefused', 'classChanged', 'evaluationDue',
   'notLocal', 'waveBoundary'] as const;
 
@@ -244,7 +245,7 @@ const BOOL_FIELDS = ['startOtherOrg', 'backstopDue', 'installBehind', 'probeFail
 export function renewalBase(role: FleetRoleName): RIn {
   const flags = Object.fromEntries(BOOL_FIELDS.map((k) => [k, M(false)])) as Record<(typeof BOOL_FIELDS)[number], Rd<boolean>>;
   return { role, contextTokens: M(0), windowTokens: M(1_000_000), fittedCeilingTokens: M(250_000), turns: M(0),
-    compactions: M(0), idleMs: M(0), startResumed: M({ resumed: false, otherClass: false }), renewNow: false, ...flags };
+    compactions: M(0), idleMs: M(0), renewNow: false, ...flags };
 }
 
 /** Each input's domain: unmeasured, and measured values below, at and above every threshold that reads it (the hard
@@ -258,8 +259,6 @@ export const RENEWAL_DOMAINS: Record<string, readonly unknown[]> = {
   turns: [U, M(0), M(40), M(41)],
   compactions: [U, M(0), M(1), M(2)],
   idleMs: [U, M(0), M(2_699_999), M(2_700_000)],
-  startResumed: [U, M({ resumed: false, otherClass: false }), M({ resumed: true, otherClass: false }),
-    M({ resumed: false, otherClass: true }), M({ resumed: true, otherClass: true })],
   renewNow: [false, true],
   ...Object.fromEntries(BOOL_FIELDS.map((k) => [k, [U, M(false), M(true)]])),
 };
@@ -275,7 +274,6 @@ export function expectedRenewal(i: RIn): { due: boolean; why?: Trig; cls?: 'hard
   const b = (r: Rd<boolean>): V => (r.kind === 'measured' ? r.value : null);
   // The cap is never above 250k, so a context past 250k times the fraction is past it whatever the window (review I1).
   const above = (frac: number): V => (ctx === null ? null : cap === null ? (ctx > 250_000 * frac ? true : null) : ctx > cap * frac);
-  const res = i.startResumed.kind === 'measured' ? i.startResumed.value : null;
   const t = val(i.turns); const c = val(i.compactions); const idle = val(i.idleMs); const fit = val(i.fittedCeilingTokens);
   const row: Record<Trig, boolean | 'blind'> = {
     operator: i.renewNow,
@@ -286,13 +284,13 @@ export function expectedRenewal(i: RIn): { due: boolean; why?: Trig; cls?: 'hard
     idle: and(idle === null ? null : idle >= 45 * 60_000, above(0.25)),
     'daily-backstop': and(b(i.backstopDue)), 'new-install': and(b(i.installBehind)),
     'probe-failed': and(b(i.probeFailedUnfixed)), 'model-drift': and(b(i.modelDrift)),
-    'resumed-other-class': and(res === null ? null : res.resumed && res.otherClass),
+    'resumed-other-class': and(b(i.startResumed), b(i.startOtherClass)),
     'resumed-other-org': and(b(i.startOtherOrg)),
     'entry-retired': and(b(i.entryRetired)), 'term-raised': and(b(i.termRaised)),
     'account-outside-set': and(b(i.accountOutsideSet)), 'class-unservable': and(b(i.classUnservable)),
     'account-load': and(b(i.accountLoadMove)), 'compaction-refused': and(b(i.compactionRefused)),
     'class-changed': and(b(i.classChanged)), 'evaluation-due': and(b(i.evaluationDue)), 'not-local': and(b(i.notLocal)),
-    'resumed-long': and(res === null ? null : res.resumed, above(0.5)),
+    'resumed-long': and(b(i.startResumed), above(0.5)),
     'wave-boundary': and(b(i.waveBoundary), above(0.25)),
   };
   const rows = ROWS_WRITTEN[i.role];
@@ -611,7 +609,8 @@ export const GEN_EVENTS: GEvent[] = [
   { kind: 'host-ended' }, { kind: 'host-failed', afterEnd: false }, { kind: 'host-failed', afterEnd: true },
   { kind: 'started', resumed: false }, { kind: 'started', resumed: true }, { kind: 'card-read', hashMatches: true },
   { kind: 'card-read', hashMatches: false }, { kind: 'probes', passed: true }, { kind: 'probes', passed: false },
-  { kind: 'nudge-due' }, { kind: 'deadline' }, { kind: 'renew-now' }, { kind: 'host-gave-up' }, { kind: 'disarmed' },
+  { kind: 'nudge-due' }, { kind: 'deadline' }, { kind: 'host-gave-up' }, { kind: 'disarmed' }, { kind: 'host-kept' },
+  { kind: 'late-proof', readAt: 1, passedAt: 2 },
 ];
 
 /** Every view: each state with `cls` and the counters at their edge values. */
@@ -643,17 +642,15 @@ export const GEN_RULES: readonly Rule[] = [
     then: () => ({ state: 'ended', actions: ['end-this', 'mint-next'] }) },
   { why: 'active: a due renewal drains', st: ['active'], ev: (e) => e.kind === 'due',
     then: (g) => ({ state: 'draining', over: { cls: g.cls, tries: 0, renudged: false, probeRounds: 0, hostEnded: false }, actions: ['hold-deliveries'] }) },
-  { why: 'Renew now from active drains, as a hard trigger', st: ['active'], ev: (e) => e.kind === 'renew-now',
-    then: () => ({ state: 'draining', over: { cls: 'hard', tries: 0, renudged: false, probeRounds: 0, hostEnded: false }, actions: ['hold-deliveries'] }) },
-  { why: '"degraded blocks soft triggers only. A hard trigger still renews"; so does Renew now', st: ['degraded'],
-    ev: (e) => (e.kind === 'due' && e.cls === 'hard') || e.kind === 'renew-now',
+  { why: '"degraded blocks soft triggers only. A hard trigger still renews"; so does Renew now, which arrives as a hard due', st: ['degraded'],
+    ev: (e) => e.kind === 'due' && e.cls === 'hard',
     then: () => ({ state: 'draining', over: { cls: 'hard', tries: 0, renudged: false, probeRounds: 0, hostEnded: false }, actions: ['hold-deliveries'] }) },
   { why: 'draining, drained on a hard trigger: checkpointed is skipped', st: ['draining'], ev: (e) => e.kind === 'drained',
     when: (g) => g.cls === 'hard', then: () => ({ state: 'clearing', over: { tries: 1, hostEnded: false }, actions: ['renew'] }) },
   { why: 'draining, drained: the checkpoint is assembled and the note asked for', st: ['draining'], ev: (e) => e.kind === 'drained',
     then: () => ({ state: 'checkpointed', actions: ['assemble-checkpoint', 'ask-handover'] }) },
   { why: 'draining "120": a failure before the first half (active if proven, else degraded with an item)', st: ['draining'], ev: (e) => e.kind === 'deadline', then: BACK },
-  { why: 'checkpointed: the note, or "60, then clearing without the note"', st: ['checkpointed'],
+  { why: 'checkpointed: the note, or "180 (60 before wave 357), then clearing without the note"', st: ['checkpointed'],
     ev: (e) => e.kind === 'handover' || e.kind === 'deadline', then: () => ({ state: 'clearing', over: { tries: 1, hostEnded: false }, actions: ['renew'] }) },
   { why: 'the coordinator\'s ruling F13 on review 2149: a live walk whose row is switched off ends at once, degraded after the first half',
     st: ['draining', 'checkpointed', 'clearing', 'carded', 'probing'], ev: (e) => e.kind === 'disarmed', when: (g) => g.hostEnded, then: DEGRADE },
@@ -663,6 +660,10 @@ export const GEN_RULES: readonly Rule[] = [
     st: ['clearing'], ev: (e) => e.kind === 'host-gave-up', then: (g) => DEGRADE({ ...g, hostEnded: true }) },
   { why: 'clearing: the receipt\'s first half', st: ['clearing'], ev: (e) => e.kind === 'host-ended',
     then: () => ({ state: 'clearing', over: { hostEnded: true }, actions: [] }) },
+  { why: 'wave 356: the re-measure at the clearing deadline finds the conversation still in the process from before clearing, so no try ended it',
+    st: ['clearing'], ev: (e) => e.kind === 'host-kept', then: () => ({ state: 'clearing', over: { hostEnded: false }, actions: [] }) },
+  { why: 'wave 356: a degraded generation that proved itself late (its current card read and a start round passed, both in the stay) is active, and its open item is settled',
+    st: ['degraded'], ev: (e) => e.kind === 'late-proof', then: () => ({ state: 'active', over: FRESH, actions: ['settle-item'] }) },
   { why: '"A failure before the first half returns the generation to active with a hold-off if it was proven"', st: ['clearing'],
     ev: (e) => e.kind === 'host-failed' && !e.afterEnd, when: (g) => !g.hostEnded, then: BACK },
   { why: '"A failure after it retries within the state\'s deadline"; renew is idempotent on n', st: ['clearing'],
@@ -721,7 +722,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
     },
     'EXHAUSTIVE: every state x every event x cls x the counters\' edges, against Table 3.3.11a written out': () => {
       const views = genViews();
-      expect(views.length * GEN_EVENTS.length).toBe(1152 * 18);
+      expect(views.length * GEN_EVENTS.length).toBe(1152 * 19);
       for (const g of views) for (const e of GEN_EVENTS) expect(m.generationStep(g, e), JSON.stringify([g, e])).toEqual(expectedStep(g, e));
     },
     'every step into degraded carries raise-item, a carded deadline and an unproven back() included (plan Step 1; review 1912, F1)': () => {
@@ -745,7 +746,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
     'proven does not outlive the conversation: a clearing that degrades after the first half leaves it false (review 1912, F5)': () => {
       const r = runChain(m, m.GEN_ACTIVE, [ev('due', { cls: 'hard' }), ev('drained'), ev('host-ended'), ev('deadline')]);
       expect(r.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
-      const again = runChain(m, r.views.at(-1)!, [ev('renew-now'), ev('drained'), ev('host-failed', { afterEnd: false })]);
+      const again = runChain(m, r.views.at(-1)!, [ev('due', { cls: 'hard' }), ev('drained'), ev('host-failed', { afterEnd: false })]);
       expect(again.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
       expect(again.actions.at(-1)).toEqual(['release-deliveries', 'raise-item']);
     },
@@ -754,7 +755,10 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
       for (let n = 0; n < 10_000; n++) {
         // `proof`: this generation read a matching card and passed a round in its conversation (the start one was
         // already working); the conversation ends at the receipt's first half.
-        let g: GView = m.GEN_ACTIVE; let cardOk = false; let proof = true; let renudges = 0; let starts = 0; let mints = 0;
+        // `atClearing`: the proof the conversation held when `clearing` began. `host-kept` (wave 356) is the measured denial of
+        // the first half, so that conversation and its proof stand again. `late-proof` (wave 356) is, by its definition, a
+        // matching card read and a passed start round in the degraded stay's conversation.
+        let g: GView = m.GEN_ACTIVE; let cardOk = false; let proof = true; let atClearing = true; let renudges = 0; let starts = 0; let mints = 0;
         for (let k = 0; k < 30; k++) {
           const e = GEN_EVENTS[Math.floor(rnd() * GEN_EVENTS.length)]!;
           const s = m.generationStep(g, e);
@@ -767,6 +771,9 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
           }
           if (g.state === 'probing' && e.kind === 'probes' && e.passed && cardOk) proof = true;
           if (g.state === 'clearing' && e.kind === 'host-ended') proof = false;
+          if (g.state !== 'clearing' && s.next.state === 'clearing') atClearing = proof;
+          if (g.state === 'clearing' && e.kind === 'host-kept') proof = atClearing;
+          if (g.state === 'degraded' && e.kind === 'late-proof') proof = true;
           if (s.next.state === 'active' && g.state !== 'active' && !proof) throw new Error(`${where}: active while not proven`);
           if (s.next.state === 'active' && !s.next.proven) throw new Error(`${where}: active with proven false`);
           if ((s.next.state === 'active' || s.next.state === 'degraded') && s.next.proven && !proof) throw new Error(`${where}: settled proven with no read card and passed round`);
@@ -795,7 +802,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
     'MODEL FAILED_RENEWAL_RETURNS=proven, whichever state the renewal began from (A2), on a CONSTRUCTED view: a proven degraded generation, which the machine never produces (review 1920, R4), returns to active with a hold-off': () => {
       const deg: GView = { ...m.GEN_ACTIVE, state: 'degraded', proven: true };
       for (const failure of [[ev('drained'), ev('host-failed', { afterEnd: false })], [ev('drained'), ev('deadline')], [ev('deadline')]]) {
-        const r = runChain(m, deg, [ev('renew-now'), ...failure]);
+        const r = runChain(m, deg, [ev('due', { cls: 'hard' }), ...failure]);
         expect(r.views.at(-1), JSON.stringify(failure)).toEqual(m.GEN_ACTIVE);
         expect(r.actions.at(-1)).toEqual(['release-deliveries', 'set-hold-off']);
       }
@@ -806,7 +813,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
       const r0 = runChain(m, m.GEN_MINTED, [ev('nudge-due'), ev('deadline')]);
       expect(r0.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
       for (const failure of [[ev('drained'), ev('host-failed', { afterEnd: false })], [ev('drained'), ev('deadline')], [ev('deadline')]]) {
-        const r = runChain(m, r0.views.at(-1)!, [ev('renew-now'), ...failure]);
+        const r = runChain(m, r0.views.at(-1)!, [ev('due', { cls: 'hard' }), ...failure]);
         expect(r.views.at(-1), JSON.stringify(failure)).toMatchObject({ state: 'degraded', proven: false });
         expect(r.actions.at(-1)).toEqual(['release-deliveries', 'raise-item']);
       }
@@ -830,6 +837,37 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
       for (const st of ['active', 'draining', 'checkpointed', 'clearing', 'probing', 'degraded'] as const) {
         const g = { ...m.GEN_ACTIVE, state: st };
         expect(m.generationStep(g, ev('card-read', { hashMatches: true })), st).toEqual({ next: g, actions: [], changed: false });
+      }
+    },
+    'wave 356: a lost answer re-measured as the old conversation still running goes back, and only then (1046)': () => {
+      // The recorded order: a soft renewal, its handover never fresh, an unknown answer (host-failed after), the re-measure, the deadline.
+      const lost = [ev('due', { cls: 'soft' }), ev('drained'), ev('deadline'), ev('host-failed', { afterEnd: true })];
+      const kept = runChain(m, m.GEN_ACTIVE, [...lost, ev('host-kept'), ev('deadline')]);
+      expect(kept.views.at(-1)).toEqual(m.GEN_ACTIVE);
+      expect(kept.actions.at(-1)).toEqual(['release-deliveries', 'set-hold-off']);
+      const unkept = runChain(m, m.GEN_ACTIVE, [...lost, ev('deadline')]);
+      expect(unkept.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
+      expect(unkept.actions.at(-1)).toEqual(['release-deliveries', 'raise-item']);
+      // An unproven generation still degrades with its item: the re-measure denies the half, not the missing proof.
+      const r0 = runChain(m, m.GEN_MINTED, [ev('deadline')]).views.at(-1)!;
+      const r = runChain(m, r0, [ev('due', { cls: 'hard' }), ev('drained'), ev('host-failed', { afterEnd: true }), ev('host-kept'), ev('deadline')]);
+      expect(r.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
+      expect(r.actions.at(-1)).toEqual(['release-deliveries', 'raise-item']);
+      for (const st of ['active', 'draining', 'checkpointed', 'carded', 'probing', 'degraded'] as const) {
+        const g = { ...m.GEN_ACTIVE, state: st, hostEnded: true };
+        expect(m.generationStep(g, ev('host-kept')), st).toEqual({ next: g, actions: [], changed: false });
+      }
+    },
+    'wave 356: a late proof takes degraded to active, proven, with settle-item; no other state takes it, and nothing else leaves degraded but a hard due or a start': () => {
+      const deg = runChain(m, m.GEN_MINTED, [ev('nudge-due'), ev('deadline')]).views.at(-1)!;
+      expect(deg).toMatchObject({ state: 'degraded', proven: false });
+      expect(m.generationStep(deg, ev('late-proof'))).toEqual({ next: m.GEN_ACTIVE, actions: ['settle-item'], changed: true });
+      for (const e of [ev('card-read', { hashMatches: true }), ev('probes', { passed: true }), ev('nudge-due'), ev('deadline'), ev('due', { cls: 'soft' })]) {
+        expect(m.generationStep(deg, e), JSON.stringify(e)).toEqual({ next: deg, actions: [], changed: false });
+      }
+      for (const st of ['active', 'draining', 'checkpointed', 'clearing', 'carded', 'probing'] as const) {
+        const g = { ...m.GEN_ACTIVE, state: st };
+        expect(m.generationStep(g, ev('late-proof')), st).toEqual({ next: g, actions: [], changed: false });
       }
     },
     'a full renewal: active, draining, checkpointed, clearing, ended; the next carded, probing, active': () => {
@@ -863,6 +901,10 @@ const GEN_SET: MutantSet<GenModule> = {
     // review 2023 F5: `changed` compares the whole view, not the state alone (the lane's old skip).
     { id: 'G19', old: 'changed: VIEW_KEYS.some((k) => m.next[k] !== g[k])', new: 'changed: m.next.state !== g.state' },
     { id: 'G13', old: "    if (e.kind === 'handover' || e.kind === 'deadline') return clear(g);", new: "    if (e.kind === 'handover') return clear(g);\n    if (e.kind === 'deadline') return back(g);" },
+    // Wave 356: each of its two edges reverted, and the late proof's settle dropped.
+    { id: 'G20', old: "    if (e.kind === 'host-kept') return to(g, 'clearing', [], { hostEnded: false });\n", new: '' },
+    { id: 'G21', old: "    if (e.kind === 'late-proof') return to(GEN_ACTIVE, 'active', ['settle-item']);\n", new: '' },
+    { id: 'G22', old: "return to(GEN_ACTIVE, 'active', ['settle-item']);", new: "return to(GEN_ACTIVE, 'active', []);" },
   ],
   suite: generationStepCases,
 };

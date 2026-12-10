@@ -66,6 +66,11 @@ export interface CcdPrLine {
    *  every line from an older ccd. */
   queue?: unknown;
   queueAt?: unknown;
+  /** Present only for a project whose origin is ccd's own local bare repository (`project-add --empty`, D-8193), which has
+   *  no pull request and so no rows. `landed` is ccd's proof that the origin's base holds the branch's tip and the branch
+   *  has a commit of its own, its `local_landed`: the work landed, which `phaseFor` reads as merged. Absent on every other
+   *  line and on a line from an older ccd, which never answered such a project a full line. */
+  localOrigin?: { landed?: unknown };
   commits: { sha: string; subject: string; body: string }[];
   template: string | null; rows: CcdPrRow[];
   phase: PrState['phase']; number: number | null; checkedAt: number;
@@ -271,6 +276,8 @@ export function phaseFor(line: CcdPrLine): PrState {
   // positive claim that this branch is level with base. Unmeasured falls through
   // to `none`, which is the same rung ccd's python walks (`None == 0` is False
   // there), and the agreement matrix pins the two equal on that row.
+  // A local-origin project's landed work (ccd's `local_landed`) is merged, with no PR number and no merge date.
+  if (row === null && line.localOrigin?.landed === true) return { ...base, phase: 'merged' };
   if (row === null) return { ...base, phase: line.ahead === 0 ? 'no-commits' : 'none' };
 
   // THE ROLLUP'S OWN FAILURE, WHICH `checksFor` CANNOT SEE. It is handed one
@@ -376,6 +383,11 @@ export function repoCellFor(
   if (m.slug !== undefined && m.slug !== '') return { state: 'named', slug: m.slug };
   return m.reason === 'no-remote' ? { state: 'absent' } : { state: 'unmeasured' };
 }
+
+/** A full line's repo cell: a project with ccd's own local origin has no GitHub repository, so it reads `absent`, as its
+ *  `no-remote` answer read before ccd answered it a full line. */
+export const repoCellOfLine = (line: CcdPrLine): ProjectRepoWire =>
+  (line.localOrigin !== undefined ? repoCellFor({ reason: 'no-remote' }) : repoCellFor({ slug: line.repo }));
 
 // `UNCHECKED` was the third copy of this literal (integration finding 6),
 // beside `watch.ts`'s and `PrKeycap.tsx`'s. `UNCHECKED_PR` in `shared/api.ts`

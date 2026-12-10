@@ -86,9 +86,11 @@ describe('reader scope: a reader holds no write door (C55)', () => {
     const why = denied(run(pre(door('note_add'), { text: 'x' }, { agent_id: AGENT })));
     expect(why).toMatch(/^ccrc: /);
     expect(why).toContain(door('read'));
-    expect(reports()).toEqual([]);
+    // The denial sends its one deny report (collaboration G) and no witness.
+    expect(reports().map(({ kind, arm, tool, rule }) => ({ kind, arm, tool, rule })))
+      .toEqual([{ kind: 'deny', arm: 'reader-guard', tool: door('note_add'), rule: null }]);
     expect(denied(run(pre(door('read'), { door: 'board' }, { agent_id: AGENT })))).toBeNull();
-    expect(reports().map((r) => r['kind'])).toEqual(['witness']);
+    expect(reports().map((r) => r['kind'])).toEqual(['deny', 'witness']);
   });
 
   it('an unjoined call carrying agent_type is denied; a call with neither join nor type is allowed', () => {

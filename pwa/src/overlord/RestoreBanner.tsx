@@ -1,13 +1,14 @@
 // Confirm the restore's banner (Overlord W1, authority journal C; spec §7.6, plan Task 8 and question 14,
-// `confirm-control-ships-with-its-door`). Ring L4, context C5. Self-contained: it reads the authority guard's state
+// `confirm-control-ships-with-its-door`). Ring L4, context C5. It reads the authority guard's state
 // (`GET /api/overlord/restore`), shows the refusal while the guard is not coherent, and offers Confirm the restore
-// (`POST /api/overlord/restore/confirm`), a step-up act run once through `useStepUp`'s `runAct` (the step shown again on
+// (`POST /api/overlord/restore/confirm`), a step-up act run once through the host's `useStepUp` handle (a prop since auto-start
+// PR 4: the Throne Room keeps one instance for the banner and the consent prompt, F3) and its `runAct` (the step shown again on
 // `step-up-required`). It hides once the guard reads coherent, and when the read fails (the Overlord's own doors say why). The
 // Overlord's place mounts it with one line (home B).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@overlord/ui';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
-import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
+import type { StepUp } from '../accounts/useStepUp';
 import { ApiError, api } from '../lib/api';
 
 /** The guard's state as the read answers it (`overlordAuthorityCoherence.ts#AuthorityState`, its wire shape). */
@@ -43,8 +44,6 @@ export function restoreLine(a: Exclude<AuthorityRead, { kind: 'coherent' }>): st
     : `The Overlord's authority journal cannot be read (${a.why}): its doors stay refused until it can be.`;
 }
 
-const NO_STEP_UP_DEPS: StepUpDeps = {};
-const ASSUME_FRESH = Infinity;
 const wordOf = (err: unknown): string => {
   if (err instanceof ApiError && typeof err.body === 'object' && err.body !== null) {
     const e = (err.body as { error?: unknown }).error;
@@ -53,11 +52,13 @@ const wordOf = (err: unknown): string => {
   return 'unavailable';
 };
 
-export function RestoreBanner({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDeps?: StepUpDeps }): ReactNode {
+/** `stepUp` is the host's one handle for the screen (auto-start PR 4, F3): the banner mounts no `useStepUp` of its own. A host that
+ *  draws the step itself (`hostDrawsStep`, the Throne Room, where the consent's prompt shares the handle) leaves the draw to it, so
+ *  one step is drawn however many parts share the handle. */
+export function RestoreBanner({ stepUp, hostDrawsStep = false }: { readonly stepUp: StepUp; readonly hostDrawsStep?: boolean }): ReactNode {
   const [state, setState] = useState<AuthorityRead | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -93,7 +94,7 @@ export function RestoreBanner({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepU
         </Button>
       )}
       {said !== null && <p role="status">{said}</p>}
-      <ConfirmItsYou stepUp={stepUp} subject="Confirm the restore" />
+      {!hostDrawsStep && <ConfirmItsYou stepUp={stepUp} subject="Confirm the restore" />}
     </section>
   );
 }

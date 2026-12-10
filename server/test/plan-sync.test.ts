@@ -348,7 +348,7 @@ describe('the plan sync (D-8182)', () => {
 
   it('rate-limited defers by 30 s, then 2 min', async () => {
     const r = await rig();
-    r.respond.current = () => ({ ok: false, word: 'rate-limited', retryAfterS: 1 });
+    r.respond.current = () => ({ ok: false, word: 'rate-limited', retryAfterS: 1, from: 'linear' });
     await r.sync.tick(afterDebounce(r));
     expect(dueAt(r)).toBe(r.t.now + 30_000);
     r.t.now += 30_000 + PLAN_SYNC_DEBOUNCE_MS;
@@ -359,7 +359,7 @@ describe('the plan sync (D-8182)', () => {
 
   it('a retryAfterS beyond the backoff step defers by the longer wait', async () => {
     const r = await rig();
-    r.respond.current = () => ({ ok: false, word: 'rate-limited', retryAfterS: 90 });
+    r.respond.current = () => ({ ok: false, word: 'rate-limited', retryAfterS: 90, from: 'linear' });
     await r.sync.tick(afterDebounce(r));
     expect(dueAt(r)).toBe(r.t.now + 90_000);
   });
@@ -466,7 +466,7 @@ describe('the plan sync (D-8182)', () => {
 
 describe('every outcome has one handling', () => {
   const ROWS: { name: string; out: CcrcOpOutcome; binding: 'pending' | 'failed'; word?: string; defers: boolean; mails: number }[] = [
-    { name: 'rate-limited', out: { ok: false, word: 'rate-limited', retryAfterS: 1 }, binding: 'pending', defers: true, mails: 0 },
+    { name: 'rate-limited', out: { ok: false, word: 'rate-limited', retryAfterS: 1, from: 'linear' }, binding: 'pending', defers: true, mails: 0 },
     { name: 'unreachable', out: fail('unreachable'), binding: 'pending', defers: true, mails: 0 },
     { name: 'timeout, not sent', out: fail('timeout'), binding: 'pending', defers: true, mails: 0 },
     { name: 'timeout, maybe sent', out: fail('timeout', true), binding: 'pending', defers: true, mails: 0 },
@@ -488,6 +488,39 @@ describe('every outcome has one handling', () => {
     if (row.defers) expect(dueAt(r)).toBeGreaterThanOrEqual(r.t.now + 30_000);
     else if (row.binding === 'pending') expect(dueAt(r)).toBe(T);                        // due stays
     expect(mails(r).filter((m) => m.subject.includes('programme'))).toHaveLength(row.mails);
+  });
+
+  // D-9222: the table per word, pinned before it moves to `linearFailureClass` (planSyncPolicy). Green on the old `onFailure`.
+  it('D-9222: linear-unauthorised holds the workspace, leaves the binding pending, refuses the slot and mails nothing', async () => {
+    const r = await rig();
+    r.respond.current = (ask) => (ask.op === 'initiativeCreate' ? fail('linear-unauthorised') : defaultRespond(ask, 0));
+    await r.sync.tick(afterDebounce(r));
+    expect(bindingOfKind(r, 'programme')).toMatchObject({ state: 'pending', failedWord: null });
+    expect(r.rejected).toEqual([{ slot: SLOT, digest: DIGEST }]);
+    expect(dueAt(r)).toBeGreaterThan(r.t.now);
+    expect(mails(r)).toEqual([]);
+  });
+
+  it('D-9222: not-configured sets the workspace aside: the binding stays pending, nothing fails, nothing is mailed, and no hold is kept', async () => {
+    const r = await rig();
+    r.respond.current = (ask) => (ask.op === 'initiativeCreate' ? fail('not-configured') : defaultRespond(ask, 0));
+    await r.sync.tick(afterDebounce(r));
+    expect(bindingOfKind(r, 'programme')).toMatchObject({ state: 'pending', failedWord: null });
+    expect(r.rejected).toEqual([]);
+    expect(mails(r)).toEqual([]);
+  });
+
+  it('D-9222: every other word fails the binding with itself (the default arm), and an outside-table unreachable never does with its own word', async () => {
+    for (const word of ['policy-denied', 'linear-forbidden', 'linear-invalid', 'status-missing'] as const) {
+      const r = await rig();
+      r.respond.current = (ask) => (ask.op === 'initiativeCreate' ? fail(word as never) : defaultRespond(ask, 0));
+      await r.sync.tick(afterDebounce(r));
+      expect(bindingOfKind(r, 'programme'), word).toMatchObject({ state: 'failed', failedWord: word });
+    }
+    const r = await rig();
+    r.respond.current = (ask) => (ask.op === 'initiativeCreate' ? { ok: false, word: 'unreachable', maybeSent: true, outsideTable: true } : defaultRespond(ask, 0));
+    await r.sync.tick(afterDebounce(r));
+    expect(bindingOfKind(r, 'programme')).toMatchObject({ state: 'pending', failedWord: null });
   });
 
   // D-9132: a plain `unreachable` (a transport failure, nothing answered) only holds: it never fails the binding, however many
@@ -1260,7 +1293,7 @@ describe('final-review fixes (D-8182)', () => {
     let limited = false;
     r.respond.current = (ask) => {
       if (ask.op === 'projectCreate') {
-        if (!limited) { limited = true; return { ok: false, word: 'rate-limited', retryAfterS: 1 }; }   // refused locally: never sent
+        if (!limited) { limited = true; return { ok: false, word: 'rate-limited', retryAfterS: 1, from: 'share' }; }   // refused locally: never sent
         const id = String(ask.input['requestId']);
         linear.push({ id, name: String(ask.input['name']), createdAt: '2026-01-01T00:00:00.000Z', creatorId: VIEWER, teamKeys: ['AAA'] });
         return ok({ id }, id);

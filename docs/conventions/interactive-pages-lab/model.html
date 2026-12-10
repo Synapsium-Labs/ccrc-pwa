@@ -1,0 +1,125 @@
+<!doctype html>
+<!--
+  Lab row IP-L2 of the interactive-pages lab (protocol.md, next to this file), the model page.
+  What it shows: three.js with its GLTFLoader loads the small binary glTF beside this file (./model.glb: one textured cube, its
+  buffer and its 8x8 PNG texture embedded in the file), renders it with WebGL, and writes into the table below as seen: whether it
+  loaded (or the error), the number of meshes, whether the embedded texture arrived (the width of material.map.image), and how
+  many non-background pixels were drawn. The last row says "done" once these have settled, or after the bounded wait.
+  Opened from any web server it runs the same, fetching three.js from the CDN and the model from this file's own folder. (A page
+  opened straight from disk cannot fetch a sibling file, and then the table says so.)
+  Outside addresses it names, and only these: three.js 0.185.1 and its two addons GLTFLoader and BufferGeometryUtils on
+  cdn.jsdelivr.net.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Model lab (IP-L2)</title>
+<script type="importmap">{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/"
+} }</script>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1rem auto; max-width: 62rem; padding: 0 1rem; color: #1b1f24; background: #fff; }
+  h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
+  p { margin: .4rem 0; }
+  #scene { display: inline-block; border: 1px solid #c6ccd3; padding: .4rem; margin: .6rem 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: .8rem; }
+  th, td { border: 1px solid #c6ccd3; padding: .3rem .5rem; text-align: left; vertical-align: top; }
+  th { width: 38%; font-weight: 600; background: #f3f5f7; }
+  td { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Model lab (IP-L2)</h1>
+<p>three.js loads <code>./model.glb</code> (a textured cube, a few KB) by its relative address and draws it. Wait until the last row
+  says <code>done</code>.</p>
+<div id="scene"></div>
+<table id="results"><tbody></tbody></table>
+
+<script>
+window.__lab = (function () {
+  var tbody = document.querySelector('#results tbody');
+  var names = ['model.glb loaded by GLTFLoader', 'meshes in the loaded scene', 'embedded texture (width of material.map.image)', 'drawn (non-background pixels read back from WebGL)'];
+  var cells = names.map(function (n) {
+    var tr = document.createElement('tr');
+    var th = document.createElement('th');
+    var td = document.createElement('td');
+    th.textContent = n;
+    td.textContent = 'waiting';
+    tr.append(th, td);
+    tbody.append(tr);
+    return td;
+  });
+  var settled = [false, false, false, false];
+  var lastError = '';
+  addEventListener('error', function (e) { lastError = e.message || 'an error'; });
+  var report = function (i, text) {
+    if (settled[i]) return;
+    settled[i] = true;
+    cells[i].textContent = text;
+    if (!settled.every(Boolean)) return;
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<th>state</th><td>done</td>';
+    tbody.append(tr);
+  };
+  setTimeout(function () {
+    settled.forEach(function (s, i) {
+      if (!s) report(i, 'no answer within 30 s' + (lastError ? ' (last script error: ' + String(lastError).slice(0, 100) + ')' : ''));
+    });
+  }, 30000);
+  return { report: report };
+})();
+</script>
+
+<script type="module">
+  import * as THREE from 'three';
+  import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+  var say = function (e) { return ((e && e.name) || 'error') + (e && e.message ? ' (' + String(e.message).slice(0, 110) + ')' : ''); };
+  var lab = window.__lab;
+  var gltf = null;
+  try {
+    gltf = await new Promise(function (resolve, reject) { new GLTFLoader().load('./model.glb', resolve, undefined, reject); });
+    lab.report(0, 'loaded');
+  } catch (e) {
+    lab.report(0, 'failed: ' + say(e));
+    lab.report(1, 'not loaded');
+    lab.report(2, 'not loaded');
+    lab.report(3, 'not loaded');
+  }
+  if (gltf !== null) {
+    try {
+      var meshes = [];
+      gltf.scene.traverse(function (o) { if (o.isMesh) meshes.push(o); });
+      lab.report(1, String(meshes.length));
+      var map = meshes.length > 0 ? meshes[0].material.map : null;
+      lab.report(2, map && map.image ? 'arrived: width ' + map.image.width + ', height ' + map.image.height : 'no texture on the first mesh');
+
+      var W = 200, H = 150;
+      var renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
+      renderer.setSize(W, H);
+      renderer.setClearColor(0x102030);
+      document.getElementById('scene').append(renderer.domElement);
+      var scene = new THREE.Scene();
+      scene.add(new THREE.AmbientLight(0xffffff, 2.5));
+      scene.add(gltf.scene);
+      gltf.scene.rotation.set(0.5, 0.7, 0);
+      var camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 100);
+      camera.position.set(0, 0, 2.6);
+      renderer.render(scene, camera);
+      var gl = renderer.getContext();
+      var px = new Uint8Array(W * H * 4);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      var n = 0;
+      for (var i = 0; i < px.length; i += 4) {
+        if (Math.abs(px[i] - 0x10) > 4 || Math.abs(px[i + 1] - 0x20) > 4 || Math.abs(px[i + 2] - 0x30) > 4) n += 1;
+      }
+      lab.report(3, n > 0 ? 'drawn: ' + n + ' non-background pixels of ' + (W * H) : 'nothing drawn: 0 non-background pixels of ' + (W * H));
+    } catch (e) {
+      lab.report(1, 'failed: ' + say(e));
+      lab.report(2, 'failed: ' + say(e));
+      lab.report(3, 'failed: ' + say(e));
+    }
+  }
+</script>
+</body>
+</html>

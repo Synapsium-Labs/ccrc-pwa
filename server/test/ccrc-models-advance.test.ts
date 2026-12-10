@@ -1731,7 +1731,7 @@ describe("the automatic stages' spelling, pinned in source (plan W2 Task 11)", (
       expect(lock, `the automatic ${stage} is not a strict deadline`).toContain(`_plat_timeout_strict`);
       expect(lock.split('\n').some((l) => l.includes('_plat_timeout_strict') && l.includes(stage.split(' ')[0]!)), stage).toBe(true);
     }
-    expect(code('_models_node_locked')).toContain('_plat_timeout_strict "$MODELS_NODE_BOUND_S" node');
+    expect(code('_models_node_locked')).toContain('_plat_timeout_strict "$MODELS_NODE_BOUND_S" "$CCRC_NODE"');
     expect(code('_models_push')).toContain('_plat_timeout_strict "$MODELS_HOOK_S" "$hook"');
     expect(ccrcFunction('_models_box_sub')).toContain('_plat_timeout_strict "$adv_left" jq');
   });

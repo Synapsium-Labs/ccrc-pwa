@@ -93,7 +93,9 @@ describe('ccd skill-ensure', () => {
 
   it('re-reads the roster FILE: an account removed after this ccd started is refused at exit 2, nothing written', () => {
     // The startup snapshot still maps the id to a config dir; only the file read at the verb knows it is gone.
-    const out = h.sh('sed -i "s/claude-a/claude-z/g" "$CCRC_ACCOUNTS_SH"; ( cmd_skill_ensure --wrapper claude-a ) 2>&1; echo "rc=$?"');
+    // The roster is rewritten through a new file and a rename, not `sed -i`: BSD sed's `-i` takes a suffix argument, so
+    // on a Mac that form never rewrote the roster.
+    const out = h.sh('sed "s/claude-a/claude-z/g" "$CCRC_ACCOUNTS_SH" > "$CCRC_ACCOUNTS_SH.new" && mv "$CCRC_ACCOUNTS_SH.new" "$CCRC_ACCOUNTS_SH"; ( cmd_skill_ensure --wrapper claude-a ) 2>&1; echo "rc=$?"');
     expect(out).toContain('unknown-account: claude-a');
     expect(out.split('\n').pop()).toBe('rc=2');
     expect(out).not.toContain('"result"');

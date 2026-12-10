@@ -11,7 +11,7 @@ import { COORD_SCHEMA_VERSION, openCoordDb, tx } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { MIGRATIONS } from '../src/coord/schema.js';
 import {
-  insertPushResponseInTx, insertReceipt, landPushVerdictInTx, recordResponseBoot, responseRowForRef,
+  deleteResponsesThroughInTx, insertPushResponseInTx, insertReceipt, landPushVerdictInTx, recordResponseBoot, responseRowForRef,
   type PushResponseInsert,
 } from '../src/coord/responsesStore.js';
 import { receiptVerdict } from '../src/responses.js';
@@ -243,5 +243,16 @@ describe('the receipts', () => {
     expect(responseRowForRef(s.db, { kind: 'ask', id: 7 })).toEqual({ ok: true, row: null });
     expect(responseRowForRef(s.db, { kind: 'push', pushId: PID })).toMatchObject({ ok: true, row: { kind: 'push', state: 'pending',
       acceptedSubs: [], workerReceipts: { shown: 0, opened: 0 } } });
+  });
+});
+
+describe('the deleter by time and the boot rows (auto-start PR 1, Task 9)', () => {
+  it('a cutoff past every row leaves the newest response_boots row, so the lane\'s boot step still reads a foreign boot', () => {
+    const s = store();
+    const epochs = [1, 2, 3].map((i) => { const r = recordResponseBoot(s.db, `sha-${i}`, NOW + i); return r.ok ? r.epoch : -1; });
+    expect(epochs.every((e) => e > 0)).toBe(true);
+    const gone = tx(s.db, () => deleteResponsesThroughInTx(s.db, NOW + 1_000_000));
+    expect(gone.boots).toBe(2);
+    expect((s.db.prepare('SELECT epoch FROM response_boots').all() as { epoch: number }[]).map((r) => r.epoch)).toEqual([epochs[2]]);
   });
 });

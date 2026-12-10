@@ -84,7 +84,7 @@ flowchart LR
   PLAN --> MOCKUP["Separate mockup frame"]
   HOST --> EXPORT["Static Export builder and Save"]
 ```
-*Figure 2. Reader and mockup frames have different contracts. The reader uses the library's one checked channel; mockups have no parent message channel. Neither owns authenticated fetches or navigation.*
+*Figure 2. Reader and mockup frames have different contracts. The reader uses the library's one checked channel; mockups have no parent message channel. Neither owns authenticated fetches or navigation. Except the memory port of a scripted walls frame (interactive pages design §7.2, D-9371): one transferred port, still no window listener (amended 2026-12-07; wave M2b).*
 
 | Boundary | Required invariant |
 |---|---|
@@ -124,7 +124,7 @@ B1 executes Tasks 1–13; B2 executes Tasks 14–22 of `2026-11-05-native-docs-r
 
 ## 5. C: mockups, assets and safe Export
 
-W6 implements the base spec's §5.6–5.8 against the current reader/worker architecture. It does not reuse the reader's message channel or execute author HTML at the console origin.
+W6 implements the base spec's §5.6–5.8 against the current reader/worker architecture. It does not reuse the reader's message channel or execute author HTML at the console origin. Except the memory port of a scripted walls frame (interactive pages design §7.2, D-9371): one transferred port, still no window listener (amended 2026-12-07; wave M2b).
 
 | Area | Required outcome |
 |---|---|
@@ -135,7 +135,7 @@ W6 implements the base spec's §5.6–5.8 against the current reader/worker arch
 | Verdicts | Inline, kept, external, refused, missing, unsupported, skipped and failed stay distinguishable |
 | Reader images | Consume the same pin/planner decisions and preserve the reader's stricter seed/image limits; a failed 401 is visible/retryable after sign-in, not permanently omitted |
 | Script census | Bounded linear HTTPS-import-origin census of script text, no fetch/rewrite and no offer based on a truncated host |
-| Frame | Static `sandbox=""`; scripted exactly `allow-scripts`; no src/name/allow/allowfullscreen and no MessageChannel or window-message listener |
+| Frame | Static `sandbox=""`; scripted exactly `allow-scripts`; no src/name/allow/allowfullscreen and no MessageChannel or window-message listener. Except the memory port of a scripted walls frame (interactive pages design §7.2, D-9371): one transferred port, still no window listener (amended 2026-12-07; wave M2b) |
 | Policy | CSP meta first; click guard second; author document afterward; CSP attribute equals meta; second load tears down and notices, no automatic remount |
 | Consent | Script and exact-origin choices reset each view; explicit confirm; no current host at any port, IP, localhost, wildcard or malformed origin |
 | Viewer | Existing leaf truth, badges, Run/Stop, Load external, Fullscreen/New tab through a console shell, Source and original-byte Download |

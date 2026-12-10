@@ -37,8 +37,8 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const BASELINE = 'server/test/shellcheck-baseline.json';
 const ROOTS = ['ccd', 'deploy', 'install.sh', '.github/ci'];
 /** The pin `ccd/ccd` and its libraries share, linted as one spliced text. It rose once, on the new measure (D-8048, the
- *  operator's ruling Q3 on the file split): 57 summed per file over ccd/ccd and its three libraries (63 with
- *  `ccrc-settings.sh`, which takes its own pin of 6), 82 over the one text. No line changed. shellcheck does not scope
+ *  operator's ruling Q3 on the file split): 57 summed per file over ccd/ccd and its three libraries (63 then with
+ *  `ccrc-settings.sh`, which takes its own pin, 6 then and 5 since effortless install wave 6), 82 over the one text. No line changed. shellcheck does not scope
  *  a name by function or by file, so the one text surfaces 37 findings that a file read alone hides (SC2128 14, SC2100
  *  11, SC2178 8, SC2179 3, SC2190 1) and clears 12 that only a file read alone reports (SC2034 12: a name set in one
  *  file and read in another). From here a move between ccd/ccd and a library cannot change the count. */

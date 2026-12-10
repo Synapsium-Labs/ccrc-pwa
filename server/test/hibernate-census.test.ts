@@ -174,6 +174,9 @@ const CENSUS: readonly Row[] = [
   { source: 'presence-reader', file: 'pwa/src/screens/SessionScreen.tsx', hits: 1, stances: ['consults'],
     why: 'the header\'s coordinator reads `coordinatorPresence` (D-7181): a sleeping coordinator reads `hibernated`, '
       + 'never "coordinator gone"' },
+  { source: 'presence-reader', file: 'pwa/src/screens/programmeLifecycleWords.ts', hits: 1, stances: ['consults'], via: 'pwa/src/fleet/presence.ts',
+    why: 'the Hand over sheet\'s list (`handOverChoices`, D-9495) drops a session `presenceOf` reads `dead` and keeps a sleeper '
+      + '(`asleep`): the door wakes no session, and a sleeping coordinator is still one to hand a programme to' },
   { source: 'dead-compare', file: 'pwa/src/face/mood.ts', hits: 1, stances: ['consults'],
     why: 'the Overlord face\'s mood (`cryDeath`): the face cries for a dead row only when `hibernatedAt` is null (and no operator stop), '
       + 'because a sleep is one the operator chose, so a hibernated session never makes the face cry (the face plan, Task 5)' },
@@ -198,8 +201,11 @@ const CENSUS: readonly Row[] = [
     why: '`coordinatorFactWord` (the run page\'s Who facts and the programme page head\'s coordinator word) takes the server\'s `coordinatorGone` first and falls back to a `CoordinatorPresence` its caller hands in (D-7181): that word spells a sleeper `hibernated`, so `dead` there is never a sleeper' },
   { source: 'presence-reader', file: 'pwa/src/fleet/resumeHeirs.ts', hits: 1, stances: ['consults'], via: 'pwa/src/fleet/presence.ts',
     why: 'the Resume sheet\'s picker lists a project\'s coordinators only where `coordinatorPresence` answers `alive` (D-7181): a sleeper reads `hibernated`, so it is not offered as an heir' },
-  { source: 'presence-reader', file: 'pwa/src/ledgers/ProgrammeRuns.tsx', hits: 2, stances: ['consults'], via: 'pwa/src/fleet/presence.ts',
-    why: 'the programme page head\'s Resume door and the abandon sheet\'s coordinator sentence read `coordinatorPresence` (D-7181, D-8075): a sleeper reads `hibernated`, never gone' },
+  { source: 'presence-reader', file: 'pwa/src/ledgers/ProgrammeRuns.tsx', hits: 1, stances: ['consults'], via: 'pwa/src/fleet/presence.ts',
+    why: 'the programme page head\'s Resume door reads `coordinatorPresence` (D-7181, D-8075): a sleeper reads `hibernated`, never gone' },
+  { source: 'presence-reader', file: 'pwa/src/ledgers/RunsPanel.tsx', hits: 1, stances: ['consults'], via: 'pwa/src/fleet/presence.ts',
+    why: 'the abandon sheet\'s coordinator sentence, moved with the Runs table into the Runs & claims tab (desktop polish wave 235), '
+      + 'reads `coordinatorPresence` (D-7181, D-8075): a sleeper reads `hibernated`, never gone' },
   { source: 'presence-reader', file: 'pwa/src/screens/RunDetailScreen.tsx', hits: 2, stances: ['consults'], via: 'pwa/src/fleet/presence.ts',
     why: 'those reads, for the coordinator and the worker: the server\'s `asleep`, spelled `hibernated`, reads as asleep, never gone' },
   { source: 'stopped-compare', file: 'pwa/src/fleet/lifecycleWords.ts', hits: 1, stances: ['consults'], via: 'pwa/src/fleet/sessionFacts.ts',

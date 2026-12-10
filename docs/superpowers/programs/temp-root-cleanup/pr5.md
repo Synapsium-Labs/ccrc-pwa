@@ -28,6 +28,11 @@ into its ledger.
   record named it. A superseded root's row always stands, so its items would have been hidden while it was a
   candidate. The hide now reads the population's candidates.
 
+- **The one reader of an id's temp leftovers (D-9256) is `_ws_slug_leftover`.** The generated-names change (#4038)
+  landed first with that reader, which lists `~/.cc-tmp/<id>` and `~/.cc-tmp/<id>+*` beside the tombstone and Claude
+  Code's per-directory temp dir, and name minting is its only caller. The plan's `_ws_tmp_leftovers` would have been a
+  second reader of the same fact with no caller, so this PR does not add it.
+
 ## Not done here
 
 - The server's kept-leaf item (`childReclaimLeafKept`) and the approval guard's child roots (`rootsForChild`) compose

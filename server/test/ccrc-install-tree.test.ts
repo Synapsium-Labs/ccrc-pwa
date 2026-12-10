@@ -13,7 +13,8 @@ import { CONTAINED_TOOLS, assertNoRealTool, plantPoison } from './containedTools
 import { describeLinux, describeDarwin, itLinux, itDarwin } from './platformFixtures.js';
 import { TREE_STUBS, installFixtureTree, rsyncRecorder } from './installTreeFixture.js';
 import { GPT_LANE_BINS } from './codexLaneFixture.js';
-import { INSTALL_FAMILY_FILES, here, REPO, LANE_BINS_IN_LINE, treeRoot, ccrcIn, treeFile, placed, versionDir, healthyDoctorBox, FIXTURE_BINS, freshBox, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, installBudgetMs, SLOWEST_HOSTED_MS, SUITE_CASE_MS, runLauncherVersion, pathWithout, read, dotCcrc, mtime, preexisting, strays, DEFAULT_SEED, FIVE_ACCOUNT_ROSTER, gitInit, type Result } from './ccrc-installFixture.js';
+import { PN_PIN_VERSION, NO_DIST, ensurePnFiles, plantPrivateNode, npmRan } from './privateNodeFixture.js';
+import { realPath, INSTALL_FAMILY_FILES, here, REPO, LANE_BINS_IN_LINE, treeRoot, ccrcIn, treeFile, placed, versionDir, healthyDoctorBox, FIXTURE_BINS, freshBox, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, installBudgetMs, LANDING_TWO_INSTALL_MS, SLOWEST_HOSTED_MS, SUITE_CASE_MS, runLauncherVersion, pathWithout, read, dotCcrc, mtime, preexisting, strays, DEFAULT_SEED, FIVE_ACCOUNT_ROSTER, gitInit, type Result } from './ccrc-installFixture.js';
 
 removeTmpFixturesEachTest();
 
@@ -488,8 +489,9 @@ describe('ccrc install: the fixture tree', () => {
     ]) {
       const at = src.indexOf(`  it('${title}`);
       expect(at, `no case titled ${title}`).toBeGreaterThan(-1);
-      // The bound is scaled for a slow environment (D-8277), so the closing line is `}, scaled(60_000));`.
-      const close = /^ {2}\}(?:, (?:scaled\(([0-9_]+)\)|([0-9_]+)))?\);$/m.exec(src.slice(at));
+      // The bound is scaled for a slow environment (D-8277), so the closing line is `}, scaled(60_000));`, or
+      // `}, platformDeadline(60_000));` where the Mac measured the case past it (D-8398), which scales the same way.
+      const close = /^ {2}\}(?:, (?:(?:scaled|platformDeadline)\(([0-9_]+)\)|([0-9_]+)))?\);$/m.exec(src.slice(at));
       expect(close?.[2], `'${title}' sets a bound the trace's clock scale cannot reach`).toBeUndefined();
       expect(close?.[1], `'${title}' runs under the default bound again`).toBe('60_000');
     }
@@ -504,7 +506,10 @@ describe('ccrc install: the fixture tree', () => {
     const fixture = read(join(here, 'ccrc-installFixture.ts'));
     const wrapper = /export const itInstalls = [\s\S]*?\n\};\n/.exec(fixture)?.[0] ?? '';
     expect(wrapper, 'no `itInstalls` definition this pin can read — re-anchor it').not.toBe('');
-    expect(wrapper, 'every opener must pass the one bound function as its timeout').toMatch(/\},\s*installBudgetMs\(runs\)\);/);
+    expect(wrapper, 'every opener must pass the one bound function as its timeout').toMatch(/\},\s*Math\.max\(installBudgetMs\(runs\), platformDeadline\(atLeastMs\)\)\);/);
+    // A case's own minimum only raises its bound (review 5250 F3): the landing pair's is at least 1.7 times their hosted
+    // estimate, 1.6 times their slowest fleet-box median of 21.3 s.
+    expect(LANDING_TWO_INSTALL_MS, 'the landing pair\'s bound fell under 1.7 times their hosted estimate').toBeGreaterThanOrEqual(Math.ceil(1.7 * 1.6 * 21_300));
     expect(wrapper, 'the count assertion is gone').toMatch(/expect\(installerRuns - before, [^\n]*\)\.toBe\(runs\);/);
     expect(fixture, 'runInstall no longer counts the install verb').toMatch(/if \(args\[0\] === 'install'\) installerRuns\+\+;/);
     expect(fixture, 'the bound is no longer held at the suite default').toMatch(/Math\.max\(platformDeadline\([^\n]*SUITE_CASE_MS\)/);
@@ -527,7 +532,9 @@ describe('ccrc install: the fixture tree', () => {
           .toBeGreaterThanOrEqual(2 * SLOWEST_HOSTED_MS[runs]);
       }
     }
-    const converted: Array<[string, Array<[string, number]>]> = [
+    // A third field names the per-case minimum a case must pass (review 5297 F2): without it, dropping the argument would
+    // put the case back on its count's bound with this census still green.
+    const converted: Array<[string, Array<[string, number, string?]>]> = [
     ['ccrc-install-tree.test.ts', [
       ['replaces a file whose size and mtime are unchanged but whose content is not', 2],
       ['a second run keeps the runtime deps the first one installed', 2],
@@ -563,6 +570,19 @@ describe('ccrc install: the fixture tree', () => {
       ['a stamp with NO `version` names `untagged-<sha12>`: flipped onto that very name ', 2],
       ['after an install whose doctor passed, the GC keeps the newest CCRC_VERSIONS_KEEP', 1],
     ]],
+    // The graphify suite keeps its own runner (its header says why) and reports each install to `countInstallerRun`;
+    // these four install twice and sat on the 20 s default (overlord wave 335).
+    ['ccrc-install-graphify.test.ts', [
+      ['is idempotent: the second run removes nothing and cuts no backup', 2],
+      ['names a BROKEN link for what it measured — not for a cause it guessed (D-1352)', 2],
+      ['install creates the store root with its .ccrc-graph-store marker, and a second r', 2],
+      ['install (and so update, whose spine it is) leaves ~/.ccrc/graph-sweep-paused in', 2],
+    ]],
+    // Two installs each, timed out on the 20 s default (effortless install wave 5, coordinator call 3821).
+    ['ccrc-install-landing.test.ts', [
+      ['a second run rewrites neither skill — the installers converge, and so does the s', 2, 'LANDING_TWO_INSTALL_MS'],
+      ['changes nothing but the build stamp, and leaves no temp file anywhere', 2, 'LANDING_TWO_INSTALL_MS'],
+    ]],
     ];
     // A title as the source spells it: the literal's own text, its escapes read.
     const titleAt = (q: string, rest: string): string => {
@@ -575,12 +595,13 @@ describe('ccrc install: the fixture tree', () => {
     };
     for (const [file, cases] of converted) {
       const src = read(join(here, file));
-      const wrapped = [...src.matchAll(/^\s*itInstalls\((\d+)(?:, itLinux)?\)\((['"`])(.*)$/gm)].map((m) => [titleAt(m[2]!, m[3]!), Number(m[1])] as const);
+      const wrapped = [...src.matchAll(/^\s*itInstalls\((\d+)(?:, (?:it|itLinux)(?:, ([A-Z_]+))?)?\)\((['"`])(.*)$/gm)].map((m) => [titleAt(m[3]!, m[4]!), Number(m[1]), m[2]] as const);
       const bare = [...src.matchAll(/^\s*(?:it|itLinux)\((['"`])(.*)$/gm)].map((m) => titleAt(m[1]!, m[2]!));
-      for (const [stem, runs] of cases) {
+      for (const [stem, runs, min] of cases) {
         expect(bare.filter((t) => t.startsWith(stem)), `${file}: '${stem}' is a bare case again`).toEqual([]);
         const at = wrapped.filter(([t]) => t.startsWith(stem));
         expect(at.map(([, n]) => n), `${file}: '${stem}' does not open through itInstalls(${runs})`).toEqual([runs]);
+        expect(at.map(([, , m]) => m), `${file}: '${stem}' does not pass its minimum ${min ?? '(none)'}`).toEqual([min]);
       }
     }
   });
@@ -693,9 +714,176 @@ describe('ccrc install: a fresh box', () => {
   it('finishes clean: exit 0, nothing on stderr, no temp files left behind', () => {
     const home = freshBox('ccrc-install-clean-');
     const r = runInstall(home);
-    expect(r.code).toBe(0);
+    expect(r.code, r.stderr).toBe(0);
     expect(r.stderr).toBe('');
     expect(strays(home)).toEqual([]);
+  });
+});
+
+// Effortless install wave 2, task 4: `_inst_sizing`. A FIRST install writes `~/.ccrc/sized.env` from the machine
+// (`deploy/sizing-op.mjs write`); a box that already has the file re-derives it on every run; any other box, one
+// that was never sized, gains none on an update, which is the wave's most important guard. `cmd_install` decides
+// `INST_FRESH` once, from three signs (`installed`, `build.json`, `~/ccrc`), and an update stays `0`.
+describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
+  const HEADER = /^# Generated by Overlord's sizing /;
+
+  itInstalls(1)('a fresh install writes sized.env: the generated header first, and the heavy-slot key', () => {
+    const home = freshBox('ccrc-install-sizing-fresh-');
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    const text = read(dotCcrc(home, 'sized.env'));
+    expect(text.split('\n')[0]).toMatch(HEADER);
+    expect(text).toMatch(/^CCRC_TEST_HEAVY_SLOTS=\d+$/m);
+    expect(r.stdout).toMatch(/^install: sizing: /m);
+    // It never touches the operator's file: ccrc.env sets none of the sized keys (defaults-1: its template names them,
+    // commented, which sets nothing).
+    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/^\s*CCRC_TEST_HEAVY_SLOTS=/m);
+    expect(strays(home)).toEqual([]);
+  });
+
+  itInstalls(1)('an installed box (an `installed` record) that was never sized gains no sized.env', () => {
+    const home = freshBox('ccrc-install-sizing-installed-');
+    preexisting(home, 'installed', 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef\n');
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(existsSync(dotCcrc(home, 'sized.env')), 'an update of a never-sized box wrote sized.env').toBe(false);
+    // Wave 3 (review 5152 F1): the line names the verb that shows the derived values and the one that adopts them, both of
+    // which exist now (`ccd/ccrc-sizing`), and never a re-run, which would not size this box.
+    expect(r.stdout).toMatch(/^install: sizing: not sized — this box was never sized, so none was written; it keeps the built-in limits \('(ccrc|overlord) sizing' shows what sizing would set, and '(ccrc|overlord) sizing apply' adopts it\)$/m);
+    expect(r.stdout + r.stderr).not.toMatch(/install: sizing:.*re-run/);
+  });
+
+  // Review 5152 M12: a server box reads none of the sized settings (`BOX_SETTINGS_TABLE` marks every sized key fleet and
+  // both), so even its first install writes no sized.env.
+  itInstalls(1)('a fresh server-role install writes no sized.env, and says why', () => {
+    const home = freshBox('ccrc-install-sizing-server-');
+    const r = runInstall(home, ['install', '--role', 'server']);
+    expect(r.code, r.stderr).toBe(0);
+    expect(existsSync(dotCcrc(home, 'sized.env')), 'a server box was sized').toBe(false);
+    expect(r.stdout).toMatch(/^install: sizing: not sized — a server box reads none of the sized settings$/m);
+  });
+
+  // One case per sign of `INST_FRESH`'s three: the box carries only that one, and a sign dropped from the decision reads
+  // the box fresh and writes the file (the installed-record case above is the first of the three).
+  itInstalls(1)('a box with only the build stamp (`~/.ccrc/build.json`) gains no sized.env', () => {
+    const home = freshBox('ccrc-install-sizing-stamp-only-');
+    preexisting(home, 'build.json', '{"sha":"deadbeef"}\n');
+    expect(existsSync(dotCcrc(home, 'installed'))).toBe(false);
+    expect(existsSync(join(home, 'ccrc'))).toBe(false);
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(existsSync(dotCcrc(home, 'sized.env')), 'a box with a stamp was read as fresh').toBe(false);
+    expect(r.stdout).toMatch(/^install: sizing: .*not sized/m);
+  });
+
+  // Review 5152 F3's second case: a first install from a checkout cloned to `~/ccrc` itself is never fresh, so its line
+  // must name the verb that sizes the box, not an install re-run that never would.
+  itInstalls(1)('a box with only the tree (`~/ccrc`, here a git clone) gains no sized.env, and is told how to adopt it', () => {
+    const home = freshBox('ccrc-install-sizing-tree-only-');
+    mkdirSync(join(home, 'ccrc'));
+    writeFileSync(join(home, 'ccrc', 'README.md'), 'a checkout\n');
+    gitInit(join(home, 'ccrc'));
+    expect(existsSync(join(home, 'ccrc', '.git'))).toBe(true);
+    expect(existsSync(dotCcrc(home, 'installed'))).toBe(false);
+    expect(existsSync(dotCcrc(home, 'build.json'))).toBe(false);
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(existsSync(dotCcrc(home, 'sized.env')), 'a box with a tree was read as fresh').toBe(false);
+    expect(r.stdout).toMatch(/^install: sizing: not sized — .*'(ccrc|overlord) sizing apply' adopts it\)$/m);
+  });
+
+  itInstalls(2)('a deploy.sh-style box (the stamp and the tree, no `installed`) gains no sized.env', () => {
+    // `deploy.sh` places `~/.ccrc/build.json` and `~/ccrc` and never writes the `installed` record: the box the
+    // first install made is turned into that shape, then installed over once more.
+    const home = freshBox('ccrc-install-sizing-deploysh-');
+    expect(runInstall(home).code).toBe(0);
+    rmSync(dotCcrc(home, 'sized.env'));
+    // The fixture tree carries no release stamp, so the first install may record neither `installed` nor `build.json`;
+    // the box is made the shape `deploy.sh` leaves: a stamp and the tree, and no completed-install record.
+    rmSync(dotCcrc(home, 'installed'), { force: true });
+    if (!existsSync(dotCcrc(home, 'build.json'))) preexisting(home, 'build.json', '{"sha":"deadbeef"}\n');
+    expect(lstatSync(join(home, 'ccrc')).isSymbolicLink() || lstatSync(join(home, 'ccrc')).isDirectory()).toBe(true);
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(existsSync(dotCcrc(home, 'sized.env')), 'a deploy.sh-style box was read as fresh').toBe(false);
+    expect(r.stdout).toMatch(/^install: sizing: .*not sized/m);
+  });
+
+  itInstalls(1)('a sized box has its file rewritten on the run', () => {
+    const home = freshBox('ccrc-install-sizing-rewrite-');
+    preexisting(home, 'installed', 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef\n');
+    preexisting(home, 'sized.env', '# marker line a previous derivation left\nCCRC_TEST_HEAVY_SLOTS=999\n');
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    const text = read(dotCcrc(home, 'sized.env'));
+    expect(text).not.toContain('marker line a previous derivation left');
+    expect(text).not.toContain('CCRC_TEST_HEAVY_SLOTS=999');
+    expect(text.split('\n')[0]).toMatch(HEADER);
+  });
+
+  itInstalls(1)('a write that fails degrades the step and never touches ccrc.env', () => {
+    const home = freshBox('ccrc-install-sizing-degraded-');
+    // A directory where the file would go: the op's rename onto it fails, whatever the machine.
+    mkdirSync(dotCcrc(home, 'sized.env'), { recursive: true });
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \(.*\bsizing\b/m);
+    // Review 5167 A4: exactly the op's write failure, exit 1, after its own line, so this case cannot pass on a machine the
+    // op could not measure (exit 3, where no temp file is ever made and the no-temp-file check below would prove nothing).
+    expect(r.stderr).toMatch(/^sizing-op: could not write .*sized\.env: /m);
+    // Review 5152 F3: the remedy is the verb, because a re-run install no longer sees a first install.
+    expect(r.stderr).toMatch(/^install: sizing: could not write .*sized\.env \(exit 1\) — this box keeps the limits it had; once the cause is fixed, run '(ccrc|overlord) sizing apply'$/m);
+    expect(r.stdout + r.stderr).not.toMatch(/install: sizing:.*re-run/);
+    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/^\s*CCRC_TEST_HEAVY_SLOTS=/m);
+    // The op created its temp file before the rename failed, and removed it: nothing is left beside the target.
+    expect(readdirSync(join(home, '.ccrc')).filter((n) => n.startsWith('sized.env.tmp.'))).toEqual([]);
+  });
+
+  // A release box's `~/ccrc` is a symlink, and `ccrc` there runs with a LOGICAL `CCRC_HERE`. The op's entry guard once
+  // compared `import.meta.url` (the real path) with the path as typed, so it ran nothing and exited 0. The link below
+  // is never realpathed: the suite's temp helpers realpath fixture dirs, which is why no case saw it.
+  itInstalls(1)('a fresh install through a symlinked tree writes sized.env', () => {
+    const home = freshBox('ccrc-install-sizing-symlink-');
+    const link = join(home, 'tree-link');
+    symlinkSync(treeRoot(home), link);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    const r = runInstall(home, ['install'], {}, { from: ccrcIn(link) });
+    expect(r.code, r.stderr).toBe(0);
+    expect(read(dotCcrc(home, 'sized.env')).split('\n')[0]).toMatch(HEADER);
+    expect(r.stdout).toMatch(/^install: sizing: written .*sized\.env from this machine$/m);
+  });
+
+  itInstalls(1)('an op that exits 0 and writes nothing degrades the step and prints no written line', () => {
+    const home = freshBox('ccrc-install-sizing-silent-op-');
+    const stub = join(home, 'silent-node');
+    // Silent for the sizing op only: every other Node call of the install runs through CCRC_NODE too (effortless install
+    // wave 5), so the stub hands the rest to the real Node.
+    writeFileSync(stub, `#!/usr/bin/env bash\ncase "\${1:-}" in */sizing-op.mjs) exit 0 ;; esac\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 });
+    const r = runInstall(home, ['install'], { CCRC_NODE: stub });
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \(.*\bsizing\b/m);
+    expect(r.stderr).toMatch(/^install: sizing: could not write .*\(the op exited 0 and wrote nothing\) — this box keeps the limits it had; once the cause is fixed, run '(ccrc|overlord) sizing apply'$/m);
+    expect(r.stdout).not.toMatch(/install: sizing: (written|rewritten)/);
+    expect(existsSync(dotCcrc(home, 'sized.env'))).toBe(false);
+  });
+
+  it('INST_FRESH is decided once in cmd_install, from the three signs, and never read from the environment', () => {
+    const src = read(join(REPO, 'ccd', 'ccrc'));
+    expect(src).toMatch(/^INST_FRESH=0$/m);
+    const body = /cmd_install\(\) \{([\s\S]*?)\n\}/.exec(src);
+    expect(body).toBeTruthy();
+    expect(body![1]).toMatch(/for fresh_path in "\$BOX_INSTALLED_FILE" "\$BOX_STAMP_FILE" "\$BOX_TREE_DIR"; do/);
+    // ... and the three names are exactly the paths of the three signs.
+    expect(src).toMatch(/^BOX_INSTALLED_FILE="\$HOME\/\.ccrc\/installed"$/m);
+    expect(src).toMatch(/^BOX_STAMP_FILE="\$HOME\/\.ccrc\/build\.json"$/m);
+    expect(src).toMatch(/^BOX_TREE_DIR="\$HOME\/ccrc"$/m);
+    // The Node call is spelled once, exactly (a later wave's census matches it), in the one writer `_inst_sizing` and
+    // `sizing apply` share (wave 3), and nowhere else in ccd/ccrc.
+    const fn = /_sizing_write\(\) \{([\s\S]*?)\n\}/.exec(src);
+    expect(fn, 'ccd/ccrc has no _sizing_write').toBeTruthy();
+    expect(fn![1]).toContain('"${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write');
+    expect(src.split('deploy/sizing-op.mjs" write').length - 1).toBe(1);
+    expect(/_inst_sizing\(\) \{([\s\S]*?)\n\}/.exec(src)![1]).toContain('_sizing_write');
   });
 });
 
@@ -863,7 +1051,7 @@ describe('ccrc install: a box with no node', () => {
   // already refuses in exactly this shape, ten lines up.
   it('refuses by name, before touching anything, and does not blame the config', () => {
     const home = freshBox('ccrc-install-no-node-');
-    const r = runInstall(home, ['install'], { PATH: pathWithout(home, 'node') });
+    const r = runInstall(home, ['install'], { PATH: pathWithout(home, 'node') }, { omit: ['graphify-venv'] });
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(/^ccrc: node is required by 'ccrc install'/m);
     // The half that matters: nothing in the refusal points at the operator's
@@ -905,7 +1093,7 @@ describeLinux('ccrc install: a box with no systemd', () => {
   it('refuses by name BEFORE the first write, and does not blame the units', () => {
     const home = freshBox('ccrc-install-nosystemd-');
     const r = runInstall(home, ['install'], { PATH: pathWithout(home, 'systemctl') },
-      { omit: ['systemctl'] });
+      { omit: ['systemctl', 'graphify-venv'] });
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(
       /^ccrc: systemctl is required by 'ccrc install' — every ccrc service and every ccd session is a systemd --user unit, and this box has no systemctl on PATH\./m);
@@ -1581,5 +1769,156 @@ describe('ccrc install: the executables and files it installs', () => {
     expect(runInstall(home).code).toBe(0);
     expect(runInstall(home).code).toBe(0);
     expect(readdirSync(home).filter((f) => f.startsWith('.tmux.conf.pre-ccrc-')).length).toBe(1);
+  });
+});
+
+// Effortless install wave 6: a bundle tree (`bundle.json` at its root, `node_modules` inside `server/` and `agent/`) keeps
+// its modules when its `abi` matches the private Node the tree will run, and runs `npm ci` on that Node when it does not.
+// The checkout fixture stands in for the extracted bundle; the private Node is `privateNodeFixture.ts`'s wrapper, a v22.x
+// that is the host's Node underneath (so `process.versions.napi` here is the host's).
+describe('ccrc install --private-node: a bundle tree keeps its modules only when its abi matches (effortless install wave 6)', () => {
+  const MAJOR = Number(PN_PIN_VERSION.split('.')[0]);
+  const NAPI = Number(process.versions.napi);
+  const NAME = 'v7.7.7';
+  const MATCH_LINE = new RegExp(`^install: tree: the bundle's modules match the private Node ${PN_PIN_VERSION.replaceAll('.', '\\.')} \\(Node ${MAJOR}, N-API ${NAPI} needed, ${NAPI} here\\) — no npm ci$`, 'm');
+  // A loaded box runs one install in well over the default bound (measured: a case timed out at 30 s on a box at load 24).
+  const itB = (n: number) => itInstalls(n, it, 300_000);
+  const npmCwds = (home: string): string[] => npmRan(home).map((c) => c.cwd);
+
+  /** A box whose checkout is a bundle tree. `agent: false` leaves the agent without modules; `raw` replaces bundle.json. */
+  function bundleBox(prefix: string, opts: { major?: number; napi?: number; agent?: boolean; raw?: string; helper?: boolean } = {}): string {
+    const home = freshBox(prefix);
+    ensurePnFiles(treeRoot(home));
+    writeFileSync(treeFile(home, 'build.json'),
+      `{"sha":"${'7'.repeat(40)}","ref":"release","builtAt":"2026-12-01T00:00:00Z","dirty":false,"version":"${NAME}"}\n`);
+    plantPrivateNode(home, PN_PIN_VERSION);
+    writeFileSync(treeFile(home, 'bundle.json'), opts.raw
+      ?? `${JSON.stringify({ platform: 'linux-amd64', node: `${MAJOR}.0.0`, abi: { nodeMajor: opts.major ?? MAJOR, napi: opts.napi ?? NAPI } })}\n`);
+    for (const pkg of opts.agent === false ? ['server'] : ['server', 'agent']) {
+      mkdirSync(treeFile(home, `${pkg}/node_modules/pkg`), { recursive: true });
+      writeFileSync(treeFile(home, `${pkg}/node_modules/pkg/index.js`), '// a bundled module\n');
+    }
+    if (opts.helper === true) {
+      const h = treeFile(home, 'agent/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper');
+      mkdirSync(join(h, '..'), { recursive: true });
+      writeFileSync(h, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      chmodSync(h, 0o755);
+    }
+    return home;
+  }
+  const noNodePath = (home: string): string => {
+    const path = pathWithout(home, 'node');
+    const d = join(home, 'no-node-bin');
+    for (const b of ['sed', 'tar', 'tr', 'cut', 'sort', 'uniq', 'find', 'xargs', 'ls', 'wc', 'tail', 'id', 'uname', 'touch', 'dirname', 'sha256sum', 'shasum', 'od']) {
+      if (existsSync(join(d, b))) continue;
+      try { symlinkSync(realPath(b), join(d, b)); } catch { /* the tool is not on this platform */ }
+    }
+    return path;
+  };
+  const MISMATCH = (why: string): RegExp => new RegExp(`^install: tree: the bundle's modules do not match \\(${why}\\) — npm ci on the private Node$`, 'm');
+
+  itB(1)('a matching bundle: the npm recorder is empty, node_modules is in place, bundle.json is in the version tree and a stale one is replaced', () => {
+    // RED on main: rsync excludes node_modules, bundle.json is never copied, and `npm ci` runs.
+    const home = bundleBox('ccrc-install-bundle-match-');
+    mkdirSync(join(home, 'ccrc-versions', NAME), { recursive: true });
+    writeFileSync(join(home, 'ccrc-versions', NAME, 'bundle.json'), '{"stale":true}\n');
+    const r = runInstall(home, ['install', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(npmRan(home), 'npm ran').toEqual([]);
+    expect(existsSync(join(home, 'npm-argv')), 'the fixture npm ran').toBe(false);
+    expect(readFileSync(versionDir(home, 'server', 'node_modules', 'pkg', 'index.js'), 'utf8')).toBe('// a bundled module\n');
+    const bj = versionDir(home, 'bundle.json');
+    expect(JSON.parse(readFileSync(bj, 'utf8')).abi).toEqual({ nodeMajor: MAJOR, napi: NAPI });
+    expect(statSync(bj).mode & 0o777).toBe(0o644);
+    expect(r.stdout).toMatch(MATCH_LINE);
+  });
+
+  itB(1)('a private Node of the same major at another patch version still matches (the abi names a major and an N-API level, never a patch)', () => {
+    // RED on main: `npm ci` runs.
+    const home = bundleBox('ccrc-install-bundle-patch-', { raw: `${JSON.stringify({ platform: 'linux-amd64', node: `${MAJOR}.0.0`, abi: { nodeMajor: MAJOR, napi: 1 } })}\n` });
+    expect(`${MAJOR}.0.0`).not.toBe(PN_PIN_VERSION);
+    const r = runInstall(home, ['install', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(npmRan(home)).toEqual([]);
+    expect(existsSync(versionDir(home, 'server', 'node_modules', 'pkg', 'index.js'))).toBe(true);
+    expect(r.stdout).toMatch(/the bundle's modules match the private Node .* — no npm ci$/m);
+  });
+
+  itB(1)('another major: the bundle\'s modules are removed and `npm ci --omit=dev` runs once, on the private Node', () => {
+    // RED on main: the modules were never copied, so nothing says they do not match.
+    const home = bundleBox('ccrc-install-bundle-major-', { major: MAJOR - 2 });
+    const r = runInstall(home, ['install', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const ran = npmRan(home);
+    expect(ran).toHaveLength(1);
+    expect(ran[0]!.args).toMatch(/^ci --omit=dev\b/);
+    expect(ran[0]!.node).toBe(PN_PIN_VERSION);
+    expect(ran[0]!.cwd).toBe(versionDir(home, 'server'));
+    expect(existsSync(versionDir(home, 'server', 'node_modules', 'pkg')), 'the bundle\'s modules were left under npm ci').toBe(false);
+    expect(r.stdout).toMatch(MISMATCH(`the bundle was built for Node ${MAJOR - 2}, the tree runs Node ${MAJOR}`));
+  });
+
+  itB(2)('an N-API level above the private Node\'s and an unreadable abi each fall to `npm ci`, never a failed install', () => {
+    // RED on main: no bundle is recognised, so no line says why.
+    const cases: Array<[string, Parameters<typeof bundleBox>[1], RegExp]> = [
+      ['napi', { napi: NAPI + 1 }, MISMATCH(`needs N-API ${NAPI + 1}, this Node has ${NAPI}`)],
+      ['abi', { raw: '{"platform":"linux-amd64","abi":{"nodeMajor":"22"}}\n' }, MISMATCH('bundle\\.json names no integer abi\\.nodeMajor and abi\\.napi')],
+    ];
+    for (const [what, o, line] of cases) {
+      const home = bundleBox(`ccrc-install-bundle-${what}-`, o);
+      const r = runInstall(home, ['install', '--private-node'], { ...NO_DIST });
+      expect(r.code, `${what}: stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+      expect(npmRan(home), what).toHaveLength(1);
+      expect(r.stdout, what).toMatch(line);
+      expect(existsSync(versionDir(home, 'server', 'node_modules', 'pkg')), what).toBe(false);
+    }
+  });
+
+  itB(1)('a fleet box wants the agent\'s modules too: a bundle with none runs npm ci in server and agent; with both it runs none', () => {
+    // RED on main: `npm ci` runs in both with a matching bundle too.
+    const home = bundleBox('ccrc-install-bundle-fleet-', { agent: false });
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'agent.env'), 'CCRC_SERVER_URL=http://127.0.0.1:7788\nCCRC_AGENT_TOKEN=fixture-not-a-real-token\n');
+    const r = runInstall(home, ['install', '--role', 'fleet', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(npmCwds(home)).toEqual([versionDir(home, 'server'), versionDir(home, 'agent')]);
+    expect(r.stdout).toMatch(MISMATCH('the bundle holds no agent/node_modules'));
+  });
+
+  itB(1)('a fleet box with a full bundle runs no npm at all', () => {
+    // RED on main: `npm ci` runs in both.
+    const home = bundleBox('ccrc-install-bundle-fleet-ok-', { helper: true });
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'agent.env'), 'CCRC_SERVER_URL=http://127.0.0.1:7788\nCCRC_AGENT_TOKEN=fixture-not-a-real-token\n');
+    const r = runInstall(home, ['install', '--role', 'fleet', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(npmRan(home)).toEqual([]);
+    expect(r.stdout).toMatch(MATCH_LINE);
+    // Carry 8: a darwin bundle's node-pty helper keeps its execute bit through the copy.
+    const h = versionDir(home, 'agent', 'node_modules', 'node-pty', 'prebuilds', 'darwin-arm64', 'spawn-helper');
+    expect(statSync(h).mode & 0o111, 'spawn-helper lost its execute bit').toBe(0o111);
+  });
+
+  itB(1)('a mismatch with NO Node on PATH: the fallback `npm ci` runs on the private Node (wave 5\'s form), and the install still succeeds', () => {
+    // RED on main: the modules are never copied, so nothing is decided; the case is the fallback's own proof.
+    const home = bundleBox('ccrc-install-bundle-nonode-', { major: MAJOR - 2 });
+    const r = runInstall(home, ['install', '--private-node'], { PATH: noNodePath(home), ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const ran = npmRan(home);
+    expect(ran.length).toBeGreaterThan(0);
+    expect(ran.every((c) => c.node === PN_PIN_VERSION), JSON.stringify(ran)).toBe(true);
+    expect(r.stdout).toMatch(MISMATCH(`the bundle was built for Node ${MAJOR - 2}, the tree runs Node ${MAJOR}`));
+  });
+
+  itB(1)('a box that does not opt in keeps today\'s path: a bundle tree takes `npm ci` on the system Node, whatever its abi says', () => {
+    // A characterization (green on main for the npm call and the absent modules, which main's rsync excludes; red there
+    // only for the MISMATCH line): no private Node, no target to match.
+    const home = bundleBox('ccrc-install-bundle-plain-');
+    const r = runInstall(home, ['install'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(read(join(home, 'npm-argv')).trim()).toBe('ci --omit=dev --no-audit --no-fund');
+    expect(npmRan(home)).toEqual([]);
+    expect(existsSync(versionDir(home, 'server', 'node_modules', 'pkg')), 'the bundle\'s modules sat under npm ci').toBe(false);
+    expect(r.stdout).toMatch(MISMATCH('this box runs no private Node'));
   });
 });

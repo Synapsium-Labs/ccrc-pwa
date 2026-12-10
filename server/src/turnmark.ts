@@ -69,6 +69,10 @@ const cronsOf = (v: unknown): number | null => (typeof v === 'number' && Number.
  *  for `crons`' reason. */
 const failAtsOf = (v: unknown): readonly number[] =>
   Array.isArray(v) && v.length <= 8 && v.every(isEpoch) ? (v as number[]) : [];
+/** The produced clock's `producedAt` (collaboration 6.1 A): an epoch, or exactly `none` (measured, no work yet). Anything
+ *  else reads as no field, never condemns the line, and means the same as an older hook's line: unmeasured downstream. */
+const producedAtOf = (v: unknown): { readonly producedAt?: number | 'none' } =>
+  isEpoch(v) || v === 'none' ? { producedAt: v } : {};
 const isKinds = (v: unknown): v is string =>
   typeof v === 'string' && Buffer.byteLength(v, 'utf8') <= TURN_MARK_KINDS_MAX_BYTES && TURN_MARK_KINDS_RE.test(v);
 const isIds = (v: unknown): v is string => typeof v === 'string' && TURN_MARK_IDS_RE.test(v);
@@ -102,6 +106,7 @@ export async function readTurnMarkMeasured(io: FleetIO, registryDir: string, id:
   const mark: Omit<TurnMark, 'graceUntil'> = {
     sessionId, state, event, at, turnAt, stopAt, bg, bgKinds: splitList(bgKinds), bgIds: splitList(bgIds), err,
     restartAt, lostBg, lostKinds: splitList(lostKinds), lostIds: splitList(lostIds), crons: cronsOf(raw['crons']), failAts: failAtsOf(raw['failAts']),
+    ...producedAtOf(raw['producedAt']),
   };
   if (live !== null && (live.startedAt === null || turnMarkStale(mark, live.startedAt))) return STALE;
   return { ok: true, ...mark, graceUntil: turnMarkGraceUntil(mark) };

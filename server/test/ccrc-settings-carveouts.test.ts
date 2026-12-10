@@ -249,7 +249,9 @@ describe('_slice_limit_ok, by direct calls, before its words move (W2 characteri
     sourced(boxWith('ccrc-carve-sl-', null), '_slice_limit_ok "$SL_DIR" "$SL_VAL"; echo "rc $?"', { SL_DIR: dir, SL_VAL: val }).stdout.trim();
   it.each([
     ['MemoryMax', '1G', 0], ['MemoryMax', '1073741824', 0], ['MemoryMax', '1048576K', 0], ['MemoryMax', '24G', 0],
-    ['MemoryMax', '1%', 0], ['MemoryMax', '100%', 0], ['MemoryMax', '9999999999999999E', 0],
+    // Effortless install wave 3 (review 5152 M11) changed one row on purpose: a size of 2^63 bytes or more is refused, since
+    // systemd's 64-bit field cannot hold it; `9999999999999999E` answered rc 0 before. 7E, below the ceiling, still passes.
+    ['MemoryMax', '1%', 0], ['MemoryMax', '100%', 0], ['MemoryMax', '7E', 0], ['MemoryMax', '9999999999999999E', 1],
     ['MemoryMax', '1073741823', 1], ['MemoryMax', '1023M', 1], ['MemoryMax', '0', 1], ['MemoryMax', '0%', 1],
     ['MemoryMax', '101%', 1], ['MemoryMax', 'infinity', 1], ['MemoryMax', '1.5G', 1], ['MemoryMax', '01G', 1],
     ['MemoryMax', '1g', 1], ['MemoryMax', '9'.repeat(17), 1],
@@ -308,8 +310,8 @@ describe('_tshape and _tshape_says live in ccd/ccrc (D-7906)', () => {
 // ── W2: the session slice's words, by direct calls (D-7906) ────────────────────────────────────────────────────────────
 describe('_slice_limit_says prints the slice limit words, with no newline', () => {
   it.each([
-    ['MemoryMax', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G, or a whole percentage from 1% to 100%'],
-    ['MemorySwapMax', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1M, or 0'],
+    ['MemoryMax', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G and below 8E, or a whole percentage from 1% to 100%'],
+    ['MemorySwapMax', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1M and below 8E, or 0'],
   ])('%s', (dir, words) => {
     expect(sourced(boxWith('ccrc-carve-sls-', null), '_slice_limit_says "$SL_DIR"', { SL_DIR: dir }).stdout).toBe(words);
   });

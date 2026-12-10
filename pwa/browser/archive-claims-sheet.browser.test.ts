@@ -75,14 +75,20 @@ afterAll(async () => {
   await server?.close();
 });
 
-/** The coordinator's session screen, its ⋯ menu, and Archive: the sheet opens on the coordinator question. */
+/** The coordinator's session screen, its overview card's Archive row (the ⋯ menu's item until desktop polish wave 232; on a
+ *  phone the card is a sheet, opened by its handle above the composer): the sheet opens on the coordinator question. */
 async function openSheet(width: number, skin: string, theme: string): Promise<OpenedApp> {
   const opened = await openApp(browser!, { skin, theme, width }, FIXTURE);
   await opened.page.goto(`${server!.origin}/s/${COORD}`);
   await expectStampedTheme(opened.page, theme);
-  await opened.page.waitForSelector('.chat-head .keycap--more', { timeout: 20_000 });
-  await opened.page.locator('.chat-head .keycap--more').first().click();
-  await opened.page.locator('[data-command="session-archive"] >> visible=true').first().click();
+  await opened.page.waitForSelector('.chat-head', { timeout: 20_000 });
+  const row = opened.page.locator('[data-section="overview"] [data-command="session-archive"] >> visible=true');
+  // The card's door: the handle on a phone, the header's Overview door at a desk, only while the card is not open.
+  const cardDoor = opened.page.locator('.chat-head [data-command="toggle-overview"], .chat .overview-handle');
+  await cardDoor.first().waitFor({ state: 'attached', timeout: 20_000 });
+  if (await opened.page.locator('#overview[data-open="true"]').count() === 0) await cardDoor.locator('visible=true').first().click();
+  await row.first().waitFor({ timeout: 20_000 });
+  await row.first().click();
   await opened.page.getByText('It coordinates 2 open runs. What happens to them?').waitFor({ timeout: 20_000 });
   return opened;
 }

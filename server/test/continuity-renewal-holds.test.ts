@@ -84,7 +84,7 @@ const report = (over: Partial<StartLoadsReport['loaded']> = {}): StartLoadsRepor
   loaded: {
     instructions: [{ type: 'Project', name: 'CLAUDE.md', inWorkspace: true, sha256: expected.constitutionSha256 }],
     hooks: [expected.hookSha256], skills: [...expected.skills], agents: [...expected.readerTypes],
-    tools: [...expected.tools, `mcp__${expected.toolServer}__act`], toolServers: [expected.toolServer], ...over,
+    tools: [...expected.tools, `mcp__${expected.toolServer}__act`], toolServers: [expected.toolServer], startContext: [], ...over,
   },
 });
 const FOREIGN_HOOK = (): Partial<StartLoadsReport['loaded']> => ({ hooks: [expected.hookSha256, 'd'.repeat(64)] });

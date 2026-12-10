@@ -4,13 +4,12 @@
 // the fleet's own count on the same screen. The Inbox's own rows keep their unread mark (`raisesUnread`, D-5431), so
 // the door and the rows never claim the same number.
 import type { FleetSession, RunSummary } from '../../../shared/api';
-import { ACTIVE_RUN_STATES } from '../../../shared/api';
 import type { WaitingView } from '../../../shared/ledgers';
 import { needsYou, needsYouCount, runsNeedingYou } from '../ledgers/needsYou';
 import { useFleetChrome } from './FleetChrome';
 import { useHeard } from './useHeard';
 import { operatorAsk } from './rollup';
-import { isRunClosed, runState } from './runWords';
+import { isActiveRun, isRunClosed } from './runWords';
 
 /** A badge's printed cap, the one definition every badge reads (R32's F1): the accessible name carries the real number. */
 export const BADGE_PRINT_CAP = 99;
@@ -49,11 +48,11 @@ export function runsNeedYou(runs: readonly RunSummary[] | null, sessions: readon
 }
 
 /** The fleet's runs line, after "Runs · ": `—` before the runs frame (`null`), "N active" counting the runs whose state
- *  is in `ACTIVE_RUN_STATES` (dispatched, working, unknown), "N open" when none is active but some are open
+ *  is in `ACTIVE_RUN_STATES` (dispatched, working, unknown; `isActiveRun`), "N open" when none is active but some are open
  *  (`!isRunClosed`), and "none active" when none is open. */
 export function runsLineLabel(runs: readonly Pick<RunSummary, 'state'>[] | null): string {
   if (runs === null) return '—';
-  const active = runs.filter((r) => (ACTIVE_RUN_STATES as readonly string[]).includes(runState(r))).length;
+  const active = runs.filter(isActiveRun).length;
   if (active > 0) return `${active} active`;
   const open = runs.filter((r) => !isRunClosed(r)).length;
   return open > 0 ? `${open} open` : 'none active';

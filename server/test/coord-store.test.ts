@@ -4563,7 +4563,7 @@ describe('bindSession — the one writer of runs.sessionId, and the heir inherit
           'UPDATE runs SET sessionId = NULL, workspace = NULL, branch = NULL WHERE id = ?',
         ).run(runId);
         // S1's workspace is fully removed and later redrawn for a DIFFERENT
-        // workspace under the SAME id (`_ws_slug_new`'s 12×12 pool, ccd/ccd) —
+        // workspace under the SAME id (a chosen name; a generated one came from a 12×12 pool before its random tail) —
         // an older build's fresh dispatch re-stamps `dispatchStartedAt` and
         // binds `sessionId` with its own two-argument (birth-blind) write.
         s.db.prepare('UPDATE runs SET sessionId = ?, dispatchStartedAt = ? WHERE id = ?')

@@ -7,7 +7,7 @@ import type { FleetIO, MeasuredRead, ReadFailure } from './io.js';
 import { readHookState, type HookState } from './hookstate.js';
 import { mapBounded } from './bounded.js';
 import type { RegistryRowCache } from './registryRowCache.js';
-import { rowTemperature, hotRowReuse, type RowKey } from './rowTemperature.js';
+import { planRowReads, type RowKey } from './rowTemperature.js';
 import type { SessionVerdict } from './exec.js';
 import {
   CHILD_RUN_ID, CHILD_SHELL_PATH, DENY_SETTINGS_DIGEST, isPrPhase, isRegistryId, isStopSurface, parseLastEnd,
@@ -1404,7 +1404,8 @@ export type RegistryRead =
   | { listed: true; records: SessionRecord[]; names: readonly string[]; refused: ReadonlySet<string>; listedIds: ReadonlySet<string>;
       /** Ids whose record came from the row cache (cold rows, and hot rows whose key is unchanged); empty without a cache. */
       reused: ReadonlySet<string>;
-      /** The cold subset of `reused`: stopped or archived, tmux-gone, clean, unchanged and read under 30 s ago. */
+      /** The cold subset of `reused`: stopped or archived, tmux-gone, clean, unchanged and read under 30 s ago, or aged
+       *  and not yet due for its re-read (`planRowReads`, #4408). */
       cold: ReadonlySet<string> }
   | { listed: false };
 
@@ -1503,15 +1504,18 @@ export async function readRegistryMeasured(io: FleetIO, cfg: CcrcConfig, opts?: 
   if (cache !== undefined) cache.prune(new Set(ids));
   // The tick's verdicts may still be in flight (its tmux listing runs beside this read): wait after the readdir.
   const verdictOf = await opts?.verdicts;
+  // One plan for the whole read (#4408): the age bound re-reads a bounded share of the rows per read, oldest first.
+  const prevs = new Map(cache === undefined ? [] : ids.map((id) => [id, cache.get(id)] as const));
+  const plan = keys === null ? null
+    : planRowReads(ids.map((id) => ({ id, prev: prevs.get(id), verdict: verdictOf?.(id) ?? null, key: keys.get(id)! })), nowMs);
   const built = await mapBounded(ids, REGISTRY_ROW_CONCURRENCY, async (id) => {
-    if (cache === undefined || keys === null) return buildRecord(io, cfg, listing, id, now);
+    if (cache === undefined || keys === null || plan === null) return buildRecord(io, cfg, listing, id, now);
     const key = keys.get(id)!;
-    const prev = cache.get(id);
-    if (rowTemperature(prev, verdictOf?.(id) ?? null, key, nowMs) === 'cold') {
-      reused.add(id); cold.add(id);
-      return prev!.record;
+    const p = plan.get(id);
+    if (p !== 'read') {
+      reused.add(id); if (p === 'cold') cold.add(id);
+      return prevs.get(id)!.record;
     }
-    if (hotRowReuse(prev, key, nowMs)) { reused.add(id); return prev!.record; }
     const rec = await buildRecord(io, cfg, listing, id, now);
     // A built row is stored with this read's time (an unclean one evicts); a dropped row (null) leaves no entry.
     if (rec !== null) cache.put(id, rec, key, nowMs); else cache.delete(id);

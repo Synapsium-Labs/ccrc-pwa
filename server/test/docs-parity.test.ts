@@ -295,11 +295,11 @@ describe('the helper source: one write, python 3.8, ASCII, and its section marke
     expect(() => helperSourceT6(['x', pyCloseT6, 'a', pyOpenT6].join('\n'))).toThrow(/no program/);
   });
 
-  it('importing the helper runs nothing, and VERBS names exactly the eight verbs', () => {
-    // X2 P2.1 and P2.2 add the folder registry's verb and the folder read.
+  it('importing the helper runs nothing, and VERBS names exactly the nine verbs', () => {
+    // X2 P2.1 and P2.2 add the folder registry's verb and the folder read; W88 adds docs-where.
     expect(unitJsonT6<string[]>(h.home, 'out(sorted(H.VERBS))'))
       .toEqual(['docs-fetch', 'docs-folder', 'docs-folder-read', 'docs-index', 'docs-log', 'docs-show', 'docs-show-range',
-        'docs-tree']);
+        'docs-tree', 'docs-where']);
   });
 });
 
@@ -310,6 +310,7 @@ describe('the helper source: one write, python 3.8, ASCII, and its section marke
 // table in both directions, so a literal added on one side only is red. Every import is aliased: this block sits
 // below the file's own imports and binds no name they, or a later task's block, may bind.
 import * as parityL0 from '../../shared/docs.js';
+import { DOCS_SECTION_GATED as parityGated } from '../src/docs/policy.js';
 import { makeCcdHarness as harnessForParity } from './ccdWsHelpers.js';
 import {
   docsHelperSource as helperSourceForParity, pyLiteral as literalForParity, unitJson as unitForParity,
@@ -343,6 +344,11 @@ describe('the helper parity block equals shared/docs.ts, by value and in both di
     ['DOCS_LOG_SUBJECT_MAX_CHARS', parityL0.DOCS_LOG_SUBJECT_MAX_CHARS],
     ['DOCS_LOG_AUTHOR_MAX_CHARS', parityL0.DOCS_LOG_AUTHOR_MAX_CHARS],
     ['DOCS_LOG_MAX_WIRE_BYTES', parityL0.DOCS_LOG_MAX_WIRE_BYTES],
+    // W88: docs-where's four bounds.
+    ['DOCS_WHERE_MAX_REFS', parityL0.DOCS_WHERE_MAX_REFS],
+    ['DOCS_WHERE_MAX_SIDES', parityL0.DOCS_WHERE_MAX_SIDES],
+    ['DOCS_WHERE_MAX_TOUCH', parityL0.DOCS_WHERE_MAX_TOUCH],
+    ['DOCS_WHERE_MAX_LISTED', parityL0.DOCS_WHERE_MAX_LISTED],
     // X2 P1.2: the range verb's frame, ceiling and prepare budget, and the stat pin's modified-time grammar.
     ['DOCS_RANGE_FRAME_BYTES', parityL0.DOCS_RANGE_FRAME_BYTES],
     ['DOCS_RANGE_MAX_BYTES', parityL0.DOCS_RANGE_MAX_BYTES],
@@ -353,19 +359,21 @@ describe('the helper parity block equals shared/docs.ts, by value and in both di
     // X2 P4.1: how many newest names docs-index carries per section.
     ['DOCS_INDEX_NEWEST_PER_SECTION', parityL0.DOCS_INDEX_NEWEST_PER_SECTION],
   ];
-  /** The block's other names, each compared in its own shape: SECTIONS as ordered pairs (below), FAILURES as a set
-   *  and REDACT_RULES rule by rule (Task 6's row-48 cases above). */
-  const OTHERS = ['SECTIONS', 'FAILURES'];
+  /** The block's other names, each compared in its own shape: SECTIONS as ordered pairs (below), SECTIONS_V3 against
+   *  the slugs `DOCS_SECTION_GATED` tags `sections-v3` (below, W95 1.4), FAILURES as a set and REDACT_RULES rule by
+   *  rule (Task 6's row-48 cases above). */
+  const OTHERS = ['SECTIONS', 'SECTIONS_V3', 'FAILURES'];
   /** The caps among them: each must be its own integer literal in the helper, never an expression or an alias. */
   const CAPS = ['REF_MAX_CHARS', 'PATH_MAX_BYTES', 'PATH_MAX_COMPONENT_BYTES', 'PATH_MAX_DEPTH', 'DOCS_MAX_FILE_BYTES',
     'DOCS_MAX_ANSWER_BYTES', 'DOCS_MAX_LISTING_WIRE_BYTES', 'DOCS_MAX_ENTRIES', 'DOCS_DRAFT_HASH_BUDGET',
     'DOCS_MAX_DRAFTS', 'DOCS_FETCH_MIN_INTERVAL_MS', 'DOCS_LOG_MAX_ENTRIES', 'DOCS_LOG_SUBJECT_MAX_CHARS',
     'DOCS_LOG_AUTHOR_MAX_CHARS', 'DOCS_LOG_MAX_WIRE_BYTES', 'DOCS_RANGE_FRAME_BYTES', 'DOCS_RANGE_MAX_BYTES',
-    'DOCS_RANGE_PREPARE_BUDGET_MS', 'DOCS_INDEX_NEWEST_PER_SECTION'];
+    'DOCS_RANGE_PREPARE_BUDGET_MS', 'DOCS_INDEX_NEWEST_PER_SECTION', 'DOCS_WHERE_MAX_REFS', 'DOCS_WHERE_MAX_SIDES',
+    'DOCS_WHERE_MAX_TOUCH', 'DOCS_WHERE_MAX_LISTED'];
   /** Read per case, never at collection: a missing marker reds these cases, not the whole file. */
   const src = (): string => helperSourceForParity();
   const home = harnessForParity('ccd-docs-parity-').home;
-  type Measured = { values: Record<string, unknown>; sections: [string, string][] };
+  type Measured = { values: Record<string, unknown>; sections: [string, string][]; sectionsV3: string[] };
   /** One unit run for the whole table, taken by the first case that needs it. */
   let measured: Measured | undefined;
   const py = (): Measured => {
@@ -373,7 +381,8 @@ describe('the helper parity block equals shared/docs.ts, by value and in both di
       measured = unitForParity<Measured>(home, `
 import json
 NAMES = json.loads(${JSON.stringify(JSON.stringify(PARITY.map(([n]) => n)))})
-out({'values': {n: getattr(H, n) for n in NAMES}, 'sections': [list(p) for p in H.SECTIONS.items()]})
+out({'values': {n: getattr(H, n) for n in NAMES}, 'sections': [list(p) for p in H.SECTIONS.items()],
+     'sectionsV3': list(H.SECTIONS_V3)})
 `);
     }
     return measured;
@@ -386,6 +395,22 @@ out({'values': {n: getattr(H, n) for n in NAMES}, 'sections': [list(p) for p in 
 
   it('SECTIONS equals DOC_SECTIONS as ORDERED pairs (the order is the listing order)', () => {
     expect(py().sections).toEqual(Object.entries(parityL0.DOC_SECTIONS));
+  });
+
+  it("SECTIONS_V3 equals the slugs DOCS_SECTION_GATED tags 'sections-v3', as a set and in SECTIONS order (W95 1.4)", () => {
+    // The two gates are one fact: ccd serves a section only behind `--sections v3` exactly when the server asks for it
+    // only behind the `docs-sections-v3` word.
+    const gated = Object.entries(parityGated).filter(([, tag]) => tag === 'sections-v3').map(([slug]) => slug);
+    const v3 = py().sectionsV3;
+    expect(v3.length, 'at least one section is gated behind the third word').toBeGreaterThan(0);
+    expect(new Set(v3).size, 'SECTIONS_V3 names no slug twice').toBe(v3.length);
+    expect([...v3].sort(), 'as a set, in both directions').toEqual([...gated].sort());
+    const order = py().sections.map(([slug]) => slug);
+    expect(v3.every((s) => order.includes(s)), 'each is a SECTIONS slug').toBe(true);
+    expect(v3, 'in SECTIONS order').toEqual(order.filter((s) => v3.includes(s)));
+    expect(v3, 'in DOC_SECTIONS order').toEqual(Object.keys(parityL0.DOC_SECTIONS).filter((s) => v3.includes(s)));
+    // The literal is one line in the block, a tuple of quoted slugs.
+    expect(literalForParity(src(), 'SECTIONS_V3')).toMatch(/^\('[a-z-]+'(?:,\s*'[a-z-]+')*,?\)$/);
   });
 
   it('docs-parity: ccd range literals equal shared', () => {
@@ -869,25 +894,26 @@ describe('the docs profile masks a Linear API key by its prefix, and the helper 
 });
 
 // ---- Docs W5b-1 Task 11: the doctor's one cap literal (rich-docs spec A12) ----
-// `ccd/ccrc-doctor-checks` names the four `ccd caps` words the Docs screen's features need in ONE assignment,
-// `CCRC_DOCTOR_DOCS_CAPS`, because a shell file cannot import the server's constants (W5b's two, and X2's range and
-// folders words, placed by P2.1 Step 0). This block holds that one line equal to the four constants joined by a space,
-// so a word renamed on one side reds here. Every import is aliased.
+// `ccd/ccrc-doctor-checks` names the five `ccd caps` words the Docs screen's features need in ONE assignment,
+// `CCRC_DOCTOR_DOCS_CAPS`, because a shell file cannot import the server's constants (W5b's two, X2's range and
+// folders words, placed by P2.1 Step 0, and the programmes section's word, W95 1.4). This block holds that one line
+// equal to the five constants joined by a space, so a word renamed on one side reds here. Every import is aliased.
 import * as docsCapsVitest from 'vitest';
 import * as docsCapsFs from 'node:fs';
 import * as docsCapsPath from 'node:path';
 import {
   DOCS_LOG_CAP as docsLogCapForDoctor, DOCS_SECTIONS_CAP as docsSectionsCapForDoctor,
   DOCS_RANGE_CAP as docsRangeCapForDoctor, DOCS_FOLDERS_CAP as docsFoldersCapForDoctor,
+  DOCS_SECTIONS_V3_CAP as docsSectionsV3CapForDoctor,
 } from '../src/ccdargv.js';
 
-docsCapsVitest.describe("CCRC_DOCTOR_DOCS_CAPS is one literal, equal to ccdargv's four docs cap constants", () => {
+docsCapsVitest.describe("CCRC_DOCTOR_DOCS_CAPS is one literal, equal to ccdargv's five docs cap constants", () => {
   const text = docsCapsFs.readFileSync(docsCapsPath.join(ccrcRoot, 'ccd', 'ccrc-doctor-checks'), 'utf8');
   const lines = text.split('\n').filter((l) => /^\s*CCRC_DOCTOR_DOCS_CAPS=/.test(l));
 
-  docsCapsVitest.it('is assigned on exactly one line, its value the four constants joined by a space', () => {
+  docsCapsVitest.it('is assigned on exactly one line, its value the five constants joined by a space', () => {
     docsCapsVitest.expect(lines).toHaveLength(1);
     docsCapsVitest.expect(lines[0]).toBe(`CCRC_DOCTOR_DOCS_CAPS='${[docsLogCapForDoctor, docsSectionsCapForDoctor,
-      docsRangeCapForDoctor, docsFoldersCapForDoctor].join(' ')}'`);
+      docsRangeCapForDoctor, docsFoldersCapForDoctor, docsSectionsV3CapForDoctor].join(' ')}'`);
   });
 });

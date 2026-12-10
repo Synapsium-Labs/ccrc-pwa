@@ -37,6 +37,8 @@ import {
   SHOW_OLDER_WORDS, TOGGLE_HELD_WORDS, ccrcLineWords, mergeLive, messageLinkWords, replyIdsOf, threadTroubleWords, type ChatRow,
 } from './chatWords';
 import { genKey, useOverlordChat, type EarlierState, type OverlordChatPort } from './useOverlordChat';
+import { isolatedName } from '../fleet/characterWords';
+import { useSavedName } from '../lib/character';
 import './overlordChat.css';
 
 export interface OverlordChatProps {
@@ -103,6 +105,10 @@ function Row({ row, sessionId }: { row: ChatRow; sessionId: string }): ReactNode
 
 export function OverlordChat({ port, live, subscribe }: OverlordChatProps): ReactNode {
   const chat = useOverlordChat(port);
+  // The chat names its speaker as the operator named the character (delegated rulings PR 1, choice C5), or as today.
+  // A saved name is isolated inside the two sentences (review 4849 F9).
+  const savedName = useSavedName();
+  const speaker = savedName === null ? 'The Overlord' : isolatedName(savedName);
   const [offRecord, setOffRecord] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -122,6 +128,16 @@ export function OverlordChat({ port, live, subscribe }: OverlordChatProps): Reac
     const el = scroller.current;
     if (el !== null && pinned.current) el.scrollTop = el.scrollHeight;
   }, [rows.length, chat.earlier]);
+  // The same pin when the thread's own box changes size (Overlord wave 299, review 4725 F2): the place sizes the chat to the
+  // first screen, so a line that appears above it, or a turn of the device, makes the thread shorter or taller under a reader
+  // at the foot. A resize moves no scroll position, so `pinned` still says where the reader was.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => { if (pinned.current) el.scrollTop = el.scrollHeight; });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   // An older page lands above the reader: keep what they were looking at where it was, not the page's new top.
   const anchor = useRef<{ readonly height: number; readonly top: number } | null>(null);
   useLayoutEffect(() => {
@@ -158,7 +174,7 @@ export function OverlordChat({ port, live, subscribe }: OverlordChatProps): Reac
   );
 
   return (
-    <section className="oc-chat" aria-label="Chat with The Overlord">
+    <section className="oc-chat" aria-label={`Chat with ${speaker}`}>
       <div className="oc-thread" ref={scroller} onScroll={onScroll}>
         {t === null && chat.trouble === null && <p className="oc-quiet" role="status">{READING_WORDS}</p>}
         {t !== null && t.designation === 'none' && <p className="oc-quiet" role="status">{NO_OVERLORD_WORDS}</p>}
@@ -194,7 +210,7 @@ export function OverlordChat({ port, live, subscribe }: OverlordChatProps): Reac
       </div>
       {chat.notice !== null && <p className="oc-notice" role="status">{chat.notice}</p>}
       <div className="oc-composer">
-        <Composer onRecord={record} onRecordCleared={() => setOffRecord(false)} pending={[]} placeholder="Message The Overlord"
+        <Composer onRecord={record} onRecordCleared={() => setOffRecord(false)} pending={[]} placeholder={`Message ${speaker}`}
           disabled={!designated} leading={toggle} />
       </div>
     </section>

@@ -5,8 +5,9 @@
 //
 // THE SEAM'S STAND-INS, said once: `DocsDrawer` is wrapped (a `vi.mock` of its module) only to add `testSeam` (fixture loaders, a
 // parser, no reader mount), the props the app never passes. `HistoryTab` is replaced by a sheet holding one `useTabLink` anchor at
-// a Docs address: no real session sheet of wave 2 draws a Docs anchor (the menu's own item runs a command door, Task 3.2), and the
-// case "a Docs link inside another open session sheet" needs one. Opening it is the real path: ⋯ menu, then History.
+// a Docs address: no real session sheet of wave 2 draws a Docs anchor (the session's own Docs door runs a command, Task 3.2), and
+// the case "a Docs link inside another open session sheet" needs one. Opening it is the real path: the overview card's handle,
+// then its History row (the ⋯ menu's History item until desktop polish wave 232).
 //
 // Mutation table (each break, alone, and the cases that go red; the runs are in the task note):
 //   (a) `useTabLink` consults the opener before the host ........ "under a Docs host a plain click follows in the host, not the opener"
@@ -274,8 +275,8 @@ describe('in a session screen a Docs link opens the drawer and the session stays
 
   it('a Docs link inside another open session sheet opens the drawer above it, and Escape closes the drawer first', async () => {
     mount();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(await screen.findByRole('button', { name: /History/ }));
+    fireEvent.click(document.querySelector<HTMLElement>('.chat .overview-handle')!);
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Overview' })).getByRole('button', { name: 'History' }));
     const sheet = await screen.findByRole('dialog', { name: 'Probe sheet' });
     const probe = within(sheet).getByText('a link in the sheet');
     const dialog = await openBy(probe);
@@ -382,7 +383,8 @@ describe('useTabLink: the host, then the opener, then the tab (spec 3.2)', () =>
   });
 });
 
-// THE SESSION'S OWN WAYS IN (spec 3.1 rows L5, L6, L6b; plan Task 3.2): the menu's Docs item, the palette's command and the
+// THE SESSION'S OWN WAYS IN (spec 3.1 rows L5, L6, L6b; plan Task 3.2): the overview card's Docs row (the ⋯ menu's Docs item until
+// desktop polish wave 232), the palette's command and the
 // command run as a door all reach `useFollowLink`, which asks the Docs host first, then the drawer opener, then moves the tab.
 describe('useFollowLink: the host, then the opener, then the tab (spec 3.2)', () => {
   const DOCS = '/docs/demo/specs/a.md#sec';
@@ -427,30 +429,34 @@ describe('useFollowLink: the host, then the opener, then the tab (spec 3.2)', ()
 describe('the session\'s own ways in open the drawer at the session\'s Docs page (L5, L6, L6b)', () => {
   const AT = sessionDocsHref(S)!.href;
   const name = drawerTitle(AT);
-  const more = (): HTMLElement => document.querySelector<HTMLElement>('.keycap--more')!;
-  const menuItem = (): HTMLAnchorElement => document.querySelector<HTMLAnchorElement>('.menu .docs-menu-item')!;
+  // The card's Docs row: the overview card is a sheet here (jsdom's narrow page), opened by its handle above the composer.
+  const docsRow = (): HTMLAnchorElement | null =>
+    document.querySelector<HTMLAnchorElement>('[data-section="overview"] a[data-command="session-docs"]');
+  const openCard = async (): Promise<HTMLAnchorElement> => {
+    fireEvent.click(document.querySelector<HTMLElement>('.chat .overview-handle')!);
+    await waitFor(() => expect(docsRow()).not.toBeNull());
+    return docsRow()!;
+  };
 
-  it('the menu\'s Docs item, a plain click: the drawer opens there, the tab stays, and the focus goes back to the menu\'s button', async () => {
+  it('the card\'s Docs row, a plain click: the drawer opens there, the tab stays, and the focus goes back to the row', async () => {
     mount();
-    act(() => { more().focus(); });
-    fireEvent.click(more());
-    await waitFor(() => expect(menuItem()).not.toBeNull());
-    act(() => { menuItem().focus(); });
-    fireEvent.click(menuItem());
+    const row = await openCard();
+    expect(row).toHaveAttribute('href', AT);
+    act(() => { row.focus(); });
+    fireEvent.click(row);
     await waitFor(() => expect(drawerDialog()).not.toBeNull());
     expect(drawerDialog()).toHaveAccessibleName(name);
     expect(here()).toBe(SESSION_PATH);
     await act(async () => { fireEvent.click(closeButton(drawerDialog()!)); await sleep(60); });
     gone();
-    await waitFor(() => expect(document.activeElement, 'the element focused when the drawer opened').toBe(more()));
+    await waitFor(() => expect(document.activeElement, 'the element focused when the drawer opened').toBe(docsRow()));
   });
 
-  it('a modified click on the menu\'s Docs item is the browser\'s: no drawer, not prevented', async () => {
+  it('a modified click on the card\'s Docs row is the browser\'s: no drawer, not prevented', async () => {
     mount();
-    fireEvent.click(more());
-    await waitFor(() => expect(menuItem()).not.toBeNull());
+    const row = await openCard();
     const ev = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
-    act(() => { menuItem().dispatchEvent(ev); });
+    act(() => { row.dispatchEvent(ev); });
     await act(async () => { await sleep(60); });
     expect(ev.defaultPrevented).toBe(false);
     expect(drawerDialog()).toBeNull();

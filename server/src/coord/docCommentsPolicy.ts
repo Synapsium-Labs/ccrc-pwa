@@ -25,8 +25,8 @@ import {
   type DocCommentRecord, type DocCommentSendAsk, type DocCommentState, type DocCommittedPin, type DocSectionLines,
 } from '../../../shared/docComments.js';
 import {
-  DOCS_PIN_KEYS, docRepoPath, isDocsBareRef, isDocsProject, isDocsRelPath, isDocsSection, type DocPin, type DocSectionSlug,
-  type DocsIndexOk,
+  DOCS_PIN_KEYS, docRepoPath, docSectionTakesComments, isDocsBareRef, isDocsProject, isDocsRelPath, isDocsSection, type DocPin,
+  type DocSectionSlug, type DocsIndexOk,
 } from '../../../shared/docs.js';
 import { parseFilePin } from '../docs/policy.js';
 import {
@@ -135,11 +135,13 @@ export type DocDestinationQuery = Readonly<Record<string, unknown>>;
 const DESTINATION_KEYS: readonly string[] = ['project', 'section', 'path', 'branch'];
 
 /** The path check (spec §4's table, §5's preview), before any read: every key known and a single string; the project, the
- *  section and the path admitted by the Docs reader's own grammar; the branch, when given, a bare branch name; then a path
- *  not ending in `.md` is `not-markdown`. A malformed query is `bad-request`. No branch means no run tie is asked. */
+ *  section and the path admitted by the Docs reader's own grammar; the branch, when given, a bare branch name; then a section
+ *  that takes no section comments (`docSectionTakesComments`: the programmes folder, spec 2026-12-03 N16) is
+ *  `section-no-comments`; then a path not ending in `.md` is `not-markdown`. A malformed query is `bad-request`. No branch
+ *  means no run tie is asked. */
 export function parseDestinationQuery(query: DocDestinationQuery):
   | { readonly ok: true; readonly project: string; readonly section: DocSectionSlug; readonly path: string; readonly branch: string | null }
-  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown'> | 'bad-request' } {
+  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown' | 'section-no-comments'> | 'bad-request' } {
   const keys = Object.keys(query);
   if (keys.some((k) => !DESTINATION_KEYS.includes(k))) return { ok: false, why: 'bad-request' };
   const { project, section, path, branch } = query;
@@ -147,21 +149,9 @@ export function parseDestinationQuery(query: DocDestinationQuery):
   if (typeof section !== 'string' || !isDocsSection(section)) return { ok: false, why: 'bad-request' };
   if (typeof path !== 'string' || !isDocsRelPath(path)) return { ok: false, why: 'bad-request' };
   if (branch !== undefined && (typeof branch !== 'string' || !isDocsBareRef(branch))) return { ok: false, why: 'bad-request' };
+  if (!docSectionTakesComments(section)) return { ok: false, why: 'section-no-comments' };
   if (!path.endsWith('.md')) return { ok: false, why: 'not-markdown' };
   return { ok: true, project, section, path, branch: typeof branch === 'string' ? branch : null };
-}
-
-/** A committed pin's served ref with exactly one qualified prefix removed, or a draft pin's branch. A served ref with
- *  neither prefix (a tag, a bare name) names no branch: null, and the run tie is not asked. */
-export function branchOfPin(pin: DocPin): string | null {
-  if (pin.kind === 'draft') return pin.branch;
-  for (const prefix of ['refs/heads/', 'refs/remotes/origin/']) {
-    if (pin.servedRef.startsWith(prefix)) {
-      const rest = pin.servedRef.slice(prefix.length);
-      return rest === '' ? null : rest;
-    }
-  }
-  return null;
 }
 
 // ===== SC2: the send's deciders (spec §5's Figure 1, §6; plan SC2.3, SC2.5) =====
@@ -181,11 +171,12 @@ const isName = (v: unknown): v is string => typeof v === 'string' && v !== '' &&
 /** The send's body, parsed (Figure 1's path check, before any read): `bad-request` for a body that is not exactly the six
  *  keys, a project or a pin the Docs reader's own grammar refuses (the file read's `parseFilePin`, its kind the kind its keys
  *  name), section lines that are not three positive integers, an `expect` that is not two names, a `requestId` outside
- *  `DOC_COMMENT_REQUEST_ID_RE`, or a text that is not a string; then a path not ending in `.md` is `not-markdown`. The text is
- *  handed on as sent: the text rule comes next, and is `admitNoteText`'s. */
+ *  `DOC_COMMENT_REQUEST_ID_RE`, or a text that is not a string; then a pin whose section takes no section comments is
+ *  `section-no-comments` (asked once, of the parsed pin's section: spec 2026-12-03 N16); then a path not ending in `.md` is
+ *  `not-markdown`. The text is handed on as sent: the text rule comes next, and is `admitNoteText`'s. */
 export function parseSendBody(body: unknown):
   | { readonly ok: true; readonly ask: DocCommentSendAsk }
-  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown'> | 'bad-request' } {
+  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown' | 'section-no-comments'> | 'bad-request' } {
   const bad = { ok: false, why: 'bad-request' } as const;
   if (!isRecord(body) || !onlyKeys(body, SEND_KEYS)) return bad;
   const { requestId, project, pin, section, expect, text } = body;
@@ -200,6 +191,7 @@ export function parseSendBody(body: unknown):
   if (!isName(expect['programme']) || !isName(expect['coordinator'])) return bad;
   if (typeof requestId !== 'string' || !DOC_COMMENT_REQUEST_ID_RE.test(requestId)) return bad;
   if (typeof text !== 'string') return bad;
+  if (!docSectionTakesComments(parsed.pin.section)) return { ok: false, why: 'section-no-comments' };
   if (!parsed.pin.path.endsWith('.md')) return { ok: false, why: 'not-markdown' };
   return {
     ok: true,
@@ -349,7 +341,9 @@ export function defaultBranchOf(index: { readonly ok: true; readonly answer: Doc
 
 // ===== SC3: the coordinator's side (spec §7, §10; plan SC3.1 to SC3.4) =====
 //   * `parseCommentId`, `parseCoordCaller`  a door's id and the caller's pair, before any read;
-//   * `answerVerdict`   the answer's one rule: the first answer is stored, the same answer replays, another is refused;
+//   * `answerVerdict`   the answer's one rule: the first answer is stored, the same answer replays, another is refused, and an
+//                       erased comment never answered is `gone` (D-9284);
+//   * `readStampDue`    the read's Read stamp: once, and never on a comment whose words were erased (D-9284);
 //   * `renotifyVerdict` Notify's: an unknown id, a comment already Read or answered, a replay to the same incarnation;
 //   * `coordRowOf`, `recordOf`  what the coordinator is shown, with no words and no label outside the envelope.
 
@@ -387,13 +381,26 @@ export interface DocCommentAnswerFacts {
   readonly erasedAt: number | null;
 }
 
-/** Spec §7's answer rule. An unanswered comment takes the answer. An answered one replays the same answer (by its digest) and
- *  refuses another (`already-answered`). An answered comment whose words were erased has no digest left to compare, so any
- *  answer replays: the first answer stands, nothing is written and nothing is raised (the send's erased-key rule, §6). */
-export function answerVerdict(row: DocCommentAnswerFacts, digest: string): 'answer' | 'replay' | 'already-answered' {
-  if (row.answeredAt === null) return 'answer';
+/** Spec §7's answer rule. An unanswered comment takes the answer, unless its words were erased: then nobody can read what it
+ *  would answer, so it is refused `gone` (review 4591 F8b, D-9284), and nothing is written or raised. An answered one replays
+ *  the same answer (by its digest) and refuses another (`already-answered`). An answered comment whose words were erased has no
+ *  digest left to compare, so any answer replays: the first answer stands, nothing is written and nothing is raised (the send's
+ *  erased-key rule, §6). Asked only after the caller's ownership of the comment's programme passed, so `gone` never tells a
+ *  caller who does not lead it that the comment exists. */
+export function answerVerdict(row: DocCommentAnswerFacts, digest: string): 'answer' | 'gone' | 'replay' | 'already-answered' {
+  if (row.answeredAt === null) return row.erasedAt === null ? 'answer' : 'gone';
   if (row.erasedAt !== null || row.answerDigest === digest) return 'replay';
   return 'already-answered';
+}
+
+/** The one detail of `gone` on the answer door (D-9284): server words, no word of the comment or the answer. */
+export const DOC_COMMENT_GONE_DETAIL = 'its words were erased before it was answered, so it takes no answer; nothing was stored';
+
+/** Spec §7's Read stamp: the read door records Read only while unset and only while the comment still holds its words (review
+ *  4591 F8b, D-9284). An erased comment's envelope carries no words, so reading it is not the leading coordinator receiving
+ *  them, and its times stay as they are. */
+export function readStampDue(row: { readonly readAt: number | null; readonly erasedAt: number | null }): boolean {
+  return row.readAt === null && row.erasedAt === null;
 }
 
 /** The facts Notify reads off a stored comment (null: no such comment). */
@@ -402,16 +409,19 @@ export interface DocCommentNotifyFacts {
   readonly program: string;
   readonly readAt: number | null;
   readonly answeredAt: number | null;
+  readonly erasedAt: number | null;
   readonly sentTo: string;
   readonly sentToUuid: string;
   readonly notifiedAt: number;
 }
 
 /** Notify's first question, asked before the slow reads: an unknown id is `not-found`; a comment already Read (or answered,
- *  which stamps Read) is `not-queued`. */
-export function queuedVerdict(row: Pick<DocCommentNotifyFacts, 'readAt' | 'answeredAt'> | null): 'not-found' | 'not-queued' | 'queued' {
+ *  which stamps Read) is `not-queued`, and so is one whose words were erased (D-9284, review 4781 F1): a read of it stamps
+ *  nothing, so without this Notify would stay open and queue a notice for words nobody can read. */
+export function queuedVerdict(row: Pick<DocCommentNotifyFacts, 'readAt' | 'answeredAt' | 'erasedAt'> | null):
+  'not-found' | 'not-queued' | 'queued' {
   if (row === null) return 'not-found';
-  return row.readAt !== null || row.answeredAt !== null ? 'not-queued' : 'queued';
+  return row.readAt !== null || row.answeredAt !== null || row.erasedAt !== null ? 'not-queued' : 'queued';
 }
 
 /** Spec §7's Notify rule, asked again inside its transaction: `queuedVerdict`, then a comment whose notice already went to this

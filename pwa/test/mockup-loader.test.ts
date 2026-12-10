@@ -15,6 +15,7 @@ import { createFetchQueue } from '../src/docs/fetchQueue';
 import type { RangeLoader } from '../src/docs/range/readRange';
 import { DOCS_VIEW_TEXT, MOCKUP_TEXT, MOCKUP_VERDICT_SENTENCE, fillSentence, kib, mockupVerdictSentence } from '../src/docs/docsText';
 import { loaderOverBudget, loaderUnfit, originsOf } from '../src/docs/mockup/census';
+import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
 import {
   buildMockupSrcdoc, extractMockupRefs, loadMockupAssets, mockupAssetReader, planMockupPage, type MockupBuild, type MockupExtract,
 } from '../src/docs/mockup/load';
@@ -23,7 +24,7 @@ import { scriptTextOrigins } from '../src/docs/mockup/origins';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
 import {
-  MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_IMPORT_MAP_MAX_ENTRIES, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_SRCDOC_CHARS,
+  MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_IMPORT_MAP_MAX_ENTRIES, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS,
   MOCKUP_MODULE_MAX_DEPTH, MOCKUP_SANDBOX_SCRIPTED, MOCKUP_SCRIPT_MAX_REFS, MOCKUP_SCRIPT_SCAN_BYTES, metaFor,
 } from '../src/docs/mockup/policy';
 import { MOCKUP_FETCH_SHIM_MARK } from '../src/docs/mockup/shim';
@@ -523,8 +524,19 @@ describe('X2 P6.2 the scan\'s bounds', () => {
     expect(readImportMap(map(MOCKUP_IMPORT_MAP_MAX_ENTRIES + 1))).toEqual({ ok: false });
   });
 
+  // Closeout wave 115 (LIB-1 review 1, F13): the bound holds for the `integrity` object too, which the case above never builds.
+  it('readImportMap reads MOCKUP_IMPORT_MAP_MAX_ENTRIES integrity entries, and refuses the whole map for one more', () => {
+    const map = (n: number): string => JSON.stringify({
+      imports: {}, integrity: Object.fromEntries(Array.from({ length: n }, (_, i) => [`https://cdn.example/m${i}.js`, `sha384-${i}`])),
+    });
+    const at = readImportMap(map(MOCKUP_IMPORT_MAP_MAX_ENTRIES));
+    expect(at.ok).toBe(true);
+    expect(at.ok && at.integrity).toHaveLength(MOCKUP_IMPORT_MAP_MAX_ENTRIES);
+    expect(readImportMap(map(MOCKUP_IMPORT_MAP_MAX_ENTRIES + 1))).toEqual({ ok: false });
+  });
+
   it('an empty import map is read, kept in the page, and refuses nothing (review 4066, A12)', async () => {
-    expect(readImportMap('{"imports":{}}')).toEqual({ ok: true, entries: [] });
+    expect(readImportMap('{"imports":{}}')).toEqual({ ok: true, entries: [], integrity: [] });
     const r = await run(`<!doctype html><html><head><script type="importmap">{"imports":{}}</script>
 <script type="module" src="main.js"></script></head><body></body></html>`, { 'main.js': "import './b.js';\n", 'b.js': 'export default 1;\n' });
     expect(r.ex.unsupported.map((u) => u.element)).not.toContain('script[type=importmap]');
@@ -536,11 +548,28 @@ describe('X2 P6.2 the scan\'s bounds', () => {
 
   it('readImportMap refuses an unreadable map, another top-level key, a non-string value and a sibling prefix', () => {
     expect(readImportMap('{"imports":{"a":"./a.js","b":"https://cdn.example/b.js","c/":"https://cdn.example/c/"}}')).toEqual({
-      ok: true, entries: [['a', './a.js'], ['b', 'https://cdn.example/b.js'], ['c/', 'https://cdn.example/c/']],
+      ok: true, entries: [['a', './a.js'], ['b', 'https://cdn.example/b.js'], ['c/', 'https://cdn.example/c/']], integrity: [],
     });
     for (const bad of [
       '{', '[]', '{"imports":{},"scopes":{}}', '{"imports":{"a":1}}', '{"imports":{"a/":"./a/"}}', '{"imports":{"a":"a.js"}}',
       '{"imports":{"a":"blob:https://x.example/1"}}', '{"imports":{"a":"javascript:1"}}', '{"imports":{"a":"//cdn.example/a.js"}}',
+    ]) {
+      expect(readImportMap(bad), bad).toEqual({ ok: false });
+    }
+  });
+
+  // Interactive pages plan, LIB.2 (design §3.2's own example map carries an `integrity` object).
+  it('integrity key admitted: a map with imports and integrity is read with both; scopes and a malformed integrity still refuse it', () => {
+    const map = '{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js"},'
+      + '"integrity":{"https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js":"sha384-abc","https://cdn.example/x.js":"sha384-def"}}';
+    expect(readImportMap(map)).toEqual({
+      ok: true,
+      entries: [['three', 'https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js']],
+      integrity: [['https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js', 'sha384-abc'], ['https://cdn.example/x.js', 'sha384-def']],
+    });
+    for (const bad of [
+      '{"imports":{},"integrity":{},"scopes":{}}', '{"integrity":{}}', '{"imports":{},"integrity":[]}', '{"imports":{},"integrity":"x"}',
+      '{"imports":{},"integrity":{"https://cdn.example/a.js":1}}', '{"imports":{},"integrity":null}',
     ]) {
       expect(readImportMap(bad), bad).toEqual({ ok: false });
     }

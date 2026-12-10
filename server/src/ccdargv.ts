@@ -5,7 +5,7 @@ import {
   type CollectToken, type DelegationCarrierState, type DelegationLeaseReleaseReason, type DelegationLeaseSourceKind,
   type OrphanToken, type RouteFields, type StopSurface,
 } from '../../shared/api.js';
-import type { DocSectionSlug } from '../../shared/docs.js';
+import { isDocsProject, isDocsRelPath, isDocsSection, type DocSectionSlug, type DocsSectionsAsk } from '../../shared/docs.js';
 import { LINEAR_TEAM_KEY_SHAPE } from '../../shared/linear.js';
 import type { DepsShedClass } from './depsShed.js';
 
@@ -250,6 +250,16 @@ const childFlags = (child: number | null): string[] =>
  * walks each `argv([...])` literal in the table below to its first `])`.
  */
 const docsRefFlags = (ref: string | null): string[] => (ref === null ? [] : ['--ref', ref]);
+
+/**
+ * The `--sections v3` pair for the three listing reads (`docs-tree`,
+ * `docs-index`, `docs-folder-read --op tree`), or nothing for `base`
+ * (spec 2026-12-03 section 3.2, N13). The caller passes `v3` only when the
+ * box's measured caps list `DOCS_SECTIONS_V3_CAP`
+ * (`docs/ccdsource.ts#docsSectionsAsk`), so an older ccd, which would refuse
+ * the pair as a usage error, is never sent it.
+ */
+const docsSectionsFlags = (sections: DocsSectionsAsk): string[] => (sections === 'v3' ? ['--sections', 'v3'] : []);
 
 /**
  * The `--branch <B>` pair for `docs-fetch`, or nothing. `null` means exactly
@@ -1007,14 +1017,16 @@ export const CCD_ARGV = {
    *  `section: DocSectionSlug`. No builder takes `--blob` or `--worktree`, and
    *  none emits `--`.
    *
-   *  `docsIndex` is project-less: `--all` is its whole argument surface. */
-  docsIndex: () => argv(['docs-index', '--all']),
+   *  `docsIndex` is project-less: `--all` is its whole argument surface, and
+   *  `--sections v3` after it when `sections` is `v3` (`docsSectionsFlags`). */
+  docsIndex: (sections: DocsSectionsAsk) => argv(['docs-index', '--all', ...docsSectionsFlags(sections)]),
 
   /** One project's listing. `ref` is the request's ref in either grammar, bare
    *  or qualified, or `null` for the origin default branch, which adds no
-   *  `--ref` at all (`docsRefFlags`). */
-  docsTree: (project: string, ref: string | null) =>
-              argv(['docs-tree', '--project', project, ...docsRefFlags(ref)]),
+   *  `--ref` at all (`docsRefFlags`). `sections` adds `--sections v3` last,
+   *  or nothing for `base` (`docsSectionsFlags`). */
+  docsTree: (project: string, ref: string | null, sections: DocsSectionsAsk) =>
+              argv(['docs-tree', '--project', project, ...docsRefFlags(ref), ...docsSectionsFlags(sections)]),
 
   /** A committed file, 12 tokens after the verb. `commit` is the pin the tree
    *  answer served; `servedRef` is that answer's `ref.served`, qualified, which
@@ -1045,6 +1057,18 @@ export const CCD_ARGV = {
    *  `['docs-log','--project']`, behind `DOCS_LOG_CAP`. The path is a value read by fixed index, never a pathspec. */
   docsLog: (project: string, commit: string, section: DocSectionSlug, path: string) =>
              argv(['docs-log', '--project', project, '--commit', commit, '--section', section, '--path', path]),
+
+  /** Which branches carry one docs path (W88, spec 2026-12-02 section 2.1): exactly verb plus six tokens, under its own
+   *  grant `['docs-where','--project']`, behind `DOCS_WHERE_CAP`. The ONLY way the server makes this argv. It takes
+   *  values L1 admitted and REFUSES (throws) any other, so it cannot emit a seventh token, a flag in a value's place,
+   *  or a value ccd would read as an option: the L0 project, section and path grammars, and, for the path alone, no
+   *  leading dash (the shared grammar admits one, since a file may be named `-x.md`; this verb never looks it up). */
+  docsWhere: (project: string, section: DocSectionSlug, path: string) => {
+    if (!isDocsProject(project) || !isDocsSection(section) || !isDocsRelPath(path) || path.startsWith('-')) {
+      throw new RangeError('docs-where: a value outside the grammar the verb takes');
+    }
+    return argv(['docs-where', '--project', project, '--section', section, '--path', path]);
+  },
 
   /** One file read by range (X2 spec 2026-11-18 section 4.3, plan P1.2), under its own grant
    *  `['docs-show-range','--project']`, behind `DOCS_RANGE_CAP`. ONE builder for its four argv shapes, the way
@@ -1083,7 +1107,7 @@ export const CCD_ARGV = {
    *  label from its registry, never from the wire; every value reaches ccd UNVALIDATED. */
   docsFolderRead: (label: string, read: DocsFolderRead) =>
                     argv(['docs-folder-read', '--label', label, '--op', read.op,
-                          ...(read.op === 'tree' ? []
+                          ...(read.op === 'tree' ? docsSectionsFlags(read.sections)
                             : read.op === 'show'
                               ? ['--section', read.section, '--path', read.path, '--fingerprint', read.fingerprint,
                                  '--max-bytes', String(read.maxBytes)]
@@ -1104,7 +1128,7 @@ export const CCD_ARGV = {
 
 /** The four reads `CCD_ARGV.docsFolderRead` writes, discriminated by `op` (the argv's own `--op` word). */
 export type DocsFolderRead =
-  | { op: 'tree' }
+  | { op: 'tree'; sections: DocsSectionsAsk }
   | { op: 'show'; section: DocSectionSlug; path: string; fingerprint: string; maxBytes: number }
   | { op: 'prepare'; section: DocSectionSlug; path: string; pin: string }
   | { op: 'range'; section: DocSectionSlug; path: string; pin: string; snapshot: string; offset: number; length: number };
@@ -1433,10 +1457,23 @@ export const DOCS_CAP = 'docs-v1';
  *  failure word for a request a new server should never have sent. */
 export const DOCS_SECTIONS_CAP = 'docs-sections-v2';
 
+/** The `ccd caps` token that says this box's ccd serves the seventh section, `programs` (the programme ledgers and their
+ *  task notes, spec 2026-12-03 section 3.2, N1): its `SECTIONS` holds it, so the reads that name a section accept it, and
+ *  `docs-tree`, `docs-index` and `docs-folder-read --op tree` list it to a caller that sends `--sections v3`
+ *  (`docsSectionsFlags`). Spelled ONCE in `server/src`; ccd's `echo docs-sections-v3` and `ccdCapTokens.ts` are the other
+ *  two spellings, held equal by `ccd-archive.test.ts`'s `toContain`. Read with `capSupported`, after the docs gate's
+ *  tri-state has measured a list (`docs/ccdsource.ts#docsSectionsAsk`, `#docsSectionsServed`). */
+export const DOCS_SECTIONS_V3_CAP = 'docs-sections-v3';
+
 /** The `ccd caps` token that says this box's ccd has `docs-log` at exactly the argv `docsLog` builds (rich-docs spec
  *  G4, W5b). Spelled ONCE in `server/src`; ccd's `echo docs-log-v1` and `ccdCapTokens.ts` are the other two spellings.
  *  Read through `ccdCan`'s `docsLog` row (refuses on no evidence), inside the docs gate's tri-state. */
 export const DOCS_LOG_CAP = 'docs-log-v1';
+
+/** The `ccd caps` token that says this box's ccd has `docs-where` at exactly the argv `docsWhere` builds (W88, spec
+ *  2026-12-02 section 2.1). Spelled ONCE in `server/src`; ccd's `echo docs-where-v1` and `ccdCapTokens.ts` are the other
+ *  two spellings. Read through `ccdCan`'s `docsWhere` row (refuses on no evidence), inside the docs gate's tri-state. */
+export const DOCS_WHERE_CAP = 'docs-where-v1';
 
 /** The `ccd caps` token that says this box's ccd has `docs-show-range` at exactly the argv `docsShowRange` builds
  *  (X2 spec 2026-11-18 section 4.3, P1.2). Spelled ONCE in `server/src`; ccd's `echo docs-range-v1` and
@@ -1725,6 +1762,7 @@ export const CCD_CAN = {
   docsShowDraft: capRow(DOCS_CAP),
   docsFetch: capRow(DOCS_CAP),
   docsLog: capRow(DOCS_LOG_CAP),
+  docsWhere: capRow(DOCS_WHERE_CAP),
   docsShowRange: capRow(DOCS_RANGE_CAP),
   docsFolderList: capRow(DOCS_FOLDERS_CAP), docsFolderAdd: capRow(DOCS_FOLDERS_CAP), docsFolderRemove: capRow(DOCS_FOLDERS_CAP),
   docsFolderRead: capRow(DOCS_FOLDERS_CAP),

@@ -76,11 +76,21 @@ const renumberIds = (html: string): string => {
   });
 };
 /** The New project door (add-project spec 2026-11-04 §2, as redrawn), once on each fleet screen's runs line. Its class
- *  list is `Button`'s. */
-const PROJECTS_HEAD = /<button type="button" class="[^"]*\bfleet-new-project\b[^"]*"><svg[^>]*>[\s\S]*?<\/svg>New project<\/button>/g;
+ *  list is `Button`'s. Since desktop polish wave 227 it carries its name and title, and its words are a span of their own
+ *  (the narrowest phone hides them). */
+const PROJECTS_HEAD = /<button type="button" class="[^"]*\bfleet-new-project\b[^"]*" aria-label="New project" title="New project"><svg[^>]*>[\s\S]*?<\/svg><span class="fleet-new-project-words">New project<\/span><\/button>/g;
 
 /** The list's head row hook (desktop polish wave 182), on the table's toggle line; the base drew the line without it. */
 const HEAD_ROW_CLASS = 'class="ins-head-row ';
+
+/** The class chooser (desktop polish wave 227, spec 2026-12-01 §3.1 R2-A): the design system's own control, a popover's
+ *  trigger named "Class: <the choice>", where the base drew the browser's `<select>` named "Class". Each is counted once per
+ *  runs line below, then stripped from its side. */
+const CHOOSER = /<button type="button"[^>]*aria-label="Class: [^"]*"[^>]*>[\s\S]*?<\/button>/g;
+const BASE_CHOOSER = /<select [^>]*aria-label="Class"[^>]*>[\s\S]*?<\/select>/g;
+/** The status line's whole text (desktop polish wave 227): its `title`, and the row button's `aria-description`. */
+const STATUS_TITLE = /(<span class="sess-meta") title="[^"]*"/g;
+const STATUS_DESCRIPTION = / aria-description="[^"]*"/g;
 
 describe('an older server: no delegation frame, the base\'s fleet (delegation broker wave 4)', () => {
   it('W4-U27: origin/main\'s frame sequence renders unavailable, the base\'s markup, and no delegation word', () => {
@@ -109,8 +119,17 @@ describe('an older server: no delegation frame, the base\'s fleet (delegation br
       expect(count(html, 'class="lockup fleet-id"'), `${view}: one wordmark-and-face group per fleet head`).toBe(count(html, 'class="fleet-head"'));
       // Every card's section is focusable today, each once, where the base drew the same card.
       expect(count(html, CARD_TABINDEX), `${view}: one focusable section per card`).toBe(count(baseline.views[view], BASE_CARD));
+      // One chooser per runs line, each side its own control (wave 227).
+      const runsLines = count(html, 'class="fleet-runs-line"');
+      expect((html.match(CHOOSER) ?? []).length, `${view}: one chooser per runs line`).toBe(runsLines);
+      expect((baseline.views[view].match(BASE_CHOOSER) ?? []).length, `${view}: the base's select per runs line`).toBe(runsLines);
+      // Every row's status line carries its whole text, once as the line's title and once as its button's description.
+      const rows = count(html, '<div class="sess-line');
+      expect((html.match(STATUS_TITLE) ?? []).length, `${view}: one titled status line per row`).toBe(rows);
+      expect((html.match(STATUS_DESCRIPTION) ?? []).length, `${view}: one described row button per row`).toBe(rows);
       const old = html.split(MARKED).join(LIST).split(BACKUP_SLOT).join('').split(HEAD_ROW_CLASS).join('class="').replace(TITLE_DOOR, '$1').replace(PROJECTS_HEAD, '')
-        .replace(FACE_MARK, '').replace(FACE_GROUP, BASE_WORDMARK).split(CARD_TABINDEX).join(BASE_CARD);
+        .replace(FACE_MARK, '').replace(FACE_GROUP, BASE_WORDMARK).split(CARD_TABINDEX).join(BASE_CARD)
+        .replace(CHOOSER, '').replace(STATUS_TITLE, '$1').replace(STATUS_DESCRIPTION, '');
       expect(baseline.views[view].match(ROLE_CELL), `${view}: the base drew no role cell`).toBeNull();
       // The badge is stripped below as a declared head-only addition, so it is counted FIRST: the world has two coordinators
       // (`coord`, `coord-e`) and each view draws exactly two badges, each on one of their rows, so a badge drawn on a worker's
@@ -124,7 +143,7 @@ describe('an older server: no delegation frame, the base\'s fleet (delegation br
         expect(html, `${view}: no "${word}"`).not.toContain(word);
       }
       expect(renumberIds(old.replace(ROLE_ONLY_LINE, '').replace(ROLE_CELL, '').replace(PROGRAMME_ICON, '$1')), `${view}: the base's markup, byte for byte, less its three head doors, the phone's strip placeholder, the coordinator role badge and the programme kicker's word`)
-        .toBe(renumberIds(baseline.views[view].replace(HEAD_DOORS, '').replace(STRIP_PLACEHOLDER, '')
+        .toBe(renumberIds(baseline.views[view].replace(HEAD_DOORS, '').replace(STRIP_PLACEHOLDER, '').replace(BASE_CHOOSER, '')
           .split(BASE_PROGRAMME_WORD).join('').split(BASE_KICKER_ICON).join('class="block flex-none"')));
     }
   });

@@ -34,6 +34,7 @@ import path from 'node:path';
 import { makeCcdHarness, ghPoisonAt, type CcdHarness } from './ccdWsHelpers.js';
 import { makeLandFixture, holdLandLock, lockHeld, until, PROBE } from './ccdLandProbeFixture.js';
 import { mkTmp } from './tmpHelpers.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const src = fs.readFileSync(PROBE, 'utf8');
 const MARK = "<<'PY'";
@@ -370,7 +371,7 @@ describe('ccd-land-probe: the literal source pins', () => {
     expect(probe).toContain('one the project budget cut, a slug that is None, and the before-first-write fallback.');
     expect(probe).not.toContain('on a failed fetch, and in the before-first-write fallback, it is rewritten unmeasured with tip null');
     expect(probe).toContain('4. For each conf, least recently measured first (tick_order');
-    const readme = flat(fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8'));
+    const readme = flat(fs.readFileSync(path.join(ROOT, MANUAL_PATH), 'utf8'));
     expect(readme).toContain('or a name git allows but the probe\'s narrower grammar does not, such as `ws/a+b`');
     expect(readme).not.toContain('a scratch, alternates or refspec failure before the first write');
     expect(readme).toContain('a failure to write the scratch\'s alternates file is the failed fetch\'s own `fetch-failed`');

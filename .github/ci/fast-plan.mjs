@@ -20,7 +20,11 @@
 //      finds, so a shard whose record was lost, or a listing the capture cannot see, drops no scanner the detector
 //      knows; without a readable artifact, the static detector alone;
 //   4. the session-hook suites when ccd/ccd, a ccd/lib/*.sh, ccd/session-hook.sh or shared/api.ts changed
-//      (reachesSessionHook): the hook is bash, so no import reaches it.
+//      (reachesSessionHook): the hook is bash, so no import reaches it;
+//   5. every server test that imports `manualText` when the manual (reach.mjs `MANUAL`) changed (`manualReaders`):
+//      a test reads it as text, so no import relates it, and the map's untraced half reads records as they stand, which
+//      named the root README until the readers were traced again after the move. Legitimately beside the map: it is
+//      derived from the tests' own imports, so it holds in that window and for a reader the map has not traced.
 // What this leaves out — a test the map has no entry for or does not trust, a TypeScript file a test reads as text
 // without importing it — the merge queue's full run catches before anything lands; the builder ran the scoped
 // tests before pushing.
@@ -36,6 +40,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { liveTestFiles, unsafeTestPaths } from './select-tests.mjs';
 import { readTreeScanners } from './tree-scanners.mjs';
+import { MANUAL } from './reach.mjs';
 import { planShards, toMatrix, PROFILES } from './shards.mjs';
 
 /** Repo-relative patterns of the server suites that read the whole tree, so they run on every fast pull request. */
@@ -365,14 +370,25 @@ const CCD_LIBRARY = /^ccd\/lib\/[^/]+\.sh$/;
 const reachesSessionHook = (f) => SESSION_HOOK_TRIGGERS.includes(f) || CCD_LIBRARY.test(f);
 const SESSION_HOOK_TEST = /^server\/test\/session-hook[^/]*\.test\.ts$/;
 
+/** An import of a test package's manual helper (`./manualText.js`, `../manualText.js`). */
+const MANUAL_TEXT_IMPORT = /\bfrom\s+['"](?:\.\.?\/)+manualText(?:\.js)?['"]/;
+
 /**
- * The fast selection: the related tests and the map's untraced selection that are live, every guard suite, and
- * the session-hook suites when a trigger changed. Sorted, without duplicates. Paths are repo-relative
- * (`server/test/x.test.ts`).
- * @param {{ live: string[], related: string[], untraced?: string[], guards: string[], changed: string[] }} args
- * @returns {{ files: string[], related: number, untraced: number, guards: number, hook: boolean }}
+ * The live server tests that read the manual: each one whose source imports `manualText`. Sorted.
+ * @param {string[]} live @param {(f: string) => string} readSource @returns {string[]}
  */
-export function fastSelection({ live, related, untraced = [], guards, changed }) {
+export function manualReaders(live, readSource) {
+  return live.filter((f) => MANUAL_TEXT_IMPORT.test(readSource(f))).sort();
+}
+
+/**
+ * The fast selection: the related tests and the map's untraced selection that are live, every guard suite, the
+ * session-hook suites when a trigger changed, and the manual's readers when the manual changed. Sorted, without
+ * duplicates. Paths are repo-relative (`server/test/x.test.ts`).
+ * @param {{ live: string[], related: string[], untraced?: string[], guards: string[], changed: string[], manualReaders?: string[] }} args
+ * @returns {{ files: string[], related: number, untraced: number, guards: number, hook: boolean, manual: boolean }}
+ */
+export function fastSelection({ live, related, untraced = [], guards, changed, manualReaders: readers = [] }) {
   const liveSet = new Set(live);
   const relatedLive = related.filter((f) => liveSet.has(f));
   const untracedLive = untraced.filter((f) => liveSet.has(f));
@@ -382,7 +398,9 @@ export function fastSelection({ live, related, untraced = [], guards, changed })
   const files = changed.map((f) => f.trim()).filter(Boolean);
   const hook = files.some(reachesSessionHook);
   if (hook) for (const f of live) if (SESSION_HOOK_TEST.test(f)) chosen.add(f);
-  return { files: [...chosen].sort(), related: new Set(relatedLive).size, untraced: new Set(untracedLive).size, guards: guardLive.length, hook };
+  const manual = files.includes(MANUAL);
+  if (manual) for (const f of readers) if (liveSet.has(f)) chosen.add(f);
+  return { files: [...chosen].sort(), related: new Set(relatedLive).size, untraced: new Set(untracedLive).size, guards: guardLive.length, hook, manual };
 }
 
 /**
@@ -462,7 +480,7 @@ function main() {
     const memo = new Map(); // one static scan of the tree for both
     const guards = guardTests(live, readSource, durations, recorded, memo);
     const heavy = treeScanners(live, readSource, durations, recorded, memo).filter((s) => s.ms !== null && s.ms > SCANNER_MAX_MS);
-    const sel = fastSelection({ live, related, untraced, guards, changed });
+    const sel = fastSelection({ live, related, untraced, guards, changed, manualReaders: manualReaders(live, readSource) });
     // Never an empty matrix: the guard suites always run, so an empty selection means the lists went blind.
     if (sel.files.length === 0) throw new Error('the fast selection is empty — no guard suite matched');
     const unsafe = unsafeTestPaths(sel.files);
@@ -474,7 +492,7 @@ function main() {
     const lines = [
       '## Fast server tests (an ordinary pull request)',
       '',
-      `${sel.files.length} test file(s) in ${plan.length} shard(s): ${sel.related} related to the change by vitest, ${sel.untraced} the map selects for paths vitest cannot follow, ${sel.guards} guard suite(s)${sel.hook ? ', and the session-hook suites (a hook trigger changed)' : ''}. The merge queue runs the full suite.`,
+      `${sel.files.length} test file(s) in ${plan.length} shard(s): ${sel.related} related to the change by vitest, ${sel.untraced} the map selects for paths vitest cannot follow, ${sel.guards} guard suite(s)${sel.hook ? ', and the session-hook suites (a hook trigger changed)' : ''}${sel.manual ? ', and the manual\'s readers (the manual changed)' : ''}. The merge queue runs the full suite.`,
       '',
       ...sel.files.map((f) => `- \`${f}\``),
       '',
@@ -490,7 +508,7 @@ function main() {
       ]),
     ];
     writeSummary(lines.join('\n'));
-    console.log(`fast plan: ${sel.files.length} file(s), ${plan.length} shard(s) (${sel.related} related, ${sel.untraced} untraced, ${sel.guards} guards, session-hook ${sel.hook})`);
+    console.log(`fast plan: ${sel.files.length} file(s), ${plan.length} shard(s) (${sel.related} related, ${sel.untraced} untraced, ${sel.guards} guards, session-hook ${sel.hook}, manual ${sel.manual})`);
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
     if (!fallbackMatrix || !fallbackCount) {

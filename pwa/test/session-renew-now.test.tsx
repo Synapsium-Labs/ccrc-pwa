@@ -1,5 +1,6 @@
-// "Renew now" in the session screen's ⋯ menu (Overlord W1a hand-offs): offered for a coordinator only, gated on the
-// substrate fault like Move, and its outcome said in a toast.
+// "Renew now", one of the session's acts (Overlord W1a hand-offs): offered for a coordinator only, gated on the substrate
+// fault like Move, and its outcome said in a toast. The header's ⋯ menu that first drew it is gone (desktop polish wave
+// 232): it is a row of the overview card's Overview section and a palette command, both running the same `session-renew`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ToastHost } from '@overlord/ui';
@@ -15,7 +16,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const ids = (s: Parameters<typeof sessionMenu>[0]): string[] => sessionMenu(s).map((e) => e.id);
 const actions = {
-  changeModel: () => {}, changeEffort: () => {}, openBrowser: () => {}, openHistory: () => {}, moveAccount: () => {},
+  changeModel: () => {}, changeEffort: () => {}, openHistory: () => {}, moveAccount: () => {},
   archive: () => {}, restore: () => {}, openTerminal: () => {}, reapWorkspace: () => {},
 };
 const coordinator = fleetSession({ id: 'lane-a-project-a', role: 'coordinator' });
@@ -52,7 +53,7 @@ function mount(): void {
     <>
       <ToastHost />
       <CommandLayer openNewSession={() => {}} />
-      <SessionFlows session={coordinator} title="project-a" actions={actions}>{null}</SessionFlows>
+      <SessionFlows session={coordinator} actions={actions}>{null}</SessionFlows>
     </>,
   );
 }
@@ -68,7 +69,9 @@ describe('choosing Renew now', () => {
     mount();
     await choose();
     expect(spy).toHaveBeenCalledWith('lane-a-project-a');
-    expect(await screen.findByText('Renew now recorded: the session renews once its turn ends.')).toBeInTheDocument();
+    // Wave 357, fix I: not "once its turn ends", which read as a claim that an idle session was mid-turn. Renew now is a hard
+    // renewal, which skips `checkpointed`, so it asks no handover note: it starts once the session is drained.
+    expect(await screen.findByText('Renew now recorded: the renewal starts once the session is drained.')).toBeInTheDocument();
   });
 
   it('says a press while continuity is shadow renews nothing (review 2312 F1)', async () => {

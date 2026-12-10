@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BindingRow, CheckpointRow, EpicRow, StoredPlan, TicketRow } from '../src/coord/planStore.js';
 import {
   adoptionVerdict, deferralOf, deferralUntil, deferralUsesBackoff, dispatchWaitVerdict, probeEpisodeText, probeRecheckDue, directoryMissed, directoryWaitVerdict, DIRECTORY_EPISODE_REFILLS, issueReadVerdict, nextDirectoryStreak, probeWaitsVerdict, plannedFingerprint, withoutPutBack, putBackTicketsOf, fitProjectName, initiativeDescription, LINEAR_PROJECT_NAME_MAX_CHARS, planSyncSteps,
-  requeueVerdict, requestIdOf, uuidOf, linkMarkOf, withLinkMark, textFactsOf, textRefusalOf, textFactOfTeam, type AdoptionKind, type DeferCause, type Deferral, type AdoptionNode, type ProgrammeSnapshot, type SyncSnapshot, type SyncStep,
+  linearFailureClass, requeueVerdict, requestIdOf, uuidOf, linkMarkOf, withLinkMark, textFactsOf, textRefusalOf, textFactOfTeam, type AdoptionKind, type DeferCause, type Deferral, type AdoptionNode, type ProgrammeSnapshot, type SyncSnapshot, type SyncStep,
 } from '../src/linear/planSyncPolicy.js';
 import { givenUpReason, givenUpWord, inboundActVerdict, inboundHeld, keyWaitMail } from '../src/linear/inboundPolicy.js';
 import { LINEAR_INITIATIVE_STATUSES } from '../src/linear/hierarchyOps.js';
@@ -887,5 +887,26 @@ describe('D-9208: a review note is one comment step on the bound issue', () => {
     const s = { ...snap({ tickets: [tk()], teamKey: null, bindings: [boundTicket()] }), ticketNotes: notes(5) };
     expect(ops(planSyncSteps(s).steps)).toContain('skip:no-team-key');
     expect(noteSteps(s)).toEqual([]);
+  });
+});
+
+describe('linearFailureClass answers the sync\'s table (D-9222)', () => {
+  const CASES: [string, { word: string; outsideTable?: true }, string][] = [
+    ['rate-limited', { word: 'rate-limited' }, 'hold'],
+    ['unreachable', { word: 'unreachable' }, 'hold'],
+    ['timeout', { word: 'timeout' }, 'hold'],
+    ['policy-unavailable', { word: 'policy-unavailable' }, 'hold'],
+    ['journal-unavailable', { word: 'journal-unavailable' }, 'hold'],
+    ['malformed', { word: 'malformed' }, 'outside-grammar'],
+    ['unreachable outside the closed table', { word: 'unreachable', outsideTable: true }, 'outside-grammar'],
+    ['not-configured', { word: 'not-configured' }, 'not-configured'],
+    ['linear-unauthorised', { word: 'linear-unauthorised' }, 'unauthorised'],
+    ['policy-denied', { word: 'policy-denied' }, 'fail'],
+    ['linear-forbidden', { word: 'linear-forbidden' }, 'fail'],
+    ['linear-invalid', { word: 'linear-invalid' }, 'fail'],
+    ['a word the table does not name', { word: 'status-missing' }, 'fail'],
+  ];
+  it.each(CASES)('%s', (_n, out, cls) => {
+    expect(linearFailureClass(out)).toBe(cls);
   });
 });

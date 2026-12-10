@@ -1,16 +1,17 @@
 // Docs W5 part 1, Task 11: a session's link into Docs (design 2026-10-01 section 4.8; M4.L2). `sessionDocsHref` is
-// the one builder: the actions sheet's row and the session menu's item both call it, and each navigates to exactly
-// the href it built. The branch is the one the session's worktree holds NOW (`s.branch`), never the workspace slug;
+// the one builder: the actions sheet's row and the session's Docs act both call it (the session menu's item until desktop
+// polish wave 232, the overview card's Docs row since, through `sessionMenu`), and each navigates to exactly the href it built. The branch is the one the session's worktree holds NOW (`s.branch`), never the workspace slug;
 // a branch outside the bare grammar, or none, links the default view, and the string `null` never reaches a URL; a
 // project outside the project grammar renders no row; the project is `s.project`, never the card the session renders
 // on. Placeholders only: projects `demo`, `a`, `b`; branches `main`, `feat/renamed`; workspace `ws-old`.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { FleetSession } from '../../shared/api';
 import { sessionBranchRef, sessionDocsHref } from '../src/docs/docsLinks';
 import { SessionActionsSheet } from '../src/fleet/SessionActionsSheet';
+import { sessionMenu } from '../src/session/sessionMenu';
 import { SessionHeaderHost, type HeaderHostProps } from './sessionHost';
 import { fleetSession } from './fleetFixture';
 
@@ -27,6 +28,10 @@ const headerProps = (session: FleetSession): HeaderHostProps => ({
 });
 
 const here = (): string => location.pathname + location.search;
+
+/** The overview card's Overview section, and its Docs row. */
+const overview = (): HTMLElement => document.querySelector<HTMLElement>('[data-section="overview"]')!;
+const cardRow = (): HTMLElement => within(overview()).getByRole('link', { name: 'Docs' });
 
 beforeEach(() => {
   // The sheet mounts SwapSheet, which once polled `/api/accounts` while open (it reads the fleet store since C8,
@@ -57,11 +62,11 @@ function viaSheet(session: FleetSession): { href: string; closedAt: string | nul
   return { href, closedAt };
 }
 
-/** The session menu's Docs item for `session`, clicked; answers where it navigated. */
+/** The overview card's Docs row for `session` (the session menu's Docs item until desktop polish wave 232), clicked;
+ *  answers where it navigated. */
 function viaMenu(session: FleetSession): string {
-  render(<SessionHeaderHost {...headerProps(session)} />);
-  fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  fireEvent.click(screen.getByRole('link', { name: 'Docs' }));
+  render(<SessionHeaderHost {...headerProps(session)} card />);
+  fireEvent.click(cardRow());
   const href = here();
   cleanup();
   history.replaceState(null, '', '/');
@@ -146,32 +151,29 @@ describe('the actions sheet’s Docs row (spec 4.8, M4.L2)', () => {
   });
 });
 
-describe('the session menu’s Docs item (spec 4.8, M4.L2)', () => {
-  it('is a menu-item named Docs whose hint is the branch, or default', () => {
-    render(<SessionHeaderHost {...headerProps(s())} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    const item = screen.getByRole('link', { name: 'Docs' });
-    expect(item).toHaveClass('menu-item', 'docs-menu-item');
-    expect(item.querySelector('.menu-hint')?.textContent).toBe('feat/renamed');
+// The session menu's Docs item went with the ⋯ menu (desktop polish wave 232); the overview card's Docs row is the session's
+// Docs door now, a link as the item was. The item's hint (the branch, or "default") is not carried: the card's Session
+// section shows the branch on its own chip, and the row's address names it.
+describe('the overview card’s Docs row (spec 4.8, M4.L2; wave 232)', () => {
+  it('is a link named Docs at the session’s Docs address, for a branch or none', () => {
+    render(<SessionHeaderHost {...headerProps(s())} card />);
+    expect(cardRow()).toHaveAttribute('href', '/docs/demo?ref=feat/renamed');
+    expect(cardRow()).toHaveClass('insp-link');
     cleanup();
-    render(<SessionHeaderHost {...headerProps(s({ branch: null }))} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expect(screen.getByRole('link', { name: 'Docs' }).querySelector('.menu-hint')?.textContent).toBe('default');
+    render(<SessionHeaderHost {...headerProps(s({ branch: null }))} card />);
+    expect(cardRow()).toHaveAttribute('href', sessionDocsHref(s({ branch: null }))!.href);
   });
 
-  it('closes the menu and navigates to exactly the href the builder made', () => {
-    render(<SessionHeaderHost {...headerProps(s())} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(screen.getByRole('link', { name: 'Docs' }));
+  it('navigates to exactly the href the builder made', () => {
+    render(<SessionHeaderHost {...headerProps(s())} card />);
+    fireEvent.click(cardRow());
     expect(here()).toBe('/docs/demo?ref=feat/renamed');
-    expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull();
   });
 
-  it('renders no item for a project outside the project grammar', () => {
-    render(<SessionHeaderHost {...headerProps(s({ project: '.hidden' }))} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expect(screen.getByRole('button', { name: 'History' })).toBeInTheDocument();
-    expect(document.querySelector('.docs-menu-item')).toBeNull();
+  it('renders no row for a project outside the project grammar', () => {
+    render(<SessionHeaderHost {...headerProps(s({ project: '.hidden' }))} card />);
+    expect(within(overview()).getByRole('button', { name: 'History' })).toBeInTheDocument();
+    expect(within(overview()).queryByRole('link', { name: 'Docs' })).toBeNull();
   });
 });
 
@@ -181,7 +183,7 @@ describe('one builder for both surfaces (spec 4.8, M4.L2)', () => {
     ['no branch', s({ branch: null })],
     ['a branch outside the bare grammar', s({ branch: 'HEAD' })],
     ['a session on another project’s card', s({ project: 'a', boardProject: 'b', branch: 'main' })],
-  ])('the sheet row and the menu item go to the same href for %s', (_name, session) => {
+  ])('the sheet row and the card’s Docs row go to the same href for %s', (_name, session) => {
     const want = sessionDocsHref(session)!.href;
     expect(viaSheet(session).href).toBe(want);
     expect(viaMenu(session)).toBe(want);
@@ -200,16 +202,15 @@ describe('one builder for both surfaces (spec 4.8, M4.L2)', () => {
     });
 });
 
-describe('T13 review 5-3: the session menu lists Docs directly after History', () => {
-  it('the Docs item is History’s next sibling in the menu, and nothing sits between them', () => {
-    render(<SessionHeaderHost {...headerProps(s())} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    const history = screen.getByRole('button', { name: 'History' });
-    const docs = screen.getByRole('link', { name: 'Docs' });
-    expect(history.nextElementSibling).toBe(docs);
-    expect(docs.parentElement).toBe(history.parentElement);
-    const labels = [...(history.parentElement?.children ?? [])].map((n) => n.querySelector('.menu-label')?.textContent);
-    // D-8121 puts Browser tools between Change effort and History; Docs still follows History directly.
-    expect(labels.slice(0, 5)).toEqual(['Change model', 'Change effort', 'Browser tools', 'History', 'Docs']);
+// T13 review 5-3 held Docs directly after History in the menu; `sessionMenu` keeps that order (the palette and the census
+// read it), and the card's Overview section draws Docs first of its doors (spec §2.3, the card's own order).
+describe('T13 review 5-3: the session’s acts list Docs directly after History', () => {
+  it('in sessionMenu, Docs is History’s next entry; on the card, Docs leads the doors and History follows it', () => {
+    const ids = sessionMenu(s()).map((e) => e.id);
+    expect(ids.indexOf('session-docs')).toBe(ids.indexOf('open-history') + 1);
+    render(<SessionHeaderHost {...headerProps(s())} card />);
+    const docs = cardRow().closest('li')!;
+    const history = within(overview()).getByRole('button', { name: 'History' }).closest('li')!;
+    expect(docs.nextElementSibling).toBe(history);
   });
 });

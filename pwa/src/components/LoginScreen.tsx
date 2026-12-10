@@ -62,7 +62,7 @@ import { useCharacter } from '../lib/character';
 export const VERDICT_TEXT: Record<AuthVerdict, string> = {
   ok: 'Signed in.',
   wrong: "That passphrase didn't match.",
-  unconfigured: 'This box has no usable passphrase, so nothing typed here can match. Run `ccrc doctor` on the box — its `auth` check says which fix it needs.',
+  unconfigured: 'This box has no usable passphrase, so nothing typed here can match. Run `overlord doctor` on the box — its `auth` check says which fix it needs.',
   'locked-out': 'Too many attempts. Wait a minute, then try again.',
   expired: 'You were signed out. Sign in to pick up where you were.',
   'no-session': 'Sign in to reach this box.',

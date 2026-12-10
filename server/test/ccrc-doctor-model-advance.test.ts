@@ -475,7 +475,7 @@ describe('model-advance-blocked', () => {
       + '  remedy: per cause: pin — \'ccrc models lane-a set-class <class> <modelId>\'\n'
       + 'WARN model-advance-blocked: lane-b: lane-not-codex-kind (its roster row is exec.kind "external", and only an '
       + 'exec.kind "codex" lane advances)\n'
-      + '  remedy: per cause: lane kind — make its roster row exec.kind "codex" (README, "A ChatGPT/Codex lane"), or '
+      + '  remedy: per cause: lane kind — make its roster row exec.kind "codex" (the manual, "A ChatGPT/Codex lane"), or '
       + 'leave it, and it never advances\n');
     expect(r.code).toBe(2);
     plantLane(h);

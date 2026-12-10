@@ -23,7 +23,7 @@ export const SESSION_TEXT = {
   note: 'Signs this browser out. Other signed-in browsers stay signed in.',
 } as const;
 
-const PASSWD_COMMAND = 'ccrc passwd';
+const PASSWD_COMMAND = 'overlord passwd';
 /** The sentence kept verbatim from Accounts; its command is set as code. */
 export const PASSWD_SENTENCE = `To end every session at once, rotate the passphrase with ${PASSWD_COMMAND} on the box.`;
 const [PASSWD_BEFORE, PASSWD_AFTER] = PASSWD_SENTENCE.split(PASSWD_COMMAND);

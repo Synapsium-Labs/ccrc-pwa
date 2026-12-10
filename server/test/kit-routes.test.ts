@@ -8,7 +8,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FleetSession } from '../../shared/api.js';
-import type { FleetRole } from '../../shared/fleetRoles.js';
+import { FLEET_ROLE_NAMES, type FleetRole } from '../../shared/fleetRoles.js';
 import { CENSUS_PARTS, type CensusHome, type CensusLine, type KitPackage, type LaunchCensusEntry, type LaunchCensusLine } from '../../shared/kit.js';
 import { KIT_DOOR_REFUSALS, REFUSAL_STATUS } from '../../shared/refusal.js';
 import { gateActorOf } from '../src/accounts/audit.js';
@@ -24,6 +24,7 @@ import { OWN_HOOK_FINGERPRINT } from '../src/kit/driftOf.js';
 import { encodeKitRoute, type KitPinFacts } from '../src/kit/kitRoute.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust } from '../src/kit/kitStore.js';
 import { registerKitRoutes, type KitProfileRoles, type KitRouteDeps } from '../src/kit/routes.js';
+import { GatewayShadowRing } from '../src/kit/gatewayRoutes.js';
 import { answerMasked, buildServer, MASKED_GET_ROUTES } from '../src/server.js';
 import { FleetWatcher } from '../src/watch.js';
 import { testDeps } from './helpers.js';
@@ -75,6 +76,7 @@ interface Rig {
   fleet: { sessions: FleetSession[] | null }; roles: { value: KitProfileRoles | null }; wall: { value: number };
   pins: { value: ReadonlyMap<string, KitPinFacts> | null };
   state: { value: { ccdVerbs: string[] | null } | undefined }; dbWired: { value: boolean }; token: { value: string | null };
+  ring: GatewayShadowRing;
 }
 /** The box token the rig's server is given (`GET /api/kit/route`). */
 const BOX_TOKEN = 'b'.repeat(64);
@@ -96,6 +98,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
     launch: { value: ran(JSON.stringify(launchLineOf([]))) }, launchRuns: 0,
     gate: { refuse: false, refuseStepUpOnly: false }, fleet: { sessions: [] }, roles: { value: null }, wall: { value: 5_000 },
     pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true }, token: { value: BOX_TOKEN },
+    ring: new GatewayShadowRing(() => 4_000),
   };
   const gate: AccountGate = (_req, reply, ask) => {
     r.asks.push(ask);
@@ -112,7 +115,8 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   };
   const deps: KitRouteDeps = {
     gate, db: () => (r.dbWired.value ? db : undefined), runCcd, fleetState: () => r.state.value, fleet: () => r.fleet.sessions,
-    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value, mailToken: () => r.token.value,
+    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value, gateway: () => r.ring.view(),
+    mailToken: () => r.token.value,
   };
   registerKitRoutes(r.app, deps);
   apps.push(r.app);
@@ -141,6 +145,17 @@ describe('GET /api/kit', () => {
     expect(body['layers']).toEqual([{ scope: 'project', key: 'project-a', packages: ['pkg-b@market-a'] }, { scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }]);
     expect(body['events'].map((e: { act: string }) => e.act)).toEqual(['layer', 'seed']);   // newest first
     expect(r.asks).toEqual([]);
+  });
+
+  it("carries the credential gateway's record (Kit W4): empty since the ring was made, then the verdicts newest first with counts", async () => {
+    const r = await rig({ seeded: true });
+    expect((await json(r, 'GET', '/api/kit')).body['gateway']).toEqual({ counts: { live: {}, shadow: {} }, last: [], since: 4_000 });
+    r.ring.record({ at: 4_100, launch: { kind: 'hand', id: 'hand-0123456789ab' }, service: 'linear', tool: 'linear_issue', lane: 'shadow', outcome: 'pass' });
+    r.ring.record({ at: 4_200, launch: { kind: 'fleet', id: 'lane-a-project-a' }, service: 'linear', tool: 'linear_create', lane: 'shadow', outcome: 'kit-lacks-service' });
+    const gw = (await json(r, 'GET', '/api/kit')).body['gateway'];
+    expect(gw.counts).toEqual({ live: {}, shadow: { pass: 1, 'kit-lacks-service': 1 } });
+    expect(gw.last.map((x: { at: number }) => x.at)).toEqual([4_200, 4_100]);
+    expect(gw.since).toBe(4_000);
   });
 
   it('is capped at the newest 50 events', async () => {
@@ -193,7 +208,8 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     const r = await rig();
     const { status, body } = await json(r, 'POST', '/api/kit/seed', { expect: await previewExpectation(r) });
     expect(status).toBe(200);
-    expect(body).toEqual({ ok: true, seeded: true, packages: 2, sources: 1, layers: 7 });
+    // One role layer per fleet role (`seedOf.ts`): the researcher's made it eight (W2r PR 2).
+    expect(body).toEqual({ ok: true, seeded: true, packages: 2, sources: 1, layers: FLEET_ROLE_NAMES.length });
     expect(r.asks).toEqual([{ cap: KIT_HOMES_CAP, stepUp: true }]);
     expect(kitEvents(r.db, 10)).toEqual([{ at: 5_000, actor: ACTOR_TEXT, act: 'seed', detail: { homesRead: 2, homesUnread: ['acct-c'], packages: 2 } }]);
     expect(storeOf(r.db).packages.size).toBe(2);

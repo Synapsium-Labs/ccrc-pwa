@@ -84,9 +84,10 @@ describe('the managed account deny file (D-6202)', () => {
       expect(Object.keys(doc.permissions)).toEqual(['deny']);
       expect(doc.permissions.deny).toHaveLength(ACCOUNT_DENY_RULES.length);
       ACCOUNT_DENY_RULES.forEach((rule, i) => expect(doc.permissions.deny[i], `rule ${i}`).toBe(rule));
-      // the children's file is untouched by it: still its own list, never joined on disk
+      // the children's file is untouched by it: still its own list, never joined on disk. The one deliberate overlap is
+      // `setup` under both names, which the effortless install plan (wave 9) puts in both lists; anything more is a join.
       const child = JSON.parse(fs.readFileSync(path.join(home, '.cc-sessions', 'child-deny.settings.json'), 'utf8'));
-      for (const r of ACCOUNT_DENY_RULES) expect(child.permissions.deny, r).not.toContain(r);
+      expect(ACCOUNT_DENY_RULES.filter((r) => child.permissions.deny.includes(r))).toEqual(['Bash(ccrc setup:*)', 'Bash(overlord setup:*)']);
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
 
@@ -172,14 +173,23 @@ describe('the managed account deny file (D-6202)', () => {
     expect(anyRule('Read', { file_path: '~/.cc-sessions/.doorstep' })).toBeUndefined();
   });
 
+  it('the list refuses a Read of a launch\'s gateway credential, and never a read of the kit directory\'s other files (Kit W4, Task 9)', () => {
+    expect(ACCOUNT_SECRET_PATHS).toContain('~/.cc-sessions/kit/cred/**');
+    expect(anyRule('Read', { file_path: '~/.cc-sessions/kit/cred/0123-launch' })).toBe('Read(~/.cc-sessions/kit/cred/**)');
+    for (const f of ['~/.cc-sessions/kit/ccrc/current', '~/.cc-sessions/kit/run/s-1.settings.json', '~/.cc-sessions/kit/credits.md', '~/.cc-sessions/s-1.launchcred']) {
+      expect(anyRule('Read', { file_path: f }), f).toBeUndefined();
+    }
+  });
+
   it('the list refuses a write of the ccrc package, a session\'s kit route file and its pin, and never a read of them (Kit W2 PR B, Task 4)', () => {
     // the package store (`~/.ccrc/kit`) is the fourth: a live launch passes its packages to Claude Code as plugin directories (review 4464, A3)
-    for (const rule of ['~/.cc-sessions/kit/**', '~/.cc-sessions/*.kit', '~/.cc-sessions/*.kitpin', '~/.ccrc/kit/**']) {
+    // a launch's credential digest record (`<id>.launchcred`, Kit W4) is written as a pin is, by ccd alone
+    for (const rule of ['~/.cc-sessions/kit/**', '~/.cc-sessions/*.kit', '~/.cc-sessions/*.kitpin', '~/.cc-sessions/*.launchcred', '~/.ccrc/kit/**']) {
       expect(ACCOUNT_WRITE_DIRS, rule).toContain(rule);
       expect(ACCOUNT_DENY_RULES, rule).toContain(`Edit(${rule})`);
       expect(ACCOUNT_DENY_RULES, rule).not.toContain(`Read(${rule})`);
     }
-    for (const f of ['~/.cc-sessions/kit/ccrc/x', '~/.cc-sessions/s-1.kit', '~/.cc-sessions/s-1.kitpin', '~/.ccrc/kit/pkg-a/v1/x']) {
+    for (const f of ['~/.cc-sessions/kit/ccrc/x', '~/.cc-sessions/s-1.kit', '~/.cc-sessions/s-1.kitpin', '~/.cc-sessions/s-1.launchcred', '~/.ccrc/kit/pkg-a/v1/x']) {
       for (const tool of ['Edit', 'Write', 'MultiEdit']) expect(anyRule(tool, { file_path: f }), `${tool} ${f}`).toMatch(/^Edit\(~\/\.(?:cc-sessions|ccrc\/kit)\//);
       expect(anyRule('Read', { file_path: f }), `Read ${f}`).toBeUndefined();
     }
@@ -259,6 +269,29 @@ describe('the classifier answers forbidden for each account verb (D-6202): no ap
       const cmd = `ccrc account set --id lane-a ${flags}`;
       expect(bashDenied(cmd), cmd).toBeDefined();
       expect(classOf('Bash', { command: cmd }), cmd).toBe('forbidden');
+    }
+  });
+});
+
+describe('the terminal finish is the operator\'s: `ccrc setup` and its script (effortless install wave 9, D-9454)', () => {
+  const verbs = ['ccrc setup', 'overlord setup', 'ccrc setup --claude', 'overlord setup --github', 'ccrc setup --project --yes', 'ccrc setup --session'];
+  const scriptRuns = ['bash ccd/ccrc-setup', 'bash ./ccd/ccrc-setup', './ccd/ccrc-setup'];
+  it('the list refuses the verb under both names, with and without its flags, and the script\'s direct runs', () => {
+    for (const v of verbs) {
+      expect(bashDenied(v), v).toBe(`Bash(${v.split(' ').slice(0, 2).join(' ')}:*)`);
+      expect(bashDenied(`cd x && FOO=1 ${v}`), `chained ${v}`).toBeDefined();
+    }
+    for (const run of scriptRuns) expect(bashDenied(`${run} --claude`), run).toBe(`Bash(${run}:*)`);
+    // a read of the script and another setup word stay open
+    for (const read of ['cat ccd/ccrc-setup', 'grep x ccd/ccrc-setup', 'npm run setup', './setup.sh']) expect(bashDenied(read), read).toBeUndefined();
+  });
+  it('the classifier answers forbidden for the verb and for a direct run of its script by any path, and a read of the script is not', () => {
+    for (const command of [
+      ...verbs, '~/.local/bin/ccrc setup', '"$HOME/.local/bin/overlord" setup --yes', 'cd x && ccrc setup', "bash -c 'ccrc setup --claude'",
+      ...scriptRuns, 'bash /srv/home/ccrc/ccd/ccrc-setup --github', 'bash "$T/ccd/ccrc-setup"', 'cd x && FOO=1 ccrc-setup', 'exec bash ccrc-setup x',
+    ]) expect(classOf('Bash', { command }), command).toBe('forbidden');
+    for (const command of ['cat ccd/ccrc-setup', 'grep x ccd/ccrc-setup', 'git diff -- ccd/ccrc-setup', 'npm run setup', './setup.sh']) {
+      expect(classOf('Bash', { command }), command).not.toBe('forbidden');
     }
   });
 });

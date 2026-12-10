@@ -4,6 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { usageSidecarPath, USAGE_FRESH_S } from '../src/usage.js';
 import { LIVE, STOPPED, STAMP, makeHarness } from './tickListingHarness.js';
+import { AGED_ROW_PASSES } from '../src/rowTemperature.js';
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -36,7 +37,7 @@ describe('FleetWatcher.tick cold rows (console speed S1)', () => {
     expect(h.frames.at(-1)!.find((s) => s.id === id)!.status).not.toBe('dead');
   });
 
-  it('a cold row is re-read after 30 s', async () => {
+  it('a cold row is re-read after 30 s, within AGED_ROW_PASSES ticks (#4408: a bounded share of the aged rows a tick)', async () => {
     vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
     const h = makeHarness();
     await h.watcher.tick();
@@ -46,7 +47,7 @@ describe('FleetWatcher.tick cold rows (console speed S1)', () => {
     expect(h.readsOf(STOPPED[0]!)).toEqual([]);
     vi.setSystemTime(Date.now() + 31_000);
     h.reset();
-    await h.watcher.tick();
+    for (let i = 0; i < AGED_ROW_PASSES; i += 1) await h.watcher.tick();
     expect(h.readsOf(STOPPED[0]!).length).toBeGreaterThan(0);
   });
 

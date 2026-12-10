@@ -18,12 +18,13 @@ const u = (why: string): { kind: 'unmeasured'; why: string } => ({ kind: 'unmeas
 // ── The dead push ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('readinessPushOf: the dead push\'s payload', () => {
-  it('with Restart: the title, the restart body, the home url, the tag, the one Restart action and the key of the row', () => {
+  it('with Restart: the title, the restart body, the settings url, the tag, the one Restart action and the key of the row', () => {
+    // Overlord wave 299: Restart is a control of Settings › The Overlord, so the push names that screen and opens it.
     expect(readinessPushOf(7, true)).toEqual({
       title: 'The Overlord has stopped',
-      body: 'Questions go to you as usual. Restart it from the Throne Room.',
+      body: 'Questions go to you as usual. Restart it in Settings › The Overlord.',
       tag: 'overlord-readiness',
-      url: '/',
+      url: '/settings/overlord',
       actions: [{ action: 'overlord-restart', title: 'Restart' }],
       dedupeKey: 'overlord-dead:7',
     });
@@ -40,12 +41,14 @@ describe('readinessPushOf: the dead push\'s payload', () => {
     });
   });
 
-  it('the dedupe key is per episode row, and the Restart action is the only thing withRestart changes besides the body', () => {
+  it('the dedupe key is per episode row, and the Restart action is the only thing withRestart changes besides the body and url', () => {
     expect(readinessPushOf(8, true).dedupeKey).toBe('overlord-dead:8');
     expect(readinessPushOf(8, true).dedupeKey).not.toBe(readinessPushOf(9, true).dedupeKey);
     const a = readinessPushOf(3, true); const b = readinessPushOf(3, false);
-    expect({ ...a, body: '', actions: [] }).toEqual({ ...b, body: '', actions: [] });
+    // Overlord wave 299: the url follows the body, to the screen that holds Restart or to the home.
+    expect({ ...a, body: '', url: '', actions: [] }).toEqual({ ...b, body: '', url: '', actions: [] });
     expect(a.body).not.toBe(b.body);
+    expect([a.url, b.url]).toEqual(['/settings/overlord', '/']);
   });
 });
 
