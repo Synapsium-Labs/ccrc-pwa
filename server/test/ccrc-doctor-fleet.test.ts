@@ -370,7 +370,11 @@ describe('ccrc doctor: fleet', () => {
     writeCcrcEnv(home, 'CCRC_HOST=not a host\nCCRC_PORT=99999999\n');
     const r = runDoctor(home);
     expect(r.stdout).toMatch(/^SKIP fleet: /m);
-    expect(r.stdout).not.toContain('99999999');
+    // The caddyfile check alone quotes a refused CCRC_PORT, in the artifacts check's words (wave 128, point 4; a value with a
+    // credential's shape is withheld there); no other line echoes it.
+    const caddy = /^WARN caddyfile: CCRC_PORT="99999999" is not a plain port number/;
+    expect(r.stdout).toMatch(new RegExp(caddy.source, 'm'));
+    expect(r.stdout.split('\n').filter((l) => !caddy.test(l)).join('\n')).not.toContain('99999999');
     expect(curlCalls(home)).toEqual([]);
   });
 
