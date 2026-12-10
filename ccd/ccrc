@@ -19739,13 +19739,12 @@ _slice_bytes() {
   fi
   [[ "$1" =~ ^([0-9]+)([KMGTPE]?)$ ]] || return 1
   case "${BASH_REMATCH[2]}" in '') sh=0 ;; K) sh=10 ;; M) sh=20 ;; G) sh=30 ;; T) sh=40 ;; P) sh=50 ;; *) sh=60 ;; esac
-  SLICE_BYTES=$(( BASH_REMATCH[1] << sh ))
+  SLICE_BYTES=$(( BASH_REMATCH[1] * 2 ** sh ))
 }
 # _slice_use — the session slice's memory in use, one of three answers, never folded: rc 0 with SLICE_USE the bytes, rc 0
 # with SLICE_USE `idle` (the slice is inactive: it counts as 0), or rc 1 with SLICE_USE_WHY, why it is unmeasured.
 _slice_use() {
-  local out st="" cur=""
-  SLICE_USE=""; SLICE_USE_WHY=""
+  local out st cur; SLICE_USE=""; SLICE_USE_WHY=""
   out="$(_plat_timeout 10 systemctl --user show 'app-claude\x2dsession.slice' -p ActiveState -p MemoryCurrent 2>/dev/null)" \
     || { SLICE_USE_WHY="systemctl --user show app-claude\\x2dsession.slice did not answer"; return 1; }
   st="$(sed -n 's/^ActiveState=//p' <<< "$out")"; cur="$(sed -n 's/^MemoryCurrent=//p' <<< "$out")"
@@ -19759,14 +19758,14 @@ _slice_use() {
 # _slice_step_down <dest> — after `_slice_limit` set SLICE_LIMIT from sized.env: keep <dest>'s installed MemoryMax in
 # its place when the new one is lower and the slice's use does not fit under it, WARNing with the key, from, to and why.
 _slice_step_down() {   # @anchor slice-step-down
-  local was nb why="" m
-  was="$(_slice_installed "$1" MemoryMax)" && _slice_bytes "$was" && [ "$SLICE_BYTES" -gt 0 ] || return 0
-  m="$SLICE_BYTES"; _slice_bytes "$SLICE_LIMIT" || return 0; nb="$SLICE_BYTES"; [ "$nb" -lt "$m" ] || return 0
-  m=$(( nb / 10 > 1 << 30 ? nb / 10 : 1 << 30 ))
-  if ! _slice_use; then why="the slice's memory use could not be read ($SLICE_USE_WHY)"
-  elif [ "$SLICE_USE" != idle ] && [ $(( SLICE_USE + m )) -gt "$nb" ]; then
-    why="the slice uses $(( SLICE_USE >> 20 ))M, and that plus a margin of $(( m >> 20 ))M (the larger of 1G and a tenth of the new cap) is above $SLICE_LIMIT"
-  else return 0; fi
+  local was nb m why=""
+  was="$(_slice_installed "$1" MemoryMax)" && [ "$was" != "$SLICE_LIMIT" ] || return 0
+  if _slice_bytes "$was" && m="$SLICE_BYTES" && _slice_bytes "$SLICE_LIMIT"; then
+    nb="$SLICE_BYTES"; [ "$nb" -lt "$m" ] || return 0; m=$(( nb / 10 > 1 << 30 ? nb / 10 : 1 << 30 ))
+    if ! _slice_use; then why="the slice's memory use could not be read ($SLICE_USE_WHY)"
+    elif [ "$SLICE_USE" = idle ] || [ $(( SLICE_USE + m )) -le "$nb" ]; then return 0
+    else why="the slice uses $(( SLICE_USE >> 20 ))M, and that plus a margin of $(( m >> 20 ))M (the larger of 1G and a tenth of the new cap) is above $SLICE_LIMIT"; fi
+  else why="a percentage could not be resolved (/proc/meminfo did not say MemTotal), so the two were not compared"; fi
   echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update moves it once the use fits" >&2
   SLICE_LIMIT="$was"
 }
