@@ -78,7 +78,9 @@ describe('the migration report and put back (D-8186)', () => {
     r.addIssue(1);
     const id = await r.applied([entry(1, 'finished', { pr: 'org-a/repo-a#12' })]);
     r.issues.get(U(101))!.title = 'Renamed by a person after the migration';
+    const from = r.asks.length;
     await putBack(r, id);
+    expect(r.asks.slice(from).filter((a) => a.op === 'issueOwned')).toEqual([]);   // not even read
     expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate')).toEqual([]);
     expect(r.issues.get(U(101))!.title).toBe('Renamed by a person after the migration');
     expect(r.plan.movesOf(id).every((m) => m.revertedAt !== null)).toBe(true);
