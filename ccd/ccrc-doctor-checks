@@ -2344,9 +2344,9 @@ _check_caddy() {
 # symlink and mtimes compare without either file being readable.
 _check_caddyfile() {
   local sys="${CCRC_CADDY_SYSTEM_FILE:-}"
-  if [ -z "${CCRC_EXPOSURE_FILE:-}" ] || [ -z "${CCRC_CADDYFILE:-}" ] || [ -z "$sys" ]; then
+  if [ -z "${CCRC_EXPOSURE_FILE:-}" ] || [ -z "${CCRC_CADDYFILE:-}" ] || [ -z "$sys" ] || ! declare -F _exp_cport_served >/dev/null 2>&1; then
     _dr_fail caddyfile "ccrc's own exposure constants are not loaded, so the Caddyfile caddy actually reads was never compared with the one ccrc generates" \
-      "this is a bug in ccrc, not a fact about your box — _check_caddyfile reads CCRC_EXPOSURE_FILE and CCRC_CADDYFILE, both declared once in ccrc itself, and this check table was sourced by something that is not ccrc"
+      "this is a bug in ccrc, not a fact about your box — _check_caddyfile reads CCRC_EXPOSURE_FILE and CCRC_CADDYFILE and calls _exp_cport_served, all declared once in ccrc itself, and this check table was sourced by something that is not ccrc"
     return 1
   fi
   if [ ! -e "$CCRC_EXPOSURE_FILE" ]; then

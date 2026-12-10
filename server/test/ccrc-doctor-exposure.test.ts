@@ -351,7 +351,17 @@ describe('ccrc doctor: caddyfile', () => {
     expect(warnLine(r.stdout), r.stdout).toContain(says);
     expect(warnLine(r.stdout)).toContain('may proxy to a port the server does not listen on (whether caddy loaded that line was not measured)');
     expect(remedyFor(r.stdout, 'caddyfile')).toContain('install -m 0644');
+    // The refused value's remedy is the artifacts check's own; the undecided line's is the reader's.
+    expect(remedyFor(r.stdout, 'caddyfile')).toContain(says.startsWith('names') ? 'restart' : 'as digits only (1 to 65535, no leading zero), or remove the line for 7788');
     expect(r.stdout).not.toMatch(/^(PASS|FAIL) caddyfile: /m);
+  });
+
+  it('WARNs when the exposure file names CCRC_PORT, with the remedy that moves the line to ccrc.env', () => {
+    const home = healthy('ccrc-doctor-caddyfile-portexp-');
+    appendFileSync(join(home, '.ccrc', 'exposure.env'), 'CCRC_PORT=7790\n');
+    const r = runDoctor(home);
+    expect(warnLine(r.stdout), r.stdout).toContain('names CCRC_PORT, and every ccrc expose write rewrites that file without it');
+    expect(remedyFor(r.stdout, 'caddyfile')).toMatch(/move the CCRC_PORT line to .*\/\.ccrc\/ccrc\.env, after checking what CCRC_PORT that file already names: keep one line there/);
   });
 
   it.each([['a plain port', 'CCRC_PORT=7790\n'], ['no port line', ''], ['a port with a blank systemd trims', 'CCRC_PORT=7790 \n']])(
