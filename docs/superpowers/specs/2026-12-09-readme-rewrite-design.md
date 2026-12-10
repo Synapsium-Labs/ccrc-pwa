@@ -1,6 +1,6 @@
 # A short README, and the manual moved beside it
 
-**Spec** · 2026-12-09 · Status: Approved 2026-12-09 · Owner: the project owner · Linear: none · Related: `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`
+**Spec** · 2026-12-09 · Status: Approved 2026-12-09, shipped 2026-12-10 (#4648, #4674) · Owner: the project owner · Linear: none · Related: `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`
 
 ## In short
 
@@ -234,6 +234,19 @@ Each claim's footing, so a reviewer can check it:
 | Claims, shadow, self-undoing releases, no telemetry, doctor | Sourced: manual feature table and "Privacy" |
 | "We found no other tool that …" | Judgement, from the owner's review of comparable tools, 2026-12-08 |
 
+### 3.1 What shipped, where it differs from the draft
+
+The README that landed in #4674 tightens the draft in five places. Each one follows an owner ruling or a guard in
+the suite. None of them adds a claim.
+
+| Draft | Shipped | Why |
+|---|---|---|
+| Badge words in brackets | Real badges: AGPL-3.0, self-hosted, telemetry none, installable app | The draft's words, as images |
+| "Work stays on the right account. Put a project …" | Opens with "Each account you sign in with is a lane." | So the lane-swap bullet has its word defined; the endpoints bullet is not called lanes |
+| The comparison's three clauses | "…puts every wave of a plan past an independent reviewer." only | Owner: the comparison is its first clause alone |
+| "(Formerly ccrc: the old command names still work.)" | "Overlord was called ccrc until 2026-12." and the guard's old-names sentence verbatim | The command-name guard asks for that sentence wherever a new command name appears (D-9521) |
+| Manual: `gh attestation verify --repo …` | Adds: for a release cut before the 2026-12-07 rename, use `--owner Synapsium-Labs` | A pre-rename release's certificate does not name the new repository, and the manual names no old address |
+
 ## 4. Decisions
 
 The owner ruled D1, D2 and D8 on 2026-12-09 and approved the spec with D3 to D7 as written the same day.
@@ -248,6 +261,10 @@ The owner ruled D1, D2 and D8 on 2026-12-09 and approved the spec with D3 to D7 
 | D6 | Naming other products in the README | Name them; the dated "we found no other tool" form | The dated form only, with no product named. The README is a front page for the code, not a comparison | Agreed |
 | D7 | The old address in code | Fix it here; a separate change | Separate: it changes every box's update path, and the redirect holds today | Agreed |
 | D8 | How a move between accounts is told | Leave it out; tell it as accounts; tell it as lanes | As a swap to another lane, chosen by the person. The automatic switch at a limit stays out. The manual and `CLAUDE.md` keep their engineering description | Ruled |
+
+```promise-delta
+none - a documentation change: the README is rewritten and the manual moved beside it, and no Promise capability or scenario changes
+```
 
 ## 5. Where things stand
 
@@ -265,6 +282,7 @@ The owner ruled D1, D2 and D8 on 2026-12-09 and approved the spec with D3 to D7 
 - The repository description: "Overlord: built for agentic work that takes days, weeks or months. Self-hosted, and
   you drive Claude Code from your phone." (owner, 2026-12-09; set the same day).
 - The draft README in §3, and D3 to D7 (owner, 2026-12-09).
+- Shipped: the move in #4648 and the rewrite in #4674 (2026-12-10), as §3.1 records.
 
 ### Waiting on you
 
@@ -272,6 +290,7 @@ The owner ruled D1, D2 and D8 on 2026-12-09 and approved the spec with D3 to D7 
 
 ### Later
 
+- The front-page test's carried gaps and the comments that still say "the README" for text now in the manual: #4694.
 - Splitting the manual into topic pages under `docs/manual/`, once the move has settled.
 - Screenshots or a short clip on the front page, after the one-command install lands.
 - Point `CCRC_RELEASE_REPO` (`ccd/ccrc`, `install.sh`) and the release checks at the new name, as its own change, so
