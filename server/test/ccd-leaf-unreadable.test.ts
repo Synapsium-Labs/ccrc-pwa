@@ -3,8 +3,10 @@
 // stopped `unmeasured` ("could not read all of"), so the root stayed for ever. Two halves:
 // - `_ws_leaf_remove` UNLOCKS the directories under its leaf that this uid owns (`u+rx`, owner bits only, never a
 //   file) after its identity checks and before its checkout question, so the question sees the whole leaf;
-// - the collector's audit reads such a directory as OPAQUE (`_WS_WALK_OPAQUE`): its own entry and ctime count, nothing
-//   under it is walked and nothing is changed, and the removal helper asks again with full sight in the slot.
+// - the collector's audit reads such a directory as OPAQUE (`_WS_WALK_OPAQUE`) when this uid cannot SEARCH it: its own
+//   entry and ctime count, nothing under it is walked and nothing is changed, and the removal helper asks again with full
+//   sight in the slot. One it can search but not list stays unmeasured: a writer can still reach a name under it, and a
+//   change there would never reach the opaque directory's own ctime, so the idle walk could not see it (D-TBD-trc-opaque-search).
 // A directory another uid owns is never unlocked and stays unmeasured, as before. FIXTURE HOME only.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -131,11 +133,22 @@ describe('the collector’s opaque read (`_WS_WALK_OPAQUE`)', () => {
     expect(ask(leafOf(), '_WS_WALK_OPAQUE=1').rc).toBe('1');
   }, 60_000);
 
+  it.skipIf(ROOT_USER)('a directory this uid can search but not list is not opaque: the question stays unmeasured', () => {
+    // A name under it is still reachable, so what stands there was never seen (D-TBD-trc-opaque-search).
+    const listless = path.join(leafOf(), 'listless');
+    fs.mkdirSync(path.join(listless, 'inner'), { recursive: true });
+    fs.chmodSync(listless, 0o300);
+    const a = ask(leafOf(), '_WS_WALK_OPAQUE=1');
+    expect(a.rc, a.why).toBe('2');
+    expect(a.why).toContain('could not read all of');
+    expect(modeOf(listless), 'nothing was changed').toBe('300');
+  }, 60_000);
+
   it('only a directory this uid owns is opaque: the walks name the uid', () => {
     fs.mkdirSync(leafOf(), { recursive: true });
     ask(leafOf(), `${recordFinds('-name .git')} _WS_WALK_OPAQUE=1`);
     expect(finds()).toHaveLength(1);
-    expect(finds()[0]).toContain(`-mindepth 1 -type d -user ${UID} ! -perm -u=rx -prune -o -name .git -print0`);
+    expect(finds()[0]).toContain(`-mindepth 1 -type d -user ${UID} ! -perm -u=x -prune -o -name .git -print0`);
   }, 60_000);
 });
 
@@ -153,11 +166,20 @@ describe.skipIf(!LINUX)('the collector’s idle walk reads an unreadable directo
     expect(modeOf(locked)).toBe('0');
   }, 60_000);
 
+  it.skipIf(ROOT_USER)('a directory this uid can search but not list is not opaque: a write under it would be unseen, so unreadable', () => {
+    // `echo > listless/inner/f` needs search alone and stamps no ctime on `listless` (D-TBD-trc-opaque-search).
+    const listless = path.join(leafOf(), 'listless');
+    fs.mkdirSync(path.join(listless, 'inner'), { recursive: true });
+    fs.chmodSync(listless, 0o100);
+    expect(walk(leafOf(), '_WS_WALK_OPAQUE=1')).toMatchObject({ rc: '2', why: 'unreadable' });
+    expect(modeOf(listless)).toBe('100');
+  }, 60_000);
+
   it('the walk names the uid', () => {
     fs.mkdirSync(leafOf(), { recursive: true });
     walk(leafOf(), `${recordFinds('%C@')} _WS_WALK_OPAQUE=1`);
     expect(finds()).toHaveLength(1);
-    expect(finds()[0]).toContain(`-xdev -type d -user ${UID} ! -perm -u=rx -prune -printf %C@\\n -o -printf %C@\\n`);
+    expect(finds()[0]).toContain(`-xdev -type d -user ${UID} ! -perm -u=x -prune -printf %C@\\n -o -printf %C@\\n`);
   }, 60_000);
 });
 
@@ -187,7 +209,7 @@ describe.skipIf(!LINUX || ROOT_USER)('the collector takes a root holding an unre
     const o = makeOrphan(h);
     const locked = lockIn(o.leaf);
     const token = collectToken(h);
-    fs.chmodSync(locked, 0o100);
+    fs.chmodSync(locked, 0o400);   // still unsearchable, so still opaque: only its ctime moved
     const v = collectVerb(h, token);
     expect(docOf(v.stdout)['refused'], v.stdout + v.stderr).toBe('state-changed');
     expect(fs.existsSync(path.join(o.leaf, 'locked')), 'nothing moved').toBe(true);
