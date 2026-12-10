@@ -20,7 +20,7 @@ import {
   type BindingKind, type BindingState, type InboundState, type CheckpointEvidence, type CheckpointKind, type CheckpointState, type EpicState,
   type PhaseRefKind, type PlanEndOutcome, type TicketDoneEvidence, type TicketKind, type TicketSource, type TicketState,
   MIGRATION_PLAN_BY, type IssueSnapshot, type MapBody, type MigrationState, type MigrationWaitingWhy,
-  AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, type AutoTicketChoice, type AutoTicketOverride, fleetTicketKey,
+  AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, type AutoTicketChoice, type AutoTicketOverride, fleetTicketKey, type TicketDoneMode,
   type MigrationStarter, type MigrationView, type RolloutChoice, type RolloutShareWord,
 } from '../../../shared/plan.js';
 import { AUTO_TICKET_PREFIX, autoTicketKey, ccrcIssueIds, epicAdmitsRun, epicIsDone, fitInboundText } from './planPolicy.js';
@@ -124,6 +124,8 @@ export interface HierarchySettingsBody {
   initiatives: 'on' | 'off'; linearOwner: string | null; ownsTeam: boolean;
   /** D-9205: the project's automatic-ticket override. Absent on a write keeps the stored value; a read always carries it. */
   autoTickets?: AutoTicketOverride;
+  /** D-9537: what a done ticket's issue is sent. Absent on a write keeps the stored value; a read always carries it. */
+  ticketDone?: TicketDoneMode;
 }
 
 // ── Row readers ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -753,12 +755,14 @@ export function dueKeyOfBinding(db: DatabaseSync, bindingId: number): string | n
 
 /** A stored override word: NULL and any unknown word read `default` (D-9205). */
 const overrideOf = (v: unknown): AutoTicketOverride => (AUTO_TICKET_OVERRIDES as readonly unknown[]).includes(v) ? v as AutoTicketOverride : 'default';
+/** D-9537: a stored `ticketDone` word: only `leave` opts out, so NULL and any unknown word read `close`, today's behaviour. */
+const ticketDoneOf = (v: unknown): TicketDoneMode => (v === 'leave' ? 'leave' : 'close');
 
-export function hierarchySettingsOf(db: DatabaseSync, project: string): HierarchySettingsBody & { autoTickets: AutoTicketOverride } {
-  const r = db.prepare('SELECT initiatives, linearOwner, ownsTeam, autoTickets FROM project_linking WHERE project = ?').get(project) as Raw | undefined;
+export function hierarchySettingsOf(db: DatabaseSync, project: string): HierarchySettingsBody & { autoTickets: AutoTicketOverride; ticketDone: TicketDoneMode } {
+  const r = db.prepare('SELECT initiatives, linearOwner, ownsTeam, autoTickets, ticketDone FROM project_linking WHERE project = ?').get(project) as Raw | undefined;
   return {
     initiatives: r?.initiatives === 'off' ? 'off' : 'on', linearOwner: (r?.linearOwner as string | null | undefined) ?? null, ownsTeam: r?.ownsTeam === 1,
-    autoTickets: overrideOf(r?.autoTickets),
+    autoTickets: overrideOf(r?.autoTickets), ticketDone: ticketDoneOf(r?.ticketDone),
   };
 }
 
@@ -857,6 +861,10 @@ export function setHierarchySettings(db: DatabaseSync, project: string, s: Hiera
     if (s.autoTickets !== undefined) {
       db.prepare('UPDATE project_linking SET autoTickets = ? WHERE project = ?').run(s.autoTickets === 'default' ? null : s.autoTickets, project);
     }
+    // D-9537: the same rule; `close`, the default, stores NULL.
+    if (s.ticketDone !== undefined) {
+      db.prepare('UPDATE project_linking SET ticketDone = ? WHERE project = ?').run(s.ticketDone === 'close' ? null : s.ticketDone, project);
+    }
     if (s.ownsTeam) {
       db.prepare(
         'UPDATE project_linking SET ownsTeam = 0 WHERE project <> ? AND ownsTeam = 1 AND teamKey IS NOT NULL '
@@ -881,16 +889,16 @@ export function setLinearOwnerForAll(db: DatabaseSync, linearOwner: string): num
 }
 
 /** Every project the hierarchy settings can name: each `project_linking` row and each programme's home, with its settings. */
-export interface HierarchyProjectFacts { project: string; teamKey: string | null; initiatives: 'on' | 'off'; linearOwner: string | null; ownsTeam: boolean; /** D-9205: the project's automatic-ticket override; NULL and unknown words read `default`; absent reads `default` too (`hierarchyProjectsOf` always fills it). */ autoTickets?: AutoTicketOverride; /** The `project_linking` row's insertion order: the first project that set a team key. Null for a project with no row. */ order: number | null; /** D-8808: the workspace id the row's key resolves in. Absent reads as null (`hierarchyProjectsOf` always fills it; `teamOwnerProject` folds both). */ workspaceId?: string | null }
+export interface HierarchyProjectFacts { project: string; teamKey: string | null; initiatives: 'on' | 'off'; linearOwner: string | null; ownsTeam: boolean; /** D-9205: the project's automatic-ticket override; NULL and unknown words read `default`; absent reads `default` too (`hierarchyProjectsOf` always fills it). */ autoTickets?: AutoTicketOverride; /** D-9537: what a done ticket's issue is sent; absent reads `close`. */ ticketDone?: TicketDoneMode; /** The `project_linking` row's insertion order: the first project that set a team key. Null for a project with no row. */ order: number | null; /** D-8808: the workspace id the row's key resolves in. Absent reads as null (`hierarchyProjectsOf` always fills it; `teamOwnerProject` folds both). */ workspaceId?: string | null }
 export function hierarchyProjectsOf(db: DatabaseSync): HierarchyProjectFacts[] {
   const rows = db.prepare(
-    'SELECT project, teamKey, initiatives, linearOwner, ownsTeam, rowid AS ord, teamWorkspace, autoTickets FROM project_linking '
-    + 'UNION ALL SELECT homeProject, NULL, \'on\', NULL, 0, NULL, NULL, NULL FROM programs WHERE homeProject IS NOT NULL '
+    'SELECT project, teamKey, initiatives, linearOwner, ownsTeam, rowid AS ord, teamWorkspace, autoTickets, ticketDone FROM project_linking '
+    + 'UNION ALL SELECT homeProject, NULL, \'on\', NULL, 0, NULL, NULL, NULL, NULL FROM programs WHERE homeProject IS NOT NULL '
     + 'AND homeProject NOT IN (SELECT project FROM project_linking) GROUP BY homeProject ORDER BY 1',
   ).all() as unknown as Raw[];
   return rows.map((r) => ({
     project: r.project as string, teamKey: (r.teamKey as string | null) ?? null, initiatives: r.initiatives === 'off' ? 'off' as const : 'on' as const,
-    linearOwner: (r.linearOwner as string | null) ?? null, ownsTeam: r.ownsTeam === 1, autoTickets: overrideOf(r.autoTickets),
+    linearOwner: (r.linearOwner as string | null) ?? null, ownsTeam: r.ownsTeam === 1, autoTickets: overrideOf(r.autoTickets), ticketDone: ticketDoneOf(r.ticketDone),
     order: (r.ord as number | null) ?? null, workspaceId: (r.teamWorkspace as string | null) ?? null,
   }));
 }
@@ -1250,6 +1258,13 @@ export function upkeepTicketByIdentifier(db: DatabaseSync, workspaceId: string |
 export function boundLinearIdsOf(db: DatabaseSync, workspaceId: string): string[] {
   return (db.prepare("SELECT DISTINCT linearId FROM linear_bindings WHERE workspaceId = ? AND linearId IS NOT NULL AND state <> 'retired' ORDER BY linearId").all(workspaceId) as Raw[])
     .map((r) => r.linearId as string);
+}
+/** D-9537: the Linear ids of the finished issues a migration of this workspace closed with their state left (`stateLeft` on an
+ *  applied move row not put back): mapped work that stays open, so neither inbound nor mappable again. */
+export function finishedLeftIdsOf(db: DatabaseSync, workspaceId: string): string[] {
+  return (db.prepare(`SELECT DISTINCT mv.linearId FROM linear_migration_moves mv JOIN linear_migrations m ON m.id = mv.migrationId
+    WHERE m.workspaceId = ? AND mv.linearId IS NOT NULL AND mv.appliedAt IS NOT NULL AND mv.revertedAt IS NULL
+      AND json_extract(mv.after, '$.stateLeft') = 1 ORDER BY mv.linearId`).all(workspaceId) as Raw[]).map((r) => r.linearId as string);
 }
 /** The projects that have an Upkeep epic, in order: the sweeps that walk every programme walk these keys too. */
 export function upkeepProjectsOf(db: DatabaseSync): string[] {
@@ -1710,7 +1725,7 @@ const PORT_FUNCTIONS = {
   setDriftSince, setDriftItem, upsertInbound, inboundOf, setInboundState, retireInboundInTx, retireInbound, inboundByState, inboundWaiting, streaksOf, setStreak,
   settledProbes, addSettledProbe, clearSettledProbes, bindingByLinearId, bindingsInWorkspace, dueKeyOfBinding, managedSince,
   upkeepEpicOf, upkeepPlanOf, ensureUpkeepEpicInTx, inboundTicketInTx, adoptIssueBindingInTx, moveTicketToProgrammeInTx, inboundByIdentifier, handedInboundByIdentifier,
-  upkeepTicketByIdentifier, setInboundNote, inboundNoteOf, clearInboundNote, placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, boundLinearIdsOf, upkeepProjectsOf, inTransaction,
+  upkeepTicketByIdentifier, setInboundNote, inboundNoteOf, clearInboundNote, placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, boundLinearIdsOf, finishedLeftIdsOf, upkeepProjectsOf, inTransaction,
   migrationById, migrationsOf, insertMigration, setMigration, insertMove, movesOf, setMove, adoptIssueAsTicketInTx, declareMapStructure,
   rolloutSetting, setRolloutChoice, adoptRolloutPilot, recordRolloutSummaryInTx, recordRolloutCompleteInTx, teamSharesOf, writeTeamShare,
   setPlanRequired, dropPutBack, migratingLocals, setAsideAdopted, setAsideAdoptedInTx,

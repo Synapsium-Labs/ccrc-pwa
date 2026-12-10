@@ -40,7 +40,7 @@ const directory = {
 
 function snap(o: { epic?: Partial<EpicRow>; cps?: CheckpointRow[]; tickets?: TicketRow[]; bindings?: BindingRow[]; mode?: 'public' | 'private' | 'unknown';
   initiatives?: 'on' | 'off'; wsInitiatives?: 'on' | 'off' | 'unknown'; dir?: typeof directory | null; teamKey?: string | null; end?: ProgrammeSnapshot['program']['end'];
-  extraProjects?: SyncSnapshot['projects'] } = {}): ProgrammeSnapshot {
+  extraProjects?: SyncSnapshot['projects']; ticketDone?: 'close' | 'leave' } = {}): ProgrammeSnapshot {
   const plan: StoredPlan = {
     program: 'prog', planBy: null, required: true,
     epics: [{ ...epic(o.epic), checkpoints: o.cps ?? [], tickets: o.tickets ?? [] }],
@@ -49,7 +49,8 @@ function snap(o: { epic?: Partial<EpicRow>; cps?: CheckpointRow[]; tickets?: Tic
     program: { slug: 'prog', rowid: 7, title: 'The programme', end: o.end ?? null, inShort: 'Short words', doneWhen: [{ text: 'It works', proved: false }] },
     plan, bindings: o.bindings ?? [],
     workspaces: [{ workspaceId: WS, initiatives: o.wsInitiatives ?? 'on', directory: o.dir === undefined ? directory : o.dir, teams: [{ id: TEAM, key: 'AAA' }, { id: U(3), key: 'KEY' }] }],
-    projects: [{ project: 'proj-a', teamKey: o.teamKey === undefined ? 'AAA' : o.teamKey, workspaceId: WS, mode: o.mode ?? 'private', initiatives: o.initiatives ?? 'on' },
+    projects: [{ project: 'proj-a', teamKey: o.teamKey === undefined ? 'AAA' : o.teamKey, workspaceId: WS, mode: o.mode ?? 'private', initiatives: o.initiatives ?? 'on',
+      ...(o.ticketDone === undefined ? {} : { ticketDone: o.ticketDone }) },
       ...(o.extraProjects ?? [])],
     privateTrackerKeys: [],
   };
@@ -217,6 +218,43 @@ describe('planSyncSteps rulings (D-8182)', () => {
   });
 });
 
+describe("D-9537: a project's ticketDone decides what a done ticket's issue is sent", () => {
+  const doneBound = (ticketDone?: 'close' | 'leave') => planSyncSteps(snapBound({
+    tickets: [tk({ state: 'done' })], ...(ticketDone === undefined ? {} : { ticketDone }),
+  }, [bind({ localKind: 'ticket', localId: 1, identifier: 'AAA-1' })])).steps.find((x) => x.kind === 'update' && x.op === 'issueUpdate');
+  it('absent and close: the update sends the completed state, as before', () => {
+    for (const mode of [undefined, 'close'] as const) {
+      const u = doneBound(mode);
+      expect(u).toMatchObject({ input: { stateId: U(23) }, stateType: 'completed' });
+      expect(u?.kind === 'update' && u.fields).toContain('state');
+    }
+  });
+  it('leave: the update sends no state, and its issue read is asked with the state not owned', () => {
+    const u = doneBound('leave');
+    if (u?.kind !== 'update') throw new Error('no issue update');
+    expect(u.input).not.toHaveProperty('stateId');
+    expect(u.fields).not.toContain('state');
+    expect(u.stateType).toBeUndefined();
+    expect(u.stateOwned).toBe(false);
+  });
+  it('leave: the drift pass owns no state of a done ticket, so a Linear state set by the project is never put back', () => {
+    const d = planSyncSteps(snapBound({ tickets: [tk({ state: 'done' })], ticketDone: 'leave' }, [bind({ localKind: 'ticket', localId: 1 })]));
+    const owned = d.owned.find((o) => o.local.kind === 'ticket');
+    expect(owned?.owned).toHaveProperty('title');
+    expect(owned?.owned['stateType']).toBeUndefined();
+  });
+  it('leave: a done ticket never created is created in the started state, never completed', () => {
+    const c = planSyncSteps(snapBound({ tickets: [tk({ state: 'done' })], ticketDone: 'leave' })).steps.find((x) => x.kind === 'create' && x.op === 'issueCreate');
+    expect(c).toMatchObject({ input: { stateId: U(22) } });
+  });
+  it('leave: a dropped ticket is still canceled, and an open one still sent its state', () => {
+    const steps = planSyncSteps(snapBound({ tickets: [tk({ state: 'dropped', droppedWhy: 'no' }), tk({ id: 2, key: 't2', state: 'started' })], ticketDone: 'leave' },
+      [bind({ localKind: 'ticket', localId: 1 }), bind({ localKind: 'ticket', localId: 2 })])).steps;
+    const ups = steps.filter((x) => x.kind === 'update' && x.op === 'issueUpdate');
+    expect(ups.map((x) => x.kind === 'update' && x.stateType)).toEqual(['canceled', 'started']);
+  });
+});
+
 describe('D-9131: a create waits for the project as it was last written (L1)', () => {
   const BBB = U(2);
   /** The epic's project as a first create wrote it while its key read `key`, bound with that team: what Linear holds. */
@@ -325,6 +363,16 @@ describe('final-review rulings: the pure verdicts (D-8182)', () => {
   ];
   it.each(READS)('issueReadVerdict: $name', (row) => {
     expect(issueReadVerdict({ ...issue, ...row.over }, step)).toBe(row.verdict);
+  });
+  // D-9537: a done ticket on a `leave` project owns no state, so whatever state the issue reads never decides the verdict.
+  const LEAVE_READS: { name: string; over: Record<string, unknown>; verdict: 'same' | 'state-held' | 'send' }[] = [
+    { name: 'any state, everything else planned', over: { stateType: 'completed' }, verdict: 'same' },
+    { name: 'any state, the title differs', over: { stateType: 'unstarted', title: 'Edited' }, verdict: 'state-held' },
+    { name: 'any state, another team (a move)', over: { stateType: 'completed', teamKey: 'CCC' }, verdict: 'send' },
+  ];
+  it.each(LEAVE_READS)('issueReadVerdict, the state not owned: $name', (row) => {
+    const { stateType: _s, ...rest } = step;
+    expect(issueReadVerdict({ ...issue, ...row.over }, { ...rest, stateOwned: false })).toBe(row.verdict);
   });
 
   const failed = (o: Partial<BindingRow> = {}): BindingRow => bind({ localKind: 'epic', localId: 1, state: 'failed', failedAt: 1_000, failedInputs: 'in-1', ...o });
