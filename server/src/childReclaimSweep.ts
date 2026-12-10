@@ -1802,11 +1802,36 @@ const LEAF_TMP_COLLECTOR = 'Overlord’s temp-root collector removes the temp ro
   + 'the collector is switched on, the fleet box’s ccd can collect and cleanup is not paused, and only if Overlord recorded '
   + 'handing that directory out; until then, or if the collector lists it for you, a person removes it once nothing '
   + 'still uses it. The temp root leaves this line once it is collected.';
+/** THE ROW'S OWN TEMP ROOT, BY NAME (temp-root cleanup spec 2026-12-02 §5.1), the server's one composer of it and the
+ *  twin of ccd's `_ws_tmproot_of`: the flat `<id>` when no incarnation is named (`null`: a row made before incarnations,
+ *  or a line from an older ccd), `<id>+<inc>` for an `<inc>` of 4 base36 characters, and `null` for any other text
+ *  (ccd's `unminted`, its `-`, a torn or edited value), which names no root: nothing is composed from it. */
+export function childTmpRootName(id: string, inc: string | null): string | null {
+  if (inc === null) return id;
+  return /^[0-9a-z]{4}$/.test(inc) ? `${id}+${inc}` : null;
+}
+
+/** `$REG/<id>.tmpinc` as the registry reads it (`registry.ts#tmpIncOf`): its text less trailing newlines (`unminted` and a
+ *  torn value included), or `unreadable`. Declared here, beside the composer that judges the text. */
+export type TmpIncRead = { readonly kind: 'read'; readonly text: string } | { readonly kind: 'unreadable' };
+
+/** The temp root a kept-leaf source row speaks of, by `childTmpRootName`. A line cut to fit has no `meas`: the flat root. */
+const leafTmpName = (r: Pick<ChildReclaimLeafSourceRow, 'sessionId' | 'meas'>): string | null =>
+  childTmpRootName(r.sessionId, r.meas?.tmpInc ?? null);
+
+/** The ids whose ends the kept-leaf read asks for (`CoordStore.lifecycleLeafEndsFor`): each row's id, whose `create`
+ *  ends the item, and its temp root's name, under which ccd journals that root's `collect`. Unique, in row order. */
+export const childReclaimLeafEndIds = (rows: readonly ChildReclaimLeafSourceRow[]): string[] =>
+  [...new Set(rows.flatMap((r) => [r.sessionId, ...((n) => (n === null ? [] : [n]))(leafTmpName(r))]))];
+
+/** A kept temp root as a sentence names it: `~/.cc-tmp/<name>`, or, when ccd could not name it, where it lies. */
+const leafTmpPlace = (name: string | null): string => (name === null ? 'under ~/.cc-tmp, which ccd could not name,' : `~/.cc-tmp/${name}`);
+
 /** What a temp-root half adds when a later `collect` found nothing at its leaf (`meas.leaf` `absent`; path-identity
  *  spec §3.4): the collector removed nothing and dropped the witness, so the line stays to the horizon, and the place
  *  a missing mount would hide the leaf is named. */
-export const childReclaimLeafFoundNothing = (sessionId: string): string =>
-  `The collector found nothing at ~/.cc-tmp/${sessionId} and dropped its witness; if ~/.cc-tmp is a mount, check that it is mounted.`;
+export const childReclaimLeafFoundNothing = (tmpName: string): string =>
+  `The collector found nothing at ~/.cc-tmp/${tmpName} and dropped its witness; if ~/.cc-tmp is a mount, check that it is mounted.`;
 /** The clips half's own clause: the sentence below quotes it, and so does a winning item's second clause. */
 const leafClipsPart = (sessionId: string, word: LeafKeptWord): string =>
   `its clips directory ~/.cc-clips/${sessionId} (${word}: ${LEAF_PHRASE[word]})`;
@@ -1818,12 +1843,13 @@ const leafClipsPart = (sessionId: string, word: LeafKeptWord): string =>
  *  temp root (`tmpFoundNothing`), its clause comes before the horizon, in either arm (path-identity spec §3.4). */
 export function childReclaimLeafKeptSentence(
   sessionId: string, clips: ChildReclaimMirrorLeaf, tmp: ChildReclaimMirrorLeaf | 'collected',
-  detail: string | null, tmpFoundNothing: boolean,
+  detail: string | null, tmpFoundNothing: boolean, tmpName: string | null = sessionId,
 ): string {
-  const foundNothing = tmpFoundNothing ? ` ${childReclaimLeafFoundNothing(sessionId)}` : '';
+  // `tmpName` is the temp root's name (`childTmpRootName`); a found-nothing clause needs one, because only a named root is collected.
+  const foundNothing = tmpFoundNothing && tmpName !== null ? ` ${childReclaimLeafFoundNothing(tmpName)}` : '';
   if (clips.kind === 'truncated') {
     const where = tmp === 'collected'
-      ? `~/.cc-clips/${sessionId}` : `~/.cc-clips/${sessionId} and ~/.cc-tmp/${sessionId}`;
+      ? `~/.cc-clips/${sessionId}` : `~/.cc-clips/${sessionId} and ${leafTmpPlace(tmpName)}`;
     return 'The reclaim of this child completed, but the journal line ccd wrote for it was cut to fit, so whether '
       + 'its clips directory or its temp root was kept is not known; '
       + (detail !== null && childReclaimDetailText(detail) !== ''
@@ -1834,7 +1860,7 @@ export function childReclaimLeafKeptSentence(
   const tmpWord = tmp !== 'collected' && tmp.kind === 'kept' ? tmp.word : null;
   const parts = [
     ...(clips.kind === 'kept' ? [leafClipsPart(sessionId, clips.word)] : []),
-    ...(tmpWord === null ? [] : [`its temp root ~/.cc-tmp/${sessionId} (${tmpWord}: ${LEAF_PHRASE[tmpWord]})`]),
+    ...(tmpWord === null ? [] : [`its temp root ${leafTmpPlace(tmpName)} (${tmpWord}: ${LEAF_PHRASE[tmpWord]})`]),
   ];
   return `The reclaim of this child completed, but ccd kept ${parts.join(' and ')}. What was kept stays on disk.`
     + (clips.kind === 'kept' ? ` ${LEAF_CLIPS_STAYS}` : '')
@@ -1898,12 +1924,16 @@ export function childReclaimLeafKept(i: {
   }
   const out: ChildReclaimLeafKept[] = [];
   for (const r of latest.values()) {
-    const after = (i.ends.get(r.sessionId) ?? []).filter((e) => e.id > r.id && !(e.at !== null && e.at < r.at));
-    if (after.some((e) => e.act === LEAF_END_CREATE && e.at !== null && e.at <= i.nowMs)) continue;
+    const follows = (k: string | null): readonly ChildReclaimLeafEndRow[] =>
+      (k === null ? [] : i.ends.get(k) ?? []).filter((e) => e.id > r.id && !(e.at !== null && e.at < r.at));
+    if (follows(r.sessionId).some((e) => e.act === LEAF_END_CREATE && e.at !== null && e.at <= i.nowMs)) continue;
+    // The temp-root half ends on a collection of ITS root (temp-root cleanup spec 2026-12-02 §5.1), which ccd journals
+    // under the root's name: `<id>` for a flat root, `<id>+<inc>` for an incarnation's.
+    const tmpName = leafTmpName(r);
     // MONOTONE (path-identity spec §3.4): any later row that ends the temp-root half ends it, whatever its place among
     // the others; otherwise any `absent` adds the clause. Never "the latest wins": a later unread row cannot re-open
     // an ended line, and an earlier end still ends.
-    const reads = after.flatMap((e) => (e.act === LEAF_END_COLLECT ? [e.leaf] : []));
+    const reads = follows(tmpName).flatMap((e) => (e.act === LEAF_END_COLLECT ? [e.leaf] : []));
     const ends = (x: ChildReclaimLeafEndRead): boolean => (x.kind === 'word' && x.word === 'removed') || x.kind === 'keyless';
     const collected = reads.some(ends);
     const clips = childReclaimMirrorLeaf(r, 'clipsKept');
@@ -1916,7 +1946,7 @@ export function childReclaimLeafKept(i: {
       : clips.kind === 'truncated' ? `whether its clips directory ~/.cc-clips/${r.sessionId} was kept is not known` : null;
     out.push({
       item: { kind: 'leaf-kept', sessionId: r.sessionId, runId: leafRunOf(r.meas?.childOf ?? null),
-        sentence: childReclaimLeafKeptSentence(r.sessionId, clips, tmp, r.detail, foundNothing), at: r.at },
+        sentence: childReclaimLeafKeptSentence(r.sessionId, clips, tmp, r.detail, foundNothing, tmpName), at: r.at },
       source: r.id, detail: r.detail, clipsClause, foundNothing,
     });
   }

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { ACCOUNT_DENY_SUBS, commandNames, isTmpRootId, type ChildMark } from '../../../shared/api.js';
 import { isUserVariable } from './bash-variables.js';
 import { APPROVAL_INPUT_MAX_BYTES } from './redact.js';
+import { childTmpRootName, type TmpIncRead } from '../childReclaimSweep.js';
 
 /**
  * THE APPROVAL CLASSIFIER (D-5299, coordinator-first routing spec 2026-10-17 §6.5): DEFAULT ESCALATE. Pure: no I/O,
@@ -140,13 +141,16 @@ export function admissibleRoot(p: string | null, home: string | null): p is stri
 }
 
 /** The child's own three roots, from its registry row, or `null` for a row that is not a child (spec §6.5). The
- *  scratch root is `null`: no verified version has recorded its shape yet (plan Task 13). */
+ *  scratch root is `null`: no verified version has recorded its shape yet (plan Task 13). The temp root is the row's own
+ *  (temp-root cleanup spec 2026-12-02 §5.1): `~/.cc-tmp/<id>+<inc>` for the `.tmpinc` ccd minted, the flat
+ *  `~/.cc-tmp/<id>` for a row with none, and NO temp root for a field that names none or will not read. */
 export function rootsForChild(
-  row: { readonly id: string; readonly workdir: string; readonly child: ChildMark }, home: string,
+  row: { readonly id: string; readonly workdir: string; readonly child: ChildMark; readonly tmpInc?: TmpIncRead }, home: string,
 ): ApprovalRoots | null {
   if (row.child.kind !== 'child') return null;
   if (!isAbsNormal(home) || home === '/' || !isTmpRootId(row.id)) return null;
-  const tmpRoot = `${home}/.cc-tmp/${row.id}`;
+  const name = row.tmpInc === undefined ? row.id : row.tmpInc.kind === 'read' ? childTmpRootName(row.id, row.tmpInc.text) : null;
+  const tmpRoot = name === null ? null : `${home}/.cc-tmp/${name}`;
   return {
     worktree: admissibleRoot(row.workdir, home) ? row.workdir : null,
     tmpRoot: admissibleRoot(tmpRoot, home) ? tmpRoot : null,
