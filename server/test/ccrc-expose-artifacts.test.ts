@@ -1257,6 +1257,39 @@ describe('ccrc expose artifacts: the console port (X5-FU item 4)', () => {
     expect(bytesAt(exposurePath(envSide))).toBe(expBase);
   }, 60_000);
 
+  // Wave 128, point 6 (D-9557): the Mac arm's line pattern runs in the C locale, so under a UTF-8 locale a Unicode blank
+  // (U+3000, U+2003, U+2000, U+1680) leading the line, after `export` or before `=` no longer counts as a blank: such a
+  // line keeps the shell reader's own remedy, as it does under C. A plain blank still counts (the control).
+  const LOCALE = 'C.UTF-8';
+  const u = (cp: number): string => String.fromCodePoint(cp);
+  it.each<[string, string, boolean]>([
+    ['U+3000 leading the line', `${u(0x3000)}CCRC_PORT=7789\n`, false],
+    ['U+3000 after export', `export${u(0x3000)}CCRC_PORT=7789\n`, false],
+    ['U+2003 before =', `CCRC_PORT${u(0x2003)}=7789\n`, false],
+    ['U+2003 after export and a space', `export ${u(0x2003)}CCRC_PORT=7789\n`, false],
+    ['U+1680 leading the line', `${u(0x1680)}CCRC_PORT=7789\n`, false],
+    ['U+2000 leading the line', `${u(0x2000)}CCRC_PORT=7789\n`, false],
+    ['CONTROL: a tab after export, which both locales read alike', 'export\tCCRC_PORT= 7789\n', true],
+  ])('expose: on a Mac under a UTF-8 locale, %s: the CCRC_PORT remedy only where C reads a blank (D-9557)', (_what, line, port) => {
+    // The locale must be installed and must make bash read U+3000 as a blank, or the shape measures nothing.
+    const probe = spawnSync(BASH, ['-c', '[[ $1 =~ ^[[:blank:]]$ ]]', '_', u(0x3000)], { env: { ...process.env, LC_ALL: LOCALE } });
+    expect(probe.status, `the ${LOCALE} locale is not installed here, or bash does not read U+3000 as a blank in it: this `
+      + 'shape was not measured').toBe(0);
+    const portFix = 'remove the CCRC_PORT line from';
+    const home = box('ccrc-art-exp-locale-');
+    const base = byoEnv('https://ccrc.example.test', 'example.test') + line;
+    seedFile(home, base);
+    const r = runPiped(home, flags, { rec: 'ok', extra: { ...FORCE_DARWIN, LC_ALL: LOCALE } });
+    expect(r.code, r.stderr).toBe(1);
+    if (port) expect(r.stderr).toContain(portFix);
+    else {
+      expect(r.stderr).toContain('is not a plain NAME=value line');
+      expect(r.stderr).toContain('— or delete it (ccrc expose rewrites the exposure file). Nothing was written.');
+      expect(r.stderr).not.toContain(portFix);
+    }
+    expect(bytesAt(exposurePath(home))).toBe(base);
+  });
+
   it('expose: the Mac arm\'s read of the exposure file prints no path when the file is gone at the read (review 4266 A2)', () => {
     // Forced without a race: the reader's answer names line 1 of an exposure file that is not there when the line is read.
     const home = box('ccrc-art-exp-gone-');
