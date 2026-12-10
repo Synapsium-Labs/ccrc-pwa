@@ -15,7 +15,7 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import {
-  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync,
+  appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync,
   symlinkSync, writeFileSync,
 } from 'node:fs';
 import path, { join } from 'node:path';
@@ -24,6 +24,7 @@ import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { BASH32_FORBIDDEN, bash32Violations } from './bash32Helpers.js';
+import { PN_PIN_VERSION } from './privateNodeFixture.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -44,6 +45,8 @@ const REAL = {
   cat: realPath('cat'), tar: realPath('tar'), gzip: realPath('gzip'),
   sum: realPath(IS_DARWIN_HOST ? 'shasum' : 'sha256sum'),
   mktemp: realPath('mktemp'), mkdir: realPath('mkdir'), cp: realPath('cp'),
+  // what the private Node's fetch (ccd/lib/private-node.sh) and the EXIT trap's cleanup run through PATH
+  grep: realPath('grep'), sed: realPath('sed'), tr: realPath('tr'), rm: realPath('rm'), mv: realPath('mv'),
 };
 const q = (s: string): string => JSON.stringify(s);
 
@@ -106,6 +109,18 @@ function machine(o: MachineOpts = {}): Machine {
   symlinkSync(REAL.mktemp, join(bin, 'mktemp'));
   symlinkSync(REAL.mkdir, join(bin, 'mkdir'));
   symlinkSync(REAL.cp, join(bin, 'cp'));
+  for (const t of ['grep', 'sed', 'tr', 'rm', 'mv'] as const) symlinkSync(REAL[t], join(bin, t));
+  // macOS's digest tool, for a fixture whose `uname -s` says Darwin: it takes `-a 256` and digests with the real tool
+  stub(bin, 'shasum', `[ "$1" = -a ] && shift 2\nexec ${q(REAL.sum)}${IS_DARWIN_HOST ? ' -a 256' : ''} "$@"`);
+  // The finish: `ccrc setup` and `ccrc doctor` run from the placed `~/.local/bin/ccrc`, a recorder here. It appends
+  // `<args>` to `order` (the payload's install appends its own line there) and the Node it saw to `node-seen`.
+  mkdirSync(join(home, '.local', 'bin'), { recursive: true });
+  stub(join(home, '.local', 'bin'), 'ccrc', [
+    'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/order"',
+    'printf \'%s %s %s\\n\' "$1" "${CCRC_NODE:-unset}" "${CCRC_NODE_PATH_PREFIX:-unset}" >> "$CCRC_TEST_REC/node-seen"',
+    'case "$1" in setup) exit "${CCRC_TEST_SETUP_RC:-0}" ;; doctor) exit "${CCRC_TEST_DOCTOR_RC:-0}" ;; esac',
+    'exit 0',
+  ].join('\n'));
   if (!missing.has('curl')) {
     stub(bin, 'curl', [
       'dest=""; url=""',
@@ -180,20 +195,89 @@ function machine(o: MachineOpts = {}): Machine {
   };
 }
 
-/** A fixture release, laid out as GitHub's `latest/download` is: a tarball whose `ccd/ccrc` records its argv. */
-function fixtureRelease(m: Machine): void {
-  const payload = join(m.base, 'payload');
-  mkdirSync(join(payload, 'ccd'), { recursive: true });
-  writeFileSync(join(payload, 'ccd', 'ccrc'),
-    '#!/bin/sh\nprintf \'%s\\n\' "$0" "$@" > "$CCRC_TEST_REC/ccrc-argv"\nexit 0\n', { mode: 0o755 });
+interface ReleaseOpts {
+  /** the platforms that get a bundle line in SHA256SUMS and a bundle tarball; default the three a bundle is built for */
+  bundles?: string[];
+  /** platforms whose bundle line appears twice */
+  duplicate?: string[];
+  /** bundle bytes changed after the digest was taken */
+  tamperBundle?: boolean;
+  /** the fixture Node tarball's bytes changed after the pin's digest was taken */
+  tamperNode?: boolean;
+  /** the payload of an older release: no private-node library, no pin */
+  noPrivateNode?: boolean;
+}
+const NODE_PLAT: Record<string, string> = {
+  'linux-amd64': 'linux-x64', 'linux-arm64': 'linux-arm64', 'darwin-arm64': 'darwin-arm64', 'darwin-amd64': 'darwin-x64',
+};
+const LINE1 = 'ccrc-v9.9.9.tar.gz';
+const bundleName = (plat: string): string => `ccrc-v9.9.9-${plat}.tar.gz`;
+const digestOf = (file: string): string => {
+  const r = spawnSync(REAL.sum, IS_DARWIN_HOST ? ['-a', '256', file] : [file], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`fixture digest failed: ${r.stderr}`);
+  return r.stdout.split(' ')[0]!;
+};
+const tarUp = (out: string, cwd: string): void => {
+  const t = spawnSync('tar', ['-czf', out, '-C', cwd, '.'], { encoding: 'utf8' });
+  if (t.status !== 0) throw new Error(`fixture tar failed: ${t.stderr}`);
+};
+
+/** A fixture release, laid out as GitHub's `latest/download` is: line 1 the platform-free tarball, then the platform
+ *  bundles. Every tarball's `ccd/ccrc` is a recorder: it appends `install …` to `order`, the Node it saw to `node-seen`,
+ *  the asset it came from to `asset`, and exits `$CCRC_TEST_INSTALL_RC`. A newer tree also carries a COPY of the real
+ *  private-node library and a pin naming a fixture Node (served from a local dist directory through
+ *  `CCRC_NODE_DIST_URL`, which this sets on the machine's environment). */
+function fixtureRelease(m: Machine, opts: ReleaseOpts = {}): void {
+  const nodeVer = PN_PIN_VERSION;
+  const distDir = join(m.base, 'nodedist', `v${nodeVer}`);
+  mkdirSync(distDir, { recursive: true });
+  const pinLines = [`CCRC_NODE_VERSION=${nodeVer}`];
+  for (const nplat of Object.values(NODE_PLAT)) {
+    const src = join(m.base, 'nodesrc', nplat);
+    mkdirSync(join(src, `node-v${nodeVer}-${nplat}`, 'bin'), { recursive: true });
+    writeFileSync(join(src, `node-v${nodeVer}-${nplat}`, 'bin', 'node'), [
+      '#!/bin/sh', `if [ "\${1:-}" = --version ]; then echo "v${nodeVer}"; exit 0; fi`, `exec '${process.execPath}' "$@"`,
+    ].join('\n') + '\n', { mode: 0o755 });
+    const tgz = join(distDir, `node-v${nodeVer}-${nplat}.tar.gz`);
+    tarUp(tgz, src);
+    pinLines.push(`CCRC_NODE_SHA256_${nplat.replace('-', '_')}=${digestOf(tgz)}`);
+    if (opts.tamperNode) appendFileSync(tgz, 'bytes added after the pin took its digest');
+  }
+  m.env['CCRC_NODE_DIST_URL'] = `local://${join(m.base, 'nodedist')}`;
+
+  const payloadOf = (label: string, asset: string): string => {
+    const payload = join(m.base, `payload-${label}`);
+    mkdirSync(join(payload, 'ccd', 'lib'), { recursive: true });
+    mkdirSync(join(payload, 'deploy'), { recursive: true });
+    writeFileSync(join(payload, 'ccd', 'ccrc'), [
+      '#!/bin/sh',
+      'printf \'%s\\n\' "$0" "$@" > "$CCRC_TEST_REC/ccrc-argv"',
+      'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/order"',
+      'printf \'%s %s %s\\n\' "$1" "${CCRC_NODE:-unset}" "${CCRC_NODE_PATH_PREFIX:-unset}" >> "$CCRC_TEST_REC/node-seen"',
+      'read -r a < "${0%/*}/../ASSET"; printf \'%s\\n\' "$a" > "$CCRC_TEST_REC/asset"',
+      'exit "${CCRC_TEST_INSTALL_RC:-0}"',
+    ].join('\n') + '\n', { mode: 0o755 });
+    writeFileSync(join(payload, 'ASSET'), `${asset}\n`);
+    if (opts.noPrivateNode !== true) {
+      copyFileSync(join(REPO, 'ccd', 'lib', 'private-node.sh'), join(payload, 'ccd', 'lib', 'private-node.sh'));
+      writeFileSync(join(payload, 'deploy', 'node-pin.conf'), `${pinLines.join('\n')}\n`);
+    }
+    return payload;
+  };
+
   const relDir = join(m.releases, 'latest', 'download');
   mkdirSync(relDir, { recursive: true });
-  const name = 'ccrc-v9.9.9.tar.gz';
-  const t = spawnSync('tar', ['-czf', join(relDir, name), '-C', payload, '.'], { encoding: 'utf8' });
-  if (t.status !== 0) throw new Error(`fixture tar failed: ${t.stderr}`);
-  const digest = IS_DARWIN_HOST ? `${q(REAL.sum)} -a 256` : q(REAL.sum);
-  const s = spawnSync('bash', ['-c', `${digest} '${name}' > SHA256SUMS`], { cwd: relDir, encoding: 'utf8' });
-  if (s.status !== 0) throw new Error(`fixture digest failed: ${s.stderr}`);
+  tarUp(join(relDir, LINE1), payloadOf('line1', LINE1));
+  const sums = [`${digestOf(join(relDir, LINE1))}  ${LINE1}`];
+  for (const plat of opts.bundles ?? ['linux-amd64', 'linux-arm64', 'darwin-arm64']) {
+    const file = join(relDir, bundleName(plat));
+    tarUp(file, payloadOf(plat, bundleName(plat)));
+    const line = `${digestOf(file)}  ${bundleName(plat)}`;
+    sums.push(line);
+    if (opts.duplicate?.includes(plat)) sums.push(line);
+    if (opts.tamperBundle) appendFileSync(file, 'bytes added after the sums were written');
+  }
+  writeFileSync(join(relDir, 'SHA256SUMS'), `${sums.join('\n')}\n`);
 }
 
 interface Result { code: number; stdout: string; stderr: string }
@@ -211,8 +295,8 @@ function runShell(m: Machine, command: string, extraEnv: NodeJS.ProcessEnv = {})
 }
 
 /** `install.sh` as a file (BASH_SOURCE set, release mode: no `server/` beside it). */
-const runFile = (m: Machine, args: string[] = []): Result =>
-  runShell(m, `bash ${q(m.script)} ${args.map(q).join(' ')}`);
+const runFile = (m: Machine, args: string[] = [], extraEnv: NodeJS.ProcessEnv = {}): Result =>
+  runShell(m, `bash ${q(m.script)} ${args.map(q).join(' ')}`, extraEnv);
 /** `cat install.sh | bash [-s -- args]`: the pipe shape. */
 const runPipe = (m: Machine, args: string[] = []): Result =>
   runShell(m, `${q(REAL.cat)} ${q(m.script)} | bash${args.length > 0 ? ` -s -- ${args.map(q).join(' ')}` : ''}`);
@@ -284,6 +368,14 @@ const recorderRan = (m: Machine): string[] =>
   readdirSync(m.rec).filter((f) => f.endsWith('-argv') && f !== 'curl-argv' && f !== 'ccrc-argv');
 const handedOff = (m: Machine): string[] =>
   readFileSync(join(m.rec, 'ccrc-argv'), 'utf8').split('\n').filter((l) => l !== '');
+const recLines = (m: Machine, file: string): string[] => (existsSync(join(m.rec, file))
+  ? readFileSync(join(m.rec, file), 'utf8').split('\n').filter((l) => l !== '') : []);
+/** What ran of ccrc, in order: the staged install's line, then the placed ccrc's `setup` and `doctor`. */
+const order = (m: Machine): string[] => recLines(m, 'order');
+/** `<verb> <CCRC_NODE> <CCRC_NODE_PATH_PREFIX>` per call, as each saw its environment. */
+const nodeSeen = (m: Machine): string[] => recLines(m, 'node-seen');
+const PRIVATE_INSTALL = ['install', '--private-node'];
+const nodeBin = (m: Machine): string => join(m.home, '.ccrc', 'node', PN_PIN_VERSION, 'bin', 'node');
 
 const SUPPORTED = 'supported: Ubuntu 22.04+, Debian 12+, Fedora 40+, RHEL-family 9+ (dnf), macOS 14+ (Apple silicon or Intel)';
 /** The package table's tool names: the list for a manager it has no column for (pacman, zypper, apk, none). */
@@ -320,7 +412,8 @@ describe('install.sh bootstrap: the pipe, closed stdin and the terminal', () => 
     const r = runPipe(m, ['--yes']);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
     expect(r.stdout).toMatch(/^install\.sh: --yes: proceeding with this plan$/m);
-    expect(handedOff(m).slice(1)).toEqual(['install']);
+    expect(handedOff(m).slice(1)).toEqual(PRIVATE_INSTALL);
+    expect(order(m)).toEqual(['install --private-node', 'setup --yes', 'doctor']);
   });
 
   it('stdin closed for the child, no --yes: the same as the pipe (exit 2, nothing changed)', () => {
@@ -338,7 +431,7 @@ describe('install.sh bootstrap: the pipe, closed stdin and the terminal', () => 
     fixtureRelease(m);
     const r = runClosedStdin(m, ['--yes']);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
-    expect(handedOff(m).slice(1)).toEqual(['install']);
+    expect(handedOff(m).slice(1)).toEqual(PRIVATE_INSTALL);
   });
 
   it('on a terminal: asks once, y proceeds to the hand-off', async () => {
@@ -347,7 +440,9 @@ describe('install.sh bootstrap: the pipe, closed stdin and the terminal', () => 
     const r = await runPty(m, 'y');
     expect(r.asked, `output: ${r.stdout}`).toBe(true);
     expect(r.code, `output: ${r.stdout}`).toBe(0);
-    expect(handedOff(m).slice(1)).toEqual(['install']);
+    expect(handedOff(m).slice(1)).toEqual(PRIVATE_INSTALL);
+    // the answer was y, not --yes: the finish gets no --yes, and a terminal for its questions
+    expect(order(m)).toEqual(['install --private-node', 'setup', 'doctor']);
   }, 45_000);
 
   it('on a terminal: n declines, exit 1, nothing changed, no recorder ran', async () => {
@@ -635,7 +730,7 @@ describe('install.sh bootstrap: flags and probes', () => {
     fixtureRelease(m);
     const r = runPipe(m, ['--role', 'fleet', '--yes']);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
-    expect(handedOff(m).slice(1)).toEqual(['install', '--role', 'fleet']);
+    expect(handedOff(m).slice(1)).toEqual([...PRIVATE_INSTALL, '--role', 'fleet']);
   });
 
   it('--yes after --release is consumed, and any other argument there still passes through', () => {
@@ -643,7 +738,7 @@ describe('install.sh bootstrap: flags and probes', () => {
     fixtureRelease(m);
     const r = runFile(m, ['--release', '--yes', '--cleanup=shadow']);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
-    expect(handedOff(m).slice(1)).toEqual(['install', '--cleanup=shadow']);
+    expect(handedOff(m).slice(1)).toEqual([...PRIVATE_INSTALL, '--cleanup=shadow']);
   });
 
   it('--role with no value is a usage error, before the survey', () => {
@@ -720,6 +815,9 @@ describe('install.sh bootstrap: a truncated download runs nothing', () => {
   it('the arm is where this test expects it', () => {
     expect(armStart).toBeGreaterThan(100);
     expect(armEnd).toBeGreaterThan(armStart + 50);
+    // The first bare `fi` after the arm's start must be the arm's OWN: the checkout arm's preflight comment follows it.
+    // A bare `fi` inside the arm would shorten armEnd, and every cut above would then miss the tail of the arm.
+    expect(lines.slice(armEnd + 1, armEnd + 4).some((l) => l.startsWith('# ── macOS PREFLIGHT'))).toBe(true);
   });
 
   it('CONTROL: the whole script, traced, runs its stubs, fetches and hands off', () => {
@@ -727,7 +825,7 @@ describe('install.sh bootstrap: a truncated download runs nothing', () => {
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
     expect(existsSync(join(m.rec, 'stub-ran'))).toBe(true);
     expect(existsSync(join(m.rec, 'curl-argv'))).toBe(true);
-    expect(handedOff(m).slice(1)).toEqual(['install']);
+    expect(handedOff(m).slice(1)).toEqual(PRIVATE_INSTALL);
   });
 
   const cuts: Array<[string, () => string]> = [
@@ -751,6 +849,169 @@ describe('install.sh bootstrap: a truncated download runs nothing', () => {
       expect(trees(m)).toEqual(before);
     });
   }
+});
+
+describe('install.sh bootstrap: the asset, the private Node, the install and the finish', () => {
+  const BUNDLE_LINE = (plat: string): RegExp => new RegExp(
+    `^install\\.sh: asset: ccrc-v9\\.9\\.9-${plat}\\.tar\\.gz \\(the ${plat} bundle; this box runs the private Node\\)$`, 'm');
+  const LINE1_LINE = (why: string): RegExp => new RegExp(
+    `^install\\.sh: asset: ccrc-v9\\.9\\.9\\.tar\\.gz \\(the platform-free tarball: ${why}\\)$`, 'm');
+  const curlUrls = (m: Machine): string[] => recLines(m, 'curl-argv');
+  const stagingLeft = (m: Machine): string[] => readdirSync(m.tmp).filter((f) => f.startsWith('ccrc.'));
+
+  describe('the asset', () => {
+    it('linux-amd64 takes its bundle: fetched, verified, and the bundle\'s ccrc is the one that ran', () => {
+      const m = machine({ os: 'ubuntu-24.04', arch: 'x86_64' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout).toMatch(BUNDLE_LINE('linux-amd64'));
+      expect(recLines(m, 'asset')).toEqual([bundleName('linux-amd64')]);
+      const urls = curlUrls(m);
+      expect(urls.some((u) => u.endsWith(`/${bundleName('linux-amd64')}`))).toBe(true);
+      expect(urls.some((u) => u.endsWith(`/${LINE1}`))).toBe(false);
+    });
+
+    it('linux-arm64 takes its own bundle', () => {
+      const m = machine({ os: 'ubuntu-24.04', arch: 'aarch64' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout).toMatch(BUNDLE_LINE('linux-arm64'));
+      expect(recLines(m, 'asset')).toEqual([bundleName('linux-arm64')]);
+    });
+
+    it('darwin-amd64 has no bundle built for it: line 1 is used, and the sentence says why', () => {
+      const m = machine({ os: 'macos', arch: 'x86_64' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout).toMatch(LINE1_LINE('no bundle is built for darwin-amd64'));
+      expect(recLines(m, 'asset')).toEqual([LINE1]);
+      expect(handedOff(m).slice(1)).toEqual(PRIVATE_INSTALL);
+    });
+
+    it('linux-amd64 with no bundle line in SHA256SUMS: line 1, "no bundle for linux-amd64 in this release"', () => {
+      const m = machine();
+      fixtureRelease(m, { bundles: [] });
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout).toMatch(LINE1_LINE('no bundle for linux-amd64 in this release'));
+      expect(recLines(m, 'asset')).toEqual([LINE1]);
+    });
+
+    it('linux-amd64 with TWO lines for the bundle: line 1', () => {
+      const m = machine();
+      fixtureRelease(m, { duplicate: ['linux-amd64'] });
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout).toMatch(LINE1_LINE('no bundle for linux-amd64 in this release'));
+      expect(recLines(m, 'asset')).toEqual([LINE1]);
+    });
+  });
+
+  describe('a tampered download', () => {
+    it('a bundle that is not its SHA256SUMS line: exit 1, named, nothing extracted, nothing run, no private Node', () => {
+      const m = machine();
+      fixtureRelease(m, { tamperBundle: true });
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+      expect(r.stderr).toContain(`install.sh: checksum verification FAILED for ${bundleName('linux-amd64')} — refusing to extract or install`);
+      expect(existsSync(join(m.rec, 'ccrc-argv')), 'the staged ccrc ran').toBe(false);
+      expect(order(m)).toEqual([]);
+      expect(existsSync(join(m.home, '.ccrc'))).toBe(false);
+      expect(stagingLeft(m)).toEqual([]);
+    });
+
+    it('a Node tarball that is not the pin\'s digest: refused by name, nothing placed, no partial left, no install', () => {
+      const m = machine();
+      fixtureRelease(m, { tamperNode: true });
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+      expect(r.stderr).toMatch(/^private node: refused: node-v[0-9.]+-linux-x64\.tar\.gz has sha256 /m);
+      expect(r.stderr).toContain(`node-v${PN_PIN_VERSION}-linux-x64.tar.gz`);
+      expect(existsSync(join(m.home, '.ccrc', 'node', PN_PIN_VERSION))).toBe(false);
+      const store = join(m.home, '.ccrc', 'node');
+      expect(existsSync(store) ? readdirSync(store) : []).toEqual([]);
+      expect(order(m), 'ccrc install ran').toEqual([]);
+      expect(stagingLeft(m)).toEqual([]);
+    });
+  });
+
+  describe('the private Node', () => {
+    it('is fetched against the pin, and the install, the setup and the doctor all see it', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(existsSync(nodeBin(m))).toBe(true);
+      const prefix = `${join(m.home, '.ccrc', 'node', PN_PIN_VERSION, 'bin')}:`;
+      expect(nodeSeen(m)).toEqual([
+        `install ${nodeBin(m)} ${prefix}`, `setup ${nodeBin(m)} ${prefix}`, `doctor ${nodeBin(m)} ${prefix}`,
+      ]);
+    });
+
+    it('an older release whose tree predates the private Node: the sentence, install without --private-node, no store', () => {
+      const m = machine();
+      fixtureRelease(m, { noPrivateNode: true });
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout).toMatch(/^install\.sh: this release predates the private Node, so ccrc install uses this box's own Node$/m);
+      expect(handedOff(m).slice(1)).toEqual(['install']);
+      expect(existsSync(join(m.home, '.ccrc'))).toBe(false);
+    });
+  });
+
+  describe('the hand-off and the finish', () => {
+    for (const rc of [0, 3]) {
+      it(`install exits ${rc}: the setup and then the final doctor run, in that order`, () => {
+        const m = machine();
+        fixtureRelease(m);
+        const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: String(rc) });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+        expect(order(m)).toEqual(['install --private-node', 'setup --yes', 'doctor']);
+      });
+    }
+
+    for (const rc of [1, 2]) {
+      it(`install exits ${rc}: no setup, no doctor, the bootstrap exits 1 and says which exit it saw`, () => {
+        const m = machine();
+        fixtureRelease(m);
+        const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: String(rc) });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+        expect(r.stderr).toContain(`install.sh: ccrc install exited ${rc} — stopping before the setup and the final doctor`);
+        expect(order(m)).toEqual(['install --private-node']);
+        expect(stagingLeft(m), 'the staging directory outlived a failed install').toEqual([]);
+      });
+    }
+
+    for (const rc of [0, 1, 7]) {
+      it(`the bootstrap exits with the final doctor's exit (${rc})`, () => {
+        const m = machine();
+        fixtureRelease(m);
+        const r = runFile(m, ['--yes'], { CCRC_TEST_DOCTOR_RC: String(rc) });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(rc);
+        expect(order(m)).toEqual(['install --private-node', 'setup --yes', 'doctor']);
+      });
+    }
+
+    it('a setup that exits 1 does not stop the doctor, and the bootstrap says so', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes'], { CCRC_TEST_SETUP_RC: '1' });
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(`${r.stdout}${r.stderr}`).toContain('install.sh: ccrc setup exited 1 — the final doctor says what is left');
+      expect(order(m)).toEqual(['install --private-node', 'setup --yes', 'doctor']);
+    });
+
+    it('the staging directory is removed after a successful run', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(stagingLeft(m)).toEqual([]);
+    });
+  });
 });
 
 describe('install.sh is held to the bash 3.2 subset', () => {

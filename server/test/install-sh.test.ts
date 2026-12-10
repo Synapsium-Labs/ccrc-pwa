@@ -61,7 +61,7 @@ const USAGE = [
   "usage: bash install.sh [--role <role>] — build this checkout and run 'ccrc install' (checkout mode, single box, localhost)",
   '       curl -fsSL <install.sh URL> | bash -s -- [--yes] [--role <role>]',
   '       bash install.sh --release [vX.Y.Z] [--yes] [--role <role>] [<ccrc install argument>...]',
-  "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release and run 'ccrc install'",
+  "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release, fetch its private Node, run 'ccrc install' and 'ccrc setup', and end with 'ccrc doctor', whose exit is this script's",
   '  --yes             proceed with the plan without asking (release mode asks once, on the terminal; checkout mode never asks)',
   '  --release [tag]   release mode: the newest stable release, or that tag',
   "  --role <role>     the role 'ccrc install' installs (both, server or fleet; default both)",
@@ -472,6 +472,13 @@ describe('install.sh --release: fetch, verify, hand off to the staged ccrc', () 
    *  test can search, making "nothing extracted" a positive assertion. */
   function runRelease(root: string, args: string[], home: string, extraEnv: NodeJS.ProcessEnv = {}): Result {
     mkdirSync(join(home, 'tmp'), { recursive: true });
+    // The finish (`ccrc setup`, then the final doctor) runs from the placed `~/.local/bin/ccrc`: a recorder here,
+    // `$HOME/ccrc-finish`, one line per call. Planted once, so a case that planted its own keeps it.
+    if (!existsSync(join(home, '.local', 'bin', 'ccrc'))) {
+      mkdirSync(join(home, '.local', 'bin'), { recursive: true });
+      writeFileSync(join(home, '.local', 'bin', 'ccrc'),
+        '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HOME/ccrc-finish"\nexit 0\n', { mode: 0o755 });
+    }
     const env = {
       CCRC_RELEASE_BASE_URL: `local://${home}/releases`,
       CCRC_BOOTSTRAP_OS_RELEASE: BOOTSTRAP_OS_RELEASE,
@@ -1292,6 +1299,82 @@ describe('install.sh --release: the copies it holds equal to ccd/ccrc', () => {
       .toString().split('\0').slice(0, 3);
     expect(qf).toEqual(['https://example.invalid/releases?[withheld]', 'https://example.invalid/releases#[withheld]',
       'https://example.invalid/releases?[withheld]']);
+  });
+
+  // The asset picker is a copy of the updater's `_upd_pick_asset` with the private Node always on (a fresh box takes it),
+  // held equal by OUTPUT: the chosen name, its digest and the sentence it prints, the text after `update: ` against the
+  // text after `install.sh: `. The updater's platform comes from `_pn_platform` over a `uname` stub; the bootstrap's from
+  // the survey's BS_OS and BS_ARCH, so the table gives each side its own spelling of the same machine.
+  it('install.sh\'s asset picker chooses and says what _upd_pick_asset does, over the table of sums files and platforms', () => {
+    const upd = read('ccd/lib/ccrc-install-bundle.sh');
+    const pnPlatform = ccdFunctionDefinition(read('ccd/lib/private-node.sh'), '_pn_platform');
+    const picker = ccdFunctionDefinition(read('install.sh'), '_inst_pick_asset');
+    expect(pnPlatform, 'private-node.sh has no _pn_platform').not.toBeNull();
+    expect(picker, 'install.sh has no _inst_pick_asset').not.toBeNull();
+    const work = mkTmp('install-sh-pick-eq-');
+    const bin = join(work, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(work, 'pn.sh'), `${pnPlatform!}\n`);
+    writeFileSync(join(work, 'upd.sh'), upd);
+    writeFileSync(join(work, 'mine-defs.sh'), `${picker!}\n`);
+    writeFileSync(join(work, 'upd-driver.sh'), [
+      '. "$1"', '. "$2"', 'INST_PRIVATE_NODE=yes; UPD_VERSION=v9.9.9; UPD_SUMS_FILE="$3"; UPD_TARNAME=ccrc-v9.9.9.tar.gz; UPD_TARSUM="$4"',
+      '_upd_pick_asset', "printf 'NAME=%s\\nSUM=%s\\n' \"$UPD_TARNAME\" \"$UPD_TARSUM\"", '',
+    ].join('\n'));
+    writeFileSync(join(work, 'mine-driver.sh'), [
+      '. "$1"', 'BS_OS="$5"; BS_ARCH="$6"',
+      '_inst_pick_asset "$3" v9.9.9 ccrc-v9.9.9.tar.gz "$4"', "printf 'NAME=%s\\nSUM=%s\\n' \"$ASSET_NAME\" \"$ASSET_SUM\"", '',
+    ].join('\n'));
+
+    const D = (c: string): string => c.repeat(64);
+    const line1 = `${D('1')}  ccrc-v9.9.9.tar.gz`;
+    const b = (plat: string, digest = D('a'), mark = ' '): string => `${digest} ${mark}ccrc-v9.9.9-${plat}.tar.gz`;
+    const tables: Array<[string, string[]]> = [
+      ['a bundle for every built platform', [line1, b('linux-amd64'), b('linux-arm64', D('b')), b('darwin-arm64', D('c')), b('darwin-amd64', D('d'))]],
+      ['no bundle at all', [line1]],
+      ['the bundle named twice', [line1, b('linux-amd64'), b('linux-amd64', D('b')), b('linux-arm64'), b('darwin-arm64'), b('darwin-amd64')]],
+      ['a 63-hex digest', [line1, b('linux-amd64', 'a'.repeat(63)), b('linux-arm64', 'a'.repeat(63)), b('darwin-arm64', 'a'.repeat(63)), b('darwin-amd64', 'a'.repeat(63))]],
+      ['an uppercase digest', [line1, b('linux-amd64', D('A')), b('linux-arm64', D('A')), b('darwin-arm64', D('A'))]],
+      ['a *name binary marker', [line1, b('linux-amd64', D('a'), '*'), b('linux-arm64', D('a'), '*'), b('darwin-arm64', D('a'), '*')]],
+      ['another platform\'s bundle only', [line1, b('darwin-arm64')]],
+    ];
+    // uname -s, uname -m, BS_OS, BS_ARCH
+    const platforms: Array<[string, string, string, string, string]> = [
+      ['linux-amd64', 'Linux', 'x86_64', 'linux', 'amd64'],
+      ['linux-arm64', 'Linux', 'aarch64', 'linux', 'arm64'],
+      ['darwin-arm64', 'Darwin', 'arm64', 'darwin', 'arm64'],
+      ['darwin-amd64', 'Darwin', 'x86_64', 'darwin', 'amd64'],
+      ['an unknown one', 'FreeBSD', 'riscv64', 'FreeBSD', 'riscv64'],
+    ];
+    const run = (script: string, args: string[], path: string): { name: string; sum: string; said: string } => {
+      const r = spawnSync(BASH, ['--noprofile', '--norc', join(work, script), ...args],
+        { env: { HOME: work, PATH: path }, encoding: 'utf8' });
+      expect(r.status, `${script}: ${r.stderr}`).toBe(0);
+      const out = r.stdout.split('\n');
+      return {
+        name: out.find((l) => l.startsWith('NAME='))!, sum: out.find((l) => l.startsWith('SUM='))!,
+        said: out.find((l) => l.includes(': asset: '))!,
+      };
+    };
+    let bundles = 0; let fallbacks = 0; let unknown = 0;
+    for (const [label, rows] of tables) {
+      writeFileSync(join(work, 'sums'), `${rows.join('\n')}\n`);
+      for (const [pl, s, m, bsOs, bsArch] of platforms) {
+        writeFileSync(join(bin, 'uname'), `#!/bin/sh\ncase "$1" in -s) echo ${s} ;; -m) echo ${m} ;; esac\n`, { mode: 0o755 });
+        const want = run('upd-driver.sh', [join(work, 'pn.sh'), join(work, 'upd.sh'), join(work, 'sums'), D('1')], `${bin}:${process.env['PATH'] ?? ''}`);
+        const got = run('mine-driver.sh', [join(work, 'mine-defs.sh'), '', join(work, 'sums'), D('1'), bsOs, bsArch], process.env['PATH'] ?? '');
+        const where = `${label} on ${pl}`;
+        expect(got.name, where).toBe(want.name);
+        expect(got.sum, where).toBe(want.sum);
+        expect(got.said.replace(/^install\.sh: /, ''), where).toBe(want.said.replace(/^update: /, ''));
+        if (want.said.includes('the platform-free tarball')) fallbacks += 1; else bundles += 1;
+        if (want.said.includes('unknown platform')) unknown += 1;
+      }
+    }
+    // not vacuous: both outcomes and the unknown-platform reason were seen on both sides
+    expect(bundles).toBeGreaterThan(8);
+    expect(fallbacks).toBeGreaterThan(8);
+    expect(unknown).toBe(tables.length);
   });
 
   // Held equal by OUTPUT, not by text. install.sh's `--release` runs before its own bash version refusal, so the copy

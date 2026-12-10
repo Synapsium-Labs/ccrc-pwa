@@ -12,19 +12,24 @@
 #     REFUSES one it does not support (by name, changing nothing), prints the
 #     PLAN, and asks once (`/dev/tty`, or `--yes`). Packages it would install
 #     need an administrator: it prints the commands and exits 5. Only then does
-#     the release arm download the CI-built tarball + SHA256SUMS from GitHub
-#     Releases (latest, or the named tag), verify the tarball against its own
-#     SHA256SUMS line, extract to a staging dir, and hand off to the STAGED
-#     `ccrc install` — no build step on the box, prebuilt dists ship in the
-#     tarball.
-# Flags: `-h|--help`; `--yes` (consent, consumed anywhere, never passed on);
-# `--role <r>` (passed on, both modes); `--release [tag]`, after which every
-# other argument passes through to the staged verb verbatim. Exit codes: 0 done,
-# 1 declined, refused or a step failed, 2 usage error or no terminal without
-# `--yes`, 5 waiting for an administrator.
-# Neither mode touches ~/.ccrc, ~/.local/bin or systemd — bootstrap
-# builds/fetches, the verb installs. Re-running is safe: npm ci and the
-# builds are idempotent and the verb converges.
+#     the release arm download SHA256SUMS from GitHub Releases (latest, or the
+#     named tag), pick the asset (this platform's bundle when the release holds
+#     exactly one for it, else the platform-free tarball), verify it against its
+#     own SHA256SUMS line, extract it to a staging dir, fetch the private Node
+#     the staged tree pins (~/.ccrc/node, checked against the pin's digest),
+#     run the STAGED `ccrc install`, then the placed `ccrc setup` and a final
+#     `ccrc doctor`, whose exit code is the bootstrap's own. No build step on
+#     the box: prebuilt dists ship in the tarball.
+# Flags: `-h|--help`; `--yes` (consent, consumed anywhere, never passed on to
+# `ccrc install`; passed to `ccrc setup`); `--role <r>` (passed on, both modes);
+# `--release [tag]`, after which every other argument passes through to the
+# staged verb verbatim. Exit codes: 0 done, 1 declined, refused or a step
+# failed, 2 usage error or no terminal without `--yes`, 5 waiting for an
+# administrator; once the install has run, the final doctor's exit.
+# CHECKOUT mode touches nothing outside the checkout but what the verb
+# installs. RELEASE mode writes ~/.ccrc/node (the private Node) itself and the
+# staged verb does the rest. Re-running is safe: the fetches check what is
+# already placed, npm ci and the builds are idempotent and the verb converges.
 # This file is held to the bash 3.2 subset (macOS /bin/bash runs it before any
 # newer bash exists): server/test/bash32Helpers.ts scans it.
 set -euo pipefail
@@ -157,12 +162,51 @@ _inst_name_refusal() {
   return 0
 }
 
+# The asset: a COPY of the updater's `_upd_pick_asset` (ccd/lib/ccrc-install-bundle.sh) with the private Node
+# always on (a fresh box takes it), held equal to it by OUTPUT in install-sh.test.ts. `_inst_pick_asset <sums-file>
+# <version> <line-1 name> <line-1 digest>` takes this platform's bundle `ccrc-<version>-<plat>.tar.gz` when a bundle
+# is built for the platform and the sums file holds EXACTLY ONE line for that name with a 64-lowercase-hex digest;
+# otherwise it keeps line 1. It sets ASSET_NAME and ASSET_SUM and prints one line either way. The platform is the
+# survey's (BS_OS, BS_ARCH: Go's names), the same four `_pn_platform` knows.
+_inst_pick_asset() {
+  local sums="$1" ver="$2" plat="" why="" want d n cnt=0 sum=""
+  ASSET_NAME="$3"; ASSET_SUM="$4"
+  case "${BS_OS:-}-${BS_ARCH:-}" in
+    linux-amd64|linux-arm64|darwin-arm64|darwin-amd64) plat="$BS_OS-$BS_ARCH" ;;
+    *) why="unknown platform" ;;
+  esac
+  if [ -z "$why" ]; then
+    case "$plat" in
+      linux-amd64|linux-arm64|darwin-arm64) ;;
+      *) why="no bundle is built for $plat" ;;
+    esac
+  fi
+  if [ -z "$why" ]; then
+    want="ccrc-$ver-$plat.tar.gz"
+    while read -r d n || [ -n "$d" ]; do
+      [ "${n#\*}" = "$want" ] || continue
+      cnt=$((cnt + 1)); sum="$d"
+    done < "$sums"
+    if [ "$cnt" -ne 1 ] || ! [[ "$sum" =~ ^[0123456789abcdef]{64}$ ]]; then why="no bundle for $plat in this release"; fi
+  fi
+  if [ -n "$why" ]; then
+    echo "install.sh: asset: $ASSET_NAME (the platform-free tarball: $why)"
+    return 0
+  fi
+  ASSET_NAME="$want"; ASSET_SUM="$sum"
+  echo "install.sh: asset: $ASSET_NAME (the $plat bundle; this box runs the private Node)"
+}
+
+# The platform's digest shim, the name the staged private-node library (ccd/lib/private-node.sh) hashes through.
+# It runs the digest tool the release arm chose for its own checks (`$SUM`, set below), so the choice is made once.
+_plat_sha256() { $SUM "$@"; }
+
 usage() {
   printf '%s\n' \
     "usage: bash install.sh [--role <role>] — build this checkout and run 'ccrc install' (checkout mode, single box, localhost)" \
     "       curl -fsSL <install.sh URL> | bash -s -- [--yes] [--role <role>]" \
     "       bash install.sh --release [vX.Y.Z] [--yes] [--role <role>] [<ccrc install argument>...]" \
-    "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release and run 'ccrc install'" \
+    "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release, fetch its private Node, run 'ccrc install' and 'ccrc setup', and end with 'ccrc doctor', whose exit is this script's" \
     "  --yes             proceed with the plan without asking (release mode asks once, on the terminal; checkout mode never asks)" \
     "  --release [tag]   release mode: the newest stable release, or that tag" \
     "  --role <role>     the role 'ccrc install' installs (both, server or fleet; default both)"
@@ -174,6 +218,10 @@ usage() {
 # os-release file is read line by line, never executed). Two seams for tests:
 # CCRC_BOOTSTRAP_OS_RELEASE (default /etc/os-release) and CCRC_BOOTSTRAP_ROOT, a
 # prefix for the absolute-path probes (proc, Homebrew, Command Line Tools).
+
+# The bash that runs the staged `ccrc install` and the placed `ccrc`: ccd needs 4.4 or newer. The plain
+# `bash` of PATH for now; on macOS a later step points it at Homebrew's (the one place its value changes).
+BS_BASH=bash
 
 _bs_have() { command -v "$1" >/dev/null 2>&1; }
 # `yes` for BS_HAVE_<tool>; an unset or any other word is "not present".
@@ -581,9 +629,9 @@ if [ "$MODE" = release ]; then
   # `|| :` — the fixture harness PATH may lack rm; a failed cleanup must
   # never override the refusal's own exit code (set -e in an EXIT trap does).
   trap 'rm -rf "$STAGING" 2>/dev/null || :' EXIT
-  # Every refusal below exits through this trap, so a failed or TAMPERED
-  # download never lingers in /tmp; the success path disarms it right before
-  # the exec — the staged tree must outlive install.sh exactly then.
+  # Every exit below goes through this trap, so a failed or TAMPERED
+  # download never lingers in /tmp, and the staged tree is removed once
+  # `ccrc install` has returned (the run does not exec into it).
   # `|| :` — the fixture harness PATH may lack rm; a failed cleanup must
   # never override the refusal's own exit code (set -e in an EXIT trap does).
   # SHA256SUMS first: under `latest/` the tag is unknown until the sums file
@@ -618,12 +666,18 @@ if [ "$MODE" = release ]; then
   # is fetched. Printing the name is safe here: it has passed the rules above. The
   # sentence is the updater's, word for word (D-8385); install-sh.test.ts reads
   # ccd/ccrc's and reds on any difference.
+  V="${TARNAME#ccrc-}"; V="${V%.tar.gz}"
   if [ -n "$RELEASE_TAG" ]; then
-    V="${TARNAME#ccrc-}"; V="${V%.tar.gz}"
     if [ "$V" != "$RELEASE_TAG" ]; then
       echo "install.sh: the release at $RELEASE_TAG names a $TARNAME (version $V, not $RELEASE_TAG) — refusing; nothing on this box was changed" >&2; exit 1
     fi
   fi
+
+  # ── STEP 4: THE ASSET. Line 1 is the platform-free tarball and names the version V; this platform's bundle is taken
+  # instead when the release holds exactly one for it (`_inst_pick_asset`, the updater's rule). From here TARNAME and
+  # _sum are the chosen asset's own name and digest, and every check below judges THAT line, never line 1's.
+  _inst_pick_asset "$STAGING/SHA256SUMS" "$V" "$TARNAME" "$_sum"
+  TARNAME="$ASSET_NAME"; _sum="$ASSET_SUM"
   echo "install.sh: fetching $URL_SAFE/$TARNAME …"
   curl -g -fsSL --connect-timeout "$CCRC_RELEASE_CONNECT_TIMEOUT" \
     --speed-limit "$CCRC_RELEASE_SPEED_LIMIT" --speed-time "$CCRC_RELEASE_SPEED_TIME" \
@@ -665,7 +719,25 @@ if [ "$MODE" = release ]; then
   # downloaded (self-attestation). The tree it places carries the verifier;
   # every `ccrc update` from here verifies provenance before extracting.
   echo "install.sh: first install trusts the release's transport checksum only; every update from here verifies provenance"
-  trap - EXIT
+
+  # ── STEP 5: THE PRIVATE NODE. The staged tree carries the library and the pin; the bootstrap sources the library
+  # (it defines functions only), fetches the pinned Node into ~/.ccrc/node against the pin's digest, and points every
+  # later step at it (CCRC_NODE and CCRC_NODE_PATH_PREFIX, exported). `_pn_fetch` prints its own `private node: refused: …`
+  # line on a failure, so nothing here adds to it. A tree that predates the private Node has neither file.
+  PRIVATE_NODE_ARGS=()
+  if [ -f "$STAGING/tree/ccd/lib/private-node.sh" ] && [ -f "$STAGING/tree/deploy/node-pin.conf" ]; then
+    # shellcheck source=/dev/null  # the staged copy, verified above
+    . "$STAGING/tree/ccd/lib/private-node.sh"
+    PN_VER="$(_pn_fetch "$STAGING/tree/deploy/node-pin.conf" "$HOME/.ccrc/node")" || exit 1
+    _pn_use "$PN_VER"
+    PRIVATE_NODE_ARGS=(--private-node)
+    echo "install.sh: the private Node $PN_VER is in place"
+  else
+    echo "install.sh: this release predates the private Node, so ccrc install uses this box's own Node"
+  fi
+
+  # ── STEP 8: THE INSTALL. No exec: the EXIT trap above stays armed, so the staging directory goes when the run ends,
+  # on every path. A tree that outlives this script is the one `ccrc install` placed, not the staged one.
   # M6 (W1 minor): CCRC_UPDATE_VERIFIED is `cmd_update`'s word to the spine
   # that it VERIFIED this tree's provenance — `_inst_installed` reads it and
   # nothing else to decide the marker's line 2. This bootstrap verified
@@ -673,7 +745,33 @@ if [ "$MODE" = release ]; then
   # caller's shell must never reach the verb. A builtin, not `env -u`: this
   # script runs on a bare box and names no tool it does not need.
   unset CCRC_UPDATE_VERIFIED
-  exec bash "$STAGING/tree/ccd/ccrc" install ${PASS[@]+"${PASS[@]}"}
+  RC=0
+  "$BS_BASH" "$STAGING/tree/ccd/ccrc" install ${PRIVATE_NODE_ARGS[@]+"${PRIVATE_NODE_ARGS[@]}"} ${PASS[@]+"${PASS[@]}"} || RC=$?
+  # 0 is done and 3 is done under a failing doctor (the install's own word); any other exit stops here, as this
+  # script's 1, so a usage error (2) of the verb never reads as the bootstrap's own.
+  if [ "$RC" -ne 0 ] && [ "$RC" -ne 3 ]; then
+    echo "install.sh: ccrc install exited $RC — stopping before the setup and the final doctor" >&2
+    exit 1
+  fi
+
+  # ── STEP 9: THE FINISH. The placed `ccrc setup` (with --yes when this run was given it), on the terminal when there
+  # is one: the bootstrap's own stdin may be the script itself. Its exit never stops the run.
+  SETUP_ARGS=()
+  if [ "$YES" = true ]; then SETUP_ARGS=(--yes); fi
+  RC=0
+  if { true < /dev/tty; } 2>/dev/null; then
+    "$BS_BASH" "$HOME/.local/bin/ccrc" setup ${SETUP_ARGS[@]+"${SETUP_ARGS[@]}"} < /dev/tty || RC=$?
+  else
+    "$BS_BASH" "$HOME/.local/bin/ccrc" setup ${SETUP_ARGS[@]+"${SETUP_ARGS[@]}"} || RC=$?
+  fi
+  if [ "$RC" -ne 0 ]; then
+    echo "install.sh: ccrc setup exited $RC — the final doctor says what is left" >&2
+  fi
+
+  # ── STEP 10: THE FINAL DOCTOR. Its exit code is the bootstrap's.
+  RC=0
+  "$BS_BASH" "$HOME/.local/bin/ccrc" doctor || RC=$?
+  exit "$RC"
 fi
 
 # ── macOS PREFLIGHT, BEFORE THE BUILD ────────────────────────────────────
