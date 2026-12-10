@@ -585,6 +585,12 @@ const TABLE: Row[] = [
   { name: '7: no place of the visit left, landing on a place of the visit: consumed', popped: entry(1, here('v', 1)), tab: { places: [OVL], lastIdx: 5 }, want: CONSUME },
   { name: '7: no place of the visit left (the visit\'s places are above), landing on the base: the router\'s', popped: entry(0), tab: { places: [{ seq: 1, kind: 'overlay', idx: 6 }], lastIdx: 5 }, want: ROUTER },
   { name: '7: no places at all, landing on the base: the router\'s', popped: entry(0), tab: { places: [], lastIdx: 1 }, want: ROUTER },
+  // 7 below the visit's base (wave 126, review 4425 A1): a Back of several entries that lands under the doc's own entry (the
+  // previous screen, from the browser's long-press menu) leaves every place of the visit, so it is the router's, as rule 9 says
+  // of a base entry, and never a frame command; a landing ON the base entry is still the frame's.
+  { name: '7: Back of several entries landing below the visit\'s base entry: the router\'s, not the jump\'s from', popped: entry(0), tab: { places: [{ seq: 1, kind: 'jump', idx: 2, id: 'j1', from: 'f1' }], lastIdx: 2, baseIdx: 1 }, want: ROUTER },
+  { name: '7: Back of several entries landing below the base over an overlay: the router\'s, not a close', popped: entry(0), tab: { places: [{ seq: 1, kind: 'overlay', idx: 2 }], lastIdx: 2, baseIdx: 1 }, want: ROUTER },
+  { name: '7: Back landing on the base entry itself, the base known: the jump\'s from', popped: entry(1), tab: { places: [{ seq: 1, kind: 'jump', idx: 2, id: 'j1', from: 'f1' }], lastIdx: 2, baseIdx: 1 }, want: { kind: 'goto', id: 'j1', from: 'f1' } },
   // 8: Forward inside the visit
   { name: '8: Forward onto a jump place: go to its id again, with no from', popped: entry(2, here('v', 2, 'jump')), tab: { lastIdx: 0 }, want: { kind: 'goto', id: 'j2' } },
   { name: '8: Forward onto an overlay place: consumed, nothing reopens it', popped: entry(1, here('v', 1)), tab: { lastIdx: 0 }, want: CONSUME },
