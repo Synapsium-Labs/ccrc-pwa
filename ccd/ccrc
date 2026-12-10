@@ -8117,7 +8117,12 @@ _exp_console_port() {
   # Only a port `_art_port` passes (the tier's one port test): any other value keeps the old answer, which is 7788 for an
   # `export` line the old plain read does not match, and the value as it stands for the plain spelling, as before the wave
   # (review 4266 F1, review 4285 A3). printf: a value of -n is printed (review 4266 A3).
-  if CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_art_cport && _art_port "$EXP_CPORT"; then printf '%s\n' "$EXP_CPORT"; return; fi
+  if CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_art_cport; then
+    _art_port "$EXP_CPORT" && { printf '%s\n' "$EXP_CPORT"; return; }
+    # Wave 128, point 4: where the reader decides on Linux, what systemd hands the server (blanks trimmed; empty is the
+    # default) when the port test passes it; the value as written still goes to the tier's readers, which refuse it.
+    [ "${CCD_OS:-linux}" = darwin ] || ! _art_port "${BUE_VAL:-7788}" || { printf '%s\n' "${BUE_VAL:-7788}"; return; }
+  fi
   if [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ]; then
     port="$(_box_env_value "$BOX_ENV_FILE" CCRC_PORT)"
   fi

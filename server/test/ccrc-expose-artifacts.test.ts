@@ -1288,10 +1288,14 @@ const PORT_CLASSES: Array<[string, string | null, string, string]> = [
   ['no port line (an empty value)', 'CCRC_PORT=\n', '7788', '7788'],
   ['decided alike (quoted)', "CCRC_PORT='9999'\n", '9999', '9999'],
   ['decided alike (written as read)', 'CCRC_PORT=abc\n', 'abc', 'abc'],
-  ['decided, read otherwise (a trailing blank)', 'CCRC_PORT=9999 \n', '9999 ', '9999'],
+  // Wave 128, point 4: on Linux too the writer takes what systemd hands the server, blanks trimmed and an empty value the
+  // default, where the reader decides and the port test passes it (it wrote the value as read before).
+  ['decided, read otherwise (a trailing blank)', 'CCRC_PORT=9999 \n', '9999', '9999'],
+  // A Mac's reader does not decide this line (bash reads it as a command), so its writer keeps the plain read.
+  ['decided on Linux only (a leading blank)', 'CCRC_PORT= 9999\n', '9999', ' 9999'],
   // More than bytes on a Mac (the coordinator's ruling A): the old writer put the quotes, or an empty port, in the proxy line.
-  ['decided, read otherwise (quoted, then a blank)', "CCRC_PORT='9999' \n", "'9999' ", '9999'],
-  ['decided, read otherwise (empty, then a blank)', 'CCRC_PORT= \n', ' ', '7788'],
+  ['decided, read otherwise (quoted, then a blank)', "CCRC_PORT='9999' \n", '9999', '9999'],
+  ['decided, read otherwise (empty, then a blank)', 'CCRC_PORT= \n', '7788', '7788'],
   ['decided on a Mac only (export)', 'export CCRC_PORT=9999\n', '7788', '9999'],
   // A later export line wins, or empties the port, as the job's shell has it.
   ['decided on a Mac only (a later export line)', 'CCRC_PORT=9999\nexport CCRC_PORT=8888\n', '9999', '8888'],
@@ -1314,7 +1318,7 @@ const PORT_CLASSES: Array<[string, string | null, string, string]> = [
   // A file the shell reader does not decide whole keeps the plain read on a Mac, even for a port line bash reads otherwise
   // (the item's review: a writer reading ccrc.env as bash does, without asking the reader, passed every class above).
   ['undecided on a Mac, bash reads the line otherwise (export)', 'NOTE=two words\nexport CCRC_PORT=9999\n', '7788', '7788'],
-  ['undecided on a Mac, bash reads the line otherwise (a trailing blank)', 'NOTE=two words\nCCRC_PORT=9999 \n', '9999 ', '9999 '],
+  ['undecided on a Mac, bash reads the line otherwise (a trailing blank)', 'NOTE=two words\nCCRC_PORT=9999 \n', '9999', '9999 '],
 ];
 const PLATFORMS: Array<[string, Record<string, string>]> = [['linux', FORCE_LINUX], ['darwin', FORCE_DARWIN]];
 const portCaddyfile = (site: string, port: string, ip = false): string =>
