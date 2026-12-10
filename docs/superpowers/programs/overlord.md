@@ -222,7 +222,7 @@ Workspace: the Overlord programme's coordinator (slug `overlord`); issue #2491
 | Renewal and continuity | A renewed coordinator keeps its programme binding (fixes #4537) | #4542; run 5424, wave 353 | merged (030d0d6fe8, 2026-12-09 00:21:32Z) after reviews 5445, 5468 and 5498 |
 | Renewal and continuity | The session's generation in its side panel, with how close it is to renewal | #4560; run 5470, wave 355 | merged (35e8ba1bee, 2026-12-09 01:11:34Z) after reviews 5490 and 5512 |
 | Renewal and continuity | Renewals that degraded with their session working, and the late proof out of degraded | #4573; run 5474, wave 356 | merged (f5ce44e6eb, 2026-12-09 08:45:06Z) after reviews 5528, 5550 and 5557 |
-| Renewal and continuity | Renewal follow-ups from the reviews of waves 353, 355 and 356 | not yet a PR; run 5576 | working (calls 4544, big, 4545 and 4546) |
+| Renewal and continuity | Renewal follow-ups from the reviews of waves 353, 355 and 356 | #4625; run 5576, wave 357 | merged (0b22d3e051, 2026-12-10 02:02:55Z) after reviews 5592 and 5622 (calls 4544, big, 4545, 4546, 4558, big, 4573, big, 4620, 4621, 4627, 4671, big, 4672 and 4724) |
 | W3 | Brief first, then answer first (two steps) | not planned yet | follows W2 |
 | W4 | Learn | not planned yet | follows W3 |
 | W4b | The fleet playbook | not planned yet | follows W3 |
@@ -2616,6 +2616,110 @@ wrapper passes no entrustment.
   `w2r-pr4-exact-row-carry`, `collab-turn-end-phase-line`, `collab-turn-report-no-push`, `macos-legs-c1-ccd`,
   `macos-legs-h-flock-wait-zero` (became wave 342), `overlord-single-account` and `renewal-follow-ups` (wave 357).
 
+### Since #4616 (2026-12-09 11:05Z to 2026-12-10 02:05Z)
+
+One merge landed Overlord work in the period: wave 357, the renewal follow-ups (#4625). Two pull requests from
+outside this programme's runs changed its notes: #4554 (a renewed coordinator keeps its programme, which superseded
+wave 357's fix D) and #4636 (it pins the rebind compositions' callers). One task note was added
+(`renewal-follow-ups`) and three were changed (`session-generation-row` and `renewal-degrade-recurrence` by #4625,
+`renewed-coordinator-binding` by #4554 and #4636); they are folded below. The calls cited below are this
+coordinator's. The period's big calls are 4558, 4573 and 4671. No operator ruling was made in the period, and no item
+or ask was raised.
+
+- **What landed.** Through the merge queue, with no coordination-database migration (main still stands at 168).
+  - 2026-12-10: the renewal follow-ups #4625 (0b22d3e051, merged 02:02:55Z), wave 357, run 5576, after reviews 5592
+    (round 1, at 3e10c026a1) and 5622 (round 2, at 1f83e52e15).
+  - From outside this programme's runs: #4554 (b07ea8bc2a, 2026-12-09 16:19Z) and #4636 (be99ff1712, 2026-12-09 17:43Z).
+- **The landing.** #4625 was enqueued at 1f83e52e15 once its review passed, with the landing line's binding ready on
+  entry 1326. The queue dequeued it at 01:16Z on 2026-12-10: queue run 48444240430 failed one browser case in shard 5,
+  the programme runs tab's 200-run "Show more" draw budget (280.3 ms against 250 at 1280 px). #4625 touches no runs-tab
+  file, and `git merge-tree` against main was clean. That budget has missed on hosted runners before (the Desktop polish
+  ledger's entries of 2026-12-05 and 2026-12-06, 253.7 and 287.2 ms, and its `runs-claims-draw-budget` note). Call 4724
+  re-enqueued it once at the same head after a fresh verdict, required-checks gate and binding read, and the second
+  queue run merged it. It counts as a flake, and the Desktop polish programme owns it.
+- **A flake on main: the desk top bar's "every route says where you are"** (`pwa/test/instrument-shell.test.tsx`), a
+  5 s timeout. The worker ran the file alone at the PR's tip and at a clean main (9b78b7d2f6), and review 5592 ran it
+  at 0da16ca9ba. Both runs failed the same way: 54 of 55 tests passed. It failed queue run 48305498870 and passed in
+  later queue runs. It is not this programme's file, so it is recorded here and left alone.
+- **Decisions of the period.**
+  - **Call 4558 (big): `checkpointed` takes 180 s, not 60.** A coordinator answering a handover ask reads its card and
+    any open probe round first, measured at 80 s, so the first walk degraded before its note came. The wake order is
+    deliberate, and the probe round is server-driven. So the deadline was raised: the four states' budget is 480 s
+    (eight minutes), and M23's target moves from six minutes to eight. M23's target is a measure, not the definition of
+    done (the goals record none). Fix G of #4625; the spec is corrected on this PR (Table 3.3.11a's `checkpointed`
+    row, the budget bullet in §3.3.11 and M23's target).
+  - **Call 4573 (big): the simulation's G6 is widened by the time acts held the lane** across the beat that judges a
+    deadline. Fix H made seed 114 judge a `carded` state one beat late, because a hung renew act held the serial lane.
+    The widening counts the measured act-held span past the deadline, and two controls stay red: a beat skipped with no
+    act running, and a span longer than the longest hang. A known-failing seed was ruled out as a hidden skip, and a
+    deadline scheduler apart from the acts as a second scheduler. The live lane has the same delay, so it is a
+    follow-up (ticket `renewal-hung-act-deadline`).
+  - **Call 4620: G6 credits only the part of a span past the deadline,** each span's part capped at the host's longest
+    hang (`HANG_MAX_S`, 40 s). This was round 1's F1. The carded control's bound moved from 115 s to 100 s. The
+    simulation's G6 is defined in `server/test/sim/generationDay.ts`, not in the spec. The plan's G6
+    (`w1a-generations`) is an earlier, different invariant (one live generation per identity after a crash). The spec
+    now says the deadline delay is a known limit.
+  - **Call 4621: the seal never drops a note written in this walk** (round 1's F2). The seal's window is measured from
+    the walk's own entry into `checkpointed`, rather than widened.
+  - **Call 4627: the episode form stands, without a stored column.** No column stores a walk's `checkpointed` entry,
+    so the worker opened the seal's window after the generation's newest earlier renewal episode (the note's departure
+    4). Its residual is pinned by a case, and the column is a follow-up: a schema migration in a fix round would widen
+    the scope and risk a slot clash.
+  - **Call 4671 (big, amending 4627): the residual is accepted at its measured width.** Review 5622's F1 measured it
+    wider than "the next walk". Repeated unclaimed soft walks keep an older note sealable with no age cap. So does an
+    older claimed episode, and a note written in shadow can be reached too. Hard walks are not affected. In every shape
+    the seal takes the session's own older note and never drops this walk's. This PR corrects the note's text, and
+    ticket `renewal-checkpointed-entry-column` closes the residual.
+  - **Call 4672: the review cutoff after round 2.** Review 5622 left four minor findings and no critical or important
+    one. #4625 landed at 1f83e52e15 with F1 to F4 as known limits in its body. The ticket above carries F2 and F3 (two
+    unreadable-store arms with no test, and the seal's lost read detail), since they touch the same seal.
+  - **Call 4724: one re-enqueue after the unrelated draw-budget miss** (above).
+- **Fix D was superseded by #4554.** #4554 deleted `renewedBinding.ts` and its decider test. Its rule
+  (`incarnationRebindPolicy.ts`) compares no span, so the generation fix D compared can no longer carry a binding.
+  Wave 357's one merge of main took both deletions, and the branch no longer touches the binding. Review 5622 confirmed
+  that no reference to fix D survives.
+- **The merged task notes, folded.**
+  - **`renewal-follow-ups`** (#4625, wave 357, run 5576). It covers nine fixes in one PR: A to E from the brief, and F
+    to I and A's bound added during the wave.
+    - A: the resumed reading is measured from the start row alone (call 4544). A2: at most one generation is newly fed
+      by `resumed-long` per lane pass, with a log line when the count is non-zero (call 4546).
+    - B: one first prompt per session, from its newest start; nothing is typed for a generation no longer `carded`, or
+      for a session the designation's start already prompted.
+    - C: near the `clearing` deadline, the registry row is read again after the process start.
+    - D: superseded (above).
+    - E: review 5512's F2 to F9.
+    - F: a later walk stores its own handover note.
+    - G: 180 s (call 4558).
+    - H: the note is taken only once the session is drained again.
+    - I: Renew now's recorded words.
+    - Fix round 1 (review 5592) fixed F1 to F8 (calls 4620, 4621 and 4627). Departures 1 to 3 are under call 4546 and
+      departure 4 is under call 4627.
+    - Residuals: F2 at its measured width (call 4671) and F3's two causes, both corrected in the note on this PR;
+      review 5622's F2 and F3 go to the ticket above.
+    - Known red, environmental: the mutation-floors baseline for `pwa/src/face/mood.ts` cannot resolve `@overlord/ui`
+      in the test box's checkout.
+  - **`session-generation-row`** (changed by #4625, fix E): F2, F7, F8 and F9 are words in the note.
+  - **`renewal-degrade-recurrence`** (changed by #4625): cause B's row adds fix C. A marker written between the tick's
+    registry listing and the process read is no longer missed: near the deadline, the row is read a second time.
+  - **`renewed-coordinator-binding`** (changed by #4554 and #4636): the note now describes `incarnationRebindPolicy`'s
+    rule in place of the deleted span comparison.
+- **The worker's slips, as it reported them.** It edited the `putHandover` signature in `server/src/coord/store.ts`
+  with a stream editor rather than the file tools; the note records it, and the edit is one parameter. It edited its
+  scratch copy of the PR body (outside the tree) the same way, once. The session hook refused two of its commands. None
+  reached the result.
+- **The coordinator's slip.** The standing rule says to mail the worker at once after a MERGED mail, before the final
+  close. Run 5576 was closed final without that mail. The worker had frozen and pushed nothing, and its child is
+  reclaimed with the close, so nothing was lost.
+- **Corrections made on this ledger PR.**
+  - The spec, §3.3.11: Table 3.3.11a's `checkpointed` row (180 s, with the note taken only once drained), the budget
+    of one renewal (480 s, eight minutes), M23's target (eight minutes), and a new bullet saying the lane judges a
+    deadline late by the time acts hold it.
+  - `renewal-follow-ups.md`, section 8: F2's residual at its measured width (call 4671), F3's second cause (review
+    5622's F4), and the follow-up's ticket.
+- **Still owed, in other documents.** The items under "Still owed" in "Since #3842" stand. This period adds none.
+- **Tickets.** Added in this period: `renewal-checkpointed-entry-column` (closes the F2 residual, with review 5622's
+  F1 to F4) and `renewal-hung-act-deadline`. `renewal-follow-ups` is done (run 5576).
+
 ## Carried constraints
 
 - **Characterization first.** Every foundation that moves code pins today's behaviour first, green on the old code.
@@ -2769,6 +2873,11 @@ degraded renewal, was settled by the server at about 11:01Z on release v0.0.1735
 settle edge. Wave 357 is open (run 5576, ticket `renewal-follow-ups`), under call 4544 (big) and call 4545. Run 3009
 stays planned.
 
+**Update, 2026-12-10 02:05Z** ("Since #4616" has the detail). Main is at 0b22d3e051 (#4625 merged at 02:02:55Z).
+Wave 357 has landed, and run 5576 is closed `done` with its child released. The coordination database's migrations
+still end at 168. No Overlord work run is open; run 3009 is a planned placeholder. The waves left are stated as 5 to 40
+(statement 105). Two follow-ups are new tickets: `renewal-checkpointed-entry-column` and `renewal-hung-act-deadline`.
+
 - **Where to start.** Read the spec's "In short", §14 (the build order) and "Where things stand". Then read the plan
   of the piece you take, and its task note if it has one. Each plan is self-contained.
 - **Done.** W0 (#2632, #2711), the W1a foundations, and the W1a machine (the `continuity-v1` word is on main). The recall clause (#2919) and the Overlord
@@ -2785,20 +2894,16 @@ stays planned.
   test box hardening (#3420) and the bridge flush (#3467). W2 has its plans and its first twelve pieces. The Waves table
   has each PR.
 - **Open runs, and what each waits on.** Every PR below is a draft until the coordinator accepts it.
-  - Wave 357 (run 5576, ticket `renewal-follow-ups`, opened 11:03Z): one wave of five follow-ups under call 4545.
-    A, `resumed` as a reading of its own (call 4544, big, for review 5512's F1); B, the first prompt typed only once
-    (the newest start per session; the Overlord's designation start skipped); C, at the clearing deadline, the registry
-    row read again after the process-start read; D, the renewed binding's span from the stored uuid's first
-    generation, with the chain case and nits R3-F2 and R3-F3; E, review 5512's F2 to F9. Its note will be
-    `docs/superpowers/programs/overlord/renewal-follow-ups.md`.
+  - Wave 357 has landed (#4625, run 5576 closed `done`). Its follow-ups are the tickets
+    `renewal-checkpointed-entry-column` and `renewal-hung-act-deadline`.
   - Run 3009 (wave 193, approvals PR 3v, the verifier record v2) stays planned.
   - The capture runner: the acceptance reading still waits as above (calls 1444 and 1446); no capture run is open.
   - The weekly quiz line has no open run. W50 is the first measurement of the pilot allowance; whether W49 reopened as
     `.a2` is not recorded.
   - The rebrand has no open run. Left: B2 (the former package name), the rename flip (`rebrand-rename-flip`, on the
     operator's word), phase 4 and the removal phase.
-- **Queue next, as dispatch slots, CI and the disk allow.** When wave 357 merges, open its successor's run before
-  closing run 5576. Then the remaining pieces the notes name: delegated rulings PRs 4, 5, 6, 9 and 12, then W3; W2r PR 5
+- **Queue next, as dispatch slots, CI and the disk allow.** The two renewal tickets above. The stored column takes a
+  migration slot, so it follows the slot rule. Then the remaining pieces the notes name: delegated rulings PRs 4, 5, 6, 9 and 12, then W3; W2r PR 5
   (it composes the fetcher, after address coverage S5 is settled) and PR 6; the collaboration detectors; the rebrand's
   B2 and phase 4; and the W2 pieces in the W2 index's order, each read against `main` first. The quiz tickets `quiz-repilot-kill-window` and `quiz-doctor-run-age`
   reach a history gate-code file, so the history programme's coordinator is asked before any brief. The follow-up
@@ -2806,7 +2911,7 @@ stays planned.
   due about 30 days after A9's rollout mail. W1-5 is not built. Dispatch a review only with free space safely over the
   floor.
 - **Open follow-ups.** The follow-ups this period's notes carry, which no later PR discharged, are in "Since #3842":
-  the departures and residuals under each note, "Still owed" and "Tickets". The ones wave 357 takes are A to E above.
+  the departures and residuals under each note, "Still owed" and "Tickets". Wave 357 took A to E and added F to I; what it left is under "Since #4616".
 - **Owed on the next ledger PR, in other documents.** This period's are under "Still owed" in "Since #3842". The quiz note's old timer lines are corrected. Plan sentences that
   say "nothing arms on merge" are checked against what each merged PR armed. The clause's plan and note: the sentence on
   the refusal word (today the client answers an unknown verb), D-9024's phrase, and the index row for the plan's dated
@@ -2835,7 +2940,9 @@ stays planned.
   capture lane's second recipe), and since then 1444 (the capture delivery key, narrowed by 1446), 1503 (readiness at
   the cap), 1553 (test box hardening at the cap), 1558 (the frames read) and 1590 (readable doors). No big call was
   recorded between calls 1134 and 1374, nor after call 1590 up to call 1793. Since #3842 the notes mark no call as big; the
-  one big call is 4544 (`resumed` as a reading of its own, wave 357). The operator ruled item 784 (the quiz
+  one big call is 4544 (`resumed` as a reading of its own, wave 357). Since #4616 the big calls are 4558
+  (`checkpointed` takes 180 s), 4573 (G6 widened by the act-held span) and 4671 (the seal's residual accepted at its
+  measured width). The operator ruled item 784 (the quiz
   pilot's 1.0M allowance), item 895, ask 956, asks 968 and 973, ask 1019 (call 3970) and mid-turn mail's three
   questions (T12 waits for approval); item 1023 was settled by the server. Whether the item to move both nodes for
   W49's reopening was raised is not recorded.

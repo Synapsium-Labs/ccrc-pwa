@@ -171,12 +171,29 @@ failed on the reviewed code and passes now.
   pinned" in `continuity-renewal-acts` asserts today's answer: a walk disarmed in `checkpointed` after its note, then a
   walk with no note, seals the earlier note. A change to that answer goes red there; mutant F24, which seals no note
   without an earlier episode, turns it red.
-- **The follow-up that would close it (call 4627, for the ledger).** A stored `checkpointed` entry: a column on the
-  generation row that the step into `checkpointed` writes and the seal reads as its window's start. It takes a schema slot.
+- **The residual's measured width (review 5622's F1; call 4671, big, amending call 4627).** The residual is wider than
+  "the next walk". A walk that claims no renew call writes no episode, so the seal's earlier episode stays absent, or
+  stays at an older one, however many such walks pass. A note from walk 1 that claimed nothing is still sealed by walk 3
+  when walk 2 wrote no note and claimed nothing either. Nothing ages the note while the generation lives: before fix
+  round 1 a fixed window refused one older than 210 s. The same holds when the earlier episode is not absent but older
+  than the note: an unclaimed walk after an older claimed one (only the no-episode shape has a case). A note written
+  while the lane is in shadow reaches it too: the notes door accepts one whenever the effective state reads
+  `checkpointed`, though the handover ask is never sent in shadow (reachable, improbable, no case). Hard walks are not
+  affected: they skip `checkpointed` and the checkpoint drops the handover for a hard trigger. In every shape the seal
+  takes the session's own older note; it never drops a note written in this walk. Call 4671 accepted this width as a
+  known limit; the stored `checkpointed` entry below closes it.
+- **The follow-up that would close it (calls 4627 and 4671; ticket `renewal-checkpointed-entry-column`).** A stored
+  `checkpointed` entry: a column on the generation row that the step into `checkpointed` writes and the seal reads as its
+  window's start. It takes a schema slot. It closes every shape of the residual above.
 - **What stands (F3).** The door cannot name the generation its start mints, because the start is reported later, by the
   hook. So the record binds to the first generation that asks. If the lane's first prompt for the door's generation ran
   before the door's line was sent, the record is bound to the next generation that asks inside the window. That generation
   then goes without its first prompt, and its re-nudge at `carded`'s nudge point remains.
+  A second cause leads to the same outcome (review 5622's F4): the record binds to the first generation that asks, and the act
+  asks only after its re-read passes. If the door's own generation's act returns early (an unreadable store, a generation
+  gone or no longer `carded`), the record stays unbound, and the next generation inside the window binds it. The
+  fallback is the same re-nudge. The reverse (an earlier generation binds and the door's own is prompted twice) cannot
+  happen: Create makes a new session id and Restart refuses a live body.
 
 - **Main absorbed once (the conflict trigger).** Before the push, the probe of `origin/HEAD` answered a conflict, so main was
   merged once. Main's #4554 had deleted `renewedBinding.ts` and its decider test, which fix D changed, and both deletions were

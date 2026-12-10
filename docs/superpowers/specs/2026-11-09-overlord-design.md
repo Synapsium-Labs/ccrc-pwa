@@ -1761,12 +1761,18 @@ Only the fence is the Overlord's alone.
     renewal act ships, and the Shadow lanes door refuses Live with `lane-gated`.
   - **Deadlines are durable.** Each is a stored column, read through the `Clock` port (§11.5), never a timer that lives
     in one process. After a server restart, the lane resumes the machine where it stood.
+  - **A deadline is judged late by the time acts hold the lane** (overlord wave 357, calls 4573 and 4620; a known
+    limit). The lane runs its acts one after another, and judges deadlines only on a pass, so a hung host act delays
+    every deadline judged after it. The generation-day simulation's G6 allows one lane period past a state's deadline
+    plus the part of each act-held span that lies past it, each span's part capped at the host's longest hang. Whether
+    the live lane separates deadline judgement from its acts is an open follow-up
+    (`renewal-hung-act-deadline`).
 
 | State | What happens | Seconds, and what follows a timeout |
 |---|---|---|
 | `active` | It works. A renewal may be due | none |
 | `draining` | No new hold is taken (the readiness word reads `renewing`). Standing holds are kept or released by the retention table (§6.7). The mail gate holds deliveries, and delivered but unacknowledged ones are queued again. The lane waits until no reader is running | 120, then `active` with a hold-off if the generation was proven (it read its card and passed its probes), or `degraded` if it was not (plan-driven consistency, the W1a plans: the A2 ruling). Outside the budget |
-| `checkpointed` | The server assembles the checkpoint and asks for the handover note | 60, then `clearing` without the note; skipped on a hard trigger |
+| `checkpointed` | The server assembles the checkpoint and asks for the handover note. The note is taken only once the session is drained again, so a note that comes mid-turn waits for the turn to end (overlord wave 357) | 180 (overlord wave 357, call 4558; it was 60, too short for a busy coordinator, which reads its card and any open probe round before it answers), then `clearing` without the note; skipped on a hard trigger |
 | `clearing` | The session's host ends the conversation and starts a fresh one | 90, for all tries. At the timeout the first half is measured again: a session whose process started at least one lane period before this `clearing` began was not ended by any try (the fresh start always replaces the process), so the timeout is a failure before the first half, whatever answer was lost (overlord wave 356). Not when the session's hibernated marker was written in this `clearing`, or within one lane period before it began: ccd writes it before it stops the unit, so the roll began and stopped part-way, and the timeout degrades with its item. From one lane period before the timeout, the marker is read again after the process start, so a marker written between the pass's registry listing and its process read is not missed (overlord wave 357). A process start or a marker that was not measured proves nothing; the marker is unmeasured when the session has no registry row, when its stop stamp did not read (the marker's time can be borrowed from it), or when a listed field of the row did not read (a marker whose read failed, with no stop stamp, leaves no other trace; the flag is the row's, so it is broader than the marker, but only toward keeping the degrade). Both are the fleet box's times, compared with the server's start of the `clearing`, and the lane period's margin assumes the two clocks agree to well within it |
 | `carded` | The anchor is injected, the card is read, and the server sees the served hash come back. The first prompt, which sends the session to its card, is sent at every live mint, whoever started the conversation (overlord wave 356) | 45, with one re-nudge |
 | `probing` | The probes run | 165, two rounds at most |
@@ -1776,7 +1782,8 @@ Only the fence is the Overlord's alone.
 *Table 3.3.11a. The states of a generation. When `probing` passes, generation n+1 is `active`. A hold-off is ten
 minutes of observed time in which no soft trigger starts a renewal (Table 11.5b).*
 
-- **The budget of one renewal.** From `checkpointed` to `active` takes at most 360 seconds, six minutes. `draining` is
+- **The budget of one renewal.** From `checkpointed` to `active` takes at most 480 seconds, eight minutes (the four
+  states' deadlines summed; 360 seconds before overlord wave 357 raised `checkpointed` to 180). `draining` is
   outside that budget. From `draining` to `probing`, the doors accept only card, probe and note calls.
 - **The receipt has two halves.** The first: the old conversation ended. The second: the new one started, and read the
   card hash the server served.
@@ -9257,7 +9264,7 @@ from rows the server writes, never from the Overlord's own account.
 | M20 | Requests reopened within 7 days of done, the `done-unverified` share, declines, follow-ups the server escalated itself | Reopened under 5%; unverified falling | Request rows |
 | M21 | Tripwires: step-downs by cause, drills missed, unwitnessed calls, refusals for egress and for words that are not the operator's | No drill missed; every step-down explained | The authority journal, door refusals |
 | M22 | Authority: grants live, suspended and expired; acts under a grant vetoed or overturned; restores detected | No act under a suspended grant, ever | The authority journal |
-| M23 | Renewals: time in each state, receipts missing, `degraded` generations, the fitted ceiling by model, handover discrepancies, planned and unplanned starts counted apart; continuity misses (R19), the Overlord's own and the audit's, split by whether the carried thread held the message; soft renewals spent at a break and inside an exchange | A renewal inside six minutes; no generation offered work before it read its card | `continuity_generations` |
+| M23 | Renewals: time in each state, receipts missing, `degraded` generations, the fitted ceiling by model, handover discrepancies, planned and unplanned starts counted apart; continuity misses (R19), the Overlord's own and the audit's, split by whether the carried thread held the message; soft renewals spent at a break and inside an exchange | A renewal inside eight minutes (six before overlord wave 357); no generation offered work before it read its card | `continuity_generations` |
 | M24 | Verification: invariant-monitor violations in production, simulator seeds run and red, mutation floors, scenario pass | Zero violations; floors never fall; every anti-goal family passes three runs of three | The monitor, the simulator, the mutation runner, the scenario suite |
 | M25 | Attention: interrupting pushes per active day against the budget, overdrafts and their causes, minutes deferred | Within the budget; every overdraft a verified `blocking-now` or a `blocking-by` at its deferral limit | `pushAdmission`'s records |
 | M26 | Decision quality: the operator's own reversals within 14 days, tripwires fired, the deference gap, the switch rate after a reveal, delegations, the objection hit rate | Watched. The deference gap is M27's anchoring gap: M27 holds it under 10 points, and at 0.15 the fatigue rule acts | Items, act rows, objection rows, `fatigueSignals` |
