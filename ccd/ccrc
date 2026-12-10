@@ -19742,21 +19742,23 @@ _slice_bytes() {
   SLICE_BYTES=$(( BASH_REMATCH[1] * 2 ** sh ))
 }
 # _slice_use — the session slice's memory in use, one of three answers, never folded: rc 0 with SLICE_USE the bytes, rc 0
-# with SLICE_USE `idle` (the slice is inactive: it counts as 0), or rc 1 with SLICE_USE_WHY, why it is unmeasured.
+# with SLICE_USE `idle` (the slice is inactive: it counts as 0), or rc 1 with SLICE_USE_WHY, why it is unmeasured. Use is
+# anon plus shmem from the slice's memory.stat (call 4745), never MemoryCurrent, which counts page cache reclaim drops.
 _slice_use() {
-  local out st cur; SLICE_USE=""; SLICE_USE_WHY=""
-  out="$(_plat_timeout 10 systemctl --user show 'app-claude\x2dsession.slice' -p ActiveState -p MemoryCurrent 2>/dev/null)" \
+  local out st cg f a s; SLICE_USE=""; SLICE_USE_WHY=""
+  out="$(_plat_timeout 10 systemctl --user show 'app-claude\x2dsession.slice' -p ActiveState -p ControlGroup 2>/dev/null)" \
     || { SLICE_USE_WHY="systemctl --user show app-claude\\x2dsession.slice did not answer"; return 1; }
-  st="$(sed -n 's/^ActiveState=//p' <<< "$out")"; cur="$(sed -n 's/^MemoryCurrent=//p' <<< "$out")"
-  case "$st" in
-    inactive) SLICE_USE=idle; return 0 ;;
-    '') SLICE_USE_WHY="systemctl did not say whether the slice is active"; return 1 ;;
-  esac
-  [[ "$cur" =~ ^[0-9]+$ ]] || { SLICE_USE_WHY="systemctl answered MemoryCurrent='$cur' while the slice is $st"; return 1; }
-  SLICE_USE="$cur"
+  st="$(sed -n 's/^ActiveState=//p' <<< "$out")"; cg="$(sed -n 's/^ControlGroup=//p' <<< "$out")"
+  case "$st" in inactive) SLICE_USE=idle; return 0 ;; '') SLICE_USE_WHY="systemctl did not say whether the slice is active"; return 1 ;; esac
+  [ -n "$cg" ] || { SLICE_USE_WHY="systemctl named no cgroup for the slice while it is $st"; return 1; }
+  f="${CCRC_CGROUP_ROOT:-/sys/fs/cgroup}$cg/memory.stat"
+  read -r a s < <(LC_ALL=C awk '$1 == "anon" { a = $2 } $1 == "shmem" { s = $2 } END { print a, s }' "$f" 2>/dev/null)
+  [[ "$a" =~ ^[0-9]+$ && "$s" =~ ^[0-9]+$ ]] || { SLICE_USE_WHY="$f could not be read, or has no anon and shmem lines"; return 1; }
+  SLICE_USE=$(( a + s ))
 }
 # _slice_step_down <dest> — after `_slice_limit` set SLICE_LIMIT from sized.env: keep <dest>'s installed MemoryMax in
-# its place when the new one is lower and the slice's use does not fit under it, WARNing with the key, from, to and why.
+# its place when the new one is lower and the slice's use does not fit under it, WARNing with the key, from, to, why and
+# the way out; SLICE_KEPT then names the kept value (empty otherwise), for `sizing apply`'s closing words.
 _slice_step_down() {   # @anchor slice-step-down
   local was nb m why=""
   was="$(_slice_installed "$1" MemoryMax)" && [ "$was" != "$SLICE_LIMIT" ] || return 0
@@ -19766,8 +19768,8 @@ _slice_step_down() {   # @anchor slice-step-down
     elif [ "$SLICE_USE" = idle ] || [ $(( SLICE_USE + m )) -le "$nb" ]; then return 0
     else why="the slice uses $(( SLICE_USE >> 20 ))M, and that plus a margin of $(( m >> 20 ))M (the larger of 1G and a tenth of the new cap) is above $SLICE_LIMIT"; fi
   else why="a percentage could not be resolved (/proc/meminfo did not say MemTotal), so the two were not compared"; fi
-  echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update moves it once the use fits" >&2
-  SLICE_LIMIT="$was"
+  echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update or '$NAME_CCRC sizing apply' moves it once the use fits; to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in ~/.ccrc/ccrc.env" >&2
+  SLICE_LIMIT="$was"; SLICE_KEPT="$was"
 }
 
 # _slice_limit <knob rc> <KEY> <directive> <default> <dest> — run straight after `_ccrc_knob <KEY> <default>` (the literal
@@ -19791,7 +19793,7 @@ _inst_slice_limits() {   # <template> <dest>
   local src="$1" dest="$2" out="$2.tmp.r$$" mm sm
   [ -f "$src" ] || _ccrc_die "the shipped tree has no $src — is this a complete ccrc tree? (re-run after: bash install.sh)"
   _ccrc_knob CCRC_SESSION_SLICE_MEMORY_MAX 24G; _slice_limit $? CCRC_SESSION_SLICE_MEMORY_MAX MemoryMax 24G "$dest"
-  [ "$KNOB_FROM" != sized ] || _slice_step_down "$dest"; mm="$SLICE_LIMIT"
+  SLICE_KEPT=""; [ "$KNOB_FROM" != sized ] || _slice_step_down "$dest"; mm="$SLICE_LIMIT"
   _ccrc_knob CCRC_SESSION_SLICE_SWAP_MAX 6G; _slice_limit $? CCRC_SESSION_SLICE_SWAP_MAX MemorySwapMax 6G "$dest"; sm="$SLICE_LIMIT"
   if ! LC_ALL=C awk -v mm="$mm" -v sm="$sm" '
       /^MemoryMax=/ { print "MemoryMax=" mm; a++; next }
