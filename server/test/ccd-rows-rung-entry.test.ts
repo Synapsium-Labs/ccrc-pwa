@@ -7,7 +7,7 @@
 // field: is its recorded identity or physical path the child's (SHARED, terminal, even for a row the strings cannot
 // place); does its recorded path lie inside the child or a leaf, as a string (NESTED) or walked now (SHARED or
 // NESTED); and, for a row that still resolves completely, did it enter a directory other than the one its spelling
-// names now, one that can no longer be placed (a hold). A PENDING field or one that is not a regular file holds, by
+// names now, one that can no longer be placed (a hold, while its pane runs or tmux cannot say it is gone). A PENDING field or one that is not a regular file holds, by
 // row id; a LEGACY one changes nothing and is counted. No field releases a row: a gone row is released only by its
 // git record or its breadcrumb, as before. The rung counts the other rows whose field is in a `legacy-*` state
 // (`legacyRows`) and those whose field reads `pending` (`pendingRows`); a field that reads `unmeasured` is in neither,
@@ -70,6 +70,9 @@ const mk = (...parts: string[]): string => {
   return p;
 };
 const gone = (): string => path.join(fs.realpathSync(h.home), 'gone-entry');
+/** Row `id`'s pane runs: `CHILD_STUBS`' tmux model answers its session. Rule (d) holds only such a row (or one tmux
+ *  cannot be asked about); a row whose pane is gone is placed by its current spelling. */
+const livePane = (id: string): void => { fs.appendFileSync(path.join(h.home, 'tmux-sessions'), `cc-${id}\n`); };
 /** A registry row as an older ccd or a hand leaves one: `.uuid` and `.workdir`, nothing else. */
 const otherRow = (id: string, workdir: string): void => {
   fs.writeFileSync(path.join(REG(), `${id}.uuid`), `u-${id}`);
@@ -254,12 +257,55 @@ describe('a valid field places its row, and only adds (path-identity spec §4.5 
     const a = aliasRow(c.wt);
     a.pointAt('outside');
     a.writeRow();
+    livePane(ALT);
     writeField(h, ALT, field(identOf(a.outsideServer), fs.realpathSync(a.outsideServer), a.raw));
     const control = evalOf(h);
     expect(control.verdict, `the CONTROL: the field records where the row still leads — ${control.detail}`).toBe('reclaimable');
     fs.renameSync(a.outsideServer, path.join(c.wt, 'moved-in'));
     fs.mkdirSync(a.outsideServer);
     answers(evalOf(h), 'unmeasured', `registry row(s) ${ALT} ${UNREC}`);
+  }, 90_000);
+
+  // A STOPPED ROW'S LOST ENTRY (rule (d), its pane gone): the field records where a pane entered, and that pane is no
+  // more, so the row is placed by its current spelling. One such row once held every child's reclaim on a fleet.
+  const movedIn = (): Child => {
+    const c = makeChild(h);
+    const a = aliasRow(c.wt);
+    a.pointAt('outside');
+    a.writeRow();
+    writeField(h, ALT, field(identOf(a.outsideServer), fs.realpathSync(a.outsideServer), a.raw));
+    fs.renameSync(a.outsideServer, path.join(c.wt, 'moved-in'));
+    fs.mkdirSync(a.outsideServer);
+    return c;
+  };
+  it('I3b, its pane gone: the stopped row is placed by its current spelling — reclaimable, and nothing is written', () => {
+    const c = movedIn();
+    const body = fs.readFileSync(path.join(REG(), `${ALT}.workdirid`), 'utf8');
+    placed(evalOf(h), 'the audit');
+    const owned = h.sh(`${CHILD_STUBS} _ws_reclaim_owned ${CHILD_ID} "${c.wt}" "${c.main}"; printf '%s:%s' "$?" "$_WS_OWNED_WHY"`);
+    expect(owned, 'the tail’s ownership check, the same rung').toBe('0:');
+    expect(fs.readFileSync(path.join(REG(), `${ALT}.workdirid`), 'utf8'), 'nothing was written').toBe(body);
+  }, 90_000);
+
+  it('I3b, tmux cannot say the row\u2019s pane is gone (no server, or refused): still held — unmeasured, never reclaimable', () => {
+    movedIn();
+    for (const fault of ['no server running on /tmp/tmux-fixture/default',
+      'error connecting to /tmp/tmux-fixture/default (Permission denied)']) {
+      // The fault for the row's session alone: the child's own rung asks tmux too, and must still pass.
+      const pre = `eval "$(declare -f tmux | sed '1s/^tmux/_tmux_model/')"; tmux() { if [[ " $* " == *" =cc-${ALT}: "* ]];`
+        + ` then echo '${fault}' >&2; return 1; fi; _tmux_model "$@"; };`;
+      answers(evalOf(h, { pre }), 'unmeasured', `registry row(s) ${ALT} ${UNREC}`, fault);
+    }
+  }, 90_000);
+
+  it('I3b, its pane gone but its spelling now leads into the child: NESTED, never released', () => {
+    const c = movedIn();
+    fs.unlinkSync(path.join(h.home, 'alias'));
+    fs.symlinkSync(c.wt, path.join(h.home, 'alias'));
+    fs.mkdirSync(path.join(c.wt, 'server'), { recursive: true });
+    const r = evalOf(h);
+    expect(r.verdict, r.detail).toBe('containment-unproven');
+    expect(r.token).toBe('');
   }, 90_000);
 
   it('I3, the verb: a field recording the child, written after the token, is refused in the lock and nothing is touched', () => {
@@ -428,6 +474,7 @@ describe('birth times (P20): read only where identities are compared across time
     makeChild(h);
     const cur = fs.realpathSync(mk('cur'));
     otherRow('demo-recycled', cur);
+    livePane('demo-recycled');
     const devino = h.sh(`_plat_devino '${cur}'`);
     expect(devino, 'the CONTROL: a device and inode').toMatch(/^[0-9]+:[0-9]+$/);
     return { cur, devino };
@@ -626,6 +673,7 @@ describe.runIf(LINUX)('a box move: a recorded device this host does not mount', 
     const c = makeChild(h);
     const cur = fs.realpathSync(mk('cur'));
     otherRow('demo-moved', cur);
+    livePane('demo-moved');
     const ino = h.sh(`_plat_devino '${inoOf ? inoOf() : cur}'`).split(':')[1] ?? '';
     expect(ino, 'the CONTROL: an inode').toMatch(/^[0-9]+$/);
     const body = field(`${dev}:${ino}:1111`, phys ? phys(cur) : cur, cur);
@@ -725,6 +773,7 @@ describe('a box move the mount table cannot see: the field names another host (#
     const c = makeChild(h);
     const cur = fs.realpathSync(mk('cur'));
     otherRow('demo-moved', cur);
+    livePane('demo-moved');
     const [dev = '', ino = ''] = h.sh(`_plat_devino '${fs.realpathSync(mk('the-original'))}'`).split(':');
     expect(`${dev}:${ino}`, 'the CONTROL: a device and inode').toMatch(/^[0-9]+:[0-9]+$/);
     const body = field(`${dev}:${ino}:1111`, phys ? phys(cur) : cur, cur) + (host === null ? '' : `\t${host}`);

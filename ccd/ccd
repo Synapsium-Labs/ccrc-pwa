@@ -35622,7 +35622,8 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   #       move: a recorded device this host does not mount, or a field another
   #       host recorded (#4394), with the recorded
   #       path standing where the row's workdir resolves now, places the row by
-  #       that path (the release's own comment says what it needs).
+  #       that path (the release's own comment says what it needs); and save a
+  #       row whose pane tmux measures gone, placed by its current spelling.
   # A BIRTH TIME THE WALK COULD NOT READ IS NEVER "NONE KEPT". `-` (a file
   # system that keeps none) compares device and inode alone (`_ws_ident_eq`);
   # a birth time that could not be read leaves rule (a) or (d) unasked, and
@@ -36022,6 +36023,13 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
                 done
               fi
             fi
+            # OR ITS PANE IS GONE: the field records where a PANE entered, and only that pane's process sat there. tmux
+            # measuring its session gone (`_session_probe`'s one death word) means that process is no more; a start
+            # writes `pending` and then enters the current `.workdir`, which every arm above has placed; and a process
+            # that outlived the pane is the tail's working-directory probe's (`_ws_cwd_users`), asked before every
+            # forced removal. `live` and `unknown` still hold. Liveness never makes a PROJECTION evidence (above): this
+            # releases only a lost entry, never a spelling the row cannot be placed by.
+            if (( efstand == 0 )); then _session_probe "${efo[eff]}"; [[ "$PROBE_VERDICT" != gone ]] || efstand=4; fi
             (( efstand != 0 )) || { unrec+="${unrec:+, }${efo[eff]}"; _ws_held_by_put entry-moved "${efo[eff]}"; }
           fi
         fi
@@ -36055,7 +36063,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   [[ -z "$unfield" ]] \
     || { _ccd_names; _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unfield have an entry-identity field that is not a regular file or cannot be read, so ccd cannot place them against this child — remove what stands at that field, then stop and start that session ($CN_CCD stop <id>, then $CN_CCD start <id>)"; }
   [[ -z "$unrec" ]] \
-    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unrec entered a directory other than the one their workdir names now, and where they entered can no longer be placed, so ccd cannot place them against this child — stop each session and start it again, or purge the row once its session has ended"
+    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unrec entered a directory other than the one their workdir names now, and where they entered can no longer be placed, so ccd cannot place them against this child while their pane runs or tmux cannot say it is gone — stop each session (a stopped one no longer holds), or start it again"
   [[ -z "$_WS_SHARED_WHY" ]] || return 2
   _WS_HELD_BY_RC=0; return 0
 }
