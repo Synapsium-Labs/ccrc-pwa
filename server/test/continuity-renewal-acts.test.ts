@@ -1471,6 +1471,36 @@ describe('wave 357, fix B: the first prompt is typed once', () => {
     expect(f.logs.some((l) => l.includes('no longer the live carded one'))).toBe(false);
   });
 
+  /** The acts' store with its live read failing (F4's): the generation is still live, only the read failed. */
+  const blindOf = (f: Fx): CoordStore => Object.assign(Object.create(f.s) as CoordStore, { liveGenerations: () => ({ ok: false as const, detail: 'disk gone' }) });
+  const runBlind = (f: Fx, planned: readonly PlannedAct[]) => runRenewalActs({ coord: blindOf(f), host: f.host, now: () => f.t.ports.clock.wall(),
+    log: (l) => f.logs.push(l), memo: new Set(), mail: () => true }, planned);
+
+  it('wave 358 (review 5622 F2): an unreadable store at the hold-off act is logged as the read and counted failed, never as a generation gone', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const target = f.pass().planned[0]!.target;
+    const counts = await runBlind(f, [{ target, act: { kind: 'set-hold-off' } }]);
+    expect(counts).toMatchObject({ failed: 1, skipped: 0 });
+    expect(f.logs.some((l) => l.includes('the hold-off could not be set: the generation could not be read (disk gone)'))).toBe(true);
+    expect(f.logs.some((l) => l.includes('no longer live'))).toBe(false);
+  });
+
+  it('wave 358 (review 5622 F2): an unreadable store at the renew answer\'s feed is logged as the read and counted failed, never folded into "moved on"', async () => {
+    const f = await atRest();
+    // A hard due drains the generation, and the next pass clears it: one `renew` planned, its acts not yet taken.
+    f.pass(() => hardCap());
+    f.t.advance(PERIOD);
+    const planned = f.pass(() => hardCap()).planned.filter((p) => p.act.kind === 'renew');
+    expect(planned).toHaveLength(1);
+    expect(f.gen().state).toBe('clearing');
+    const counts = await runBlind(f, planned);
+    expect(f.host.renews).toHaveLength(1);
+    expect(counts).toMatchObject({ renewed: 1, failed: 1 });
+    expect(f.logs.some((l) => l.includes('try 1\'s answer was not fed: the generation could not be read (disk gone)'))).toBe(true);
+    expect(f.logs.some((l) => l.includes('moved on'))).toBe(false);
+  });
+
   it('the act re-reads: a generation that left carded before the act gets no first prompt', async () => {
     const f = await atRest();
     f.start('startup', U2);
