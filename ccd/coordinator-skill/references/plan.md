@@ -208,7 +208,9 @@ Linear before that. Issues the apply skipped because they changed reach you agai
 taken through inbound is held, and stays off it: while that follow-up map is still awaited, listing it is
 `map-incomplete`, and once the tick has shed it as the only skipped issue, no map is awaited and a map is refused
 `plan-bad-body`. A finished issue an earlier map recorded on a project that leaves Done to its own automation stays open in
-Linear, and ccrc keeps it off every later map: listing it is `map-incomplete`. Refusals:
+Linear, and ccrc keeps it off every later map (listing it is `map-incomplete`) and off the inbound lane until a drift
+pass reads it completed or canceled; a reopen after that is inbound. A close and a reopen inside one drift pass (thirty
+minutes), or while the drift read fails, leave it held. Refusals:
 `not-linear-owner` (only the team's owner proposes), `map-incomplete` (an open issue missing; one listed twice, also
 once by its id and once by its identifier; an identifier that is not one of the open issues this map may place, because it
 is closed, in another team or workspace, already held by ccrc's plan, or not on a follow-up's list; or an identifier more
