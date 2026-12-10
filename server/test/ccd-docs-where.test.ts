@@ -359,8 +359,8 @@ describe('docs-where: the bounds (spec 5)', () => {
   });
 
   // W90: when the refs are cut, a name's other side may fall past the cut. The ref view reads every ref of the name, so
-  // the answer reads the sides past the cut too (ONE more cat-file batch, which also reads the ref an origin/<rest> name
-  // with no local side serves), never serving a side it did not look at.
+  // the answer reads the sides past the cut too (at most one more cat-file batch, only when a side or target lies past the
+  // cut, which also reads the ref an origin/<rest> name with no local side serves), never serving a side it did not look at.
   /** `n` names X1..Xn, each diverged: the origin side is new and carries x.md (checked), the local side is old and lacks
    *  it. With the cap at n + 2 the two mains and the n origin sides are checked and every local side is past the cut. */
   function oldLocalNewOrigin(dir: string, n: number): void {
@@ -404,7 +404,7 @@ describe('docs-where: the bounds (spec 5)', () => {
     expect(names(w)).toEqual(['foo']);
   });
 
-  it('refs cut: a name origin/foo with no local side serves origin\'s foo past the cut, and that read is in the extra batch', () => {
+  it('refs cut: a name origin/foo with no local side serves origin\'s foo past the cut', () => {
     const dir = twoProjects();
     const base = mainOf(dir);
     const o = child(dir, base, [add('x.md')], T0 + 10);

@@ -50358,7 +50358,8 @@ def verb_where(ctx, a):
         if bare in cand:
             by_name.setdefault(bare, {})[side] = (name, commit, tip)
     if bounded:
-        # Cut refs: ONE more batch reads the other sides of a candidate and its origin/<rest> arm targets.
+        # Cut refs: at most one more batch, only when a side or target lies past the cut, reads the other sides of a
+        # candidate and its origin/<rest> arm targets.
         want = collections.OrderedDict((t[2], t[3]) for t in found if t[0] in cand and t[2] not in carries)
         for b, ss in by_name.items():
             tg = REF_ORIGIN + b[len('origin/'):]
