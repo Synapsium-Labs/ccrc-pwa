@@ -157,7 +157,7 @@ describe('the kept-leaf item names the incarnation root, and only its collection
 
   it('a `tmpInc` that names no root keeps the half and says ccd could not name it, never a guessed path', () => {
     const [k] = childReclaimLeafKept({ rows: [src({ childOf: '7', tmpRootKept: 'unmeasured', tmpInc: '-' })], ends: new Map(), nowMs: NOW });
-    expect(k!.item.sentence).toContain('its temp root under ~/.cc-tmp, which ccd could not name, (unmeasured:');
+    expect(k!.item.sentence).toContain('its temp root under ~/.cc-tmp, unnamed (unmeasured:');
     expect(k!.item.sentence).not.toContain(`~/.cc-tmp/${ID}`);
   });
 });

@@ -1824,8 +1824,9 @@ const leafTmpName = (r: Pick<ChildReclaimLeafSourceRow, 'sessionId' | 'meas'>): 
 export const childReclaimLeafEndIds = (rows: readonly ChildReclaimLeafSourceRow[]): string[] =>
   [...new Set(rows.flatMap((r) => [r.sessionId, ...((n) => (n === null ? [] : [n]))(leafTmpName(r))]))];
 
-/** A kept temp root as a sentence names it: `~/.cc-tmp/<name>`, or, when ccd could not name it, where it lies. */
-const leafTmpPlace = (name: string | null): string => (name === null ? 'under ~/.cc-tmp, which ccd could not name,' : `~/.cc-tmp/${name}`);
+/** A kept temp root as a sentence names it: `~/.cc-tmp/<name>`, or, when ccd could not name it, where it lies (ccd's own
+ *  detail says `unnamed` too). */
+const leafTmpPlace = (name: string | null): string => (name === null ? 'under ~/.cc-tmp, unnamed' : `~/.cc-tmp/${name}`);
 
 /** What a temp-root half adds when a later `collect` found nothing at its leaf (`meas.leaf` `absent`; path-identity
  *  spec §3.4): the collector removed nothing and dropped the witness, so the line stays to the horizon, and the place
