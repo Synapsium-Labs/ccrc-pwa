@@ -1314,3 +1314,10 @@ Build 4 defines the two numbers issued to it, in the commit that needs them.
   around a short path, for example): a deliberate cost, since such a link is not one a sane ledger holds. A shorter
   target is still put to the gate as before, and a code span is not affected. The wave's note,
   `closeout-server-side-carries.md`, gives the cases and their measured red count.
+- **D-9533** (wave 126, the programme documents and place closeout, point 5; issued for this plan, defined in the commit that
+  makes the cure). The rich reader design's `goto` row (amended 2026-12-04, wave 97) says a frame opened at an arrival that
+  marks is flashed at its `ready` "before any held command". Instead: a command held before that `ready` replaces the flash,
+  and the frame is sent the held command alone. A Back or a Forward decided before `ready` moves the reader away from the
+  arrival, so a flash there marks the place being left. The bridge's ready handler (`pwa/src/docs/reader/bridge.ts`) flashes only
+  when nothing is held; the fragment mark test's held-Back case now expects the Back alone. The design carries a dated clause
+  after the row; the wave's note, `closeout-programme-documents-and-place.md`, gives the measured red count.

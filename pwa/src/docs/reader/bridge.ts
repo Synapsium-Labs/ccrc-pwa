@@ -60,7 +60,8 @@
 // The arrival (wave 97, D-9348): every frame is opened at an ARRIVAL, the opening hash the input's `document.initialHash` or an
 // `openAt` names, decided over the rendered html by `fragmentMark.ts#frameArrival` with the library's own grammar: an anchor under a
 // heading opens at the heading, and the place it opens at is flashed, by the frame's `goto(id)` with no `from`, at THAT frame's
-// `ready`, before any held command. The flash travels with the opening it belongs to, never by itself: an anchor riding reader mode's
+// `ready`, unless a command is held for that `ready`: the held command replaces the flash, since it moves the reader away from
+// the arrival and a flash there would mark the place being left (wave 126, D-9533). The flash travels with the opening it belongs to, never by itself: an anchor riding reader mode's
 // swap carries it to the frame the swap opens (the old frame is sent nothing), and a frame replaced before its `ready` hands its
 // opening, flash included, to the frame that replaces it, and is sent nothing. A frame still showing at its `ready` is flashed
 // even when its replacement is already asked for (a remount whose texts load after that `ready`): the replacement then opens with
@@ -489,8 +490,9 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
       console.warn(`ccrc-reader: the frame refused ${h.what}`, e);
     }
   };
-  /** The adapter for frame number `gen`'s `ready`: it flashes the place the frame opened at (wave 97; the library's `goto(id)` with no
-   *  `from`, only on a mount with `onPlace`, as every `goto`), then releases the held command, then tells the input. */
+  /** The adapter for frame number `gen`'s `ready`: it releases the held command or, with none held, flashes the place the frame
+   *  opened at (wave 97; the library's `goto(id)` with no `from`, only on a mount with `onPlace`, as every `goto`; a held command moves
+   *  the reader away from there, so it replaces the flash, wave 126, D-9533), then tells the input. */
   const readyOf = (gen: number) => (): void => {
     if (gen === mountGen) {
       isReady = true;
@@ -498,7 +500,7 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
       unreached = null;
       const h = held;
       held = null;
-      if (flash !== null && !destroyed) deliver({ what: 'goto', run: (f) => f.goto(flash) });
+      if (flash !== null && h === null && !destroyed) deliver({ what: 'goto', run: (f) => f.goto(flash) });
       if (h !== null && !destroyed) deliver(h);
     }
     input.onReady();

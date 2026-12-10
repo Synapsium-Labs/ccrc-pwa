@@ -149,12 +149,14 @@ describe('the bridge\'s arrival: where a frame opens and what it flashes (the re
     expect(b.frames[0]!.goto).not.toHaveBeenCalled();
   });
 
-  it('a Back held before ready does not replace the flash: the flash, then the Back', async () => {
+  // Wave 126 (D-9533): a command held before ready moves the reader away from the arrival, so flashing the arrival first would mark
+  // the place being left. The held command replaces the flash.
+  it('a Back held before ready replaces the flash: the Back alone', async () => {
     const b = await bridge({ hash: 'g-2' });
     b.m.goto!('goal-one', 'token');
     expect(b.frames[0]!.goto).not.toHaveBeenCalled();
     b.ready(0);
-    expect(b.frames[0]!.goto.mock.calls).toEqual([['goal-two'], ['goal-one', 'token']]);
+    expect(b.frames[0]!.goto.mock.calls, 'no flash of the place being left').toEqual([['goal-one', 'token']]);
   });
 
   it('a frame replaced before its ready hands its opening and its flash to the frame that replaces it', async () => {
