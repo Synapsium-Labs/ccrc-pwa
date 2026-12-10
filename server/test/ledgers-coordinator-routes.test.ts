@@ -16,6 +16,7 @@ import { testDeps } from './helpers.js';
 import { clientRoutes } from './ccrcApiTable.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 import { RECOMMEND_WHY_MAX } from '../../shared/ledgers.js';
+import { classMembersOf } from '../../shared/overlord.js';
 
 const HEADERS = { 'x-ccrc-mail-token': ID_GATE_TOKEN };
 const as = (who = 'lane-a'): { byId: string; byUuid: string } => ({ byId: who, byUuid: `u-${who}` });
@@ -319,6 +320,27 @@ describe('document links go only to the Docs reader (plan PL10, spec D28)', () =
     expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
   });
 
+  // Overlord wave 304 (item-doc-link-ref): a document that lives only on a branch is named by its repository path and
+  // `?ref=<branch>`, which the console opens in the Docs reader at that branch. The route takes that form in every field it
+  // reads, and still refuses the same document's address in the Docs reader on any host, or on a code host.
+  it('the raise route takes a repository path with ?ref=<branch>, and still refuses that document by a Docs reader or code host address', async () => {
+    const r = await rig();
+    const id = await raise(r, {
+      title: 'Approve docs/superpowers/specs/2026-12-02-x-design.md?ref=ws/topic',
+      why: 'The spec lives only on its branch: docs/superpowers/specs/2026-12-02-x-design.md?ref=ws/topic.',
+      how: ['Read docs/superpowers/specs/2026-12-02-x-design.md?ref=ws/topic', 'Then docs/superpowers/plans/a.md?ref=origin/ws/topic'],
+    });
+    expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+    for (const why of [
+      'Read https://console.example/docs/project-a/specs/2026-12-02-x-design.md?ref=ws/topic first.',
+      'Read https://github.com/org-a/repo-a/blob/ws/topic/docs/superpowers/specs/2026-12-02-x-design.md first.',
+    ]) {
+      const res = await post(r, '/api/programmes/prog-a/items', { ...as('lane-a'), ...RAISE, why });
+      expect(res.statusCode, why).toBe(400);
+      expect(res.json()).toMatchObject({ ok: false, error: 'outside-doc-link' });
+    }
+  });
+
   it('a literal percent sign is an ordinary link, and four encodings deep is judged by its last spelling (review 1481 F1)', async () => {
     const r = await rig();
     const id = await raise(r, {
@@ -487,7 +509,12 @@ describe('the item routes act on the caller\'s own programme\'s items (plan PL3)
       expect(res.json()).toMatchObject({ ok: false, error: 'outside-doc-link' });
     }
     expect(stateOf(r, id)).toBe('checking');
-    const ok = await post(r, `/api/items/${id}/return`, { ...as(), note: 'Read docs/superpowers/specs/a-design.md again.' });
+    const onBranch = await post(r, `/api/items/${id}/return`, { ...as(), note: 'Read https://github.com/org-a/repo-a/blob/ws/topic/docs/superpowers/specs/a-design.md' });
+    expect(onBranch.statusCode).toBe(400);
+    expect(onBranch.json()).toMatchObject({ ok: false, error: 'outside-doc-link' });
+    expect(stateOf(r, id)).toBe('checking');
+    // Overlord wave 304: a document on a branch is its repository path and `?ref=<branch>`, which the return note takes.
+    const ok = await post(r, `/api/items/${id}/return`, { ...as(), note: 'Read docs/superpowers/specs/a-design.md?ref=ws/topic again.' });
     expect(ok.statusCode).toBe(200);
     expect(stateOf(r, id)).toBe('open');
   });
@@ -965,5 +992,179 @@ describe('POST /api/programmes/:slug/end-proposal (programme lifecycle W2)', () 
     const ev = r.coord.db.prepare("SELECT edge, actor FROM programme_events WHERE program = 'prog-a' ORDER BY id DESC LIMIT 1").get();
     expect(ev).toEqual({ edge: 'end-withdrawn', actor: 'lane-a' });
     expect((await propose(r)).statusCode).toBe(200);
+  });
+});
+
+// The ask list (collaboration spec 2026-12-01 §4.3 to §4.5; plan 2026-12-04-overlord-collab-ask-list.md Task 4): the raise
+// states its class, `operatorClass`, with O7's `notInferable` or O8's `reservedBy`; the `ask-class` Shadow lanes row decides
+// whether a missing class is refused (`live`) or stored `unclassed` (`shadow`, its seed).
+describe('the class a raise states (the ask list, Task 4)', () => {
+  const DECIDE = { kind: 'decide', options: ['yes', 'no'], recommended: 0, recommendedWhy: 'Yes keeps the wave on time; no costs a day.' };
+  const classOf = (r: Rig, id: number) => {
+    const row = r.coord.itemById(id)!;
+    return { operatorClass: row.operatorClass, classProof: row.classProof };
+  };
+  const refused = async (r: Rig, over: Record<string, unknown>, error: string) => {
+    const res = await post(r, '/api/programmes/prog-a/items', { ...as('lane-a'), ...RAISE, ...over });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(res.json()).toMatchObject({ ok: false, error });
+    expect(r.coord.itemsFor(null, Date.now()).open).toEqual([]);
+    expect(r.waiting()).toBe(0);
+    return res.json() as { detail: string };
+  };
+
+  it('R1: with ask-class live, a decide raise with no class is refused class-required, and no row is written', async () => {
+    const r = await rig();
+    r.coord.setLaneArm('ask-class', 'live', 1);
+    const { detail } = await refused(r, DECIDE, 'class-required');
+    expect(detail).toMatch(/O1 to O8/);
+  });
+
+  it('R2: in shadow (the seed), the same raise is stored unclassed and reaches Waiting on you', async () => {
+    const r = await rig();
+    const id = await raise(r, DECIDE);
+    expect(classOf(r, id)).toEqual({ operatorClass: 'unclassed', classProof: null });
+    expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+    expect(r.waiting()).toBe(1);
+  });
+
+  it('a stated class is stored, live or shadow', async () => {
+    const r = await rig();
+    expect(classOf(r, await raise(r, { ...DECIDE, operatorClass: 'O3' }))).toEqual({ operatorClass: 'O3', classProof: null });
+    r.coord.setLaneArm('ask-class', 'live', 2);
+    expect(classOf(r, await raise(r, { ...DECIDE, operatorClass: 'O1' }))).toEqual({ operatorClass: 'O1', classProof: null });
+  });
+
+  it('R4: O8 with no reservedBy is refused needs-reservation, in shadow too', async () => {
+    const r = await rig();
+    const { detail } = await refused(r, { ...DECIDE, operatorClass: 'O8' }, 'needs-reservation');
+    expect(detail).toMatch(/reservedBy/);
+  });
+
+  it('O7 with no notInferable is refused needs-reason; with it, O7 and its trimmed proof are stored', async () => {
+    const r = await rig();
+    await refused(r, { ...DECIDE, operatorClass: 'O7', notInferable: '   ' }, 'needs-reason');
+    const id = await raise(r, { ...DECIDE, operatorClass: 'O7', notInferable: '  I read the plan and the goals; both fit.  ' });
+    expect(classOf(r, id)).toEqual({ operatorClass: 'O7', classProof: 'I read the plan and the goals; both fit.' });
+  });
+
+  it('O8 with reservedBy stores it as the proof', async () => {
+    const r = await rig();
+    const id = await raise(r, { ...DECIDE, operatorClass: 'O8', reservedBy: 'goals line 3 reserves the release date' });
+    expect(classOf(r, id)).toEqual({ operatorClass: 'O8', classProof: 'goals line 3 reserves the release date' });
+  });
+
+  it('R5: a secret raise with no class is O4, live too; a secret stated as another class is bad-class', async () => {
+    const r = await rig();
+    r.coord.setLaneArm('ask-class', 'live', 1);
+    const id = await raise(r, { kind: 'secret', secretSlot: 'npm-token' });
+    expect(classOf(r, id)).toEqual({ operatorClass: 'O4', classProof: null });
+    const res = await post(r, '/api/programmes/prog-a/items', { ...as('lane-a'), ...RAISE, kind: 'secret', secretSlot: 'npm-token-b', operatorClass: 'O5' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ ok: false, error: 'bad-class' });
+  });
+
+  it('an N code is refused not-an-ask with its own text (D-9316), and a word off the list is bad-class', async () => {
+    const r = await rig();
+    const { detail } = await refused(r, { ...DECIDE, operatorClass: 'N4' }, 'not-an-ask');
+    expect(detail).toMatch(/^N4: /);
+    await refused(r, { ...DECIDE, operatorClass: 'O9' }, 'bad-class');
+    await refused(r, { ...DECIDE, operatorClass: 'unclassed' }, 'bad-class');
+  });
+
+  it('a proof on the wrong class, or with no class, is bad-request', async () => {
+    const r = await rig();
+    await refused(r, { ...DECIDE, operatorClass: 'O3', reservedBy: 'x' }, 'bad-request');
+    await refused(r, { ...DECIDE, notInferable: 'x' }, 'bad-request');
+    await refused(r, { ...DECIDE, operatorClass: 'O7', notInferable: 7 }, 'bad-request');
+  });
+
+  it('a proof that links an outside document is refused outside-doc-link, as every other text the operator reads', async () => {
+    const r = await rig();
+    await refused(r, { ...DECIDE, operatorClass: 'O8', reservedBy: 'See https://claude.ai/artifact/abc for the ruling.' }, 'outside-doc-link');
+  });
+
+  it('an older coordinator\'s body, with no class field at all, behaves as R2 while shadow', async () => {
+    const r = await rig();
+    const id = await raise(r);
+    expect(classOf(r, id)).toEqual({ operatorClass: 'unclassed', classProof: null });
+  });
+
+  // The stated none and the effect (plan 2026-12-04-dr-stated-none-effect.md Task 4; D-9355, D-9356, D-9357): `effect` is read
+  // by `readStatedEffect` after the class, before any write, in shadow as in live; the view carries it beside `operatorClass`.
+  describe('the stated none and the effect (Task 4)', () => {
+    const viewOf = async (r: Rig, id: number): Promise<Record<string, unknown>> => {
+      const res = await get(r, '/api/programmes/prog-a/items?byId=lane-a&byUuid=u-lane-a');
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { items: Record<string, unknown>[] }).items.find((i) => i['id'] === id)!;
+    };
+
+    it('a decide item stated none with pick-option stores both, and the view carries both', async () => {
+      const r = await rig();
+      const id = await raise(r, { ...DECIDE, operatorClass: 'none', effect: 'pick-option' });
+      expect(r.coord.itemById(id)).toMatchObject({ operatorClass: 'none', classProof: null, effect: 'pick-option' });
+      expect(await viewOf(r, id)).toMatchObject({ operatorClass: 'none', effect: 'pick-option' });
+    });
+
+    it('the same raise with ask-class live stores the same', async () => {
+      const r = await rig();
+      r.coord.setLaneArm('ask-class', 'live', 1);
+      const id = await raise(r, { ...DECIDE, operatorClass: 'none', effect: 'pick-option' });
+      expect(r.coord.itemById(id)).toMatchObject({ operatorClass: 'none', effect: 'pick-option' });
+    });
+
+    it('none with no effect is refused effect-mismatch, and so is none with another effect, with no row written', async () => {
+      const r = await rig();
+      const { detail } = await refused(r, { ...DECIDE, operatorClass: 'none' }, 'effect-mismatch');
+      expect(detail).toMatch(/pick-option/);
+      await refused(r, { ...DECIDE, operatorClass: 'none', effect: null }, 'effect-mismatch');
+      await refused(r, { ...DECIDE, operatorClass: 'none', effect: 'approve-spec' }, 'effect-mismatch');
+    });
+
+    it('pick-option with O3, and with no class, is refused effect-mismatch', async () => {
+      const r = await rig();
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 'pick-option' }, 'effect-mismatch');
+      await refused(r, { ...DECIDE, effect: 'pick-option' }, 'effect-mismatch');
+      r.coord.setLaneArm('ask-class', 'live', 1);
+      await refused(r, { ...DECIDE, effect: 'pick-option' }, 'effect-mismatch');
+    });
+
+    it('none with pick-option on a value item and on a do item is refused effect-mismatch (only a decide item has options)', async () => {
+      const r = await rig();
+      const { detail } = await refused(r, { kind: 'value', operatorClass: 'none', effect: 'pick-option' }, 'effect-mismatch');
+      expect(detail).toMatch(/decide/);
+      await refused(r, { kind: 'do', operatorClass: 'none', effect: 'pick-option' }, 'effect-mismatch');
+    });
+
+    it('an effect that is a carrier, or no act kind, is refused bad-effect', async () => {
+      const r = await rig();
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 'answer-item' }, 'bad-effect');
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 'answer-ask' }, 'bad-effect');
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 'nonsense' }, 'bad-effect');
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 7 }, 'bad-effect');
+    });
+
+    it('an effect on O3 is stored (optional on O1 to O8), and the view carries it', async () => {
+      const r = await rig();
+      const id = await raise(r, { ...DECIDE, operatorClass: 'O3', effect: 'approve-spec' });
+      expect(r.coord.itemById(id)).toMatchObject({ operatorClass: 'O3', effect: 'approve-spec' });
+      expect(await viewOf(r, id)).toMatchObject({ operatorClass: 'O3', effect: 'approve-spec' });
+    });
+
+    it('a raise with no class in shadow is stored unclassed, with no effect on the view, and reads as unknown to the members', async () => {
+      const r = await rig();
+      const id = await raise(r, DECIDE);
+      expect(classOf(r, id)).toEqual({ operatorClass: 'unclassed', classProof: null });
+      expect(r.coord.itemById(id)!.effect).toBeNull();
+      const view = await viewOf(r, id);
+      expect(view['operatorClass']).toBe('unclassed');
+      expect('effect' in view).toBe(false);
+      expect(classMembersOf(r.coord.itemById(id)!.operatorClass)).toEqual(['unknown']);
+    });
+
+    it('a secret item stated none is still bad-class (O4 by its kind)', async () => {
+      const r = await rig();
+      await refused(r, { kind: 'secret', secretSlot: 'npm-token-c', operatorClass: 'none', effect: 'pick-option' }, 'bad-class');
+    });
   });
 });

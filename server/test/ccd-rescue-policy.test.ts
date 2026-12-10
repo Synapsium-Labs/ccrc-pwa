@@ -722,6 +722,8 @@ describe('a completed swap ends an open wait as a swap, whoever asked for it', (
 
   it('a REFUSED swap leaves it open: nothing moved', () => {
     seedSwap();
+    // None under its account, one under another: refused (#4536; with none anywhere the swap moves it).
+    fs.mkdirSync(path.join(h.home, '.claude-b', 'projects', '-x'), { recursive: true }); fs.writeFileSync(path.join(h.home, '.claude-b', 'projects', '-x', `${UUID}.jsonl`), 'HISTORY\n');
     h.sh(`${SWAP} cmd_swap ${ID} claude-d >/dev/null 2>&1 || true`, { TMUX: '' });
     expect(h.reg(ID, 'wrapper')).toBe('claude');
     expect(field(h.reg(ID, 'rescuewait'), 'state')).toBe('open');
@@ -1212,10 +1214,11 @@ describe('wave 2\'s residue: the wait ends at the landing, and rule 3 counts lan
     writeTranscript([limitRow(t - 500, R, 'five_hour')]);
     openWait('noroom', t - 500, R);
     // The REAL cmd_swap behind the dispatch, refused at its pre-flight (no
-    // transcript found for the uuid): nothing moves, and `_swap_refuse` restarts
-    // the session where it was.
+    // transcript found for the uuid under its account, one under another, #4536):
+    // nothing moves, and `_swap_refuse` restarts the session where it was.
     const REFUSED = `_dispatch_swap() { echo "dispatch $1 -> $2" >> "$HOME/ccd-calls";
       systemctl() { :; }; launchctl() { :; }; sleep() { :; }; _transcript_matches() { :; };
+      _transcript_absent_all() { _TA_WHY="one is under claude-b"; return 1; };
       CCD_SWAP_AUTO=1 TMUX= cmd_swap "$1" "$2" >/dev/null 2>&1; };`;
     h.sh(`${STUBS(STALLED, 'claude-a')} ${REFUSED} _auto_swap_check ${ID}`, BORN());
     expect(dispatches()).toEqual([`dispatch ${ID} -> claude-a`]);

@@ -92,7 +92,7 @@ describe('Box settings card: a full snapshot (D-6917)', () => {
 
   it("says a shell's read is a shell's", () => {
     renderCard([fleet(ok(doc({ reader: 'shell' })))]);
-    expect(within(block('fleet')).getByText(/read by a shell's own run of ccrc settings/)).toBeInTheDocument();
+    expect(within(block('fleet')).getByText(/read by a shell's own run of overlord settings/)).toBeInTheDocument();
   });
 
   it('one block per node, in the order given, each labelled with the node', () => {
@@ -108,11 +108,11 @@ describe('Box settings card: a full snapshot (D-6917)', () => {
     expect(screen.getByText(/this view reads ccrc\.env alone for every other setting/)).toBeInTheDocument();
   });
 
-  it('the how line says what this view reads, and says what an update installs from its shell and what a ccrc test run reads (review 1487 F2, review 1496 F3)', () => {
+  it('the how line says what this view reads, and says what an update installs from its shell and what an overlord test run reads (review 1487 F2, review 1496 F3)', () => {
     renderCard([fleet(ok())]);
     const how = screen.getByText(/changed in the box's ccrc\.env/).textContent!;
     expect(how).toContain('this view reads ccrc.env alone for every other setting.');
-    expect(how).toContain('An update installs the session-slice limits and the graph-unit settings from its shell\'s environment when that shell sets one, and this view does not show it. A ccrc test run reads the test-pressure bound from its own shell.');
+    expect(how).toContain('An update installs the session-slice limits and the graph-unit settings from its shell\'s environment when that shell sets one, and this view does not show it. An overlord test run reads the test-pressure bound from its own shell.');
     // The old sentence made a claim about the box, which the installer does not keep.
     expect(how).not.toContain('is read from ccrc.env alone');
   });
@@ -348,10 +348,10 @@ describe('Box settings card: what the library calls a fold (characterization, tw
 });
 
 describe('Box settings card: families (D17)', () => {
-  it('F1: families from the L0 table, in BOX_SETTING_FAMILIES order, all closed, 70 rows', () => {
+  it('F1: families from the L0 table, in BOX_SETTING_FAMILIES order, all closed, 73 rows', () => {
     const { container } = renderCard([fleet(ok(v2doc()))]);
     const expected = [
-      'Backups and updates: 7 settings, none set', 'Session slice: 2 settings, none set', 'Test runs: 8 settings, none set',
+      'Backups and updates: 7 settings, none set', 'Session slice: 5 settings, none set', 'Test runs: 8 settings, none set',
       'Graph: 23 settings, none set', 'Keepalive: 3 settings, none set', 'Usage sweep: 1 setting, none set',
       'Test box: 16 settings, none set', 'Carry copies: 1 setting, none set', 'Browser tools: 2 settings, none set',
       'Memory gate: 4 settings, none set', 'Limit rescue: 2 settings, none set', 'Admin merge: 1 setting, none set',
@@ -361,7 +361,7 @@ describe('Box settings card: families (D17)', () => {
     expect(summaries(block('fleet'))).toEqual(expected);
     for (const d of container.querySelectorAll<HTMLDetailsElement>('details')) expect(d.open).toBe(false);
     expect(container.querySelectorAll('.box-settings-row')).toHaveLength(v2Rows().length);
-    expect(v2Rows()).toHaveLength(70);
+    expect(v2Rows()).toHaveLength(73);
   });
 
   it('F2: a row sits in its table family', () => {
@@ -434,9 +434,19 @@ describe('Box settings card: families (D17)', () => {
     expect(block('fleet').textContent).not.toContain('zz-wire');
   });
 
+  it('a row whose source is `sized` says it is derived from this machine, and the fold line counts it apart (effortless install wave 2)', () => {
+    const rows = v2Rows().map((r): BoxSettingRowV2 => (r.key === 'CCRC_GRAPH_BUDGET' && r.state === 'ok' ? { ...r, from: 'sized' } : r));
+    const { container } = renderCard([fleet(ok(v2doc({ settings: rows })))]);
+    expect(BOX_SETTING_SOURCE_TEXT.sized).toBe('derived from this machine (sized.env)');
+    expect(rowOf(block('fleet'), 'CCRC_GRAPH_BUDGET')).toHaveTextContent('derived from this machine (sized.env)');
+    expect(summaries(block('fleet'))[3]).toBe('Graph: 23 settings, 1 derived from this machine (sized.env)');
+    expect(familyEl(container, 'graph').open).toBe(false);
+  });
+
   it('F7: the is-set words (the spec\'s presence, D12), and a value on an is-set row on the wire is never shown', () => {
-    const words: Array<[BoxSettingRowV2['key'], 'file' | 'empty' | 'default' | 'environment', string]> = [
+    const words: Array<[BoxSettingRowV2['key'], 'file' | 'sized' | 'empty' | 'default' | 'environment', string]> = [
       ['CCRC_GRAPH_STORE', 'file', 'set in ccrc.env'],
+      ['CCRC_GRAPH_STORE', 'sized', 'derived from this machine (sized.env)'],
       ['CCRC_GRAPH_STORE', 'empty', 'set to empty, from ccrc.env; the default applies'],
       ['CCRC_GRAPH_STORE', 'default', 'not set'],
       ['CCRC_GRAPH_STORE', 'environment', 'set in the environment'],
@@ -477,7 +487,7 @@ describe('Box settings card: a server-role node (D21)', () => {
       expect(familyEl(container, f), f).toBeNull();
       for (const k of familyKeys(f)) expect(within(b).queryByText(k), k).toBeNull();
     }
-    expect(lines).toContain('Session slice: 2 settings, not used on this role');
+    expect(lines).toContain('Session slice: 5 settings, not used on this role');
     expect(lines).toContain('Carry copies: 1 setting, not used on this role');
     expect(familyEl(container, 'updates')).not.toBeNull();
     const budget = rowOf(b, 'CCRC_MODELS_ADVANCE_BUDGET_S');

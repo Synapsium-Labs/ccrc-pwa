@@ -17,7 +17,7 @@ import { spawn, spawnSync, execFileSync, type ChildProcess } from 'node:child_pr
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { makeCcdHarness, CCD, type CcdHarness } from './ccdWsHelpers.js';
+import { makeCcdHarness, CCD, touchAtSh, type CcdHarness } from './ccdWsHelpers.js';
 import { holdProc, type Held } from './pathUsersFixture.js';
 import { fakeDf } from './tmpSweepHelpers.js';
 import { parseTmpSweepCensus } from '../src/tmpSweep.js';
@@ -116,7 +116,7 @@ function ccdStub(fail = false, delayS = 0): string {
   fs.mkdirSync(stubDir(), { recursive: true });
   const f = path.join(stubDir(), fail ? 'ccd-fail' : delayS ? 'ccd-slow' : 'ccd-real');
   fs.writeFileSync(f, fail ? '#!/bin/sh\nexit 1\n'
-    : `#!/bin/bash\n[ "$1" = path-users ] || exit 2\n${delayS ? `sleep ${delayS}\n` : ''}exec 2>/dev/null\nverb="$1"; shift; args=("$@"); set --\n. "$CCD_SRC" || exit 1\ncmd_path_users "\${args[@]}"\n`, { mode: 0o755 });
+    : `#!/bin/bash\n[ "$1" = path-users ] || exit 2\n${delayS ? `sleep ${delayS}\n` : ''}exec 2>/dev/null\nverb="$1"; shift; args=("$@"); set --\n. "$CCD_SRC" || exit 1\n[ "$verb" = path-users ] || exit 2\ncmd_path_users "\${args[@]}"\n`, { mode: 0o755 });
   return f;
 }
 
@@ -670,13 +670,26 @@ describe('the size budget', () => {
   }, 120_000);
 
   const git = (cwd: string, ...a: string[]): void => { execFileSync('git', ['-C', cwd, ...a], { env: GIT_ENV(), stdio: 'ignore' }); };
+  /** Runs a touching wrapper once and requires that it stamped `file`'s atime within `[fromS, toS]` and left its mtime,
+   *  then puts back the times the case arranged. Without it, a wrapper whose touch did nothing would pass the cases
+   *  below, whose assertions a missing touch meets too. */
+  function wrapperStamps(dir: string, file: string, fromS: number, toS: number): void {
+    const before = fs.statSync(file);
+    execFileSync(path.join(dir, 'git'), ['--version'], { env: GIT_ENV(), stdio: 'ignore' });
+    const after = fs.statSync(file);
+    expect(after.atimeMs / 1000, `the wrapper in ${dir} did not stamp the atime of ${file}`).toBeGreaterThanOrEqual(fromS);
+    expect(after.atimeMs / 1000, `the wrapper in ${dir} did not stamp the atime of ${file}`).toBeLessThanOrEqual(toS);
+    expect(after.mtimeMs, 'the wrapper touches the atime only').toBe(before.mtimeMs);
+    fs.utimesSync(file, before.atimeMs / 1000, before.mtimeMs / 1000);
+  }
   /** A `git` that first touches one file's atime to the sweep's own clock, as a relatime mount does for a real read. */
   function touchingGit(file: string, whenS: () => number): string {
     const dir = path.join(h.home, 'gitwrap');
     fs.mkdirSync(dir, { recursive: true });
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\ntouch -a -d @${'$'}(cat "${path.join(dir, 'at')}") "${file}"\nexec "${real}" "${'$'}@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\n${touchAtSh({ sh: `$(cat "${path.join(dir, 'at')}")` }, `"${file}"`, { only: 'atime' })}\nexec "${real}" "${'$'}@"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'at'), String(whenS()));
+    wrapperStamps(dir, file, whenS(), whenS());
     return dir;
   }
   /** Like touchingGit, but the stamp is `at` plus the wall seconds elapsed since `start` was written: a probe that
@@ -685,8 +698,11 @@ describe('the size budget', () => {
     const dir = path.join(h.home, 'gitwrap-late');
     fs.mkdirSync(dir, { recursive: true });
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\ntouch -a -d @$(( $(cat "${path.join(dir, 'at')}") + $(date +%s) - $(cat "${path.join(dir, 'start')}") )) "${file}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
-    return { dir, startPass: (atS) => { fs.writeFileSync(path.join(dir, 'at'), String(atS)); fs.writeFileSync(path.join(dir, 'start'), String(Math.floor(Date.now() / 1000))); } };
+    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\n${touchAtSh({ sh: `$(( $(cat "${path.join(dir, 'at')}") + $(date +%s) - $(cat "${path.join(dir, 'start')}") ))` }, `"${file}"`, { only: 'atime' })}\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    const startPass = (atS: number): void => { fs.writeFileSync(path.join(dir, 'at'), String(atS)); fs.writeFileSync(path.join(dir, 'start'), String(Math.floor(Date.now() / 1000))); };
+    startPass(NOW0 - DAY);
+    wrapperStamps(dir, file, NOW0 - DAY, NOW0 - DAY + 60);
+    return { dir, startPass };
   }
   const pathWith = (dir: string): string => `${dir}:${process.env.PATH ?? ''}`;
 

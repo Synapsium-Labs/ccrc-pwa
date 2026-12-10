@@ -90,6 +90,14 @@ export type SheetProps = SheetBaseProps & (
         /** Pixels the on-screen keyboard covers at the bottom, 0 when it is down. The design system cannot import the
          *  app's keyboard hook, so the caller reads it and passes it, as the terminal drawer applies its own. */
         readonly keyboardInset: number;
+        /** WHO DRAWS THE BAR (native Docs reader wave 93, D-9286). Absent or `'sheet'`: the arm draws it, as it always has.
+         *  `'caller'`: the arm draws no visible bar and no control of its own, so the caller draws Expand or Collapse (from
+         *  `stop`, `restAllowed` and `onStop`) and Close in its own first row; the title stays the dialog's name, visually
+         *  hidden; and the handle loses the panel's top padding and its own margin under it, keeping its 44 px hit area and
+         *  its third of the width. `labels` are then the caller's to use. With `'caller'` the panel also provides the body's
+         *  height at the rest stop as `--sheet-rest-body` (`STOPS_REST_BODY`), at both stops, so a caller sizes a part of its
+         *  body by the one rest height the arm computes, keyboard inset included (native Docs reader wave 122). */
+        readonly bar?: 'sheet' | 'caller';
       };
       full?: never;
       footer?: never;
@@ -607,11 +615,16 @@ function PlainSheet({
 /** The rest stop's share of the visible height (spec §5.2): 66 %, rounded to a whole px, of the window's height less the
  *  keyboard's inset. Exported, the one definition: a caller that asks whether rest is too short reads it from here. */
 export const SHEET_REST_SHARE = 0.66;
+/** The custom property a stops panel with the caller's bar provides: its body's height at the rest stop (see `bar`). */
+const STOPS_REST_BODY = '--sheet-rest-body';
 /** A gesture that moved at most this many px (vertically, at its farthest) is still a tap; past it the click that follows
  *  a mouse drag is the drag's end. */
 const TAP_MOVE_PX = 10;
 /** A release this far (px) past its press, in the stop's direction, moves the stop: up from rest, down from expanded. */
 const STOP_DRAG_PX = 40;
+/** The handle's classes after its name and its margin (the margin is the arm's bar's alone, D-9286): 44 px tall, a third of the
+ *  panel wide, and the visible bar its `::before`. */
+const STOPS_HANDLE = "h-tap! w-1/3! flex-none touch-none overscroll-contain bg-transparent! before:absolute before:left-1/2 before:top-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-edge-strong before:content-['']";
 
 /** THE STOPS ARM (session drawer, build wave 2; spec 2026-11-30 §5.2, plan Task 2.0 Step 3 and Task 2.4). A bottom panel at
  *  every width (never the centred desk arm) on `z-sheet` (never `z-drawer`), sized by its own `height` between two stops.
@@ -647,6 +660,8 @@ function StopsSheet({
   stops,
 }: SheetProps & { stops: NonNullable<SheetProps['stops']> }): ReactNode {
   const { onStop, restAllowed, labels, returnFocus, keyboardInset } = stops;
+  // The caller draws the bar's controls (D-9286): none here, and no padding around the handle that only the bar needed.
+  const callerBar = stops.bar === 'caller';
   const portalContainer = useContext(SheetPortalContext);
   // Held in a ref, written every render and read in the give-back's cleanup (`useSheetFocus`): never the open render's.
   const giveBack = useRef(returnFocus);
@@ -671,9 +686,12 @@ function StopsSheet({
       visual?.removeEventListener('resize', read);
     };
   }, [open]);
-  const height = stop === 'rest'
-    ? `${Math.round(SHEET_REST_SHARE * (windowHeight - keyboardInset))}px`
-    : `calc(100dvh - var(--safe-top) - var(--sp-6) - ${keyboardInset}px)`;
+  const restPx = Math.round(SHEET_REST_SHARE * (windowHeight - keyboardInset));
+  const height = stop === 'rest' ? `${restPx}px` : `calc(100dvh - var(--safe-top) - var(--sp-6) - ${keyboardInset}px)`;
+  // THE REST BODY'S HEIGHT, provided once (native Docs reader wave 122): with the caller's bar the body starts directly under the
+  // handle (`h-tap`), and the panel pads only its bottom (`--safe-bottom`), so at rest the body is the rest height less those two.
+  // Under the arm's own bar the bar's height is its words', which this cannot know, so it is provided with the caller's bar only.
+  const restBody = callerBar ? { [STOPS_REST_BODY]: `calc(${restPx}px - var(--tap-min) - var(--safe-bottom, 0px))` } : {};
 
   // One gesture on the handle at a time: where it began and how far it strayed, and the farthest of the last one for the
   // click that may follow it.
@@ -759,13 +777,13 @@ function StopsSheet({
           data-sheet-stops=""
           data-stop={stop}
           // The height and the bottom are the panel's own, never a transform (vaul owns the transform).
-          style={{ height, bottom: `${keyboardInset}px` }}
+          style={{ height, bottom: `${keyboardInset}px`, ...restBody }}
           className={cn(
             'sheet-panel fixed inset-x-0 bottom-0 z-sheet flex flex-col outline-none!',
             VAUL_MOTION,
             SHEET_MOTION_VARS,
             '[transition-property:transform,height]!',
-            'rounded-t-xl bg-sheet shadow-sheet px-card pt-2 pb-[var(--safe-bottom)]',
+            callerBar ? 'rounded-t-xl bg-sheet shadow-sheet px-card pb-[var(--safe-bottom)]' : 'rounded-t-xl bg-sheet shadow-sheet px-card pt-2 pb-[var(--safe-bottom)]',
             className,
           )}
         >
@@ -773,7 +791,7 @@ function StopsSheet({
               vaul's unlayered rule sizes and paints it (5 px, 32 px wide, a light ground), so each of these is important;
               the visible bar is its `::before`. `touch-action: none` leaves every touch on it to the pointer events. */}
           <Drawer.Handle
-            className="sheet-stops-handle mb-1 h-tap! w-1/3! flex-none touch-none overscroll-contain bg-transparent! before:absolute before:left-1/2 before:top-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-edge-strong before:content-['']"
+            className={callerBar ? `sheet-stops-handle ${STOPS_HANDLE}` : `sheet-stops-handle mb-1 ${STOPS_HANDLE}`}
             onPointerDownCapture={onDown}
             onPointerMoveCapture={onMove}
             onPointerUpCapture={onUp}
@@ -784,22 +802,27 @@ function StopsSheet({
             onClick={onTap}
             {...ownPress}
           />
-          <div className="sheet-stops-bar flex flex-none items-center gap-2 pb-2">
-            <div className="min-w-0 flex-1">
-              {eyebrow ? <p className={`sheet-eyebrow mb-1 ${EYEBROW} text-ink-tertiary [overflow-wrap:anywhere]`}>{eyebrow}</p> : null}
-              <Drawer.Title className="sheet-title line-clamp-2 font-ui text-lg font-semibold leading-tight text-ink-primary [overflow-wrap:anywhere]">
-                {title ?? 'Sheet'}
-              </Drawer.Title>
+          {callerBar ? (
+            // The caller's bar (D-9286): the dialog keeps its name, drawn for assistive technology only.
+            <Drawer.Title className="sheet-title sr-only">{title ?? 'Sheet'}</Drawer.Title>
+          ) : (
+            <div className="sheet-stops-bar flex flex-none items-center gap-2 pb-2">
+              <div className="min-w-0 flex-1">
+                {eyebrow ? <p className={`sheet-eyebrow mb-1 ${EYEBROW} text-ink-tertiary [overflow-wrap:anywhere]`}>{eyebrow}</p> : null}
+                <Drawer.Title className="sheet-title line-clamp-2 font-ui text-lg font-semibold leading-tight text-ink-primary [overflow-wrap:anywhere]">
+                  {title ?? 'Sheet'}
+                </Drawer.Title>
+              </div>
+              {restAllowed
+                ? (
+                  <Button variant="ghost" size="fit" onClick={() => { onStop(stop === 'rest' ? 'expanded' : 'rest'); }}>
+                    {stop === 'rest' ? labels.expand : labels.collapse}
+                  </Button>
+                )
+                : null}
+              <CloseButton label={labels.close} onClick={onClose} />
             </div>
-            {restAllowed
-              ? (
-                <Button variant="ghost" size="fit" onClick={() => { onStop(stop === 'rest' ? 'expanded' : 'rest'); }}>
-                  {stop === 'rest' ? labels.expand : labels.collapse}
-                </Button>
-              )
-              : null}
-            <CloseButton label={labels.close} onClick={onClose} />
-          </div>
+          )}
           <div ref={bodyRef} className="sheet-body -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1">
             {children}
           </div>

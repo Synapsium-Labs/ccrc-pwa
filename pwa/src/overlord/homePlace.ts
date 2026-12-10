@@ -10,9 +10,17 @@
 //   Fleet otherwise. A designated Overlord whose rung cannot be read is still the home: Pause and the ladder's controls live
 //   on the place, so sending the operator to the Fleet would hide the brake (plan question 3, ruled F11).
 //
-// THE RULES ARE TABLES (`HOME_TABLE`), read by the function and by the tests alike, so a new designation kind or rung class
-// without a row is a compile error here and a red totality case there.
+// - `consentHomeOf`: the start consent (§3.2.1, C84), read from the designation answer's `consent` field (auto-start PR 4). With
+//   the consent on, nothing bound and the rung not `off`, the home is the Throne Room too, so the operator sees why there is no
+//   Overlord yet (§4, "While it starts"). `unconfirmed` reads as on: the consent is on by default and only waits for its confirm,
+//   which is drawn on the Throne Room. `unmeasured` and an older server's no answer (`not-served`) keep today's answers.
+//   A designation that cannot be read still goes to the Fleet. The door and `homeSettled`'s wait read the same word (F7).
+//
+// THE RULES ARE TABLES (`HOME_TABLE`, `HOME_TABLE_CONSENT_ON`, `OVERLORD_DOOR`, `CONSENT_ON_DOOR`, the two ladder-wait tables),
+// read by the function and by the tests alike, so a new designation kind or rung class without a row is a compile error here
+// and a red totality case there.
 import type { ServerCap } from '../../../shared/api';
+import type { ConsentAnswer } from '../../../shared/overlord-consent';
 import type { DesignationView } from '../../../shared/overlord-designation';
 import type { ReadState } from './readState';
 
@@ -34,8 +42,19 @@ export type RungRead = { readonly kind: 'unmeasured' } | { readonly kind: 'rung'
 /** The server's capability words (`GET /health`'s `caps`), or that they could not be read. */
 export type CapRead = { readonly kind: 'unmeasured' } | { readonly kind: 'caps'; readonly caps: readonly string[] };
 
+/** How the home reads the start consent: `on` (a confirmed `on`, or `unconfirmed`, which only waits for its confirm), `off`,
+ *  `unmeasured` (a read that failed, never folded into on or off), and `not-served` (an older server sends no `consent`). */
+export type ConsentHome = 'on' | 'off' | 'unmeasured' | 'not-served';
+
+const CONSENT_HOME_BY_WORD: Readonly<Record<ConsentAnswer['read']['word'], ConsentHome>> = {
+  on: 'on', unconfirmed: 'on', off: 'off', unmeasured: 'unmeasured',
+};
+export function consentHomeOf(answer: ConsentAnswer | undefined): ConsentHome {
+  return answer === undefined ? 'not-served' : CONSENT_HOME_BY_WORD[answer.read.word];
+}
+
 export type HomeAnswer =
-  | { readonly place: 'overlord'; readonly why: 'designated' | 'rung-unmeasured' }
+  | { readonly place: 'overlord'; readonly why: 'designated' | 'rung-unmeasured' | 'start-consent' }
   | { readonly place: 'fleet'; readonly why: 'not-advertised' | 'none' | 'failed-start' | 'designation-unmeasured' | 'rung-off' };
 
 /** True only for an answered read that names `OVERLORD_CAP`. */
@@ -83,13 +102,28 @@ export const HOME_TABLE: Readonly<Record<DesignationState['kind'], Readonly<Reco
   unmeasured: ALWAYS(FLEET('designation-unmeasured')),
 };
 
+/** With the consent on, nothing bound or starting (`none`, `failed-start`) is the Throne Room, which says what the start waits on
+ *  (why `start-consent`), unless the rung is `off`, which sends it to the Fleet as it does a designated one. Every other kind is
+ *  its `HOME_TABLE` row: an unreadable designation still goes to the Fleet. */
+const START_CONSENT = (): Readonly<Record<RungClass, HomeAnswer>> => ({
+  off: FLEET('rung-off'),
+  unmeasured: { place: 'overlord', why: 'start-consent' },
+  other: { place: 'overlord', why: 'start-consent' },
+});
+export const HOME_TABLE_CONSENT_ON: Readonly<Record<DesignationState['kind'], Readonly<Record<RungClass, HomeAnswer>>>> = {
+  ...HOME_TABLE,
+  'failed-start': START_CONSENT(),
+  none: START_CONSENT(),
+};
+
 /** The home without the word: the Fleet, whatever the designation reads. */
 export const NOT_ADVERTISED: HomeAnswer = FLEET('not-advertised');
 
 /** Where `/` lands. */
-export function homePlace(caps: CapRead, d: DesignationState, rung: RungRead): HomeAnswer {
+export function homePlace(caps: CapRead, d: DesignationState, rung: RungRead, consent: ConsentHome): HomeAnswer {
   if (!overlordShown(caps)) return NOT_ADVERTISED;
-  return HOME_TABLE[d.kind][rungClassOf(rung)];
+  const table = consent === 'on' ? HOME_TABLE_CONSENT_ON : HOME_TABLE;
+  return table[d.kind][rungClassOf(rung)];
 }
 
 /** The caps read as the home reads it: an answer (or a stale one) is its words, anything else is unmeasured. */
@@ -108,16 +142,28 @@ export function rungReadOf(read: ReadState<{ readonly operatorRung: string }>): 
  *  failed read is decided (it answers the Fleet, or the place for an unread rung); only `loading` waits. */
 export function homeSettled(
   caps: ReadState<readonly string[]>, designation: ReadState<DesignationView | null>, ladder: ReadState<unknown>,
+  consent: ConsentHome,
 ): boolean {
   if (caps.state === 'loading') return false;
   if (!overlordShown(capReadOf(caps))) return true;
   if (designation.state === 'loading') return false;
   const d = designationStateOf(designation);
-  return !((d.kind === 'bound' || d.kind === 'pending') && ladder.state === 'loading');
+  const waits = consent === 'on' ? LADDER_WAITS_CONSENT_ON : LADDER_WAITS;
+  return !(waits[d.kind] && ladder.state === 'loading');
 }
 
+/** Whether the home depends on the ladder for a designation kind, so `homeSettled` waits for it: a designated Overlord's `off`
+ *  rung sends it to the Fleet. With the consent on, `none` and `failed-start` depend on it too (F7): their `off` rung sends the
+ *  Throne Room's home to the Fleet. */
+export const LADDER_WAITS: Readonly<Record<DesignationState['kind'], boolean>> = {
+  bound: true, pending: true, 'failed-start': false, none: false, unmeasured: false,
+};
+export const LADDER_WAITS_CONSENT_ON: Readonly<Record<DesignationState['kind'], boolean>> = {
+  ...LADDER_WAITS, 'failed-start': true, none: true,
+};
+
 /** Whether the Overlord's door is drawn for a designation kind (spec §4: "while one is designated, and while a failed first
- *  start stands"). Read by `placesFor`, beside the word. */
+ *  start stands"). Read by `overlordDoorOf`, beside the consent. */
 export const OVERLORD_DOOR: Readonly<Record<DesignationState['kind'], boolean>> = {
   bound: true,
   pending: true,
@@ -125,6 +171,14 @@ export const OVERLORD_DOOR: Readonly<Record<DesignationState['kind'], boolean>> 
   none: false,
   unmeasured: false,
 };
+/** The door with the consent on: the places list draws it with nothing bound too (§4, "Its door"), and an unreadable
+ *  designation still draws none. */
+export const CONSENT_ON_DOOR: Readonly<Record<DesignationState['kind'], boolean>> = { ...OVERLORD_DOOR, none: true };
+
+/** Whether the Overlord's door is drawn: the one decider `placesFor` and `deskPlacesFor` read. */
+export function overlordDoorOf(d: DesignationState, consent: ConsentHome): boolean {
+  return (consent === 'on' ? CONSENT_ON_DOOR : OVERLORD_DOOR)[d.kind];
+}
 
 /** The place's state word for a designation kind (PR A draws the place as its heading and this word; PR B the whole place). */
 export const DESIGNATION_WORDS: Readonly<Record<DesignationState['kind'], string>> = {

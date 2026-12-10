@@ -1,5 +1,7 @@
 import path from 'node:path';
 import type { FastifyStaticOptions } from '@fastify/static';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { refuseRoute } from './refuse.js';
 
 /** The cache policy of the PWA's non-hashed files (`index.html`, `sw.js`, the web manifest, icons). */
 export const PWA_SHELL_CACHE = 'no-cache';
@@ -17,7 +19,8 @@ export const PWA_ASSET_CACHE = 'public, max-age=31536000, immutable';
  * system would otherwise serve `/Review.html`) and strips its leading and trailing slashes before it is compared.
  * A sibling named after the page (`review.html.br`, `review.html.gz`) is refused too, so the rule does not rest on
  * the build writing no compressed copy of the page. A refused path falls through to the plugin's not-found handler,
- * which answers the app shell, never the page. The router and the plugin's own path checks already refuse several of
+ * which never answers the page: a refused spelling under `/assets/` gets the 404 (`pwaNotFoundAnswer`), and any other
+ * gets the app shell. The router and the plugin's own path checks already refuse several of
  * today's odd spellings, so only the unit rows of `pwa-static-cache.test.ts` show the case rule red.
  */
 function servesPwaPath(pathName: string): boolean {
@@ -69,4 +72,33 @@ export function pwaStaticOptions(root: string): FastifyStaticOptions {
       reply.header('cache-control', file.startsWith(assets) ? PWA_ASSET_CACHE : PWA_SHELL_CACHE);
     },
   };
+}
+
+/**
+ * What the server answers a request the static plugin has no file for. A GET that is not under `/api`, `/ws` or
+ * `/assets` is a page route of the app (a deep link, a Docs page): it gets the shell, and the app routes it. Any other
+ * method, and any `/api` or `/ws` path, gets the 404 JSON every not-found API path already had.
+ *
+ * `/assets` (the folder itself, or a path under it, judged on the path before any `?` query) is never a page route.
+ * A content-hashed asset that a page asks for and the server does not have is a stale page's request: the page was
+ * built for an older release. Answering it with the shell at 200 handed HTML to a script import and to the service
+ * worker's caches: the precache install would keep that HTML under the asset's address. With a 404 the workbox
+ * precache refuses the response (`bad-precaching-response`), so the install fails and the worker already installed
+ * stays. Only the top-level folder counts: `/assetsx/a.js` and `/x/assets/a.js` are page routes like any other.
+ */
+export function pwaNotFoundAnswer(method: string, url: string): 'shell' | 'not-found' {
+  if (method !== 'GET') return 'not-found';
+  if (url.startsWith('/api') || url.startsWith('/ws')) return 'not-found';
+  const q = url.indexOf('?');
+  const pathName = q === -1 ? url : url.slice(0, q);
+  if (pathName === '/assets' || pathName.startsWith('/assets/')) return 'not-found';
+  return 'shell';
+}
+
+/** The not-found handler of the PWA root: acts on `pwaNotFoundAnswer`. */
+export function pwaNotFound(req: FastifyRequest, reply: FastifyReply): FastifyReply {
+  if (pwaNotFoundAnswer(req.method, req.url) === 'shell') {
+    return reply.type('text/html').sendFile('index.html');
+  }
+  return refuseRoute(reply, 'not-found');
 }

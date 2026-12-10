@@ -108,7 +108,7 @@ describe('deriveWorkspaceSlug', () => {
   it('an empty field asks for ccd’s own generated name', () => {
     // Load-bearing: the route must then OMIT the argv token entirely. Sending
     // `''` reaches ccd, fails `[[ -n "$slug" ]]`, passes `[[ -z "$slug" ]]`,
-    // draws a random adjective-noun and exits 0 — a 200 for a workspace
+    // draws a random adjective-noun-tail and exits 0 — a 200 for a workspace
     // nobody named. `workspaces-route.test.ts` pins the argv half.
     expect(deriveWorkspaceSlug('')).toEqual({ kind: 'auto' });
     expect(deriveWorkspaceSlug('   ')).toEqual({ kind: 'auto' });

@@ -60,7 +60,8 @@ const REPO = path.resolve(here, '..', '..');
 /** Files whose bytes are not text and must not be read as such. Kept as an
  *  extension list rather than a content sniff so that adding a binary asset is
  *  a deliberate edit here, not a silent exemption. */
-const BINARY = /\.(png|jpg|jpeg|gif|ico|webp|woff2?|ttf|otf|pdf|zip|gz|db|sqlite)$/i;
+// `glb`: a binary glTF model, the interactive-pages lab's `docs/conventions/interactive-pages-lab/model.glb` (wave AP).
+const BINARY = /\.(png|jpg|jpeg|gif|ico|webp|woff2?|ttf|otf|pdf|zip|gz|db|sqlite|glb)$/i;
 
 /** Tab, newline, CR and ESC are permitted; every other C0 byte and DEL is not.
  *  Written as an explicit character class rather than a negated range so that

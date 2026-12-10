@@ -611,11 +611,22 @@ describe('the proxy spends the slot\'s proxy lane, keyed by the attributed sessi
 describe('one instance, the proxy among its receivers (spec §6.7; LK9)', () => {
   it('buildServer passes the one service, possibly absent, to the proxy routes too', () => {
     const SERVER = path.join(SRC, 'server.ts');
-    const proxied = callsIn(symbolOf(SERVER, 'buildServer')).filter((c) => c.name === 'registerLinearProxyRoutes')
-      .map((c) => c.args.map((a) => a.text).join(', '));
-    expect(proxied).toHaveLength(1);
-    expect(proxied[0]).toMatch(/\brate: deps\.linearRate \?\? null\b/);
-    expect(proxied[0]).toMatch(/\brefresher: deps\.linearRefresher \?\? null\b/);
+    const build = symbolOf(SERVER, 'buildServer');
+    const calls = callsIn(build).filter((c) => c.name === 'registerLinearProxyRoutes');
+    expect(calls).toHaveLength(1);
+    // Kit W4: the deps are built once as a constant that the credential gateway's entry calls share; the scan reads its
+    // initializer, so the one service is still what the proxy routes are handed.
+    const arg = calls[0]!.args[1]!.text;
+    const proxied = /^[A-Za-z_$][\w$]*$/.test(arg)
+      ? new RegExp(`const ${arg}\\b[^=]*=\\s*\\{([\\s\\S]*?)\\n  \\};`).exec(build.text)?.[1] ?? `(no const ${arg} in buildServer)`
+      : arg;
+    expect(proxied).toMatch(/\brate: deps\.linearRate \?\? null\b/);
+    expect(proxied).toMatch(/\brefresher: deps\.linearRefresher \?\? null\b/);
+    // …and every in-process caller of the entry is handed that same constant, never a second set of services.
+    if (arg !== proxied) {
+      const entries = callsIn(build).filter((c) => c.name === 'linearProxyAnswer').map((c) => c.args[0]?.text);
+      expect(entries, 'an in-process Linear caller built its own deps').toEqual(entries.map(() => arg));
+    }
   });
 
 });

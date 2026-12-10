@@ -16,8 +16,10 @@ const CONFIRM: Extract<OverlordAuthorityEntry, { kind: 'authority-restore-confir
   kind: 'authority-restore-confirmed', opKey: 'op-9', term: 4, epochAtConfirm: 7, privacySequenceAtConfirm: null, restoreGeneration: 1,
   newChain: false, binding: { kind: 'kept', sessionId: 'lane-a-project-a', generation: GEN }, operatorRung: 'advise',
   latches: [{ cause: 'probes-failed-twice', cap: 'chat' }, { cause: 'restore-detected', cap: 'chat' }],
-  accountSet: { pools: ['pool-a'], untagged: false }, modelClass: 'opus',
+  accountSet: { pools: ['pool-a'], untagged: false }, modelClass: 'opus', consent: { state: 'off' },
 };
+/** A Confirm record written before the start consent (D-9290): no `consent` field. */
+const { consent: _noConsent, ...CONFIRM_BEFORE_CONSENT } = CONFIRM;
 /** One well-formed sample of each kind. */
 const SAMPLES: { readonly [K in OverlordAuthorityKind]: Extract<OverlordAuthorityEntry, { kind: K }> } = {
   'authority-designate': { kind: 'authority-designate', opKey: 'op-1', term: 1, sessionId: 'lane-a-project-a', generation: GEN },
@@ -32,6 +34,10 @@ const SAMPLES: { readonly [K in OverlordAuthorityKind]: Extract<OverlordAuthorit
     kind: 'authority-decision-row', opKey: 'op-10', row: 'scope.widens', gate: true,
     from: { mode: 'shadow', ceiling: 600, armedLine: null, held: false },
     to: { mode: 'armed', ceiling: 600, armedLine: { id: 3, line: 0.9 }, held: false },
+  },
+  'authority-consent': {
+    kind: 'authority-consent', opKey: 'op-11', state: 'on', modelClass: 'opus', accountSet: { pools: ['pool-a', 'pool-b'], untagged: false },
+    lanes: ['anchor-slot', 'continuity', 'launch-profile'],
   },
   'authority-restore-confirmed': CONFIRM,
 };
@@ -68,7 +74,9 @@ describe('the Overlord authority grammar (Task 3)', () => {
     for (const key of Object.keys(sample)) {
       const missing = { ...sample };
       delete missing[key];
-      expect(refusal(missing).code, `missing ${key}`).toBe('bad-field');
+      // The Confirm record's `consent` is optional on read (D-9290): its own case below.
+      if (kind === 'authority-restore-confirmed' && key === 'consent') expect(authorityEntry(missing)).toEqual(missing);
+      else expect(refusal(missing).code, `missing ${key}`).toBe('bad-field');
       if (key !== 'kind') expect(refusal({ ...sample, [key]: wrong(sample[key]) }).code, `wrong ${key}`).toBe('bad-field');
     }
     expect(refusal({ ...sample, extra: 1 }).code).toBe('unknown-key');
@@ -194,6 +202,41 @@ describe('the Overlord authority grammar (Task 3)', () => {
     for (const k of KINDS) expect(isOverlordAuthorityKebab(k)).toBe(true);
     expect(isOverlordAuthorityKebab('authority-nothing')).toBe(false);
     for (const w of ['row-only', 'journal-append', 'not-healable', 'witness-epoch', 'privacy-head', 'overlord-authority-torn']) expect(isOverlordAuthorityKebab(w), w).toBe(true);
+  });
+});
+
+describe('authority-consent (the start consent, spec §3.2.1 C84; plan 2026-12-03-overlord-auto-start-pr1 Task 2)', () => {
+  const S = SAMPLES['authority-consent'];
+  it('reads on and off with the class, the set and the ticked lanes, and refuses a state, a lane or a list out of form', () => {
+    expect(authorityEntry({ ...S, state: 'off', lanes: [] })).toEqual({ ...S, state: 'off', lanes: [] });
+    expect(refusal({ ...S, state: 'unconfirmed' }).code).toBe('bad-field');
+    expect(refusal({ ...S, lanes: ['roster-card'] }).code).toBe('bad-field');
+    expect(refusal({ ...S, lanes: ['continuity', 'anchor-slot'] }).code).toBe('bad-field');
+    expect(refusal({ ...S, lanes: ['continuity', 'continuity'] }).code).toBe('bad-field');
+    expect(refusal({ ...S, modelClass: 'sonnet' }).code).toBe('bad-field');
+    expect(refusal({ ...S, accountSet: { pools: ['pool-b', 'pool-a'], untagged: false } }).code).toBe('bad-field');
+  });
+  it('on widens, off narrows', () => {
+    expect(authorityDirection(S)).toBe('widens');
+    expect(authorityDirection({ ...S, state: 'off' })).toBe('narrows');
+  });
+  it('the fold takes the last record: none is null, on carries its values, off reads off', () => {
+    expect(authorityFold([]).consent).toBeNull();
+    expect(authorityFold(chain([S])).consent).toEqual({ state: 'on', opKey: 'op-11', modelClass: 'opus', accountSet: S.accountSet, lanes: S.lanes });
+    expect(authorityFold(chain([S, { ...S, opKey: 'op-12', state: 'off' }])).consent).toEqual({ state: 'off' });
+  });
+  it('a Confirm record carries the consent off, and one written before the consent (no field) reads and folds it off (D-9290)', () => {
+    expect(authorityEntry(CONFIRM_BEFORE_CONSENT)).toEqual(CONFIRM_BEFORE_CONSENT);
+    expect(authorityFold(chain([S, CONFIRM_BEFORE_CONSENT])).consent).toEqual({ state: 'off' });
+    expect(authorityFold(chain([S, CONFIRM])).consent).toEqual({ state: 'off' });
+    const [rec] = chain([CONFIRM_BEFORE_CONSENT]);
+    const line = encodeChainedRecord(OVERLORD_AUTHORITY_FORMAT, rec!);
+    expect(decodeChainedLine(OVERLORD_AUTHORITY_FORMAT, line.subarray(0, line.length - 1))).toEqual(rec);
+  });
+  it('a Confirm record whose consent is not off, or not an object, or carries another key, refuses', () => {
+    expect(refusal({ ...CONFIRM, consent: { state: 'on' } }).code).toBe('bad-field');
+    expect(refusal({ ...CONFIRM, consent: 'off' }).code).toBe('bad-field');
+    expect(refusal({ ...CONFIRM, consent: { state: 'off', opKey: 'x' } }).code).toBe('unknown-key');
   });
 });
 

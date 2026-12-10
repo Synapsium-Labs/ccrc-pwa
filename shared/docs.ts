@@ -19,11 +19,12 @@ import { utf8Bytes } from './utf8.js';
 
 // ---- (A) Sections ----------------------------------------------------------------------------------------------
 
-/** The six doc sections, slug to repo path, in display order. Every other list of sections is derived from this
- *  object: `DOC_SECTION_SLUGS`, `DOCS_SECTION_RE_BODY`, and ccd's `SECTIONS` parity copy. `vision` and `promise` came
- *  with the rich-docs spec's G1 (W5b): a ccd that serves them says so in `ccd caps` (the token
- *  `server/src/ccdargv.ts#DOCS_SECTIONS_CAP` names), and the server names either to ccd only behind it
- *  (`server/src/docs/ccdsource.ts#readDocs`). */
+/** The doc sections, slug to repo path, in display order. Every other list of sections is derived from this object:
+ *  `DOC_SECTION_SLUGS`, `DOCS_SECTION_RE_BODY`, `DOC_SECTION_WORDS`' keys, and ccd's `SECTIONS` parity copy. `vision`
+ *  and `promise` came with the rich-docs spec's G1 (W5b), and `programs` (the programme ledgers and their task notes)
+ *  with the programme documents design (spec 2026-12-03 section 3.2, N1): a ccd that serves either group says so in `ccd caps`
+ *  (`server/src/ccdargv.ts#DOCS_SECTIONS_CAP`, `#DOCS_SECTIONS_V3_CAP`), and the server names one to ccd only behind
+ *  its word (`server/src/docs/policy.ts#DOCS_SECTION_GATED`). `programs` goes last, so the other six keep their order. */
 export const DOC_SECTIONS = {
   specs: 'docs/superpowers/specs',
   plans: 'docs/superpowers/plans',
@@ -31,12 +32,58 @@ export const DOC_SECTIONS = {
   conventions: 'docs/conventions',
   vision: 'docs/vision',
   promise: 'docs/promise',
+  programs: 'docs/superpowers/programs',
 } as const;
 
 export type DocSectionSlug = keyof typeof DOC_SECTIONS;
 
 /** The slugs, in `DOC_SECTIONS` order (a string key keeps its insertion order). */
 export const DOC_SECTION_SLUGS: readonly DocSectionSlug[] = Object.keys(DOC_SECTIONS) as DocSectionSlug[];
+
+/** One section's words and facts (spec 2026-12-03 section 3.2, N17): the tree's label, the noun of one, the listing order,
+ *  the programme list's group word and its rank, and whether its documents take section comments. */
+export interface DocSectionWords {
+  readonly label: string;
+  readonly one: string;
+  readonly order: 'newest-first' | 'alphabetical';
+  readonly listGroup: string;
+  readonly groupRank: number;
+  readonly takesComments: boolean;
+}
+
+/** The one table of section words (N17). Every label and order the reader draws derives from it
+ *  (`pwa/src/docs/docsTree.ts`), and the programme list's groups read its group word and rank. The tree calls the
+ *  programmes folder "programmes" and the list calls the same section "Notes": both words come from this row. */
+export const DOC_SECTION_WORDS: Readonly<Record<DocSectionSlug, DocSectionWords>> = {
+  specs: { label: 'specs', one: 'spec', order: 'newest-first', listGroup: 'Specs', groupRank: 1, takesComments: true },
+  plans: { label: 'plans', one: 'plan', order: 'newest-first', listGroup: 'Plans', groupRank: 2, takesComments: true },
+  'product-design': {
+    label: 'design', one: 'design', order: 'alphabetical', listGroup: 'Design', groupRank: 4, takesComments: true,
+  },
+  conventions: {
+    label: 'conventions', one: 'convention', order: 'alphabetical', listGroup: 'Conventions', groupRank: 5, takesComments: true,
+  },
+  vision: { label: 'vision', one: 'vision', order: 'alphabetical', listGroup: 'Vision', groupRank: 6, takesComments: true },
+  promise: { label: 'promise', one: 'promise', order: 'alphabetical', listGroup: 'Promise', groupRank: 7, takesComments: true },
+  programs: {
+    label: 'programmes', one: 'programme', order: 'alphabetical', listGroup: 'Notes', groupRank: 3, takesComments: false,
+  },
+};
+
+/** Whether a section's documents take section comments (N16). Ledgers and task notes do not in this delivery. Asked by
+ *  the comment destination read and the send (`server/src/coord/docCommentsPolicy.ts`) and by the Comment offer's
+ *  decider, through its one caller (`pwa/src/docs/comments/DocComments.tsx#DocCommentsMount`). */
+export function docSectionTakesComments(section: DocSectionSlug): boolean {
+  return DOC_SECTION_WORDS[section].takesComments;
+}
+
+/** The sections word a listing is read with (N13): `base`, the six sections every ccd since W5b lists; `v3`, the seven,
+ *  which ccd lists only to a caller that sends `--sections v3`. The server reads it once per request, from the box's
+ *  measured capability words, and the same value keys the listing's flight and builds its argv (D-9299). */
+export type DocsSectionsAsk = 'base' | 'v3';
+/** D-6048 (ARCH-12): the runtime list, derived from the type (`SESSION_ROLE_MAP`'s idiom). */
+const DOCS_SECTIONS_ASK_MAP: Readonly<Record<DocsSectionsAsk, true>> = { base: true, v3: true };
+export const DOCS_SECTIONS_ASKS: readonly DocsSectionsAsk[] = Object.keys(DOCS_SECTIONS_ASK_MAP) as DocsSectionsAsk[];
 
 /** True iff `s` is one of the slugs. A list test, never `in`: `toString` and `__proto__` are no section. */
 export function isDocsSection(s: string): s is DocSectionSlug {
@@ -90,6 +137,29 @@ export const DOCS_LOG_SUBJECT_MAX_CHARS = 200;
 export const DOCS_LOG_AUTHOR_MAX_CHARS = 100;
 /** ccd's final docs-log guard, in framed bytes; over it the answer is `too-many-entries {count, bytes}`. */
 export const DOCS_LOG_MAX_WIRE_BYTES = 131072;
+/** ccd: the most ref tips one docs-where answer checks, newest first (W88). Past it the answer is `bounded`. */
+export const DOCS_WHERE_MAX_REFS = 4000;
+/** ccd: the most ancestry checks one docs-where answer makes, one per two-sided name whose sides differ. Past it the answer is `bounded`. */
+export const DOCS_WHERE_MAX_SIDES = 16;
+/** ccd: the most last-touch reads one docs-where answer makes, for the newest listed carriers. */
+export const DOCS_WHERE_MAX_TOUCH = 8;
+/** ccd: the most carriers one docs-where answer lists. */
+export const DOCS_WHERE_MAX_LISTED = 12;
+// The programme read's caps (W96, design 2026-12-03 section 5.6), each its own literal. The ledger cap is not
+// `DOCS_MAX_DOC_BYTES`: it equals the show's cap for a document today, so an oversize ledger is refused from its listing
+// before a show that would refuse anyway, and a change to one must not move the other.
+/** The largest ledger the programme read lists from, in bytes of the listing's own size (2 MiB). Over it: `ledger-too-large`. */
+export const DOCS_PROGRAMME_LEDGER_MAX_BYTES = 2097152;
+/** The most references (every link, and every span that passes the span test) the ledger scan reads, before duplicates collapse. */
+export const DOCS_PROGRAMME_MAX_LINKS = 5000;
+/** The most entries one programme answer sends, key entries first. */
+export const DOCS_PROGRAMME_MAX_ENTRIES = 500;
+/** The most entries marked key; key entries past it are listed, not marked. */
+export const DOCS_PROGRAMME_MAX_KEY = 50;
+/** The most entry lookups (the where read) one programme read makes, key entries first; past it a row is `unchecked`. */
+export const DOCS_PROGRAMME_MAX_LOOKUPS = 8;
+/** The most characters of a row's title; a longer one ends with an ellipsis. */
+export const DOCS_PROGRAMME_TITLE_MAX_CHARS = 200;
 /** refreshDue: the age at which a last attempt that ended `ok` or `remote-branch-absent` is due again. */
 export const DOCS_STALE_MS = 600000;
 /** refreshDue: the age at which any other last attempt is due again. */
@@ -132,6 +202,9 @@ export const DOCS_BARE_REF_RE_BODY = String.raw`(?!HEAD$)(?!refs/)(?!.*\.\.)(?!.
 export const DOCS_REF_MAX_CHARS = 200;
 /** The two prefixes a qualified ref may carry. Only `origin` is ever consulted. */
 export const DOCS_QUALIFIED_PREFIX_RE_BODY = '(?:refs/heads/|refs/remotes/origin/)';
+/** The start of a bare name that the ref view reads as "the origin branch of the rest" when no local branch has that
+ *  whole name (the helper's `resolve_bare` origin/ arm): `origin/<rest>` serves `refs/remotes/origin/<rest>`. */
+export const DOCS_ORIGIN_NAME_PREFIX = 'origin/';
 /** A qualified ref: a prefix, then a bare name. Derived by concatenation, as the helper derives its copy. */
 export const DOCS_QUALIFIED_REF_RE_BODY = DOCS_QUALIFIED_PREFIX_RE_BODY + DOCS_BARE_REF_RE_BODY;
 /** A full commit or HEAD id, sha1 or sha256. The helper also requires the repo's own object-format length. */
@@ -235,6 +308,17 @@ export function isDocsRelPath(s: string): boolean {
   return parts.length <= DOCS_PATH_MAX_DEPTH && parts.every((p) => utf8Bytes(p) <= DOCS_PATH_MAX_COMPONENT_BYTES);
 }
 
+/** The one gate for a section and a section-relative path asked together (W96 2.2): the section must be one of the slugs
+ *  (else `bad-section`, looked at first), then the path must pass `isDocsRelPath` and must not begin with `-` (else
+ *  `bad-path`; a leading dash is the argv boundary, so no flag-shaped value reaches ccd's verbs). Total: it answers for
+ *  every string and never throws. */
+export function docsLookupPlace(section: string, path: string):
+  { ok: true; section: DocSectionSlug; path: string } | { ok: false; why: DocsProgrammeDropWord } {
+  if (!isDocsSection(section)) return { ok: false, why: 'bad-section' };
+  if (!isDocsRelPath(path) || path.startsWith('-')) return { ok: false, why: 'bad-path' };
+  return { ok: true, section, path };
+}
+
 export function isDocsFingerprint(s: string): boolean {
   return typeof s === 'string' && FINGERPRINT_RE.test(s);
 }
@@ -257,6 +341,13 @@ export function parseDocsRef(s: string): DocsRefSpec | null {
   }
   if (isDocsBareRef(s)) return { kind: 'bare', name: s };
   return null;
+}
+
+/** True iff a link may carry `name` as a `?ref=` value: it is a bare branch name (W96 2.2). A qualified ref, `HEAD`, a tag
+ *  ref and a name outside the grammar are not. The grammar cannot tell a short sha or an `origin/` name from a branch, so
+ *  those are bare names too. The one rule the reader's branch links go through. */
+export function docsBranchAddressable(name: string): boolean {
+  return parseDocsRef(name)?.kind === 'bare';
 }
 
 /** The text a spec stands for; `docsRefText(parseDocsRef(s)!)` is `s` for every `s` either grammar admits. */
@@ -366,6 +457,14 @@ export const DOCS_FAILURES = {
   // The outside-folder reads' sign-in gate (X2 P2.3, spec 4.1): a folder is a live working tree, read only with a session.
   'auth-off': 'server',
   'unauthenticated': 'server',
+  // The programme read (W96, design 2026-12-03 section 5.3): a slug the read cannot take, a programme or ledger it cannot
+  // find, a programme that lives in another project, a ledger over its cap, and a read that could not be measured.
+  'bad-programme': 'server',
+  'no-such-programme': 'server',
+  'no-ledger': 'server',
+  'programme-elsewhere': 'server',
+  'ledger-too-large': 'server',
+  'programme-unmeasured': 'server',
 } as const satisfies Record<string, 'ccd' | 'server'>;
 
 export type DocsFailure = keyof typeof DOCS_FAILURES;
@@ -465,6 +564,15 @@ export const DOCS_FAILURE_RETRY: Record<DocsFailure, DocsRetryClass> = {
   // Sign-in is the operator's to arm or to do; repeating a refused read cannot.
   'auth-off': 'none',
   'unauthenticated': 'none',
+  // The programme read: a slug or a ledger over its cap never succeeds by repeating, and neither does a programme that lives
+  // elsewhere; a missing programme or ledger may appear (a branch pushed, a row recorded), so a person may look again; an
+  // unmeasured read (a lookup that ran out, a store that did not answer) is retried once by itself.
+  'bad-programme': 'none',
+  'no-such-programme': 'manual',
+  'no-ledger': 'manual',
+  'programme-elsewhere': 'none',
+  'ledger-too-large': 'none',
+  'programme-unmeasured': 'auto',
 };
 
 /** The words a `ccd docs-*` answer may carry, in `DOCS_FAILURES` order. DERIVED from the table, never hand-listed:
@@ -530,6 +638,9 @@ type DocsTriedRef = { ref: string; result: 'resolved' | 'absent' | 'dangling' | 
  *   `key`: bad-query. `site`: foreign-request.
  * - `reason`: protected (the protected directory's own name) and unreadable (an errno name, or `registry-entry`,
  *   `registry-busy`, `range-cache`, `lock-not-regular`, `timeout`), the outside-folder verbs' words; never a path.
+ * - `project`: programme-elsewhere (the project whose coordination record says the programme lives there).
+ * - `why`, also: no-ledger (`opens-none`, `default-has`, `branch` with `branch`, `default-carries`, `none`) and
+ *   programme-unmeasured (`stat-pin`, `facts`, or the lookup's word); `size`, `cap`, also: ledger-too-large.
  */
 export interface DocsFailureContext {
   root?: string;
@@ -567,6 +678,7 @@ export interface DocsFailureContext {
   key?: string;
   site?: string;
   reason?: string;
+  project?: string;
 }
 
 /** Every failure the server answers over HTTP (section 3.5, verbatim). Success is 200 only. */
@@ -599,12 +711,12 @@ export function redactDocsText(s: string): string {
 // Additive only: no FLEET_PROTO bump. Every ccd answer is one JSON line: `{v:1, verb, ok, elapsedMs, ...}`.
 
 export type DocsVerb = 'docs-index' | 'docs-tree' | 'docs-show' | 'docs-fetch' | 'docs-log' | 'docs-show-range'
-  | 'docs-folder' | 'docs-folder-read';
+  | 'docs-folder' | 'docs-folder-read' | 'docs-where';
 
 /** D-6048 (ARCH-12): the runtime list, derived from the type (`SESSION_ROLE_MAP`'s idiom). */
 const DOCS_VERB_MAP: Record<DocsVerb, true> = {
   'docs-index': true, 'docs-tree': true, 'docs-show': true, 'docs-fetch': true, 'docs-log': true, 'docs-show-range': true,
-  'docs-folder': true, 'docs-folder-read': true,
+  'docs-folder': true, 'docs-folder-read': true, 'docs-where': true,
 };
 export const DOCS_VERBS: readonly DocsVerb[] = Object.keys(DOCS_VERB_MAP) as DocsVerb[];
 
@@ -626,8 +738,9 @@ export interface DocsTreeOk {
     };
   };
   mainCheckout: { path: string; branch: string | null; head: Sha };
-  /** Every section this ccd serves, in DOC_SECTIONS order: all six from a ccd that lists the sections token, the first
-   *  four from an older one. A reader never assumes a slug is here (`pwa/src/docs/docsTree.ts#sectionFacts`). */
+  /** Every section this ccd serves for the sections word it was asked with, in DOC_SECTIONS order: `programs` only when
+   *  asked with `--sections v3`, `vision` and `promise` only from a ccd that lists `docs-sections-v2`. A reader never
+   *  assumes a slug is here (`pwa/src/docs/docsTree.ts#sectionFacts`). */
   sections: { slug: DocSectionSlug; path: string; state: 'present' | 'absent' | 'not-a-directory'; count: number }[];
   entries: DocsEntry[];
   unlisted: { count: number; byReason: Partial<Record<'invalid-utf8' | 'unsafe-char' | 'too-long' | 'too-deep', number>> };
@@ -837,7 +950,7 @@ export interface DocsIndexOk {
     state: 'ready' | 'not-a-git-repo' | 'linked-worktree' | 'shared-repo' | 'partial-clone' | 'no-default-branch' | 'repo-unreadable';
     github: DocsGithub; repoKey?: string;
     default?: { name: string; via: string; commit: Sha };
-    /** One count per section this ccd serves: six, or four from a ccd without the sections token. A slug it does not
+    /** One count per section this ccd serves for the sections word it was asked with (as `DocsTreeOk.sections`). A slug it does not
      *  carry is a section that ccd does not know, never zero (`pwa/src/docs/docsTree.ts#presentSectionCounts`). */
     sections?: Partial<Record<DocSectionSlug, number | null>>;
     sectionsOnDisk?: DocSectionSlug[] /* non-git dirs: one lstat per section */; owner?: string | null; branch?: string | null;
@@ -876,6 +989,134 @@ export interface DocsLogOk {
   v: 1; verb: 'docs-log'; ok: true; elapsedMs: number;
   commit: Sha; section: DocSectionSlug; path: string; entries: DocsLogEntry[]; truncated: boolean;
 }
+
+/** One branch name that carries the asked path (W88). `served` is the full refname `?ref=<name>` serves; `commit` is that
+ *  side's tip; `tip` and `touched` are Unix seconds (committer dates): `tip` of that commit, `touched` of the newest
+ *  commit at or below it that touched the path, or null when that read was not made. */
+export interface DocsWhereCarrier { name: string; served: string; commit: Sha; tip: number; touched: number | null }
+
+/** `docs-where`'s answer: which branches carry one path (spec 2026-12-02 section 2.1). `default` is the default view's
+ *  served ref and whether it carries the path, or null when no default branch resolves. `carriers` is null exactly when
+ *  `skipped` is set (the default carries, so none were computed), never an empty list standing for "not computed".
+ *  `counts` are refs found, tips checked, names dropped by the bare grammar, ancestry checks made and last-touch reads
+ *  made; `bounded` is true when any bound cut something. Two additive fields (an older ccd omits both, and a reader
+ *  takes absent as none): `counts.unmeasured`, the two-sided names whose relation could not be told (`bounded` is then
+ *  true; in a shallow repository the local side is listed, as the ref view serves it there, and in any other the name is
+ *  listed only when both sides carry the path), and `shallow`, that the repository is shallow. */
+export interface DocsWhereOk {
+  v: 1; verb: 'docs-where'; ok: true; elapsedMs: number;
+  project: string; section: DocSectionSlug; path: string;
+  default: { served: string; commit: Sha; carries: boolean } | null;
+  carriers: DocsWhereCarrier[] | null;
+  skipped: 'default-carries' | null;
+  counts: { refs: number; checked: number; unaddressable: number; sides: number; touched: number; unmeasured?: number };
+  bounded: boolean;
+  shallow?: boolean;
+}
+
+// ---- The programme read's answer (W96, design 2026-12-03 section 5.2): the list of documents a programme's ledger names. ----
+
+/** Whether the default branch has a document: `yes`, `no`, or `unmeasured` (under `?ref=`, the default branch's listing could
+ *  not be read). It is the row's mark; the `where` word says what opens it. */
+export type DocsOnDefault = 'yes' | 'no' | 'unmeasured';
+const DOCS_ON_DEFAULT_MAP: Record<DocsOnDefault, true> = { yes: true, no: true, unmeasured: true };
+export const DOCS_ON_DEFAULTS: readonly DocsOnDefault[] = Object.keys(DOCS_ON_DEFAULT_MAP) as DocsOnDefault[];
+
+/** The word a lookup ended in: a failure word, or `cut`, a lookup stopped short of every branch that found nothing. `cut` is
+ *  a wire word, not a failure word: no HTTP answer carries it as its `failure`. */
+export type DocsProgrammeLookupWord = DocsFailure | 'cut';
+
+/** What opens a row, exactly one, the first that holds (design 5.2): the same address under `?ref=`, the default address, the
+ *  default address left unchecked past the lookup bound, a branch that has it, the default branch's fresh read, nowhere, or an
+ *  unmeasured lookup with the word it ended in. */
+export type DocsProgrammeWhere =
+  | { word: 'list-ref' }
+  | { word: 'default' }
+  | { word: 'unchecked' }
+  | { word: 'branch'; branch: string }
+  | { word: 'default-carries' }
+  | { word: 'nowhere' }
+  | { word: 'unmeasured'; cause: DocsProgrammeLookupWord };
+
+/** D-6048 (ARCH-12): the runtime list, derived from the type (`SESSION_ROLE_MAP`'s idiom), in the design's order. */
+const DOCS_PROGRAMME_WHERE_WORD_MAP: Record<DocsProgrammeWhere['word'], true> = {
+  'list-ref': true, default: true, unchecked: true, branch: true, 'default-carries': true, nowhere: true, unmeasured: true,
+};
+export const DOCS_PROGRAMME_WHERE_WORDS: readonly DocsProgrammeWhere['word'][] =
+  Object.keys(DOCS_PROGRAMME_WHERE_WORD_MAP) as DocsProgrammeWhere['word'][];
+
+/** One document of the list. `title` is a link's text, or null when `titleFrom` is `file` (the reader then draws the file-name
+ *  title with `docTitle`, so the server never restates it). `keyRank` is null exactly when `key` is false. */
+export interface DocsProgrammeEntry {
+  section: DocSectionSlug;
+  path: string;
+  title: string | null;
+  titleFrom: 'link' | 'file';
+  key: boolean;
+  keyRank: number | null;
+  where: DocsProgrammeWhere;
+  onDefault: DocsOnDefault;
+}
+
+/** What the facts port said: `not-asked` (the key heading made the pin unneeded), a recorded row, no row, an unreadable store,
+ *  or no coordination store at all. A word, so the port itself keeps the name `DocsProgrammeFacts`
+ *  (`server/src/docs/ports.ts`): one name, one declaration. */
+export type DocsProgrammeFactsWord = 'not-asked' | 'recorded' | 'unrecorded' | 'unreadable' | 'unavailable';
+const DOCS_PROGRAMME_FACTS_WORD_MAP: Record<DocsProgrammeFactsWord, true> = {
+  'not-asked': true, recorded: true, unrecorded: true, unreadable: true, unavailable: true,
+};
+export const DOCS_PROGRAMME_FACTS_WORDS: readonly DocsProgrammeFactsWord[] =
+  Object.keys(DOCS_PROGRAMME_FACTS_WORD_MAP) as DocsProgrammeFactsWord[];
+
+/** Where the key documents came from: the `Key documents` heading, the pin and the plans, nothing found, or unmeasured (the
+ *  fallback needed the pin and the facts could not be read; then no row is marked key). */
+export type DocsProgrammeKeyFrom = 'heading' | 'fallback' | 'none' | 'unmeasured';
+const DOCS_PROGRAMME_KEY_FROM_MAP: Record<DocsProgrammeKeyFrom, true> = {
+  heading: true, fallback: true, none: true, unmeasured: true,
+};
+export const DOCS_PROGRAMME_KEY_FROMS: readonly DocsProgrammeKeyFrom[] =
+  Object.keys(DOCS_PROGRAMME_KEY_FROM_MAP) as DocsProgrammeKeyFrom[];
+
+/** What became of the pinned spec: not needed, used, none, refused by the path gate, or unmeasured. */
+export type DocsProgrammePin = 'not-needed' | 'used' | 'none' | 'refused' | 'unmeasured';
+const DOCS_PROGRAMME_PIN_MAP: Record<DocsProgrammePin, true> = {
+  'not-needed': true, used: true, none: true, refused: true, unmeasured: true,
+};
+export const DOCS_PROGRAMME_PINS: readonly DocsProgrammePin[] = Object.keys(DOCS_PROGRAMME_PIN_MAP) as DocsProgrammePin[];
+
+/** The words a reference the path gate refused is counted under in `dropped`. */
+export type DocsProgrammeDropWord = 'bad-section' | 'bad-path';
+const DOCS_PROGRAMME_DROP_WORD_MAP: Record<DocsProgrammeDropWord, true> = { 'bad-section': true, 'bad-path': true };
+export const DOCS_PROGRAMME_DROP_WORDS: readonly DocsProgrammeDropWord[] =
+  Object.keys(DOCS_PROGRAMME_DROP_WORD_MAP) as DocsProgrammeDropWord[];
+
+/** The programme read's answer (design 5.2). `count` is every distinct entry the scan reached ("at least" when
+ *  `bounded.references`), `listed` the entries sent, and `bounded.lookups` the absent entries left unchecked. */
+export interface DocsProgrammeOk {
+  project: string;
+  slug: string;
+  facts: DocsProgrammeFactsWord;
+  ledger: { path: string; served: string; commit: Sha; draft: boolean; onDefault: DocsOnDefault };
+  keyFrom: DocsProgrammeKeyFrom;
+  pin: DocsProgrammePin;
+  groups: { group: string; entries: DocsProgrammeEntry[] }[];
+  count: number;
+  listed: number;
+  bounded: { references: boolean; entries: boolean; lookups: number };
+  dropped: Partial<Record<DocsProgrammeDropWord, number>>;
+}
+
+/** The facts port's answer (design 5.2, the port the coordination store answers): a recorded row with its home project and
+ *  pinned spec (each null when the row names none), no row, an unreadable store, or no store at all. */
+export type DocsProgrammeFactsAnswer =
+  | { state: 'recorded'; homeProject: string | null; specPath: string | null }
+  | { state: 'unrecorded' }
+  | { state: 'unreadable' }
+  | { state: 'unavailable' };
+
+/** No coordination store is wired: the read cannot say whether a programme has a row, and says so (`DOCS_SETTINGS_UNAVAILABLE`'s
+ *  idiom, for the facts port). Frozen, so no caller can turn the shared default into another answer. */
+export const DOCS_PROGRAMME_FACTS_UNAVAILABLE: DocsProgrammeFactsAnswer = Object.freeze({ state: 'unavailable' as const });
 
 /** A ccd failure line: the envelope plus the word, a redacted `detail` of at most 2 KiB, and that word's context.
  *  `retryAfterMs` rides `fetch-too-soon`. */
@@ -944,6 +1185,13 @@ export function contentClass(path: string): DocContentClass {
   const ext = asciiLower(name.slice(dot + 1));
   if (!DOC_EXT_RE.test(ext) || !isDocExt(ext)) return 'other';
   return DOC_CONTENT_CLASS_BY_EXT[ext];
+}
+
+/** True iff the Docs reader lists `path` as a document: its content class is `markdown` or `html` (W96 2.2). The extension
+ *  is read as `contentClass` reads it (the last one, case folded), so `x.MD` and `y.htm` are listed and `x.md.png` is not. */
+export function isListedDocument(path: string): boolean {
+  const cls = contentClass(path);
+  return cls === 'markdown' || cls === 'html';
 }
 
 /** Each class's size cap (spec 6.1): the `--max-bytes N` the server passes to `ccd docs-show`, and the bound the
@@ -1035,6 +1283,12 @@ export type DocsRefreshFetch =
   | { state: 'skipped'; why: 'local-ref' };
 export interface DocsRefreshResponse { ok: true; fetch: DocsRefreshFetch; tree: DocsTreeResponse | DocsFailureBody }
 export interface DocsHistoryResponse { ok: true; log: DocsLogOk }
+/** The where route's 200 (W88, spec 2026-12-02 section 2.2): ccd's `docs-where` answer, believed, and its age in the
+ *  server's micro-cache (null: ccd answered this very request). */
+export interface DocsWhereResponse { ok: true; where: DocsWhereOk; cacheAgeMs: number | null }
+/** The programme route's 200 (W96, design 2026-12-03 section 5.2): the list, believed, and its age in the server's micro-cache
+ *  (null: the answer was read for this very request). */
+export interface DocsProgrammeResponse { ok: true; programme: DocsProgrammeOk; cacheAgeMs: number | null }
 /** The range route's two 200s (X2 P1, spec 4.3): a prepare's snapshot, and one frame of it. Each carries exactly the
  *  fields of ccd's answer that the PWA reads, never ccd's envelope. */
 export interface DocsRangePrepareResponse { ok: true; prepared: DocsRangePrepared }
@@ -1822,6 +2076,12 @@ export const docsApi = {
   /** One doc's history (rich-docs spec G4): commit, section, path, in ccd's argv order. */
   history: (project: string, ask: DocsLogAsk): string => apiProjectPath(project) + '/history'
     + apiQuery([['commit', ask.commit], ['section', ask.section], ['path', ask.path]]),
+  /** Which branches carry one doc path (W88, spec 2026-12-02 section 2.2): section and path only, never a ref. */
+  where: (project: string, section: DocSectionSlug, path: string): string => apiProjectPath(project) + '/where'
+    + apiQuery([['section', section], ['path', path]]),
+  /** One programme's list of documents (W96, design 2026-12-03 section 5.1): the slug, then the ref when the view has one. */
+  programme: (project: string, slug: string, ref: DocsRefSpec | null): string => apiProjectPath(project) + '/programme'
+    + apiQuery(ref === null ? [['slug', slug]] : [['slug', slug], ['ref', docsRefText(ref)]]),
   /** One range read's prepare (X2 P1, spec 4.3): the leaf's place as ccd takes it (a committed doc's `commit`, a draft's
    *  `branch` and `head`; neither the file route's `servedRef` nor `fp`, which ccd never reads, the range pin being the
    *  pin), then section, path and the range pin's wire form, then `prepare=1`. */
@@ -1875,3 +2135,115 @@ export const docsApi = {
     + apiQuery([['section', section], ['path', path], ['pin', docsRangePinText(range)],
       ['snapshot', snapshot], ['offset', String(offset)], ['length', String(length)]]),
 };
+
+/** A leaf name read as a title (X2 P4.1, spec section 2.1 I3): the extension and a leading `YYYY-MM-DD-` come off, and every `-` and
+ *  `_` becomes a space, runs collapsed. An extension is the last `.` followed by 1 to 10 letters or digits (at least one a
+ *  letter) and nothing else, never a dotfile's whole name, so `v1.0-notes` and `release-1.2.3` keep their dots. The date is
+ *  its own label (`'YYYY-MM-DD'`, else null). A name that leaves nothing reads as itself, whole, with no date label; a name
+ *  whose stem is only a date keeps the date label and reads as itself. `name` is a leaf name, never a path. Lives in L0 (W96
+ *  2.2) so the server's "newest plan" and the reader's date label are one rule. */
+export function docTitle(name: string): { title: string; date: string | null } {
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 && /^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/.test(name.slice(dot + 1)) ? name.slice(0, dot) : name;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(stem)) return { title: name, date: stem };
+  const m = /^(\d{4}-\d{2}-\d{2})-/.exec(stem);
+  const body = m === null ? stem : stem.slice(m[0].length);
+  const title = body.replace(/[-_]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  return title === '' ? { title: name, date: null } : { title, date: m === null ? null : m[1]! };
+}
+
+// ---- A programme list entry's rules (W101, design 2026-12-03 sections 5.2, 6.1 and 7) ----------------------------------------
+//
+// One owner for the two decisions both the reader's list (`pwa/src/docs/programmeList.ts`) and the programme card's helper
+// (`programmeKeyDocs`, below) take of one entry: where it opens, and the words it reads as. Each caller still builds its address
+// with `docsPageUrl`. Moved here from the list (D-9378), so the rule has one owner.
+
+/** Where an entry opens: at `ref` (`null`: the default address), or nowhere. Two arms, so "the default address" and "opens
+ *  nothing" never share one null. */
+export type ProgrammeEntryOpens = { readonly opens: true; readonly ref: DocsRefSpec | null } | { readonly opens: false };
+
+/** Where an entry opens, by its `where` word (design 5.2's table), in a view at `viewRef` (`null`: the default view):
+ *  `list-ref` at the view's ref; `default`, `unchecked`, `default-carries` and `unmeasured` at the default address; `branch` at
+ *  `?ref=<branch>`, or, for a name that cannot be a link (`docsBranchAddressable`), at the default address, where wave 88's
+ *  fallback decides at open; `nowhere` opens nothing. */
+export function programmeEntryOpensAt(where: DocsProgrammeWhere, viewRef: DocsRefSpec | null): ProgrammeEntryOpens {
+  switch (where.word) {
+    case 'list-ref': return { opens: true, ref: viewRef };
+    case 'default':
+    case 'unchecked':
+    case 'default-carries':
+    case 'unmeasured': return { opens: true, ref: null };
+    case 'branch':
+      return { opens: true, ref: docsBranchAddressable(where.branch) ? { kind: 'bare', name: where.branch } : null };
+    case 'nowhere': return { opens: false };
+  }
+}
+
+/** An entry's words (design 5.2 and 6.1): the link's text when `titleFrom` is `link`, else the file-name title (`docTitle` of
+ *  the leaf name); the date label is the file name's either way. */
+export function programmeEntryTitle(e: DocsProgrammeEntry): { title: string; date: string | null } {
+  const named = docTitle(e.path.slice(e.path.lastIndexOf('/') + 1));
+  return { title: e.titleFrom === 'link' && e.title !== null ? e.title : named.title, date: named.date };
+}
+
+/** One key document as the programme card receives it (design section 7): its group word, its title, its `where` word and its
+ *  address, which is `null` for an entry that opens nothing (`nowhere`). `section` and `path` are the entry's own identity (the
+ *  card's key, since the address can be null) and `date` is `programmeEntryTitle`'s: three fields beside section 7's four, each
+ *  passed through or taken from the one rule, never computed afresh (D-9379). */
+export interface ProgrammeKeyDoc {
+  readonly section: DocSectionSlug;
+  readonly path: string;
+  readonly group: string;
+  readonly title: string;
+  readonly date: string | null;
+  readonly where: DocsProgrammeWhere;
+  readonly href: string | null;
+}
+
+/** What the programme card receives: every key document with the answer's `count` and `keyFrom` and the See all address, or the
+ *  read's failure, whole. A failure is never an empty list. */
+export type ProgrammeKeyDocs =
+  | {
+    readonly ok: true; readonly keys: readonly ProgrammeKeyDoc[]; readonly count: number; readonly keyFrom: DocsProgrammeKeyFrom;
+    readonly seeAll: string;
+  }
+  | { readonly ok: false; readonly failure: DocsFailureBody };
+
+/**
+ * The programme card's helper (W101, design 2026-12-03 section 7). Pure, and it reads nothing itself: it takes the programme
+ * read's answer as the route sent it, its 200 or its failure body, and decides nothing the read decided.
+ * - Every entry the read marked key, in `keyRank` order across the groups, and no count taken: how many it shows is the card's.
+ *   A ledger or a task note is never key (the read's rule), so no key entry is in the Notes group.
+ * - Each with the group word the read filed it under (the list's own, from `DOC_SECTION_WORDS`), `programmeEntryTitle`'s words,
+ *   its `where` word as sent, and its address in the default view (the view the card asks in, where `where` and `onDefault` say
+ *   the same), built by `docsPageUrl` from `programmeEntryOpensAt`'s answer.
+ * - The answer's `count` and `keyFrom` beside them, and See all: the programme's folder page at the default view.
+ * - A failure body comes back whole as the `ok: false` arm; with `keyFrom` `none` or `unmeasured` the keys are empty and the
+ *   word says why. The card draws its own empty or failed state from either.
+ */
+export function programmeKeyDocs(answer: DocsProgrammeResponse | DocsFailureBody): ProgrammeKeyDocs {
+  if (!answer.ok) return { ok: false, failure: answer };
+  const a = answer.programme;
+  const place = {
+    kind: 'path', project: a.project, dirSlash: false, ref: null, at: null, view: 'effective', frame: 'inline',
+  } as const;
+  const keys: ProgrammeKeyDoc[] = [];
+  const ranks: number[] = [];
+  for (const g of a.groups) {
+    for (const e of g.entries) {
+      if (!e.key) continue;
+      const opens = programmeEntryOpensAt(e.where, null);
+      const href = opens.opens ? docsPageUrl({ ...place, section: e.section, path: e.path, ref: opens.ref }) : null;
+      keys.push({ section: e.section, path: e.path, group: g.group, ...programmeEntryTitle(e), where: e.where, href });
+      ranks.push(e.keyRank ?? Number.MAX_SAFE_INTEGER);
+    }
+  }
+  const order = keys.map((_, i) => i).sort((i, j) => ranks[i]! - ranks[j]! || i - j);
+  return {
+    ok: true,
+    keys: order.map((i) => keys[i]!),
+    count: a.count,
+    keyFrom: a.keyFrom,
+    seeAll: docsPageUrl({ ...place, section: 'programs', path: a.slug, dirSlash: true }),
+  };
+}

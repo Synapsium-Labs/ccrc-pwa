@@ -72,8 +72,8 @@ describe('questionRows', () => {
     expect(rows.map((r) => [r.sessionId, r.program])).toEqual([['project-a-ask', 'prog-a']]);
   });
 
-  // The session's programme has ONE reader (desktop-polish PL11, D-7986): the question rows and the session's Goals door both
-  // ask `sessionProgramme`, so a session never files its question under one programme and opens another's Goals.
+  // The session's programme has ONE reader (desktop-polish PL11, D-7986): the question rows and the session's Programme
+  // section both ask `sessionProgramme`, so a question and the card's goals point at the same programme.
   it('the row\'s programme is the session\'s one reader: its bound open run\'s, else the open run it claims, else none', () => {
     const runs = [
       runRow({ id: 5, program: 'prog-a', sessionId: 'project-a-w1' }),

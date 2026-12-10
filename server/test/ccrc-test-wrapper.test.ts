@@ -179,6 +179,25 @@ describe('ccrc test: the slice (D-7298)', () => {
     expect(r.stderr).toContain('ccrc test: WARN: CCRC_TEST_SLICE_IO_WEIGHT=5 in the environment is ignored: it holds for the whole box, so only ~/.ccrc/ccrc.env sets it (in use: 20)');
   });
 
+  // The sized layer (effortless install wave 2): a value that came from ~/.ccrc/sized.env is named as such, never "the sized".
+  const sizedBox = (lines: string): Box => {
+    const b = box();
+    mkdirSync(path.join(b.home, '.ccrc'), { recursive: true });
+    writeFileSync(path.join(b.home, '.ccrc', 'sized.env'), lines);
+    return b;
+  };
+  itLinux('a bad value from sized.env warns naming ~/.ccrc/sized.env as its source', () => {
+    const r = run(sizedBox('CCRC_TEST_HEAVY_SLOTS=100\n'), ['--classify', '--', 'true']);
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain('ccrc test: WARN: CCRC_TEST_HEAVY_SLOTS=100 (from the ~/.ccrc/sized.env) is not a whole number from 1 to 99; using its default 2\n');
+    expect(r.stderr).not.toContain('from the sized');
+  });
+  itLinux('an ignored environment value of a sized key names sized.env beside ccrc.env as what sets it', () => {
+    const r = run(sizedBox('CCRC_TEST_HEAVY_SLOTS=3\n'), ['--classify', '--', 'true'], { CCRC_TEST_HEAVY_SLOTS: '5' });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain('ccrc test: WARN: CCRC_TEST_HEAVY_SLOTS=5 in the environment is ignored: it holds for the whole box, so only ~/.ccrc/ccrc.env or ~/.ccrc/sized.env sets it (in use: 3)');
+  });
+
   itLinux('an environment value equal to the file\'s says nothing', () => {
     const b = box({}, { CCRC_TEST_SLICE_MEMORY_MAX: '3G' });
     const r = run(b, ['--light', '--', 'true'], { CCRC_TEST_SLICE_MEMORY_MAX: '3G' });

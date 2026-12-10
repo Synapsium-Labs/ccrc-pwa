@@ -35,8 +35,22 @@ export const SKIPS_MAX = 50;
 export const IDX_KEY = 'docsIdx';
 /** The top-level key of a history entry's state that tags a place's entry. */
 export const PLACE_KEY = 'docsPlace';
+/** The top-level key of a history entry's state that holds the comment composer's token (SC5.3): one entry per opening. */
+export const COMPOSER_ENTRY_KEY = 'docComment';
 /** The key of the tab record in the tab's storage. */
 export const PLACES_RECORD_KEY = 'ccrc:docs:v1:places';
+
+/** The token a history state carries under `key`: the string under it of an object state (an array is no object here, as the
+ *  dispatcher and `router.ts#pushHereWith` read it), and null for anything else, an empty string included. The one reading rule
+ *  of every entry that carries a token (the session drawer's, the comment composer's). */
+export function entryToken(state: unknown, key: string): string | null {
+  if (typeof state !== 'object' || state === null || Array.isArray(state)) return null;
+  const v = (state as Record<string, unknown>)[key];
+  return typeof v === 'string' && v !== '' ? v : null;
+}
+
+/** The composer token a history state carries, or null. */
+export const composerTokenOf = (state: unknown): string | null => entryToken(state, COMPOSER_ENTRY_KEY);
 
 export type PlaceKind = 'overlay' | 'jump' | 'reader';
 
@@ -110,7 +124,8 @@ export type PopDecision =
   | { readonly kind: 'skip'; readonly dir: 'back' | 'forward' }
   | { readonly kind: 'router' }
   | { readonly kind: 'exit-reader'; readonly closeOverlay: boolean; readonly route: boolean }
-  | { readonly kind: 'leave-dead-reader' };
+  | { readonly kind: 'leave-dead-reader' }
+  | { readonly kind: 'close-composer'; readonly then: PopDecision | null };
 
 /** The record of a tab that has seen nothing. Frozen: a function that needs a record of its own copies it. */
 export const EMPTY_RECORD: TabRecord = Object.freeze({
@@ -295,6 +310,9 @@ export interface PopTab {
   readonly exitPending?: boolean;
   /** Whether a reader-mode host is registered to step back over a dead reader entry; absent reads as false. */
   readonly readerHost?: boolean;
+  /** The open comment composer's entry: its token, the `docsIdx` of its entry, and the `docsIdx` of the entry it was opened over.
+   *  Absent or null: no composer is open, or its push wrote no entry. */
+  readonly composer?: { readonly token: string; readonly idx: number; readonly over: number } | null;
 }
 
 /** The topmost `reader` place among `places` at or below `lastIdx`, or null: the reader place that counts. */
@@ -338,12 +356,34 @@ function countingReader(places: readonly Place[], lastIdx: number): Place | null
  *  below the popped one: a place the record holds but history discarded is crossed by nothing) is `leave-dead-reader`, when no exit is pending
  *  and a reader host is registered (`tab.readerHost`). The rest, rules 3 to 9, read the record's
  *  places with every reader place removed, so a reader place is never "left" as a frame place and a Forward onto one is
- *  never a frame place either; a reader place of another visit is stale as rule 5 says. */
+ *  never a frame place either; a reader place of another visit is stale as rule 5 says.
+ *
+ *  The comment composer's entry (SC5.3) adds two rules right after 1 and 2 (an unnumbered entry or the entry last shown stays
+ *  the router's) and before the reader rules, from `tab.composer` (the open composer's token, entry number and the number of
+ *  the entry it was opened over) and the composer token the landing carries:
+ *  C1. A composer is open and the landing is below its entry: `close-composer`. Landing ON the entry it was opened over, the
+ *      composer is all the pop was for (`then: null`: nothing else moves, no subscriber runs); further down, `then` is what the
+ *      same pop is with no composer, so a long Back still undoes places and exits reader mode as before.
+ *  C2. The landing carries a composer token and no composer is open with that token: a dead composer entry. Back: skip back.
+ *      Forward: skip forward when an entry above it is known, and at the top of history (top known, `idx >= top`) skip BACK to
+ *      step off it (a browser cannot drop a forward entry, so the tab never rests on a dead composer entry). `SKIPS_MAX`
+ *      bounds the run, as rule 5 does, and routes when reached. */
 export function decidePop(popped: unknown, tab: PopTab, readerOn = false): PopDecision {
   const { idx, place } = readEntry(popped);
   if (idx === null) return { kind: 'router' };
   if (idx === tab.lastIdx) return { kind: 'router' };
   const dir = idx < tab.lastIdx ? 'back' : 'forward';
+  const composer = tab.composer ?? null;
+  if (composer !== null && idx < composer.idx) {
+    return { kind: 'close-composer', then: idx === composer.over ? null : decidePop(popped, { ...tab, composer: null }, readerOn) };
+  }
+  const deadToken = composerTokenOf(popped);
+  if (deadToken !== null && (composer === null || composer.token !== deadToken)) {
+    const sameRun = tab.skipDir === dir ? tab.skips : 0;
+    if (sameRun >= SKIPS_MAX) return { kind: 'router' };
+    const above = tab.top == null || idx < tab.top;
+    return { kind: 'skip', dir: dir === 'forward' && !above ? 'back' : dir };
+  }
   const readers = tab.places.filter((p) => p.kind === 'reader');
   const frames: readonly Place[] = readers.length === 0 ? tab.places : tab.places.filter((p) => p.kind !== 'reader');
   if (readers.length > 0) {
@@ -421,14 +461,16 @@ export function decidePop(popped: unknown, tab: PopTab, readerOn = false): PopDe
  *    never hands out a number already in use. */
 export function afterPop(rec: TabRecord, popped: unknown, d: PopDecision): { rec: TabRecord; stamp: number | null } {
   const { idx } = readEntry(popped);
+  // A `close-composer` is recorded as the decision it carries, or as a consume when it carries none (SC5.3).
+  const r: PopDecision = d.kind === 'close-composer' ? (d.then ?? { kind: 'consume' }) : d;
   const out: TabRecord = {
     ...rec,
     places: rec.places.slice(),
-    skips: d.kind === 'skip' ? (rec.skipDir === d.dir ? rec.skips : 0) + 1 : 0,
-    skipDir: d.kind === 'skip' ? d.dir : null,
-    pendingSeq: d.kind === 'skip' ? rec.pendingSeq : null,
+    skips: r.kind === 'skip' ? (rec.skipDir === r.dir ? rec.skips : 0) + 1 : 0,
+    skipDir: r.kind === 'skip' ? r.dir : null,
+    pendingSeq: r.kind === 'skip' ? rec.pendingSeq : null,
     // The exit's landing is consumed: only `exit-reader` clears the mark; every other decision leaves it as it was.
-    exitPending: d.kind === 'exit-reader' ? false : rec.exitPending,
+    exitPending: r.kind === 'exit-reader' ? false : rec.exitPending,
   };
   if (idx !== null) {
     out.lastIdx = idx;
@@ -436,7 +478,7 @@ export function afterPop(rec: TabRecord, popped: unknown, d: PopDecision): { rec
     out.top = atLeast(rec.top, idx);
     return { rec: out, stamp: null };
   }
-  if (d.kind === 'router') {
+  if (r.kind === 'router') {
     const stamp = rec.next;
     out.lastIdx = stamp;
     out.next = stamp + 1;

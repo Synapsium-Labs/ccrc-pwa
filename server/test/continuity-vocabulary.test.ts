@@ -40,9 +40,11 @@ describe('one guard per union: each accepts its members and refuses the rest', (
 
 describe('the starting values (Table 11.5b, Table 3.3.11a, Table 3.3.11b)', () => {
   it('Table 3.3.11a: each state\'s seconds', () => {
-    expect(STATE_DEADLINE_S).toEqual({ draining: 120, checkpointed: 60, clearing: 90, carded: 45, probing: 165 });
+    // `checkpointed` 180 since wave 357 (fix G): a coordinator woken by the handover ask reads its card and answers any open
+    // probe round before it writes its note, measured at 80 s, past the 60 s the table first gave.
+    expect(STATE_DEADLINE_S).toEqual({ draining: 120, checkpointed: 180, clearing: 90, carded: 45, probing: 165 });
   });
-  it('§3.3.11 the budget of one renewal: checkpointed to active in 360 seconds', () => { expect(RENEWAL_BUDGET_S).toBe(360); });
+  it('§3.3.11 the budget of one renewal: checkpointed to active in 480 seconds (360 before wave 357\'s checkpointed of 180)', () => { expect(RENEWAL_BUDGET_S).toBe(480); });
   it('Table 11.5b "10 minutes | The hold-off after a renewal that went back to active"', () => { expect(HOLD_OFF_MS).toBe(600_000); });
   it('Table 11.5b "30 minutes | The least age of a generation"', () => { expect(LEAST_AGE_MS).toBe(1_800_000); });
   it('Table 11.5b "Three soft renewals in six hours"', () => { expect(SOFT_BUDGET).toEqual({ count: 3, windowMs: 21_600_000 }); });

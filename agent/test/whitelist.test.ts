@@ -581,7 +581,12 @@ describe('whitelist.isExecAllowed', () => {
       'a.md'])).toBe(true);
     expect(isExecAllowed('ccd', ['docs-log', 'demo'])).toBe(false);
     expect(isExecAllowed('ccd', ['docs-log', '--commit', sha, '--project', 'demo'])).toBe(false);
-    for (const verb of ['docs-index', 'docs-tree', 'docs-show', 'docs-fetch', 'docs-log']) {
+    // Which branches carry one path (W88): 6 tokens after the verb, granted on `--project` alone (prefix data, E11).
+    expect(isExecAllowed('ccd', ['docs-where', '--project', 'project-a', '--section', 'specs', '--path', 'a.md'])).toBe(true);
+    expect(isExecAllowed('ccd', ['docs-where', 'project-a'])).toBe(false);
+    expect(isExecAllowed('ccd', ['docs-where', '--section', 'specs', '--project', 'project-a'])).toBe(false);
+    expect(isExecAllowed('ccd', ['docs-where', '--all'])).toBe(false);
+    for (const verb of ['docs-index', 'docs-tree', 'docs-show', 'docs-fetch', 'docs-log', 'docs-where']) {
       expect(isExecAllowed('ccd', [verb]), verb).toBe(false);
     }
     expect(isExecAllowed('ccd', ['docs-tree', 'demo'])).toBe(false);

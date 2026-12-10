@@ -4,7 +4,7 @@ import { DocsSettingsSection } from '../src/screens/settings/DocsSettingsSection
 import { ApiError, api, createApi } from '../src/lib/api';
 import { DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, docsApi } from '../../shared/docs';
 import type { ProjectRow } from '../../shared/api';
-import type { DocsSettings } from '../../shared/docsTracker';
+import { TRACKER_RULE_WHYS, type DocsSettings } from '../../shared/docsTracker';
 
 const ok = (settings: DocsSettings) => ({ s: 'ok' as const, value: { ok: true as const, settings } });
 const empty = (): DocsSettings => ({ rules: [], defaultBranches: {} });
@@ -52,6 +52,29 @@ describe('Docs settings', () => {
     await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('Docs settings saved.')).toBeInTheDocument();
     expect(write.mock.calls[1]![0].rules[0]).toEqual({ name: 'Tickets', pattern: '[A-Z]+-[0-9]+', template: 'https://tracker.invalid/item/{0}' });
+  });
+
+  it('says in a sentence of its own every reason the rule checker answers (wave 117: a template the frame cannot draw)', async () => {
+    const shownFor = async (why: string): Promise<string> => {
+      const write = vi.fn().mockResolvedValueOnce({ s: 'failed', body: { ok: false, failure: 'bad-query', why, key: 'rules.0' } });
+      const { container, unmount } = render(<DocsSettingsSection list={list} settings={{ read: async () => ok(empty()), write }} />);
+      const save = await screen.findByRole('button', { name: 'Save Docs settings' });
+      const before = container.textContent ?? '';
+      fireEvent.click(save);
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(container.textContent).not.toBe(before));
+      const text = container.textContent ?? '';
+      unmount();
+      return text;
+    };
+    const fallback = await shownFor('not-a-reason');
+    for (const why of [...TRACKER_RULE_WHYS, 'too-many']) expect(await shownFor(why), why).not.toBe(fallback);
+    expect(await shownFor('template-href')).toContain('The URL template holds something a link cannot');
+    expect(await shownFor('template-percent')).toContain('follows a percent sign');
+    // Review 5586 F11: the wave 124 refusal's sentence, whole, on its own (the case above holds only that it is not the fallback).
+    expect(await shownFor('template-percent'), 'template-percent').toContain(
+      'A placeholder in the URL template follows a percent sign, so what an item puts there would be read as an escape, and some links could not be drawn.',
+    );
   });
 
   it('adds and removes project branches, including a project missing from discovery', async () => {

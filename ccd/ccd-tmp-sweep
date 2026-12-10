@@ -207,6 +207,14 @@ done
 
 [ -e "$PAUSE" ] && { echo "tmp-sweep: paused ($PAUSE exists)"; exit 0; }
 
+# THE REGISTRY'S ORPHAN LOCK FILES (#4407), before the temp root's own checks so a box with no temp root still sheds
+# them: `ccd reg-lock-prune` decides every file (no row, a week old, held by nobody) and prints one line, relayed only
+# when it answered 0. A ccd that lacks the verb, or a failure, changes nothing about this pass.
+_ts_rlp_arg=(); [ "$DRY" -eq 1 ] && _ts_rlp_arg=(--dry-run)
+if _ts_rlp="$("${CCD_TMP_SWEEP_CCD:-$HOME/.local/bin/ccd}" reg-lock-prune "${_ts_rlp_arg[@]}" 2>/dev/null)" && [ -n "$_ts_rlp" ]; then
+  echo "tmp-sweep: ${_ts_rlp##*$'\n'}"
+fi
+
 # An absent root is the normal state of a box no session has run on since boot:
 # nothing to do, and nothing worth a journal line.
 [ -e "$ROOT" ] || [ -L "$ROOT" ] || exit 0

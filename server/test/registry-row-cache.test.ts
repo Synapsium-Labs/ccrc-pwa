@@ -275,6 +275,36 @@ describe('readRegistryMeasured with modification times', () => {
     expect(r.listed && r.reused.has('lane-a-project-002')).toBe(true);
   });
 
+  // #4408: the age bound was wall-clock time, so a failed listing and a slow tick aged every row at once and the next
+  // read re-read the whole registry (which made that tick slow too, and so on). Now it re-reads a bounded share.
+  it('a failed listing and a 45 s gap do not re-read every unchanged row; the aged rows are spread over 15 reads', async () => {
+    const reg = withTimes(fleetFixture(90));
+    const c = countingIO(reg);
+    let listable = true;
+    const io = { ...c.io, async readdirWithTimesMeasured(d: string) {
+      return listable ? c.io.readdirWithTimesMeasured!(d) : { ok: false as const, reason: 'unreadable' as const };
+    } };
+    const cache = new RegistryRowCache();
+    const verdicts = (): SessionVerdict => ({ verdict: 'live' });
+    const rowsRead = (from: number): Set<string> => new Set(c.requests.slice(from).filter((q) => q.op !== 'readdir')
+      .map((q) => path.basename(q.path).slice(0, path.basename(q.path).lastIndexOf('.'))));
+    await readRegistryMeasured(io, fixtureConfig(), { cache, verdicts, nowMs: 1000 });
+    listable = false;
+    expect((await readRegistryMeasured(io, fixtureConfig(), { cache, verdicts, nowMs: 3000 })).listed).toBe(false);
+    listable = true;
+    const seen = new Set<string>();
+    for (let pass = 0; pass < 15; pass += 1) {
+      const before = c.requests.length;
+      const r = await readRegistryMeasured(io, fixtureConfig(), { cache, verdicts, nowMs: 46_000 + pass * 2000 });
+      const read = rowsRead(before);
+      expect(read.size).toBe(6);   // ceil(90 / 15), never all 90
+      expect(r.listed && r.records.length).toBe(90);
+      expect(r.listed && r.reused.size).toBe(84);
+      for (const id of read) { expect(seen.has(id)).toBe(false); seen.add(id); }
+    }
+    expect(seen.size).toBe(90);   // every aged row re-read once within 15 reads, oldest first
+  });
+
   it('an unclean read evicts, so a gone verdict next tick still reads the row in full', async () => {
     const reg = withTimes(edgeFixture());
     const c = countingIO(reg);

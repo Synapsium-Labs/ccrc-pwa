@@ -342,16 +342,18 @@ describe('decideLaneArmCoordLive (L1: the coordinator\'s Live)', () => {
   const row = (choice: unknown): LaneArmRead => ({ kind: 'row', choice, updatedAt: 0, importedAt: null, imported: null });
   const view = (read: LaneArmRead) => laneArmRowViewOf(LANE, read, null);
   const yes = { ok: true as const, exists: true };
+  // Kit wave 15: the record floor's count, required by the shared rule; no W1a row is floored, so it changes no answer here.
+  const recorded = { ok: true as const, value: 0 };
   it('writes a W1a row once a baseline exists', () => {
-    expect(decideLaneArmCoordLive({ lane: LANE, row: view(row('shadow')), baseline: yes, gate: null })).toEqual({ kind: 'write', lane: LANE });
+    expect(decideLaneArmCoordLive({ lane: LANE, row: view(row('shadow')), baseline: yes, recorded, gate: null })).toEqual({ kind: 'write', lane: LANE });
   });
   it('refuses a gated row, an unreadable row, an unreadable baseline and a missing one, in that order', () => {
-    expect(decideLaneArmCoordLive({ lane: LANE, row: view(row('shadow')), baseline: yes, gate: 'not yet' })).toEqual({ kind: 'gated', reason: 'not yet' });
-    expect(decideLaneArmCoordLive({ lane: LANE, row: view({ kind: 'unreadable', detail: 'io' }), baseline: { ok: true, exists: false }, gate: null }))
+    expect(decideLaneArmCoordLive({ lane: LANE, row: view(row('shadow')), baseline: yes, recorded, gate: 'not yet' })).toEqual({ kind: 'gated', reason: 'not yet' });
+    expect(decideLaneArmCoordLive({ lane: LANE, row: view({ kind: 'unreadable', detail: 'io' }), baseline: { ok: true, exists: false }, recorded, gate: null }))
       .toEqual({ kind: 'unreadable', detail: 'io' });
-    expect(decideLaneArmCoordLive({ lane: LANE, row: view(row('shadow')), baseline: { ok: false, detail: 'locked' }, gate: null }))
+    expect(decideLaneArmCoordLive({ lane: LANE, row: view(row('shadow')), baseline: { ok: false, detail: 'locked' }, recorded, gate: null }))
       .toMatchObject({ kind: 'unreadable' });
-    expect(decideLaneArmCoordLive({ lane: LANE, row: view(row('shadow')), baseline: { ok: true, exists: false }, gate: null })).toEqual({ kind: 'baseline-missing' });
+    expect(decideLaneArmCoordLive({ lane: LANE, row: view(row('shadow')), baseline: { ok: true, exists: false }, recorded, gate: null })).toEqual({ kind: 'baseline-missing' });
   });
 });
 

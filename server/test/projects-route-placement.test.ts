@@ -23,7 +23,7 @@ import { mkTmp } from './tmpHelpers.js';
 import type { FleetIO } from '../src/io.js';
 import type { ProjectPlacement, ProjectPoolWire, ProjectRepoWire } from '../../shared/api.js';
 import { PR_REASONS } from '../../shared/api.js';
-import { repoCellFor } from '../src/prstate.js';
+import { repoCellFor, repoCellOfLine, type CcdPrLine } from '../src/prstate.js';
 import type { FleetWatcher } from '../src/watch.js';
 import { fakeTime } from './fakeTime.js';
 
@@ -294,6 +294,12 @@ describe('GET /api/projects — the repo cell', () => {
     const rows = (await app.inject({ method: 'GET', url: '/api/projects' })).json().projects;
     const row = rows.find((r: { name: string }) => r.name === 'quiet-basin');
     expect(row.repo).toEqual({ state: 'unmeasured' });
+  });
+
+  it('a full line from a project with ccd\'s own local origin reads absent: it has no GitHub repository', () => {
+    const line = { repo: '', localOrigin: { landed: false } } as unknown as CcdPrLine;
+    expect(repoCellOfLine(line)).toEqual({ state: 'absent' });
+    expect(repoCellOfLine({ repo: 'acme/demo' } as unknown as CcdPrLine)).toEqual({ state: 'named', slug: 'acme/demo' });
   });
 
   it('an empty-string slug is not a name — reads unmeasured, never named', () => {

@@ -8,7 +8,7 @@ import { writeFileSync, readFileSync, mkdirSync, rmSync, chmodSync, existsSync }
 import { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
-import { installDoctorHooks, here, REPO, CCRC_SRC, CHECKS_SRC, LIB_SRC, BASH, writeChecks, stub, unstubManager, unstub, linkReal, entry, shq, ghStub, Health, FIXTURE_ADDR, stubHealth, stubHealthUnreachable, HEALTHY_SHA, stubBuildHealth, healthBodyFor, curlCalls, writeCcrcEnv, stubSystemctl, CANARY_TOKEN, EXPOSED_HOST, writeExposureEnv, endDateFixture, writeSessions, sysCaddyfile, runDoctor, healthy, broken, tableNames, lineFor, HEALTHY_SKIPS, skipLineFor } from './ccrc-doctorFixture.js';
+import { installDoctorHooks, here, REPO, CCRC_SRC, CHECKS_SRC, LIB_SRC, BASH, writeChecks, stub, unstubManager, unstub, linkReal, entry, shq, ghStub, Health, FIXTURE_ADDR, stubHealth, stubHealthUnreachable, HEALTHY_SHA, stubBuildHealth, healthBodyFor, curlCalls, writeCcrcEnv, stubSystemctl, CANARY_TOKEN, EXPOSED_HOST, writeExposureEnv, endDateFixture, writeSessions, sysCaddyfile, runDoctor, healthy, broken, tableNames, lineFor, anyVerdictFor, HEALTHY_SKIPS, skipLineFor } from './ccrc-doctorFixture.js';
 
 // Each case's homes go when the case ends, not in a file-wide end sweep (R100, review 518's S1): that sweep overran vitest's 20 s
 // hook timeout on the one file this family was split from. Registered before `installDoctorHooks()`'s root `afterEach` (the codex
@@ -991,7 +991,9 @@ describe('ccrc doctor: the output contract', () => {
     ] as const) {
       let verdicts = 0; let skips = 0;
       for (const l of runDoctor(h).stdout.split('\n')) {
-        if (!l || l.startsWith('  remedy: ') || l.startsWith('summary: ')) continue;
+        // A `  value:` or `  would change:` line is a note of the check above it (`_dr_note`, the `sizing` check), a
+        // continuation like its remedy, never a check of its own; the tally below does not count it.
+        if (!l || l.startsWith('  remedy: ') || l.startsWith('  value: ') || l.startsWith('  would change: ') || l.startsWith('summary: ')) continue;
         expect(l).toMatch(shape);
         if (l.startsWith('SKIP ')) skips++; else verdicts++;
       }
@@ -1000,6 +1002,21 @@ describe('ccrc doctor: the output contract', () => {
       expect(skips).toBe(wantSkips);
       expect(verdicts).toBe(tableNames().length - wantSkips);
     }
+  });
+
+  it('a `value:` or `would change:` line is a note of the check above it, never a check of its own (sizing)', () => {
+    const lines = runDoctor(healthy('ccrc-doctor-notes-')).stdout.split('\n');
+    const notes = lines.map((l, i) => [l, i] as const).filter(([l]) => /^ {2}(value|would change): /.test(l));
+    expect(notes.length, 'the healthy box must print sizing notes').toBeGreaterThan(0);
+    for (const [line, i] of notes) {
+      // Walk up through the other notes (and a remedy) to the verdict line that owns it: it is the sizing check's.
+      let j = i - 1;
+      while (j >= 0 && lines[j]!.startsWith('  ')) j--;
+      expect(lines[j], `the owner of: ${line}`).toMatch(/^(PASS|WARN) sizing: /);
+    }
+    // And it adds no verdict: the tally counts the line that begins `<VERDICT> <name>: ` and nothing indented.
+    const summary = /^summary: (\d+) checks \((\d+) skipped\), (\d+) verdicts/.exec(lines.find((l) => l.startsWith('summary: ')) ?? '')!;
+    expect(Number(summary[3])).toBe(lines.filter((l) => /^(PASS|WARN|FAIL) /.test(l)).length);
   });
 
   it('exits 1 when any check fails and 0 when every check passes or warns', () => {
@@ -1028,16 +1045,13 @@ describe('ccrc doctor: the output contract', () => {
     expect(verdicts).toBe(total - HEALTHY_SKIPS);
     expect(skipped).toBe(HEALTHY_SKIPS);
     expect(fail).toBe(0);
-    // A HEALTHY macOS BOX CARRIES EXACTLY ONE STANDING WARN, and it is not a
-    // fault to be fixed: `linger` has no counterpart on a platform where a
-    // LaunchAgent lives and dies with the login session. The arithmetic above
-    // is the property this test is really about and it holds on both; what
-    // differs is how many verdicts a correct box is entitled to warn about.
+    // A HEALTHY box carries no standing WARN on either platform. `linger` has
+    // no counterpart on macOS, where a LaunchAgent lives and dies with the
+    // login session, and spec §2.4 marks it not applicable there: a SKIP (one
+    // more of `HEALTHY_SKIPS` on darwin), never a WARN.
+    expect(warn).toBe(0);
     if (process.platform === 'darwin') {
-      expect(warn).toBe(1);
-      expect(lineFor(r.stdout, 'linger')).toMatch(/^WARN linger: not a macOS concept/);
-    } else {
-      expect(warn).toBe(0);
+      expect(anyVerdictFor(r.stdout, 'linger')).toMatch(/^SKIP linger: not applicable on macOS/);
     }
   });
 

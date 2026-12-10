@@ -13,7 +13,9 @@ not after.
    commit it, then `POST /api/runs`. Wave 1 places NO hold yet — there is no
    workspace to hold until wave 1's own dispatch spawns one. (Wave ≥ 2 names
    `sessionId` in this same call to reclaim the workspace wave 1 held, and
-   THAT places the hold immediately.)
+   THAT places the hold immediately.) Set your own work state's goal for the
+   wave now, and keep the run's next step in its thread note (see "Keeping your
+   own work state" below).
 2. **Dispatch.** `POST /api/runs/:id/dispatch` with the wave brief AND the
    wave's declared ledger: the body is `{"brief": "<prose>", "items":
    ["<title>", …], "route": {…}}`, at most 32 titles of at most 200 UTF-8
@@ -281,6 +283,16 @@ not after.
    and nothing is reclaimed while it is.
    The program is not done; close the other run. Do not archive the workspace
    yourself unless the operator asks.
+
+## Keeping your own work state
+
+Keep your own work state with `ccrc-api work-state set`: the goal at the start
+of a programme's wave, the phase with its reason whenever it changes, and each
+approach you set aside with why. Keep each run's next step in its thread note
+(`ccrc-api note add`, kind `thread`, keyed to the run). After a compaction or a
+renewal your card brings these back, and the summary may not. This rule lives
+here rather than in the contract because the contract has no room left inside
+the restore budget (collaboration section 3, D-9432).
 
 ## The brief and clause 5
 

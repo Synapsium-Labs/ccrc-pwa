@@ -31,6 +31,7 @@ import {
   doorCredential, edgeDecision, endProposalDecision, endProposalItem, parseEvidence, startDecision, type EdgeRefusal, type EdgeRequest,
 } from './programmeEdgePolicy.js';
 import type { AttributionRead } from './openRun.js';
+import type { IncarnationRead, RegistryUuidRead } from './incarnationRebindPolicy.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
 import { withLifecycleFields } from './programmeLifecycleView.js';
 import { decisionsAnswer, entryPlan, entryRow, parseDecisions, repeatedSlugs } from './programmeDecisionsPolicy.js';
@@ -46,6 +47,13 @@ export interface ProgrammeDoorPorts {
   readonly readingOf: (session: string) => Promise<CoordinatorRegistryReading>;
   /** The box-token lanes' sender check (`attributionVerdict`), for the two reads' token arm (spec §14). */
   readonly attribute: (id: string, uuid: string) => Promise<AttributionRead>;
+  /** The registry's reading of one session's conversation uuid now (`attribution.ts#registryUuidOf`): the tick of a degraded
+   *  renewal's item rebinds the renewed session's programme to it (D-9495). */
+  readonly registryUuidOf: (session: string) => Promise<RegistryUuidRead>;
+  /** The registry row's conversation uuid and incarnation now, from one bracketed read (`attribution.ts#registryRowOf`): that
+   *  tick binds only while the row is the incarnation the item is about, and a row recreated between the two reads is
+   *  unmeasured, never one row's incarnation paired with another's uuid (review F3). */
+  readonly registryRowOf: (session: string) => Promise<{ readonly registry: RegistryUuidRead; readonly registryIncarnation: IncarnationRead }>;
 }
 
 export interface ProgrammeDoorDeps {
@@ -222,7 +230,9 @@ export function programmeDoors(deps: ProgrammeDoorDeps) {
 
   /** `POST /api/programmes/:slug/coordinator {session, why}` (spec §5's hand-over row; §3's ladder: rung 1
    *  `unknown-programme`, rung 2 skipped, rung 3 asked, rung 4 skipped as `displacing`, R11 rule 4 asked). Every displaced
-   *  session is mailed and the heir is told it owns the programme, in the move's transaction; an open end proposal stays open. */
+   *  session is mailed and the heir is told it owns the programme, in the move's transaction; an open end proposal stays open.
+   *  Handed to the SAME session id, the binding takes that session's current conversation, measured by the ladder
+   *  (`rebindIncarnation`, D-9495): the operator's repair for a renewed coordinator. */
   async function handOver(req: FastifyRequest, reply: FastifyReply) {
     const cred = credential(req, reply, 'hand-over');
     if (cred === null) return reply;
@@ -247,7 +257,7 @@ export function programmeDoors(deps: ProgrammeDoorDeps) {
       // the move took is told, the bound coordinator and a migration conflict's party alike (spec §13: the operator's
       // hand-over is the consent a live claimant's displacement needs, as `displacing` is for the bound one).
       const r = await reclaimProgrammeTo({ ...ports.reclaim, coord }, slug, from, heir,
-        { ...(from === null ? {} : { displacing: from }), party: true, actor: cred.actor, why, onMoved: ({ holding }) => {
+        { ...(from === null ? {} : { displacing: from }), party: true, rebindIncarnation: true, actor: cred.actor, why, onMoved: ({ holding }) => {
           if (from !== null && from !== heir) {
             mailTo(coord, from, `${slug} was handed to ${heir}`, `${slug} was handed to ${heir}: its runs are no longer yours. Why: ${why}. ${NO_PROGRAMME_SENTENCE}`);
           }

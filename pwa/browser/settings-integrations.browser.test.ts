@@ -1,8 +1,10 @@
 // Settings › Integrations (D-8932), in a real Chrome over the production build, at a phone, a laptop
 // and a wide screen, in both skins and both themes. `test/settings-integrations.test.tsx` holds the section's behaviour in
 // jsdom; this file holds what only an engine can say:
-//   * the page draws its five cards (Linear, Project linking, GitHub, Docs folders, Docs settings) in order, and nothing scrolls sideways;
+//   * the page draws its six cards (Linear, Project linking, GitHub, Docs folders, Docs settings, Pages that remember) in order,
+//     and nothing scrolls sideways;
 //   * the read-only GitHub card's lines wrap inside the card, with no text cut short and no control in it;
+//   * Pages that remember, with one kept page, draws its row, Clear and Clear all whole inside the card, its lines wrapping in it;
 //   * the section's row on the Settings index is whole inside the index, at least a tap tall, and opens the page;
 //   * an old link to Security for Linear lands on Integrations: Security's pointer is drawn, wraps, and its link opens it.
 //
@@ -13,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright-core';
 import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
+import { CARD_CLEAR_ALL, CARD_TITLE } from '../src/docs/mockup/memoryWords';
 import { GITHUB_TEXT } from '../src/fleet/githubWords';
 import { SECURITY_MOVED_TEXT, SETTINGS_CARDS } from '../src/fleet/settingsText';
 import { resolveChrome } from './harness';
@@ -33,6 +36,14 @@ const FIXTURE: AppFixture = {
     '/api/accounts': { accounts: [], projected: null, roster: [] },
     '/api/docs/settings': { ok: true, settings: { rules: [], defaultBranches: {} } },
     '/api/feed': { events: [] },
+    // Pages that remember (M2b.5): one page kept on a branch, the card's longest row name, with its Clear and Clear all.
+    '/api/docs-page-memory/list': {
+      ok: true,
+      rows: [{
+        handle: 'h1', project: 'project-a', view: 'refs/heads/ws/a-long-branch-name', section: 'product-design',
+        path: 'mockups/a-page-that-keeps-its-ticks.html', keys: 12, bytes: 18_432, savedAt: NOW - 4 * 60_000,
+      }],
+    },
     '/api/projects': {
       roots: ['/w'],
       projects: [
@@ -78,7 +89,7 @@ const contained = (el: Element) => {
 
 describe('Settings › Integrations, per width, skin and theme (D-8932)', () => {
   for (const width of WIDTHS) {
-    it(`the page at ${width}px: five cards in order, the GitHub card read-only and whole, nothing scrolls sideways`, async () => {
+    it(`the page at ${width}px: six cards in order, the GitHub card read-only and whole, Pages that remember whole, nothing scrolls sideways`, async () => {
       for (const skin of SKINS) for (const theme of THEMES) {
         const view: AppView = { skin, theme, width };
         const { ctx, page, errors } = await openApp(browser!, view, FIXTURE);
@@ -90,9 +101,11 @@ describe('Settings › Integrations, per width, skin and theme (D-8932)', () => 
           // Scoped to the section's page: at a desk the fleet column beside it has headings of its own.
           const settings = page.locator('.settings-page');
           expect(await settings.getByRole('heading', { level: 2 }).allTextContents(), `${at}: the page's heading`).toEqual(['Integrations']);
-          expect(await settings.getByRole('heading', { level: 3 }).allTextContents(), `${at}: the cards, in order`).toEqual(['Linear', 'Project linking', 'GitHub', 'Docs folders', 'Docs settings']);
+          expect(await settings.getByRole('heading', { level: 3 }).allTextContents(), `${at}: the cards, in order`).toEqual(['Linear', 'Project linking', 'GitHub', 'Docs folders', 'Docs settings', CARD_TITLE]);
           const docs = page.getByRole('region', { name: 'Docs settings' });
           await docs.getByRole('button', { name: 'Save Docs settings' }).waitFor({ timeout: 30_000 });
+          const remember = page.getByRole('region', { name: CARD_TITLE });
+          await remember.locator('[data-page-memory="list"] li').first().waitFor({ timeout: 30_000 });
           const shots = process.env.CCRC_SHOTS;
           if (shots) await page.screenshot({ path: path.join(shots, `integrations-${skin}-${theme}-${width}.png`), fullPage: true });
 
@@ -110,6 +123,23 @@ describe('Settings › Integrations, per width, skin and theme (D-8932)', () => 
             expect(l.right, `${at}: a line runs past the card`).toBeLessThanOrEqual(m.right + 0.5);
             expect(l.left, `${at}: a line starts left of the card`).toBeGreaterThanOrEqual(m.left - 0.5);
             expect(l.height, `${at}: a line has no height`).toBeGreaterThan(0);
+          }
+          // Pages that remember, measured as the GitHub card is: its row, its Clear and Clear all, nothing cut or wider than it.
+          expect(await remember.locator('[data-page-memory="list"] li').count(), `${at}: the kept page's row`).toBe(1);
+          expect(await remember.getByRole('button', { name: CARD_CLEAR_ALL }).count(), `${at}: Clear all`).toBe(1);
+          expect(await remember.locator('[data-page-memory="footer"]').count(), `${at}: the card's footer`).toBe(1);
+          const r = await remember.evaluate(contained);
+          expect(r.controls, `${at}: Pages that remember's row link, Clear and Clear all`).toBe(3);
+          expect(r.scrollWidth, `${at}: Pages that remember overflows sideways`).toBeLessThanOrEqual(r.clientWidth);
+          expect(r.ellipsis, `${at}: Pages that remember's text is cut short`).toBe(0);
+          expect(r.clipped, `${at}: an element of Pages that remember is wider than its box`).toEqual([]);
+          expect(r.left, `${at}: Pages that remember starts left of the viewport`).toBeGreaterThanOrEqual(0);
+          expect(r.right, `${at}: Pages that remember runs past the viewport`).toBeLessThanOrEqual(r.viewport);
+          expect(r.lines.length, `${at}: its purpose line, the row's facts and the footer`).toBeGreaterThanOrEqual(3);
+          for (const l of r.lines) {
+            expect(l.right, `${at}: a line runs past Pages that remember`).toBeLessThanOrEqual(r.right + 0.5);
+            expect(l.left, `${at}: a line starts left of Pages that remember`).toBeGreaterThanOrEqual(r.left - 0.5);
+            expect(l.height, `${at}: a line of Pages that remember has no height`).toBeGreaterThan(0);
           }
           expect(m.pageScroll, `${at}: the page scrolls sideways`).toBeLessThanOrEqual(m.pageClient);
           expect(errors).toEqual([]);

@@ -124,9 +124,10 @@ describe('Task D2: `startOtherOrg` is read from lane, prevLane and the roster (T
     expect(renewalInputsOf(g, undefined, { kind: 'unmeasured', why: 'not a coordinator' }, NOW, { kind: 'measured', value: false })
       .startOtherOrg).toEqual(unmeasured('organization unknown'));
   });
-  it('`startResumed` keeps its shape: an unknown organization never blinds it (`other-org-reading-apart`)', () => {
+  it('`startResumed` and `startOtherClass` keep their readings: an unknown organization never blinds them (`other-org-reading-apart`)', () => {
     const i = inputsOf(minted(['lane-a', 'lane-z'], { resumed: true }).g);
-    expect(i.startResumed).toEqual({ kind: 'measured', value: { resumed: true, otherClass: false } });
+    expect(i.startResumed).toEqual({ kind: 'measured', value: true });
+    expect(i.startOtherClass).toEqual({ kind: 'measured', value: false });
   });
 });
 

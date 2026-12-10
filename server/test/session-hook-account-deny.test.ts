@@ -17,6 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
+import { scaled } from './timeScale.js';
 
 const HOOK = path.resolve(__dirname, '../../ccd/session-hook.sh');
 /** The one MUST-ALLOW corpus, iterated, never respelled (`account-deny.test.ts` and the plan's Step 4b read it too). */
@@ -140,6 +141,37 @@ describe('the account arm denies on every session (D-6202)', () => {
     ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).not.toBeNull();
   });
 
+  it.each(CALLERS)('%s: the terminal finish, `ccrc setup` and `overlord setup`, is refused with and without its flags, quoted, path-qualified and as a `$VAR` program (effortless install wave 9)', (_c, id, extra) => {
+    for (const command of [
+      'ccrc setup', 'overlord setup', 'ccrc setup --claude', 'overlord setup --github --yes', 'ccrc setup --project',
+      'ccrc setup --session', '"$HOME/.local/bin/ccrc" setup', "'overlord' setup --yes", 'cd x && ccrc setup',
+      'C=ccrc; $C setup --claude', 'O=overlord; ${O} setup',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
+  });
+
+  it.each(CALLERS)('%s: the refusal of the setup verb names the file workaround for text that only names it (guards-fix-1, review 5574 M3)', (_c, id, extra) => {
+    for (const command of ['ccrc setup', 'overlord setup --yes', 'bash ccd/ccrc-setup']) {
+      const why = fire(id, 'Bash', { command }, extra);
+      expect(why, command).not.toBeNull();
+      expect(why, command).toContain('`git commit -F <file>`');
+      expect(why, command).toContain('`gh pr create --body-file <file>`');
+    }
+  });
+
+  it.each(CALLERS)('%s: a direct run of the setup script by any path is refused, a read of it is not (effortless install wave 9, D-9454)', (_c, id, extra) => {
+    for (const command of [
+      'bash ccd/ccrc-setup', './ccd/ccrc-setup --claude', 'bash ./ccd/ccrc-setup', 'bash /srv/home/ccrc/ccd/ccrc-setup --github',
+      'bash "$T/ccd/ccrc-setup"', 'cd x && FOO=1 ccrc-setup', 'exec bash ccrc-setup x',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
+    for (const command of ['cat ccd/ccrc-setup', 'grep x ccd/ccrc-setup', 'git diff -- ccd/ccrc-setup'])
+      expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  it.each(CALLERS)('%s: a setup word that is not the verb stays open (effortless install wave 9)', (_c, id, extra) => {
+    for (const command of ['npm run setup', './setup.sh', 'ccrc doctor', 'git log --grep setup', 'cat docs/setup.md'])
+      expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
   it.each(CALLERS)('%s: the Linear slot store and the legacy key are refused in the quoted, `$HOME` and path forms, and by Read, Grep and Glob (D-7675)', (_c, id, extra) => {
     for (const command of [
       "cat '~/.ccrc/linear/x.key'", 'cat "~/.ccrc/linear/x.key"', 'cat $HOME/.ccrc/linear/x.key', 'cat "$HOME"/.ccrc/linear/x.key',
@@ -231,6 +263,17 @@ describe('the account arm denies on every session (D-6202)', () => {
       ['Read', { file_path: '~/.ccrc/accounts.json' }], ['Grep', { pattern: 'x', path: '~/.ccrc/accounts.sh' }], ['Read', { file_path: `${CWD}/deploy/account-op.mjs` }],
       ['Edit', { file_path: `${CWD}/deploy/account-op.mjs`, old_string: 'a', new_string: 'b' }],
     ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).toBeNull();
+  });
+
+  // guards-fix-1 (review 5564 F5): `AOPRUN` starts with the shared lead, so a redirection, a descriptor duplication or an
+  // assignment before the runtime does not hide the script. Class mode never runs this row, so the corpus parity case cannot
+  // see it; the classifier's twin is held by the M4 case in approvalguard.test.ts.
+  it.each(CALLERS)('%s: a redirection or a descriptor duplication before the account script does not hide it; a read of it stays open (AOPRUN)', (_c, id, extra) => {
+    for (const command of [
+      '2>&1 node deploy/account-op.mjs roster --file f', '&>/dev/null node deploy/account-op.mjs roster --file f', '>&2 node deploy/account-op.mjs roster --file f',
+      '>/tmp/log deploy/account-op.mjs roster', 'FOO=1 2>&1 node deploy/account-op.mjs set-facts',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
+    for (const command of ['2>&1 cat deploy/account-op.mjs', 'grep x deploy/account-op.mjs']) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
   });
 
   it.each(CALLERS)('%s: the operator private store, its journal, quarantine, backup copy and restore leftovers are refused; the rest of ~/.ccrc stays open (Overlord W1 private store A, spec §9.4)', (_c, id, extra) => {
@@ -336,10 +379,28 @@ describe('the account arm denies on every session (D-6202)', () => {
       'mkdir -p /tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1', 'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kitpin',
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
     for (const [tool, input] of [
-      ['Read', { file_path: '~/.cc-sessions/kit/ccrc/x' }], ['Read', { file_path: '~/.cc-sessions/s-1.kitpin' }], ['Grep', { pattern: 'x', path: '~/.cc-sessions/kit' }],
+      // (a Grep of the kit directory itself also reads a launch's credential under it, so it is refused since Kit W4: the package's own directory stays open)
+      ['Read', { file_path: '~/.cc-sessions/kit/ccrc/x' }], ['Read', { file_path: '~/.cc-sessions/s-1.kitpin' }], ['Grep', { pattern: 'x', path: '~/.cc-sessions/kit/ccrc' }],
       ['Write', { file_path: '/tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1/skills/a/SKILL.md', content: 'y' }],
       ['Write', { file_path: '/tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kitpin', content: 'y' }],
     ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).toBeNull();
+  });
+
+  // Kit W4: a launch's credential digest record (`<id>.launchcred`) sits beside the pin and is ccd's alone to write, so every
+  // row that reads `.kitpin` reads it too (`AKIT`, `APKIT`, `AKREL`, `kitcomp`, `FKR`); a read of it stays open, as a pin's does.
+  it.each(CALLERS)('%s: a write of a launch\'s credential digest record is refused as a pin\'s is, and a read of it stays open (Kit W4)', (_c, id, extra) => {
+    const f = '~/.cc-sessions/s-1.launchcred';
+    for (const [tool, input] of [['Edit', { file_path: f, old_string: 'a', new_string: 'b' }], ['Write', { file_path: f, content: 'y' }],
+      ['MultiEdit', { file_path: f, edits: [] }]] as const) expect(fire(id, tool, input, extra), `${tool} ${f}`).not.toBeNull();
+    for (const command of [
+      'echo x > ~/.cc-sessions/s-1.launchcred', 'cp a "$HOME/.cc-sessions/s-1.launchcred"', 'mv a /srv/home/.cc-sessions/s-1.launchcred',   // AKIT
+      'echo x > ~/.cc-sessions/*.launchcred', 'rm -f ~/.cc-sessions/s-*.launchcred',                                                       // kitcomp
+      'cd ~/.cc-sessions && echo x > s-1.launchcred', 'pushd ~/.cc-sessions && touch s-1.launchcred',                                       // AKREL
+      "find ~ -name '*.launchcred' -delete", "find / -name 's-1.launchcred' -exec rm {} \\;",                                              // FKR
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    for (const command of ['cat ~/.cc-sessions/s-1.launchcred', 'ls ~/.cc-sessions/*.launchcred', 'echo x > ~/.cc-sessions/s-1.launchcred.bak',
+      "find ~ -name '*.launchcred'", 'cat ~/.cc-sessions/s-1.launchcred > /tmp/x']) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+    expect(fire(id, 'Read', { file_path: f }, extra)).toBeNull();
   });
 
   // The two holes of that arm, closed (Kit W2 PR B hardening): the temp-root exemption holds only for a word that is fully
@@ -431,6 +492,7 @@ describe('the account arm denies on every session (D-6202)', () => {
   // Kit W2 PR B review 4464, F4 and A3: the registry directory itself, and the kit package store (`~/.ccrc/kit`), as a DESTINATION. A pin
   // and the ccrc package live directly under `~/.cc-sessions`, so a copy, a move, an archive extraction or a `find` that names the directory
   // reaches them without naming one. Each row below is refused for all six callers and stays red with its hook row deleted.
+  // Same cause as the kit-find case below: many hook calls per caller, measured 19.7-20.8 s alone on this branch against the 20 s default, so it takes the same 60 s budget.
   it.each(CALLERS)('%s: a copy, move, extraction or find that names ~/.cc-sessions or the kit package store itself as its destination is refused (Kit W2 PR B review, F4 and A3)', (_c, id, extra) => {
     for (const command of [
       // the nine the review measured as allowed
@@ -464,12 +526,13 @@ describe('the account arm denies on every session (D-6202)', () => {
     ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
     for (const [tool, input] of [['Edit', { file_path: '~/.ccrc/kit/pkg-a/x', old_string: 'a', new_string: 'b' }], ['Write', { file_path: '~/.ccrc/kit/pkg-a/hooks/h.sh', content: 'y' }],
       ['MultiEdit', { file_path: '/srv/home/.ccrc/kit/x', edits: [] }]] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).not.toBeNull();
-  });
+  }, scaled(60_000));
 
   // Kit W2 PR B review 4491, F1: a `find` rooted ABOVE the registry (`~`, `$HOME`, `/`, `.`, `~/.ccrc`) with `-delete`, `-fprint*`, a writing
   // `-exec`/`-execdir`/`-ok`/`-okdir` or a pipe into an `xargs` writer removes or replaces every pin and route together, so it is refused
   // WHATEVER its root when a `-name`, `-iname`, `-path`, `-ipath`, `-regex` or `-iregex` predicate names `kit`, `.kit` or `.kitpin` (a word, a
   // suffix or a glob, any case). Each row stays red with the F1 row of `dmatch` deleted.
+  // 86 hook calls per caller: measured 18.6-19.3 s alone at 4a35fe6f48 (the merge base of guards-fix-1, before it merged) and 19.8-20.5 s on this branch (test box, wall) against the 20 s default; the whole hook costs 17.6 ms more CPU a call than at the merge base (135.6 against 118.0 ms, median of 7, one caller).
   it.each(CALLERS)('%s: a find with a writer, whatever its root, whose predicate names kit, .kit or .kitpin is refused, and one that does not name them stays open (Kit W2 PR B review 4491, F1)', (_c, id, extra) => {
     for (const command of [
       // the review's seven measured forms
@@ -524,7 +587,7 @@ describe('the account arm denies on every session (D-6202)', () => {
       "find ~ -name '*.kitpin' -exec cat {} \\; | xargs cat",
       "find ~ -name '*.kitpin' -exec echo {} \\; -exec cat {} \\;", "find ~ -name '*.kitpin' -exec echo 'a;b' \\; -exec cat {} \\;",
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
-  });
+  }, scaled(60_000));
 
   // Review 4491, F4: a directory-destination option of `wget` and `curl`, and an `xargs` writer after a one-step `cd` into the registry
   // directory or the store (the absolute row applied `xargsw`; the `cd` row did not). Refused here; the same word to another directory is open.

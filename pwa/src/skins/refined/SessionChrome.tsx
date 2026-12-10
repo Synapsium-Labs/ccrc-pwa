@@ -2,23 +2,21 @@
 //
 // Back (phone only: the desk hides every `.back-btn` in the detail pane), then ONE line (session overview card, plan wave
 // D): the project as a small crumb above the title, the title with the status and the row's fault beside it
-// (`HeaderStatusLine`), and the doors on its edge. Who it works for, the Goals door, the lane, the model, the effort, the
-// branch and every other fact are the overview card's (its Programme and Session sections); the chip rail that held them
+// (`HeaderStatusLine`), and the doors on its edge. Coordination, goal rows, the lane, the model, the effort, the branch and
+// every other fact are the overview card's (its Programme and Session sections); the chip rail that held them
 // here until wave D is gone. All of it from `sessionHeaderView`, through the shared header's own pieces, so a word changes
 // in one place.
 //
-// What it does NOT hold: the `esc` cap (Refined's Stop is the send slot's, W2 Task S7b), any sheet (the ⋯ menu and the
-// PR sheet are `SessionFlows`', opened through `useSessionFlows()`), and any Escape binding (the session screen's
+// What it does NOT hold: the `esc` cap (Refined's Stop is the send slot's, W2 Task S7b), any sheet (the PR sheet is
+// `SessionFlows`'; the ⋯ menu went in desktop polish wave 232), and any Escape binding (the session screen's
 // `useEscapeInterrupt`). So a skin switch that replaces this part loses nothing that is open.
 import type { ReactNode } from 'react';
 import {
   HeaderBack, HeaderCrumbText, HeaderDoors, HeaderStatusLine, HeaderTitleText, useSessionChromeInputs, useSessionHeaderView,
 } from '../../session/SessionHeader';
-import { useSessionFlows } from '../../session/SessionFlows';
 
 export function SessionChrome(): ReactNode {
   const inputs = useSessionChromeInputs();
-  const { openMenu } = useSessionFlows();
   const view = useSessionHeaderView(inputs);
   return (
     <header className="chat-head ref-session-head">
@@ -37,7 +35,7 @@ export function SessionChrome(): ReactNode {
       {/* The doors as one group (`HeaderDoors`, desktop polish wave 219), the overview card's door rightmost among them, only
           while the session screen places a card (session overview card wave B; the inspector's toggle stood here, desktop
           polish T3e, D-6385). */}
-      <HeaderDoors view={view} openMenu={openMenu} />
+      <HeaderDoors />
     </header>
   );
 }

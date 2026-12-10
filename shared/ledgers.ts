@@ -17,6 +17,8 @@ import { utf8Bytes } from './utf8.js';
 import { PLAN_END_OUTCOMES, type PlanEndOutcome } from './plan.js';
 import type { AnswerMarksView, AskMarkRow } from './answerMarks.js';
 import type { OverlordCallView } from './overlordActs.js';
+import type { ClassMixCount, ItemEffect, StoredClass } from './overlord.js';
+import { LANE_ARM_CONFIRM_MAX, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from './lane-arm.js';
 
 /** What the operator is asked to do. `decide` and `value` carry an answer; `do` needs none, and its tick may carry the
  *  operator's optional note as its answer (D-8931); a `secret`'s value goes to its slot, never through the
@@ -115,7 +117,18 @@ export type ItemAction =
   | { verb: 'disk-lane-stall'; lane: string; reason: string }
   // Programme lifecycle W2 (D-8987, spec §8): the programme's coordinator proposes its end; the operator's `act` confirms it
   // (behind a step-up) and `decline` keeps it open. It names no run, so it abandons none; the programme is the item's own.
-  | { verb: 'end-programme'; outcome: 'done' | 'abandoned' };
+  | { verb: 'end-programme'; outcome: 'done' | 'abandoned' }
+  | LaneArmItemAction;
+/** A switch item's action (overlord wave 311): one Shadow lanes row and the state it asks for. The raise route writes it from
+ *  the coordinator's `laneArm` field; the operator's `act` performs the switch through the Shadow lanes door's own decision. It
+ *  names no run, so it abandons none. Like every action item it takes no tick: only the tap switches. */
+export interface LaneArmItemAction { verb: 'lane-arm'; lane: LaneArmLane; target: LaneArmChoice }
+/** The switch item's verb, the one spelling its readers bind. */
+export const LANE_ARM_ITEM_VERB = 'lane-arm' as const;
+export const isLaneArmItemAction = (a: ItemAction | null): a is LaneArmItemAction => a !== null && a.verb === LANE_ARM_ITEM_VERB;
+export const laneArmItemAction = (lane: LaneArmLane, target: LaneArmChoice): LaneArmItemAction => ({ verb: LANE_ARM_ITEM_VERB, lane, target });
+/** The switch item's tap, by its target: the console's button and the words a refused tick points at. Defined once. */
+export const LANE_ARM_ITEM_TAP: Readonly<Record<LaneArmChoice, string>> = { live: 'Set live', shadow: 'Set to shadow' };
 /** The end-proposal action's verb, the one spelling its readers bind (programme lifecycle W2, D-8987). */
 export const END_PROGRAMME_VERB = 'end-programme' as const;
 export type EndProgrammeAction = Extract<ItemAction, { verb: 'end-programme' }>;
@@ -186,11 +199,14 @@ export const actAbandons = (a: ItemAction | null): boolean =>
  *  `decline`, `withdraw` or `settle`: a tick, confirm or return would strand it. A persistent-drift item is closed by the operator's
  *  Hand or Keep alone (`linear-drift`), and an end proposal by its confirm or decline alone (`end-programme`, programme lifecycle W2
  *  review: each records the close in the programme's history and tells its coordinator), so the generic dismiss door must quiet
- *  neither. `moveItemInTx` is the one asker; it answers `not-open` for a refusal, as for any move the item's state does not take. */
+ *  neither. A migration's map and report items (`linear-map`, `linear-report`) are ended by their typed acts alone (review fix
+ *  round 1, F1, D-9223): a dismissed one would refuse the automatic rollout's approve or Done as not-open and strand the
+ *  migration. `moveItemInTx` is the one asker; it answers `not-open` for a refusal, as for any move the item's state does not take. */
 export function actionAdmits(action: ItemAction | null, act: ItemAct): boolean {
   if (action === null) return true;
   if (act === 'tick' || act === 'confirm' || act === 'return') return false;
-  return !(act === 'dismiss' && (action.verb === 'linear-drift' || action.verb === 'end-programme'));
+  return !(act === 'dismiss' && (action.verb === 'linear-drift' || action.verb === 'end-programme'
+    || action.verb === 'linear-map' || action.verb === 'linear-report'));
 }
 /** Reads a stored action column; null when it is not an `ItemAction`. The one reader of the column's JSON. */
 export function parseItemAction(text: string): ItemAction | null {
@@ -232,6 +248,10 @@ export function parseItemAction(text: string): ItemAction | null {
   }
   if (o['verb'] === END_PROGRAMME_VERB) {
     return o['outcome'] === 'done' || o['outcome'] === 'abandoned' ? endProgrammeAction(o['outcome']) : null;
+  }
+  // A row this build does not know reads as no action, as a newer build's verb does.
+  if (o['verb'] === LANE_ARM_ITEM_VERB) {
+    return isLaneArmLane(o['lane']) && isLaneArmChoice(o['target']) ? laneArmItemAction(o['lane'], o['target']) : null;
   }
   if (typeof o['runId'] !== 'number' || !Number.isInteger(o['runId'])) return null;
   if (o['verb'] === 'release-review') {
@@ -342,6 +362,16 @@ export interface ItemView {
    *  listed. ABSENT means this server cannot mark this row (an older server, or a row with no box), never "never marked"
    *  (plan question 14): a reader goes through the console's one reader, `answerMarkWords.ts#answerMarksOf`. */
   answerMarks?: AnswerMarksView;
+  /** The class the item was raised with (collaboration spec 2026-12-01 §4.3): a stated word O1 to O8 or `none`, `unclassed`
+   *  when omitted in shadow (D-9318), or `unknown` for a word this build cannot read. ABSENT for an item raised before the
+   *  column, and from a server before it: the console draws no label then. `classProof` is O7's `notInferable` or O8's
+   *  `reservedBy` (D-9314), masked on the way out as the item's other texts are, and absent on every other class. */
+  operatorClass?: StoredClass | 'unknown';
+  classProof?: string;
+  /** The effect the item was raised with (delegated rulings spec 2026-12-02 §2.2, Table 6b): one act kind from the catalogue,
+   *  `pick-option` with the stated class `none`, or `unknown` for a word this build cannot read. ABSENT when none was stated,
+   *  for an item raised before the column, and from a server before it. Nothing in the console draws it yet. */
+  effect?: ItemEffect | 'unknown';
   history: { at: number; act: ItemAct | 'raise' | 'block' | 'unblock'; note: string | null; actor?: ItemActor }[];
 }
 
@@ -497,6 +527,11 @@ export interface WaitingView {
    *  server cannot mark an ask (an older one, or its read of the asks failed), so the console draws no ask box. */
   asks?: AskMarkRow[];
   asksCleared?: AskMarkRow[];
+  /** The ask list's counts (collaboration spec 2026-12-01 §4.3, D-9322): for each class word on the rows shown (open and
+   *  cleared items, and asks), how many there are, how many carry a marked `could-answer`, and how many whose mark could not be
+   *  read. OPTIONAL and ADDITIVE: absent means an older server, or a read of the asks that failed, never zero; a failed read of
+   *  the marks counts its rows unmeasured, never marked. */
+  classMix?: Record<string, ClassMixCount>;
   /** Approvals PR 3 (§3.3.2): the parked permission prompts, oldest first, each "with your coordinator", which the operator
    *  may rule. OPTIONAL and ADDITIVE: absent means an older server, or a read that failed (never an empty list then). */
   approvals?: ParkedApprovalView[];
@@ -563,6 +598,11 @@ export function isProgramSlug(s: unknown): s is string {
   const shaped = shapeProgramSlug(s);
   return shaped.ok && shaped.slug === s;
 }
+
+/** The programme template's name: `docs/superpowers/programs/TEMPLATE.md` is the template a new ledger is copied from, not a
+ *  programme. `isProgramSlug` admits it, so a reader that must tell a programme from the template asks this too (the Docs
+ *  reader's programme read refuses it `bad-programme`). */
+export const PROGRAMME_TEMPLATE_SLUG = 'TEMPLATE';
 
 const SLOT_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** A secret slot's name, safe to build a path from. */
@@ -866,9 +906,9 @@ export function linkCandidates(text: string): LinkCandidate[] {
   return out;
 }
 
-/** The sections a document server serves under `/docs/<project>/<section>/`: the Docs reader's four, and two more a document
- *  server outside the console lists. A path of that shape names a document, whatever the host. */
-const DOC_SERVER_SECTION = new RegExp(`^/docs/[^/]+/(?:${[...DOC_SECTION_SLUGS, 'vision', 'promise'].join('|')})(?:/|$)`);
+/** The sections a document server serves under `/docs/<project>/<section>/`: the Docs reader's own, `DOC_SECTION_SLUGS`. A
+ *  path of that shape names a document, whatever the host. */
+const DOC_SERVER_SECTION = new RegExp(`^/docs/[^/]+/(?:${DOC_SECTION_SLUGS.join('|')})(?:/|$)`);
 
 /** How many times `linksDocumentOutside` decodes one path segment before it stops trusting it. */
 const DECODE_ROUNDS = 4;
@@ -971,19 +1011,31 @@ export function refusedCloseReason(detail: string | null | undefined): string | 
 }
 
 /** What the operator's `act` on a refused-close item may carry (D-8558): the reason, and the programme's end when the item
- *  offers `end-programme`. An absent body is the act as it always was. */
-export interface ItemActBody { reason?: string; programme?: PlanEndOutcome }
+ *  offers `end-programme`. On a switch item (overlord wave 311) it may carry the Shadow lanes confirm key a 409
+ *  `confirm-required` answered with. An absent body is the act as it always was. */
+export interface ItemActBody { reason?: string; programme?: PlanEndOutcome; confirm?: string }
+
+/** The confirm key's bound: the Shadow lanes door's own, one constant for both bodies. */
+const ACT_CONFIRM_MAX = LANE_ARM_CONFIRM_MAX;
 
 /** THE ONE READER of `act`'s body (D-8558), pure: `reason` is one line of 1 to `CLOSE_REASON_MAX` characters and rides only a
  *  refused-close item; `programme` (`done` or `abandoned`) rides only an item that offers `end-programme`, and `abandoned` takes
- *  a reason, as a plan's close does. Any other field, or a body that is not an object, is refused. */
+ *  a reason, as a plan's close does; `confirm`, a text of 1 to 200 characters, rides only a switch item. Any other field, or a
+ *  body that is not an object, is refused. */
 export function parseItemActBody(raw: unknown, action: ItemAction | null):
-  { ok: true; reason: string | null; programme: PlanEndOutcome | null } | { ok: false; detail: string } {
-  if (raw === undefined || raw === null) return { ok: true, reason: null, programme: null };
+  { ok: true; reason: string | null; programme: PlanEndOutcome | null; confirm: string | null } | { ok: false; detail: string } {
+  if (raw === undefined || raw === null) return { ok: true, reason: null, programme: null, confirm: null };
   if (typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, detail: 'the body is an object' };
   const o = raw as Record<string, unknown>;
-  const extra = Object.keys(o).filter((k) => k !== 'reason' && k !== 'programme');
-  if (extra.length > 0) return { ok: false, detail: `the body takes reason and programme only, not ${extra.join(', ')}` };
+  const extra = Object.keys(o).filter((k) => k !== 'reason' && k !== 'programme' && k !== 'confirm');
+  if (extra.length > 0) return { ok: false, detail: `the body takes reason, programme and confirm only, not ${extra.join(', ')}` };
+  let confirm: string | null = null;
+  if (o['confirm'] !== undefined) {
+    if (!isLaneArmItemAction(action)) return { ok: false, detail: 'only a switch item takes a confirm key' };
+    const c = o['confirm'];
+    if (typeof c !== 'string' || c.length === 0 || c.length > ACT_CONFIRM_MAX) return { ok: false, detail: `the confirm key is a text of 1 to ${ACT_CONFIRM_MAX} characters` };
+    confirm = c;
+  }
   const refused = action !== null && action.verb === 'close-refused' ? action : null;
   let reason: string | null = null;
   if (o['reason'] !== undefined) {
@@ -1002,5 +1054,5 @@ export function parseItemActBody(raw: unknown, action: ItemAction | null):
     if (p === 'abandoned' && reason === null) return { ok: false, detail: 'abandoning a programme needs a reason' };
     programme = p as PlanEndOutcome;
   }
-  return { ok: true, reason, programme };
+  return { ok: true, reason, programme, confirm };
 }

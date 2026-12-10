@@ -6,6 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { NARROWEST_RESTORE_SIDE, type RestoreSide } from './overlordRestore.js';
 import { designationRead } from './overlordDesignationStore.js';
 import { ladderRows } from './overlordLadderStore.js';
+import { consentRowRead } from './overlordConsentStore.js';
 import { rungRank, type Rung } from '../../../shared/overlord-ladder.js';
 
 /** The rows' side (the database's), read in the caller's transaction: an absent designation row binds nothing at term 0,
@@ -15,6 +16,9 @@ export function restoreRowsSide(db: DatabaseSync): RestoreSide | { kind: 'unmeas
   if (d.kind === 'unmeasured') return { kind: 'unmeasured', why: d.why };
   const l = ladderRows(db);
   if (l.kind === 'unmeasured') return { kind: 'unmeasured', why: l.why };
+  // The start consent's stored state (auto-start PR 1): an absent row is `off`; a row that cannot be read is unmeasured.
+  const c = consentRowRead(db);
+  if (c.kind === 'unreadable') return { kind: 'unmeasured', why: c.detail };
   const caps = new Map<string, Rung>();
   for (const s of l.standing) {
     const had = caps.get(s.cause);
@@ -28,5 +32,6 @@ export function restoreRowsSide(db: DatabaseSync): RestoreSide | { kind: 'unmeas
     latches: [...caps].map(([cause, cap]) => ({ cause, cap })).sort((a, b) => (a.cause < b.cause ? -1 : 1)),
     accountSet: row === null ? NARROWEST_RESTORE_SIDE.accountSet : { pools: [...row.accountPools.pools], untagged: row.accountPools.untagged },
     modelClass: row === null ? NARROWEST_RESTORE_SIDE.modelClass : row.model,
+    consent: c.kind === 'row' ? c.state : NARROWEST_RESTORE_SIDE.consent,
   };
 }

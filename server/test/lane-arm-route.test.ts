@@ -32,14 +32,14 @@ afterEach(async () => {
 
 const SIGNED_IN: GateDecision = { allow: true, verdict: 'ok', reason: 'session', device: null };
 
-const setup = async (o: { coord?: boolean; auth?: boolean; session?: GateDecision } = {}) => {
+const setup = async (o: { coord?: boolean; auth?: boolean; session?: GateDecision; feedLog?: boolean } = {}) => {
   const home = mkTmp('ccrc-lane-arm-route-');
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   const notifyLog = new NotifyLog(path.join(home, '.ccrc', 'notify.json'));
   await notifyLog.load();
   const base = testDeps(home);
   const deps: Deps = {
-    ...base, notifyLog, cfg: { ...base.cfg, authEnabled: o.auth ?? true },
+    ...base, ...(o.feedLog === false ? {} : { notifyLog }), cfg: { ...base.cfg, authEnabled: o.auth ?? true },
     ...(o.coord === false ? {} : { coord }),
   };
   const session = o.session ?? SIGNED_IN;
@@ -151,7 +151,39 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
       lane: 'kit-launch-plain', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }, {
       lane: 'kit-launch-overlord', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'kit-gateway', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'kit-gateway-oauth', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'ask-class', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'cap-adaptive', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      // collaboration section 2: the turn-report row is unseeded, so the card lists it by its vocabulary while the table has no row
+      lane: 'turn-report', stored: 'absent', detail: null, live: false, updatedAt: null, imported: null, marker: null,
+    }, {
+      lane: 'overlord-research', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'work-state', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'flows-engine', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'stall-produced', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }], quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } } });
+  });
+
+  it('the turn-report row is unseeded: no stored row, listed by its vocabulary and read not live; Live is refused while sign-in is dark and writes nothing (D-9422)', async () => {
+    for (const o of [{ auth: true, session: NO_SESSION }, { auth: false }]) {
+      const { app, coord } = await setup(o);
+      expect(coord.db.prepare("SELECT count(*) AS n FROM lane_arm_settings WHERE lane = 'turn-report'").get()).toEqual({ n: 0 });
+      expect(coord.laneArmSetting('turn-report')).toEqual({ kind: 'absent' });
+      const row = (await get(app)).json().lanes.find((l: { lane: string }) => l.lane === 'turn-report');
+      expect(row).toMatchObject({ stored: 'absent', live: false });
+      const res = await post(app, { lane: 'turn-report', choice: 'live', confirm: 'turn-report:absent:0' });
+      expect([res.statusCode, res.json().error]).toEqual([403, 'sign-in-unarmed']);
+      expect(coord.laneArmSetting('turn-report')).toEqual({ kind: 'absent' });
+    }
   });
 
   it('Live without a key answers 409 confirm-required with the facts and the key; with the key it is written', async () => {
@@ -177,6 +209,15 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     expect(res.json().facts).toMatchObject({ updatedAt: 77 });
     expect(res.json().confirmKey).not.toBe(key);
     expect(coord.laneArmSetting('roster-card')).toMatchObject({ choice: 'shadow' });
+  });
+
+  it('with no feed log the change is still written, and no feed row is recorded (wave 311 characterization)', async () => {
+    const { app, coord } = await setup({ feedLog: false });
+    const key = (await post(app, { lane: 'roster-card', choice: 'live' })).json().confirmKey as string;
+    const res = await post(app, { lane: 'roster-card', choice: 'live', confirm: key });
+    expect(res.statusCode).toBe(200);
+    expect(rosterRow(res.json())).toMatchObject({ stored: 'live', live: true });
+    expect(coord.feedEvents(50).filter((e) => e.title === LANE_ARM_FEED_TITLE.changed)).toEqual([]);
   });
 
   it('Shadow needs no confirm, and each change is one record-only feed row naming the actor', async () => {
@@ -219,8 +260,17 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     expect((await post(app, { lane: 'continuity', choice: 'shadow' })).statusCode).toBe(200);
     // The gate mechanism stays for a row that needs one; approvals PR 3's park row has one until PR 3v.
     // Kit W2 PR B Task 5: the kit-launch row's gate is lifted (ccd's live arm ships; the mint reads `kit-live-v1`), so it joins them.
-    for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord'] as const) expect(laneArmGate(lane)).toBeNull();
+    for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord', 'kit-gateway', 'kit-gateway-oauth', 'ask-class'] as const) expect(laneArmGate(lane)).toBeNull();
     expect(laneArmGate('approval-park')).not.toBeNull();
+    // Overlord W2r PR 3: the research row is gated until the research lane's last pull request (spec §3.9 C95).
+    expect(laneArmGate('overlord-research')).not.toBeNull();
+    // The ask list's row (Task 9): no gate, so Live takes the confirm alone, and Shadow takes it back.
+    const askClass = await post(app, { lane: 'ask-class', choice: 'live' });
+    expect(askClass.statusCode).toBe(409);
+    expect((await post(app, { lane: 'ask-class', choice: 'live', confirm: (askClass.json() as { confirmKey: string }).confirmKey })).statusCode).toBe(200);
+    expect(coord.laneArmSetting('ask-class')).toMatchObject({ choice: 'live' });
+    expect((await post(app, { lane: 'ask-class', choice: 'shadow' })).statusCode).toBe(200);
+    expect(coord.laneArmSetting('ask-class')).toMatchObject({ choice: 'shadow' });
     expect(LANE_ARM_REFUSALS).toContain('lane-gated');
     expect(REFUSAL_STATUS['lane-gated']).toBe(409);
   });
@@ -341,7 +391,8 @@ describe('arming a W1a lane waits for the quiz baseline (W0-28)', () => {
     laneArmRowViewOf(lane, { kind: 'row', choice, updatedAt: 0, importedAt: null, imported: null }, null);
   const decide = (lane: LaneArmLane, choice: 'live' | 'shadow', baseline: { ok: true; exists: boolean } | { ok: false; detail: string },
     confirm?: string) => decideLaneArmPost({
-    request: { lane, choice, ...(confirm === undefined ? {} : { confirm }) }, row: view(lane), signedIn: true, baseline, gate: null,
+    request: { lane, choice, ...(confirm === undefined ? {} : { confirm }) }, row: view(lane), signedIn: true, baseline,
+    recorded: { ok: true, value: 0 }, gate: null,
   });
   const MISSING = { ok: true, exists: false } as const;
   const EXISTS = { ok: true, exists: true } as const;
@@ -381,7 +432,8 @@ describe('arming a W1a lane waits for the quiz baseline (W0-28)', () => {
   });
 
   it('a standing gate still answers first: the baseline is asked of a row that can go live', () => {
-    expect(decideLaneArmPost({ request: { lane: 'continuity', choice: 'live' }, row: view('continuity'), signedIn: true, baseline: MISSING, gate: 'g' }))
+    expect(decideLaneArmPost({ request: { lane: 'continuity', choice: 'live' }, row: view('continuity'), signedIn: true, baseline: MISSING,
+      recorded: { ok: true, value: 0 }, gate: 'g' }))
       .toEqual({ kind: 'gated', reason: 'g' });
   });
 
@@ -407,6 +459,25 @@ describe('arming a W1a lane waits for the quiz baseline (W0-28)', () => {
     expect(res.statusCode).toBe(503);
     expect(res.json()).toMatchObject({ ok: false, error: 'state-unreadable' });
     expect((await post(app, { lane: 'launch-profile', choice: 'shadow' })).statusCode).toBe(200);
+  });
+
+  // Wave 311 (switch items), characterization first: each refusal's exact status and body, pinned on main before the door's
+  // answers move into `laneArmAnswer.ts#sendLaneArmRefusal`, which the switch item's act sends through too.
+  it('each refusal answers exactly this status and body', async () => {
+    const { app, coord } = await setup();
+    const gated = await post(app, { lane: 'approval-park', choice: 'live' });
+    expect([gated.statusCode, gated.json()]).toEqual([409, { ok: false, error: 'lane-gated', detail: laneArmGate('approval-park') }]);
+    const confirm = await post(app, { lane: 'roster-card', choice: 'live' });
+    expect([confirm.statusCode, confirm.json()]).toEqual([409, { ok: false, error: 'confirm-required', lane: 'roster-card',
+      confirmKey: 'roster-card:shadow:0', facts: { stored: 'shadow', updatedAt: 0, shadowLog: LANE_ARM_SHADOW_LOGS['roster-card'] } }]);
+    const missing = await post(app, { lane: 'anchor-slot', choice: 'live', confirm: 'anchor-slot:shadow:0' });
+    expect([missing.statusCode, missing.json()]).toEqual([409, { ok: false, error: 'baseline-missing', detail: LANE_ARM_TEXT.baselineMissing }]);
+    coord.db.exec('DROP TABLE lane_arm_settings');
+    const unreadable = await post(app, { lane: 'roster-card', choice: 'shadow' });
+    expect([unreadable.statusCode, unreadable.json()]).toEqual([503, { ok: false, error: 'state-unreadable', detail: expect.stringContaining('lane_arm_settings') }]);
+    const dark = await setup({ auth: false });
+    const unarmed = await post(dark.app, { lane: 'roster-card', choice: 'live', confirm: 'roster-card:shadow:0' });
+    expect([unarmed.statusCode, unarmed.json()]).toEqual([403, { ok: false, error: 'sign-in-unarmed' }]);
   });
 
   it('the route: roster-card goes live with no baseline', async () => {

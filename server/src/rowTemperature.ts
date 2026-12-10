@@ -57,3 +57,40 @@ export function hotRowReuse(prev: PrevRow | undefined, key: RowKey, nowMs: numbe
   if (age < 0 || age >= COLD_ROW_REREAD_MS) return false;
   return isCleanRecord(prev.record) && rowKeyEqual(prev.key, key);
 }
+
+/** How many reads the age bound takes to re-read every row once: `COLD_ROW_REREAD_MS` over the watcher's 2 s tick. */
+export const AGED_ROW_PASSES = 15;
+
+export type RowPlan = 'cold' | 'reuse' | 'read';
+
+/**
+ * Each row's plan for one registry read (#4408). A row young enough answers `rowTemperature` and `hotRowReuse` as
+ * before. A row those would reuse but for its age (its read is `COLD_ROW_REREAD_MS` or more old) is AGED: at most
+ * ceil(rows / AGED_ROW_PASSES) aged rows are re-read per read, oldest read first, and the rest keep the answer they
+ * would have had while young. The age bound was wall-clock time, so one slow or unlistable tick aged every row at once
+ * and the next tick re-read the whole registry, which made that tick slow in turn, and the server never left the loop.
+ * Counted in reads instead, it costs the same share of rows per read however far apart the reads are, and every aged
+ * row is still re-read within AGED_ROW_PASSES reads (oldest first, and a reuse keeps its `readAt`). A negative age is
+ * not aged: that row reads, as before.
+ */
+export function planRowReads(
+  rows: readonly { id: string; prev: PrevRow | undefined; verdict: SessionVerdict | null; key: RowKey }[],
+  nowMs: number,
+): Map<string, RowPlan> {
+  const plan = new Map<string, RowPlan>();
+  const aged: { id: string; at: number; young: RowPlan }[] = [];
+  for (const { id, prev, verdict, key } of rows) {
+    if (rowTemperature(prev, verdict, key, nowMs) === 'cold') plan.set(id, 'cold');
+    else if (hotRowReuse(prev, key, nowMs)) plan.set(id, 'reuse');
+    else if (prev !== undefined && nowMs - prev.readAt >= COLD_ROW_REREAD_MS) {
+      // The same two questions with the age bound alone lifted (asked at the row's own read time).
+      const young: RowPlan = rowTemperature(prev, verdict, key, prev.readAt) === 'cold' ? 'cold'
+        : hotRowReuse(prev, key, prev.readAt) ? 'reuse' : 'read';
+      if (young === 'read') plan.set(id, 'read'); else aged.push({ id, at: prev.readAt, young });
+    } else plan.set(id, 'read');
+  }
+  aged.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const budget = Math.ceil(rows.length / AGED_ROW_PASSES);
+  aged.forEach((r, i) => plan.set(r.id, i < budget ? 'read' : r.young));
+  return plan;
+}

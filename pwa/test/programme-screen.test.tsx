@@ -13,7 +13,8 @@ import { PROGRAM_SLUG_MAX_CHARS, type ProgrammeRow, type RunHit } from '../../sh
 import { ROUTES, epicPath, isProgrammeSlug, matchRoute, programmeIsOpenable, programmePath, runPath, shellViewOf, topRouteOf } from '../src/lib/routes';
 import { WORK_GROUPS, type PlanView, type WorkGroup, type WorkMapView } from '../../shared/plan';
 import { ProgrammeScreen } from '../src/ledgers/ProgrammeScreen';
-import { planKey, workCardOf, workReadNext } from '../src/ledgers/workRead';
+import type { DocsProgrammeAnswer } from '../src/docs/failures';
+import { planKey, workCardOf, workMapReadOf, workReadNext } from '../src/ledgers/workRead';
 import { STORED_TEXT, type RemoveSecret } from '../src/ledgers/ItemView';
 import { itemPath } from '../src/ledgers/ledgerWords';
 import { createFleetStore } from '../src/stores/fleet';
@@ -23,6 +24,15 @@ import { MIN, NOW, itemView, runRow, waitingView } from './ledgersFixture';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { effectiveValue, stripComments } from './cssRule';
+import { runRowFacts } from '../src/ledgers/runsTable';
+import { CLOSED_FAILED, READING_MORE, finishedHeading, moreShownWords } from '../src/ledgers/runsClaimsWords';
+
+// Each run row's facts are counted as the row draws (review 5053 F2): the decider runs once per row drawn. The real decider
+// answers every call.
+vi.mock('../src/ledgers/runsTable', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/ledgers/runsTable')>();
+  return { ...real, runRowFacts: vi.fn(real.runRowFacts) };
+});
 
 const SPEC = 'docs/superpowers/specs/2026-10-31-prog-a-design.md';
 const makeSocket = (): WebSocket => ({ close() {}, set onopen(_v: unknown) {}, set onmessage(_v: unknown) {}, set onclose(_v: unknown) {}, set onerror(_v: unknown) {} }) as unknown as WebSocket;
@@ -33,6 +43,22 @@ const goals = (over: Partial<GoalsView> = {}): GoalsView => ({
   inShortAt: NOW - 3 * 24 * 60 * MIN, modifications: [], ...over,
 });
 const PLAN = { program: 'prog-a', planned: true, initiatives: [], epics: [], doneWhen: [] } as unknown as PlanView;
+/** The Docs reader's programme read for the key documents panel (wave 239): one key spec, three documents in all. */
+const KEY_DOCS_OK: DocsProgrammeAnswer = {
+  s: 'ok',
+  value: {
+    ok: true, cacheAgeMs: null,
+    programme: {
+      project: 'project-a', slug: 'prog-a', facts: 'not-asked',
+      ledger: { path: 'prog-a.md', served: 'refs/remotes/origin/main', commit: 'a'.repeat(40), draft: false, onDefault: 'yes' },
+      keyFrom: 'heading', pin: 'not-needed', count: 3, listed: 3, bounded: { references: false, entries: false, lookups: 0 }, dropped: {},
+      groups: [{ group: 'Specs', entries: [{
+        section: 'specs', path: '2026-12-01-prog-a-design.md', title: null, titleFrom: 'file', key: true, keyRank: 1,
+        where: { word: 'default' }, onDefault: 'yes',
+      }] }],
+    },
+  },
+};
 const live = [runRow({ id: 1, program: 'prog-a', state: 'working', wave: 2, waveOf: 5, programTitle: 'Programme A', homeProject: 'project-a' } as never)];
 
 /** A store that has heard the fleet, the runs and a list. */
@@ -42,12 +68,27 @@ function heard(over: Partial<ReturnType<ReturnType<typeof mk>['getState']>> = {}
   return store;
 }
 
+/** Opens one of the screen's tabs (desktop polish wave 234: the Waiting card is on Waiting on you, the Runs section and Stored
+ *  secrets on Runs & claims; the page opens on the Work map). */
+const toTab = (name: 'Work map' | 'Runs & claims' | 'Waiting on you'): void => {
+  // No tab name holds a character special in a pattern ('&' is not one), so the name is the pattern's start as it is.
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }));
+};
+
 beforeEach(() => {
+  // The Work map's fold memory, which the key documents panel shares (wave 239): every case starts as a first visit.
+  localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+  // The header's Active counter reads the fleet's cap once; a case about it answers its own.
+  vi.spyOn(api, 'coordCaps').mockRejectedValue(new TypeError('offline'));
   vi.spyOn(api, 'goals').mockResolvedValue({ ok: true, goals: goals() });
   vi.spyOn(api, 'storedSecrets').mockResolvedValue({ ok: true, program: 'prog-a', slots: [] });
   // The plan read answers no `work` (an older server), so a case that is not about the Work card draws no card (WM4).
   vi.spyOn(api, 'plan').mockResolvedValue({ ok: true, plan: PLAN });
+  // The Runs & claims tab's own reads (wave 235) answer empty and green, so a case about the screen is not also a case about a
+  // failed claims read (review 5045): its screen-wide alert checks hold. A case about them passes its own (`tabReaders`).
+  vi.spyOn(api, 'projectClaims').mockResolvedValue({ ok: true, claims: [], recentlyLapsed: [] });
+  vi.spyOn(api, 'runSignals').mockResolvedValue({ ok: true, signals: { signals: { suite: { ok: true, value: 'green' } } } } as never);
   history.replaceState(null, '', '/');
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null, '', '/'); });
@@ -185,6 +226,7 @@ describe('the programme view: the head', () => {
   it('says the programme has no open run once, in the card, and not before the runs have been heard', () => {
     const store = heard({ runs: [runRow({ id: 1, program: 'prog-a', state: 'done' })] });
     const view = render(<ProgrammeScreen slug="prog-a" store={store} />);
+    toTab('Waiting on you');
     expect(screen.getByText('Nothing needs you. The programme has no open run.')).toBeTruthy();
     // Once: the header does not say it again, and the words' fragment ("Waiting on: nothing: …") is not in the card.
     expect(view.container.textContent!.split('has no open run').length - 1).toBe(1);
@@ -192,37 +234,43 @@ describe('the programme view: the head', () => {
     expect(view.container.textContent).not.toContain('Waiting on:');
     view.unmount();
     const unheard = render(<ProgrammeScreen slug="prog-a" store={heard({ runsFrameSeen: false, runs: [] })} />);
+    toTab('Waiting on you');
     expect(unheard.container.textContent).not.toContain('no open run');
   });
 });
 
-// Desktop-polish PL10 (D-7952; spec §2, D26): the programme's pinned spec is one tap away from its head, at the address Goals
-// builds (`specHref`, the one builder), and no link is drawn while the programme has no pin.
+// Desktop-polish PL10 (D-7952; spec §2, D26): the programme's pinned spec is one tap away, at the address Goals builds (`specHref`,
+// the one builder), and no link is drawn while the programme has no pin. Since desktop polish wave 234 (spec 2026-12-03 §3.1) the
+// link stands in the goals panel's strip on the Work map tab, the tab the page opens on, and a plain click opens the Docs drawer.
 describe('the programme view: the spec one tap away', () => {
-  it('the programme head links the pinned spec, at the address Goals builds', async () => {
+  const panel = (): HTMLElement => screen.getByRole('tabpanel', { name: /^Work map/ });
+  it('the goals panel links the pinned spec, at the address Goals builds, and a plain click opens it in the drawer', async () => {
     render(<ProgrammeScreen slug="prog-a" store={heard()} />);
-    const head = document.querySelector<HTMLElement>('.pv-head')!;
-    const link = await within(head).findByRole('link', { name: 'Spec for Programme A' });
+    const link = await within(panel()).findByRole('link', { name: 'Spec for Programme A' });
     expect(link.textContent).toBe('Spec');
+    expect(link.closest('.pw-goals-strip')).not.toBeNull();
     expect(link.getAttribute('href')).toBe('/docs/project-a/specs/2026-10-31-prog-a-design.md');
     expect(screen.getByRole('link', { name: 'Open the spec in Docs' }).getAttribute('href')).toBe(link.getAttribute('href'));
+    history.replaceState(null, '', '/programmes/prog-a');
     fireEvent.click(link);
-    expect(location.pathname).toBe('/docs/project-a/specs/2026-10-31-prog-a-design.md');
+    expect(location.pathname).toBe('/programmes/prog-a');   // the page stays; the drawer opens over it
+    expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
-  it('no spec link is drawn without a pin, or without a home project', async () => {
+  it('no spec link is drawn without a pin, or without a home project, and the head draws none', async () => {
     vi.spyOn(api, 'goals').mockResolvedValue({ ok: true, goals: goals({ specPath: null, inShort: null, inShortAt: null }) });
     const view = render(<ProgrammeScreen slug="prog-a" store={heard()} />);
     expect(await screen.findByText('No spec is pinned yet.')).toBeTruthy();
-    expect(within(view.container.querySelector<HTMLElement>('.pv-head')!).queryByRole('link')).toBeNull();
+    expect(within(panel()).queryByRole('link', { name: /^Spec for/ })).toBeNull();
     // Not even as words: a link with no address is no `link` role, so the words are what a dead "Spec" leaves (review 1466 F15).
+    expect(within(panel()).queryByText('Spec')).toBeNull();
     expect(within(view.container.querySelector<HTMLElement>('.pv-head')!).queryByText('Spec')).toBeNull();
     view.unmount();
     vi.spyOn(api, 'goals').mockResolvedValue({ ok: true, goals: goals() });
-    const homeless = render(<ProgrammeScreen slug="prog-a" store={heard({ runs: [runRow({ id: 1, program: 'prog-a', homeProject: null } as never)] })} />);
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: [runRow({ id: 1, program: 'prog-a', homeProject: null } as never)] })} />);
     expect(await screen.findByText('A console view of what the programme is building.')).toBeTruthy();
-    expect(within(homeless.container.querySelector<HTMLElement>('.pv-head')!).queryByRole('link')).toBeNull();
-    expect(within(homeless.container.querySelector<HTMLElement>('.pv-head')!).queryByText('Spec')).toBeNull();
+    expect(within(panel()).queryByRole('link', { name: /^Spec for/ })).toBeNull();
+    expect(within(panel()).queryByText('Spec')).toBeNull();
   });
 });
 
@@ -336,6 +384,7 @@ describe('the programme view: Goals', () => {
     vi.spyOn(api, 'goals').mockRejectedValue(new ApiError(500, { ok: false, error: 'boom' }));
     render(<ProgrammeScreen slug="prog-a" store={heard({ waiting: waitingView({ items: [itemView({ id: 4, title: 'Pick the order' })] }) })} />);
     expect((await screen.findByRole('alert')).textContent).toBe('Goals could not be read.');
+    toTab('Waiting on you');
     expect(screen.getByRole('link', { name: '1 waiting on you' })).toBeTruthy();
   });
 
@@ -381,6 +430,7 @@ describe('the Goals page: no list of its own, a link to the filtered list', () =
   it('the programme page draws no list of its own and links the filtered list', () => {
     const cleared = [itemView({ id: 20, program: 'prog-a', state: 'done', title: 'Approve v6', closedAt: NOW - 60 * MIN })];
     const view = render(<ProgrammeScreen slug="prog-a" store={heard({ waiting: waitingView({ items, cleared }) })} />);
+    toTab('Waiting on you');
     const card = screen.getByRole('region', { name: 'Waiting on you' });
     expect(within(card).queryAllByRole('listitem')).toEqual([]);
     expect(view.container.querySelectorAll('.wl-item')).toHaveLength(0);
@@ -397,12 +447,28 @@ describe('the Goals page: no list of its own, a link to the filtered list', () =
     const runs = [runRow({ id: 1, program: 'prog-a', state: 'working', sessionId: 'project-a-ask', claimedBy: 'project-a-coord' })];
     const store = heard({ sessions: withRunBinding([asker], runs), runs, waiting: waitingView({ items: [items[0]!] }) });
     render(<ProgrammeScreen slug="prog-a" store={store} />);
+    toTab('Waiting on you');
     expect(screen.getByRole('link', { name: '2 waiting on you' })).toBeTruthy();
     expect(screen.queryByText('Keep the old flag?')).toBeNull();
   });
 
+  it('the Waiting tab\'s count is danger exactly when the waiting counter is: an open blocking item, never a soon one (review 4952 C5)', () => {
+    const tone = (waiting: ReturnType<typeof waitingView>): (string | null)[] => {
+      const view = render(<ProgrammeScreen slug="prog-a" store={heard({ waiting })} />);
+      const tab = screen.getByRole('tab', { name: /^Waiting on you/ });
+      const counter = view.container.querySelector('.ph-counter[data-counter="waiting"]');
+      const out = [tab.querySelector('.ph-tab-count')?.getAttribute('data-tone') ?? null, counter?.getAttribute('data-tone') ?? null];
+      view.unmount();
+      return out;
+    };
+    expect(tone(waitingView({ items: [items[0]!, items[1]!] }))).toEqual(['danger', 'danger']);
+    expect(tone(waitingView({ items: [items[1]!] }))).toEqual(['neutral', 'warning']);
+    expect(tone(waitingView({ items: [items[3]!] }))).toEqual(['neutral', 'neutral']);
+  });
+
   it('draws no link while nothing waits on the operator: the waits-on sentence says why instead', () => {
     render(<ProgrammeScreen slug="prog-a" store={heard({ waiting: waitingView({ items: [items[2]!, items[3]!] }) })} />);
+    toTab('Waiting on you');
     expect(screen.queryByRole('link', { name: /waiting on you/ })).toBeNull();
     expect(screen.getByText(`Nothing needs you. Waiting on: ${WAITS_ON_WORDS.work}`)).toBeTruthy();
   });
@@ -411,6 +477,7 @@ describe('the Goals page: no list of its own, a link to the filtered list', () =
 describe('the programme view: when nothing needs the operator', () => {
   const says = (store: ReturnType<typeof mk>): string => {
     const view = render(<ProgrammeScreen slug="prog-a" store={store} />);
+    toTab('Waiting on you');
     const text = screen.getByRole('region', { name: 'Waiting on you' }).textContent ?? '';
     view.unmount();
     return text;
@@ -458,10 +525,11 @@ describe('the programme view: when nothing needs the operator', () => {
 
   it('before the first list it says it is waiting, never that nothing needs the operator', () => {
     render(<ProgrammeScreen slug="prog-a" store={heard({ waiting: null })} />);
-    expect(screen.getByRole('status').textContent).toMatch(/first update/i);
-    expect(screen.queryByText(/Nothing needs you/)).toBeNull();
-    // Goals do not wait on the list: they come from their own read.
+    // Goals do not wait on the list: they come from their own read, on the Work map tab.
     expect(screen.getByRole('region', { name: 'Goals' })).toBeTruthy();
+    toTab('Waiting on you');
+    expect(within(screen.getByRole('tabpanel')).getByRole('status').textContent).toMatch(/first update/i);
+    expect(screen.queryByText(/Nothing needs you/)).toBeNull();
   });
 });
 
@@ -479,6 +547,7 @@ describe('the programme screen\'s Stored secrets (the operator\'s ruling on prog
   it('is not shown when the programme has no stored secret', async () => {
     const read = vi.fn(async () => answerOf([]));
     render(<ProgrammeScreen slug="prog-a" store={heard()} secrets={{ read }} />);
+    toTab('Runs & claims');
     await waitFor(() => expect(read).toHaveBeenCalledWith('prog-a'));
     await act(async () => { await Promise.resolve(); });
     expect(screen.queryByRole('region', { name: STORED_TEXT.heading })).toBeNull();
@@ -490,6 +559,7 @@ describe('the programme screen\'s Stored secrets (the operator\'s ruling on prog
       { slot: 'old-one', setAt: null, item: null },
     ]));
     render(<ProgrammeScreen slug="prog-a" store={heard()} secrets={{ read }} />);
+    toTab('Runs & claims');
     const section = await screen.findByRole('region', { name: STORED_TEXT.heading });
     const rows = within(section).getAllByRole('listitem');
     expect(rows.map((r) => r.getAttribute('data-slot'))).toEqual(['api-key', 'old-one']);
@@ -505,6 +575,7 @@ describe('the programme screen\'s Stored secrets (the operator\'s ruling on prog
   it('a row\'s name, saved-when and asking item are separate parts, each with its rule, and a Remove\'s refusal and Removed are tinted (review 1416 F5)', async () => {
     const read = vi.fn(async () => answerOf([{ slot: 'api-key', setAt: Date.now() - 3 * 60 * MIN, item: { id: 9, title: 'Give the service key' } }]));
     render(<ProgrammeScreen slug="prog-a" store={heard()} secrets={{ read }} />);
+    toTab('Runs & claims');
     const section = await screen.findByRole('region', { name: STORED_TEXT.heading });
     const row = within(section).getByRole('listitem');
     // The section carries the class every row rule is scoped to (review 1418 A3): renamed, each .pv-secrets rule would be dead.
@@ -527,6 +598,7 @@ describe('the programme screen\'s Stored secrets (the operator\'s ruling on prog
   it('a store that could not be read says so; it is never drawn as a programme with no secrets', async () => {
     const read = vi.fn(async () => { throw new ApiError(503, { ok: false, error: 'secrets-unreadable' }); });
     render(<ProgrammeScreen slug="prog-a" store={heard()} secrets={{ read }} />);
+    toTab('Runs & claims');
     const section = await screen.findByRole('region', { name: STORED_TEXT.heading });
     expect(within(section).getByRole('alert').textContent).toBe(STORED_TEXT.unreadable);
   });
@@ -536,6 +608,7 @@ describe('the programme screen\'s Stored secrets (the operator\'s ruling on prog
     const read = vi.fn(async () => answerOf(slots));
     const remove = vi.fn<RemoveSecret>(async (_p, slot) => { slots = []; return { ok: true, slot }; });
     render(<ProgrammeScreen slug="prog-a" store={heard()} secrets={{ read, remove, stepUpDeps }} />);
+    toTab('Runs & claims');
     const section = await screen.findByRole('region', { name: STORED_TEXT.heading });
     fireEvent.click(within(section).getByRole('button', { name: STORED_TEXT.removeLabel('api-key') }));
     const dialog = await screen.findByRole('dialog');
@@ -623,13 +696,17 @@ describe('the programme page: Runs', () => {
     expect(screen.getByText(/^Overtaken by later waves: 1 · Overlord would close it in \d+ min$/)).toBeTruthy();
   });
 
-  it('open waves newest first with reviews nested', async () => {
+  // Desktop polish wave 235 (spec 2026-12-03 §4): the Runs section is the Runs & claims tab's table, newest run first, each work
+  // run's reviews indented beneath it, closed runs in the Finished fold.
+  it('live runs newest first with each work run’s reviews beneath it', async () => {
     const { readers } = readersOf([answerRow()]);
     const view = render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs(
       { id: 10, wave: 1 }, { id: 11, wave: 2 }, { id: 12, wave: 2, kind: 'review', reviews: 11 }) })} readers={readers} />);
     await screen.findByTestId('programme-facts');
-    const waves = [...view.container.querySelectorAll('.programme-wave')].map((w) => [...w.querySelectorAll('li.run-row')].map((r) => (r as HTMLElement).title));
-    expect(waves).toEqual([['run 11', 'run 12'], ['run 10']]);
+    toTab('Runs & claims');
+    const rows = [...view.container.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] > .prc-rows > li.prc-row')]
+      .map((r) => `${r.dataset.nested === 'true' ? '  ' : ''}${r.dataset.run}`);
+    expect(rows).toEqual(['11', '  12', '10']);
   });
 
   it('a stuck row carries its Abandon, and a healthy row none', async () => {
@@ -637,18 +714,20 @@ describe('the programme page: Runs', () => {
     const stuck = { reason: 'overtaken', cause: null, since: Date.now() - 86_400_000, closes: null };
     render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs({ id: 10, wave: 1, stuck }, { id: 11, wave: 2 }) })} readers={readers} />);
     await screen.findByTestId('programme-facts');
+    toTab('Runs & claims');
     expect(screen.getByRole('button', { name: 'Abandon run 10' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Abandon run 11' })).toBeNull();
   });
 
-  it('closed waves read through find with their close word and line', async () => {
+  it('closed runs read through find, a page of 50, in Finished with their close word and line', async () => {
     const { readers, find } = readersOf([answerRow()], [
       hit({ id: 5, state: 'done', closedBy: 'coordinator' }),
       hit({ id: 4, state: 'failed', closedAt: T - 86_400_000, closedBy: 'operator', closeDetail: 'abandon:overtaken' }),
     ]);
     render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Closed waves/ }));
-    expect(find).toHaveBeenCalledWith(expect.objectContaining({ program: 'prog-a', scope: 'closed' }));
+    toTab('Runs & claims');
+    fireEvent.click(await screen.findByRole('button', { name: 'Finished · 2' }));
+    expect(find).toHaveBeenCalledWith(expect.objectContaining({ program: 'prog-a', scope: 'closed', limit: 50 }));
     const section = screen.getByTestId('programme-runs');
     expect(within(section).getByText('done')).toBeTruthy();
     expect(within(section).getByText(/^Closed by the coordinator, /)).toBeTruthy();
@@ -658,41 +737,249 @@ describe('the programme page: Runs', () => {
   it('done reads with Closed by the coordinator on its line, and the date alone after a word that names the closer', async () => {
     const { readers } = readersOf([answerRow()], [hit({ id: 4, state: 'failed', closedBy: 'sweep', closeDetail: 'expired:never-started' })]);
     render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Closed waves/ }));
+    toTab('Runs & claims');
+    fireEvent.click(await screen.findByRole('button', { name: /^Finished/ }));
     const row = screen.getByText('closed by Overlord: never started').closest('li')!;
     expect(row.textContent).not.toMatch(/Closed by/);
     expect(row.textContent).toMatch(/2 Nov/);
   });
 
-  it('a failed closed waves read says Could not load closed waves. Try again. in the fold alone', async () => {
+  it('a failed closed runs read says Could not load closed waves. Try again. under Finished alone', async () => {
     const { readers, find } = readersOf([answerRow()], 'fail');
     const view = render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs({ id: 1 }) })} readers={readers} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Closed waves/ }));
-    expect(screen.getByRole('alert').textContent).toContain('Could not load closed waves. Try again.');
+    toTab('Runs & claims');
+    fireEvent.click(await screen.findByRole('button', { name: /^Finished/ }));
+    const runsPanel = screen.getByTestId('programme-runs');
+    // Screen-wide: the closed runs' sentence is the one alert on the screen (the claims and signals reads answer, beforeEach).
+    await waitFor(() => expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([expect.stringContaining('Could not load closed waves. Try again.')]));
+    expect(within(runsPanel).getByRole('alert')).toBeTruthy();
     expect(screen.getByTestId('programme-facts')).toBeTruthy();
-    expect(view.container.querySelectorAll('.programme-wave .run-row').length).toBe(1);
+    expect(view.container.querySelectorAll('[data-testid="programme-runs"] li.prc-row').length).toBe(1);
     find.mockImplementation(async () => ({ ok: true as const, exact: null, runs: [hit()], reviewsOf: [], next: null }));
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(within(runsPanel).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(find).toHaveBeenCalledTimes(2);
   });
 
-  it('at a desk Goals and Work stack in the first column and Waiting on you, Stored secrets and Runs in the other (o8, WM4)', async () => {
+  // Desktop polish wave 234 (spec 2026-12-03 §2) replaced the two columns (o8, WM4) with three tabs: the Work map holds the goals
+  // panel and the tree, Runs & claims the Runs section and Stored secrets, Waiting on you the Waiting card; one panel at a time.
+  it('three tabs, one panel at a time: the Work map by default, the Runs section on Runs & claims, the Waiting card on Waiting on you', async () => {
     const { readers } = readersOf([answerRow()]);
     const view = render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
     await screen.findByTestId('programme-facts');
-    const two = view.container.querySelector('.pv-two')!;
-    const main = two.querySelector(':scope > .pv-main')!;
-    const side = two.querySelector(':scope > .pv-side')!;
-    expect(main.querySelector('[aria-label="Goals"], .pg-goals')).not.toBeNull();
-    expect(main.querySelector('section[aria-label="Waiting on you"]')).toBeNull();
-    expect(side.querySelector(':scope > section[aria-label="Waiting on you"]')).not.toBeNull();
-    expect(side.querySelector(':scope > [data-testid="programme-runs"]')).not.toBeNull();
-    expect(main.querySelector('[data-testid="programme-runs"]')).toBeNull();
-    const css = stripComments(readFileSync(path.join(__dirname, '../src/ledgers/ledgers.css'), 'utf8'));
-    expect(css).toMatch(/\.pv-two \{ display: grid; grid-template-columns: minmax\(0, 1\.05fr\) minmax\(0, 1fr\);/);
-    expect(css).toMatch(/@media \(max-width: 900px\) \{ \.pv-two \{ grid-template-columns: minmax\(0, 1fr\); \} \}/);
-    expect(css).toMatch(/\.pv-main,\s*\.pv-side \{ display: grid; gap: var\(--sp-3\); min-width: 0; align-content: start; \}/);
+    expect(view.container.querySelector('.pv-two')).toBeNull();
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.map((t) => t.getAttribute('data-tab'))).toEqual(['work', 'runs', 'waiting']);
+    expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+    const panel = (): HTMLElement => screen.getByRole('tabpanel');
+    expect(panel().querySelector('.pg-goals')).not.toBeNull();
+    expect(panel().querySelector('[data-testid="programme-runs"]')).toBeNull();
+    toTab('Runs & claims');
+    expect(panel().getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { name: /^Runs & claims/ }).id);
+    expect(panel().querySelector('[data-testid="programme-runs"]')).not.toBeNull();
+    expect(panel().querySelector('.pg-goals')).toBeNull();
+    toTab('Waiting on you');
+    expect(panel().querySelector('section[aria-label="Waiting on you"]')).not.toBeNull();
+    expect(panel().querySelector('[data-testid="programme-runs"]')).toBeNull();
+    // Only the selected tab names its panel, and that panel is in the page: an unselected tab's id would name nothing drawn
+    // (wave 1's second review, F1).
+    const named = screen.getAllByRole('tab').map((t) => t.getAttribute('aria-controls'));
+    expect(named).toEqual([null, null, panel().id]);
+    expect(document.getElementById(named[2]!)).toBe(panel());
+  });
+
+  // Found by the browser leg: a caps answer with no cap in it threw inside the read's callback, an unhandled rejection the page
+  // reported as an error. A malformed answer is the same as a failed read: the Active counter shows no cap.
+  it('the Active counter reads the fleet\'s cap when the caps read answers one, and no cap (never a page error) when it answers none', async () => {
+    const { readers } = readersOf([answerRow()]);
+    const active = (): string | null | undefined => document.querySelector('.ph-counter[data-counter="active"] .ph-counter-value')?.textContent;
+    const good = render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} caps={async () => ({ caps: { maxConcurrentWorkers: 6 } }) as never} />);
+    await waitFor(() => expect(active()).toMatch(/ \/ 6$/));
+    good.unmount();
+    render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} caps={async () => ({}) as never} />);
+    await screen.findByTestId('programme-facts');
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(active()).not.toMatch(/\//);
+  });
+
+  // The header's wiring on the screen (review 4952 F6): the programmes row's lifecycle reaches the door, a counter's tab reaches the
+  // tabs, and Refresh reaches every read the screen holds (opening a tab filtered is wave 3's).
+  it('with a lifecycle on its programmes row the header draws its door and state, a counter opens its tab, and Refresh asks the reads again', async () => {
+    const { find } = readersOf([]);
+    const programmes = vi.fn(async () => ({ ok: true as const, programmes: [answerRow({ lifecycle: 'paused' } as Partial<ProgrammeRow>)], closedToday: { operator: 0, sweep: 0, coordinator: 0 } }));
+    const caps = vi.fn(async () => ({ caps: { maxConcurrentWorkers: 6 } }) as never);
+    const claims = vi.fn(async () => ({ ok: true as const, claims: [], recentlyLapsed: [] }));
+    const signals = vi.fn(async () => ({ ok: true, signals: { signals: { suite: { ok: false, why: 'unread' } } } }) as never);
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs({ id: 1 }) })} readers={{ find, programmes }} caps={caps}
+      tabReaders={{ claims, signals }} />);
+    expect(await screen.findByRole('button', { name: /^Resume programme / })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Pause programme / })).toBeNull();
+    expect(document.querySelector('.ph-head .ph-state')?.textContent).toBe('Paused');
+    const selected = (): string | null => screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')!.getAttribute('data-tab');
+    expect(selected()).toBe('work');
+    fireEvent.click(document.querySelector('.ph-counter[data-counter="waiting"]')!);
+    expect(selected()).toBe('waiting');
+    fireEvent.click(document.querySelector('.ph-counter[data-counter="stalled"]')!);
+    expect(selected()).toBe('runs');
+    await waitFor(() => expect(caps).toHaveBeenCalled());
+    await waitFor(() => expect(claims).toHaveBeenCalled());
+    // The live work run's suite is read once on arrival (review 5045 F2: and once more after Refresh, below).
+    await waitFor(() => expect(signals).toHaveBeenCalledTimes(1));
+    const goalsRead = vi.mocked(api.goals);
+    const planRead = vi.mocked(api.plan);
+    await waitFor(() => expect(goalsRead).toHaveBeenCalled());
+    const asked = { programmes: programmes.mock.calls.length, caps: caps.mock.calls.length, goals: goalsRead.mock.calls.length,
+      plan: planRead.mock.calls.length, find: find.mock.calls.length, claims: claims.mock.calls.length, signals: signals.mock.calls.length };
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(programmes.mock.calls.length).toBeGreaterThan(asked.programmes));
+    await waitFor(() => expect(caps.mock.calls.length).toBeGreaterThan(asked.caps));
+    // The goals and the plan (wave 1's second review, F2), the closed runs, and the Runs & claims tab's claims (wave 235).
+    await waitFor(() => expect(goalsRead.mock.calls.length).toBeGreaterThan(asked.goals));
+    await waitFor(() => expect(planRead.mock.calls.length).toBeGreaterThan(asked.plan));
+    await waitFor(() => expect(find.mock.calls.length).toBeGreaterThan(asked.find));
+    await waitFor(() => expect(claims.mock.calls.length).toBeGreaterThan(asked.claims));
+    // Every drawn work run's suite is read again: the epoch moves the suite keys (review 5045 F2).
+    await waitFor(() => expect(signals.mock.calls.length).toBe(asked.signals + 1));
+  });
+
+  // The row memo on the real screen, with a plan read in (review 5053 F2, P2, P3). Each row's facts are decided once per draw of
+  // that row (`runRowFacts`, counted), so a draw the memo saved is a call that never happens.
+  it('with a plan read in, a frame or a tick draws no unchanged Finished row again; a live row moves with the clock, and Refresh brings a new ticket and suite to a Finished row', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      const now = Date.now();
+      vi.setSystemTime(now);
+      const counts = Object.fromEntries(WORK_GROUPS.map((g) => [g, 0]));
+      const ticketOf = (key: string, runId: number) => ({
+        key, title: key, status: 'working', group: 'in-progress', reason: null, epic: { key: 'epic-a', title: 'Epic A' }, phases: [],
+        runId, wave: null, doneAt: null, itemIds: [], lastFailedRunId: null,
+      });
+      const workOf = (...items: ReturnType<typeof ticketOf>[]) => ({
+        source: 'plan', end: null, verdicts: 'read', counts, items, phases: [], notInPhase: [], epics: [], initiatives: [], doneWhen: [],
+        beforePlan: null, runs: null,
+      });
+      vi.spyOn(api, 'plan').mockResolvedValue({ ok: true, plan: PLAN, work: workOf(ticketOf('t-1', 1), ticketOf('t-5', 5)) } as never);
+      const { find } = readersOf([], [hit({ id: 5, closedAt: now - 3 * 24 * 60 * MIN })]);
+      const signals = vi.fn(async () => ({ ok: true, signals: { signals: { suite: { ok: true, value: 'green' } } } }) as never);
+      const signalsOf = (id: number): number => signals.mock.calls.filter((c) => (c as unknown[])[0] === id).length;
+      // The live run moved 4m 45s ago: the tick below moves its words to "5m ago".
+      const liveRun = runs({ id: 1, lastMoveAt: now - 4 * MIN - 45_000 });
+      const store = heard({ runs: liveRun, sessions: [coord()] });
+      render(<ProgrammeScreen slug="prog-a" store={store} readers={{ find, programmes: async () => ({ ok: true as const, programmes: [answerRow()], closedToday: { operator: 0, sweep: 0, coordinator: 0 } }) }}
+        tabReaders={{ claims: async () => ({ ok: true as const, claims: [], recentlyLapsed: [] }), signals }} />);
+      toTab('Runs & claims');
+      const rowOf = (id: number): HTMLElement | null => document.querySelector<HTMLElement>(`li.prc-row[data-run="${id}"]`);
+      await waitFor(() => expect(rowOf(1)?.querySelector('[data-col="ticket"]')?.textContent).toContain('t-1'));
+      fireEvent.click(screen.getByRole('button', { name: /^Finished/ }));
+      await waitFor(() => expect(rowOf(5)?.querySelector('[data-col="ticket"]')?.textContent).toContain('t-5'));
+      await waitFor(() => expect(signalsOf(5)).toBe(1));
+      const facts = vi.mocked(runRowFacts);
+      const drawsOf = (id: number): number => facts.mock.calls.filter((c) => c[0].run.id === id).length;
+      // A list frame, a fleet frame and a runs frame that moves no run of this programme: the screen draws again, the rows do not.
+      facts.mockClear();
+      act(() => store.setState({ waiting: waitingView() }));
+      act(() => store.setState({ sessions: [coord({ status: 'working' })] }));
+      act(() => store.setState({ runs: [...liveRun] }));
+      expect(drawsOf(5), 'the Finished row drawn again by a frame').toBe(0);
+      // The clock: the live row reads it and moves; the Finished row's words do not move, so it is not drawn again.
+      facts.mockClear();
+      const lastOf = (id: number): string => rowOf(id)!.querySelector('[data-col="last"]')!.textContent ?? '';
+      expect(lastOf(1)).toContain('4m ago');
+      act(() => { vi.advanceTimersByTime(30_000); });
+      expect(lastOf(1)).toContain('5m ago');
+      expect(drawsOf(1)).toBeGreaterThanOrEqual(1);
+      expect(drawsOf(5), 'the Finished row drawn again by the clock').toBe(0);
+      // Refresh: a new plan read reaches the Finished row's ticket, and its suite is read again (the closed suite key's epoch).
+      vi.mocked(api.plan).mockResolvedValue({ ok: true, plan: PLAN, work: workOf(ticketOf('t-1', 1), ticketOf('t-6', 5)) } as never);
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(rowOf(5)?.querySelector('[data-col="ticket"]')?.textContent).toContain('t-6'));
+      await waitFor(() => expect(signalsOf(5)).toBe(2));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A press that draws held rows and then meets a failed page (review 5061 R3-F1). With 50 rows held and 40 drawn, the press draws
+  // the last 10 held rows at once and asks for the next page. That page is rejected here under the case's control: the press's 10
+  // rows stay drawn and are said, as a fresh node in the one polite region; the failed page keeps its own alert and Try again; and
+  // only the unfilled part of the press is dropped, so the page Try again reads draws nothing until the next press.
+  it('a Show more press that draws held rows and then meets a failed page says the rows it drew, keeps them, and carries nothing into Try again', async () => {
+    const at = Date.now();
+    const closedHit = (id: number): RunHit => hit({ id, wave: id, waveOf: null, closedAt: at - id * MIN });
+    const first = Array.from({ length: 50 }, (_, i) => closedHit(i + 1));
+    const second = Array.from({ length: 30 }, (_, i) => closedHit(i + 51));
+    const page2: { reject?: (e: unknown) => void } = {};
+    let pagesAsked = 0;
+    const find = vi.fn(async (q: { beforeAt?: number }) => {
+      if (q.beforeAt === undefined) return { ok: true as const, exact: null, runs: first, reviewsOf: [], next: { beforeAt: 1, beforeId: 1 } };
+      pagesAsked += 1;
+      if (pagesAsked === 1) return new Promise<never>((_, reject) => { page2.reject = reject; });
+      return { ok: true as const, exact: null, runs: second, reviewsOf: [], next: null };
+    });
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: [] })}
+      readers={{ find: find as never, programmes: async () => ({ ok: true as const, programmes: [answerRow()], closedToday: { operator: 0, sweep: 0, coordinator: 0 } }) }}
+      tabReaders={{ claims: async () => ({ ok: true as const, claims: [], recentlyLapsed: [] }), signals: vi.fn(() => new Promise<never>(() => {})) }} />);
+    toTab('Runs & claims');
+    const panel = screen.getByTestId('programme-runs');
+    const drawn = (): number => panel.querySelectorAll('.prc-fold-body li.prc-row').length;
+    const more = (): HTMLElement => within(panel).getByRole('button', { name: 'Show 20 more' });
+    const region = (): Element => panel.querySelector('.prc-more-said')!;
+    // Before each press the case lets the last answer's effects run: a press made between an answer's draw and its effects is the
+    // carried ordering edge (the press is taken by the answer's effect before its own rows draw), not this case's subject.
+    const settle = async (): Promise<void> => { await act(async () => { await Promise.resolve(); }); };
+    // No run is live, so Finished starts open with its first 20 rows.
+    await waitFor(() => expect(drawn()).toBe(20));
+    await settle();
+    fireEvent.click(more());
+    expect(drawn()).toBe(40);
+    expect(region().textContent).toBe(moreShownWords(20));
+    // The partial press: the last 10 held rows draw at once and the next page is asked for.
+    fireEvent.click(more());
+    expect(drawn()).toBe(50);
+    await waitFor(() => expect(page2.reject).toBeDefined());
+    expect(region().textContent).toBe(READING_MORE);
+    const reading = region().firstChild!;
+    await act(async () => { page2.reject!(new TypeError('offline')); await Promise.resolve(); });
+    await waitFor(() => expect(within(panel).getByRole('alert').textContent).toContain(CLOSED_FAILED));
+    expect(drawn(), 'the rows the press drew stay drawn').toBe(50);
+    expect(region().getAttribute('role')).toBe('status');
+    expect(region().textContent, 'the rows the press drew are said').toBe(moreShownWords(10));
+    expect(region().firstChild).not.toBe(reading);
+    expect(reading.isConnected).toBe(false);
+    expect(within(panel).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    // Try again reads the page; the unfilled part of the press is not carried into it, so nothing more is drawn until a press.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+    // The page has landed once the fold holds all 80 runs with none to come; its effects are flushed before the next press.
+    await waitFor(() => expect(within(panel).getByRole('button', { name: /^Finished/ }).textContent).toBe(finishedHeading(80, false)));
+    await settle();
+    expect(within(panel).queryByRole('alert')).toBeNull();
+    expect(find.mock.calls.filter((c) => c[0].beforeAt !== undefined)).toHaveLength(2);
+    expect(drawn(), 'nothing carried into Try again').toBe(50);
+    fireEvent.click(more());
+    expect(drawn()).toBe(70);
+    expect(region().textContent).toBe(moreShownWords(20));
+  });
+
+  it('the arrow keys, Home and End move between the tabs and select as they go, and only the selected tab is in the tab order', async () => {
+    const { readers } = readersOf([answerRow()]);
+    render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
+    await screen.findByTestId('programme-facts');
+    const list = screen.getByRole('tablist');
+    const selected = (): string | null => screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')!.getAttribute('data-tab');
+    fireEvent.keyDown(list, { key: 'ArrowRight' });
+    expect(selected()).toBe('runs');
+    expect(document.activeElement?.getAttribute('data-tab')).toBe('runs');
+    fireEvent.keyDown(list, { key: 'ArrowRight' });
+    fireEvent.keyDown(list, { key: 'ArrowRight' });
+    expect(selected()).toBe('work');
+    fireEvent.keyDown(list, { key: 'ArrowLeft' });
+    expect(selected()).toBe('waiting');
+    fireEvent.keyDown(list, { key: 'Home' });
+    expect(selected()).toBe('work');
+    fireEvent.keyDown(list, { key: 'End' });
+    expect(selected()).toBe('waiting');
+    expect(screen.getAllByRole('tab').map((t) => t.getAttribute('tabindex'))).toEqual(['-1', '-1', '0']);
   });
 
   describe('Resume sits once on the head (F25, A46, A55, A60)', () => {
@@ -703,6 +990,7 @@ describe('the programme page: Runs', () => {
       const facts = await screen.findByTestId('programme-facts');
       await waitFor(() => expect(resumeButtons().length).toBe(1));
       expect(facts.contains(resumeButtons()[0]!)).toBe(true);
+      toTab('Runs & claims');
       expect(view.container.querySelector('.run-resume')).toBeNull();
       expect(within(screen.getByTestId('programme-runs')).queryByRole('button', { name: /resume/i })).toBeNull();
     });
@@ -711,6 +999,7 @@ describe('the programme page: Runs', () => {
       const stuck = { reason: 'owner-gone', cause: null, since: Date.now() - 86_400_000, closes: null };
       render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs({ id: 10, stuck, coordinatorGone: true }), sessions: [gone] })} readers={readers} />);
       await waitFor(() => expect(resumeButtons().length).toBe(1));
+      toTab('Runs & claims');
       const rows = within(screen.getByTestId('programme-runs'));
       expect(rows.getByRole('button', { name: 'Abandon run 10' })).toBeTruthy();
       expect(rows.queryByRole('button', { name: /resume/i })).toBeNull();
@@ -829,38 +1118,164 @@ describe('the programme page: the Work card (WM4)', () => {
     initiatives: [], doneWhen: [], beforePlan: null, runs: null, ...over,
   });
   const answers = (work: unknown) => vi.spyOn(api, 'plan').mockResolvedValue({ ok: true, plan: PLAN, work } as never);
-  const card = (): HTMLElement => screen.getByRole('heading', { level: 2, name: 'Work' }).closest('section')!;
+  // Since desktop polish wave 234 the map is the Work map tab's body (`WorkMapTab`, `.wk-card`), drawn under the goals panel; its
+  // `data-work` says what the read has come to: `reading`, `absent` (an older server) or `card` (the map's answer, a note included).
+  const card = (): HTMLElement => screen.getByRole('tabpanel', { name: /^Work map/ }).querySelector<HTMLElement>('.wk-card')!;
+  const mapDrawn = (): Promise<void> => waitFor(() => expect(card().getAttribute('data-work')).toBe('card'));
   const headlineOf = (): string | null => card().querySelector('.wk-headline')!.textContent;
   const flush = () => act(async () => { await Promise.resolve(); });
 
-  it('the Work card sits below Goals', async () => {
+  it('the Work map tab draws the goals panel first, the key documents panel folded under it (wave 239), then the map', async () => {
     answers(workView());
-    const view = render(<ProgrammeScreen slug="prog-a" store={heard()} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
-    const main = view.container.querySelector('.pv-two > .pv-main')!;
-    const goals = main.querySelector('.pg-goals')!;
-    expect(main.contains(card())).toBe(true);
-    expect(goals.compareDocumentPosition(card()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(view.container.querySelector('.pv-side')!.contains(card())).toBe(false);
+    const keyDocs = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    render(<ProgrammeScreen slug="prog-a" store={heard()} keyDocs={keyDocs} />);
+    await mapDrawn();
+    const goals = card().querySelector('.pg-goals')!;
+    const slot = card().querySelector<HTMLElement>('[data-slot="programme-documents"]')!;
+    expect(goals.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(slot.compareDocumentPosition(card().querySelector('.wk-headline')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(slot.hidden).toBe(false);
+    const head = within(slot).getByRole('button', { name: /^Documents/ });
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    // The panel's heading sits between the goals' and the tree's, so a screen reader reads them in that order.
+    expect([...card().querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Goals', expect.stringMatching(/^▸Documents/), 'Work']);
     expect(api.plan).toHaveBeenCalledWith('prog-a');
     expect(headlineOf()).toBe('1 of 2 done');
   });
 
-  it('Waiting on you heads the right column, above Runs', async () => {
+  it('the key documents are read once on arrival, in the home project; a tab switch reads nothing, Refresh reads once more (wave 239)', async () => {
     answers(workView());
-    const { readers } = { readers: { find: async () => ({ ok: true as const, exact: null, runs: [], reviewsOf: [], next: null }), programmes: async () => ({ ok: true as const, programmes: [], closedToday: { operator: 0, sweep: 0, coordinator: 0 } }) } };
-    const view = render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
-    const side = view.container.querySelector('.pv-two > .pv-side')!;
-    const kids = [...side.children].map((c) => c.getAttribute('aria-label') ?? c.getAttribute('data-testid'));
-    expect(kids).toEqual(['Waiting on you', 'Runs']);
+    const keyDocs = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    render(<ProgrammeScreen slug="prog-a" store={heard()} keyDocs={keyDocs} />);
+    await mapDrawn();
+    await waitFor(() => expect(within(card()).getByRole('button', { name: /^Documents/ }).textContent).toContain('not read'));
+    expect(keyDocs.mock.calls).toEqual([['project-a', 'prog-a']]);
+    toTab('Runs & claims');
+    toTab('Work map');
+    await mapDrawn();
+    // The folded head shows the count it already holds on the way back, read nothing again.
+    expect(within(card()).getByRole('button', { name: /^Documents/ }).textContent).toContain('not read');
+    expect(keyDocs).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(keyDocs).toHaveBeenCalledTimes(2));
+  });
+
+  it('with no home project the key documents are asked in the coordinator session\'s project; with neither, nothing is asked (wave 239)', async () => {
+    answers(workView());
+    const keyDocs = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    const homeless = [runRow({ id: 1, program: 'prog-a', state: 'working', wave: 2, waveOf: 5, programTitle: 'Programme A', claimedBy: 'lane-a-coord' } as never)];
+    const sessions = [fleetSession({ id: 'lane-a-coord', project: 'project-b' })];
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: homeless, sessions } as never)} keyDocs={keyDocs} />);
+    await mapDrawn();
+    await waitFor(() => expect(keyDocs.mock.calls).toEqual([['project-b', 'prog-a']]));
+    cleanup();
+    const nobody = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: [{ ...homeless[0]!, claimedBy: null }] } as never)} keyDocs={nobody} />);
+    await mapDrawn();
+    const head = within(card()).getByRole('button', { name: /^Documents/ });
+    fireEvent.click(head);
+    expect(await screen.findByText('No run names this programme\'s project yet, so its documents cannot be listed.')).toBeTruthy();
+    expect(nobody).not.toHaveBeenCalled();
+  });
+
+  // Fix round 1 (review 5169 F1, F2): an idle programme, with no home project and no run that names a coordinator, so the
+  // project choice falls back on the programmes row's claimant. Its one run is closed and names nobody.
+  const idleRuns = [runRow({ id: 1, program: 'prog-a', state: 'done', wave: 2, waveOf: 5, programTitle: 'Programme A', claimedBy: null, closedAt: NOW - MIN } as never)];
+  const idleRow = { slug: 'prog-a', title: 'Programme A', currentWave: null, waveOf: null, claimedBy: 'lane-a-coord',
+    waves: { working: 0, waiting: 0, queued: 0, done: 2, failed: 0 }, lastMoveAt: Date.now() - 60_000, ending: null } as ProgrammeRow;
+  const listOf = (rows: ProgrammeRow[]) => ({ ok: true as const, programmes: rows, closedToday: { operator: 0, sweep: 0, coordinator: 0 } });
+  const noFind = (async () => ({ ok: true as const, exact: null, runs: [], reviewsOf: [], next: null })) as never;
+  const NO_PROJECT_SENTENCE = 'No run names this programme\'s project yet, so its documents cannot be listed.';
+
+  it('with no home project and no run naming a coordinator, the key documents are asked in the programmes row\'s claimant\'s project (wave 239 fix round 1)', async () => {
+    answers(workView());
+    const keyDocs = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    const sessions = [fleetSession({ id: 'lane-a-coord', project: 'project-b' })];
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: idleRuns, sessions } as never)} keyDocs={keyDocs}
+      readers={{ programmes: async () => listOf([idleRow]), find: noFind }} />);
+    await mapDrawn();
+    await waitFor(() => expect(keyDocs.mock.calls).toEqual([['project-b', 'prog-a']]));
+  });
+
+  it('until the programmes row is heard the open panel says it is reading, never that no run names the project; then it reads once, in the row\'s project (wave 239 fix round 1)', async () => {
+    answers(workView());
+    const keyDocs = vi.fn(async () => KEY_DOCS_OK);
+    const sessions = [fleetSession({ id: 'lane-a-coord', project: 'project-b' })];
+    let release: (a: ReturnType<typeof listOf>) => void = () => {};
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: idleRuns, sessions } as never)} keyDocs={keyDocs}
+      readers={{ programmes: () => new Promise((r) => { release = r; }), find: noFind }} />);
+    await mapDrawn();
+    const head = within(card()).getByRole('button', { name: /^Documents/ });
+    fireEvent.click(head);
+    // The runs and the sessions are heard; the row is not.
+    await flush();
+    expect(screen.getByText('Reading the programme\'s documents.')).toBeTruthy();
+    expect(screen.queryByText(NO_PROJECT_SENTENCE)).toBeNull();
+    expect(keyDocs).not.toHaveBeenCalled();
+    await act(async () => { release(listOf([idleRow])); });
+    await waitFor(() => expect(head.textContent).toContain('3 documents'));
+    expect(keyDocs.mock.calls).toEqual([['project-b', 'prog-a']]);
+    expect(screen.queryByText(NO_PROJECT_SENTENCE)).toBeNull();
+  });
+
+  it('once the programmes read has answered without a row (a failure, or an older server), the panel says no run names the project, and does not read for good (wave 239 fix round 1)', async () => {
+    const sessions = [fleetSession({ id: 'lane-a-coord', project: 'project-b' })];
+    const arms: readonly (readonly [string, () => Promise<never>])[] = [
+      ['a failed read', async () => { throw new TypeError('offline'); }],
+      ['an older server', (async () => ({})) as () => Promise<never>],
+    ];
+    for (const [arm, programmes] of arms) {
+      answers(workView());
+      const keyDocs = vi.fn(async () => KEY_DOCS_OK);
+      render(<ProgrammeScreen slug="prog-a" store={heard({ runs: idleRuns, sessions } as never)} keyDocs={keyDocs}
+        readers={{ programmes, find: noFind }} />);
+      await mapDrawn();
+      fireEvent.click(within(card()).getByRole('button', { name: /^Documents/ }));
+      expect(await screen.findByText(NO_PROJECT_SENTENCE), arm).toBeTruthy();
+      expect(screen.queryByText('Reading the programme\'s documents.'), arm).toBeNull();
+      expect(keyDocs, arm).not.toHaveBeenCalled();
+      cleanup();
+      localStorage.clear();
+    }
+  });
+
+  it('a key document opens through the screen\'s Docs drawer, as the goals\' Spec link does (wave 239)', async () => {
+    answers(workView());
+    const keyDocs = vi.fn(async () => KEY_DOCS_OK);
+    render(<ProgrammeScreen slug="prog-a" store={heard()} keyDocs={keyDocs} />);
+    await mapDrawn();
+    const head = within(card()).getByRole('button', { name: /^Documents/ });
+    await waitFor(() => expect(head.textContent).toContain('3 documents'));
+    fireEvent.click(head);
+    const link = within(card()).getByRole('link', { name: 'prog a design' });
+    expect(link.getAttribute('href')).toBe('/docs/project-a/specs/2026-12-01-prog-a-design.md');
+    history.replaceState(null, '', '/programmes/prog-a');
+    fireEvent.click(link);
+    expect(location.pathname).toBe('/programmes/prog-a');   // the page stays; the drawer opens over it
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('the goals panel draws the two bars and the numbered definition of done, each item ticked when proved', async () => {
+    answers(workView({ doneWhen: [{ text: 'The tree shows the plan', proved: true }, { text: 'A live check', proved: false }] }));
+    render(<ProgrammeScreen slug="prog-a" store={heard()} />);
+    await mapDrawn();
+    const goals = card().querySelector('.pg-goals') as HTMLElement;
+    expect([...goals.querySelectorAll('.pw-bar')].map((b) => b.textContent)).toEqual(['Tickets1/2 (50%)', 'Checkpoints met0/1 (0%)']);
+    expect(within(goals).getByRole('heading', { name: 'Definition of done, 1 of 2 proved' })).toBeTruthy();
+    const items = [...goals.querySelectorAll('ol.pw-donewhen-list > li')] as HTMLElement[];
+    expect(items.map((i) => [i.querySelector('.pw-donewhen-text')?.textContent, i.querySelector('.sr-only')?.textContent])).toEqual([
+      ['The tree shows the plan', 'proved'], ['A live check', 'not proved'],
+    ]);
+    // In order: the strip, In short, the bars, then Changed since approval.
+    const order = ['.pw-goals-strip', '.pg-goals-short', '.pw-progress', '.pg-goals-changes'].map((s) => goals.querySelector(s)!);
+    for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('a run of this programme moving re-reads the plan, and a run of another programme does not', async () => {
     answers(workView());
     const store = heard();
     render(<ProgrammeScreen slug="prog-a" store={store} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
+    await mapDrawn();
     expect(api.plan).toHaveBeenCalledTimes(1);
     act(() => store.setState({ runs: [...live, runRow({ id: 90, program: 'prog-b', state: 'working' })] }));
     await flush();
@@ -875,7 +1290,7 @@ describe('the programme page: the Work card (WM4)', () => {
     answers(workView());
     const store = heard({ waiting: waitingView({ items: [itemView({ id: 7 })] }) });
     render(<ProgrammeScreen slug="prog-a" store={store} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
+    await mapDrawn();
     act(() => store.setState({ waiting: waitingView({ items: [itemView({ id: 7 }), itemView({ id: 8, program: 'prog-b' })] }) }));
     await flush();
     expect(api.plan).toHaveBeenCalledTimes(1);
@@ -883,21 +1298,23 @@ describe('the programme page: the Work card (WM4)', () => {
     await waitFor(() => expect(api.plan).toHaveBeenCalledTimes(2));
   });
 
-  it('an answer with no work draws no card', async () => {
-    const view = render(<ProgrammeScreen slug="prog-a" store={heard()} />);
+  it('an answer with no work (an older server) says the work map needs a newer server, and draws no map', async () => {
+    render(<ProgrammeScreen slug="prog-a" store={heard()} />);
     await waitFor(() => expect(api.plan).toHaveBeenCalledTimes(1));
     await flush();
-    expect(screen.queryByRole('heading', { level: 2, name: 'Work' })).toBeNull();
-    expect(view.container.querySelector('.wk-card')).toBeNull();
+    expect(card().getAttribute('data-work')).toBe('absent');
+    expect(within(card()).getByText('The work map needs a newer server.')).toBeTruthy();
+    expect(card().querySelector('.wk-headline, .pw-tree')).toBeNull();
   });
 
   it('nothing is drawn for the work until the first read answers', async () => {
     let answer: (v: never) => void = () => {};
     vi.spyOn(api, 'plan').mockReturnValue(new Promise((r) => { answer = r as never; }));
     render(<ProgrammeScreen slug="prog-a" store={heard()} />);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Work' })).toBeNull();
+    expect(card().getAttribute('data-work')).toBe('reading');
+    expect(card().querySelector('.wk-headline, .wk-note')).toBeNull();
     await act(async () => { answer({ ok: true, plan: PLAN, work: workView() } as never); });
-    expect(screen.getByRole('heading', { level: 2, name: 'Work' })).toBeTruthy();
+    expect(card().getAttribute('data-work')).toBe('card');
   });
 
   it('a slow answer that arrives after a newer read has answered is dropped', async () => {
@@ -918,10 +1335,10 @@ describe('the programme page: the Work card (WM4)', () => {
     answers(workView());
     const store = heard();
     render(<ProgrammeScreen slug="prog-a" store={store} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
+    await mapDrawn();
     vi.spyOn(api, 'plan').mockResolvedValue({ ok: true, plan: PLAN });
     act(() => store.setState({ runs: [{ ...live[0]!, state: 'merging' }] }));
-    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Work' })).toBeNull());
+    await waitFor(() => expect(card().getAttribute('data-work')).toBe('absent'));
     vi.spyOn(api, 'plan').mockRejectedValue(new TypeError('offline'));
     act(() => store.setState({ runs: [{ ...live[0]!, state: 'awaiting-review' }] }));
     await screen.findByText('The work could not be read: offline');
@@ -961,7 +1378,7 @@ describe('the programme page: the Work card (WM4)', () => {
     answers(workView());
     const store = heard();
     render(<ProgrammeScreen slug="prog-a" store={store} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
+    await mapDrawn();
     expect(headlineOf()).toBe('1 of 2 done');
     vi.spyOn(api, 'plan').mockRejectedValue(new ApiError(503, { ok: false, error: 'plan-store-down' }));
     act(() => store.setState({ runs: [{ ...live[0]!, state: 'merging' }] }));
@@ -980,7 +1397,7 @@ describe('the programme page: the Work card (WM4)', () => {
     answers(workView());
     const store = heard();
     render(<ProgrammeScreen slug="prog-a" store={store} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
+    await mapDrawn();
     vi.spyOn(api, 'plan').mockRejectedValue(new TypeError('offline'));
     act(() => store.setState({ runs: [{ ...live[0]!, state: 'merging' }] }));
     expect((await within(card()).findByRole('alert')).textContent).toBe('The work could not be read: offline');
@@ -990,7 +1407,7 @@ describe('the programme page: the Work card (WM4)', () => {
     answers(workView());
     const store = heard();
     render(<ProgrammeScreen slug="prog-a" store={store} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
+    await mapDrawn();
     answers({ unreadable: 'run-unreadable' });
     act(() => store.setState({ runs: [{ ...live[0]!, state: 'merging' }] }));
     expect((await within(card()).findByRole('alert')).textContent).toBe('The work could not be read: the runs could not be read');
@@ -1000,8 +1417,8 @@ describe('the programme page: the Work card (WM4)', () => {
   it('an unreadable work on the first read draws the note alone', async () => {
     answers({ unreadable: 'read-failed' });
     render(<ProgrammeScreen slug="prog-a" store={heard()} />);
-    expect((await within(await screen.findByRole('heading', { level: 2, name: 'Work' }).then(() => card())).findByRole('alert')).textContent)
-      .toBe('The work could not be read: a read failed');
+    await mapDrawn();
+    expect((await within(card()).findByRole('alert')).textContent).toBe('The work could not be read: a read failed');
     expect(within(card()).queryByText(/of \d+ done/)).toBeNull();
   });
 
@@ -1023,36 +1440,38 @@ describe('the programme page: the Work card (WM4)', () => {
   it('a run link opens the run, an item link the held item, and an epic\'s checkpoint row links its epic page', async () => {
     answers(workView());
     render(<ProgrammeScreen slug="prog-a" store={heard({ waiting: waitingView({ items: [itemView({ id: 7 })] }) })} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
-    expect(within(card()).getByRole('link', { name: 'Run #12' }).getAttribute('href')).toBe(runPath(12));
+    await mapDrawn();
+    // The run is a pill (no fact of run 12 in the frame, so its number alone); the epic row links its page.
+    expect(within(card()).getByRole('link', { name: '#12' }).getAttribute('href')).toBe(runPath(12));
     expect(within(card()).getByRole('link', { name: 'Item #7' }).getAttribute('href')).toBe(itemPath(7, { at: 'waiting', programme: 'prog-a', back: 'goals' }));
-    fireEvent.click(within(card()).getByRole('button', { name: /Epic A/ }));
     expect(within(card()).getByRole('link', { name: 'Open the epic' }).getAttribute('href')).toBe(epicPath('prog-a', 'epic-a'));
   });
 
   it('an item the page does not hold is drawn as its number, with no link', async () => {
     answers(workView());
     render(<ProgrammeScreen slug="prog-a" store={heard()} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
+    await mapDrawn();
     expect(within(card()).queryByRole('link', { name: 'Item #7' })).toBeNull();
     expect(within(card()).getByText('Item #7')).toBeTruthy();
   });
 
-  it('the card writes neither Programme nor coordinator', async () => {
+  it('the map writes neither Programme nor coordinator (the goals panel above it quotes the spec, which may)', async () => {
     answers(workView());
     render(<ProgrammeScreen slug="prog-a" store={heard()} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
-    expect(card().textContent).not.toMatch(/programme|coordinator/i);
+    await mapDrawn();
+    const map = [...card().children].filter((c) => !c.classList.contains('pg-goals')).map((c) => c.textContent).join(' ');
+    expect(map).toContain('1 of 2 done');
+    expect(map).not.toMatch(/programme|coordinator/i);
   });
 
   it('a different slug\'s page asks for its own plan and draws no card until that answers', async () => {
     answers(workView());
     const store = heard();
     const view = render(<ProgrammeScreen key="prog-a" slug="prog-a" store={store} />);
-    await screen.findByRole('heading', { level: 2, name: 'Work' });
+    await mapDrawn();
     vi.spyOn(api, 'plan').mockReturnValue(new Promise(() => {}));
     view.rerender(<ProgrammeScreen slug="prog-b" store={store} />);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Work' })).toBeNull();
+    expect(card().getAttribute('data-work')).toBe('reading');
     expect(api.plan).toHaveBeenLastCalledWith('prog-b');
   });
 });
@@ -1119,6 +1538,40 @@ describe('the work read: the page keeps the last view, and the time of the last 
 
   it('nothing read yet is no card', () => {
     expect(workCardOf(null, 'prog-a')).toBeNull();
+    expect(workMapReadOf(null, 'prog-a')).toEqual({ state: 'reading' });
+  });
+
+  // Desktop polish wave 234: the tree joins the read's `plan` with its `work`, so the page keeps the last good plan beside the last
+  // good view, by the same rule: a good view replaces both, a failed read or an unreadable work keeps both.
+  it('the page keeps the last good plan beside the last good view, and a plan it cannot walk is no plan', () => {
+    const plan = { program: 'prog-a', planned: true, initiatives: [], epics: [{ key: 'e', tickets: [], checkpoints: [] }], doneWhen: [] };
+    const r1 = workReadNext(null, 'prog-a', { answer: { ok: true, plan, work: view } }, T0);
+    expect(r1.plan).toEqual(plan);
+    expect(workReadNext(r1, 'prog-a', { failed: 'down' }, T0 + 1).plan).toEqual(plan);
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: {}, work: { unreadable: 'read-failed' } } }, T0 + 1).plan).toEqual(plan);
+    // A good view whose plan part cannot be walked (no epics list, or an epic with no tickets list) keeps the view and no plan.
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: {}, work: other } }, T0 + 2).plan).toBeNull();
+    const badEpic = { ...plan, epics: [{ key: 'e' }] };
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: badEpic, work: other } }, T0 + 2).plan).toBeNull();
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: { ...plan, doneWhen: 'x' }, work: other } }, T0 + 2).plan).toBeNull();
+    // An absent work (an older server) drops both.
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan } }, T0 + 3).plan).toBeNull();
+  });
+
+  // The Work map tab tells "nothing read yet" from "an older server sends no work map" (it says the second), so the two are two
+  // values, never one null.
+  it('the tab\'s read answers reading, absent, or the map with its plan, never one null for two conditions', () => {
+    const plan = { program: 'prog-a', planned: true, initiatives: [], epics: [], doneWhen: [] };
+    expect(workMapReadOf(null, 'prog-a')).toEqual({ state: 'reading' });
+    const r1 = workReadNext(null, 'prog-a', { answer: { ok: true, plan, work: view } }, T0);
+    expect(workMapReadOf(r1, 'prog-a')).toEqual({ state: 'card', answer: view, readAt: T0, plan });
+    expect(workMapReadOf(r1, 'prog-b')).toEqual({ state: 'reading' });
+    expect(workMapReadOf(workReadNext(r1, 'prog-a', { answer: { ok: true, plan } }, T0 + 1), 'prog-a')).toEqual({ state: 'absent' });
+    // Another programme's read, absent included, is never this programme's answer: it reads as not read yet (review 4952 C6:
+    // the slug check here is not covered by the card's own, which an absent read never reaches).
+    expect(workMapReadOf(workReadNext(r1, 'prog-a', { answer: { ok: true, plan } }, T0 + 1), 'prog-b')).toEqual({ state: 'reading' });
+    expect(workMapReadOf(workReadNext(r1, 'prog-a', { failed: 'down' }, T0 + 1), 'prog-a'))
+      .toEqual({ state: 'card', answer: { readFailed: 'down', last: view }, readAt: T0, plan });
   });
 
   it('an unreadable work keeps the last view and the time of the read that drew it', () => {

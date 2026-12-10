@@ -57,7 +57,7 @@ shape: here the global value is stored, where the owner's default is derived.
 
 | Where | Control | Values |
 |---|---|---|
-| Settings › Linear, a new "Behaviour" block | File a ticket for work that has none | On (default) / Off |
+| Settings › Integrations › Project linking, above the project rows | File a ticket for work that has none | On (default) / Off |
 | Settings › Integrations › Project linking, each project's row | Automatic tickets | Default (shows what it resolves to) / On / Off |
 
 The effective value for a project is its override when set, else the global value. One pure decider reads it
@@ -85,15 +85,15 @@ flowchart TD
 
 - **Work runs:** unchanged.
 - **Review runs:** a review is part of the work it reads, so it files nothing; the reviewed run's ticket carries a
-  comment when the review closes (one line: clean, or the count of findings). **Design call.**
+  note when the review closes, naming only its round and the reviewed tip (D-9208).
 - **A pull request with no run:** this is the gap. The unit is the pull request: one ticket per pull request, filed
   when ccrc first sees it, bound to it, and settled with it. It is a `fleet` ticket (a new `source`), started at
   once.
   - From a programme's coordinator (a ledger update, a run-less landing): into that programme's plan, in the epic of
-    its newest run. **Design call:** the epic the coordinator was last working in is the best guess at what the
-    change belongs to, and the coordinator may move it with `plan ticket-move`. When that epic is done or dropped,
-    the programme's newest live epic; when the programme has none (or its plan is closed), the Upkeep path below.
-    A new ticket never reopens a done epic.
+    its newest run if eligible, then the active epic with the highest ID, then the planned epic with the lowest ID.
+    Pass over an epic measured in a different workspace; wait silently if a higher-ranked candidate's workspace
+    cannot be measured. With no eligible programme home, use the Upkeep path below. A new ticket never reopens a
+    done epic. The coordinator may move it with `plan ticket-move` (D-9206, D-9207).
   - From any other session: into the project's Upkeep epic. **Design call:** this widens Upkeep from "issues no one
     has taken yet" to "work no programme owns", which is the same idea seen from ccrc's side. A coordinator can still
     `plan take` one.
@@ -113,16 +113,20 @@ flowchart TD
   outside any programme.
 
 **Builder:** a ticket must settle even after its session's workspace is archived: settle from the landing line's
-landed or withdrawn record where there is one, else from the last pull request state ccrc read, with one per-pull
-request re-read through the existing pull request state verb when the row disappears. A pull request already bound
-to a run's ticket is skipped. Filing is idempotent on the pull request (repository and number).
+landed or closed record where there is one, else from the last measured pull request state. A withdrawal is not a
+closure: re-read the pull request through the existing per-pull-request state verb. A pull request already bound to
+a run's ticket is skipped. Filing is idempotent on `(project, pr)`. There is no backfill: the persisted first-boot
+boundary is compared with the pull request's creation time for a session sight and the entry's pin time for a landing
+sight. The filing lane consumes the existing pull request sweep's observations, not a second poller (D-9206, D-9208).
 
 ### 2.3 What the ticket says
 
-Title: the pull request's title. Body: one line naming the pull request by its GitHub URL, and the session's
-programme when it has one. A public team's text follows the public-repository rules, which the existing
-`linear-text-public` check already enforces on plan writes. The plan sync files and settles the Linear issue as it
-does for every ticket; a managed team's `plan-owned` refusal is unchanged, since this is ccrc's own write.
+A session observation can use the pull request title. A run-less landing entry uses `Pull request #<n>`: the
+per-pull-request state line does not carry the title, head branch or creation time. A private project's run-less
+landing entry does not file until the head branch can be checked for an existing issue reference. The follow-up
+is `w9-pr-facts` (D-9206). The body links to the pull request, subject to the existing public-text check. The plan
+sync files and settles the Linear issue as it does for other tickets; the managed team's `plan-owned` refusal is
+unchanged, since this is ccrc's own write.
 
 ## 3. The other teams migrate by themselves
 
@@ -203,6 +207,10 @@ the pilot's report shows them too.
 | 3 | Left unclassified | The report's `left` count (unclear) |
 | 4 | Skipped because people edited them mid-migration | The report's `skipped` count, and whether a follow-up map was applied |
 | 5 | Writes failed or hit rate limits | New report counts: writes that failed after their retries, and Linear's own rate-limit refusals (not ccrc's share limiter resting) |
+
+**Accepted implementation limit (call 2563):** the report and summary flag that Linear refused a request during the
+migration, but do not expose the per-migration total in row 5. The flag excludes the local share limiter. It is not
+the executor's operation-specific refusal budget and does not gate the rollout.
 
 **Design call:** problems 1 and 2 are read when the summary is made, not on a timer, so the lane never waits on them.
 

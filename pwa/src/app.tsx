@@ -26,6 +26,7 @@ import { RenderBoundary, ScreenFallback } from './components/RenderBoundary';
 import { ToastHost } from '@ccrc/ui';
 import { CommandLayer } from './command/CommandLayer';
 import { FleetChromeProvider } from './fleet/FleetChrome';
+import { SetupRoute } from './fleet/FirstRunPanel';
 import { FleetFlows, useFleetFlows } from './fleet/FleetFlows';
 import { useAuthLost } from './lib/auth';
 import { ConsoleLink } from './components/ConsoleLink';
@@ -234,6 +235,8 @@ export function App(): ReactNode {
     // key remounts per session so per-session UI state (terminal drawer,
     // pickers) never leaks across a sidebar switch.
     <SessionScreen key={sessionId} id={sessionId} />
+  ) : route === 'setup' ? (
+    <SetupRoute />
   ) : route === 'archive' ? (
     <ArchiveRoute />
   ) : route === 'flows' ? loading(

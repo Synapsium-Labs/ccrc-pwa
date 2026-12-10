@@ -1,7 +1,8 @@
 // The inspector's one reader of the open session (W2 Task S8, D-5474).
 //
-// The inspector sits in the frame's `<aside aria-label="Inspector">`, OUTSIDE `SessionScreen`, so it cannot be handed
-// the screen's store or row. It reads the session id from the ROUTE (`matchRoute`, the table every route reader uses)
+// The sections were drawn first in the frame's inspector slot, OUTSIDE `SessionScreen`, so they take no store or row
+// from it; the overview card that places them now (session overview card, waves B and F) keeps that. A section reads the
+// session id from the ROUTE (`matchRoute`, the table every route reader uses)
 // and asks `getSessionStore(id)`, which hands back the one store per id that `SessionScreen` drives: the sections and
 // the screen read the same state, and nothing here opens a socket (the screen connects; a store is passive until it
 // does). Off a session route the answer is `null`, and every section renders nothing.
@@ -11,9 +12,6 @@ import { usePath } from '../lib/router';
 import { matchRoute } from '../lib/routes';
 import { useFleetStore } from '../stores/fleet';
 import { getSessionStore, type SessionStore } from '../stores/session';
-
-/** The width at which a skin places the inspector as a column of its own (spec §5.3, Inspector rows). */
-export const INSPECTOR_QUERY = '(min-width: 1600px)';
 
 export interface InspectorSession {
   readonly id: string;

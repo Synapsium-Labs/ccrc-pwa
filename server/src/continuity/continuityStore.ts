@@ -1,6 +1,6 @@
 // L3 adapter: the start report's table and the generations' (Overlord spec §3.3.11, H12, W1a), the card's and the notes'
 // (§3.3.3, §3.3.2; each its own section below), and the probes' (§3.3.5, the last section). `continuity_starts` has one writer, `insertStart`, and its reads:
-// `startsSince` (the generations lane's), `startsOf`, and the act-key claim's `newestMintedStartOf` and `startByNonce`; `continuity_generations` and `continuity_cursor` are written only through the
+// `startsSince` (the generations lane's), `anyStart` (the first-run panel's), `startsOf`, and the act-key claim's `newestMintedStartOf` and `startByNonce`; `continuity_generations` and `continuity_cursor` are written only through the
 // generation functions below, by the generations lane. `CoordStore` keeps one-line delegates of the same names. Nothing
 // here decides: the door (`routes.ts`) validates, the lane's deciders decide, and this file records and measures.
 // The renewal readings' section (W1, PR A) reads the closed-book spot probes by class and keeps the daily backstop's row,
@@ -21,8 +21,9 @@ import type { Observed } from '../time/observed.js';
 import { isTickMailSubject } from '../coord/ledgersMail.js';
 import { isDigestCorrectionSubject } from '../coord/digest.js';
 import { isRulingSource, type Checkpoint, type CheckpointHandover, type CheckpointNote, type Ruling } from './checkpoint.js';
-import type { GenView } from './generationMachine.js';
+import { provesConversation, type GenView } from './generationMachine.js';
 import { tx } from '../coord/tx.js';
+import type { GenerationLineage, IncarnationLineage, IncarnationRead, RegistryRowRead, RowConversations } from '../coord/incarnationRebindPolicy.js';
 import { stampSequenceInTx } from '../coord/overlordSequenceStore.js';
 import type { SpotProbe } from './probes.js';
 import { isBackstopHour, isBackstopZone, type BackstopRead } from '../../../shared/renewal-readings.js';
@@ -141,6 +142,15 @@ export function startsSince(db: DatabaseSync, sinceId: number, limit = -1): Star
     ).all(sinceId, limit) as unknown as (Omit<StartRow, 'source'> & { source: string })[];
     // The table has no CHECK, so a word a newer build wrote reads through the same rule as the writer (review 1911, F10).
     return { ok: true, rows: rows.map((r) => ({ ...r, source: startSourceOf(r.source) })) };
+  } catch (e) {
+    return { ok: false, detail: `continuity_starts read failed: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** Whether any start was ever recorded (the first-run panel's "a session has run"); a failed read is `ok: false`, never `any: false`. */
+export function anyStart(db: DatabaseSync): { ok: true; any: boolean } | { ok: false; detail: string } {
+  try {
+    return { ok: true, any: stmt(db, 'SELECT 1 FROM continuity_starts LIMIT 1').get() !== undefined };
   } catch (e) {
     return { ok: false, detail: `continuity_starts read failed: ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -456,6 +466,119 @@ export function generationsOf(db: DatabaseSync, identity: string): { ok: true; r
   }
 }
 
+/** The lineage the go-live rebind asks (`incarnationRebindPolicy.ts`, proof `proven-generation`; D-9495, review A1): the
+ *  generation's conversation (its start's uuid); whether that conversation read its card by its own uuid at or after its own
+ *  start (`ownRead`, `READ_OWN_CARD_SQL`, the same match that makes an earlier conversation proven); its row incarnation; and
+ *  the conversations of the EARLIER generations of the same identity, session id AND row incarnation, so a recreated workspace
+ *  under a reused id (another incarnation) has no lineage here. Which start began the generation is not asked (#4542's
+ *  consolidation): a renewal, a /clear, a crash respawn, a swap and a wake are proven alike. A null incarnation reads an empty
+ *  `earlier` (it is no lineage). Read inside the caller's transaction. A row or start that cannot be read is `unreadable`,
+ *  never an empty lineage; `sessionId` is null only when the row itself cannot be read. */
+export function generationLineageOf(db: DatabaseSync, id: number):
+  { readonly sessionId: string | null; readonly n: number | null; readonly lineage: GenerationLineage } {
+  const g = stmt(db, 'SELECT g.identity AS identity, g.sessionId AS sessionId, g.term AS term, g.n AS n, g.rowIncarnation AS inc, '
+    + `s.uuid AS uuid, ${READ_OWN_CARD_SQL} AS readOwn FROM continuity_generations g LEFT JOIN continuity_starts s ON s.id = g.startId WHERE g.id = ?`)
+    .get(id) as Record<string, unknown> | undefined;
+  if (g === undefined) return { sessionId: null, n: null, lineage: { kind: 'unreadable', detail: `no generation ${id}` } };
+  const { identity, sessionId, term, n, inc, uuid, readOwn } = g;
+  const session = typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : null;
+  if (typeof identity !== 'string' || session === null || typeof term !== 'number' || typeof n !== 'number'
+    || typeof uuid !== 'string' || uuid === '' || (inc !== null && typeof inc !== 'string')) {
+    return { sessionId: session, n: typeof n === 'number' ? n : null,
+      lineage: { kind: 'unreadable', detail: `continuity_generations row ${id}: its session, conversation or incarnation cannot be read` } };
+  }
+  const incarnation = typeof inc === 'string' && inc !== '' ? inc : null;
+  const rows: RowConversations = incarnation === null ? { proven: [], unproven: [], otherRows: [] }
+    : conversationsByRow(db, identity, session, incarnation, id);
+  const notThis = (u: string): boolean => u !== uuid;
+  return { sessionId: session, n,
+    lineage: { kind: 'read', conversation: uuid, ownRead: readOwn === 1, incarnation, earlier: rows.proven.filter(notThis),
+      unproven: rows.unproven.filter(notThis), otherRows: rows.otherRows.filter(notThis) } };
+}
+
+/** THE proof of a conversation (D-9495, reviews F1 and G1), over a start row aliased `s`: a card read by the start's own uuid,
+ *  in its session, at or after the start was received. One text, so the generation that went live and its earlier
+ *  conversations are proven by the same match (1 or 0; 0 for a start that cannot be joined). */
+const READ_OWN_CARD_SQL = 'EXISTS (SELECT 1 FROM continuity_card_reads r WHERE r.sessionId = s.sessionId AND r.uuid = s.uuid AND r.at >= s.receivedAt)';
+
+/** THE same-incarnation filter of the rebind (D-9495): the conversations of one session's generations, minted before generation
+ *  `beforeId` when it is given, sorted by what they prove. Go-live's lineage and the tick's both read it, so a conversation of
+ *  another row is never proven here.
+ *  - `proven`: a generation of the same registry row incarnation whose OWN start has a card read by its own uuid at or after
+ *    that start (`cardReadOfStart`'s match), and that no generation of another row ever recorded. A start report is stored as
+ *    sent, so a minted generation alone proves nothing about its conversation (review F1); the card read is the conversation's
+ *    own act. Whether the row was marked `proven` is not asked (review G1): a degrade writes `proven` false for a generation
+ *    that read its card and passed (`degrade`, after its host ended), and `clearShadowWalk` writes it true with no read at
+ *    all, so the flag says nothing about the conversation.
+ *  - `unproven`: a conversation of the same row with no such read (a walk cleared from shadow, a generation minted before the
+ *    lane went live, a renewal that degraded before its card was read), and that no other row recorded. It is never moved;
+ *    go-live makes it visible (G1 (b)).
+ *  - `otherRows`: a conversation that any generation of this session under another row incarnation ever recorded, whenever it
+ *    was minted (the session id was reused). OTHER-ROW WINS (the security ruling of review round 4): a start report can name
+ *    any incarnation, so a start planted under this row with that conversation, and a card read by it after the planted
+ *    start, never make it this row's.
+ *  A conversation of a generation that recorded no incarnation is in none of the three. */
+function conversationsByRow(db: DatabaseSync, identity: string, session: string, incarnation: string, beforeId: number | null): RowConversations {
+  const rows = stmt(db, `SELECT g.id AS id, s.uuid AS uuid, g.rowIncarnation AS inc, ${READ_OWN_CARD_SQL} AS readOwn `
+    + 'FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId WHERE g.identity = ? AND g.sessionId = ? ORDER BY g.id')
+    .all(identity, session) as { id: unknown; uuid: unknown; inc: unknown; readOwn: unknown }[];
+  const before = beforeId ?? Number.MAX_SAFE_INTEGER;
+  const proven = new Set<string>();
+  const same = new Set<string>();
+  const other = new Set<string>();
+  for (const r of rows) {
+    if (typeof r.uuid !== 'string' || r.uuid === '' || typeof r.inc !== 'string' || r.inc === '') continue;
+    if (r.inc !== incarnation) other.add(r.uuid);
+    else if (typeof r.id !== 'number' || r.id >= before) continue;
+    else if (r.readOwn === 1) proven.add(r.uuid);
+    else same.add(r.uuid);
+  }
+  const notOther = (u: string): boolean => !other.has(u);
+  return { proven: [...proven].filter(notOther), unproven: [...same].filter((u) => !proven.has(u) && notOther(u)), otherRows: [...other] };
+}
+
+/** The registry row a session holds NOW, as the go-live rebind's stranding reads it (D-9495, the security review's ruling):
+ *  the row's current incarnation, as the registry read it (`IncarnationRead`; `absent`, a row that records none, reads null),
+ *  and the conversations that generations of the session under any OTHER incarnation recorded. A generation that recorded no
+ *  incarnation is of no row here. Read by the registry's incarnation, never the generation's, so a generation that recorded
+ *  none, or one whose lineage cannot be read, still never strands another row's binding. `unmeasured` when the incarnation
+ *  was not measured or the read fails. */
+export function registryRowOfSession(db: DatabaseSync, session: string, current: IncarnationRead): RegistryRowRead {
+  if (current.kind === 'unmeasured') return { kind: 'unmeasured', detail: current.detail };
+  const incarnation = current.kind === 'measured' ? current.incarnation : null;
+  try {
+    const rows = stmt(db, 'SELECT DISTINCT s.uuid AS uuid, g.rowIncarnation AS inc FROM continuity_generations g '
+      + 'JOIN continuity_starts s ON s.id = g.startId WHERE g.sessionId = ?').all(session) as { uuid: unknown; inc: unknown }[];
+    const other = new Set<string>();
+    for (const r of rows) {
+      if (typeof r.uuid !== 'string' || r.uuid === '' || typeof r.inc !== 'string' || r.inc === '') continue;
+      if (r.inc !== incarnation) other.add(r.uuid);
+    }
+    return { kind: 'measured', incarnation, otherRows: [...other] };
+  } catch (e) {
+    return { kind: 'unmeasured', detail: `${session}'s recorded conversations could not be read: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** The lineage of a session's generation `n` (D-9495, reviews A3 and R1), the generation a degraded renewal's item is about: its
+ *  row incarnation and the session's conversations sorted by row (`conversationsByRow`: proven, unproven, other rows).
+ *  `absent` when the generation recorded no incarnation; `unmeasured` when no generation, or more than one incarnation,
+ *  answers, or the read fails. */
+export function incarnationLineageOf(db: DatabaseSync, sessionId: string, n: number): IncarnationLineage {
+  try {
+    const rows = stmt(db, 'SELECT DISTINCT rowIncarnation AS inc FROM continuity_generations WHERE identity = ? AND sessionId = ? AND n = ?')
+      .all(sessionId, sessionId, n) as { inc: unknown }[];
+    if (rows.length !== 1) return { kind: 'unmeasured', detail: `${rows.length} generations ${n} of ${sessionId} answer` };
+    const inc = rows[0]!.inc;
+    if (inc === null || inc === '') return { kind: 'absent' };
+    if (typeof inc !== 'string') return { kind: 'unmeasured', detail: 'its incarnation is not text' };
+    const sorted = conversationsByRow(db, sessionId, sessionId, inc, null);
+    return { kind: 'measured', incarnation: inc, conversations: sorted.proven, unproven: sorted.unproven, otherRows: sorted.otherRows };
+  } catch (e) {
+    return { kind: 'unmeasured', detail: `the generations could not be read: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
 /** How many generations of `identity` were minted (started) at or after `sinceMs` whose predecessor in the same term ended with
  *  an outcome `RESTART_OUTCOME_MAP` names `restart` (the readiness plan's question 3). Completed restarts only:
  *  the one in progress is the decider's. A predecessor whose outcome is missing or a word this build does not know is
@@ -595,9 +718,11 @@ export type StepResult = { changed: true } | { changed: false; why?: 'stamp-refu
  *  Entering a state with a deadline sets that column's deadline from `STATE_DEADLINE_S`; staying in a state leaves it
  *  as it was (ruling I2: no function takes a new deadline for a state the row is already in); entering `active` or
  *  `degraded` clears it and ends the walk. A step never ends a generation: only a mint does, so `ended` is refused.
- *  `card`, when given (a `card-read` step), records the card hash and snapshot the generation read, in the same write. */
+ *  `card`, when given (a `card-read` step), records the card hash and snapshot the generation read, in the same write.
+ *  `onProven`, when given, runs inside the step's transaction after a live step `provesConversation` (L1); a throw from it
+ *  rolls the step back, so it answers its refusals as values. */
 export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, next: GenView, live: boolean, now: number,
-  card: { readonly hash: string; readonly snapshotId: string } | null = null): StepResult {
+  card: { readonly hash: string; readonly snapshotId: string } | null = null, onProven: (() => void) | null = null): StepResult {
   if (next.state === 'ended' || !GENERATION_STATES.includes(next.state)) return { changed: false };
   const mode: WalkMode = expect.walk ?? (live ? 'live' : 'shadow');
   const current = mode === 'live' ? expect.state : (expect.shadowState ?? expect.state);
@@ -619,10 +744,16 @@ export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, 
         + `probeRounds = ?, hostEnded = ?, attempts = ?${entering ? ', enteredAt = ?' : ''}${deadlineSet}${cardSet} WHERE ${CAS}`)
         .run(...args, ...casArgs(id, expect)));
       if (w.changed && mode === 'live' && entering) stampGeneration(db, id, next.state, now);
+      // A live step that proves the generation's conversation runs `onProven` LAST, in this transaction (the caller's rebind of
+      // the session's programme, D-9495), so the binding moves with the go-live or not at all.
+      if (w.changed && mode === 'live' && onProven !== null && provesConversation(current, next.state)) onProven();
       return w.changed ? { changed: true } : { changed: false };
     });
   } catch (e) {
-    return e instanceof StampRefused ? { changed: false, why: 'stamp-refused' } : { changed: false };
+    if (e instanceof StampRefused) return { changed: false, why: 'stamp-refused' };
+    // Anything else (a throw from `onProven`'s rebind, or the write itself) rolled the step back: say so, never silently.
+    console.warn(`ccrc-server: continuity: generation ${id}'s step to ${next.state} was rolled back: ${e instanceof Error ? e.message : String(e)}`);
+    return { changed: false };
   }
 }
 
@@ -1130,13 +1261,18 @@ export function noteById(db: DatabaseSync, id: number): NoteByIdRead {
 export interface HandoverRow { readonly generationId: number; readonly n: number; readonly note: HandoverNote; readonly dropped: number; readonly at: number }
 export type HandoverRead = { ok: true; handover: HandoverRow | null } | { ok: false; detail: string };
 
-/** The note door's handover writer: one row per generation. A second answers `fresh: false` and the first stands, and
- *  `dropped` is always the STORED row's count, never the refused attempt's (review 2039, F6). */
-export function putHandover(db: DatabaseSync, h: { generationId: number; note: HandoverNote; dropped: number; at: number }):
+/** The note door's handover writer: one row per generation, and one note per walk. A note stored before `since` (the
+ *  generation's current entry into `checkpointed`) belongs to an earlier walk, which the walk can never take
+ *  (`handoverSince`), so a new note replaces it and answers `fresh: true` (wave 357, fix F: once a walk stored a note and then
+ *  failed, every later walk on the generation waited for a note the door kept refusing). A second note within the same walk
+ *  answers `fresh: false` and the first stands, and `dropped` is always the STORED row's count, never the refused attempt's
+ *  (review 2039, F6). */
+export function putHandover(db: DatabaseSync, h: { generationId: number; note: HandoverNote; dropped: number; at: number; since: number }):
   { ok: true; fresh: boolean; dropped: number } | { ok: false } {
   try {
-    const res = stmt(db, 'INSERT INTO continuity_handovers (generationId, note, dropped, at) VALUES (?, ?, ?, ?) ON CONFLICT (generationId) DO NOTHING')
-      .run(h.generationId, JSON.stringify(h.note), h.dropped, h.at);
+    const res = stmt(db, 'INSERT INTO continuity_handovers (generationId, note, dropped, at) VALUES (?, ?, ?, ?) ON CONFLICT (generationId) '
+      + 'DO UPDATE SET note = excluded.note, dropped = excluded.dropped, at = excluded.at WHERE continuity_handovers.at < ?')
+      .run(h.generationId, JSON.stringify(h.note), h.dropped, h.at, h.since);
     if (Number(res.changes) === 1) return { ok: true, fresh: true, dropped: h.dropped };
     const held = stmt(db, 'SELECT dropped FROM continuity_handovers WHERE generationId = ?').get(h.generationId) as { dropped?: unknown } | undefined;
     const dropped = intOrNull(held?.dropped);
@@ -1365,6 +1501,21 @@ export function answerRenewCall(db: DatabaseSync, k: RenewCallKey, answer: strin
     return { ok: true, recorded: Number(res.changes) === 1 };
   } catch {
     return { ok: false };
+  }
+}
+
+/** The generation's newest renewal episode before `episode` (the time an earlier walk entered `clearing`), or null when no
+ *  earlier walk claimed a call: where the walk the seal serves can have begun at the earliest (wave 357 fix round 1, F2). */
+export type RenewEpisodeRead = { ok: true; episode: number | null } | { ok: false; detail: string };
+export function renewEpisodeBefore(db: DatabaseSync, generationId: number, episode: number): RenewEpisodeRead {
+  try {
+    const row = stmt(db, 'SELECT MAX(episode) AS episode FROM continuity_renew_calls WHERE generationId = ? AND episode < ?')
+      .get(generationId, episode) as { episode?: unknown } | undefined;
+    if (row === undefined || row.episode === null || row.episode === undefined) return { ok: true, episode: null };
+    const ep = intOrNull(row.episode);
+    return ep === null ? { ok: false, detail: `continuity_renew_calls episode ${String(row.episode)} does not read` } : { ok: true, episode: ep };
+  } catch (e) {
+    return { ok: false, detail: `continuity_renew_calls read failed: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 

@@ -89,6 +89,10 @@ export const ROUTES: readonly Route[] = [
   // composed from. Not `top` and not under Settings' path, so "Go to" offers no row for it: its door is Settings' index row, a
   // diagnostic-style link beside Reader lab's (no counted section), and the page itself says where Back goes.
   { id: 'kit', pattern: /^\/kit\/?$/, title: 'Kit', top: false, path: '/kit' },
+  // The first-run steps (effortless install wave 10): sign in to Claude, add a project, start a session. Not `top`: a page
+  // reached from the Fleet's empty state and the console's help, so "Go to" offers no row for it; it stays reachable after
+  // a session has run.
+  { id: 'setup', pattern: /^\/setup\/?$/, title: 'Set up this box', top: false, path: '/setup' },
   // Any other id under Settings (D-5504): still Settings, which says "That section does not exist." above its index,
   // never the fallback, except a malformed escape (`/settings/%zz`), which is outside the table (`matchRoute`). No path, so
   // "Go to" leaves it out.

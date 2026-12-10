@@ -1,0 +1,141 @@
+<!doctype html>
+<!--
+  Lab row IP-L2 of the interactive-pages lab (protocol.md, next to this file), the libraries page.
+  What it shows: three drawings made by three listed libraries, each written into the table below as seen: a three.js scene drawn
+  with WebGL (non-background pixels read back), a Chart.js bar chart (painted canvas pixels) and a Mermaid flowchart rendered to SVG
+  (its node count). The last row says "done" once all three have settled; each has its own bounded wait.
+  Opened from disk or from any web server it runs the same, fetching the libraries from the CDN. Inside the console the same
+  addresses are answered from the console's own copy of the same files.
+  Outside addresses it names, and only these: three.js 0.185.1, Chart.js 4.6.1 and Mermaid 12.1.0 on cdn.jsdelivr.net.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Libraries lab (IP-L2)</title>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js" } }</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1rem auto; max-width: 62rem; padding: 0 1rem; color: #1b1f24; background: #fff; }
+  h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
+  p { margin: .4rem 0; }
+  .drawings { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; margin: .8rem 0; }
+  .drawings > div { border: 1px solid #c6ccd3; padding: .4rem; }
+  #flow svg { max-width: 22rem; height: auto; }
+  table { border-collapse: collapse; width: 100%; margin-top: .8rem; }
+  th, td { border: 1px solid #c6ccd3; padding: .3rem .5rem; text-align: left; vertical-align: top; }
+  th { width: 38%; font-weight: 600; background: #f3f5f7; }
+  td { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Libraries lab (IP-L2)</h1>
+<p>Three drawings, each by a listed library: a three.js scene, a Chart.js bar chart and a Mermaid flowchart. Wait until the last
+  row says <code>done</code>.</p>
+<div class="drawings">
+  <div id="scene"></div>
+  <div><canvas id="chart" width="300" height="200"></canvas></div>
+  <div id="flow"></div>
+</div>
+<table id="results"><tbody></tbody></table>
+
+<script>
+// The table's one writer. The three drawings below are separate scripts, each reporting here when it settles, so one that
+// cannot load does not take the others with it.
+window.__lab = (function () {
+  var tbody = document.querySelector('#results tbody');
+  var names = ['three.js scene (WebGL, pixels read back)', 'Chart.js bar chart (canvas pixels)', 'Mermaid flowchart (SVG nodes)'];
+  var cells = names.map(function (n) {
+    var tr = document.createElement('tr');
+    var th = document.createElement('th');
+    var td = document.createElement('td');
+    th.textContent = n;
+    td.textContent = 'waiting';
+    tr.append(th, td);
+    tbody.append(tr);
+    return td;
+  });
+  var settled = [false, false, false];
+  var lastError = '';
+  addEventListener('error', function (e) { lastError = e.message || 'an error'; });
+  var finishIfAll = function () {
+    if (!settled.every(Boolean)) return;
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<th>state</th><td>done</td>';
+    tbody.append(tr);
+  };
+  var report = function (i, text) {
+    if (settled[i]) return;
+    settled[i] = true;
+    cells[i].textContent = text;
+    finishIfAll();
+  };
+  // Each drawing has 30 seconds; one that has not answered then is written as such, with the last script error seen.
+  setTimeout(function () {
+    settled.forEach(function (s, i) {
+      if (!s) report(i, 'no answer within 30 s' + (lastError ? ' (last script error: ' + String(lastError).slice(0, 100) + ')' : ''));
+    });
+  }, 30000);
+  return { report: report };
+})();
+</script>
+
+<script type="module">
+  import * as THREE from 'three';
+  try {
+    var W = 200, H = 150;
+    var renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
+    renderer.setSize(W, H);
+    renderer.setClearColor(0x102030);
+    document.getElementById('scene').append(renderer.domElement);
+    var scene = new THREE.Scene();
+    var camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 100);
+    camera.position.set(1.6, 1.4, 2.4);
+    camera.lookAt(0, 0, 0);
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xff7a1a })));
+    renderer.render(scene, camera);
+    var gl = renderer.getContext();
+    var px = new Uint8Array(W * H * 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    var bg = [0x10, 0x20, 0x30];
+    var n = 0;
+    for (var i = 0; i < px.length; i += 4) {
+      if (Math.abs(px[i] - bg[0]) > 4 || Math.abs(px[i + 1] - bg[1]) > 4 || Math.abs(px[i + 2] - bg[2]) > 4) n += 1;
+    }
+    window.__lab.report(0, n > 0 ? 'drawn: ' + n + ' non-background pixels of ' + (W * H) + ' (three.js r' + THREE.REVISION + ')' : 'nothing drawn: 0 non-background pixels of ' + (W * H));
+  } catch (e) {
+    window.__lab.report(0, 'failed: ' + ((e && e.name) || 'error') + (e && e.message ? ' (' + String(e.message).slice(0, 110) + ')' : ''));
+  }
+</script>
+
+<script>
+  addEventListener('load', function () {
+    try {
+      if (typeof Chart === 'undefined') { window.__lab.report(1, 'Chart.js did not load (no Chart global)'); return; }
+      var c = document.getElementById('chart');
+      new Chart(c, { type: 'bar', options: { animation: false, responsive: false },
+        data: { labels: ['a', 'b', 'c', 'd'], datasets: [{ label: 'n', data: [3, 7, 5, 9], backgroundColor: '#2f6f9f' }] } });
+      var d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      var n = 0;
+      for (var i = 3; i < d.length; i += 4) if (d[i] !== 0) n += 1;
+      window.__lab.report(1, n > 0 ? 'drawn: ' + n + ' painted pixels of ' + (c.width * c.height) + ' (Chart.js ' + Chart.version + ')' : 'nothing drawn: 0 painted pixels');
+    } catch (e) {
+      window.__lab.report(1, 'failed: ' + ((e && e.name) || 'error') + (e && e.message ? ' (' + String(e.message).slice(0, 110) + ')' : ''));
+    }
+  });
+</script>
+
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.min.mjs';
+  try {
+    mermaid.initialize({ startOnLoad: false });
+    var out = await mermaid.render('lab-flow', 'flowchart TD\n  A[Start] --> B{Choose}\n  B --> C[Left]\n  B --> D[Right]');
+    var host = document.getElementById('flow');
+    host.innerHTML = out.svg;
+    var nodes = host.querySelectorAll('svg .node').length;
+    window.__lab.report(2, nodes > 0 ? 'drawn: ' + nodes + ' nodes in the SVG' : 'nothing drawn: no node in the SVG');
+  } catch (e) {
+    window.__lab.report(2, 'failed: ' + ((e && e.name) || 'error') + (e && e.message ? ' (' + String(e.message).slice(0, 110) + ')' : ''));
+  }
+</script>
+</body>
+</html>

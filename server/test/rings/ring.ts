@@ -44,6 +44,7 @@ const BUILTINS: ReadonlySet<string> = new Set(builtinModules.filter((m) => !m.st
 export const DOCS_RING_ROLES: Readonly<Record<string, Ring>> = {
   'policy.ts': 'L1', 'ports.ts': 'L2', 'ccdsource.ts': 'L3',
   'routes.ts': 'L4', 'hooks.ts': 'L4', 'lane.ts': 'L4', 'cache.ts': 'L4',
+  'ledgerScan.ts': 'L1', 'programmeSet.ts': 'L1',
 };
 
 /** True when an edge binds no value: `import type`, `export type … from`, a type query, or an `import`/`export …

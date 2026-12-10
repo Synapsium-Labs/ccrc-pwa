@@ -10,7 +10,8 @@
 // console routes (`routedHref`, which asks `matchRoute` of the path as the browser resolves it, dot-segments and `%2e` ones too:
 // review 1466 F8),
 // and a repository document path in one of the Docs reader's four sections, which becomes the Docs reader address in the
-// programme's home project (D28). Everything else stays text: `http:`, `javascript:`, `data:`, `vbscript:`, `mailto:`, a path
+// programme's home project (D28), at a branch when a `?ref=<branch>` follows the path (overlord wave 304, `docPathHref`). Everything
+// else stays text: `http:`, `javascript:`, `data:`, `vbscript:`, `mailto:`, a path
 // the console does not route, a protocol-relative `//host`, a path inside another word or address (review 1466 F7), a document
 // path with a `..` step or with no home project to open it in, and an `https` address that links a document outside the Docs
 // reader (D28). The candidates, their trim and that last decision are shared/ledgers.ts's (`linkCandidates`, `trimLinkTail`,
@@ -25,7 +26,7 @@
 // in the text between the other links only, so a number inside an address is never one.
 import type { RunSummary } from '../../../shared/api';
 import { isSpecPath, linkCandidates, linksDocumentOutside, type GoalsView } from '../../../shared/ledgers';
-import { docHref } from '../docs/docsLinks';
+import { docHref, sessionBranchRef } from '../docs/docsLinks';
 import { runHomeProject } from '../fleet/runWords';
 import { routedHref } from '../lib/routes';
 import { isGoalsFor } from './waitingView';
@@ -57,6 +58,32 @@ export function programmeSpecHref(slug: string, goals: readonly unknown[], runs:
   return specHref(entry === undefined ? null : (entry as GoalsView).specPath, homeProjectOf(slug, runs));
 }
 
+/** The pinned spec's Docs address at one goal (desktop polish wave 233; spec 2026-11-29 §2.8): `specAddress` (from
+ *  `programmeSpecHref`) with the epic's key as its fragment, encoded once, which the reader frame scrolls to and marks where the
+ *  spec carries `<!-- id:<key> -->`, and otherwise opens at the top. Null without a spec address: the goal row is then text. */
+export function goalHref(specAddress: string | null, epicKey: string): string | null {
+  return specAddress === null ? null : `${specAddress}#${encodeURIComponent(epicKey)}`;
+}
+
+/** What follows a document path to name the branch it lives on (overlord wave 304, item-doc-link-ref). */
+const DOC_REF_QUERY = '?ref=';
+
+/** The Docs reader address of a document path in item text, or null when it stays text. `docs/…/x.md?ref=<branch>` names a
+ *  document that lives only on a branch, and opens at that branch when the branch is a bare ref. `sessionBranchRef`, the bare
+ *  grammar that chat and a session's Docs links already share, is the one reader of `?ref=` in item text; it is a subset of
+ *  what the Docs reader's own page address admits, which also takes a qualified ref (`refs/heads/…`, `refs/remotes/…`,
+ *  `refs/tags/…`). Here a qualified ref, and any other ref outside the bare grammar (`HEAD`, a `..`, an `&` or `#`, none at
+ *  all), opens the path at the default branch, never a broken address (review 4747 F1). The bare grammar cannot tell a branch
+ *  from a tag or a sha, nor a local `origin/…` branch from the remote's: those open at that name, and the Docs reader answers
+ *  one it cannot find on its own page. The path ends at the FIRST `?ref=`, wherever it stands, and everything after it is the
+ *  ref, so a second `?ref=` makes the ref fail the grammar and opens the path at the default branch. A path with no `?ref=` is
+ *  read whole, as before. */
+function docPathHref(text: string, homeProject: string | null): string | null {
+  const q = text.indexOf(DOC_REF_QUERY);
+  if (q === -1) return docHref(text, homeProject);
+  return docHref(text.slice(0, q), homeProject, sessionBranchRef(text.slice(q + DOC_REF_QUERY.length)));
+}
+
 /** The link a candidate is, or null when it stays text. */
 function linkOf(text: string, homeProject: string | null): LinkRun | null {
   if (/^https:\/\//i.test(text)) {
@@ -71,7 +98,7 @@ function linkOf(text: string, homeProject: string | null): LinkRun | null {
     return { kind: 'link', text, href: url.href, external: true };
   }
   if (text.startsWith('docs/')) {
-    const href = docHref(text, homeProject);
+    const href = docPathHref(text, homeProject);
     return href === null ? null : { kind: 'link', text, href, external: false };
   }
   const href = routedHref(text);

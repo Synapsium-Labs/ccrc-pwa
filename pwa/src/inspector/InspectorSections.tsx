@@ -1,20 +1,20 @@
 // The inspector's shared sections (W2 Task S8, D-5474; spec §5.1 and §5.3, Inspector). Shared, and tested once
 // (`inspector.test.tsx`): each reads the open session through `useInspectorSession()` and renders nothing off a session
-// route, so either skin places them in its inspector slot without handing them a value. Each skin places them by width
-// (Refined: a 320 rail at >=1600; Instrument: S12). Version and cost join in S16 (D-5104) as `FactsSection`.
-// A section with nothing to show renders nothing (desktop polish T3d, D-6334), so with no content the rail holds
-// History alone.
+// route, so whatever places them hands them no value. The session overview card places them in the session pane in both
+// skins (`OverviewSections`); the inspector rail and the frame's slot that placed them first are gone (wave F). A section
+// with nothing to show renders nothing (desktop polish T3d, D-6334). `InspectorSections` below draws every section in the
+// rail's old order; only suites call it now, and it stays until a later wave decides its future. Routing and Lane are no
+// sections since desktop polish wave 231 (spec 2026-11-29 §2.8): the Session section's chips and lane meter hold them. The PR
+// section went in wave 232 (spec §2.8): the card's Landing section shows where a session's PR stands, and the command
+// palette's "Open the pull request" opens the PR sheet.
 import type { ReactNode } from 'react';
 import { HelpersSection } from './HelpersSection';
 import { HistorySection } from './HistorySection';
-import { LaneSection } from './LaneSection';
 import { MailSection } from './MailSection';
-import { PrSection } from './PrSection';
-import { RoutingSection } from './RoutingSection';
 import { TasksSection } from './TasksSection';
 import './inspector.css';
 
-export { HelpersSection, HistorySection, LaneSection, MailSection, PrSection, RoutingSection, TasksSection };
+export { HelpersSection, HistorySection, MailSection, TasksSection };
 
 /** Every section, in the spec's order. */
 export function InspectorSections(): ReactNode {
@@ -23,9 +23,6 @@ export function InspectorSections(): ReactNode {
       <TasksSection />
       <MailSection />
       <HelpersSection />
-      <PrSection />
-      <RoutingSection />
-      <LaneSection />
       <HistorySection />
     </>
   );
