@@ -303,10 +303,13 @@ describe("step 11 quotes what the exposure doctor checks actually print", () => 
   it("the cert PASS line matches _check_cert's template, with the worked host and SOME day count", () => {
     // The template, pinned in the source it is printed from… ($addr since the
     // probe walks the box's addresses — loopback is candidate ONE, so the
-    // worked line below is what the typical all-interfaces Caddy prints.)
+    // worked line below is what the typical all-interfaces Caddy prints. $shost is
+    // the host as the check's one printer shows it: the host itself, or words in
+    // its place when it has a credential's shape, which the worked host has not.)
     expect(doctorChecksSrc).toMatch(
-      /_dr_pass cert "\$addr:443 serves a certificate for \$host, valid another \$days days"/,
+      /_dr_pass cert "\$addr:443 serves a certificate for \$shost, valid another \$days days"/,
     );
+    expect(doctorChecksSrc).toMatch(/local shost; shost="\$\(_dr_host_shown "\$host" CCRC_ORIGIN\)"/);
     // …and the runbook's quoted line is that template with the worked host and
     // worked address substituted and a day count (the parts the runbook's own
     // prose says vary box to box).
