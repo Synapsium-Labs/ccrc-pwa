@@ -94,7 +94,9 @@ export type SheetProps = SheetBaseProps & (
          *  `'caller'`: the arm draws no visible bar and no control of its own, so the caller draws Expand or Collapse (from
          *  `stop`, `restAllowed` and `onStop`) and Close in its own first row; the title stays the dialog's name, visually
          *  hidden; and the handle loses the panel's top padding and its own margin under it, keeping its 44 px hit area and
-         *  its third of the width. `labels` are then the caller's to use. */
+         *  its third of the width. `labels` are then the caller's to use. With `'caller'` the panel also provides the body's
+         *  height at the rest stop as `--sheet-rest-body` (`STOPS_REST_BODY`), at both stops, so a caller sizes a part of its
+         *  body by the one rest height the arm computes, keyboard inset included (native Docs reader wave 122). */
         readonly bar?: 'sheet' | 'caller';
       };
       full?: never;
@@ -613,6 +615,8 @@ function PlainSheet({
 /** The rest stop's share of the visible height (spec §5.2): 66 %, rounded to a whole px, of the window's height less the
  *  keyboard's inset. Exported, the one definition: a caller that asks whether rest is too short reads it from here. */
 export const SHEET_REST_SHARE = 0.66;
+/** The custom property a stops panel with the caller's bar provides: its body's height at the rest stop (see `bar`). */
+const STOPS_REST_BODY = '--sheet-rest-body';
 /** A gesture that moved at most this many px (vertically, at its farthest) is still a tap; past it the click that follows
  *  a mouse drag is the drag's end. */
 const TAP_MOVE_PX = 10;
@@ -682,9 +686,12 @@ function StopsSheet({
       visual?.removeEventListener('resize', read);
     };
   }, [open]);
-  const height = stop === 'rest'
-    ? `${Math.round(SHEET_REST_SHARE * (windowHeight - keyboardInset))}px`
-    : `calc(100dvh - var(--safe-top) - var(--sp-6) - ${keyboardInset}px)`;
+  const restPx = Math.round(SHEET_REST_SHARE * (windowHeight - keyboardInset));
+  const height = stop === 'rest' ? `${restPx}px` : `calc(100dvh - var(--safe-top) - var(--sp-6) - ${keyboardInset}px)`;
+  // THE REST BODY'S HEIGHT, provided once (native Docs reader wave 122): with the caller's bar the body starts directly under the
+  // handle (`h-tap`), and the panel pads only its bottom (`--safe-bottom`), so at rest the body is the rest height less those two.
+  // Under the arm's own bar the bar's height is its words', which this cannot know, so it is provided with the caller's bar only.
+  const restBody = callerBar ? { [STOPS_REST_BODY]: `calc(${restPx}px - var(--tap-min) - var(--safe-bottom, 0px))` } : {};
 
   // One gesture on the handle at a time: where it began and how far it strayed, and the farthest of the last one for the
   // click that may follow it.
@@ -770,7 +777,7 @@ function StopsSheet({
           data-sheet-stops=""
           data-stop={stop}
           // The height and the bottom are the panel's own, never a transform (vaul owns the transform).
-          style={{ height, bottom: `${keyboardInset}px` }}
+          style={{ height, bottom: `${keyboardInset}px`, ...restBody }}
           className={cn(
             'sheet-panel fixed inset-x-0 bottom-0 z-sheet flex flex-col outline-none!',
             VAUL_MOTION,

@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { PANE_BUILT_INS, SIZED_KEYS, SLICE_BUILT_INS, deriveSizing, sizedEnvText } from '../../shared/sizing.mjs';
+import { PANE_BUILT_INS, SIZED_KEYS, SLICE_BUILT_INS, TEST_BUILT_INS, deriveSizing, sizedEnvText } from '../../shared/sizing.mjs';
 import type { Sizing, SizingMachine } from '../../shared/sizing.mjs';
 
 const GIB = 2 ** 30;
@@ -25,29 +25,45 @@ const valuesOf = (s: Measured): (string | null)[] => SIZED_KEYS.map((k) => s.val
 
 const ROWS: [string, number, number, number, 'linux' | 'darwin', (string | null)[]][] = [
   // A slice under 3 GiB stays unsized (and its swap with it); a pane key below its built-in stays unsized.
-  ['4 GiB', 4, 2, 0, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
-  ['16 GiB', 16, 4, 4, 'linux', ['14G', null, null, null, null, '1', '1', '1', '1']],
-  ['64 GiB', 64, 16, 8, 'linux', ['56G', '8G', null, null, '2G', '2', '4', '4', '5']],
-  ['128 GiB', 128, 32, 8, 'linux', ['112G', '8G', '8G', '12G', '2G', '4', '8', '8', '10']],
-  ['large box', 125, 16, 8, 'linux', ['109G', '8G', '8G', '12G', '2G', '2', '4', '4', '5']],
-  ['Mac 16 GiB', 16, 8, 0, 'darwin', [null, null, null, null, null, '1', '2', '2', '2']],
+  ['4 GiB', 4, 2, 0, 'linux', [null, null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['16 GiB (first joint slice)', 16, 4, 4, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['64 GiB', 64, 16, 8, 'linux', ['45G', '8G', null, null, '2G', '2', '11G', '1400%', '4', '4', '5']],
+  ['128 GiB', 128, 32, 8, 'linux', ['90G', '8G', '8G', '12G', '2G', '4', '22G', '2800%', '8', '8', '10']],
+  ['large box', 125, 16, 8, 'linux', ['88G', '8G', '8G', '12G', '2G', '2', '21G', '1400%', '4', '4', '5']],
+  ['Mac 16 GiB', 16, 8, 0, 'darwin', [null, null, null, null, null, '1', null, null, '2', '2', '2']],
   // R1: under 3 GiB there is no room past the reserve, so no memory value is derived and the built-in default stays.
-  ['2 GiB (R1)', 2, 2, 1, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
-  ['3 GiB (edge of R1)', 3, 2, 0, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
-  ['5 GiB (first slice)', 5, 2, 4, 'linux', ['3G', null, null, null, null, '1', '1', '1', '1']],
-  ['96 GiB (pane at its built-ins)', 96, 16, 8, 'linux', ['84G', '8G', '8G', '12G', '2G', '2', '4', '4', '5']],
+  ['2 GiB (R1)', 2, 2, 1, 'linux', [null, null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['3 GiB (edge of R1)', 3, 2, 0, 'linux', [null, null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['5 GiB (first slice)', 5, 2, 4, 'linux', ['3G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['96 GiB (pane at its built-ins)', 96, 16, 8, 'linux', ['68G', '8G', '8G', '12G', '2G', '2', '16G', '1400%', '4', '4', '5']],
   // The sizes real machines report, a little under the nominal one; each rounds to the nearest GiB.
-  ['3.82 GiB reported', 3.82, 2, 2, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
-  ['7.75 GiB reported', 7.75, 4, 2, 'linux', ['6G', null, null, null, null, '1', '1', '1', '1']],
-  ['15.6 GiB reported', 15.6, 8, 4, 'linux', ['14G', null, null, null, null, '1', '2', '2', '2']],
-  ['31.3 GiB reported', 31.3, 16, 8, 'linux', ['27G', '6G', null, null, null, '1', '4', '4', '5']],
+  ['3.82 GiB reported', 3.82, 2, 2, 'linux', [null, null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['7.75 GiB reported', 7.75, 4, 2, 'linux', ['6G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['15.6 GiB reported', 15.6, 8, 4, 'linux', ['8G', null, null, null, null, '1', null, '700%', '2', '2', '2']],
+  ['31.3 GiB reported', 31.3, 16, 8, 'linux', ['21G', null, null, null, null, '1', null, '1400%', '4', '4', '5']],
+  ['8 GiB, 8 cores', 8, 8, 0, 'linux', ['6G', null, null, null, null, '1', null, '700%', '2', '2', '2']],
+  // D-9529 (amended by call 4729): 10 GiB leaves 8 - 6 = 2 under the 3 GiB floor, so the slice keeps its 8G and nothing
+  // is taken; from 11 to 15 GiB the slice is held at that 8G (the plateau), so a larger machine never derives less; from
+  // 16 GiB the test runs' 6 GiB comes off in full (14 - 6 = 8), and the joint cap holds.
+  ['10 GiB (last kept slice)', 10, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['11 GiB (plateau)', 11, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['12 GiB (plateau)', 12, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['15 GiB (last plateau)', 15, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['32 GiB, 32 cores', 32, 32, 4, 'linux', ['22G', null, null, null, null, '2', null, '2800%', '8', '8', '10']],
+  ['35 GiB (first test cap)', 35, 4, 64, 'linux', ['24G', '6G', null, null, null, '1', '6G', null, '1', '1', '1']],
 ];
 
+const MEMORY_KEYS = [
+  'CCRC_SESSION_SLICE_MEMORY_MAX', 'CCRC_SESSION_SLICE_SWAP_MAX', 'CCRC_PANE_SCOPE_MEMORY_HIGH',
+  'CCRC_PANE_SCOPE_MEMORY_MAX', 'CCRC_PANE_SCOPE_SWAP_MAX', 'CCRC_TEST_SLICE_MEMORY_MAX',
+] as const;
+
 describe('the table', () => {
-  it('SIZED_KEYS is the nine keys, in order, frozen', () => {
+  it('SIZED_KEYS is the eleven keys, in order, frozen', () => {
     expect([...SIZED_KEYS]).toEqual([
       'CCRC_SESSION_SLICE_MEMORY_MAX', 'CCRC_SESSION_SLICE_SWAP_MAX', 'CCRC_PANE_SCOPE_MEMORY_HIGH',
-      'CCRC_PANE_SCOPE_MEMORY_MAX', 'CCRC_PANE_SCOPE_SWAP_MAX', 'CCRC_TEST_HEAVY_SLOTS', 'CCRC_GRAPH_MAX_WORKERS',
+      'CCRC_PANE_SCOPE_MEMORY_MAX', 'CCRC_PANE_SCOPE_SWAP_MAX', 'CCRC_TEST_HEAVY_SLOTS',
+      'CCRC_TEST_SLICE_MEMORY_MAX', 'CCRC_TEST_SLICE_CPU_QUOTA', 'CCRC_GRAPH_MAX_WORKERS',
       'CCRC_GRAPH_BUDGET', 'CCRC_SWEEP_BATCH',
     ]);
     expect(Object.isFrozen(SIZED_KEYS)).toBe(true);
@@ -61,7 +77,7 @@ describe('the table', () => {
 
   it('rounds a fractional GiB of memory and of swap to the nearest', () => {
     const s = measured({ memTotalBytes: 125.9 * GIB, cores: 16, swapTotalBytes: 8.9 * GIB, os: 'linux' });
-    expect(valuesOf(s)).toEqual(['110G', '9G', '8G', '12G', '2G', '2', '4', '4', '5']);
+    expect(valuesOf(s)).toEqual(['88G', '9G', '8G', '12G', '2G', '2', '22G', '1400%', '4', '4', '5']);
     // Just under the half rounds down.
     const d = measured({ memTotalBytes: 3.49 * GIB, cores: 2, swapTotalBytes: 0.49 * GIB, os: 'linux' });
     expect(sizedEnvText(d).split('\n')[1]).toBe('# machine mem=3GiB cores=2 swap=0GiB os=linux');
@@ -83,15 +99,17 @@ describe('the table', () => {
   });
 
   it('the slice swap is never sized below its 6G built-in: 5 GiB stays unsized, 6 GiB is written', () => {
-    // 64 GiB: a quarter of the 56 GiB slice is 14, so the swap decides.
+    // 64 GiB: a quarter of the 45 GiB slice (64 less 8 reserve, less 11 for the test runs) is 11, so the swap decides.
     const five = measured(machine(64, 4, 5, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX;
     expect(five.value).toBeNull();
-    expect(five.term).toBe('the formula gives 5G (the smaller of 5 GiB of swap and a quarter of the 56 GiB slice), '
+    expect(five.term).toBe('the formula gives 5G (the smaller of 5 GiB of swap and a quarter of the 45 GiB slice), '
       + 'below the built-in default of 6G, so the built-in default stays');
     expect(measured(machine(64, 4, 6, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX.value).toBe('6G');
     // The slice's quarter decides: 27 GiB memory gives a 23 GiB slice, a quarter is 5.
     expect(measured(machine(27, 4, 64, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX.value).toBeNull();
-    expect(measured(machine(31, 4, 64, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX.value).toBe('6G');
+    // 34 GiB gives a 23 GiB slice, a quarter is 5; 35 gives 24, a quarter is 6.
+    expect(measured(machine(34, 4, 64, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX.value).toBeNull();
+    expect(measured(machine(35, 4, 64, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX.value).toBe('6G');
   });
 
   it('a pane key below its built-in is unsized and says why; equal to it is sized', () => {
@@ -109,11 +127,15 @@ describe('the table', () => {
   });
 
   // An L0 file cannot read ccd/ccrc's bash table, so the built-ins are a copy; this pin is the reason it is legitimate.
-  it('PANE_BUILT_INS and SLICE_BUILT_INS equal the defaults ccd/ccrc declares for the pane keys and the slice swap', () => {
+  it('PANE_BUILT_INS, SLICE_BUILT_INS and TEST_BUILT_INS equal the defaults ccd/ccrc declares', () => {
     const src = readFileSync(path.join(ROOT, 'ccd', 'ccrc'), 'utf8');
     expect(Object.isFrozen(PANE_BUILT_INS)).toBe(true);
     expect(Object.isFrozen(SLICE_BUILT_INS)).toBe(true);
-    for (const [key, builtIn] of [...Object.entries(PANE_BUILT_INS), ...Object.entries(SLICE_BUILT_INS)]) {
+    expect(Object.isFrozen(TEST_BUILT_INS)).toBe(true);
+    expect({ ...TEST_BUILT_INS }).toEqual({ CCRC_TEST_SLICE_MEMORY_MAX: '6G', CCRC_TEST_SLICE_CPU_QUOTA: '400%' });
+    for (const [key, builtIn] of [
+      ...Object.entries(PANE_BUILT_INS), ...Object.entries(SLICE_BUILT_INS), ...Object.entries(TEST_BUILT_INS),
+    ]) {
       const m = new RegExp(`^\\s*_ccrc_knob ${key} (\\S+) file;`, 'm').exec(src);
       expect(m, `${key} has a default in ccd/ccrc`).not.toBeNull();
       expect(m![1], key).toBe(builtIn);
@@ -154,11 +176,131 @@ describe('the boundaries', () => {
   it('no derived memory value is ever at or above mem', () => {
     for (const [mem, swap] of SWEEP) {
       const s = measured(machine(mem, 8, swap, 'linux'));
-      for (const k of SIZED_KEYS.slice(0, 5)) {
+      for (const k of MEMORY_KEYS) {
         const v = s.values[k].value;
         if (v !== null) expect(toGiB(v), `${k} at ${mem} GiB`).toBeLessThan(mem);
       }
     }
+  });
+
+  // Rule 1, with D-9529's bands (amended by call 4729): the session slice and the test slice sit beside each other, so
+  // where the slice can give up the test cap and stay at least the plateau (3 GiB floor + 6 GiB built-in - 1 = 8), the
+  // two sum to what is left past the reserve. Under that the test key is unsized: a slice of at most 8 GiB keeps `avail`
+  // (5-10 GiB), and a larger one is held at the plateau (11-15 GiB).
+  it('the session slice and the test cap sum to the memory past the reserve, by band (rule 1, D-9529)', () => {
+    const PLATEAU = 3 + 6 - 1;
+    for (const [mem, swap] of SWEEP) {
+      const s = measured(machine(mem, 8, swap, 'linux'));
+      const whole = Math.round(mem);
+      const avail = whole - Math.max(2, Math.ceil(whole / 8));
+      const session = s.values.CCRC_SESSION_SLICE_MEMORY_MAX.value;
+      const test = s.values.CCRC_TEST_SLICE_MEMORY_MAX.value;
+      if (session === null) continue;
+      const take = test === null ? 6 : toGiB(test);
+      if (avail - take >= PLATEAU) {
+        const sum = toGiB(session) + take;
+        // Exact equality implies the bound (the sum stays within what is left past the reserve).
+        expect(sum, `sum at ${mem} GiB`).toBe(avail);
+      } else {
+        expect(test, `test cap at ${mem} GiB`).toBeNull();
+        expect(toGiB(session), `kept or plateau slice at ${mem} GiB`).toBe(Math.min(avail, PLATEAU));
+      }
+    }
+  });
+
+  // D-9529 as amended by call 4729: a bigger machine never derives a smaller session slice than a smaller one.
+  it('the session slice never decreases as memory grows, 3 to 128 GiB', () => {
+    let last = 0;
+    for (let mem = 3; mem <= 128; mem += 1) {
+      const v = measured(machine(mem, 8, 8, 'linux')).values.CCRC_SESSION_SLICE_MEMORY_MAX.value;
+      const n = v === null ? 0 : toGiB(v);
+      expect(n, `session slice at ${mem} GiB`).toBeGreaterThanOrEqual(last);
+      last = n;
+    }
+  });
+
+  // Where the joint cap does not hold, the two caps together exceed what is left past the reserve by no more than they
+  // did before sizing derived the test cap: the session slice was `avail` and the test runs had their effective cap.
+  it('where the joint cap does not hold, the excess is never above today\'s', () => {
+    for (const [mem, swap] of SWEEP) {
+      const s = measured(machine(mem, 8, swap, 'linux'));
+      const whole = Math.round(mem);
+      const avail = whole - Math.max(2, Math.ceil(whole / 8));
+      const session = s.values.CCRC_SESSION_SLICE_MEMORY_MAX.value;
+      if (session === null) continue;
+      const test = s.values.CCRC_TEST_SLICE_MEMORY_MAX.value;
+      const effectiveTest = test === null ? 6 : toGiB(test);
+      const excess = toGiB(session) + effectiveTest - avail;
+      const todaysExcess = avail + effectiveTest - avail;
+      expect(excess, `excess at ${mem} GiB`).toBeLessThanOrEqual(todaysExcess);
+    }
+  });
+
+  it('the test memory key is unsized or at least its 6G built-in (rule 2)', () => {
+    for (const [mem, swap] of SWEEP) {
+      const v = measured(machine(mem, 8, swap, 'linux')).values.CCRC_TEST_SLICE_MEMORY_MAX.value;
+      if (v !== null) expect(toGiB(v), `test cap at ${mem} GiB`).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it('the CPU quota is cores less a reserve, whole cores, unsized under 400% (rules 7, 8)', () => {
+    let last = -1;
+    for (let cores = 1; cores <= 64; cores += 1) {
+      const q = measured(machine(64, cores, 8, 'linux')).values.CCRC_TEST_SLICE_CPU_QUOTA.value;
+      const cr = Math.max(1, Math.ceil(cores / 8));
+      const formula = (cores - cr) * 100;
+      if (formula < 400) expect(q, `${cores} cores`).toBeNull();
+      else {
+        expect(q, `${cores} cores`).toMatch(/^[1-9][0-9]*%$/);
+        const n = Number(q!.slice(0, -1));
+        expect(n % 100, `${cores} cores`).toBe(0);
+        expect(n, `${cores} cores`).toBeGreaterThanOrEqual(400);
+        expect(n, `${cores} cores`).toBeLessThanOrEqual((cores - 1) * 100);
+        expect(n, `${cores} cores`).toBe(formula);
+      }
+      const n = q === null ? 0 : Number(q.slice(0, -1));
+      expect(n, `${cores} cores`).toBeGreaterThanOrEqual(last);
+      last = n;
+    }
+  });
+
+  it('neither new key applies on macOS, and says so (rules 4, 9)', () => {
+    const s = measured(machine(16, 8, 0, 'darwin'));
+    for (const k of ['CCRC_TEST_SLICE_MEMORY_MAX', 'CCRC_TEST_SLICE_CPU_QUOTA'] as const) {
+      expect(s.values[k].value).toBeNull();
+      expect(s.values[k].term).toBe('not applicable on macOS (no cgroups)');
+    }
+  });
+
+  it('the CPU weight is never sized (rule 10)', () => {
+    expect([...SIZED_KEYS]).not.toContain('CCRC_TEST_SLICE_CPU_WEIGHT');
+    expect(sizedEnvText(measured(machine(128, 16, 8, 'linux')))).not.toContain('CPU_WEIGHT');
+  });
+
+  it('the terms say how each value was reached (rules 6, 11)', () => {
+    const big = measured(machine(125, 16, 8, 'linux')).values;
+    expect(big.CCRC_TEST_SLICE_MEMORY_MAX.term).toBe('a fifth of the 109 GiB past the 16 GiB reserve, taken from the session slice');
+    expect(big.CCRC_SESSION_SLICE_MEMORY_MAX.term)
+      .toBe('125 GiB less a 16 GiB reserve (an eighth of memory, at least 2 GiB), less 21 GiB for the test runs');
+    expect(big.CCRC_TEST_SLICE_CPU_QUOTA.term)
+      .toBe('16 cores less a 2-core reserve (an eighth of the cores, at least one), at 100% per core');
+    const small = measured(machine(16, 4, 4, 'linux')).values;
+    expect(small.CCRC_SESSION_SLICE_MEMORY_MAX.term).toBe('16 GiB less a 2 GiB reserve (an eighth of memory, at least 2 GiB), '
+      + 'less 6 GiB for the test runs (their built-in cap)');
+    expect(small.CCRC_TEST_SLICE_MEMORY_MAX.term).toBe('the formula gives 2G (a fifth of the 14 GiB past the 2 GiB reserve), '
+      + 'below the built-in default of 6G, so the built-in default stays');
+    expect(small.CCRC_TEST_SLICE_CPU_QUOTA.term).toBe('the formula gives 300% (4 cores less a 1-core reserve, at 100% per core), '
+      + 'below the built-in default of 400%, so the built-in default stays');
+    const kept = measured(machine(8, 8, 0, 'linux')).values;
+    expect(kept.CCRC_SESSION_SLICE_MEMORY_MAX.term).toBe('8 GiB less a 2 GiB reserve (an eighth of memory, at least 2 GiB); '
+      + 'too small to also leave the test runs their built-in 6 GiB, so nothing is taken for them, '
+      + 'and the joint cap does not hold at this size');
+    const plateau = measured(machine(12, 4, 0, 'linux')).values;
+    expect(plateau.CCRC_SESSION_SLICE_MEMORY_MAX.term).toBe('12 GiB less a 2 GiB reserve (an eighth of memory, at least 2 GiB), '
+      + 'held at 8 GiB, the largest slice a smaller machine keeps, so a larger machine never derives less; '
+      + "only 2 GiB is left for the test runs' built-in 6 GiB, so the joint cap does not hold at this size yet");
+    const tiny = measured(machine(2, 2, 1, 'linux')).values;
+    expect(tiny.CCRC_TEST_SLICE_MEMORY_MAX.term).toBe(tiny.CCRC_SESSION_SLICE_MEMORY_MAX.term);
   });
 
   it('a pane key is unsized or at least its built-in, and the slice unsized or at least 3G', () => {
@@ -216,10 +358,10 @@ describe('sizedEnvText', () => {
     expect(ls[0]).toBe("# Generated by Overlord's sizing (deploy/sizing-op.mjs); rewritten on every install and update. "
       + 'Pin a value in ccrc.env instead of editing this file.');
     expect(ls[1]).toBe('# machine mem=128GiB cores=16 swap=8GiB os=linux');
-    expect(ls).toHaveLength(2 + 9 * 2);
+    expect(ls).toHaveLength(2 + 11 * 2);
     SIZED_KEYS.forEach((k, i) => {
       expect(ls[2 + i * 2]).toMatch(new RegExp(`^# term ${k} \\S`));
-      expect(ls[3 + i * 2]).toMatch(new RegExp(`^${k}=[0-9]+[GM]?$`));
+      expect(ls[3 + i * 2]).toMatch(new RegExp(`^${k}=[0-9]+[GM%]?$`));
     });
     expect(ls.every((l) => l.trim() !== '')).toBe(true);
     expect(out).not.toContain('export');
@@ -227,11 +369,14 @@ describe('sizedEnvText', () => {
     expect(out).not.toContain('ccrc:generated');
   });
 
-  it('the darwin row omits the five null keys', () => {
+  it('the darwin row omits the six memory keys and the CPU quota', () => {
     const s = measured(machine(16, 8, 0, 'darwin'));
     const out = sizedEnvText(s);
-    for (const k of SIZED_KEYS.slice(0, 5)) expect(out).not.toContain(k);
-    for (const k of SIZED_KEYS.slice(5)) expect(out).toContain(`\n${k}=`);
+    const nulls = [...MEMORY_KEYS, 'CCRC_TEST_SLICE_CPU_QUOTA'];
+    for (const k of nulls) expect(out).not.toContain(k);
+    for (const k of ['CCRC_TEST_HEAVY_SLOTS', 'CCRC_GRAPH_MAX_WORKERS', 'CCRC_GRAPH_BUDGET', 'CCRC_SWEEP_BATCH']) {
+      expect(out).toContain(`\n${k}=`);
+    }
     expect(lines(s)).toHaveLength(2 + 4 * 2 + 1);
     expect(out).toContain('os=darwin');
   });
@@ -239,6 +384,7 @@ describe('sizedEnvText', () => {
   it('a machine under 3 GiB writes only the four count keys', () => {
     const out = sizedEnvText(measured(machine(2, 2, 0, 'linux')));
     expect(out).not.toContain('CCRC_SESSION_SLICE');
+    expect(out).not.toContain('CCRC_TEST_SLICE');
     expect(out).toContain('CCRC_SWEEP_BATCH=1\n');
   });
 });
@@ -267,7 +413,7 @@ describe('deploy/sizing-op.mjs', () => {
   const OP = path.join(ROOT, 'deploy', 'sizing-op.mjs');
   const run = (...args: string[]) => spawnSync(process.execPath, [OP, ...args], { encoding: 'utf8' });
 
-  it('derive --json prints one line that parses, with the nine keys', () => {
+  it('derive --json prints one line that parses, with the eleven keys', () => {
     const r = run('derive', '--json');
     expect(r.status).toBe(0);
     expect(r.stdout.endsWith('\n')).toBe(true);

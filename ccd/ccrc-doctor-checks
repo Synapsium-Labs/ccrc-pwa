@@ -2284,7 +2284,7 @@ _check_caddy() {
         return 2
       fi
       _dr_warn caddy "no exposure configured (no $CCRC_EXPOSURE_FILE) and $gate, but $(_dr_join "${left[@]}" "${unm[@]}") — if that Caddy proxies to this box's console, it answers whoever reaches it with the gate dark (now, or after the next boot); doctor does not read $sys, so it cannot tell what that Caddy serves" \
-        "${fst}to keep this box dark, finish the README's going-dark route: $(_dr_join "${way[@]}"); or, if this box should serve, arm the gate: $DR_CCRC expose duckdns, $DR_CCRC expose byo or $DR_CCRC expose ip — then re-run $DR_CCRC doctor; if that Caddy serves only other sites, nothing here is ccrc's, and this WARN may be left as it is"
+        "${fst}to keep this box dark, finish the manual's going-dark route: $(_dr_join "${way[@]}"); or, if this box should serve, arm the gate: $DR_CCRC expose duckdns, $DR_CCRC expose byo or $DR_CCRC expose ip — then re-run $DR_CCRC doctor; if that Caddy serves only other sites, nothing here is ccrc's, and this WARN may be left as it is"
       return 2
     fi
     _dr_skip caddy "no exposure configured (no $CCRC_EXPOSURE_FILE), so no proxy is owed on this box"
@@ -12196,7 +12196,7 @@ _check_cleanup-lanes() {
     _dr_pass cleanup-lanes "all $total cleanup lanes are armed"; return 0
   fi
   _dr_warn cleanup-lanes "${#shadow[@]} of $total cleanup lanes are in shadow, recording what they would do and doing nothing: $(_dr_join "${shadow[@]}")" \
-    "touch each file named to arm its lane (README, 'Install (single box)'), or leave it absent to keep that lane in shadow"
+    "touch each file named to arm its lane (the manual, 'Install (single box)'), or leave it absent to keep that lane in shadow"
 }
 
 # ── pane-scope-stop (D-7902) ──────────────────────────────────────────────
@@ -13109,7 +13109,7 @@ _dr_ma_blocked_fix() {   # <lane> <cause>…
       shared-family)
         part="shared family — neither class named moves until one of them follows another family; the finding names both" ;;
       lane-not-codex-kind)
-        part="lane kind — make its roster row exec.kind \"codex\" (README, \"A ChatGPT/Codex lane\"), or leave it, and it never advances" ;;
+        part="lane kind — make its roster row exec.kind \"codex\" (the manual, \"A ChatGPT/Codex lane\"), or leave it, and it never advances" ;;
       alias-source-absent)
         part="alias source — start one session on this lane through ccd, or sign it in so Claude Code writes a catalogue" ;;
       alias-cache-stale)
@@ -13197,7 +13197,7 @@ _check_second-names() {
   _dr_pass second-names "$list: each a link to the installed file, so both names run one file"
 }
 
-# `sizing` (effortless install wave 2, spec §2.6): the nine settings Overlord derives from the machine (`SIZED_KEYS`, which
+# `sizing` (effortless install wave 2, spec §2.6): the eleven settings Overlord derives from the machine (`SIZED_KEYS`, which
 # `shared/sizing.mjs` decides and `deploy/sizing-op.mjs` measures), each with the value this box reads, where it comes from
 # and why, and, on a box that is not sized, what sizing would change. The value is read the way doctor reads every
 # other setting, through ccrc's one reader in `file` mode (ccrc.env, then `~/.ccrc/sized.env`, then the built-in default),
@@ -13213,15 +13213,16 @@ _check_second-names() {
 # never sized has nothing wrong, so this is no WARN). A key pinned in ccrc.env is not counted as a change: sizing
 # writes sized.env, which ccrc.env beats. A refusal that does not name sized.env is the `box-settings` check's, so it SKIPs
 # here with its words. The notes follow the verdict (and its remedy), one `  value:` line per key and, when not sized, one
-# `  would change:` line per key that would, each through `_dr_note`; on macOS the five memory keys are left out (no
-# cgroups there). The derive text is read line by line (`# term <KEY> <words>`, then `<KEY>=<value>`), never as JSON.
+# `  would change:` line per key that would, each through `_dr_note`; on macOS the seven cgroup keys (the five memory keys
+# and the test slice's two limits) are left out (no cgroups there). The derive text is read line by line
+# (`# term <KEY> <words>`, then `<KEY>=<value>`), never as JSON.
 # These functions sit just before the model-advance checks, whose functions are pinned as the last five in this file.
 # <KEY> <default> <_ccrc_knob's rc> -> records one key's reading in DRS_KEYS, DRS_DEFS, DRS_VALS and DRS_FROMS (`refused` for a
 # key the reader refused, with DRS_BAD_SIZED set when the reader's KNOB_REFUSER is the sized file, never by matching its
-# sentence (review 5152 M6), and DRS_BAD_OTHER holding the first other one); nothing on macOS for the five memory keys.
+# sentence (review 5152 M6), and DRS_BAD_OTHER holding the first other one); nothing on macOS for the seven cgroup keys.
 _dr_sizing_got() {
   local k="$1" def="$2" rc="$3"
-  case "${CCD_OS:-linux}:$k" in darwin:CCRC_SESSION_SLICE_*|darwin:CCRC_PANE_SCOPE_*) return 0 ;; esac   # no cgroups on macOS
+  case "${CCD_OS:-linux}:$k" in darwin:CCRC_SESSION_SLICE_*|darwin:CCRC_PANE_SCOPE_*|darwin:CCRC_TEST_SLICE_*) return 0 ;; esac   # no cgroups on macOS
   DRS_KEYS+=("$k"); DRS_DEFS+=("$def")
   if [ "$rc" -eq 0 ]; then DRS_VALS+=("$KNOB"); DRS_FROMS+=("$KNOB_FROM")
   else
@@ -13230,7 +13231,7 @@ _dr_sizing_got() {
   fi
   return 0
 }
-# The nine reads, each by its literal name and in `SIZED_KEYS`' order (ccrc-settings-census.test.ts holds a setting to its literal
+# The eleven reads, each by its literal name and in `SIZED_KEYS`' order (ccrc-settings-census.test.ts holds a setting to its literal
 # call), with the built-in default each reader passes (the doctor test holds the two equal). The order is the order of the notes.
 _dr_sizing_reads() {
   DRS_KEYS=(); DRS_DEFS=(); DRS_VALS=(); DRS_FROMS=(); DRS_BAD_SIZED=0; DRS_BAD_OTHER=""
@@ -13240,6 +13241,8 @@ _dr_sizing_reads() {
   _ccrc_knob CCRC_PANE_SCOPE_MEMORY_MAX 12G file; _dr_sizing_got CCRC_PANE_SCOPE_MEMORY_MAX 12G $?
   _ccrc_knob CCRC_PANE_SCOPE_SWAP_MAX 2G file; _dr_sizing_got CCRC_PANE_SCOPE_SWAP_MAX 2G $?
   _ccrc_knob CCRC_TEST_HEAVY_SLOTS 2 file; _dr_sizing_got CCRC_TEST_HEAVY_SLOTS 2 $?
+  _ccrc_knob CCRC_TEST_SLICE_MEMORY_MAX 6G file; _dr_sizing_got CCRC_TEST_SLICE_MEMORY_MAX 6G $?
+  _ccrc_knob CCRC_TEST_SLICE_CPU_QUOTA 400% file; _dr_sizing_got CCRC_TEST_SLICE_CPU_QUOTA 400% $?
   _ccrc_knob CCRC_GRAPH_MAX_WORKERS 4 file; _dr_sizing_got CCRC_GRAPH_MAX_WORKERS 4 $?
   _ccrc_knob CCRC_GRAPH_BUDGET 4 file; _dr_sizing_got CCRC_GRAPH_BUDGET 4 $?
   _ccrc_knob CCRC_SWEEP_BATCH 5 file; _dr_sizing_got CCRC_SWEEP_BATCH 5 $?

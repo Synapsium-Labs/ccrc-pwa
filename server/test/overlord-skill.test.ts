@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { OVERLORD_DOORS } from '../src/coord/overlordDoors.js';
 import { OVERLORD_ACT_KINDS } from '../../shared/overlord.js';
 import { TEAM_CONFIRM_REFUSALS, type TeamConfirmRefusal } from '../../shared/linking.js';
@@ -98,7 +99,7 @@ describe('the Overlord skill: its contract', () => {
 
   // Task 4: the README half of the count, beside the paragraph it reads; CLAUDE.md's bullet landed with `overlord-v1` (plan
   // slug overlord-skill-prose-in-readme-only), so the scan reads both files, and each must name the skill at least once.
-  for (const file of ['README.md', 'CLAUDE.md']) {
+  for (const file of [MANUAL_PATH, 'CLAUDE.md']) {
     it(`spells that same count wherever ${file} names the file`, () => {
       const marker = 'ccd/overlord-skill/SKILL.md';
       const text = readFileSync(path.join(root, file), 'utf8');

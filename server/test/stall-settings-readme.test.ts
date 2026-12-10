@@ -17,13 +17,14 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { STALL_CONFIRM_TEXT, STALL_FOLLOW_LABEL, STALL_LEVELS, STALL_LEVEL_TEXT, STALL_SECTION_TEXT } from '../../shared/api.js';
 import { STALL_NOTICE_WINDOW_MS, STALL_QUIET_MAX_MS, STALL_QUIET_MIN_MS, STALL_QUIET_STEP_MS } from '../src/coord/stallsettings.js';
 import { STALL_QUIET_MS } from '../src/coord/stall.js';
 import { stallDurationText } from '../../shared/stall-watch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const README = readFileSync(path.resolve(here, '..', '..', 'README.md'), 'utf8');
+const README = readFileSync(path.resolve(here, '..', '..', MANUAL_PATH), 'utf8');
 
 /** The Settings paragraph, its wrapped lines joined with single spaces, from its bold lead to the blank line. */
 function settingsParagraph(): string {

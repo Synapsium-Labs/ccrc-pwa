@@ -59,7 +59,7 @@ export function trackerJobValues(values: readonly unknown[]): string[] {
   return out;
 }
 
-export type TrackerRuleWhy = 'pattern-long' | 'pattern-empty-match' | 'pattern-invalid' | 'template-scheme' | 'template-host' | 'template-href';
+export type TrackerRuleWhy = 'pattern-long' | 'pattern-empty-match' | 'pattern-invalid' | 'template-scheme' | 'template-host' | 'template-href' | 'template-percent';
 const TRACKER_RULE_WHY_MAP: Record<TrackerRuleWhy, true> = {
   'pattern-long': true,
   'pattern-empty-match': true,
@@ -67,6 +67,7 @@ const TRACKER_RULE_WHY_MAP: Record<TrackerRuleWhy, true> = {
   'template-scheme': true,
   'template-host': true,
   'template-href': true,
+  'template-percent': true,
 };
 /** Every reason `checkTrackerRule` answers, derived from the map beside its type (a new member is a compile error
  *  until it is listed). */
@@ -115,6 +116,20 @@ function placeholdersStayOffTheHost(template: string): boolean {
   return true;
 }
 
+/** Whether a placeholder follows a percent sign, `%` or `%5`, in the template's own text with the other placeholders removed: what
+ *  a match puts there completes a percent escape, which the template alone decides (`%5` and a capture `c12` make `%5c`, an encoded
+ *  backslash the frame refuses; `%` and `41` make an escape no capture was meant to be). Wave 124, ticket
+ *  `x2-fu-tracker-template-pattern-probe` (review 5524 F7). */
+function percentBeforePlaceholder(template: string): boolean {
+  const literals = template.split(PLACEHOLDER_RE);
+  let before = '';
+  for (let k = 0; k + 1 < literals.length; k += 1) {
+    before += literals[k];
+    if (before.endsWith('%') || before.endsWith('%5')) return true;
+  }
+  return false;
+}
+
 /** One rule, checked without ever running it against a document value. A pattern is at most 200 characters, compiles
  *  as `^(?:pattern)$` with flag `u` (and alone, so it cannot close the anchoring group itself, as `a)|(b` would),
  *  and does not match the empty string. A template is an absolute `https://` URL whose placeholders sit only in the
@@ -123,11 +138,13 @@ function placeholdersStayOffTheHost(template: string): boolean {
  *  frame's own href check, `isTrackerHref` (wave 117, ticket `x2-fu-tracker-links-residuals`). A template that check refuses (white
  *  space, a user name before the host, a backslash or `%5c`, a hidden or control character) made every link of the rule one the
  *  tracker job drops, so the operator saw no link and no reason; now Save refuses it, and the tracker job, which checks a rule here
- *  before it runs it (`readyRule`), skips it the same way. What one fill cannot decide is what a real capture holds, so a rule
- *  that passes here can still fill links the frame drops, and the per-link check stays the last word (review 5524 F7): a capture
- *  that completes an encoded backslash the template starts (`…/a%5{0}` with a capture of `c12`, or `…/%{0}` with `5c12`), a
- *  pattern whose capture holds a backslash (encoded `%5C`), and a template of many placeholders whose filled link passes the
- *  href's length bound. A check that reads the pattern for these is ticket `x2-fu-tracker-template-pattern-probe`. */
+ *  before it runs it (`readyRule`), skips it the same way. Since wave 124 Save also refuses a template with a placeholder after a
+ *  percent sign, `%` or `%5` (`template-percent`, above): the template alone decides that a capture there completes an escape, such
+ *  as `…/a%5{0}` with a capture of `c12`, or `…/%{0}` with `5c12`. What a real capture holds is not decided here, and the per-link
+ *  check stays the last word (review 5524 F7, ticket `x2-fu-tracker-template-pattern-probe`, the coordinator's call 4551): a pattern
+ *  whose capture holds a backslash (filled encoded, `%5C`, and dropped), and a filled link past the href's length bound (dropped; a
+ *  template no one-letter fill can fit is refused above). Both drop that link alone. No check reads the pattern's source or tries it
+ *  on sample values: no rule runs outside the tracker job, and a pattern is tested here against the empty string only. */
 export function checkTrackerRule(r: TrackerRule): TrackerRuleCheck {
   if (typeof r.pattern !== 'string') return { ok: false, why: 'pattern-invalid' };
   if (r.pattern.length > TRACKER_PATTERN_MAX_CHARS) return { ok: false, why: 'pattern-long' };
@@ -142,6 +159,7 @@ export function checkTrackerRule(r: TrackerRule): TrackerRuleCheck {
   if (typeof r.template !== 'string' || !/^https:\/\//i.test(r.template)) return { ok: false, why: 'template-scheme' };
   if (!placeholdersStayOffTheHost(r.template)) return { ok: false, why: 'template-host' };
   if (!isTrackerHref(r.template.replace(PLACEHOLDER_RE, 'Z'))) return { ok: false, why: 'template-href' };
+  if (percentBeforePlaceholder(r.template)) return { ok: false, why: 'template-percent' };
   return { ok: true };
 }
 

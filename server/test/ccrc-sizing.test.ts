@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as pty from 'node-pty';
 import { removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { scaled } from './timeScale.js';
@@ -28,7 +29,8 @@ const DERIVED: Derived = JSON.parse(spawnSync(process.execPath, [join(REPO, 'dep
   { encoding: 'utf8' }).stdout) as Derived;
 const BUILT_IN: Record<string, string> = {
   CCRC_SESSION_SLICE_MEMORY_MAX: '24G', CCRC_SESSION_SLICE_SWAP_MAX: '6G', CCRC_PANE_SCOPE_MEMORY_HIGH: '8G',
-  CCRC_PANE_SCOPE_MEMORY_MAX: '12G', CCRC_PANE_SCOPE_SWAP_MAX: '2G', CCRC_TEST_HEAVY_SLOTS: '2', CCRC_GRAPH_MAX_WORKERS: '4',
+  CCRC_PANE_SCOPE_MEMORY_MAX: '12G', CCRC_PANE_SCOPE_SWAP_MAX: '2G', CCRC_TEST_HEAVY_SLOTS: '2',
+  CCRC_TEST_SLICE_MEMORY_MAX: '6G', CCRC_TEST_SLICE_CPU_QUOTA: '400%', CCRC_GRAPH_MAX_WORKERS: '4',
   CCRC_GRAPH_BUDGET: '4', CCRC_SWEEP_BATCH: '5',
 };
 /** What a key reads once the box is sized: the derived value, or the built-in where the decider writes none. */
@@ -80,6 +82,39 @@ function installedNeverSized(prefix: string): string {
   return home;
 }
 
+/** A `node` that measures a machine of 125 GiB, 16 cores and 8 GiB of swap for the sizing op alone (every other call goes to
+ *  the `node` on PATH, which the update fixture fronts for its verifier seam), so a case sees the two test-slice keys derived on a runner too small to derive them. The op reads
+ *  `totalmem`, `cpus`, `availableParallelism` and /proc/meminfo; the preload replaces them and re-syncs the ESM exports. */
+function fakeMachineNode(home: string): string {
+  const preload = join(home, 'fake-machine.mjs');
+  writeFileSync(preload, [
+    "import os from 'node:os';",
+    "import fs from 'node:fs';",
+    "import { syncBuiltinESMExports } from 'node:module';",
+    'os.totalmem = () => 125 * 2 ** 30;',
+    'os.cpus = () => Array.from({ length: 16 }, () => ({}));',
+    'os.availableParallelism = () => 16;',
+    'const real = fs.readFileSync;',
+    "fs.readFileSync = (p, ...a) => (p === '/proc/meminfo' ? 'SwapTotal:       8388608 kB\\n' : real(p, ...a));",
+    'syncBuiltinESMExports();',
+    '',
+  ].join('\n'));
+  const node = join(home, 'fake-node');
+  writeFileSync(node, `#!/usr/bin/env bash\ncase "\${1:-}" in */deploy/sizing-op.mjs) exec '${process.execPath}' --import '${pathToFileURL(preload).href}' "$@" ;; esac\nexec node "$@"\n`, { mode: 0o755 });
+  const r = spawnSync(node, [join(REPO, 'deploy', 'sizing-op.mjs'), 'derive', '--json'], { encoding: 'utf8' });
+  const d = JSON.parse(r.stdout) as Derived;
+  expect(d.values['CCRC_TEST_SLICE_MEMORY_MAX']?.value, `the faked machine derives the test cap: ${r.stderr}`).toBe('21G');
+  return node;
+}
+/** `_test_knobs` of the checkout's ccrc in a bash with the box's HOME: key -> [value, from]. */
+function testKnobs(home: string): Record<string, [string, string]> {
+  const r = spawnSync(BASH, ['-c', '. "$1"; _test_knobs', 'knobs', join(REPO, 'ccd', 'ccrc')], { env: updateEnv(home), encoding: 'utf8', input: '' });
+  expect(r.status, r.stderr).toBe(0);
+  const out: Record<string, [string, string]> = {};
+  for (const l of r.stdout.split('\n')) { const f = l.split('\x1f'); if (f.length === 4) out[f[0]!] = [f[2]!, f[3]!]; }
+  return out;
+}
+
 describe('the decider answers on this machine', () => {
   it('measured, with every key: the cases below compare against it', () => {
     expect(DERIVED.kind).toBe('measured');
@@ -108,6 +143,59 @@ describeLinux('an installed box is unchanged by an update until its operator app
     expect(r.stdout).toMatch(/^install: sizing: not sized/m);
     expect(existsSync(join(home, '.ccrc', 'sized.env')), 'the update sized a box its operator never sized').toBe(false);
     expect(JSON.stringify(settings())).toBe(before);
+  }, scaled(120_000));
+
+  /** A box an earlier release installed, one real update away from a release that carries the sizing; `CCRC_NODE` is the
+   *  faked machine, so sizing WOULD derive the test slice's two keys if the update ran it on this box. */
+  function updatable(prefix: string, ccrcEnv?: string, sizedEnv?: string): { home: string; node: string } {
+    const home = freshUpdateBox(prefix);
+    plantOldBox(home, { version: 'v1.0.0' });
+    writeFileSync(join(home, '.ccrc', 'installed'), 'oldsha0000000000000000000000000000000000\n');
+    if (ccrcEnv !== undefined) appendFileSync(join(home, '.ccrc', 'ccrc.env'), ccrcEnv);
+    if (sizedEnv !== undefined) writeFileSync(join(home, '.ccrc', 'sized.env'), sizedEnv);
+    packRelease(home, fullTree(home, { version: 'v2.0.0', sha: 'newsha0000000000000000000000000000000000' }), { tag: 'v2.0.0' });
+    return { home, node: fakeMachineNode(home) };
+  }
+
+  it('a never-sized box keeps 6G and 400% after an update, both from the default, on a machine that would derive more', () => {
+    const { home, node } = updatable('ccrc-sizing-update-testslice-');
+    const r = runUpdate(home, [], { CCRC_NODE: node });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(existsSync(join(home, '.ccrc', 'sized.env'))).toBe(false);
+    const k = testKnobs(home);
+    expect(k['CCRC_TEST_SLICE_MEMORY_MAX']).toEqual(['6G', 'default']);
+    expect(k['CCRC_TEST_SLICE_CPU_QUOTA']).toEqual(['400%', 'default']);
+  }, scaled(120_000));
+
+  it('pins in ccrc.env survive an update on a never-sized box, read from file, and no sized.env appears', () => {
+    const { home, node } = updatable('ccrc-sizing-update-testslice-pinned-', 'CCRC_TEST_SLICE_MEMORY_MAX=12G\nCCRC_TEST_SLICE_CPU_QUOTA=800%\n');
+    const r = runUpdate(home, [], { CCRC_NODE: node });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(existsSync(join(home, '.ccrc', 'sized.env'))).toBe(false);
+    const k = testKnobs(home);
+    expect(k['CCRC_TEST_SLICE_MEMORY_MAX']).toEqual(['12G', 'file']);
+    expect(k['CCRC_TEST_SLICE_CPU_QUOTA']).toEqual(['800%', 'file']);
+  }, scaled(120_000));
+
+  it('a box sized by an earlier release (nine keys) gains the two test keys on its next update, and the session slice gives up their share', () => {
+    const old = [
+      '# Generated by Overlord\'s sizing (an earlier release).',
+      'CCRC_SESSION_SLICE_MEMORY_MAX=109G', 'CCRC_SESSION_SLICE_SWAP_MAX=8G', 'CCRC_PANE_SCOPE_MEMORY_HIGH=8G',
+      'CCRC_PANE_SCOPE_MEMORY_MAX=12G', 'CCRC_PANE_SCOPE_SWAP_MAX=2G', 'CCRC_TEST_HEAVY_SLOTS=2',
+      'CCRC_GRAPH_MAX_WORKERS=4', 'CCRC_GRAPH_BUDGET=4', 'CCRC_SWEEP_BATCH=5', '',
+    ].join('\n');
+    const { home, node } = updatable('ccrc-sizing-update-testslice-sized-', undefined, old);
+    const r = runUpdate(home, [], { CCRC_NODE: node });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const sized = readFileSync(join(home, '.ccrc', 'sized.env'), 'utf8');
+    expect(sized).toMatch(/^CCRC_TEST_SLICE_MEMORY_MAX=21G$/m);
+    expect(sized).toMatch(/^CCRC_TEST_SLICE_CPU_QUOTA=1400%$/m);
+    expect(sized).toMatch(/^CCRC_SESSION_SLICE_MEMORY_MAX=88G$/m);
+    const k = testKnobs(home);
+    expect(k['CCRC_TEST_SLICE_MEMORY_MAX']).toEqual(['21G', 'sized']);
+    expect(k['CCRC_TEST_SLICE_CPU_QUOTA']).toEqual(['1400%', 'sized']);
+    // The update's install spine places the session slice's drop-in in this fixture, rendered from the re-sized value.
+    expect(sliceValue(home, 'MemoryMax')).toBe('88G');
   }, scaled(120_000));
 });
 
@@ -194,6 +282,29 @@ describeLinux('ccrc sizing apply', () => {
     expect(r.out).not.toMatch(/sizing: CCRC_TEST_HEAVY_SLOTS:/);
     expect(read(dotCcrc(home, 'ccrc.env'))).toMatch(/^CCRC_TEST_HEAVY_SLOTS=7$/m);
   }, installBudgetMs(1) + scaled(30_000));
+
+  // The test slice's two keys, derived on a faked machine (a CI runner is too small to derive them): shown, adopted, and the
+  // session slice gives up what the test cap takes.
+  it('the test slice\'s two keys: shown with the decider\'s term, adopted by apply, and the session slice drop-in moves to 88G', async () => {
+    const home = installedNeverSized('ccrc-sizing-apply-testslice-');
+    const CCRC_NODE = fakeMachineNode(home);
+    const derived = JSON.parse(spawnSync(CCRC_NODE, [join(REPO, 'deploy', 'sizing-op.mjs'), 'derive', '--json'], { encoding: 'utf8' }).stdout) as Derived;
+    const two = [['CCRC_TEST_SLICE_MEMORY_MAX', '21G'], ['CCRC_TEST_SLICE_CPU_QUOTA', '1400%']] as const;
+    const before = JSON.parse(runPiped(home, ['--json'], { CCRC_NODE }).out) as Shown;
+    for (const [k, v] of two) {
+      expect(rowOf(before, k), k).toMatchObject({ value: BUILT_IN[k], from: 'default', derived: v, term: derived.values[k]?.term });
+      expect(derived.values[k]?.term, k).toBeTruthy();
+    }
+    const r = await runTty(home, ['apply'], { CCRC_NODE });
+    expect(r.code, r.out).toBe(0);
+    for (const [k, v] of two) {
+      expect(r.out).toContain(`sizing: ${k}: from ${BUILT_IN[k]} (default) to ${v} (sized.env): ${derived.values[k]?.term}`);
+    }
+    const after = JSON.parse(runPiped(home, ['--json'], { CCRC_NODE }).out) as Shown;
+    for (const [k, v] of two) expect(rowOf(after, k), k).toMatchObject({ value: v, from: 'sized.env' });
+    expect(rowOf(after, 'CCRC_SESSION_SLICE_MEMORY_MAX')).toMatchObject({ value: '88G', from: 'sized.env' });
+    expect(sliceValue(home, 'MemoryMax')).toBe('88G');
+  }, installBudgetMs(1) + scaled(60_000));
 
   it('refuses inside a Claude Code session, and without a terminal; nothing is written', async () => {
     const home = installedNeverSized('ccrc-sizing-apply-refused-');

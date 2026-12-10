@@ -236,7 +236,8 @@ export const ROWS_WRITTEN: Record<FleetRoleName, readonly Trig[]> = {
 const HARD_WRITTEN = new Set<Trig>(['operator', 'hard-cap', 'model-drift', 'resumed-other-class', 'resumed-other-org',
   'entry-retired', 'term-raised', 'account-outside-set', 'class-unservable', 'account-load', 'not-local', 'resumed-long']);
 
-const BOOL_FIELDS = ['startOtherOrg', 'backstopDue', 'installBehind', 'probeFailedUnfixed', 'modelDrift', 'entryRetired',
+// `startResumed` and `startOtherClass` are two readings since wave 357 (fix A): the class relation no longer blinds `resumed-long`.
+const BOOL_FIELDS = ['startResumed', 'startOtherClass', 'startOtherOrg', 'backstopDue', 'installBehind', 'probeFailedUnfixed', 'modelDrift', 'entryRetired',
   'termRaised', 'accountOutsideSet', 'classUnservable', 'accountLoadMove', 'compactionRefused', 'classChanged', 'evaluationDue',
   'notLocal', 'waveBoundary'] as const;
 
@@ -244,7 +245,7 @@ const BOOL_FIELDS = ['startOtherOrg', 'backstopDue', 'installBehind', 'probeFail
 export function renewalBase(role: FleetRoleName): RIn {
   const flags = Object.fromEntries(BOOL_FIELDS.map((k) => [k, M(false)])) as Record<(typeof BOOL_FIELDS)[number], Rd<boolean>>;
   return { role, contextTokens: M(0), windowTokens: M(1_000_000), fittedCeilingTokens: M(250_000), turns: M(0),
-    compactions: M(0), idleMs: M(0), startResumed: M({ resumed: false, otherClass: false }), renewNow: false, ...flags };
+    compactions: M(0), idleMs: M(0), renewNow: false, ...flags };
 }
 
 /** Each input's domain: unmeasured, and measured values below, at and above every threshold that reads it (the hard
@@ -258,8 +259,6 @@ export const RENEWAL_DOMAINS: Record<string, readonly unknown[]> = {
   turns: [U, M(0), M(40), M(41)],
   compactions: [U, M(0), M(1), M(2)],
   idleMs: [U, M(0), M(2_699_999), M(2_700_000)],
-  startResumed: [U, M({ resumed: false, otherClass: false }), M({ resumed: true, otherClass: false }),
-    M({ resumed: false, otherClass: true }), M({ resumed: true, otherClass: true })],
   renewNow: [false, true],
   ...Object.fromEntries(BOOL_FIELDS.map((k) => [k, [U, M(false), M(true)]])),
 };
@@ -275,7 +274,6 @@ export function expectedRenewal(i: RIn): { due: boolean; why?: Trig; cls?: 'hard
   const b = (r: Rd<boolean>): V => (r.kind === 'measured' ? r.value : null);
   // The cap is never above 250k, so a context past 250k times the fraction is past it whatever the window (review I1).
   const above = (frac: number): V => (ctx === null ? null : cap === null ? (ctx > 250_000 * frac ? true : null) : ctx > cap * frac);
-  const res = i.startResumed.kind === 'measured' ? i.startResumed.value : null;
   const t = val(i.turns); const c = val(i.compactions); const idle = val(i.idleMs); const fit = val(i.fittedCeilingTokens);
   const row: Record<Trig, boolean | 'blind'> = {
     operator: i.renewNow,
@@ -286,13 +284,13 @@ export function expectedRenewal(i: RIn): { due: boolean; why?: Trig; cls?: 'hard
     idle: and(idle === null ? null : idle >= 45 * 60_000, above(0.25)),
     'daily-backstop': and(b(i.backstopDue)), 'new-install': and(b(i.installBehind)),
     'probe-failed': and(b(i.probeFailedUnfixed)), 'model-drift': and(b(i.modelDrift)),
-    'resumed-other-class': and(res === null ? null : res.resumed && res.otherClass),
+    'resumed-other-class': and(b(i.startResumed), b(i.startOtherClass)),
     'resumed-other-org': and(b(i.startOtherOrg)),
     'entry-retired': and(b(i.entryRetired)), 'term-raised': and(b(i.termRaised)),
     'account-outside-set': and(b(i.accountOutsideSet)), 'class-unservable': and(b(i.classUnservable)),
     'account-load': and(b(i.accountLoadMove)), 'compaction-refused': and(b(i.compactionRefused)),
     'class-changed': and(b(i.classChanged)), 'evaluation-due': and(b(i.evaluationDue)), 'not-local': and(b(i.notLocal)),
-    'resumed-long': and(res === null ? null : res.resumed, above(0.5)),
+    'resumed-long': and(b(i.startResumed), above(0.5)),
     'wave-boundary': and(b(i.waveBoundary), above(0.25)),
   };
   const rows = ROWS_WRITTEN[i.role];
@@ -652,7 +650,7 @@ export const GEN_RULES: readonly Rule[] = [
   { why: 'draining, drained: the checkpoint is assembled and the note asked for', st: ['draining'], ev: (e) => e.kind === 'drained',
     then: () => ({ state: 'checkpointed', actions: ['assemble-checkpoint', 'ask-handover'] }) },
   { why: 'draining "120": a failure before the first half (active if proven, else degraded with an item)', st: ['draining'], ev: (e) => e.kind === 'deadline', then: BACK },
-  { why: 'checkpointed: the note, or "60, then clearing without the note"', st: ['checkpointed'],
+  { why: 'checkpointed: the note, or "180 (60 before wave 357), then clearing without the note"', st: ['checkpointed'],
     ev: (e) => e.kind === 'handover' || e.kind === 'deadline', then: () => ({ state: 'clearing', over: { tries: 1, hostEnded: false }, actions: ['renew'] }) },
   { why: 'the coordinator\'s ruling F13 on review 2149: a live walk whose row is switched off ends at once, degraded after the first half',
     st: ['draining', 'checkpointed', 'clearing', 'carded', 'probing'], ev: (e) => e.kind === 'disarmed', when: (g) => g.hostEnded, then: DEGRADE },

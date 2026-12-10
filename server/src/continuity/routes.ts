@@ -893,7 +893,8 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
     const note: HandoverNote = { threads, cautions: cautions as string[], tone };
     const verdict = handoverVerdict(note, threads.map((t) => noteKeyFact(read(t.ref), id, 'thread')));
     if (!verdict.ok) return refuseNote(reply, verdict.refusal);
-    const r = coord.putHandover({ generationId: gen.row.id, note: verdict.cleaned, dropped: verdict.dropped, at: deps.wall() });
+    // `since`: the generation's entry into `checkpointed` (the door answers only there), so an earlier walk's note is replaced.
+    const r = coord.putHandover({ generationId: gen.row.id, note: verdict.cleaned, dropped: verdict.dropped, at: deps.wall(), since: gen.row.enteredAt });
     if (!r.ok) return refuseRoute(reply, 'write-failed', { detail: 'continuity_handovers could not be written' });
     return reply.code(202).send({ ok: true, generationId: gen.row.id, dropped: r.dropped, fresh: r.fresh });
   });

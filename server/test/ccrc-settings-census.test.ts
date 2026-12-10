@@ -68,6 +68,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ccrcSettingsNames } from './ccrcSettingsLine.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(path.join(REPO, rel), 'utf8');
@@ -105,7 +106,7 @@ const TESTBOX_EXAMPLE = read('deploy/testbox/ccrc.env.example');
 const TESTBOX_BOX_KEYS: ReadonlySet<string> = new Set(
   [...(/^_tb_box_table\(\) \{[\s\S]*?\n\}$/m.exec(TESTBOX_CODE)?.[0] ?? '').matchAll(/\b_ccrc_knob (CCRC_[A-Z0-9_]+)/g)].map((m) => m[1]!),
 );
-const README = read('README.md');
+const README = read(MANUAL_PATH);
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
 
@@ -425,7 +426,7 @@ describe('W24: every ccrc setting is read through _ccrc_knob, and every environm
     // The third is the reader's own read of the test box overlay (D-8166): `_ccrc_knob` calls itself with the overlay as the file,
     // for a key it was already handed by its literal name and that is one of the sixteen in TB_OVERLAY_KEYS.
     // The fourth is the same read of the sized file (effortless install wave 2): `_ccrc_knob` calls itself with `sized.env` as the file, for a key
-    // it was already handed by its literal name and that is one of the nine in SIZED_KEYS.
+    // it was already handed by its literal name and that is one of the eleven in SIZED_KEYS.
     expect(variable.sort()).toEqual(['_ccrc_knob $1 in _keep_knob', '_ccrc_knob $k in _check_box-settings', '_ccrc_knob $key in _ccrc_knob', '_ccrc_knob $key in _ccrc_knob']);
   });
 

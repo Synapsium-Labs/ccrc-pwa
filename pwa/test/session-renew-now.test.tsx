@@ -69,7 +69,9 @@ describe('choosing Renew now', () => {
     mount();
     await choose();
     expect(spy).toHaveBeenCalledWith('lane-a-project-a');
-    expect(await screen.findByText('Renew now recorded: the session renews once its turn ends.')).toBeInTheDocument();
+    // Wave 357, fix I: not "once its turn ends", which read as a claim that an idle session was mid-turn. Renew now is a hard
+    // renewal, which skips `checkpointed`, so it asks no handover note: it starts once the session is drained.
+    expect(await screen.findByText('Renew now recorded: the renewal starts once the session is drained.')).toBeInTheDocument();
   });
 
   it('says a press while continuity is shadow renews nothing (review 2312 F1)', async () => {

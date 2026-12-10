@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { MANUAL_PATH } from './manualText.js';
 
 const root = path.join(import.meta.dirname, '..', '..');
 const read = (p: string): string => readFileSync(path.join(root, p), 'utf8');
@@ -12,7 +13,7 @@ const read = (p: string): string => readFileSync(path.join(root, p), 'utf8');
 const flat = (p: string): string => read(p).replace(/\s+/g, ' ');
 
 describe('README: a coordinator that crashed', () => {
-  const readme = flat('README.md');
+  const readme = flat(MANUAL_PATH);
   it('says what an armed lane ends and when — and that until the operator arms it, the lane only records', () => {
     const at = readme.indexOf('**A coordinator that crashed is ended after an hour**');
     expect(at, 'the paragraph is gone').toBeGreaterThan(-1);
@@ -309,10 +310,10 @@ describe('the specs', () => {
     expect(b).not.toContain('any other crashed claimant is held with it');
   });
   it('README says the act reads the mirror again after it measures the coordinator (wave 6)', () => {
-    expect(flat('README.md')).toContain('A mirror gone stale, or a gap recorded, while the act measures the coordinator stops it too: the act reads both again after it.');
+    expect(flat(MANUAL_PATH)).toContain('A mirror gone stale, or a gap recorded, while the act measures the coordinator stops it too: the act reads both again after it.');
   });
   it('README says a stale mirror at the act keeps the hour, and every failed act is recorded (wave 5)', () => {
-    expect(flat('README.md')).toContain('A mirror that goes stale between the pass and the act stops the act and keeps the hour, and every act that fails writes a feed row, whatever it had done.');
+    expect(flat(MANUAL_PATH)).toContain('A mirror that goes stale between the pass and the act stops the act and keeps the hour, and every act that fails writes a feed row, whatever it had done.');
   });
   it('#166 §5.8: the one cleanup switch stops the dead-coordinator lane too', () => {
     expect(flat('docs/superpowers/specs/2026-09-22-child-workspace-reclamation-design.md'))

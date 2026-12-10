@@ -120,7 +120,7 @@ describe('doctor\'s cleanup-lanes check: each lane still in shadow, by path (#43
     expect(r.out.split('\n')).toEqual([
       'WARN cleanup-lanes: 2 of 16 cleanup lanes are in shadow, recording what they would do and doing nothing: '
         + '~/.cc-sessions/expire-lane-live; ~/.ccrc/tmp-sweep-live-arm',
-      '  remedy: touch each file named to arm its lane (README, \'Install (single box)\'), or leave it absent to keep that lane in shadow',
+      '  remedy: touch each file named to arm its lane (the manual, \'Install (single box)\'), or leave it absent to keep that lane in shadow',
       '',
     ]);
     expect(existsSync(join(b.reg, 'expire-lane-live'))).toBe(false);

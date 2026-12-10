@@ -20,8 +20,8 @@ export interface GenerationLine {
   readonly spoken: string;
 }
 
-const lineOf = (text: string, title: string | null): GenerationLine =>
-  ({ text, title, spoken: title === null ? `${text}.` : `${text}. ${title}` });
+const lineOf = (text: string, title: string | null, spoken?: string): GenerationLine =>
+  ({ text, title, spoken: spoken ?? (title === null ? `${text}.` : `${text}. ${title}`) });
 
 /** A generation that could not be read: a dash, its reason in the title. */
 export const GENERATION_UNREAD_TEXT = '—';
@@ -55,7 +55,9 @@ export function generationLine(view: SessionGenerationView): GenerationLine | nu
   }
   if (view.due?.kind !== 'unmeasured' && view.headroom?.kind === 'measured') {
     const pct = percentOf(view.headroom.fraction);
-    return lineOf(`${name} · ${pct}% to renewal`, `${pct}% to renewal (${renewalTriggerWords(view.headroom.row)}).`);
+    const row = renewalTriggerWords(view.headroom.row);
+    // Spoken once: the words and the row, without the title's repeat of the percent (wave 357, fix E, F3).
+    return lineOf(`${name} · ${pct}% to renewal`, `${pct}% to renewal (${row}).`, `${name} · ${pct}% to renewal (${row}).`);
   }
   return lineOf(name, null);
 }

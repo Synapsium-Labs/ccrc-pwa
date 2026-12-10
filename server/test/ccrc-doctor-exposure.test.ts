@@ -386,7 +386,7 @@ describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => 
   const warned = (home: string, out: string, what: string, way: string, gate = GATE, first = ''): void => {
     const exp = join(home, '.ccrc', 'exposure.env');
     expect(lineFor(out, 'caddy')).toBe(`WARN caddy: no exposure configured (no ${exp}) and ${gate}, but ${what} — if that Caddy proxies to this box's console, it answers whoever reaches it with the gate dark (now, or after the next boot); doctor does not read ${sysCaddyfile(home)}, so it cannot tell what that Caddy serves`);
-    expect(remedyFor(out, 'caddy')).toBe(`  remedy: ${first}to keep this box dark, finish the README's going-dark route: ${way}; or, if this box should serve, arm the gate: ccrc expose duckdns, ccrc expose byo or ccrc expose ip — then re-run ccrc doctor${OTHER_SITES}`);
+    expect(remedyFor(out, 'caddy')).toBe(`  remedy: ${first}to keep this box dark, finish the manual's going-dark route: ${way}; or, if this box should serve, arm the gate: ccrc expose duckdns, ccrc expose byo or ccrc expose ip — then re-run ccrc doctor${OTHER_SITES}`);
     expect(skipLineFor(out, 'caddyfile'), out).toBeTruthy();   // one cause, one line: the caddyfile check keeps its SKIP
     noRunnerBugLine(out, 'caddy');                              // fix round 1 (F3): the check exited 2, as its WARN says
   };
@@ -436,7 +436,7 @@ describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => 
     writeFileSync(sys, 'example.test {\n  reverse_proxy 127.0.0.1:7788\n}\n');
     expect(q(sys)).toContain('\\ ');
     const out = runDoctor(home, ['doctor'], { CCRC_CADDY_SYSTEM_FILE: sys }).stdout;
-    expect(remedyFor(out, 'caddy')).toContain(`finish the README's going-dark route: ${rm(home, sys)};`);
+    expect(remedyFor(out, 'caddy')).toContain(`finish the manual's going-dark route: ${rm(home, sys)};`);
   });
 
   // Wave 209 (4403 A1, correcting fix round 1's F1): ccrc.service reads ccrc.env through an optional EnvironmentFile=-,

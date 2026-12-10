@@ -521,6 +521,25 @@ describe('the panel is sized by height, never by transform', () => {
     expect(panel().style.height).toBe(`${Math.round(0.66 * 800)}px`);
   });
 
+  // Native Docs reader wave 122: the arm provides its rest body's height once, so the Docs drawer's open Page details reads it
+  // instead of deriving the rest stop again in its stylesheet.
+  it('with the caller\'s bar the panel provides its body\'s height at rest, at both stops, keyboard inset included', async () => {
+    setInnerHeight(800);
+    const v = await renderStops({ bar: 'caller', stop: 'rest' });
+    const restBody = (px: number): string => `calc(${px}px - var(--tap-min) - var(--safe-bottom, 0px))`;
+    expect(panel().style.getPropertyValue('--sheet-rest-body')).toBe(restBody(Math.round(0.66 * 800)));
+    v.rerender({ stop: 'expanded' });
+    expect(panel().style.getPropertyValue('--sheet-rest-body'), 'expanded, still the rest stop\'s').toBe(restBody(Math.round(0.66 * 800)));
+    v.rerender({ stop: 'rest', keyboardInset: 300 });
+    expect(panel().style.getPropertyValue('--sheet-rest-body')).toBe(restBody(Math.round(0.66 * 500)));
+  });
+
+  it('under its own bar the panel provides no rest body height (the bar\'s height is its words\')', async () => {
+    setInnerHeight(800);
+    await renderStops({ stop: 'rest' });
+    expect(panel().style.getPropertyValue('--sheet-rest-body')).toBe('');
+  });
+
   it('follows the window\'s resize while open', async () => {
     setInnerHeight(800);
     await renderStops({ stop: 'rest' });

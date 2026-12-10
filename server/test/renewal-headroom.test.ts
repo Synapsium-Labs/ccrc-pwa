@@ -14,8 +14,8 @@ import {
 
 const m = <T>(value: T) => ({ kind: 'measured', value }) as const;
 const u = (why: string) => ({ kind: 'unmeasured', why }) as const;
-const NOT_RESUMED = m({ resumed: false, otherClass: false });
-const RESUMED = m({ resumed: true, otherClass: false });
+const NOT_RESUMED = m(false);
+const RESUMED = m(true);
 
 /** A coordinator with a 400k window (its cap is half of it, 200k, below HARD_CAP_TOKENS), a fresh start, nothing else read. */
 const coordinator = (o: Partial<HeadroomInputs> = {}): HeadroomInputs => ({
@@ -33,7 +33,7 @@ const dueInputs = (h: HeadroomInputs): RenewalInputs => {
   const blind = u('not this test');
   return {
     ...h, idleMs: blind, backstopDue: blind, installBehind: blind, probeFailedUnfixed: blind, modelDrift: blind,
-    startOtherOrg: blind, entryRetired: blind, termRaised: blind, accountOutsideSet: blind, classUnservable: blind,
+    startOtherClass: blind, startOtherOrg: blind, entryRetired: blind, termRaised: blind, accountOutsideSet: blind, classUnservable: blind,
     accountLoadMove: blind, compactionRefused: blind, classChanged: blind, evaluationDue: blind, notLocal: blind,
     waveBoundary: blind, renewNow: false,
   };
@@ -84,8 +84,9 @@ describe('renewalHeadroom against renewalDue\'s own thresholds', () => {
 
   it('a measured not-resumed start drops resumed-long; an unmeasured start report makes the gauge unmeasured', () => {
     expect(renewalHeadroom(coordinator({ contextTokens: m(98_000) }))).toEqual({ kind: 'measured', fraction: 0.49, row: 'hard-cap' });
-    expect(renewalHeadroom(coordinator({ contextTokens: m(98_000), startResumed: u('model unknown') })))
-      .toEqual({ kind: 'unmeasured', why: 'start report: model unknown' });
+    // A start report that was never read stays unmeasured, never 0 (wave 357, fix A: the model class no longer rides this reading).
+    expect(renewalHeadroom(coordinator({ contextTokens: m(98_000), startResumed: u('start report unread') })))
+      .toEqual({ kind: 'unmeasured', why: 'start report: start report unread' });
   });
 
   it('the overlord: its soft ceiling wins over the hard cap, and fires past its own threshold', () => {
@@ -126,6 +127,10 @@ describe('renewalHeadroom against renewalDue\'s own thresholds', () => {
     expect(renewalHeadroom(coordinator({ contextTokens: m(Number.NaN) }))).toEqual({ kind: 'unmeasured', why: 'context: not a count' });
     expect(renewalHeadroom(overlord({ turns: u('W1') }))).toEqual({ kind: 'unmeasured', why: 'turns: W1' });
     expect(renewalHeadroom(overlord({ fittedCeilingTokens: u('no fit yet') }))).toEqual({ kind: 'unmeasured', why: 'fitted ceiling: no fit yet' });
+    // Wave 357, fix E (F6): a full turns row never hides an unmeasured one; the overlord at TURNS_SOFT turns with its
+    // compactions unread is unmeasured, not "100% to renewal".
+    expect(renewalHeadroom(overlord({ turns: m(TURNS_SOFT), compactions: u('compactions unreadable') })))
+      .toEqual({ kind: 'unmeasured', why: 'compactions: compactions unreadable' });
     // A row the role does not take reads nothing: the coordinator has no soft ceiling and no turns row.
     expect(renewalHeadroom(coordinator({ contextTokens: m(20_000) }))).toEqual({ kind: 'measured', fraction: 0.1, row: 'hard-cap' });
   });
@@ -161,10 +166,12 @@ describe('renewalHeadroom against renewalDue\'s own thresholds', () => {
     }
   });
 
-  it('no threshold is restated: neither the gauge nor its per-row forecast names a number', () => {
-    for (const symbol of ['renewalHeadroom', 'rowForecast']) {
+  it('no threshold is restated: neither the gauge, its per-row forecast nor the three shares it reads names a number', () => {
+    // Wave 357, fix E (F5): the shares are scanned too. The one number they may name is the bare 0 of a positive-size test
+    // (`f > 0`), which restates no threshold.
+    for (const symbol of ['renewalHeadroom', 'rowForecast', 'contextShare', 'ceilingShare', 'countShare']) {
       const body = sourceOfSymbol('server/src/continuity/renewalDue.ts', symbol);
-      expect(body.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').match(/\b\d[\d_.]*\b/g) ?? [], symbol).toEqual([]);
+      expect(body.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').match(/\b(?!0\b)\d[\d_.]*\b/g) ?? [], symbol).toEqual([]);
     }
   });
 });

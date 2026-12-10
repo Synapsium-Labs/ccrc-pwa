@@ -10,6 +10,7 @@ import { mkTmp } from './tmpHelpers.js';
 import { CCD, ccdSource } from './ccdWsHelpers.js';
 import { tl, GRAPH, type GraphContent } from './compactCardFixtures.js';
 import { isScratchSlug } from './scratchSlugs.js';
+import { MANUAL_PATH } from './manualText.js';
 import { hasCommit, isAncestorOfHead, isShallow, readAtSha } from './frozenSource.js';
 import { itLinux, IS_DARWIN } from './platformFixtures.js'; import { anchorCites } from './anchors.js';
 import { WORK_STATE_CUT_LINE } from '../../shared/work-state.js';
@@ -4978,7 +4979,7 @@ describe('the compaction card — the two documents say what the code does (spec
   const CORPUS = [
     ['spec', path.join(DOCS, 'specs/2026-09-09-graphify-compaction-card-design.md')],
     ['plan', path.join(DOCS, 'plans/2026-09-10-graphify-compaction-card-plan-a.md')],
-    ['readme', path.resolve(__dirname, '../../README.md')],
+    ['readme', path.resolve(__dirname, '../..', MANUAL_PATH)],
   ] as const;
 
   // PATTERN 1 — the purge-emit regression, in the three shapes the four
@@ -7511,7 +7512,7 @@ describe('the compaction card — every line citation is anchored (spec §3.4)',
   const CORPUS = [
     ['spec', path.join(DOCS_DIR, 'specs/2026-09-09-graphify-compaction-card-design.md')],
     ['plan', path.join(DOCS_DIR, 'plans/2026-09-10-graphify-compaction-card-plan-a.md')],
-    ['readme', path.join(REPO, 'README.md')],
+    ['readme', path.join(REPO, MANUAL_PATH)],
   ] as const;
 
   const FILE_RE = '(?:(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\\.(?:ts|mts|mjs|js|sh)|ccd/ccd|ccd/ccrc)';
@@ -8145,7 +8146,7 @@ describe('the compaction card — every line citation is anchored (spec §3.4)',
     // is left here to check or to find stale. The last number is the
     // non-vacuity that matters now: README names nine anchors, so the
     // paragraph really is cited, not merely emptied. `FILE_RE` is unchanged.
-    const readmeText = fs.readFileSync(path.join(REPO, 'README.md'), 'utf8'); const readmeOnly = audit([['readme', readmeText]]);
+    const readmeText = fs.readFileSync(path.join(REPO, MANUAL_PATH), 'utf8'); const readmeOnly = audit([['readme', readmeText]]);
     expect([readmeOnly.resolved, readmeOnly.checked, readmeOnly.failures.length, anchorCites(readmeText).length],
       'README: line references resolved, checked, stale; anchor citations').toEqual([0, 0, 0, 9]);
   });

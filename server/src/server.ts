@@ -164,6 +164,7 @@ import { registerFaceRoutes } from './face/routes.js';
 import { registerFlowsRoutes } from './flows/routes.js';
 import { ccdOverlordBody, stopCreatedOf } from './coord/overlordBody.js';
 import { NO_OVERLORD_STORE, drainOwedStops, overlordLanePortOf, registerOverlordRoutes } from './coord/overlordRoutes.js';
+import { recordFirstPrompts } from './coord/overlordStartSteps.js';
 import { NO_WITNESS_YET, ladderConditionInputs, ladderRead, raiseLatch } from './coord/overlordLadderRead.js';
 import { overlordGateRun, overlordReadGate, type OverlordGateDeps } from './coord/overlordGateRun.js';
 import { ACT_CEILING_LATCH } from './coord/overlordActCeiling.js';
@@ -2556,7 +2557,10 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The agent links the history door chooses over: the chat's reads and the start lane's pass ask the same list.
   const overlordLinks = () => (deps.fleetState === undefined ? [] : [deps.fleetState]);
   // The first prompt's host and the Overlord's kit route (Kit W3): one of each for the designation doors and the start lane's pass.
-  const overlordHost = renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }, null);
+  // Wave 357, fix B: the doors' host remembers each Overlord first prompt it sent, so the renewal act types no second one.
+  const overlordPrompts = recordFirstPrompts(
+    renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }, null), () => deps.time.clock.wall());
+  const overlordHost = overlordPrompts.host;
   const overlordKitRoute = (route: RouteFields): RouteFields => routeWithKit(deps.coord, deps.fleetState, 'overlord', OVERLORD_PROJECT, route) ?? route;
   // The loads door's settle step (W1 sandbox B, Task 9): the designation's writers and its one drain, on the serialiser.
   const settlePort: SandboxSettlePort | undefined = designationStore === undefined ? undefined : { serial: coordRoutes.serial, read: () => designationStore.coord.designationRead(),
@@ -2574,6 +2578,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     const sc = designationStore.coord;
     watcher?.useOverlordLane?.(overlordLanePortOf({ serial: coordRoutes.serial, coord: sc, body: overlordBody, clock: { wall: () => deps.time.clock.wall() }, facts: overlordAccountReads,
       settle: { fact: (id) => settleFactOf(settlePort, sc, id), again: (id, startId) => settleLoads(settlePort, sc, id, startId, () => deps.time.clock.wall()) },
+      prompted: overlordPrompts.prompted,
       // Auto-start PR 2, Task 9: the start lane's pass, over the doors' own facts; sign-in read without a request (D-9309). PR 3,
       // Task 8: it acts, under the identity port's consent actor, through the doors' own journal, host and kit route.
       start: { coord: sc, body: overlordBody, facts: overlordDoorFacts, chat: { links: overlordLinks }, journal: designationStore.journal, identity,
