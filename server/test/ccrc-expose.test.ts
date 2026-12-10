@@ -381,7 +381,7 @@ describe('ccrc expose duckdns', () => {
     });
   }
 
-  // Wave 128, point 1 (the coordinator's ruling, call 4807): a label with the service's own token shape (8-4-4-4-12 hex, either
+  // Wave 128, point 1 (the coordinator's ruling): a label with the service's own token shape (8-4-4-4-12 hex, either
   // case) is the one paste error this step can make, so it is refused, naming the key and the rule, never the value.
   for (const [what, label] of [
     ['the token shape, lower case', randomUUID()],
@@ -400,10 +400,10 @@ describe('ccrc expose duckdns', () => {
   }
 
   for (const [what, label] of [
-    // A pin (call 4807): `sk-` then eight or more letters or digits can be an ordinary working name, so this step accepts it;
+    // A pin (wave 128's ruling): `sk-` then eight or more letters or digits can be an ordinary working name, so this step accepts it;
     // prints withhold it through the wider test instead. Widening the refusal to it needs a ruling.
     ['sk- then eight letters and digits', `sk-${randomBytes(4).toString('hex')}`],
-    ['a token shape with one hex group short', randomUUID().slice(1)],
+    ['a token shape whose first group is one hex digit short', randomUUID().slice(1)],
     ['63 characters', 'a'.repeat(63)],
     ['one character', 'x'],
     ['an inner hyphen run', 'my--box-1'],
