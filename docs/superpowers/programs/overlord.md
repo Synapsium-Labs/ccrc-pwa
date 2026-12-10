@@ -147,6 +147,82 @@ Workspace: the Overlord programme's coordinator (slug `overlord`); issue #2491
 | Hook | The quiz row gated on its literal before the normaliser | #3432; run 3945 | merged (06aed21ff7, 2026-11-26 16:45:03Z) after reviews 3950 and 3964 |
 | No chores for the operator (2026-11-22) | Test box admin hardening: the verb's writes in a less privileged user's place are made as that user | #3420; run 3918 | merged (595d9c5c0f, 2026-11-26 17:47:25Z) after reviews 3932, 3948 and 3974 (the last at the cap, call 1553). The installed-tree steps are ticket `testbox-admin-installed-tree-proof` |
 | No chores for the operator (2026-11-22) | The capture lane's delivery follow-up, a packet of this coordinator's (call 1472) | #3433 (another programme's) | merged (86a8c90390, 2026-11-26 15:41Z). The acceptance reading waits on a release with the status key on the server box |
+| spec | The rebrand to Overlord, the design | #3841 | merged (9cc870d446, 2026-11-29 23:17:42Z) |
+| spec | Five collaboration additions (the turn-end report, the work state, the ask list, the adaptive cap, the detectors), from a study of an open-source multi-agent project | #4002; wave 293 | merged (7147888447, 2026-12-02 20:39:44Z) after reviews 4608, 4616 and 4620 |
+| spec | The Overlord informs itself: a research lane outside its body (R24, C88 to C95) | #4130 | merged (b00822eedc, 2026-12-03 15:01:22Z) |
+| spec | Lessons and learned skills, the design | #4069; wave 298 | merged (41bb46ffc0, 2026-12-03 16:32:09Z) |
+| spec | Delegated rulings, the design (Let the Overlord rule, Rule them all!, naming the character) | #4060; wave 296 | merged (37a75d9ff5, 2026-12-03 16:53:15Z) |
+| spec | The Overlord starts by itself, the design amendment, in a train with the rebrand's C2.4 PR A (#4101) | #4129 (train of #4073 and #4101); wave 300 | merged (d8350f510e, 2026-12-03 11:45:06Z) |
+| Mid-turn mail | Revision 2 of the design: every mail to a busy main thread is shown at its next tool call (T1 to T14; revision 1 kept as Appendix A) | #3988; run 4578, wave 289 | merged (bc983917ab, 2026-12-02 20:26:36Z) after reviews 4582, 4588 and 4596 and checks 4600 and 4611 |
+| No chores for the operator (2026-11-22) | Capture drives Claude Code builds from 2.1.330, and re-judges builds an older runner gave up | #3855; wave 281 | merged (e4ce2f1a73, 2026-11-30 01:47:38Z) after reviews 4392 and 4396 |
+| The weekly quiz | A week whose restricted pilot drops only the skill runs under fallback | #3862; run 4398, wave 283 | merged (20d2511263, 2026-11-30 09:48:46Z) after reviews 4405 and 4411 |
+| The weekly quiz | Step 0b on the pilot's own 1.0M allowance, the arms and the judge on the whole week budget; the single-arm runbook | #3921; run 4431, wave 284 | merged (fd0d3866de, 2026-11-30 19:51:30Z) after review 4458 |
+| The weekly quiz | The quiz runs itself: one fresh attempt per week | #4159; run 4809, wave 312 | merged (cdd9ef2c89, 2026-12-03 23:57:40Z) after reviews 4824 and 4841 |
+| The weekly quiz | A lane whose plugins step 0b cannot switch off is set aside, and the week re-placed | #4261; run 4937, wave 324 | merged (d73c92ca3b, 2026-12-04 16:24:15Z) after review 4948 |
+| Rebrand | Phase 1, the in-app brand | #3859; run 4395 | merged (2a33e5f064, 2026-12-01 01:16:11Z) after reviews 4400 and 4408 and a merge-queue fix round |
+| Rebrand | Phase 2 B1: the design system package is `@overlord/ui`, the former name kept as a second link | #3946; run 4510 | merged (7ce61d5395, 2026-12-01 05:20:24Z) |
+| Rebrand | Phase 2: the product prose | #3945; run 4512 | merged (ab17b98e50, 2026-12-01 07:06:50Z) after review 4518 |
+| Rebrand | Phase 3 D: the constitution says Overlord, and its one predecessor renews instead of refusing | #3962; run 4539, wave 288 | merged (9b74dc0400, 2026-12-01 10:02:43Z) |
+| Rebrand | Phase 3 PR A: every name guard learns `ovd`, `overlord` and `overlord-api` before they are placed | #3963; run 4537 | merged (1295134ffe, 2026-12-01 13:12:36Z) after review 4554 |
+| Rebrand | Phase 3 PR B: the three names placed beside `ccrc`, `ccd` and `ccrc-api` | #4008; run 4603 | merged (e9139dc4e2, 2026-12-02 10:35:43Z) after reviews 4629 and 4649 |
+| Rebrand | Phase 3 C2.2: the console names the new commands | #4036; run 4665, wave 295 | merged (a30607b232, 2026-12-02 21:13:14Z) after review 4672 |
+| Rebrand | Phase 3 C2.1: doctor names the command the box proved ours | #4044; run 4664 | merged (96d59aec87, 2026-12-02 23:05:09Z) |
+| Rebrand | Phase 3 C2.3: the docs name the new commands | #4074; run 4687, wave 297 | merged (6dc275a8cc, 2026-12-03 03:12:26Z) after review 4721 |
+| Rebrand | Phase 3, the README piece | #4104; run 4757, wave 306 | merged (98fc0c4090, 2026-12-03 10:38:10Z) |
+| Rebrand | Phase 3 C2.4 PR A: the account, models and codex messages name the proved command | #4101 in train #4129; run 4734 | merged (d8350f510e, 2026-12-03 11:45:06Z) after review 4770 |
+| Rebrand | The repository rename made safe: the verifier and the catalogue know both names | #4131; run 4772, wave 308 | merged (89b06457fc, 2026-12-03 16:25:17Z) after reviews 4790 and 4803 |
+| Rebrand | Phase 3 C1.1: the agent text a box renders names the proved command | #4146; run 4733, wave 302 | merged (0d1d892c7f, 2026-12-03 17:40:06Z) after review 4813 |
+| Rebrand | The step 3 rename gate made exact, and the catalogue's commit condition pinned | #4160; wave 314 | merged (25c73abc29, 2026-12-03 21:25:41Z) after reviews 4814, 4830 and 4840 |
+| Rebrand | Phase 3 C2.4 PR B: update, install, rollout, versions and deploy messages; the decider beside the installed body | #4210; run 4832 | merged (f9c958b251, 2026-12-04 09:07:30Z) after reviews 4877 and 4892 |
+| Rebrand | The README's title is the full product name, and the README brought up to date | #4283; wave 333 | merged (1924d4a21a, 2026-12-05 06:13:58Z) |
+| The Throne Room | The Throne Room is the Overlord's session; its controls move to Settings › The Overlord | #4072; run 4702, wave 299 | merged (c23846c340, 2026-12-03 06:53:22Z) after reviews 4713, 4725 and 4741 |
+| Waiting on you | An item's document path with `?ref=<branch>` opens the Docs reader at that branch | #4091; wave 304 | merged (b094cb321b, 2026-12-03 05:49:33Z) |
+| Waiting on you | Switch items: one tap sets a Shadow lanes row | #4145; run 4796, wave 311 | merged (8c368f5f60, 2026-12-03 20:24:13Z) after review 4828 |
+| Doors | The programme slug grammar at the coordinator doors; a door cache rename proof that cannot collide | #3994; wave 291 | merged (fae0add697, 2026-12-01 22:58:27Z) |
+| Delegated rulings | PR 1, naming your character; migration 154 | #4161; run 4826, wave 315 | merged (7a46feff0e, 2026-12-03 23:24:38Z) after review 4849 |
+| Delegated rulings | PR 13, the name pool; migration 157 | #4211; run 4865, wave 318 | merged (2735439369, 2026-12-04 12:07:15Z) after reviews 4890 and 4898 |
+| Delegated rulings | PR 2, the stated class `none` and the effect; migration 160 | #4285; run 4951, wave 327 | merged (83c7c2b094, 2026-12-05 06:57:01Z) after two fix rounds |
+| Delegated rulings | PR 3, the entrustment vocabulary and the decider cell | #4470; run 5193, wave 345 | merged (c91448826b, 2026-12-07 06:18:39Z) after reviews 5210 and 5242 |
+| The Overlord starts by itself | PR 1 of 4: the consent, the actor and their guards; migration 155 | #4136 | merged (ee9b514c9f, 2026-12-04 02:03:36Z). It left no task note |
+| The Overlord starts by itself | PR 2 of 4: the decider; migration 156 | #4219; run 4875, wave 319 | merged (93fbc0ce75, 2026-12-04 09:55:45Z) after reviews 4891 and 4897 |
+| The Overlord starts by itself | PR 3 of 4: the lane acts; migration 161 | #4255; run 4915, wave 323 | merged (2ecbd81407, 2026-12-05 10:15:10Z) after review 4992 |
+| The Overlord starts by itself | PR 4 of 4: the console | #4358; run 5071, wave 339 | merged (b64c781a00, 2026-12-05 23:14:12Z) after plan review 5078 and reviews 5093 and 5104 |
+| W2r | PR 1: the reader doors (C94) | #4157; run 4810, wave 313 | merged (09b230cddf, 2026-12-04 00:13:08Z) after reviews 4837 and 4855 |
+| W2r | PR 2: the guards, with no egress (C91 to C93) | #4259; run 4864, wave 317 | merged (9cae64b647, 2026-12-04 13:04:43Z) after reviews 4893 and 4905 |
+| W2r | PR 3: the research rows and switch, with the ask door in shadow; migration 163, and the research store's own migration 5 | #4276; run 4944, wave 325 | merged (c042a06ad0, 2026-12-06 02:05:09Z) after eleven rounds, the last reviews 5057, 5080, 5085, 5102 and 5111 |
+| W2r | PR 4: the research fetcher and the two storage edges | #4474; run 5192, wave 344 | merged (798335e851, 2026-12-07 11:18:01Z) after reviews 5230 and 5284 |
+| Collaboration | A closed list of what is and is not an ask; migration 158 | #4222; run 4881, wave 320 | merged (74d111841a, 2026-12-04 14:07:13Z) after review 4907 and a second round |
+| Collaboration | G: the session hook groundwork | #4241; run 4910, wave 321 | merged (4d0a98b6bb, 2026-12-04 22:06:06Z) after reviews 4958 and 4984 |
+| Collaboration | The adaptive dispatch cap (section 5); migration 159 | #4244; run 4911, wave 322 | merged (1e4b436a6c, 2026-12-05 03:06:18Z) after reviews 4949 and 4979 |
+| Collaboration | The adaptive cap's carries (review 5002) | #4360; run 5073, wave 341 | merged (69ab7a69fa, 2026-12-05 13:16:41Z) after review 5082 |
+| Collaboration | Section 2: a worker's turn-end report | #4359; run 5067, wave 336 | merged (9fd09efcc9, 2026-12-05 22:02:37Z) after plan review 5076 and reviews 5090 and 5100 |
+| Collaboration | Section 3: a typed work state per session; migration 165 | #4357; run 5068, wave 337 | merged (3b793a9179, 2026-12-06 21:20:24Z) after plan review 5077 and reviews 5129, 5147, 5172 and 5181 |
+| Collaboration | The work state's carries | #4477; run 5201, wave 347 | merged (4a436664f4, 2026-12-07 09:20:39Z) after reviews 5239 and 5273 |
+| Collaboration | 6.1 A: the produced clock; migration 167 | #4355; run 5069, wave 338 | merged (78b78492fe, 2026-12-07 12:02:34Z) after plan review 5074 and reviews 5125, 5134, 5146, 5231 and 5289 |
+| macOS legs | PR A: the plan, then a portable touch in the tests (D-9359) | #4269 | merged (d6f9c7b8b2, 2026-12-04 19:02:58Z) |
+| macOS legs | PR D: the models probe's depth bound | #4280; wave 331 | merged (b5de8cf938, 2026-12-04 21:13:25Z) |
+| macOS legs | PR E: the darwin arm of the supervise tick forks no more than linux | #4287 | merged (7af68a97dd, 2026-12-04 22:35:53Z) |
+| macOS legs | PR C2: darwin cases for three ccrc tests | #4284; run 4961, wave 330 | merged (a42884d35b, 2026-12-05 00:05:43Z) after review 4990 |
+| macOS legs | PR A's follow-up: the touch guard in any position, and the helper's bounds | #4294; run 4988, wave 334 | merged (ea16447689, 2026-12-05 01:06:42Z) after review 5000 (it carries review 4973) |
+| macOS legs | PR B: the macOS shards record their times, and the plan packs by them (D-9361) | #4293; run 4959, wave 328 | merged (eb83c10ddd, 2026-12-05 02:31:05Z) |
+| macOS legs | PR C1: darwin cases beside the Linux ones for four ccd tests | #4282; run 4960, wave 329 | merged (33c2befae3, 2026-12-05 07:32:19Z) |
+| macOS legs | PRs G and F: darwin arms for four tests, and a heap for pwa's compiler | #4371; run 5072, wave 340 | merged (dcd13999be, 2026-12-05 19:06:55Z) after review 5097 |
+| macOS legs | PR H: a lock with no wait on darwin | #4369; run 5084, wave 342 | merged (2ec0bc9003, 2026-12-05 22:38:33Z) after review 5089 |
+| macOS legs | PR I: the last reds before the stable promotion (D-9458, D-9459) | #4415; run 5117, wave 343 | merged (dcbd2e3ef7, 2026-12-06 20:43:07Z) after reviews 5175 and 5180 |
+| macOS legs | The carries: a red test for the release's unlock, and a live read for the signalled-alone case | #4476; run 5202, wave 348 | merged (6f4614b85d, 2026-12-07 08:43:40Z) after review 5234 |
+| Test fixes | The session hook's cost pins read the faster of interleaved pairs | #4004; run 4595, wave 290 | merged (7cce5a3854, 2026-12-02 00:26:04Z) |
+| Test fixes | Four review carries (the topology bound, the retire split pin, item document refs, Throne Room receipts) | #4102; wave 307 | merged (2eb0bca69b, 2026-12-03 09:22:01Z) |
+| Test fixes | The graphify suite's two-install cases take the family's bound | #4306; run 5004, wave 335 | merged (eb8dbdb586, 2026-12-05 05:37:02Z) |
+| Test fixes | Two merge-queue browser timing flakes | #4471; run 5194, wave 346 | merged (bccc535ac7, 2026-12-07 03:08:49Z) after review 5208 |
+| Test fixes | Shard headroom: five browser shards on a refreshed time table, and up to 20 macOS shards | #4499; run 5252, wave 349 | merged (995a87a78e, 2026-12-07 13:38:41Z) after reviews 5302 and 5310 |
+| Renewal and continuity | The start probe race: the door says a start round is about to open, and an empty start round over a measured snapshot passes | #4502; run 5264, wave 350 | merged (ae25981bcf, 2026-12-07 17:15:52Z) after reviews 5311 and 5322 |
+| Renewal and continuity | The probe door's follow-ups: the door asks the lane's own rules for its card read and its probing window | #4518; run 5333, wave 351 | merged (62e308b5a1, 2026-12-07 21:00:42Z) after review 5340 |
+| Renewal and continuity | A degraded renewal's item stands for its stay in any state | #4533; run 5403, wave 352 | merged (9abec282d4, 2026-12-08 14:56:23Z) after reviews 5412 and 5428 |
+| Renewal and continuity | The renewal lane tidy: the minors of #4518 and #4533, and the machine's unsent `renew-now` retired | #4546; run 5434, wave 354 | merged (5d4f0f0718, 2026-12-08 16:58:31Z) after review 5443 |
+| Renewal and continuity | A renewed coordinator keeps its programme binding (fixes #4537) | #4542; run 5424, wave 353 | merged (030d0d6fe8, 2026-12-09 00:21:32Z) after reviews 5445, 5468 and 5498 |
+| Renewal and continuity | The session's generation in its side panel, with how close it is to renewal | #4560; run 5470, wave 355 | merged (35e8ba1bee, 2026-12-09 01:11:34Z) after reviews 5490 and 5512 |
+| Renewal and continuity | Renewals that degraded with their session working, and the late proof out of degraded | #4573; run 5474, wave 356 | merged (f5ce44e6eb, 2026-12-09 08:45:06Z) after reviews 5528, 5550 and 5557 |
+| Renewal and continuity | Renewal follow-ups from the reviews of waves 353, 355 and 356 | #4625; run 5576, wave 357 | merged (0b22d3e051, 2026-12-10 02:02:55Z) after reviews 5592 and 5622 (calls 4544, big, 4545, 4546, 4558, big, 4573, big, 4620, 4621, 4627, 4671, big, 4672 and 4724) |
 | W3 | Brief first, then answer first (two steps) | not planned yet | follows W2 |
 | W4 | Learn | not planned yet | follows W3 |
 | W4b | The fleet playbook | not planned yet | follows W3 |
@@ -2058,6 +2134,592 @@ bullets differ from the subsections above, these are the rule now.
   `coord-doors-reference-carries`, `home-requests-census-discrimination`, `request-facts-age-out-closed-readings`,
   `authority-widening-residual-vs-doctor` and `door-process-failed-fetch-race`.
 
+### Since #3842 (2026-11-29 17:00Z to 2026-12-09 11:05Z)
+
+74 merges landed Overlord work in the period, from the rebrand's design at 23:17Z on 2026-11-29 to wave 356 at 08:45Z
+on 2026-12-09 (the train #4129 carried #4073 and #4101 in one merge). 61 task notes were added, and one note was
+changed (`quiz-record-runbook`); they are folded below. The calls cited below are this coordinator's. The notes mark no
+call as big; the one big call of the period is 4544 (wave 357, below). The operator's rulings of the period: item 784
+(the quiz pilot's own 1.0M allowance), item 895 (the repository rename may be made ready), ask 956 (the rebrand's
+prose scan learns the new name), asks 968 and 973 (one fresh quiz attempt a week, and its fix round), ask 1019 (call
+3970: an empty start round passes on a measured snapshot), the three answers on mid-turn mail of 2026-12-01, and item
+1023, which the server settled. Where these bullets differ from the subsections above, these are the rule now.
+
+- **What landed, in order.** Each through the merge queue. Coordination-database migrations are named where a piece
+  took one.
+  - 2026-11-29: the rebrand's design #3841 (9cc870d446, 23:17Z).
+  - 2026-11-30: capture of new builds #3855 (e4ce2f1a73, 01:47Z); the quiz's fallback week #3862 (20d2511263, 09:48Z);
+    the quiz pilot's allowance and the single-arm runbook #3921 (fd0d3866de, 19:51Z).
+  - 2026-12-01: rebrand phase 1 #3859 (2a33e5f064, 01:16Z); phase 2 B1, the package #3946 (7ce61d5395, 05:20Z); phase 2,
+    the prose #3945 (ab17b98e50, 07:06Z); phase 3, the constitution #3962 (9b74dc0400, 10:02Z); phase 3 PR A, the name
+    guards #3963 (1295134ffe, 13:12Z); the programme slug grammar and the door cache proof #3994 (fae0add697, 22:58Z).
+  - 2026-12-02: the hook cost pins #4004 (7cce5a3854, 00:26Z); phase 3 PR B, placement #4008 (e9139dc4e2, 10:35Z);
+    mid-turn mail revision 2 #3988 (bc983917ab, 20:26Z); the collaboration design #4002 (7147888447, 20:39Z); phase 3
+    C2.2, the console #4036 (a30607b232, 21:13Z); phase 3 C2.1, doctor #4044 (96d59aec87, 23:05Z).
+  - 2026-12-03: phase 3 C2.3, the docs #4074 (6dc275a8cc, 03:12Z); an item's document ref #4091 (b094cb321b, 05:49Z);
+    the Throne Room split #4072 (c23846c340, 06:53Z); four review carries #4102 (2eb0bca69b, 09:22Z); phase 3, the
+    README #4104 (98fc0c4090, 10:38Z); the train #4129 with the auto-start amendment #4073 and phase 3 C2.4 PR A #4101
+    (d8350f510e, 11:45Z); the research lane's design #4130 (b00822eedc, 15:01Z); the rename made ready #4131
+    (89b06457fc, 16:25Z); the lessons design #4069 (41bb46ffc0, 16:32Z); the delegated rulings design #4060
+    (37a75d9ff5, 16:53Z); phase 3 C1.1, the agent text #4146 (0d1d892c7f, 17:40Z); switch items #4145 (8c368f5f60,
+    20:24Z); the rename gate made exact #4160 (25c73abc29, 21:25Z); delegated rulings PR 1, naming #4161 (7a46feff0e,
+    23:24Z; migration 154); the quiz runs itself #4159 (cdd9ef2c89, 23:57Z).
+  - 2026-12-04: W2r PR 1, the reader doors #4157 (09b230cddf, 00:13Z); auto-start PR 1 #4136 (ee9b514c9f, 02:03Z;
+    migration 155); phase 3 C2.4 PR B #4210 (f9c958b251, 09:07Z); auto-start PR 2 #4219 (93fbc0ce75, 09:55Z; migration
+    156); delegated rulings PR 13, the name pool #4211 (2735439369, 12:07Z; migration 157); W2r PR 2, the guards #4259
+    (9cae64b647, 13:04Z); the ask list #4222 (74d111841a, 14:07Z; migration 158); the quiz's forced plugin #4261
+    (d73c92ca3b, 16:24Z); macOS legs PR A #4269 (d6f9c7b8b2, 19:02Z); PR D #4280 (b5de8cf938, 21:13Z); the hook
+    groundwork G #4241 (4d0a98b6bb, 22:06Z); macOS legs PR E #4287 (7af68a97dd, 22:35Z).
+  - 2026-12-05: macOS legs PR C2 #4284 (a42884d35b, 00:05Z); PR A's follow-up #4294 (ea16447689, 01:06Z); PR B #4293
+    (eb83c10ddd, 02:31Z); the adaptive cap #4244 (1e4b436a6c, 03:06Z; migration 159); the graphify install bound #4306
+    (eb8dbdb586, 05:37Z); the README's title #4283 (1924d4a21a, 06:13Z); delegated rulings PR 2 #4285 (83c7c2b094,
+    06:57Z; migration 160); macOS legs PR C1 #4282 (33c2befae3, 07:32Z); auto-start PR 3 #4255 (2ecbd81407, 10:15Z;
+    migration 161); the adaptive cap's carries #4360 (69ab7a69fa, 13:16Z); macOS legs PRs G and F #4371 (dcd13999be,
+    19:06Z); the turn-end report #4359 (9fd09efcc9, 22:02Z); macOS legs PR H #4369 (2ec0bc9003, 22:38Z); auto-start
+    PR 4 #4358 (b64c781a00, 23:14Z).
+  - 2026-12-06: W2r PR 3, the rows and switch #4276 (c042a06ad0, 02:05Z; migration 163, and the research store's own
+    migration 5); macOS legs PR I #4415 (dcbd2e3ef7, 20:43Z); the work state #4357 (3b793a9179, 21:20Z; migration 165).
+  - 2026-12-07: two browser timing flakes #4471 (bccc535ac7, 03:08Z); delegated rulings PR 3 #4470 (c91448826b,
+    06:18Z); PR I's carries #4476 (6f4614b85d, 08:43Z); the work state's carries #4477 (4a436664f4, 09:20Z); W2r PR 4,
+    the fetcher #4474 (798335e851, 11:18Z); the produced clock #4355 (78b78492fe, 12:02Z; migration 167); shard
+    headroom #4499 (995a87a78e, 13:38Z); the start probe race #4502 (ae25981bcf, 17:15Z); the probe door's follow-ups
+    #4518 (62e308b5a1, 21:00Z).
+  - 2026-12-08: the degraded item stands #4533 (9abec282d4, 14:56Z); the renewal lane tidy #4546 (5d4f0f0718, 16:58Z).
+  - 2026-12-09: the renewed coordinator's binding #4542 (030d0d6fe8, 00:21Z; fixes #4537); the generation in the side
+    panel #4560 (35e8ba1bee, 01:11Z); renewal degrade recurrence #4573 (f5ce44e6eb, 08:45Z).
+  - Landed with no task note of their own: #3841, #4130, #4069, #4060, #4073 (in #4129), #4136, #4269, #4280, #4287 and
+    #4283. Auto-start PR 1's carries are learned from review 4869 and PR 2's note, as that note says.
+- **Migration slots.** Main stood at 142 at #3842 and stands at 168. The Overlord's are 154 (naming), 155 (auto-start
+  PR 1), 156 (auto-start PR 2), 157 (the name pool), 158 (the ask list), 159 (the adaptive cap), 160 (the effect), 161
+  (auto-start PR 3), 163 (the research seed), 165 (the work state) and 167 (the produced clock). The others are other
+  programmes' (162 is #4364's). Every slot moved by position at land-sync, as the slot rule says. A correction: the
+  naming note says its 154 becomes 155 once #4136 lands; #4161 landed first and kept 154, and #4136 took 155. The work
+  state moved from 162 to 165, and the produced clock from 164 to 166 to 167. The research store keeps its own list
+  (its migration 5).
+
+#### The merged task notes, folded
+
+Each bullet gives what shipped, the departures, the D-N as the note writes them, the calls, and the follow-ups with
+where they went. A slug with no number is still owed one (below).
+
+**The design documents.**
+
+- **`collaboration-design`** (#4002, wave 293, docs only; no run named). The spec for five server-side additions, from a
+  study of an open-source multi-agent project: the turn-end report, the work state, the ask list, the adaptive cap and
+  the detectors. Departures from the study and the brief: `quiet-means-named-wake`, `phase-closed-list`,
+  `next-step-on-thread-notes`, `newest-turn-supersedes`, `decide-at-the-door`, `memory-signal-counted-once`,
+  `no-in-flight-floor`, `provider-errors-across-accounts`, `loop-second-repeat-line`,
+  `loop-mask-borrowed-from-recurrence`, `ask-cases-mapped-onto-o-classes`, `hook-edits-in-one-groundwork-pr`,
+  `lesson-yes-is-the-publish-door`, `off-run-occurrences-wait`; withdrawn `loop-three-from-the-brief` and
+  `recurrence-spread-rule-added`. No number defined; cites D-8126, D-8920 and D-8793. Calls 2713, 2732 and 2736 ruled
+  rounds 1 to 3 (reviews 4608, 4616 and 4620). Carried: the build plan settles §8.1 X1, X2, X5 and X6 red-first; the hex
+  mask's edges (M4); the lesson step's X7 remainder to W4b; the notes door derives an incarnation from a uuid; a rollback
+  below G reads stored `deny` rows as unmeasured; a census class and gate row for every new door; a pinned clause for
+  fenced text only if shadow shows the need. Four findings for the ledger: `operator-class-named-not-read`,
+  `reader-lane-reads-unknown-kinds`, `turn-reply-overloads-empty` and `release-reason-planned-not-built`.
+- **`mid-turn-mail-rev2`** (#3988, wave 289, run 4578). Spec revision 2, no code: mail to a busy main thread is shown at
+  its next tool call as PreToolUse `additionalContext`, through a staged file and an atomic `mkdir` claim; T1 to T14;
+  revision 1 kept as Appendix A. Departures `decisions-numbered-t`, `measured-section-kept-short`,
+  `revision-1-kept-as-appendix`, `one-mail-per-tool-call`, `in-short-longer-than-template`,
+  `appendix-after-where-things-stand`, `figures-parsed-not-rendered`; `peer-body-is-an-operator-question` is no longer
+  listed and `arm-on-the-shadow-lanes-card` was dropped (F17). Cites D-4934 only. Calls 2663, 2671 and 2689 (rounds 1 to
+  3, reviews 4582, 4588 and 4596), 2694 (check 4600), 2705 (the operator's answers folded) and 2721 (check 4611). The
+  operator's answers of 2026-12-01: Q1 full text, masked and fenced, cut at 2 KB; Q2 show the designated mail mid-turn
+  too (T12 reversed); Q3 (a). T12 stays Proposed until the operator approves it. The build plan carries a coord.db
+  migration for the `turn-mail` seed row, the rig emitter option, about 27 shipped citations and an amendment of the
+  Overlord design's §3.8; the `inbox` door is extended before staging reaches the Overlord.
+- The rebrand's design (#3841), the research lane's design (#4130), the lessons design (#4069), the delegated rulings
+  design (#4060) and the auto-start amendment (#4073) carry no task note.
+
+**The rebrand.** The old command names keep working everywhere. A new name appears only where the box's decider proves
+it ours, and a box that cannot prove it keeps printing the old one (call 2844).
+
+- **`rebrand-phase-1`** (#3859, run 4395). The in-app brand: the dark lord is the default character (a server reader
+  reads the never-chosen row as the default), the wordmark `> Overlord_` with a lockup of three sizes, the app name and
+  title "Overlord", and "The Overlord" and "the Throne Room" in the console's words. Departures `server-face-reader`,
+  `routes-titles-by-packet`, `go-to-keeps-the-word-overlord`, `phone-door-short-word`,
+  `instrument-face-outside-the-nav`, `wordmark-size-by-property`, `fleet-head-wordmark-rules-retired`,
+  `lockup-face-out-of-flow`, `fleet-head-lockup-whole-pixels`, `device-copy-real-choice-only`, `splash-lift-at-80`,
+  `instrument-phone-head-fits-wider`, `refined-bar-compact-lockup`. No number. Rulings on reviews 4400 F2 and 4408 F3
+  (F3's flash for people who chose the Orb was accepted); a merge-queue fix round 3. Known limits: the 20, 40 and 80 px
+  play tests run only in the advisory Storybook job; the lift is calibrated for Chromium; the "every bar is still" cases
+  check only the typing and cursor classes. The product sentences, the service worker title and the passkey name went
+  to phase 2, and command naming to phase 3.
+- **`rebrand-phase-2-package`** (#3946, run 4510). B1: the design system package is `@overlord/ui`, and pwa keeps the
+  former name as a second link to the same folder; 513 files swept, one list in `pwa/ui-package.ts`. Departures
+  `ui-package-two-names`, `core-files-in-open-prs`, `guards-beyond-the-two`, `mutation-by-hand`, `pinned-pairs-split`,
+  `note-path-package`. No number. Call 2503 ruled the shape: the new name beside the old, then B2 removes the old. B2
+  is open: 134 files left out for open pull requests or claims, and the former key in `pwa/package.json` and its
+  lockfile.
+- **`rebrand-phase-2-prose`** (#3945, run 4512). The console's and README's product prose says Overlord; the passkey's
+  `rp.name` and `displayName` say Overlord, and the stored user `name` and the `rp.id` stay. Departures
+  `guard-learns-new-name-early`, `passkey-user-name-kept`, `constitution-carried-to-phase-3`, `limit-wait-quote-kept`,
+  `flows-template-kept`, `chat-nudge-label-kept`, `claimed-files-skipped`. No number. Ask 956: the scan learns the new
+  name rather than lowering a floor. Review 4518. Carried: the skipped claimed files wait for their claims; skills, `ccd`
+  and `ccrc` output, agent mail and the constitution's words went to phase 3.
+- **`rebrand-phase-3-constitution`** (#3962, wave 288, run 4539). The constitution says Overlord in four places. One
+  predecessor digest (`constitutionPredecessorSha256`) is accepted beside the current one, and a start still on the
+  predecessor renews through the soft `new-install` renewal at its next break, with no refusal window. Departures
+  `constitution-one-predecessor`, `wiring-fixture-carries-loaded`. No number. Owed: set the predecessor to null once
+  every designated Overlord has restarted on the new file (Carried constraints).
+- **`rebrand-phase-3`** (#3963, PR A, run 4537). Every guard that matches a command by name learned `ovd`, `overlord`
+  and `overlord-api` before any was placed; one list, `shared/api.ts#commandNames`, held equal to the bash and jq copies
+  by a census; 126 must-allow rows and 17 guard-corpus rows. Departures `replay-spellings-after-placement`,
+  `offered-commands-flip-with-placement`, `census-reads-no-server-source`, `must-allow-twins-one-per-form`,
+  `api-key-not-a-kebab-word`. Cites D-8979; defines none. Reviews 4554 and 4561. The history library edit costs one
+  pilot of the weekly quiz, and the changed child deny digest a one-time cost.
+- **`rebrand-phase-3-placement`** (#4008, PR B, run 4603). The three names placed as relative symlinks beside the old by
+  the decider `ccd/ccrc-second-names` (six verdicts); install, update, uninstall, doctor and the census learned them;
+  the remedy is `ccrc update --to <running version> --downgrade --force`. Departures `decider-not-inline`,
+  `doctor-pass-when-nothing-installed`, `refusal-degrades-not-fails`, `decider-runs-under-doctors-bash`,
+  `ours-by-reach-not-text`, `unowed-name-is-idle`, `remedy-is-update-force`. No number. Reviews 4629 and 4649. Review 4629
+  F8 (the path check counts any executable at a name) is carried with no code. Risks: a rollback below PR A, and an
+  account named like a second name.
+- **`rebrand-phase-3-console`** (#4036, C2.2, wave 295, run 4665). Of 36 `ccrc` console lines 27 moved and nine stay,
+  and all 8 `ccd` lines moved; one sentence, `OLD_COMMAND_NAMES`, says the old names still work. Departures
+  `old-names-sentence-in-the-sign-in-door`, `census-in-offered-commands`, `expose-sentence-kept-for-the-lists`,
+  `stale-client-kept`, `connect-sheet-by-packet`. Call 2844; review 4672. Ticket
+  `rebrand-server-text-second-names-fact` (the console cannot tell a box where placement refused).
+- **`rebrand-phase-3-text`** (#4044, C2.1, run 4664). The decider's `name` verb; doctor asks it once a run and prints the
+  proved name in its remedies, and seven remedies that run on another machine keep the old names. Departures
+  `doctor-asks-in-a-held-file`, `doctor-descriptions-keep-the-name-that-ran`,
+  `remedies-for-another-machine-keep-the-old-names`, `doctor-api-name-not-asked`. No number; no review number for this
+  PR. Tickets `rebrand-skills-move-at-removal`, `doctor-name-path-precedence`,
+  `rebrand-p3-doctor-checkout-install-wording`. The history replay hunk waits for that programme's yes. The note
+  corrects the mutation counts of PR A's and PR B's notes (owed below).
+- **`rebrand-phase-3-docs`** (#4074, C2.3, wave 297, run 4687). CLAUDE.md, SECURITY.md and agent/CLAUDE.md name the new
+  commands with the old-names sentence once each, and every SAFETY prohibition names both names; the census
+  `docs-command-names.test.ts` read 716 old hits and 41 new at the tip. Departures `census-own-area-file`,
+  `docs-edits-applied-as-reviewed-diffs`, `claude-md-by-packet`, `readme-waits-on-4051`,
+  `main-absorbed-for-the-carries`, `main-absorbed-for-4046`, `console-rows-in-this-note`, `rules-mixed-unsplit`,
+  `keep-system-run-lines`. Calls 2844 and 2970; review 4721. Tickets `rebrand-docs-census-shares-verb-readers`,
+  `rebrand-docs-census-one-sentence` and `rebrand-docs-census-reads-roll-and-claude-verbs`; per-block counts for the
+  CLAUDE.md pairs are carried.
+- **`rebrand-phase-3-readme`** (#4104, wave 306, run 4757). Of 654 old README hits 335 moved and 319 stand; the
+  `wholeFile` keep arm was removed and a no-double-keep guard added. Departures `readme-applied-as-region-diffs`,
+  `readme-keeps-per-command`, `whole-file-arm-removed`, `two-keeps-guard`. Call 2844. The keeps shrink as the skills,
+  the hook, the agent argv and the CLI messages move.
+- **`rebrand-phase-3-agent`** (#4146, C1.1, wave 302, run 4733). Text a box renders for agents names the proved command,
+  each helper asking the decider once a render with a 2-second bound and the old name as fallback; 49 hunks in
+  `ccd/ccd`, 68 cases. Its hang rows found a real defect, an entry bound that left the decider's child running.
+  Departures `labels-kept-rendered`, `mail-hold-log-word-old`, `autonomy-literal-kept`, `client-self-prefix-old`,
+  `parsed-lines-old`, `ccd-decider-beside-body-only`, `install-decider-beside-body`, `kernel-rows`. Review 4813.
+  `install-decider-beside-body` was built in #4210. Shellcheck of `ccd` and the test typecheck were not measured here.
+- **`rebrand-phase-3-cli`** (#4101, C2.4 PR A, run 4734; #4210, PR B, run 4832). PR A moved 194 lines in `account`,
+  `models` and `codex`, with the helper `_ccrc_proved_name`; PR B moved 88 lines across install, update, rollout,
+  versions, channel, uninstall and `deploy.sh`, and placed the decider beside the installed body, unpinned and optional.
+  Departures `cli-names-shared-helper-in-ccrc`, `cli-usage-asks`, `cli-what-ran-keeps-the-name`,
+  `cli-other-verbs-ask-in-pr-b`, `cli-api-name-not-asked`, `cli-down-moves-ask-nothing`,
+  `install-steps-keep-the-first-answer` (the coordinator ruled it stands), `rollout-box-lines-keep`,
+  `decider-optional-unpinned`, `decider-readme-restore-line-skipped`, `deploy-asks-through-the-box-helper`. Call 2844;
+  reviews 4770, 4877 and 4892. Tickets `deploy-op-messages-follow-up` and `cli-remaining-verbs` (about 136 lines).
+  The note states no wave number.
+- **`rebrand-rename-ready`** (#4131, wave 308, and #4160, wave 314; run 4772 named). Updates keep working across the
+  repository rename: the verifier takes a second name (`CCRC_RELEASE_ALSO_REPO`) with exact anchored identities, the
+  release catalogue retries once under the other name, and a defect on `main` was fixed (sigstore identities were
+  matched as unanchored patterns). Wave 314 made the rollback-floor gate exact and pinned when a 304 commits. No rename
+  ran. Departures `rename-ready-one-variable`, `rename-ready-pin-file`, `rename-ready-sigstore-pattern`,
+  `rename-ready-catalogue`, `rename-ready-install-sh-mirror`, `rename-ready-commit-on-poll`. Calls 3066 and 3102; the
+  operator's item 895. Reviews 4790, 4803, 4814, 4830 and 4840. Open: `rebrand-rename-flip` (not built; it carries the
+  README attestation line) and `rename-repo-id-pin` (does not gate the rename). The rename waits for the operator's
+  word, and its step 3 gate is that every node's default rollback target is at or above the step 1 tag.
+- The README's title piece (#4283, wave 333) carries no task note.
+- **Still open for the rebrand:** B2, the rename flip, phase 4 (folders, units, helpers) and the removal phase, which
+  moves the skills and ends the old names.
+
+**The weekly quiz and capture.**
+
+- **`capture-new-builds`** (#3855, wave 281; the note names no run). Builds 2.1.330 to 2.1.332 end `messages` with a
+  `system` role and start in mode `auto`; the stand-in skips other roles, the seeded settings pin
+  `CAPTURE_PERMISSION_MODE`, the grammar is looser for `status` and `context_window.used_percentage`,
+  `CAPTURE_RUNNER_REVISION` 2 carries a retry rule, the queue sends only builds a session runs, and the blocked line reads
+  the newest try. Departures `capture-status-excused-at-start`, `capture-used-percentage-null`,
+  `capture-used-percentage-required-once`, `capture-runner-revision-retry`, `capture-queue-sends-run-builds-only`,
+  `capture-blocked-by-newest-try`. No number. Calls 2363, 2364 (ruling B: a give-up tells only when the current runner
+  judged it) and 2372; reviews 4392 and 4396. Known limits, not ticketed: the revision is raised by hand; a box on an
+  older runner repeats its ladder about every seven hours; the `startup` and `/compact` labels were measured on 2.1.330
+  to 2.1.332 only; the amber row reads "stopped retrying" during the four-hour wait; queued builds no session runs stay
+  queued. The spec's Table 4 caption was edited.
+- **`quiz-pilot-skill-restricted`** (#3862, wave 283, run 4398). When step 0b fails under restricted on the skill alone
+  and the fallback probe reads `listed`, the driver runs a full fallback round, and a week that passes it runs under
+  fallback (`settings_mode: fallback`, done tick word `settings-fallback`). Departures `fallback-in-the-driver`,
+  `word-on-done-tick`, `mode-from-summary`, `mutants-in-a-copy`, `narrow-test-typecheck`, `under-way-by-key`,
+  `fallback-week-resumes-past-batches`, `aside-under-the-pilot-round`, `two-guards-retired`, `d4-equivalent-guard-kept`.
+  No number. Call 2374; the coordinator ruled (a): the first fallback week is the first baseline. Reviews 4405 and 4411.
+  Known limits: unproven until the lane's next pilot; fallback drops user settings and runs with hooks off; a resumed
+  fallback week re-probes; a fallback round can spend the arms' room.
+- **`quiz-week-budget`** and **`quiz-record-runbook`** (#3921, wave 284, run 4431). W49 stopped at the judge with
+  `budget-exhausted` (16918 of 15149). Step 0b now spends its own `PILOT_ALLOWANCE` of 1,000,000 (the operator's item
+  784), and the judge's cap is the budget less the arms' part; a week is at most 6.0M, a soft bound near 6.7M; new word
+  `pilot-allowance-exhausted`. The runbook note was edited under a `Ledger-Edit` trailer: the single-arm quiz runs with
+  `--budget` 5M plus the 1.0M pilot allowance. Departures `budget-frozen-in-setup`, `pilot-allowance-ruled`,
+  `allowance-in-the-driver`, `own-word-in-the-driver`, `lane-comment-left`, `red-fixture-reason`,
+  `runbook-ledger-edit`. No number. Review 4458. W50 is the first measurement.
+- **`quiz-runs-itself`** (#4159, wave 312, run 4809). A week can reopen once as a fresh attempt (`reopenOf`,
+  `CLOSED_FOR_GOOD`, `ATTEMPTS_MAX` 2, `.a2` directories); `--start-mode fallback`; the lane raises a blocked item only
+  for `QUIZ_BLOCKED_WORDS`, and a settle pass settles open items; the report records `start_mode`. Departures
+  `quiz-fresh-attempt-dir`, `quiz-repilot-door-kept`, `quiz-absent-pin-counts`, `quiz-report-start-mode`,
+  `quiz-not-blocked-before-raised`. No number. Ask 968 and call 3107 (one fresh attempt a week), ask 973 and call 3133
+  (round 1), call 3181 (round 2, no server-first landing); D1 amends call 3107. Reviews 4824 and 4841. The note's proof
+  was W49 reopening as `.a2` on the first tick after the fleet box ran the release, before the 18:17 UTC tick of
+  2026-12-06. Whether both boxes ran it in time, and whether W49 reopened, is not recorded here: unknown.
+- **`quiz-forced-plugin`** (#4261, wave 324, run 4937). A lane whose plugins step 0b cannot switch off is recorded in
+  `lanes_unfit` (`forcedPluginsOf`) and excluded with `plugins-forced`, and the week re-places in a `.p<n>` directory
+  without spending an attempt (`PLACEMENTS_MAX` 3, `UNFIT_TTL_MS` seven days, tick word `lane-plugins-forced`). No
+  slugs; rule (b) alone was chosen. Call 3392; review 4948.
+
+**The Throne Room, Waiting on you and the doors.**
+
+- **`throne-room-split`** (#4072, wave 299, run 4702). The Throne Room is the Overlord's session (slim header, latch
+  lines, a report rail, the chat), and its session and autonomy controls moved to two cards in Settings › The Overlord;
+  the stopped push says "Restart it in Settings › The Overlord". Departures `parts-stay-in-overlord-folder`,
+  `latch-link-opens-the-section`, `w7-storage-keys-not-touched`, `chat-pin-on-resize`, `desk-pane-foot`,
+  `chat-floor-12rem`. No number; no call number. Reviews 4713, 4725 and 4741. Carried, no ticket: F7 (the stopped line
+  says "Restart it" while the anchor slot is lowered), F8 (a push without Restart opens `/`), the decider's dead whys as
+  untyped literals, and review 4741 S1. Review 4748 F1 was carried too (#4102). The C8 "While it starts" sub-bullet
+  was left for the wave-300 amendment; the design now carries it ("amended 2026-12-02").
+- **`item-doc-link-ref`** (#4091, wave 304; no run named). `docPathHref`: a `docs/` path followed by `?ref=<branch>` opens
+  the Docs reader at that branch, behind the bare-ref grammar. Departures `doc-ref-grammar-is-the-one-reader`,
+  `doc-ref-fallback-keeps-the-whole-text-as-the-link`, `doc-ref-other-query-unchanged`. No number. Its lines 14 and 28
+  want correcting (owed below).
+- **`switch-item-act`** (#4145, wave 311, run 4796). A coordinator can raise a switch item (`laneArm` on a `do` item);
+  the operator's tap is the act arm of `POST /api/items/:id/act`, decided by `decideSwitchItemAct` and the Shadow lanes
+  door's own decision, written with its feed row by `writeLaneArm`; the decline door admits it too. Departures
+  `switch-item-tick-refused`, `switch-item-vocab-own-file`, `switch-item-open-query-in-ledgers-store`,
+  `switch-item-api-client`, `switch-item-notice-required`, `switch-item-plan-renames`, `switch-item-decline`,
+  `switch-item-refusal-sentences`, `switch-item-sign-in-unarmed-unreachable`. Calls 3091 (a tick on a switch item is
+  refused) and 3138; review 4828. Carried: the delegated rulings amendment widens `SWITCH_ITEM_ACTORS`; the table has no
+  column for whether a row may take Live.
+- **`slug-grammar-and-door-cache`** (#3994, wave 291). `isProgramSlug` in `shared/ledgers.ts` serves the call record
+  door, the remaining-work door and the request `blocked` body; the door cache test proves the rename with a held hard
+  link. Departures `program-slug-predicate-home-ledgers`, `request-blocked-programme-slug`,
+  `slug-refusals-not-red-before`. No number. Tickets `programme-slug-grammar-on-coord-doors` and
+  `door-cache-rename-proof-inode-reuse`. Six inline copies are left, and one route of another programme still uses
+  `isSlotSlug`; that programme's coordinator is told.
+- **`review-carries-2026-12-03`** (#4102, wave 307). Four carries: `topology-bound-read-config-default` (review 4724 F1),
+  `retire-pin-bound-carries` (review 4752; `COLLECT_STEPS` has 19 rows, not the 18 #4097's description says),
+  `item-doc-link-ref-wording` (review 4747) and `throne-room-split-carries` (review 4748 F2 to F4). Carried with no
+  change: review 4748 F1 and review 4741 S1, F7 and F8.
+
+**Delegated rulings.** PRs 1, 13, 2 and 3 are merged. Nothing can rule yet: no door calls `rule-entrusted`, and the W2
+wrapper passes no entrustment.
+
+- **`dr-naming`** (#4161, wave 315, run 4826; migration 154). The operator can name the character the Overlord wears: a
+  name parser and lists in L0, `face_names` and `face_settings.nameCardEndedAt`, the name on the face door and the card,
+  a name field and speaker labels. Departures `start-form-stays-in-settings`, `unnamed-keeps-todays-words`,
+  `card-absence-reads-no-name`, `card-facts-coord-gains-face-reads`, `throne-heading-reads-the-speaker-name`,
+  `mutation-rows-by-edit`, `face-names-read-beside-settings`, `face-write-in-store`. No number. Review 4849. The pool
+  went to PR 13. The migration correction is under "Migration slots".
+- **`dr-name-pool`** (#4211, wave 318, run 4865; migration 157). The name pool, its door, an ask raised in the inbox
+  wake's tick, `pool` and `poolUsed` on the face door, and a die that takes a pool name first; review 4858's carries
+  folded. D-9324 `name-pool-refusals-in-prose`, D-9325 `name-pool-words-outside-table-11-6`, D-9326
+  `face-pool-absent-on-read-failure`, D-9327 `name-pool-words-in-l0`. Calls 3283 (review 4890) and 3298 (review 4898).
+  Ticket `name-pool-used-mark-retry` (round 1's F9); the Q8 theme lines have no door yet.
+- **`dr-stated-none-effect`** (#4285, wave 327, run 4951; migration 160). A coordinator can state class `none` on a
+  `decide` item with effect `pick-option`; every raised item can carry an `effect`, stored in `operator_items.effect`;
+  refusal words `bad-effect` and `effect-mismatch`; the skill's O7 line. D-9354 to D-9357 (D-9355 `STATED_NONE`, D-9356
+  the item-raise restriction, D-9357 `pick-option` with another class or none stated). No call number; the note names
+  no review number (two fix rounds). Carried: PR 3's predicate reads `classMembersOf`; `none` on a switch item waits for
+  PR 12's `set-lane`; the ask's effect waits for PR 9.
+- **`dr-vocabulary-cell`** (#4470, wave 345, run 5193). `shared/entrust.ts`, Table 2d's catalogue edits without
+  `set-lane`, and the cell in `overlordMayAct` that decides a ruling on an entrusted item. No migration. D-9480 (no own
+  cover), D-9481 (the reader table), D-9482 (any latch refuses), D-9483 (the cell's refusal heads). Calls 3827 and 3858;
+  review 5210 (N1 adds `not-the-entrusted-effect`). Carried: PR 4's gatherer, PR 5's door, PR 6 lifts
+  `staging-absent`, W3 places `askOrAct`, arming and the grants lane. Remaining: PRs 4, 5, 6, 9 and 12, then W3.
+
+**The Overlord starts by itself.** PRs 1 to 4 of 4 are merged.
+
+- **`w319-auto-start-pr2`** (#4219, wave 319, run 4875; migration 156). The decider `autoStartVerdict` (L1), the create
+  steps moved into `overlordStartSteps.ts` (characterization first), fifteen `overlord_autostart` columns, and a shadow
+  arm that records what the lane would do. D-9309 `autostart-signin-without-request`, D-9310
+  `autostart-unreadable-row-holds`, D-9311 `autostart-shadow-probe`, D-9312 `autostart-went-live-observed`, D-9313
+  `autostart-try-again-unwired`. Calls 3257, 3284 and 3289; reviews 4869 (PR 1's), 4891 and 4897. Carried to PR 3, which
+  built them; an operator repair for a damaged lane row is not documented yet (review 4891 L3-F1).
+- **`w323-auto-start-pr3`** (#4255, wave 323, run 4915; migration 161). The lane acts: `restartBody`, `consent-off`, the
+  act deciders, `recordActIntentInTx` with a consent re-check, a go-live re-check, retire and the switch off lift the
+  lane's stop, and the readiness `start` cause read at serve time. D-9340 to D-9345 (the second decision, the intent,
+  `consent-off` and the go-live re-check, the lift, the one item, the readiness cause). Every open choice was ruled (a)
+  at the go; reviews 4903 and 4992. Review 5013's C4 corrects this note (owed below).
+- **`w339-auto-start-pr4`** (#4358, wave 339, run 5071). The console half: `consent` on the designation read, Start now
+  records the consent, `recoveries` on the readiness wire, one class-and-set rule, `ConsentConfirm`, `StartLine`,
+  `ConsentRow`, and one step-up per screen. D-9424 to D-9431 (at the go) and D-9437 to D-9444 (fix round 1); cites
+  D-9292. Calls 3605 and 3631; plan review 5078 and review 5093. Left: F11 (no place case for the restore banner's
+  refusal through the one step-up) and F13. The proposal waits on `overlord-single-account` when pools hold no counted
+  account.
+- Auto-start PR 1 (#4136) carries no note.
+
+**W2r, the research lane.** PRs 1 to 4 are merged. The ask door answers `research-shadow` and the lane is dark.
+
+- **`w313-reader-doors`** (#4157, run 4810; W2r PR 1, the note names no wave). Five unfenced reader doors (`docs`,
+  `item`, `programme_story`, `landing`, `feed`), each with a read-ledger line and an hourly ceiling, under the word
+  `overlord-readers-v1`; the landing read moved into `landingRead.ts`. Seventeen slugs, from
+  `reader-door-path-param-normaliser` to `reader-doors-six-sections-only`, as the note lists them. No number. Calls 3110
+  (the documents door serves committed content only), 3151 and 3188; reviews 4837 and 4855. The index read's fold
+  (4837 L2-1) is a follow-up with no slug. Spec deltas owed (below).
+- **`w317-guards`** (#4259, wave 317, run 4864). The research lane's guards with no egress: the address classifier, the
+  suffix traps in L0, the vocabulary, the pure deciders, a `researcher` role and its hook arm, and the transcript
+  closure. No slugs, no number. Calls 3234, 3256, 3258 (the marketplace switch in the launch profile), 3286 and 3311;
+  reviews 4893 and 4905. Carried: C2 and the start-context check to PR 5; C3's counter has no `finally` when `tick`
+  throws; a ticket for the fleet's other sessions' start traffic, with no slug. Each refusal word joins Table 11.6 with
+  its route.
+- **`w325-rows-switch`** (#4276, wave 325, run 4944; migration 163, and the research store's migration 5). The research
+  ask door in shadow only, the states, moves and throttle, four private-store tables, retention and wipe, a facts reader
+  and the `overlord-research` row. D-9351 to D-9353 (the address half unresolved; the empty blocklist and public
+  repositories; the facts reader's gaps). The note cites no call or review number (ten fix rounds and a closing round).
+  Tickets `w2r-masker-glued` and `w2r-masker-confusables`. Owed: the research door sentence in CLAUDE.md's box-token
+  bullet. Two slips reported, one of them a shell edit of private session memory outside the repository.
+- **`w344-fetcher`** (#4474, wave 344, run 5192). Two storage edges, then the fetcher: host and hop verdicts, ports, at
+  most five redirects in 20 s, one isolated process a hop, the resolver and `boxNames`. Composed nowhere (D-9479). Cites
+  D-9477, D-9478, D-9479, D-9353 and D-9352. Calls 3826 and 3919; review 5230. Ticket `w2r-pr4-exact-row-carry`. Address
+  coverage (S5) is settled before PR 5 turns fetching on. Rollout order: fleet box first.
+- Remaining: PR 5 composes the fetcher and adds the body fetch door and its refusal words; PR 6 adds the Settings rows.
+
+**Collaboration.** Every row is seeded shadow; Live waits on the §9 measures.
+
+- **`collab-ask-list`** (#4222, wave 320, run 4881; migration 158). Every item and released ask carries a class from O1
+  to O8; eight not-an-ask cases are refused at both doors; the `ask-class` row decides whether a missing class is
+  refused. Departures as the note lists them (the migration position, the release read, `classMix`,
+  `raiseForeignMarker`, the guard-pinned raise sites, clause 24's shortened words, `ASK_LIST_KNOWN_COPIES`, the
+  placeholder class, mutation tooling). Cites D-9314 to D-9323 and D-8126. Calls 3270 and 3312; review 4907, and a
+  second round whose number the note does not give. Carried: the counts line is not labelled "all programmes" while a
+  filter is on; D-9323, no triage hold reads the stored class yet.
+- **`collab-g-hook-groundwork`** (#4241, wave 321, run 4910). The session hook groundwork, with no behaviour change: the
+  door stores `deny` and `loop` reports and accepts `turn-end` without storing it; the marker carries `loop`, `tools` and
+  `plumb`. Cites D-9328 to D-9333, D-9339, D-9349, D-9350 (a growth waiver, `maxDelta` 69) and D-9365. Reviews 4958 and
+  4984. Carried: the `PENDING` pins to section 3; the X5, X6 and X2 constraints; a rollback reads `readersRunning` as
+  unmeasured for seven days.
+- **`collab-adaptive-cap`** (#4244, wave 322, run 4911, migration 159; carries #4360, wave 341, run 5073). The dispatch
+  cap lowers itself when two or more distinct signals fire and climbs back after clean time (`adaptive_cap_state`,
+  `adaptiveCapLane.ts`, the `cap-adaptive` row). Cites D-9334 to D-9338, D-9358 and D-9364. Calls 3320, 3397 and 3454;
+  reviews 4949, 4979 and 5002 (the carries). Residuals Q2, Q4 (the sawtooth), Q7, a lane not running, an unmeasured
+  signal reading clean, and a clock that stepped back.
+- **`collab-turn-end-report`** (#4359, wave 336, run 5067). A dispatched worker's or reviewer's turn end that names no
+  wake is judged at the report door; in shadow it records only, and Live mails the coordinator one masked, fenced report
+  of at most 4 KiB. X5 is settled. Cites D-9411 to D-9423 and D-5289. Calls 3604 and 3629; plan review 5076, review 5090.
+  Tickets `collab-turn-end-phase-line` (D-9419) and `collab-turn-report-no-push` (F7, a gate on Live). The carry
+  `collab-g-turnend-wording` is owed (below).
+- **`collab-work-state`** (#4357, wave 337, run 5068, migration 165; carries #4477, wave 347). A typed work state per
+  session: `work_state_entries`, the doors, `work-state-v1`, the `ccrc-api work-state` verbs, a hook slot and a console
+  card; the row is seeded shadow. Cites D-9393 to D-9410, D-9432 and D-9484. Calls 3844 and 3914; reviews 5129, 5147,
+  5172, 5181, 5239 and 5273. Carried: `collab-turn-end-phase-line` (D-9409); a prune sweep for `work_state_entries` (D-9399);
+  a coordinator's two copies on resume or clear. The note names no run for wave 347; 5201 is the run the server shows.
+- **`collab-produced-clock`** (#4355, wave 338, run 5069; migration 167). The stall watch's quiet clock restarts on what a
+  worker produced; the `stall-produced` row is seeded shadow; `run_tip_seen` is new. Cites D-9384 to D-9392, D-9461 and
+  D-9465. Calls 3705, 3724, 3740 (accepted for shadow), 3838 and 3905 (the renumbers). Reviews 5125, 5134 and 5146.
+  Before Live, review 5146 F1 (an overcount) and F2 (open grammar spellings) are fixed.
+
+**macOS legs and test fixes.** macOS durations stay outside the gate.
+
+- **`macos-legs-b-timing`** (#4293, wave 328, run 4959). The macOS shards record and publish their times, and the planner
+  packs by them; the dispatch group is `ci-macos-dispatch-<ref>`. Defines D-9361 (upload naming); cites D-9360, D-6740
+  and D-8396.
+- **`w329-macos-legs-c1`** (#4282, wave 329, run 4960). Darwin arms for four ccd tests. Cites D-5241. No darwin name
+  lands in `invalid-utf8` (the coordinator's ruling). Ticket `macos-legs-c1-ccd`.
+- **`w330-macos-legs-c2`** (#4284, wave 330, run 4961). Darwin cases for three tests; on darwin the quiz doctor check
+  answers PASS before any read. Review 4990.
+- **`macos-legs-a-followup`** (#4294, wave 334, run 4988). Review 4973's F1 to F7; the touch guard finds the flag in any
+  position, and `touchAtSh` gained its bounds. Review 5000. BSD `touch` and macOS perl are not measured.
+- **`macos-second-measure`** (#4371, wave 340, run 5072). PR G: `MAC_RUNTIME_ENV_KEYS`; PR F: `PWA_TSC_HEAP_MB` 4096.
+  Ticket `macos-legs-h-flock-wait-zero` became wave 342. Three older tests keep a local copy of the key.
+- **`w342-macos-legs-h`** (#4369, wave 342, run 5084). `_compact_lock_flock`; the hook's flock calls send stdout to
+  `/dev/null`. Follow-ups, no ticket: other `flock` callers, and the eight `flock -n` sites in `ccd/ccd`.
+- **`w343-macos-legs-i`** (#4415, wave 343, run 5117; carries #4476, wave 348, run 5202). Up to 16 shards, `_tbu_release`,
+  the D-8398 deadlines and `HUNG_BOOT_BOUND_MS`. Defines D-9458 (the lock defect) and D-9459 (the hung-boot bound). Calls
+  3744 and 3780; reviews 5175, 5180 and 5234. The artifacts hang's cause is unmeasured, and its fix is a wave of its own.
+- **`hook-cost-under-load`** (#4004, wave 290, run 4595). The hook cost pins read CPU, the faster of interleaved pairs
+  (`cpuRun.ts`; 4 ratio pairs, 3 cost pairs). Cites D-8334, D-8354, D-9118 and D-9141. Not ticketed: the prune row's
+  thin headroom (1.18 to 1.35 against 1.5x), the gate-equivalence quiz row could import `cpuRun.ts`, and the linearity
+  row's timeout under load.
+- **`w335-install-graphify-bound`** (#4306, wave 335, run 5004). The two-install cases take `itInstalls(2)` (45 s).
+  Not ticketed: the closing doctor's cost, about 5.2 s an install and about 1540 s of the daily run.
+- **`w346-queue-browser-timing-flakes`** (#4471, wave 346, run 5194). Case 2 fixed (animations held during the exit);
+  case 1 not reproduced in about 200 runs, now traced. Review 5208. The next red on case 1 is read before any change.
+- **`w349-shard-headroom`** (#4499, wave 349, run 5252). Five browser shards, the docs drawer file split, and
+  `macosFull.max` 20. Call 3982; reviews 5302 and 5310. Cites D-9026 and D-9055. Not ticketed: a browser times
+  artifact, the macOS times source of `main-artifact.mjs`, two slow macOS cases (312 s and 56 s), the cap of 20 stops
+  fitting at about 1,073 macOS minutes, and mutant M3 survived.
+- PRs A (#4269, D-9359), D (#4280) and E (#4287) carry no note of their own; PR A's plan is the macOS legs plan.
+
+**Renewal and continuity.** None of these notes defines a D-N.
+
+- **`renewal-probe-race`** (#4502, wave 350, run 5264). The probe door answers `probe-not-yet-open` (409) while a start
+  round is about to open, and an empty start round passes on a measured snapshot. Ask 1019 and call 3970 change the
+  probes piece's rule `an-empty-round-is-not-opened` for start rounds; an unmeasured snapshot still waits
+  (`unmeasured-round-waits`). Reviews 5311 and 5322. Review 5311 F2 (one stale line that still says a probe round is open)
+  is a programme follow-up.
+- **`renewal-probe-door-followups`** (#4518, wave 351, run 5333; calls 4028 and 4047). The route pin, the
+  card read from `cardReadEventOf`, comments, and `startRoundOpens`: the door asks the lane's own rules. Review 5340.
+- **`renewal-degraded-item-repeat`** (#4533, wave 352, run 5403). One item for each degraded stay, standing in any state
+  (`renewalItemStanding`, `itemsTitledFrom`); the spec's Table 3.3.11a row was amended. Reviews 5412 and 5428. The W1a
+  renewal act's departure `degraded-item-deduplicated` is now false (owed below). The operator's way out of degraded is
+  Renew now.
+- **`renewal-lane-tidy`** (#4546, wave 354, run 5434). The minors of #4518 and #4533 (A1 to A7, B1 to B3), and the
+  machine's unsent `renew-now` event retired. Review 5443. Follow-up: an index for the items read by title prefix (the
+  schema file was held).
+- **`renewed-coordinator-binding`** (#4542, wave 353, run 5424; fixes #4537). A programme's binding moves to a renewed
+  incarnation only when the server's own record proves it continues the bound one (`renewedBindingOf` in L1,
+  `carryRenewedBindingsInTx`, `generationsOfSession`). Reviews 5445, 5468 and 5498. Residuals: a binding with no
+  earlier generation stays refused; a null row incarnation carries; the window of one or two lane periods; a refused
+  carry stands until the operator acts; the W4 join sweep's boot transaction is deferred to its plan.
+- **`session-generation-row`** (#4560, wave 355, run 5470). The session's generation in its side panel, with how close it
+  is to renewal. Three code lines were saved in `shared/api.ts` to offset the cap. Reviews 5490 and 5512. Follow-ups:
+  shared usage and compaction readers; the watcher's second `liveGenerations()` read.
+- **`renewal-degrade-recurrence`** (#4573, wave 356, run 5474). Four degraded generations were read back (coordinator A's
+  n=69, coordinator B's n=145, coordinator C's n=33 and n=34). Cause A: a start nobody renewed had no first prompt; the
+  fix plans the first prompt at every mint. Cause B: a `renew` answer lost while the fleet box updated itself; the fix
+  keeps the process (`processKept`, `host-kept`, `hibernatedReadingOf`). The late-proof edge: a degraded generation that
+  reads its current card and passes a start round leaves `degraded`, and the lane settles its open item with the proof.
+  Reviews 5528, 5550 and 5557. F4 (the first prompt can be typed twice) went to wave 357 (B).
+- **The first live proof of the settle edge.** The operator's item 1023 (a degraded renewal) was settled by the server
+  at about 11:01Z on release v0.0.1735: generation 70 read its card at 10:58:53Z and passed its start round at
+  11:00:44Z. The worker's residual stays accepted: a marker body that gives no time, with no stop stamp.
+- **Wave 357 is open** (run 5576, from 11:03Z on 2026-12-09; ticket `renewal-follow-ups`; its note will be
+  `docs/superpowers/programs/overlord/renewal-follow-ups.md`). Call 4544 (big) fixes review 5512's F1 by giving
+  `resumed` a reading of its own. Call 4545 makes one wave of five follow-ups: A, `resumed` as its own reading; B, the
+  first prompt is typed only once (the newest start per session, and the Overlord's designation start is skipped); C,
+  at the clearing deadline, the registry row is read again after the process-start read; D, the renewed binding's span
+  starts at the stored uuid's first generation, with the chain case and nits R3-F2 and R3-F3; E, review 5512's F2 to
+  F9. The brief asked the worker to count, before pushing, the live generations on which `resumed-long` would fire at
+  once. No client read exposes generations, so nobody could count them. Call 4546 makes fix A safe instead: at most one
+  generation is newly fed by `resumed-long` per 30 s lane pass, the rest wait, and each pass logs the two counts when
+  they are not zero.
+
+- **What the operator has been asked and answered.** Item 784 allowed the quiz pilot 1.0M. Item 895 allowed the rename to
+  be made ready; the rename itself waits for the operator's word. Ask 956, asks 968 and 973, and ask 1019 are ruled as
+  above. Mid-turn mail's three questions were answered on 2026-12-01, and T12 waits for approval. Item 1023 was settled
+  by the server. `quiz-runs-itself` asks the coordinator to raise one item to move both nodes for W49's reopening;
+  whether it was raised is not recorded here. Call 4544 is the period's one big call.
+- **Corrections made on this ledger PR.** None in other documents; this PR edits only the ledger.
+- **Still owed, in other documents.**
+  - `item-doc-link-ref.md` lines 14 and 28 ("the one reader `?ref=` already uses"), as its note and #4102 ask.
+  - The W1a renewal act's departure `degraded-item-deduplicated` (#4533 made it false).
+  - Mid-turn mail revision 2: the stale opening line, T14's wording ("read" against "shown") and the
+    `revision-1-kept-as-appendix` row (no A.1.2; "about 28 lines" against 27).
+  - The rebrand's PR A and PR B notes: the mutation counts `rebrand-phase-3-text` corrects; and the console note's
+    mutation rows that `rebrand-phase-3-docs` corrects.
+  - Review 5013's C4 for `w323-auto-start-pr3`: the start lane's failed item is `blocking`, not `soon` or `later`, and
+    while open it holds the programme coordinator's coord-ball rung and idle nudge.
+  - The spec's tables for the reader doors: Table 11.6's `read-ceiling` list, Table 11.5b's ceilings (`docs` 120,
+    `item` 240, `programme-story` 120, `landing` 120, `feed` 60 an hour) and Table 3.9d's documents row.
+  - The research door sentence in CLAUDE.md's box-token bullet.
+  - `collab-g-turnend-wording`: the G note's section 3 and the G plan's D-9365 (c).
+  - The collaboration design's four ledger findings, named above.
+  - Numbers for the slugs of the notes that were issued none (capture, the quiz notes, the rebrand notes, the Throne
+    Room split, the item ref, switch items, the slug grammar, naming, the reader doors). The ledger does not mint them;
+    they are minted through the allocator when a coordinator folds them into a plan.
+- **Tickets.** Named by this period's notes: `programme-slug-grammar-on-coord-doors`,
+  `door-cache-rename-proof-inode-reuse`, `rebrand-server-text-second-names-fact`, `rebrand-skills-move-at-removal`,
+  `doctor-name-path-precedence`, `rebrand-p3-doctor-checkout-install-wording`, `rebrand-docs-census-shares-verb-readers`,
+  `rebrand-docs-census-one-sentence`, `rebrand-docs-census-reads-roll-and-claude-verbs`, `install-decider-beside-body`
+  (built in #4210), `deploy-op-messages-follow-up`, `cli-remaining-verbs`, `rebrand-rename-flip`, `rename-repo-id-pin`,
+  `name-pool-used-mark-retry`, `dr-stated-none-advisories`, `w2r-masker-glued`, `w2r-masker-confusables`,
+  `w2r-pr4-exact-row-carry`, `collab-turn-end-phase-line`, `collab-turn-report-no-push`, `macos-legs-c1-ccd`,
+  `macos-legs-h-flock-wait-zero` (became wave 342), `overlord-single-account` and `renewal-follow-ups` (wave 357).
+
+### Since #4616 (2026-12-09 11:05Z to 2026-12-10 02:05Z)
+
+One merge landed Overlord work in the period: wave 357, the renewal follow-ups (#4625). Two pull requests from
+outside this programme's runs changed its notes: #4554 (a renewed coordinator keeps its programme, which superseded
+wave 357's fix D) and #4636 (it pins the rebind compositions' callers). One task note was added
+(`renewal-follow-ups`) and three were changed (`session-generation-row` and `renewal-degrade-recurrence` by #4625,
+`renewed-coordinator-binding` by #4554 and #4636); they are folded below. The calls cited below are this
+coordinator's. The period's big calls are 4558, 4573 and 4671. No operator ruling was made in the period, and no item
+or ask was raised.
+
+- **What landed.** Through the merge queue, with no coordination-database migration (main still stands at 168).
+  - 2026-12-10: the renewal follow-ups #4625 (0b22d3e051, merged 02:02:55Z), wave 357, run 5576, after reviews 5592
+    (round 1, at 3e10c026a1) and 5622 (round 2, at 1f83e52e15).
+  - From outside this programme's runs: #4554 (b07ea8bc2a, 2026-12-09 16:19Z) and #4636 (be99ff1712, 2026-12-09 17:43Z).
+- **The landing.** #4625 was enqueued at 1f83e52e15 once its review passed, with the landing line's binding ready on
+  entry 1326. The queue dequeued it at 01:16Z on 2026-12-10: queue run 48444240430 failed one browser case in shard 5,
+  the programme runs tab's 200-run "Show more" draw budget (280.3 ms against 250 at 1280 px). #4625 touches no runs-tab
+  file, and `git merge-tree` against main was clean. That budget has missed on hosted runners before (the Desktop polish
+  ledger's entries of 2026-12-05 and 2026-12-06, 253.7 and 287.2 ms, and its `runs-claims-draw-budget` note). Call 4724
+  re-enqueued it once at the same head after a fresh verdict, required-checks gate and binding read, and the second
+  queue run merged it. It counts as a flake, and the Desktop polish programme owns it.
+- **A flake on main: the desk top bar's "every route says where you are"** (`pwa/test/instrument-shell.test.tsx`), a
+  5 s timeout. The worker ran the file alone at the PR's tip and at a clean main (9b78b7d2f6), and review 5592 ran it
+  at 0da16ca9ba. Both runs failed the same way: 54 of 55 tests passed. It failed queue run 48305498870 and passed in
+  later queue runs. It is not this programme's file, so it is recorded here and left alone.
+- **Decisions of the period.**
+  - **Call 4558 (big): `checkpointed` takes 180 s, not 60.** A coordinator answering a handover ask reads its card and
+    any open probe round first, measured at 80 s, so the first walk degraded before its note came. The wake order is
+    deliberate, and the probe round is server-driven. So the deadline was raised: the four states' budget is 480 s
+    (eight minutes), and M23's target moves from six minutes to eight. M23's target is a measure, not the definition of
+    done (the goals record none). Fix G of #4625; the spec is corrected on this PR (Table 3.3.11a's `checkpointed`
+    row, the budget bullet in §3.3.11 and M23's target).
+  - **Call 4573 (big): the simulation's G6 is widened by the time acts held the lane** across the beat that judges a
+    deadline. Fix H made seed 114 judge a `carded` state one beat late, because a hung renew act held the serial lane.
+    The widening counts the measured act-held span past the deadline, and two controls stay red: a beat skipped with no
+    act running, and a span longer than the longest hang. A known-failing seed was ruled out as a hidden skip, and a
+    deadline scheduler apart from the acts as a second scheduler. The live lane has the same delay, so it is a
+    follow-up (ticket `renewal-hung-act-deadline`).
+  - **Call 4620: G6 credits only the part of a span past the deadline,** each span's part capped at the host's longest
+    hang (`HANG_MAX_S`, 40 s). This was round 1's F1. The carded control's bound moved from 115 s to 100 s. The
+    simulation's G6 is defined in `server/test/sim/generationDay.ts`, not in the spec. The plan's G6
+    (`w1a-generations`) is an earlier, different invariant (one live generation per identity after a crash). The spec
+    now says the deadline delay is a known limit.
+  - **Call 4621: the seal never drops a note written in this walk** (round 1's F2). The seal's window is measured from
+    the walk's own entry into `checkpointed`, rather than widened.
+  - **Call 4627: the episode form stands, without a stored column.** No column stores a walk's `checkpointed` entry,
+    so the worker opened the seal's window after the generation's newest earlier renewal episode (the note's departure
+    4). Its residual is pinned by a case, and the column is a follow-up: a schema migration in a fix round would widen
+    the scope and risk a slot clash.
+  - **Call 4671 (big, amending 4627): the residual is accepted at its measured width.** Review 5622's F1 measured it
+    wider than "the next walk". Repeated unclaimed soft walks keep an older note sealable with no age cap. So does an
+    older claimed episode, and a note written in shadow can be reached too. Hard walks are not affected. In every shape
+    the seal takes the session's own older note and never drops this walk's. This PR corrects the note's text, and
+    ticket `renewal-checkpointed-entry-column` closes the residual.
+  - **Call 4672: the review cutoff after round 2.** Review 5622 left four minor findings and no critical or important
+    one. #4625 landed at 1f83e52e15 with F1 to F4 as known limits in its body. The ticket above carries F2 and F3 (two
+    unreadable-store arms with no test, and the seal's lost read detail), since they touch the same seal.
+  - **Call 4724: one re-enqueue after the unrelated draw-budget miss** (above).
+- **Fix D was superseded by #4554.** #4554 deleted `renewedBinding.ts` and its decider test. Its rule
+  (`incarnationRebindPolicy.ts`) compares no span, so the generation fix D compared can no longer carry a binding.
+  Wave 357's one merge of main took both deletions, and the branch no longer touches the binding. Review 5622 confirmed
+  that no reference to fix D survives.
+- **The merged task notes, folded.**
+  - **`renewal-follow-ups`** (#4625, wave 357, run 5576). It covers nine fixes in one PR: A to E from the brief, and F
+    to I and A's bound added during the wave.
+    - A: the resumed reading is measured from the start row alone (call 4544). A2: at most one generation is newly fed
+      by `resumed-long` per lane pass, with a log line when the count is non-zero (call 4546).
+    - B: one first prompt per session, from its newest start; nothing is typed for a generation no longer `carded`, or
+      for a session the designation's start already prompted.
+    - C: near the `clearing` deadline, the registry row is read again after the process start.
+    - D: superseded (above).
+    - E: review 5512's F2 to F9.
+    - F: a later walk stores its own handover note.
+    - G: 180 s (call 4558).
+    - H: the note is taken only once the session is drained again.
+    - I: Renew now's recorded words.
+    - Fix round 1 (review 5592) fixed F1 to F8 (calls 4620, 4621 and 4627). Departures 1 to 3 are under call 4546 and
+      departure 4 is under call 4627.
+    - Residuals: F2 at its measured width (call 4671) and F3's two causes, both corrected in the note on this PR;
+      review 5622's F2 and F3 go to the ticket above.
+    - Known red, environmental: the mutation-floors baseline for `pwa/src/face/mood.ts` cannot resolve `@overlord/ui`
+      in the test box's checkout.
+  - **`session-generation-row`** (changed by #4625, fix E): F2, F7, F8 and F9 are words in the note.
+  - **`renewal-degrade-recurrence`** (changed by #4625): cause B's row adds fix C. A marker written between the tick's
+    registry listing and the process read is no longer missed: near the deadline, the row is read a second time.
+  - **`renewed-coordinator-binding`** (changed by #4554 and #4636): the note now describes `incarnationRebindPolicy`'s
+    rule in place of the deleted span comparison.
+- **The worker's slips, as it reported them.** It edited the `putHandover` signature in `server/src/coord/store.ts`
+  with a stream editor rather than the file tools; the note records it, and the edit is one parameter. It edited its
+  scratch copy of the PR body (outside the tree) the same way, once. The session hook refused two of its commands. None
+  reached the result.
+- **The coordinator's slip.** The standing rule says to mail the worker at once after a MERGED mail, before the final
+  close. Run 5576 was closed final without that mail. The worker had frozen and pushed nothing, and its child is
+  reclaimed with the close, so nothing was lost.
+- **Corrections made on this ledger PR.**
+  - The spec, §3.3.11: Table 3.3.11a's `checkpointed` row (180 s, with the note taken only once drained), the budget
+    of one renewal (480 s, eight minutes), M23's target (eight minutes), and a new bullet saying the lane judges a
+    deadline late by the time acts hold it.
+  - `renewal-follow-ups.md`, section 8: F2's residual at its measured width (call 4671), F3's second cause (review
+    5622's F4), and the follow-up's ticket.
+- **Still owed, in other documents.** The items under "Still owed" in "Since #3842" stand. This period adds none.
+- **Tickets.** Added in this period: `renewal-checkpointed-entry-column` (closes the F2 residual, with review 5622's
+  F1 to F4) and `renewal-hung-act-deadline`. `renewal-follow-ups` is done (run 5576).
+
 ## Carried constraints
 
 - **Characterization first.** Every foundation that moves code pins today's behaviour first, green on the old code.
@@ -2165,6 +2827,15 @@ bullets differ from the subsections above, these are the rule now.
   (call 1108).
 - **`shared/api.ts` stands at its growth cap.** A PR that adds a code line there removes one; the coordinator reads that
   file's diff in every wave-done.
+- **The old command names keep working** (the rebrand, call 2844). A new name (`ovd`, `overlord`, `overlord-api`) is
+  printed only where the box's decider proves it ours; a box that cannot prove it keeps the old name. The old names end
+  only in the rebrand's removal phase.
+- **The collaboration rows are seeded shadow.** The ask class, the adaptive cap, the turn-end report, the work state and
+  the produced clock record only; each row's Live waits on its §9 measures. The produced clock's Live also waits on
+  review 5146 F1 and F2, and the turn-end report's on `collab-turn-report-no-push`.
+- **macOS durations stay outside the gate.** The macOS legs run off the merge path; their times feed the planner only.
+- **The constitution's predecessor digest is set to null** once every designated Overlord has restarted on the new file
+  (`rebrand-phase-3-constitution`).
 
 ## Next-wave brief
 
@@ -2194,6 +2865,19 @@ as the default character), then the next W2 pieces in the W2 index's order, each
 follows inbox band 3; the act spine's next pieces follow their plans' "needs first". Before an Overlord is designated on
 any box, the three lanes the `overlord-v1` guard names must be live; the guard refuses a Start until they are.
 
+**Update, 2026-12-09 11:05Z** ("Since #3842" has the detail). Main is at f5ce44e6eb (#4573 merged at 08:45Z). 74 merges
+landed in the period: the rebrand through phase 3 and the rename made ready, the collaboration design and its first six
+pieces (all shadow), delegated rulings PRs 1, 13, 2 and 3, the start lane's four PRs, W2r PRs 1 to 4 (dark), the macOS
+legs, and the renewal fixes of waves 350 to 356. The coordination database's migrations end at 168. Item 1023, a
+degraded renewal, was settled by the server at about 11:01Z on release v0.0.1735: the first live proof of #4573's
+settle edge. Wave 357 is open (run 5576, ticket `renewal-follow-ups`), under call 4544 (big) and call 4545. Run 3009
+stays planned.
+
+**Update, 2026-12-10 02:05Z** ("Since #4616" has the detail). Main is at 0b22d3e051 (#4625 merged at 02:02:55Z).
+Wave 357 has landed, and run 5576 is closed `done` with its child released. The coordination database's migrations
+still end at 168. No Overlord work run is open; run 3009 is a planned placeholder. The waves left are stated as 5 to 40
+(statement 105). Two follow-ups are new tickets: `renewal-checkpointed-entry-column` and `renewal-hung-act-deadline`.
+
 - **Where to start.** Read the spec's "In short", §14 (the build order) and "Where things stand". Then read the plan
   of the piece you take, and its task note if it has one. Each plan is self-contained.
 - **Done.** W0 (#2632, #2711), the W1a foundations, and the W1a machine (the `continuity-v1` word is on main). The recall clause (#2919) and the Overlord
@@ -2210,32 +2894,25 @@ any box, the three lanes the `overlord-v1` guard names must be live; the guard r
   test box hardening (#3420) and the bridge flush (#3467). W2 has its plans and its first twelve pieces. The Waves table
   has each PR.
 - **Open runs, and what each waits on.** Every PR below is a draft until the coordinator accepts it.
-  - Chat A (run 3961, PR #3488, calls 1687, 1694, 1713, 1737, 1759, 1767 and 1793): in its last fix round, with
-    fix round 2 verified at 797ff1db2c. It waits on one merge of main (home C is on main as of 15:21Z; the go was sent
-    with the main's id). Then it re-measures the counts (expect 344, 341, 222 and 119, unless the frames PR landed
-    first, when both read 345, 342, 222 and 120 and the second lander re-derives), pushes, one full run with the
-    browser shard logs read, and a fresh wave-done. The coordinator verifies, then **review round 3, the last**, reads
-    fix round 2 and the merge together; then lands (the count-line notice to the other two coordinators before the
-    enqueue; its migration is the private store's own).
-  - Run 3009 is a planned placeholder.
-  - The capture runner: the acceptance reading (a build recorded through the product) is routed through the test box
-    status read's `delivery` key (calls 1444 and 1446). It waits on a release carrying that key running on the server
-    box. The frames recipe (#3487, another programme's, open) is read first for its first real frames before any
-    fixture is committed.
-  - The weekly quiz line has no open run.
-  - The rebrand (ticket `rebrand-to-overlord`): the final task of the programme, the rename and rebrand of the product
-    to Overlord. Its brainstorm with the operator is still open, and nothing of its design is recorded here. It runs
-    last, on a spec and a plan of its own.
-- **Queue next, as dispatch slots, CI and the disk allow.** When chat A merges (open its successor's run before closing
-  chat A's): **chat B** (chat plan Task 5, which needs chat A and not only home B), with ticket
-  `chat-pages-operator-messages-past-100` in its brief. Then the `overlord-v1` build, last (after chat B; the plan's
-  entry checklist is read at landing, and its merge waits for chat B so that replies are never unrecorded), then the
-  rebrand, and the W2 pieces that wait on these. The quiz tickets `quiz-repilot-kill-window` and `quiz-doctor-run-age`
+  - Wave 357 has landed (#4625, run 5576 closed `done`). Its follow-ups are the tickets
+    `renewal-checkpointed-entry-column` and `renewal-hung-act-deadline`.
+  - Run 3009 (wave 193, approvals PR 3v, the verifier record v2) stays planned.
+  - The capture runner: the acceptance reading still waits as above (calls 1444 and 1446); no capture run is open.
+  - The weekly quiz line has no open run. W50 is the first measurement of the pilot allowance; whether W49 reopened as
+    `.a2` is not recorded.
+  - The rebrand has no open run. Left: B2 (the former package name), the rename flip (`rebrand-rename-flip`, on the
+    operator's word), phase 4 and the removal phase.
+- **Queue next, as dispatch slots, CI and the disk allow.** The two renewal tickets above. The stored column takes a
+  migration slot, so it follows the slot rule. Then the remaining pieces the notes name: delegated rulings PRs 4, 5, 6, 9 and 12, then W3; W2r PR 5
+  (it composes the fetcher, after address coverage S5 is settled) and PR 6; the collaboration detectors; the rebrand's
+  B2 and phase 4; and the W2 pieces in the W2 index's order, each read against `main` first. The quiz tickets `quiz-repilot-kill-window` and `quiz-doctor-run-age`
   reach a history gate-code file, so the history programme's coordinator is asked before any brief. The follow-up
   tickets ride with the PR they name (several of this period's are listed in "Since #3411"). D-8126's A10 measurement is
   due about 30 days after A9's rollout mail. W1-5 is not built. Dispatch a review only with free space safely over the
   floor.
-- **Owed on the next ledger PR, in other documents.** The quiz note's old timer lines are corrected. Plan sentences that
+- **Open follow-ups.** The follow-ups this period's notes carry, which no later PR discharged, are in "Since #3842":
+  the departures and residuals under each note, "Still owed" and "Tickets". Wave 357 took A to E and added F to I; what it left is under "Since #4616".
+- **Owed on the next ledger PR, in other documents.** This period's are under "Still owed" in "Since #3842". The quiz note's old timer lines are corrected. Plan sentences that
   say "nothing arms on merge" are checked against what each merged PR armed. The clause's plan and note: the sentence on
   the refusal word (today the client answers an unknown verb), D-9024's phrase, and the index row for the plan's dated
   path; W2 owes client rows for the relay acknowledge verb and the act read, and a client-row pin for clause 24. The
@@ -2251,7 +2928,7 @@ any box, the three lanes the `overlord-v1` guard names must be live; the guard r
   decision D3's "a new sub in the repair sub's phases" is left as the decision was worded.
 - **What the operator has been asked.** Item 661 reports an account on which two workers failed every turn; it
   blocks nothing. The operator acted on items 662 and 663 and ended runs 3296 and 3299. The rebrand's design
-  questions are asked in the coordinator's own turn text and its brainstorm is open. Two choices of the coordinator are
+  was accepted (#3841); the rename itself waits for the operator's word (item 895 allowed it to be made ready). Two choices of the coordinator are
   the operator's to overturn: call 1590 (history and the board are unfenced, attributed
   reads) and the first account set that home B proposes (every pool on, untagged off, on only where no pool exists).
   The W3 autonomy clause (347 bytes) does not fit the 10 bytes left in the
@@ -2262,7 +2939,13 @@ any box, the three lanes the `overlord-v1` guard names must be live; the guard r
   1020 (readings E), 1021, 1077 and 1095 (designation B), 1063 (board B1), readings B's last fix round, and 1131 (the
   capture lane's second recipe), and since then 1444 (the capture delivery key, narrowed by 1446), 1503 (readiness at
   the cap), 1553 (test box hardening at the cap), 1558 (the frames read) and 1590 (readable doors). No big call was
-  recorded between calls 1134 and 1374, nor after call 1590 up to call 1793.
+  recorded between calls 1134 and 1374, nor after call 1590 up to call 1793. Since #3842 the notes mark no call as big; the
+  one big call is 4544 (`resumed` as a reading of its own, wave 357). Since #4616 the big calls are 4558
+  (`checkpointed` takes 180 s), 4573 (G6 widened by the act-held span) and 4671 (the seal's residual accepted at its
+  measured width). The operator ruled item 784 (the quiz
+  pilot's 1.0M allowance), item 895, ask 956, asks 968 and 973, ask 1019 (call 3970) and mid-turn mail's three
+  questions (T12 waits for approval); item 1023 was settled by the server. Whether the item to move both nodes for
+  W49's reopening was raised is not recorded.
 - **Standing rules a coordinator keeps.**
   - Land only through the merge queue, with the head pinned by the landing entry. Never an admin merge. Never touch the
     queue once a PR is in it. One re-enqueue after an unrelated timeout, then stop for the operator, or for that file's

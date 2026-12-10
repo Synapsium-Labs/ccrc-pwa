@@ -333,9 +333,11 @@ describe('reviveParkedDeliveries: the server\'s own notices stay parked (the rea
     const said = files.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/fromId: 'coordinator',[^;]*?(subject: \w+|\.\.\.doneRejectionMail)/g)]
       .map((m) => m[1]!));
     // The withdrawn end request's notice to its asker (D-8076) is sent with `runId: null`, and revive joins the mail's
-    // run, so it never comes back.
-    expect(new Set(said)).toEqual(new Set(['subject: WAVE_BRIEF_SUBJECT', '...doneRejectionMail', 'subject: endedMail']));
-    expect(said).toHaveLength(5);
+    // run, so it never comes back. The Flows engine's step mail (`flows/flowsStore.ts#recordFlowEntry`, Kit wave 15,
+    // `subject: entry.subject`) is a prompt its recipient still owes, as the wave brief is, so it comes back with its
+    // recipient and is not a skipped head.
+    expect(new Set(said)).toEqual(new Set(['subject: WAVE_BRIEF_SUBJECT', '...doneRejectionMail', 'subject: endedMail', 'subject: entry']));
+    expect(said).toHaveLength(6);
   });
 });
 

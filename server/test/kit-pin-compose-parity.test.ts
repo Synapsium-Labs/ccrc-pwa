@@ -23,7 +23,8 @@ import path from 'node:path';
 import { makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import { encodeKitRoute, kitPinComposeOf, kitPinViewOf, parseKitPinLine } from '../src/kit/kitRoute.js';
-import { KIT_LANE_WORDS, KIT_LAUNCH_WORDS, type KitEntry } from '../../shared/kit.js';
+import { GATEWAY_SERVICES, GATEWAY_SERVICE_PACKAGES } from '../../shared/gateway.js';
+import { KIT_LANE_WORDS, KIT_LAUNCH_WORDS, parseKitEntries, type KitEntry } from '../../shared/kit.js';
 
 const ID = 'project-a-calm-mesa';
 const UUID = 'deadbeef-0000-4000-8000-000000000000';
@@ -181,5 +182,43 @@ describe('the server\'s answer to "does this pin compose a launch" equals ccd\'s
   it('ccd\'s lane word list line is KIT_LANE_WORDS, and each lane word is a launch word', () => {
     expect(h.sh('echo "$KIT_LANE_WORDS"')).toBe(KIT_LANE_WORDS.join(' '));
     for (const w of KIT_LANE_WORDS) expect(KIT_LAUNCH_WORDS as readonly string[], w).toContain(w);
+  });
+});
+
+// Kit W4 Task 10 (open choice 4): a gateway service's package is a built-in entry at version `builtin`. `builtin: true` stays `ccrc`'s
+// alone on all three readers (`decideKit`, `parseKitEntries`, ccd's `_kit_entries_digest`), so a kit holding `ccrc-linear=builtin`
+// hashes to one digest everywhere, and ccd composes no plugin directory for it.
+describe('a gateway service package in the kit (ccrc-linear=builtin)', () => {
+  const SVC: KitEntry = { name: GATEWAY_SERVICES.linear.package, version: 'builtin', builtin: false };
+  const LIST_SVC = `ccrc=builtin,${SVC.name}=builtin,pkg-a=1.0.0`;
+  const ENTRIES: KitEntry[] = [CCRC, SVC, PKG_A];
+
+  it('ccd\'s list of service entries is GATEWAY_SERVICES, each at version builtin', () => {
+    expect(h.sh('echo "$KIT_SERVICE_ENTRIES"').trim().split(' ').sort()).toEqual(GATEWAY_SERVICE_PACKAGES.map((n) => `${n}=builtin`).sort());
+  });
+
+  it('the server\'s reader gives it builtin:false, and ccd\'s digest equals kitDigestOf over the server\'s entries', () => {
+    expect(parseKitEntries(LIST_SVC)).toEqual(ENTRIES);
+    expect(h.sh(`_kit_entries_digest '${LIST_SVC}'`)).toBe(kitDigestOf(ENTRIES));
+    // And a flag on it would change the digest: the parity is a fact of the three readers agreeing, not of the digest ignoring it.
+    expect(kitDigestOf([CCRC, { ...SVC, builtin: true }, PKG_A])).not.toBe(kitDigestOf(ENTRIES));
+  });
+
+  it('a live pin naming it composes on both sides, and ccd passes no --plugin-dir for it and never reads it as package-absent', () => {
+    const entries = LIST_SVC;
+    const pin = `v=1 mode=live role=reviewer digest=${kitDigestOf(ENTRIES)} entries=${entries} ccrc=${CCRC_V} at=1796000000 record=ok\n`;
+    fs.writeFileSync(reg(`${ID}.kitpin`), pin);
+    h.sh(`_reg_set ${ID} kit '${routeOf('live', ENTRIES)}'`);
+    expect(serverAnswer({ name: 'svc', pin, route: routeOf('live', ENTRIES), expect: { state: 'composes' } })).toEqual({ state: 'composes' });
+    expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=0 why=');
+    const flags = h.sh(`_kit_live_compose ${ID} claude-a '' ${CCRC_V} '${entries}'; echo "rc=$?"; echo "$KIT_SPAWN_FLAGS"`);
+    expect(flags).toMatch(/^rc=0\n/);
+    expect(flags.match(/--plugin-dir/g), 'the ccrc package and pkg-a only').toHaveLength(2);
+    expect(flags).not.toContain(SVC.name);
+  });
+
+  it('only the exact built-in entry is skipped: the same name at another version is a store package, absent here', () => {
+    const out = h.sh(`_kit_live_compose ${ID} claude-a '' ${CCRC_V} 'ccrc=builtin,${SVC.name}=1.0.0'; echo "rc=$? why=$KIT_WHY"`);
+    expect(out).toBe(`rc=1 why=package-absent:${SVC.name}`);
   });
 });

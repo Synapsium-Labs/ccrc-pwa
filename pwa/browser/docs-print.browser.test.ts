@@ -45,7 +45,8 @@ import { DOCS_HEAD_TEXT, DOCS_TOOL_TEXT } from '../src/docs/docsText';
 import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
 import { PRINT_WHOLE_MAX_ELEMENTS } from '../src/docs/print/printPlan';
-import { PRINT_TOO_LONG } from '../src/docs/print/printWords';
+import { PRINT_ROW_TEXT, PRINT_TOO_LONG } from '../src/docs/print/printWords';
+import { PRINT_WAIT_MS } from '../src/docs/print/printTree';
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { openApp, serveDist, sharedDist, type DistServer, type OpenedApp } from './app';
 import { HEAD_MAX, TAP } from './docsHeadBudgets';
@@ -301,6 +302,79 @@ async function printRowOf(page: Page): Promise<Locator> {
   await row.waitFor({ state: 'visible', timeout: 30_000 });
   return row;
 }
+
+/** Waits until the reader of the part on screen has its final outcome: `ready` (its frame in, the Formatting line gone) or `fallback`
+ *  (the plain view under the reader's note). The head is drawn from it, the reader's one bar over a ready frame and the compact row
+ *  otherwise, and Page details shuts when the head changes between the two (`DocsHead.tsx#usePageDetails` is keyed on it). So a tap
+ *  on the Print row as that outcome lands can reach no press. A CI run's row tap returned and nothing printed in 120 s (wave 123):
+ *  with every part prepared and no figures to ask, a press prints inside the tap (`usePrint.ts`), so that tap reached no press. At
+ *  `ms`, throws what the page held. */
+async function partReaderSettled(page: Page, ms: number): Promise<'ready' | 'fallback'> {
+  const h = await page.waitForFunction((note) => {
+    if ([...document.querySelectorAll('.doc-plain-note')].some((n) => n.textContent === note)) return 'fallback';
+    return document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null ? 'ready' : null;
+  }, READER_FALLBACK_NOTE, { timeout: ms, polling: 100 }).catch(async (e: unknown) => {
+    throw new Error(`the part on screen's reader had neither ready nor its fallback within ${ms} ms: ${JSON.stringify(await headNow(page))} `
+      + `(${String(e).split('\n')[0]})`);
+  });
+  return (await h.jsonValue()) as 'ready' | 'fallback';
+}
+
+/** The head as a red reads it: which head is drawn (`bar`, the reader's one bar; `row`, the compact row), whether Page details is open,
+ *  the Print row's words, the reader's frame and Formatting line, and the part line. */
+const headNow = async (page: Page): Promise<Record<string, unknown>> => page.evaluate(() => {
+  const opener = document.querySelector('.docs-head button.docs-title, .docs-head button.docs-more');
+  const row = document.querySelector('.docs-head button.docs-print') as HTMLButtonElement | null;
+  return {
+    head: opener === null ? 'none' : opener.classList.contains('docs-title') ? 'bar' : 'row',
+    pageDetails: opener?.getAttribute('aria-expanded') ?? null,
+    printRow: row === null ? null : `${row.textContent ?? ''}${row.disabled ? ' (disabled)' : ''}`,
+    frame: document.querySelector('.docs-reader iframe') !== null,
+    formatting: document.querySelector('.doc-formatting') !== null,
+    part: document.querySelector('.docs-part-at')?.textContent ?? null,
+  };
+});
+
+/** Records, from now, every click the page dispatches (its target, and whether it was the Print row) and each change of the head
+ *  (`headNow`'s head, Page details and the Print row's words), each with its time, for a red that must say where a tap went. */
+async function watchTaps(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __taps: string[] };
+    w.__taps = [];
+    const at = (): number => Math.round(performance.now());
+    document.addEventListener('click', (e) => {
+      const t = e.target as Element | null;
+      w.__taps.push(`click on ${t?.tagName.toLowerCase() ?? 'nothing'}${t?.className ? `.${String(t.className).split(' ').join('.')}` : ''}`
+        + `${t?.closest('.docs-print') === null ? '' : ' (the Print row)'} at ${at()} ms`);
+    }, true);
+    let last = '';
+    const look = (): void => {
+      const opener = document.querySelector('.docs-head button.docs-title, .docs-head button.docs-more');
+      const row = document.querySelector('.docs-head button.docs-print') as HTMLButtonElement | null;
+      const now = `${opener === null ? 'none' : opener.classList.contains('docs-title') ? 'bar' : 'row'}`
+        + ` ${opener?.getAttribute('aria-expanded') === 'true' ? 'open' : 'shut'} ${row === null ? 'no row' : `${row.textContent ?? ''}${row.disabled ? ' (disabled)' : ''}`}`;
+      if (now === last) return;
+      last = now;
+      w.__taps.push(`head ${now} at ${at()} ms`);
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-expanded', 'disabled'] });
+  });
+}
+const tapsSeen = async (page: Page): Promise<string> =>
+  (await page.evaluate(() => (window as unknown as { __taps?: string[] }).__taps ?? ['not watched'])).join('; ');
+
+// The bounds of the chosen-part case's three waits after the turn (wave 123, 2026-12-09: 16 green runs alone on a box at a load
+// average near 10, the slowest figures below). Each is six times the slowest figure measured, rounded up to a whole second.
+/** The turn to part 2: 408 ms median, 792 ms slowest. */
+const PART_TURN_MS = 5_000;
+/** Part 2's reader to its outcome. The wait starts after two real prints, and in the 16 runs it waited at most 87 ms; it is bounded
+ *  by the reader's own time from the turn, 24.6 s measured on main under load (a fallback at the watchdog after a 15 s parse), for
+ *  a run whose prints end before the reader has started. */
+const PART_SETTLE_MS = 148_000;
+/** The row's tap to its print: 1.5 s median, 2.5 s slowest, so 16 s; above the print hook's own deadline for three parts,
+ *  `PRINT_WAIT_MS` a part from the press, which a press that waits for a part reaches at the latest. */
+const ROW_PRINT_MS = 3 * PRINT_WAIT_MS + 16_000;
 
 const PHONE = { width: 412, height: 915 } as const;
 
@@ -787,8 +861,13 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
       const ready = await waitAllPrepared(page, parts, 300_000);
       expect({ asked: ready.log.asked, trees: ready.log.trees, added: ready.log.added }, 'every part prepared, no view mounted before the first print').toEqual({ asked: 3, trees: 3, added: 0 });
       const onPart2 = async (): Promise<boolean> => page.evaluate(() => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith('Part 2 '));
+      const turnAt = Date.now();
       await page.locator('.docs-part-next').first().click();
-      await page.waitForFunction(() => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith('Part 2 '), undefined, { timeout: 120_000, polling: 100 });
+      await page.waitForFunction(() => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith('Part 2 '), undefined, { timeout: PART_TURN_MS, polling: 100 })
+        .catch(async (e: unknown) => {
+          throw new Error(`the turn to part 2 did not land within ${PART_TURN_MS} ms: ${JSON.stringify(await headNow(page))} (${String(e).split('\n')[0]})`);
+        });
+      const turnMs = Date.now() - turnAt;
       await recordPrints(page);
       const rootKids = async (): Promise<number> => page.evaluate(() => document.querySelector('.docs-print-root')?.childElementCount ?? -1);
       const sectionsIn = (pdfText: string): number[] => [...new Set([...squash(pdfText).matchAll(/Section(\d+)/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
@@ -810,7 +889,11 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
       };
       await realPrint('Ctrl+P print 1');
       await realPrint('Ctrl+P print 2');
-      // The row: Page details opened, the tap, the stub's record of the view.
+      // The row: Page details opened, the tap, the stub's record of the view. Page details opens only once part 2's reader has its
+      // outcome, so the head it is drawn in stands until the tap (`partReaderSettled`).
+      const settleAt = Date.now();
+      const outcome = await partReaderSettled(page, PART_SETTLE_MS);
+      const settled = { outcome, waitMs: Date.now() - settleAt, sinceTurnMs: Date.now() - turnAt };
       const row = await printRowOf(page);
       expect(await page.evaluate(() => document.querySelector('.docs-head p.docs-note[role="status"]')?.textContent ?? null), 'the sentence below the Print row').toBe(PRINT_TOO_LONG);
       await page.evaluate(() => {
@@ -824,15 +907,28 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
           });
         };
       });
+      await watchTaps(page);
+      const tapAt = Date.now();
       await row.click();
-      await page.waitForFunction(() => (window as unknown as { __rowPrints: unknown[] }).__rowPrints.length === 1, undefined, { timeout: 120_000, polling: 100 });
+      // The press prints in the tap when every part is prepared; else its row reads "Preparing part k of n…" and it prints at the
+      // latest at the hook's own deadline, `PRINT_WAIT_MS` a part from the press. A wait that ends with no print is red at once.
+      const pressed = await page.waitForFunction((preparing) => {
+        const w = window as unknown as { __rowPrints: unknown[]; __taps: string[] };
+        if (w.__rowPrints.length === 1) return 'printed';
+        const row = document.querySelector('.docs-head button.docs-print') as HTMLButtonElement | null;
+        return w.__taps.some((t) => t.includes(preparing)) && (row === null || !row.disabled) ? 'its wait ended with no print' : null;
+      }, PRINT_ROW_TEXT.preparing.split('{k}')[0]!, { timeout: ROW_PRINT_MS, polling: 100 })
+        .then(async (h) => String(await h.jsonValue()), (e: unknown) => `nothing within ${ROW_PRINT_MS} ms (${String(e).split('\n')[0]})`);
+      expect(pressed, `the row's tap prints; the taps and the head from before the tap: ${await tapsSeen(page)}; the head now `
+        + `${JSON.stringify(await headNow(page))}`).toBe('printed');
+      const tapMs = Date.now() - tapAt;
       // The stub fires no `afterprint`; the next real print mounts again and empties after itself.
       await realPrint('Ctrl+P print 3, after the row');
       const prints = await printsOf(page);
       const rowPrints = await page.evaluate(() => (window as unknown as { __rowPrints: { notice: string; sections: number[] }[] }).__rowPrints);
       const after = await prepLog(page);
       const middle = prints[0]!.sections;
-      console.log(`PRINT-CHOSEN ${JSON.stringify({ parts, sections: [middle[0], middle.at(-1), middle.length], prints: prints.length, row: rowPrints.length, views: { added: after.added, removed: after.removed }, pages, pdfSections: sectionsIn(firstText).length })}`);
+      console.log(`PRINT-CHOSEN ${JSON.stringify({ parts, sections: [middle[0], middle.at(-1), middle.length], prints: prints.length, row: rowPrints.length, views: { added: after.added, removed: after.removed }, pages, pdfSections: sectionsIn(firstText).length, turnMs, settled, tapMs })}`);
       expect(prints.map((p) => p.notice), 'every real print says P6.1\'s sentence').toEqual([PRINT_TOO_LONG, PRINT_TOO_LONG, PRINT_TOO_LONG]);
       expect(prints.map((p) => p.plain), 'no part printed plain').toEqual([0, 0, 0]);
       expect(middle[0], 'the middle part: not the first part').toBeGreaterThan(1);
@@ -1132,6 +1228,20 @@ describe('the head with the Print row in Page details (PRINT-HEAD)', () => {
       for (const c of f.mids) expect(Math.abs(c.mid - f.backMid), `${c.name} on the row's line`).toBeLessThanOrEqual(1);
       expect(f.rowH, 'the row is one tap tall').toBeLessThanOrEqual(TAP + 0.5);
       expect(f.head, 'the head, from its top to the bottom of the truth line').toBeLessThanOrEqual(HEAD_MAX);
+      expect(f.scrollW, 'no sideways scroll').toBeLessThanOrEqual(f.innerW);
+    });
+  }, 180_000);
+
+  // SC5.2: the desk's Page details (the row's last icon) opens a panel after the row with Print in it, one tap away at a desk width.
+  it.each([[1280, 800], [1440, 900]] as const)('%i x %i, a mouse: Print is reachable from the desk row\'s Page details, in its panel and not in the row', async (width, height) => {
+    await withLeaf({ width, height, pointer: 'fine' }, FIXTURE_FILES, FIXTURE_NAME, 'markdown', async ({ page }) => {
+      await deskRow(page);
+      const print = await printRowOf(page);
+      expect(await print.evaluate((e) => e.closest('.docs-head > .docs-more-panel') !== null), 'Print is in the desk panel').toBe(true);
+      expect(await print.evaluate((e) => e.closest('.docs-head-bar') === null), 'Print is not in the row').toBe(true);
+      expect(await print.textContent(), 'its word').toMatch(/Print|Download to print|Preparing/);
+      const f = await deskRow(page);
+      expect(f.rowH, 'the row is still one tap tall with the panel open').toBeLessThanOrEqual(TAP + 0.5);
       expect(f.scrollW, 'no sideways scroll').toBeLessThanOrEqual(f.innerW);
     });
   }, 180_000);

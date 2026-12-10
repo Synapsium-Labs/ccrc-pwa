@@ -9,19 +9,34 @@
  *
  *  Derived-enumeration discipline: each list is `as const` and its type derives from it, so a reader never restates one. */
 
-/** The properties the check rules on (spec §3.6 H4), in the order the board shows them. */
+/** The properties the check rules on for the Overlord (spec §3.6 H4), in the order the board shows them. */
 export const SANDBOX_PROPERTIES = [
   'profile', 'tools', 'tool-servers', 'instructions', 'skills', 'agents', 'hooks', 'remote-control', 'permission-mode',
   'workspace',
 ] as const;
-export type SandboxProperty = (typeof SANDBOX_PROPERTIES)[number];
+/** The research body's (spec §3.9 C89; W2r PR 2, Task 10): the Overlord's, then `start-context`, held only when the start
+ *  carried no hook-printed context at all (plan question 4), so its context holds no fleet name. */
+export const RESEARCHER_SANDBOX_PROPERTIES = [...SANDBOX_PROPERTIES, 'start-context'] as const;
+export type SandboxProperty = (typeof RESEARCHER_SANDBOX_PROPERTIES)[number];
+/** Each surfaced role's property list: the one place a role's list is written, read through `sandboxPropertiesOf`. */
+export const SANDBOX_PROPERTIES_BY_ROLE = {
+  overlord: SANDBOX_PROPERTIES,
+  researcher: RESEARCHER_SANDBOX_PROPERTIES,
+} as const satisfies Readonly<Record<string, readonly SandboxProperty[]>>;
+/** A role the sandbox check rules on: one whose launch profile carries a surface. */
+export type SandboxRole = keyof typeof SANDBOX_PROPERTIES_BY_ROLE;
+export const isSandboxRole = (role: string): role is SandboxRole => Object.hasOwn(SANDBOX_PROPERTIES_BY_ROLE, role);
+export const sandboxPropertiesOf = (role: SandboxRole): readonly SandboxProperty[] => SANDBOX_PROPERTIES_BY_ROLE[role];
 
 /** The kinds a loads report carries (Task 1, M4 and M7). Each is the sorted list the hook measured, or the word
  *  `unmeasured`: a kind the transcript window did not hold, could not be read, or held in a shape this build does not know.
  *  `tools` is the offered tool list of the first tool-bearing `prompt_snapshot` after the start's first request, and
  *  `toolServers` the servers its tools name (ruled 2026-11-15, slug `tools-read-from-the-prompt-snapshot`: the door's tools
- *  are offered directly, so no deferred-tools kind is read). */
-export const START_LOAD_KINDS = ['instructions', 'hooks', 'skills', 'agents', 'tools', 'toolServers'] as const;
+ *  are offered directly, so no deferred-tools kind is read). `startContext` (W2r PR 2, plan question 4) is the sha256 of
+ *  each entry the start's SessionStart hooks printed as context (`hook_additional_context`, written before the first
+ *  request, so an empty list is a measurement once the window holds the marker); the text never leaves the box. An older
+ *  hook sends no `startContext`, and the door reads it `unmeasured`. */
+export const START_LOAD_KINDS = ['instructions', 'hooks', 'skills', 'agents', 'tools', 'toolServers', 'startContext'] as const;
 export type StartLoadKind = (typeof START_LOAD_KINDS)[number];
 
 /** The word a kind carries when it was not measured. Never read as an empty list (Review Focus 3). A second spelling
@@ -41,7 +56,7 @@ export interface LoadedInstruction {
 }
 
 /** One entry of a kind's list: an instruction file for `instructions`; a name (a skill, an agent type, a tool server, a
- *  deferred tool) or a hook command's sha256 for every other kind. */
+ *  deferred tool), a hook command's sha256, or a printed context entry's sha256 for every other kind. */
 export type LoadedEntry = LoadedInstruction | string;
 
 /** A kind's measurement. */

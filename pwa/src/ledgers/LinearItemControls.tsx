@@ -7,7 +7,9 @@ import type { ReactNode } from 'react';
 import { Button, QuickConfirm, Select, TextInput, TextLink } from '@ccrc/ui';
 import { isLinearItemAction, LINEAR_PROJECTS_SETTINGS_PATH, type LinearItemAct, type LinearItemAction } from '../../../shared/ledgers';
 import type { ItemView } from '../../../shared/ledgers';
+import type { MigrationState } from '../../../shared/plan';
 import { api } from '../lib/api';
+import { linearOf } from './linearItemPolicy';
 import { inAppClick } from '../fleet/settingsText';
 import { linearItemErrorText } from '../lib/refusalWords';
 import { LINEAR_GROUP_WORDS, LINEAR_ITEM_TEXT as T, nameConsequence } from './migrationWords';
@@ -15,8 +17,10 @@ import './ledgers.css';
 
 type Body = { act: LinearItemAct; note?: string; owner?: string };
 
-export function LinearItemControls({ item, handWords, enabled = true, onActed }: {
+export function LinearItemControls({ item, handWords, enabled = true, onActed, migrationState = null }: {
   item: ItemView; handWords: string; enabled?: boolean; onActed?: (() => void) | undefined;
+  /** The report's migration state as read (`null`: not read, or the read failed); a settled report draws Put back only at `applied`. */
+  migrationState?: MigrationState | null;
 }): ReactNode {
   const action: LinearItemAction | null = isLinearItemAction(item.action ?? null) ? item.action as LinearItemAction : null;
   const [busy, setBusy] = useState(false);
@@ -34,7 +38,10 @@ export function LinearItemControls({ item, handWords, enabled = true, onActed }:
     api.hierarchy().then((h) => { if (on) setLive(h.coordinators.filter((c) => c.live).map((c) => c.id)); }, () => { if (on) setLive('unread'); });
     return () => { on = false; };
   }, [action?.verb]);
-  if (action === null || item.state !== 'open') return null;
+  // Open items draw their controls; a settled report (Done by the lane) keeps Put back alone, and only while its migration
+  // is applied (D-9223, D-9492, P13): `linearOf` is the one decider.
+  const settledReport = item.state === 'done' && action?.verb === 'linear-report';
+  if (action === null || linearOf(item, 'item', migrationState) === null) return null;
 
   const send = (body: Body): void => {
     if (busy || !enabled) return;
@@ -68,7 +75,7 @@ export function LinearItemControls({ item, handWords, enabled = true, onActed }:
       {action.verb === 'linear-report' && (
         <>
           <Button variant="danger" size="fit" disabled={off} onClick={() => setAsk('put-back')}>{T.putBack}</Button>
-          <Button variant="primary" size="fit" disabled={off} onClick={() => send({ act: 'done' })}>{T.done}</Button>
+          {!settledReport && <Button variant="primary" size="fit" disabled={off} onClick={() => send({ act: 'done' })}>{T.done}</Button>}
         </>
       )}
       {action.verb === 'linear-drift' && (

@@ -253,13 +253,17 @@ describe('the merged record', () => {
       dedupeKey: 'lane-a-demo#42', tag: 'merged-lane-a-demo#42',
     });
     expect(mergedNoticeOf({ pr: null, reason: 'run 5 is still open', sessionId: 's', workspace: 'w', key: mergedKey('s', null) })).toEqual({
-      kind: 'merged', sessionId: 's', title: '✓ merged › w', body: 'PR #? merged — run 5 is still open; nothing archived.', runId: null,
+      kind: 'merged', sessionId: 's', title: '✓ merged › w', body: 'Work landed on the base branch — run 5 is still open; nothing archived.', runId: null,
       dedupeKey: 's#?', tag: 'merged-s#?',
     });
   });
   it('mergedBody\'s two sentences, byte for byte', () => {
     expect(mergedBody(9, null)).toBe('PR #9 merged; nothing archived.');
     expect(mergedBody(9, 'held by x')).toBe('PR #9 merged — held by x; nothing archived.');
+  });
+  it('mergedBody names no PR for work landed with no PR number (a local-origin project)', () => {
+    expect(mergedBody(null, null)).toBe('Work landed on the base branch; nothing archived.');
+    expect(mergedBody(null, 'held by x')).toBe('Work landed on the base branch — held by x; nothing archived.');
   });
   it('the mode: record-always inside the fresh window, record-only after it and with no mergedAt', () => {
     const now = Date.parse('2026-11-11T12:00:00Z');

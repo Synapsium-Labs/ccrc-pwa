@@ -19,7 +19,13 @@
 #                                              set, so a reader that stops at its match closes the pipe on a writer;
 # Two files a test may name make a call misbehave, each line a prefix of the call's words joined by spaces:
 #   TBS_FAIL   a call that begins with one of its lines is logged and exits 1, and does nothing;
-#   TBS_SLOW   `<seconds> <prefix>`: a call that begins with the prefix sleeps that long first.
+#   TBS_SLOW   `<seconds> <prefix>`: a call that begins with the prefix sleeps that long first. Here the prefix is a
+#              glob (`*` matches any text), so a line can name one call among many of the same verb by a later word:
+#              `8 install -m 0644 -o root -g root *ccrc-testbox-drain/request.tbu-new` slows the drain request's write
+#              alone, and no other install;
+#   TBS_DEAF   `<seconds> <prefix>`: a call that begins with the prefix writes its pid to `<TBS_DEAF>.pid`, ignores TERM
+#              (as the sleep it starts does, which inherits that), and sleeps that long first: a descendant of the
+#              updater that outlives a TERM, holding its copy of every descriptor the updater left open.
 set -u
 HERE=$(cd "${BASH_SOURCE[0]%/*}" && pwd)
 BASE=$HERE/testbox-sys-driver.sh
@@ -36,7 +42,13 @@ if [ -n "${TBS_FAIL:-}" ] && [ -f "$TBS_FAIL" ]; then
   while IFS= read -r p; do [ -n "$p" ] && [[ $CALL == "$p"* ]] && { log "$@"; exit 1; }; done < "$TBS_FAIL"
 fi
 if [ -n "${TBS_SLOW:-}" ] && [ -f "$TBS_SLOW" ]; then
-  while read -r secs p; do [ -n "$p" ] && [[ $CALL == "$p"* ]] && sleep "$secs"; done < "$TBS_SLOW"
+  # shellcheck disable=SC2053  # the prefix is a glob on purpose (above)
+  while read -r secs p; do [ -n "$p" ] && [[ $CALL == $p* ]] && sleep "$secs"; done < "$TBS_SLOW"
+fi
+if [ -n "${TBS_DEAF:-}" ] && [ -f "$TBS_DEAF" ]; then
+  while read -r secs p; do
+    [ -n "$p" ] && [[ $CALL == "$p"* ]] && { trap '' TERM; printf '%s\n' "$$" > "$TBS_DEAF.pid"; sleep "$secs"; }
+  done < "$TBS_DEAF"
 fi
 service() {   # the test service after a start: up with a new pid and (a managed release) its ready file, or gone at once
   local tag pid

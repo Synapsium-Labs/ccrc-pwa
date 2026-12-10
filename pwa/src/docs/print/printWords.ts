@@ -10,9 +10,15 @@ import type { ReaderRenderOutcome } from '../../lib/readerRenderJob';
 /** The sentence of a part that was not ready within `PRINT_WAIT_MS` (spec 4.6: Print waits at most 10 s a part). */
 export const PRINT_NOT_READY = 'This part was not ready in time to print.';
 
+/** The sentence of a part that may hold a comment, or begin or end inside one, so it prints as its plain text: Print never prints a
+ *  render of such a part, where it could show text the whole document hides (ticket x2-fu-plain-view-print-comments, `printComments.ts`). The rule fails
+ *  closed, so "may" is the true word: text that only looks like a comment (`<!--` in code) marks a part too. */
+export const PRINT_PART_IN_COMMENT = 'This part may hold a comment, or begin or end inside one, so it prints as plain text.';
+
 /** The one line the print view holds when Print is asked before any part of the page is ready (spec 4.6: Ctrl+P with no tree ready). */
 export const PRINT_PREPARING_LINE = 'Docs is preparing this page for print; print again in a moment.';
-/** What Print says when the document is too long to print whole (`printPlan.ts#PRINT_WHOLE_MAX_ELEMENTS`): the view holds the part on
+/** What Print says when the document is too long to print whole (`printPlan.ts#PRINT_WHOLE_MAX_ELEMENTS`, or
+ *  `printPlan.ts#PRINT_WHOLE_MAX_CHARS`, D-9503): the view holds the part on
  *  screen only, and this sentence is below the Print row and at the top of the printed view. Never a silent short print. */
 export const PRINT_TOO_LONG = 'This document is too long to print whole: Print prints the part on screen. To print the rest, open each part and print it.';
 /** Said under a Mermaid figure that prints as its source (X2 P5.5, spec 4.6 "The deadline"): its picture did not come from the frame
@@ -67,6 +73,7 @@ export function printPlainWhy(o: ReaderRenderOutcome): string {
     case 'worker-failed':
       return `The formatter stopped (${o.error}); printed as plain text.`;
     case 'blocks':
+    case 'headings':
     case 'rendered':
       return 'This document could not be prepared for print; printed as plain text.';
   }

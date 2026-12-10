@@ -8,7 +8,9 @@
 //
 // The same machine for every long-lived role (C49, C50). Any event a state does not name is ignored: the same view, no
 // action. So `active` is reached only through a proven generation: from `probing` after a matching card read and a
-// passed round, or by `back()` for a generation that was proven before its renewal began. `ended` is terminal.
+// passed round, or by `back()` for a generation that was proven before its renewal began. `ended` is terminal. The
+// operator's Renew now reaches the machine as a hard `due` (`renewalDue`'s `operator` row); the machine has no event of its
+// own for it (wave 354 retired the unsent `renew-now`).
 import type { GenerationState, TriggerClass } from '../../../shared/continuity.js';
 
 export type GenEvent =
@@ -23,8 +25,15 @@ export type GenEvent =
   | { readonly kind: 'probes'; readonly passed: boolean }
   | { readonly kind: 'nudge-due' }                              // carded's nudge point passed (set once on entry)
   | { readonly kind: 'deadline' }                               // the state's stored deadline passed (set once on entry)
-  | { readonly kind: 'renew-now' }
-  | { readonly kind: 'disarmed' };                              // the row was switched off while this live walk was in flight
+  | { readonly kind: 'disarmed' }                               // the row was switched off while this live walk was in flight
+  // Wave 356: the conversation the renewal would have ended still runs in the process that ran before this `clearing` began
+  // (`ccd hibernate --roll --fresh` always replaces the process), so no try of it ended the conversation, whatever answer was
+  // lost (`renewalFeed`'s re-measure at the clearing deadline).
+  | { readonly kind: 'host-kept' }
+  // Wave 356: a `degraded` generation proved itself late: its conversation read its current card and passed a start round, both
+  // after it degraded (`probeSchedule`'s `degraded` branch decides it, after a matching card read only). The two times are the
+  // proof's, for the words the settled item carries; the machine reads neither.
+  | { readonly kind: 'late-proof'; readonly readAt: number; readonly passedAt: number };
 
 export interface GenView {
   readonly state: GenerationState;
@@ -44,7 +53,7 @@ export interface GenView {
 }
 
 export type GenAction = 'hold-deliveries' | 'release-deliveries' | 'assemble-checkpoint' | 'ask-handover' | 'renew'
-  | 'renudge-card' | 'start-probes' | 'raise-item' | 'set-hold-off' | 'mint-next' | 'end-this';
+  | 'renudge-card' | 'start-probes' | 'raise-item' | 'set-hold-off' | 'mint-next' | 'end-this' | 'settle-item';
 
 /** `changed`: the next view differs from the view stepped, in any field (a step can keep the state and change a counter:
  *  `carded`'s re-nudge, `clearing`'s receipt and retries, `probing`'s second round). The lane writes every changed step and
@@ -92,7 +101,6 @@ const startedHere = (g: GenView): Move => to(g, 'ended', ['end-this', 'mint-next
 const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Move>> = {
   active: (g, e) => {
     if (e.kind === 'due') return drain(g, e.cls);
-    if (e.kind === 'renew-now') return drain(g, 'hard');
     if (e.kind === 'started') return startedHere(g);
     return same(g);
   },
@@ -114,6 +122,8 @@ const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Mo
   clearing: (g, e) => {
     if (e.kind === 'disarmed') return disarm(g);
     if (e.kind === 'host-ended') return to(g, 'clearing', [], { hostEnded: true });
+    // The re-measure denies the first half (wave 356): the clearing deadline then reads a failure before it.
+    if (e.kind === 'host-kept') return to(g, 'clearing', [], { hostEnded: false });
     // ccd put the old conversation back to sleep and a retry would find no pane (review 2149 F5): degraded at once.
     if (e.kind === 'host-gave-up') return degrade({ ...g, hostEnded: true });
     if (e.kind === 'host-failed') {
@@ -145,14 +155,28 @@ const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Mo
     if (e.kind === 'started') return startedHere(g);
     return same(g);
   },
+  // A late proof (wave 356) is the one way out of `degraded` that is not a renewal: active and proven, and the lane settles the
+  // renewal item it raised for the stay, if one is still open (`itemsToSettle`).
   degraded: (g, e) => {
+    if (e.kind === 'late-proof') return to(GEN_ACTIVE, 'active', ['settle-item']);
     if (e.kind === 'due' && e.cls === 'hard') return drain(g, 'hard');
-    if (e.kind === 'renew-now') return drain(g, 'hard');
     if (e.kind === 'started') return startedHere(g);
     return same(g);
   },
   ended: (g) => same(g),
 };
+
+/** Does this step PROVE a new conversation (D-9495)? `probing` to `active`: the generation read its card and passed a probe
+ *  round, the machine's one way to a proven conversation after a start; and `degraded` to `active`, the late proof (wave 356),
+ *  whose only edge is `late-proof`: the conversation read its current card in the stay and passed a start round opened on that
+ *  read, so the go-live rebind moves the binding inside the transaction of the step that leaves `degraded`. The settle of its
+ *  renewal item is not in that transaction: it is a planned act (`settle-item`), taken after the pass.
+ *  `back()` to `active` keeps the conversation it had, and a degrade proves nothing. The store asks it to know when a live step
+ *  may carry the session's programme binding to the generation's conversation; the rebind's own proof is still the lineage's
+ *  card reads (`decideIncarnationRebind`), never this edge alone. */
+export function provesConversation(from: GenerationState, to: GenerationState): boolean {
+  return to === 'active' && (from === 'probing' || from === 'degraded');
+}
 
 /** Every field of a view, so `changed` compares the whole of it: a record over `keyof GenView`, so a new field is a compile
  *  error here until it is listed. */

@@ -5,22 +5,23 @@
 // line lives HERE, each fact in full: who this session works for (its
 // programme and wave and its coordinator, each a link, with the coordinator's
 // state), whose code it works on, the run number, the verbatim hold, the role,
-// the waiting question, the task tally, the last spawn, the graph counters, the
-// worktrees it holds, and EVERY attention marker, not just the first. Its helpers
-// are not here: the Helpers section lists and counts them (session helpers H3, D-8875).
+// the waiting question, the task tally, the last spawn, the graph counters,
+// and EVERY attention marker, not just the first. Its helpers are not here: the
+// Helpers section lists and counts them (session helpers H3, D-8875); nor are the
+// worktrees it holds, which the card's Worktrees section lists since desktop
+// polish wave 231 (spec §2.8, `WorktreesSection`).
 // The facts come from `sessionFacts` — the same model the card reads — so the
 // header and the overview card together can never know less than the card.
 //
 // Since the session overview card's wave D they are drawn in the overview card, once, at every width: its Programme
-// section draws the coordination line and the Goals door, its Session section the details. The header keeps one line
+// section draws the coordination line, its Session section the details. The header keeps one line
 // (the title, the status and the row's fault), so the header and the overview card together are the card's superset.
-import { useId, useRef } from 'react';
+import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { Door, Icon } from '@overlord/ui';
+import { Door } from '@overlord/ui';
 import { navigate } from '../lib/router';
 import { runPath, sessionPath } from '../lib/routes';
 import { SessionMeta } from '../fleet/SessionMeta';
-import { SessionWorktrees } from './SessionWorktrees';
 import { contextFact, heldWords, type SessionFactSet } from '../fleet/sessionFacts';
 import { programmeWave } from '../fleet/runWords';
 import { openRunAt } from '../fleet/openers';
@@ -41,35 +42,15 @@ function CoordLink({ glyph, label, to, children }: { glyph: string; label: strin
   );
 }
 
-/** THE GOALS DOOR (desktop-polish PL11, D-7986; spec §2, D30): the programme's own glyph, the one its box's kicker wears, and
- *  its word, which chat.css shows from 1280; its accessible name and `title` name the programme
- *  (`sessionHeaderView`'s `goals.label`, review 1537 A10). It opens that programme's Goals page. */
-export function GoalsDoor({ goals }: { goals: { readonly href: string; readonly label: string } }): ReactNode {
-  return (
-    <Door
-      className="chat-coord-link chat-coord-goals" glyph={<Icon name="workflow" />} aria-label={goals.label} title={goals.label}
-      onClick={() => navigate(goals.href)}
-    >
-      <span className="chat-coord-goals-word">Goals</span>
-    </Door>
-  );
-}
-
 /** Who this session works for — whose code, its programme and wave (a link to the run board) and its
- *  coordinator with its state (a link to that session). The overview card's Programme section draws it (wave D).
- *
- *  GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1, ruled in fix round 1): `goals` is
- *  the Goals door of the programme this session is in (`sessionHeaderView`'s `goals`), drawn LAST on this line, the line that
- *  already names the programme, so the clauses before it keep their places. Its word shows from 1280 (chat.css). The
- *  programme's own glyph, the one its box's kicker wears. `null`/absent: no door. */
-export function SessionCoordination({ facts, coordination, goals = null }: {
+ *  coordinator with its state (a link to that session). The overview card's Programme section draws it (wave D). */
+export function SessionCoordination({ facts, coordination }: {
   facts: SessionFactSet;
   coordination: Coordination | null;
-  goals?: { readonly href: string; readonly label: string } | null;
 }): ReactNode {
   const { workingOn, run, from } = coordinationClauses(facts, coordination);
   const coordinatorId = coordination?.coordinatorId ?? null;
-  if (workingOn === null && run === null && from === null && goals === null) return null;
+  if (workingOn === null && run === null && from === null) return null;
   return (
     <div className="chat-coord" title={coordination === null ? undefined : coordinationLine(coordination).title}>
       {/* Each clause its own box, with no separator glyph between them: a wrapped line can never start
@@ -87,7 +68,6 @@ export function SessionCoordination({ facts, coordination, goals = null }: {
       ) : (
         <span className="chat-coord-part">{`coordinated from ${from}`}</span>
       ))}
-      {goals !== null && <GoalsDoor goals={goals} />}
     </div>
   );
 }
@@ -107,15 +87,7 @@ export function SessionDetails({ facts, coordination }: {
   const rows = detailRows(facts, coordination);
   const runId = rows.runId;
   // The row is drawn only when it has something to show (`detailsHaveFacts`, review 2963 F3 to F6): with nothing, no row.
-  const shown = detailsHaveFacts(facts, coordination);
-  // Review 2995 F2: whether the details region is drawn, decided by THIS render, which every change of the facts makes. The
-  // worktree controls read it when their row leaves holding the focus: a region that goes in the same commit (its last
-  // worktree and its only other fact left together) cannot take the focus, so it goes to the overview card that drew it
-  // (`SessionWorktrees`' fallback, review 4558 F1).
-  // One answer, read by the render below and by the worktree controls (review 3123 F14: it was spelled twice).
-  const drawn = useRef(false);
-  drawn.current = shown;
-  if (!shown) return null;
+  if (!detailsHaveFacts(facts, coordination)) return null;
   return (
     <div className="chat-facts" id={detailsId} tabIndex={-1}>
       {rows.name !== null && <Detail title="this session's name">{rows.name}</Detail>}
@@ -130,8 +102,6 @@ export function SessionDetails({ facts, coordination }: {
         mode="header"
         onOpenRun={run?.id !== undefined ? openRunAt(run.id) : runId !== null && s.held !== null ? openRunAt(runId) : null}
       />
-      {/* The worktrees this session holds, each with its controls (D-8782: they moved here from the fleet list). */}
-      <SessionWorktrees worktrees={facts.worktrees} project={s.project} detailsStay={() => drawn.current} />
     </div>
   );
 }

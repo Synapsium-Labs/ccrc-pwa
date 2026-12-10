@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
-import { CCD, ghContainedEnv, makeCcdHarness, seedAccountsSh, ccdSource, type CcdHarness } from './ccdWsHelpers.js';
+import { CCD, ghContainedEnv, makeCcdHarness, seedAccountsSh, ccdSource, touchAtSh, type CcdHarness } from './ccdWsHelpers.js';
 import { parseAliases, serializeAliases } from '../../shared/model-aliases.mjs';
 import { seedAnthropicAdvance, serializeAdvance } from '../../shared/model-advance.mjs';
 
@@ -374,7 +374,7 @@ describe('the observe step fills the marker once', () => {
     const changed = JSON.stringify({ ts: B - 4, uuid: UUID, model: 'claude-opus-9-1' });
     h.sh(`${COUNT_READS}
       for _ in 1 2 3 4 5; do _alias_observe ${ID}; done
-      echo '${changed}' > "$REG/usage/${ID}.json"; touch -d @${B + 130} "$REG/usage/${ID}.json"
+      echo '${changed}' > "$REG/usage/${ID}.json"; ${touchAtSh(B + 130, `"$REG/usage/${ID}.json"`)}
       for _ in 1 2 3 4 5; do _alias_observe ${ID}; done`);
     expect(reads()).toBe(2);
     expect(marker()).toBe(`${B} claude opus -`);

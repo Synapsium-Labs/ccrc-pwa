@@ -21,6 +21,7 @@ import type { ArtifactBytes, ArtifactPrepareAnswer, ArtifactReadAnswer, Artifact
 import { ARTIFACT_NOT_FOUND_BODY, buildArtifactServer } from '../src/artifacts/routes.js';
 import { createArtifactStore, type ArtifactManifestEntry, type CapabilityInput } from '../src/artifacts/store.js';
 import { artifactMime } from '../../shared/artifacts.js';
+import { platformDeadline } from './timeScale.js';
 
 const ART = 'art.artifacts.invalid';
 const CONTENT = 'content.artifacts.invalid';
@@ -1519,9 +1520,21 @@ describe('content: hosts, logging and the socket', () => {
     client.write(`GET /c/${token}/big.bin HTTP/1.1\r\nHost: ${CONTENT}\r\nSec-Fetch-Dest: script\r\nSec-Fetch-Mode: no-cors\r\nSec-Fetch-Site: same-origin\r\n\r\n`);
     // The response is under way: its head and its first half are out, the port holds the rest.
     expect(await until(() => r.bytes.held.length === 1 && received.join('').length > 1000)).toBe(true);
+    // The server's side of the connection, measured when the bad bytes are sent and again if it never closes.
+    const server = r.sockets[0] as (net.Socket & { _paused?: unknown }) | undefined;
+    const state = (): string => (server === undefined ? 'no server socket' : [
+      `paused for backpressure ${String(server._paused)}`, `needs a drain ${String(server.writableNeedDrain)}`,
+      `queued ${server.writableLength} bytes`, `wrote ${server.bytesWritten}`, `read ${server.bytesRead}`, `destroyed ${String(server.destroyed)}`,
+    ].join(', '));
+    const atSend = `${state()}; the client had ${received.join('').length} bytes`;
     // Bytes on the same keep-alive socket that Node cannot parse: a chunk extension past its limit.
     client.write(`POST /x HTTP/1.1\r\nHost: ${CONTENT}\r\nTransfer-Encoding: chunked\r\n\r\n5;${'x'.repeat(100000)}`);
-    await closed;
+    // Bounded: the macOS legs measured this wait never ending (run 47581060500, the case cut at its 90 s; 0.1 s on Linux,
+    // where the server has written the whole first half before the bad bytes arrive). A connection still open at the bound
+    // fails here with the server's state at the send and now, so the next Mac run names the cause instead of a timeout.
+    const bound = platformDeadline(10_000);
+    const ended = await Promise.race([closed.then(() => true), new Promise<false>((res) => setTimeout(() => res(false), bound))]);
+    expect(ended, `the connection is still open ${bound} ms after the bad bytes. At the send: ${atSend}. Now: ${state()}; the client has ${received.join('').length} bytes`).toBe(true);
     const all = received.join('');
     expect(all.match(/HTTP\/1\.1 \d{3}/g), 'one status line only, never a second answer inside the body').toEqual(['HTTP/1.1 200']);
     expect(all).not.toContain('Bad request');

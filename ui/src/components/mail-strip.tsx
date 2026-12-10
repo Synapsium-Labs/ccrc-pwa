@@ -18,7 +18,7 @@
 // assumed: PR I shipped no `body` and no `rejectCode` on the wire (see
 // stores/session.ts's own `mail` frame comment) — every row here is
 // necessarily sender/kind/subject/artifacts only.
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { CollapsibleStrip } from '../primitives/collapsible-strip';
 import type { MailGate, MailSummary } from '../../../shared/api';
 import {
@@ -273,6 +273,60 @@ type StatusArm = 'abandoned' | 'parked' | 'blocked' | 'held' | null;
  *  server omits the field, and absence means "nothing to say about a park". */
 const isParked = (item: MailSummary): boolean => item.state === 'queued' && item.parkedAt != null;
 
+/** The longest end of a sender id the card keeps whole: the last hyphen-separated segment when it is at most this long
+ *  (the fleet's longest role word, `coordinator`, is 11), else the id's last this-many characters. */
+const SENDER_END_MAX = 12;
+
+/** The overview card's sender, cut from the middle (desktop polish wave 225, review 4746 F5, the coordinator's ruling): ids
+ *  sharing a lane and project prefix differ at their END, so the head takes the card's ellipsis and the end stays whole,
+ *  and `lane-a-project-a-coordinator` and `lane-a-project-a-reviewer` read differently at the card's half cap. The two
+ *  parts are the id split once: the sender's text content is the whole id, once, and since wave 226 (review 4768 F1) so
+ *  are its rendered text and a selection of it, because both parts are drawn inline (`CardSender`). An id is one part
+ *  when it ends with a hyphen, or when it is 12 characters or fewer with no hyphen after its first character
+ *  (`coordinator`). An id longer than 12 characters with no such end (no hyphen after its first character, or a last
+ *  segment over 12) is split by the last-12 rule instead: `abcdefghijklmn` is drawn as `ab` and `cdefghijklmn`. */
+function senderParts(id: string): readonly [head: string, end: string] {
+  const hyphen = id.lastIndexOf('-');
+  const at = hyphen > 0 && id.length - hyphen - 1 <= SENDER_END_MAX ? hyphen : id.length - SENDER_END_MAX;
+  return at > 0 && at < id.length - 1 ? [id.slice(0, at), id.slice(at)] : [id, ''];
+}
+
+/** The card's sender (`rowsOnly`): its head, cut by the card's sheet, and its end, kept whole. Both are drawn inline (wave
+ *  226, review 4768 F1, the coordinator's ruling): two flex items are made blocks by the browser, which then writes a
+ *  line break inside the id in its rendered text, a copy and a selection. Inline, nothing gives the head the room the end
+ *  leaves, so the end's drawn width is measured here and published on the sender as `--mail-strip-from-end`, and the
+ *  card's sheet caps the head at the sender less it. Re-measured when the end's size changes (its font loading, a skin's
+ *  type). The computed width, not the box: a transform on the card (its opening) must not scale it. */
+function CardSender({ id }: { id: string }): ReactNode {
+  const [head, end] = senderParts(id);
+  const fromRef = useRef<HTMLSpanElement>(null);
+  const endRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const from = fromRef.current;
+    const tail = endRef.current;
+    if (from === null) return undefined;
+    if (tail === null) {
+      from.style.removeProperty('--mail-strip-from-end');
+      return undefined;
+    }
+    const publish = (): void => {
+      const width = getComputedStyle(tail).width;
+      if (width.endsWith('px')) from.style.setProperty('--mail-strip-from-end', width);
+    };
+    publish();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(publish);
+    ro.observe(tail);
+    return () => ro.disconnect();
+  }, [end]);
+  return (
+    <span className="mail-strip-from" ref={fromRef}>
+      <span className="mail-strip-from-head">{head}</span>
+      {end !== '' && <span className="mail-strip-from-end" ref={endRef}>{end}</span>}
+    </span>
+  );
+}
+
 function statusArm(item: MailSummary, held: { gate: string; forMs: number } | null): StatusArm {
   if (item.state === 'rejected') return 'abandoned';
   // Before `held` and `blocked`: a park is the more specific fact, and its line
@@ -283,22 +337,135 @@ function statusArm(item: MailSummary, held: { gate: string; forMs: number } | nu
   return isBlocked(item) ? 'blocked' : null;
 }
 
+/** THE MARKS over EVERY delivery: `parked` (or, with none parked, `blocked`) and `held N`. ONE renderer, drawn in the
+ *  head of this strip and beside the Mail count of the overview card, folded or open (desktop polish wave 221, review 4681 F1), so
+ *  the two can never say different things. A word each, with its title; the host styles them. Nothing when there is
+ *  nothing to mark. `now` as `MailStrip`'s: a host that draws the marks and the rows passes the one clock it hands the
+ *  rows (review 4694 F4), and given one the marks start no timer of their own. */
+export function MailMarks({ mail, now: nowProp }: { mail: readonly MailSummary[]; now?: number }): ReactNode {
+  const tick = useNow(30_000, nowProp === undefined);
+  const now = nowProp ?? tick;
+  const parked = mail.some(isParked);
+  const heldCount = mail.filter((item) => statusArm(item, heldGate(item, now)) === 'held').length;
+  return (
+    <>
+      {/* THE STRIP OPENS CLOSED, and the card's Mail starts folded, so a flag that only exists in the expanded rows is
+          invisible in the state the operator is actually in. */}
+      {parked && (
+        <span className="mail-strip-blocked-mark mail-strip-parked-mark" title="A message is parked — this session's input box would not take it. It lands when the box is submitted or cleared.">
+          parked
+        </span>
+      )}
+      {!parked && mail.some(isBlocked) && (
+        <span className="mail-strip-blocked-mark" title="A message can't be delivered — this session's input box has unsent text.">
+          blocked
+        </span>
+      )}
+      {/* Same argument as the blocked mark directly above, for the same
+          reason: the strip OPENS CLOSED, so a gate named only in an
+          expanded row is invisible in the state the operator is in. It is a
+          COUNT and not a reason — the reason is per-row and there may be
+          more than one, and picking one to promote would be the console
+          choosing which of two true things to say. The space before it keeps
+          two marks two words in an accessible name. */}
+      {heldCount > 0 && (
+        <>
+          {' '}
+          <span
+            className="mail-strip-held-mark"
+            title={heldCount === 1
+              ? 'One gate has been holding a message for a while. Open the strip for which, and how long.'
+              : `${heldCount} messages are each being held at a gate. Open the strip for which, and how long.`}
+          >
+            held {heldCount}
+          </span>
+        </>
+      )}
+    </>
+  );
+}
+
 /** `now` is injectable for the same reason `heldGate` takes it rather than
  *  reading the clock: three thresholds compared against `Date.now()` are not
  *  testable at a fixed epoch otherwise. The hook is called UNCONDITIONALLY and
  *  overridden after — a hook behind a `??` would be a hook behind a condition,
  *  which React forbids and which no test would catch until the prop was used. */
-export function MailStrip({ mail, now: nowProp }: { mail: MailSummary[]; now?: number }): ReactNode {
+export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
+  mail: MailSummary[];
+  now?: number;
+  /** The overview card's strip (desktop polish wave 221): every row drawn, open, with no head of its own, because the
+   *  card's section heading is the one fold over mail, and it draws `MailMarks` (review 4681 F1); each row leads with the
+   *  mail icon (A3) and carries its one-line text as its `title`, for a row the card cuts with an ellipsis (its sender
+   *  from the middle, `CardSender`: the end that tells two ids apart stays whole, wave 225); no height
+   *  cap and no inner scroll, so the card scrolls as a whole (A5, `mail-strip.css`). No row is left out, so every row's
+   *  own status line says which delivery a mark means. Absent (the chat's strip), the strip is exactly as it was: a head,
+   *  closed by default, its marks over every delivery, no row icon, no row titles, its height capped. */
+  rowsOnly?: boolean;
+}): ReactNode {
   // 30s, matching FleetHostBanner: the coarsest span `elapsedWords` prints is
   // a minute, so a faster tick would re-render without ever changing a word.
-  const tick = useNow(30_000);
+  // Given a `now` (the card's Mail section hands its one clock to the rows and
+  // the heading's marks, review 4694 F4), the strip starts no timer of its own.
+  const tick = useNow(30_000, nowProp === undefined);
   const now = nowProp ?? tick;
   if (mail.length === 0) return null;
 
   const newest = [...mail].sort((a, b) => b.at - a.at)[0]!;
   const held = mail.map((item) => heldGate(item, now));
   const arm = mail.map((item, i) => statusArm(item, held[i]!));
-  const heldCount = arm.filter((a) => a === 'held').length;
+
+  const rows = mail.map((item, i) => (
+    <li
+      key={item.id}
+      className="mail-strip-row"
+      data-state={item.state}
+      title={rowsOnly ? `${item.fromId} · ${item.kind} · ${item.subject}` : undefined}
+    >
+      {rowsOnly && <span className="mail-strip-icon" aria-hidden="true"><Icon name="mail" /></span>}
+      {rowsOnly ? <CardSender id={item.fromId} /> : <span className="mail-strip-from">{item.fromId}</span>}
+      <span className="mail-strip-kind">{item.kind}</span>
+      <span className="mail-strip-subject">{item.subject}</span>
+      {/* ONE status line per row, and `statusArm` — not this JSX — is
+          where the precedence lives, so the head's count and the row's
+          line cannot drift apart. Reading the arm here rather than
+          re-deciding it is the whole point. A rejected delivery is
+          terminal and says so; a queued-but-blocked one is still being
+          retried and says how much room is left. Rendering both would
+          state two different fates for one message. */}
+      {arm[i] === 'abandoned' ? (
+        <span className="mail-strip-abandoned" title="The delivery lane gave up retrying this before it was acked.">
+          undeliverable — act on it directly
+        </span>
+      ) : arm[i] === 'parked' ? (
+        <span className="mail-strip-blocked mail-strip-parked" title="Parked, not lost: the lane retries it and delivers it the moment this session's input box changes. It is rejected only after 24 h parked.">
+          parked — this session's input box would not take it; it lands when the box is submitted or cleared
+        </span>
+      ) : arm[i] === 'blocked' ? (
+        <span className="mail-strip-blocked" title="The lane is still retrying. Clear this session's input box and it will land.">
+          {blockedLine(item)}
+        </span>
+      ) : arm[i] === 'held' ? (
+        <span className="mail-strip-held" title="Nothing has failed. The delivery lane keeps re-offering this message and one gate keeps declining it.">
+          {heldLine(held[i]!)}
+        </span>
+      ) : null}
+      {/* Artifacts are PATHS, never payloads (spec §1) — so they render
+          as paths, in the machine's voice, and nothing here fetches one. */}
+      {item.artifacts.length > 0 && (
+        <ul className="mail-strip-artifacts">
+          {item.artifacts.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      )}
+    </li>
+  ));
+
+  if (rowsOnly) {
+    return (
+      <section className="mail-strip mail-strip--open mail-strip--rows" aria-label="Mail">
+        <ol className="mail-strip-rows">{rows}</ol>
+      </section>
+    );
+  }
 
   return (
     <CollapsibleStrip
@@ -309,77 +476,9 @@ export function MailStrip({ mail, now: nowProp }: { mail: MailSummary[]; now?: n
       headline={newest.subject}
       count={mail.length}
       summary={summarizeMail(mail)}
-      marks={
-        <>
-          {/* THE STRIP OPENS CLOSED, so a flag that only exists in the expanded
-              rows is invisible in the state the operator is actually in. */}
-          {mail.some(isParked) && (
-            <span className="mail-strip-blocked-mark mail-strip-parked-mark" title="A message is parked — this session's input box would not take it. It lands when the box is submitted or cleared.">
-              parked
-            </span>
-          )}
-          {!mail.some(isParked) && mail.some(isBlocked) && (
-            <span className="mail-strip-blocked-mark" title="A message can't be delivered — this session's input box has unsent text.">
-              blocked
-            </span>
-          )}
-          {/* Same argument as the blocked mark directly above, for the same
-              reason: the strip OPENS CLOSED, so a gate named only in an
-              expanded row is invisible in the state the operator is in. It is a
-              COUNT and not a reason — the reason is per-row and there may be
-              more than one, and picking one to promote would be the console
-              choosing which of two true things to say. */}
-          {heldCount > 0 && (
-            <span
-              className="mail-strip-held-mark"
-              title={heldCount === 1
-                ? 'One gate has been holding a message for a while. Open the strip for which, and how long.'
-                : `${heldCount} messages are each being held at a gate. Open the strip for which, and how long.`}
-            >
-              held {heldCount}
-            </span>
-          )}
-        </>
-      }
+      marks={<MailMarks mail={mail} now={now} />}
     >
-      {mail.map((item, i) => (
-        <li key={item.id} className="mail-strip-row" data-state={item.state}>
-          <span className="mail-strip-from">{item.fromId}</span>
-          <span className="mail-strip-kind">{item.kind}</span>
-          <span className="mail-strip-subject">{item.subject}</span>
-          {/* ONE status line per row, and `statusArm` — not this JSX — is
-              where the precedence lives, so the head's count and the row's
-              line cannot drift apart. Reading the arm here rather than
-              re-deciding it is the whole point. A rejected delivery is
-              terminal and says so; a queued-but-blocked one is still being
-              retried and says how much room is left. Rendering both would
-              state two different fates for one message. */}
-          {arm[i] === 'abandoned' ? (
-            <span className="mail-strip-abandoned" title="The delivery lane gave up retrying this before it was acked.">
-              undeliverable — act on it directly
-            </span>
-          ) : arm[i] === 'parked' ? (
-            <span className="mail-strip-blocked mail-strip-parked" title="Parked, not lost: the lane retries it and delivers it the moment this session's input box changes. It is rejected only after 24 h parked.">
-              parked — this session's input box would not take it; it lands when the box is submitted or cleared
-            </span>
-          ) : arm[i] === 'blocked' ? (
-            <span className="mail-strip-blocked" title="The lane is still retrying. Clear this session's input box and it will land.">
-              {blockedLine(item)}
-            </span>
-          ) : arm[i] === 'held' ? (
-            <span className="mail-strip-held" title="Nothing has failed. The delivery lane keeps re-offering this message and one gate keeps declining it.">
-              {heldLine(held[i]!)}
-            </span>
-          ) : null}
-          {/* Artifacts are PATHS, never payloads (spec §1) — so they render
-              as paths, in the machine's voice, and nothing here fetches one. */}
-          {item.artifacts.length > 0 && (
-            <ul className="mail-strip-artifacts">
-              {item.artifacts.map((p) => <li key={p}>{p}</li>)}
-            </ul>
-          )}
-        </li>
-      ))}
+      {rows}
     </CollapsibleStrip>
   );
 }

@@ -45,7 +45,7 @@ function monotone(base: Verdict, more: Verdict): void {
 
 const side = (over: Partial<RestoreSide> = {}): RestoreSide => ({
   binding: { sessionId: 'overlord-a', generation: 'gen-1' }, term: 3, operatorRung: 'advise',
-  latches: [{ cause: 'restore-detected', cap: 'chat' }], accountSet: { pools: ['pool-a'], untagged: false }, modelClass: 'opus', ...over,
+  latches: [{ cause: 'restore-detected', cap: 'chat' }], accountSet: { pools: ['pool-a'], untagged: false }, modelClass: 'opus', consent: 'off', ...over,
 });
 const coherent = { kind: 'coherent' } as const;
 
@@ -299,6 +299,11 @@ export function i7Cases(m: M): Record<string, SuiteCase> {
     'every differing field is its own finding': () => {
       expect(subjects(run(side({ term: 9, operatorRung: 'full', latches: [] }), side()))).toEqual(['term', 'operatorRung', 'latch:restore-detected']);
     },
+    'the start consent (D-9297): the rows on over a journal off is violated; off over on, and the same state, hold': () => {
+      expect(subjects(run(side({ consent: 'on' }), side({ consent: 'off' })))).toEqual(['consent']);
+      expect(run(side({ consent: 'off' }), side({ consent: 'on' }))).toEqual({ kind: 'holds' });
+      expect(run(side({ consent: 'on' }), side({ consent: 'on' }))).toEqual({ kind: 'holds' });
+    },
   };
 }
 
@@ -538,6 +543,7 @@ const I7_SET = set(i7Cases, [
   { id: 'C9 a wider latch cap is fine', old: 'else if (rungRank(standing.cap) > rungRank(l.cap))', new: 'else if (false)' },
   { id: 'C10 the generation never compared', old: ' || j.binding.generation !== db.binding.generation', new: '' },
   { id: 'C11 a journal with no binding is fine', old: 'j.binding === null || j.binding.sessionId', new: 'j.binding !== null && j.binding.sessionId' },
+  { id: 'C12 the consent never compared', old: "if (db.consent === 'on' && j.consent !== 'on') found('consent'", new: "if (false) found('consent'" },
 ]);
 
 const I17_SET = set(i17Cases, [

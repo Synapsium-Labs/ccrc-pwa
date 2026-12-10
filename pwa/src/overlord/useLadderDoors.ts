@@ -1,11 +1,13 @@
-// The ladder's three doors for the Overlord's place (Overlord W1 home B, Task 4; plan "Authority", "The taking effect line" and
-// "A latch's Clear is a raise"): L4. The place calls this once and hands the answer to both `ReadinessPart` (for Pause) and
-// `LadderPart` (the rung and Clear), so the two share one in-flight guard, one refusal line and one "taking effect" state.
+// The ladder's three doors (Overlord W1 home B, Task 4; plan "Authority", "The taking effect line" and "A latch's Clear is a
+// raise"): L4. Since Overlord wave 299 two hosts call it, each once: the Throne Room, whose `ReadinessPart` draws Pause, and
+// Settings › The Overlord's ladder card, whose `LadderPart` draws the rungs and Clear. Within a host the parts it feeds share one
+// in-flight guard, one refusal line and one "taking effect" state.
 //
 // AUTHORITY. Pause and a rung lowered to `off` or `chat` ask no step-up. A rung raised above the operator's current one, and a
-// latch's Clear (a raise), go through the place's one `stepUp.runAct`: the server's gate answers `step-up-required` where it
+// latch's Clear (a raise), go through the host's one `stepUp.runAct`: the server's gate answers `step-up-required` where it
 // must, and `runAct` shows the step and waits for the operator to press the act again. The direction of a rung move is
-// `rungMovesUp` (L1), never decided here.
+// `rungMovesUp` (L1), never decided here. The Throne Room draws no raise, so it passes no step-up (`null`): a raise or a Clear
+// called there would be sent as it is, and the server's gate, the authority, would refuse it `step-up-required`, said in words.
 //
 // WHAT FOLLOWS A DOOR. Pause and a lowered rung whose answer carries a `narrowing`, present and not null, keep it (the "taking
 // effect" line keys on that, never on `changed`: main answers Pause from `chat` with `changed: false` and no `narrowing`) and
@@ -50,7 +52,7 @@ function narrowingOf(answer: unknown): NarrowingState | null {
   return n !== undefined && n !== null && typeof n === 'object' ? n : null;
 }
 
-export function useLadderDoors(stepUp: StepUp): LadderDoors {
+export function useLadderDoors(stepUp: StepUp | null): LadderDoors {
   const ladder = useLadder();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -82,8 +84,9 @@ export function useLadderDoors(stepUp: StepUp): LadderDoors {
       let answer: unknown;
       let answerSeq = 0;
       const act = async (): Promise<void> => { answer = await call(); answerSeq = useOverlordStore.getState().ladderIssued(); };
-      if (opts.stepped) {
-        const outcome = await stepUpRef.current.runAct(act);
+      const host = stepUpRef.current;
+      if (opts.stepped && host !== null) {
+        const outcome = await host.runAct(act);
         if (outcome === 'step-up') return;
       } else {
         await act();

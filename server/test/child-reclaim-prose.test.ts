@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const flat = (f: string): string => readFileSync(path.join(root, f), 'utf8').replace(/\s+/g, ' ');
@@ -26,7 +27,7 @@ describe('CLAUDE.md’s SAFETY bullet', () => {
 });
 
 describe('README’s “ws-reap stays human-only” paragraph', () => {
-  const readme = flat('README.md');
+  const readme = flat(MANUAL_PATH);
   it('keeps the human-only rule and narrows it by exactly the server’s child reclaim', () => {
     const at = readme.indexOf('that **`ws-reap` stays human-only, by convention plus a speed bump');
     expect(at, 'the human-only paragraph is gone').toBeGreaterThanOrEqual(0);

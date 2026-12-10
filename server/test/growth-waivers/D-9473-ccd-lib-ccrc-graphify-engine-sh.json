@@ -1,0 +1,8 @@
+{
+  "file": "ccd/lib/ccrc-graphify-engine.sh",
+  "maxDelta": 88,
+  "d": "D-9473",
+  "reason": "effortless install wave 6 (bundles-2): the code map's engine venv builds in the background, and its decision (ready, building, dead, start), its marker readers and the job's start (_inst_graphify_bg, _ge_start, _ge_job_alive and their helpers) live in this new ccrc-only library to keep ccd/ccrc under its +40; the library measured +78 net code lines against the merge-base by the growth check's own function, and +86 after review 5563's fix round passed the job's network variables through the unit and checked the job's identity, and +88 after review 5580's fix round handed those variables over in a 0600 values file the unit reads as its EnvironmentFile, not argv; no other file is waived by this entry",
+  "added": "2026-12-07",
+  "createdAt": "2026-12-07"
+}

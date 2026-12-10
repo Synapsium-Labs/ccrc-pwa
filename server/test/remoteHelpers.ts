@@ -26,6 +26,8 @@ export function makeFixture(): RemoteFixture {
  *  No test reads the live host's machine id or boot id. */
 export const AGENT_MACHINE_ID = 'b'.repeat(32);
 export const AGENT_BOOT_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+/** The fleet box's names a booted agent reports (Overlord W2r PR 4): a neutral host name and one address built from its parts. */
+export const AGENT_BOX_NAMES = { host: 'box-west', addresses: [[192, 0, 2, 9].join('.')] };
 
 /** A synthetic `/proc` and `/etc` holding the two ids, under the run's temp root, for an agent's `hostRoots`. */
 export function hostRootsFor(machine: string, boot: string): { procRoot: string; etcRoot: string; platform: string } {
@@ -53,6 +55,8 @@ export async function bootAgent(fixture: RemoteFixture, extra: Partial<AgentOpts
     // `ops` pins see one list.
     historySeams: { platform: 'linux' },
     hostRoots: hostRootsFor(AGENT_MACHINE_ID, AGENT_BOOT_ID),
+    // Overlord W2r PR 4: the box names the ready frame carries, a fixture, so no test reads the live host's names.
+    boxNames: () => AGENT_BOX_NAMES,
     ...extra,
   });
 }

@@ -156,7 +156,9 @@ describe('_inst_slice_limits renders the template from the box\'s config (D-7296
 
   // The floors' own edges are taken: MemoryMax at least 1G however it is spelled, MemorySwapMax 0 or at least 1M.
   for (const [mm, sm] of [['48G', '8G'], ['90%', '0'], ['49152M', '12G'], ['100%', '16384M'], ['64G', '6G'], ['24G', '2T'],
-    ['1G', '1M'], ['1048576K', '1024K'], ['1073741824', '1048576'], ['1%', '0']] as const) {
+    ['1G', '1M'], ['1048576K', '1024K'], ['1073741824', '1048576'], ['1%', '0'],
+    // The ceiling's edges (review 5152 M11): the largest size below 2^63 bytes in each spelling is taken.
+    ['7E', '8191P'], ['8388607T', '9007199254740991K'], ['9999999999999999', '9999999999999999']] as const) {
     it(`ccrc.env sets MemoryMax=${mm}, MemorySwapMax=${sm}: those values, every other byte the template's`, () => {
       const home = box(['CCRC_ROLE=fleet', `CCRC_SESSION_SLICE_MEMORY_MAX=${mm}`, `CCRC_SESSION_SLICE_SWAP_MAX=${sm}`]);
       const r = runFunction(home);
@@ -185,7 +187,9 @@ describe('_inst_slice_limits renders the template from the box\'s config (D-7296
   // A suffix-less whole number is BYTES to systemd, so `24` or `90` (a typo for 90%) is a ceiling of a few bytes: the
   // next install, update or deploy would OOM-kill every pane, exactly what refusing 0 is for. MemoryMax is at least 1G.
   const MEMORY_GARBAGE = ['lots', '24GB', '24g', '-1G', '0', '0G', '24 G', 'infinity', '1.5G', '0%', '101%', '24G;', '1Z', '0024G',
-    '24', '90', '1', '512M', '1048575K', '1073741823'];
+    '24', '90', '1', '512M', '1048575K', '1073741823',
+    // Past systemd's 64-bit field (review 5152 M11): 2^63 bytes or more, which failed the scope sweep's set-property.
+    '9999999999999999G', '8E', '8192P', '8388608T', '9007199254740992K'];
   for (const bad of MEMORY_GARBAGE) {
     it(`CCRC_SESSION_SLICE_MEMORY_MAX=${JSON.stringify(bad)} keeps MemoryMax=24G and warns`, () => {
       // The other key through the environment: on macOS a line bash would read differently (`24 G`) makes the
@@ -201,7 +205,7 @@ describe('_inst_slice_limits renders the template from the box\'s config (D-7296
     });
   }
   // The swap ceiling's floor is lower (a small swap allowance is a real choice) but a bare `6` is six bytes, not 6G.
-  const SWAP_GARBAGE = ['none', '6GB', '-6G', '50%', 'infinity', '6 G', '0.5G', '6', '1', '1023K', '1048575'];
+  const SWAP_GARBAGE = ['none', '6GB', '-6G', '50%', 'infinity', '6 G', '0.5G', '6', '1', '1023K', '1048575', '9999999999999999G', '8E'];
   for (const bad of SWAP_GARBAGE) {
     it(`CCRC_SESSION_SLICE_SWAP_MAX=${JSON.stringify(bad)} keeps MemorySwapMax=6G and warns`, () => {
       const home = box([`CCRC_SESSION_SLICE_SWAP_MAX=${bad}`]);
@@ -222,7 +226,7 @@ describe('_inst_slice_limits renders the template from the box\'s config (D-7296
     expect(readFileSync(r.dest, 'utf8')).toBe(expected('24G', '8G'));
     expect(r.stderr).toMatch(/WARN: CCRC_SESSION_SLICE_MEMORY_MAX='24GiB' \(from the environment\)/);
     // W2 characterization (box settings wave 2): the whole tail, before the words move.
-    expect(r.stderr).toContain("WARN: CCRC_SESSION_SLICE_MEMORY_MAX='24GiB' (from the environment) is not a size the session slice takes for MemoryMax (a whole number with an optional K, M, G, T, P or E suffix, at least 1G, or a whole percentage from 1% to 100%) — the session slice keeps MemoryMax=24G (the default)");
+    expect(r.stderr).toContain("WARN: CCRC_SESSION_SLICE_MEMORY_MAX='24GiB' (from the environment) is not a size the session slice takes for MemoryMax (a whole number with an optional K, M, G, T, P or E suffix, at least 1G and below 8E, or a whole percentage from 1% to 100%) — the session slice keeps MemoryMax=24G (the default)");
   });
 
   it('garbage from ccrc.env says the file, never the environment', () => {
@@ -230,7 +234,16 @@ describe('_inst_slice_limits renders the template from the box\'s config (D-7296
     const r = runFunction(home);
     expect(r.code, r.stderr).toBe(0);
     expect(r.stderr).toMatch(/WARN: CCRC_SESSION_SLICE_SWAP_MAX='6GB' \(from ~\/\.ccrc\/ccrc\.env\)/);
-    expect(r.stderr).toContain("WARN: CCRC_SESSION_SLICE_SWAP_MAX='6GB' (from ~/.ccrc/ccrc.env) is not a size the session slice takes for MemorySwapMax (a whole number with an optional K, M, G, T, P or E suffix, at least 1M, or 0) — the session slice keeps MemorySwapMax=6G (the default)");
+    expect(r.stderr).toContain("WARN: CCRC_SESSION_SLICE_SWAP_MAX='6GB' (from ~/.ccrc/ccrc.env) is not a size the session slice takes for MemorySwapMax (a whole number with an optional K, M, G, T, P or E suffix, at least 1M and below 8E, or 0) — the session slice keeps MemorySwapMax=6G (the default)");
+  });
+
+  it('garbage from sized.env says that file, never the environment', () => {
+    const home = box(['CCRC_ROLE=fleet']);
+    writeFileSync(join(home, '.ccrc', 'sized.env'), 'CCRC_SESSION_SLICE_SWAP_MAX=6GB\n');
+    const r = runFunction(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stderr).toContain("WARN: CCRC_SESSION_SLICE_SWAP_MAX='6GB' (from ~/.ccrc/sized.env) is not a size the session slice takes for MemorySwapMax");
+    expect(r.stderr).not.toContain('from the environment');
   });
 
   it('a ccrc.env line the settings reader refuses keeps the default and warns with the reader\'s own reason', () => {
@@ -429,7 +442,9 @@ describeLinux('ccrc install renders the slice drop-in from the box\'s config', (
       'CCRC_HOST=127.0.0.1', 'CCRC_PORT=7788', 'CCRC_FLEET=local', `CCRC_PROJECTS_ROOT=${home}/projects`, 'CCRC_ROLE=both',
       'CCRC_SESSION_SLICE_MEMORY_MAX=lots', '',
     ].join('\n'));
-    const r = runInstall(home);
+    // A first install writes sized.env from this machine (effortless install wave 2), which would size the swap line; the
+    // environment beats it, so the swap is pinned at its built-in 6G and only the refused key's default is measured here.
+    const r = runInstall(home, ['install'], { CCRC_SESSION_SLICE_SWAP_MAX: '6G' });
     expect(r.code, r.stderr).toBe(0);
     expect(sha(Buffer.from(rendered(home)))).toBe(TODAY_SHA256);
     expect(r.stderr).toMatch(/WARN: CCRC_SESSION_SLICE_MEMORY_MAX='lots'/);

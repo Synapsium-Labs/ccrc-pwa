@@ -14,7 +14,7 @@
 // - The parse gates of `browser/mockup-parse.browser.test.ts` print their medians whenever the leg runs in CI, not only on
 //   request (`browser/measure.ts`; native Docs reader C2's first item, review run 2318 minor 7): the decision's arms each
 //   have a case, and the browser file reads its print switch from that one function and nowhere else.
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -88,7 +88,7 @@ describe('the hermetic run never collects the browser leg; the browser config co
 
   it('balancedShard partitions the files: each lands in exactly one shard, an unnamed one included', () => {
     const files = [...Object.keys(FILE_MS), 'not-in-the-table.browser.test.ts'].map((n) => `browser/${n}`);
-    for (const count of [1, 2, 3, 4]) {
+    for (const count of [1, 2, 3, 4, 5]) {
       const shards = Array.from({ length: count }, (_, i) => balancedShard(files, i + 1, count, (f) => f));
       expect(shards.flat().sort(), `count ${count}`).toEqual([...files].sort());
       for (const s of shards) expect(s.length, `count ${count}: an empty shard`).toBeGreaterThan(0);
@@ -103,6 +103,33 @@ describe('the hermetic run never collects the browser leg; the browser config co
     expect(balancedShard(files, 2, 2, (f) => f, times)).toEqual(['e.ts', 'c.ts', 'b.ts']);
     // A file the table does not name costs its median (50).
     expect(balancedShard(['a.ts', 'new.ts', 'b.ts'], 2, 2, (f) => f, times)).toEqual(['new.ts', 'b.ts']);
+  });
+
+  // Overlord wave 349: at four shards a green queue shard took 25.2 minutes of tests and the next run's was cancelled at
+  // the job's 30, its table 48 of the tree's 165 files behind. The shard count and the limit are ci.yml's (its
+  // `browser-pwa` job), read here rather than restated; the table, the tree and the split are this package's. Split
+  // in CI's count by the table, the heaviest shard's tests (its file time over three workers, or its longest file when
+  // that is longer: a file runs in one worker), on a runner 1.7 times slow (D-9055, measured), plus its setup (about
+  // 50 s measured in run 47703837972), stay inside the limit. Four shards of today's table do not (about 32 minutes).
+  it('split in ci.yml\'s shard count by FILE_MS, the heaviest browser shard fits the job\'s limit on a slow runner', () => {
+    const WORKERS = 3; // vitest's default on the runner's four vCPUs
+    const SLOW_RUNNER = 1.7;
+    const SETUP_MS = 60_000;
+    const ci = readFileSync(path.join(PWA, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+    const job = /^ {2}browser-pwa:\n[\s\S]*?(?=^ {2}[a-z][\w-]*:\n)/m.exec(ci)?.[0] ?? '';
+    const total = Number(/^ {8}total: \[(\d+)\]$/m.exec(job)?.[1]);
+    const limitMs = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(job)?.[1]) * 60_000;
+    expect(total, 'ci.yml\'s browser-pwa job names no shard total').toBeGreaterThan(0);
+    expect(limitMs, 'ci.yml\'s browser-pwa job names no timeout').toBeGreaterThan(0);
+    const files = readdirSync(path.join(PWA, 'browser')).filter((n) => /\.browser\.test\.tsx?$/.test(n)).map((n) => `browser/${n}`);
+    const known = Object.values(FILE_MS).sort((a, b) => a - b);
+    const median = known[known.length >> 1]!;
+    const cost = (f: string): number => FILE_MS[path.basename(f)] ?? median;
+    const shardMs = (count: number): number => Math.max(...Array.from({ length: count }, (_, i) => {
+      const mine = balancedShard(files, i + 1, count, (f) => f).map(cost);
+      return Math.max(mine.reduce((a, b) => a + b, 0) / WORKERS, ...mine);
+    }));
+    expect(shardMs(total) * SLOW_RUNNER + SETUP_MS, `${total} shards`).toBeLessThan(limitMs);
   });
 
   it('vitest lists at least one file under the browser config, every one under browser/ and named *.browser.test.*', () => {

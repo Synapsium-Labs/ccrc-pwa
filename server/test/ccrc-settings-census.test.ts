@@ -68,6 +68,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ccrcSettingsNames } from './ccrcSettingsLine.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(path.join(REPO, rel), 'utf8');
@@ -75,11 +76,12 @@ const read = (rel: string): string => readFileSync(path.join(REPO, rel), 'utf8')
 const codeOf = (text: string): string =>
   text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
 
-const FILES = ['ccd/ccrc', 'ccd/ccrc-doctor-checks'] as const;
+const FILES = ['ccd/ccrc', 'ccd/ccrc-doctor-checks', 'ccd/ccrc-setup'] as const;
 type CodeFile = (typeof FILES)[number];
 const CODE: Record<CodeFile, string> = {
   'ccd/ccrc': codeOf(read('ccd/ccrc')),
   'ccd/ccrc-doctor-checks': codeOf(read('ccd/ccrc-doctor-checks')),
+  'ccd/ccrc-setup': codeOf(read('ccd/ccrc-setup')),   // `ccrc setup`'s script (wave 9): exec'd from beside ccrc, so no `_inst_bins` row names it
 };
 /** The bash executables `_inst_bins` places (each `_inst_atomic "$tree/ccd/<name>"` source whose first line is a bash
  *  shebang), plus `ccd/ccrc-models-probe`, which ccrc runs from its tree and never places (wave 29, D-6982). */
@@ -104,7 +106,7 @@ const TESTBOX_EXAMPLE = read('deploy/testbox/ccrc.env.example');
 const TESTBOX_BOX_KEYS: ReadonlySet<string> = new Set(
   [...(/^_tb_box_table\(\) \{[\s\S]*?\n\}$/m.exec(TESTBOX_CODE)?.[0] ?? '').matchAll(/\b_ccrc_knob (CCRC_[A-Z0-9_]+)/g)].map((m) => m[1]!),
 );
-const README = read('README.md');
+const README = read(MANUAL_PATH);
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
 
@@ -120,6 +122,9 @@ type EnvOnlyClass = 'call-bound' | 'fixture-path' | 'per-run' | 'rollout' | 'han
  *  box's setting. */
 const ENV_ONLY: Record<string, { cls: EnvOnlyClass; why: string }> = {
   // call bound: a time, size or concurrency bound on one call or wait, overridable so a suite need not wait it out.
+  CCRC_SETUP_SESSION_WAIT_S: { cls: 'call-bound', why: '`_setup_session` in ccd/ccrc-setup bounds its one wait for the first session\'s row to read running, 30 s unless a suite names a shorter one so it need not wait it out.' },
+  CCRC_SETUP_GIT_NAME: { cls: 'per-run', why: '`_setup_identity` in ccd/ccrc-setup takes it with CCRC_SETUP_GIT_EMAIL as the git identity for this one run when both are set, the unattended path\'s seam that nothing keeps as a setting.' },
+  CCRC_SETUP_GIT_EMAIL: { cls: 'per-run', why: '`_setup_identity` in ccd/ccrc-setup takes it with CCRC_SETUP_GIT_NAME as the git identity for this one run when both are set, the unattended path\'s seam that nothing keeps as a setting.' },
   CCRC_HEALTH_TIMEOUT: { cls: 'call-bound', why: 'The header above its `:=` default in ccd/ccrc bounds one call to this box\'s server and says the default is what an operator gets, the override existing so a test need not wait out a production timeout.' },
   CCRC_RELEASE_CONNECT_TIMEOUT: { cls: 'call-bound', why: 'The release host\'s own time bounds header in ccd/ccrc makes it the connect bound of each curl call to the release host, overridable for CCRC_HEALTH_TIMEOUT\'s reason.' },
   CCRC_RELEASE_PROBE_MAX_TIME: { cls: 'call-bound', why: 'The release host\'s own time bounds header makes it the total bound of the small probes (`_upd_asset_listed` and the provenance bundle fetch), overridable for CCRC_HEALTH_TIMEOUT\'s reason.' },
@@ -168,6 +173,8 @@ const ENV_ONLY: Record<string, { cls: EnvOnlyClass; why: string }> = {
   CCRC_UPDATE_LOCK_HELD: { cls: 'handshake', why: '`_upd_lock` and `cmd_update`\'s restore arm read it as the marker a parent holding the update lock passes its child.' },
   CCRC_UPDATE_VERIFIED: { cls: 'handshake', why: '`_inst_installed` reads it as the mark a `ccrc … update` parent passes its install spine.' },
   CCRC_UPDATE_SPINE: { cls: 'handshake', why: '`_inst_installed` reads it as the pid of the `ccrc … update` parent that set CCRC_UPDATE_VERIFIED.' },
+  CCRC_NODE: { cls: 'handshake', why: 'The interpreter an installer or a parent script hands to the scripts it runs, read by ccd/ccrc-setup for its record writer and its `gh api user` reader, and by `_inst_sizing` and doctor\'s `_check_sizing` for the sizing op; unset, node from PATH.' },
+  CCRC_NODE_PATH_PREFIX: { cls: 'handshake', why: '`_pn_resolve` (ccd/lib/private-node.sh) sets it beside CCRC_NODE, the private Node\'s bin directory and a colon or empty, and every `PATH="${CCRC_NODE_PATH_PREFIX}$PATH" npm|npx` call site reads it; unset, the PATH is unchanged.' },
   CCRC_WATCHDOG_CALLER: { cls: 'handshake', why: '`cmd_rollback` reads it as the pid `cmd_watchdog` passes its `rollback --from watchdog` child, refusing that word when it is not the run\'s parent.' },
   // constant: set in the file and read with a guard default, or overridden for one call.
   CCRC_EXPOSURE_FILE: { cls: 'constant', why: 'ccd/ccrc sets it once at the top, and `_box_unit_env` and the doctor\'s checks read it with a guard default or as one call\'s prefix assignment.' },
@@ -212,6 +219,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   CCRC_ARTIFACT_ORIGIN: 'the exposure file\'s artifact origin, written by `ccrc expose artifacts`',
   CCRC_ARTIFACT_CONTENT_ORIGIN: 'the exposure file\'s artifact content origin, written by `ccrc expose artifacts`',
   CCRC_ARTIFACT_PORT: 'the exposure file\'s artifact listener port, written by `ccrc expose artifacts`',
+  CCRC_PROJECTS_ROOT: 'the server\'s projects root, from ccrc.env: `_inst_dirs` creates it and `ccrc setup` lists projects under it (effortless install wave 9)',
 };
 
 /** The bodies that may hand `_box_env_value`, `_box_unit_env` or `_box_unit_env_shell` a key in a variable. */
@@ -405,7 +413,7 @@ describe('W24: every ccrc setting is read through _ccrc_knob, and every environm
     expect(hits).toEqual([]);
   });
 
-  it('C4: _ccrc_knob and _keep_knob take a setting by its literal name, every setting is taken somewhere, and only three calls pass a name in a variable', () => {
+  it('C4: _ccrc_knob and _keep_knob take a setting by its literal name, every setting is taken somewhere, and only four calls pass a name in a variable', () => {
     const literal = new Set<string>();
     const variable: string[] = [];
     for (const code of KNOB_CODE()) for (const m of code.matchAll(/\b(?:_ccrc_knob|_keep_knob) (CCRC_[A-Z0-9_]+)/g)) literal.add(m[1]);
@@ -417,7 +425,9 @@ describe('W24: every ccrc setting is read through _ccrc_knob, and every environm
     expect({ notASetting: diff(literal, SETTINGS), neverTaken: diff(SETTINGS, literal) }).toEqual({ notASetting: [], neverTaken: [] });
     // The third is the reader's own read of the test box overlay (D-8166): `_ccrc_knob` calls itself with the overlay as the file,
     // for a key it was already handed by its literal name and that is one of the sixteen in TB_OVERLAY_KEYS.
-    expect(variable.sort()).toEqual(['_ccrc_knob $1 in _keep_knob', '_ccrc_knob $k in _check_box-settings', '_ccrc_knob $key in _ccrc_knob']);
+    // The fourth is the same read of the sized file (effortless install wave 2): `_ccrc_knob` calls itself with `sized.env` as the file, for a key
+    // it was already handed by its literal name and that is one of the eleven in SIZED_KEYS.
+    expect(variable.sort()).toEqual(['_ccrc_knob $1 in _keep_knob', '_ccrc_knob $k in _check_box-settings', '_ccrc_knob $key in _ccrc_knob', '_ccrc_knob $key in _ccrc_knob']);
   });
 
   it('C5: every name read from the environment outside the reader is a reasoned exception, and every exception is still read', () => {
@@ -513,7 +523,7 @@ describe('W24: every ccrc setting is read through _ccrc_knob, and every environm
     const FILE_VALUE = /^["']?(?:\$\{?BOX_ENV_FILE\}?|[^\s;&|]*\/ccrc\.env)["']?$/;
     const global = new Set<string>(['BOX_ENV_FILE']);
     const scoped = new Map<string, Set<string>>(); // `<file> <start>` of a body -> its local names bound to the file
-    const SPANS = { 'ccd/ccrc': spansOf(CODE['ccd/ccrc']), 'ccd/ccrc-doctor-checks': spansOf(CODE['ccd/ccrc-doctor-checks']) };
+    const SPANS = { 'ccd/ccrc': spansOf(CODE['ccd/ccrc']), 'ccd/ccrc-doctor-checks': spansOf(CODE['ccd/ccrc-doctor-checks']), 'ccd/ccrc-setup': spansOf(CODE['ccd/ccrc-setup']) };
     for (const f of FILES)
       for (const m of CODE[f].matchAll(/(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=(\S+)/gm)) {
         if (!FILE_VALUE.test(m[2].replace(/(?:;|&&|\|\||\))+$/, ''))) continue;
@@ -603,6 +613,7 @@ const SIBLING_ENV_ONLY: Record<string, { cls: EnvOnlyClass; why: string }> = {
   CCRC_ACT_COUNTER: { cls: 'per-run', why: 'ccrc-api reads it as the counter the door process raises before one fenced call and hands that call\'s child.' },
   CCRC_WITNESS_KEY: { cls: 'per-run', why: 'ccrc-api reads it as the witness key (the call digest) the door process hands one fenced call\'s child, sent only as a header on curl\'s stdin config (Overlord W1 door process B1).' },
   CCRC_OP_KEY: { cls: 'per-run', why: 'ccrc-api reads it as the operation key the door process mints for one write tool call and sends again unchanged on its one retry, sent only as a header on curl\'s stdin config for a write (Overlord W2 act rows A).' },
+  CCRC_LAUNCH_ID: { cls: 'per-run', why: 'ccrc-api\'s two gateway rows read it as the launch of one call: `ccd kit-run` sets it to the hand run\'s id for that run alone, and a fleet launch leaves it unset so the pane names the launch (Kit W4 Task 11).' },
 };
 
 /** The graph settings ccd-graph-sweep read by its own `: "${NAME:=default}"` line between the graphify r2 wave's GR2 and
@@ -636,6 +647,19 @@ const helperReads = (): Map<string, Set<string>> => {
 const LOADER = [
   '_settings_lib="${BASH_SOURCE[0]%/*}/lib/ccrc-settings.sh"; [ -f "$_settings_lib" ] || _settings_lib="$HOME/.local/libexec/ccrc/ccrc-settings.sh"',
   '. "$_settings_lib" 2>/dev/null && declare -F _ccrc_knob >/dev/null 2>&1 || { echo "${0##*/}: the settings reader is missing or broken (~/.local/libexec/ccrc/ccrc-settings.sh) — this pass did nothing; \'ccrc update --force\' places it" >&2; exit 1; }',
+] as const;
+
+/** A sweep that reads settings and must NOT exit when the library cannot be loaded, with the one reason: a legitimately
+ *  different loader (effortless install wave 2). The other sweeps do nothing when they cannot read a setting, which is
+ *  their safe direction; the cap is the fleet's OOM guardrail, whose safe direction is to cap anyway with the built-in
+ *  values, so a box whose library is missing or broken is capped exactly as before the settings existed. Its two loader
+ *  lines are pinned here, byte for byte, as the others' are above. */
+const TOLERANT_SWEEPS: Record<string, string> = {
+  'ccd/ccd-cap-scopes': 'The cap is the fleet OOM guardrail, so a library it cannot load leaves the built-in caps in force instead of ending the pass, the opposite safety direction of the sweeps that do nothing without a reader.',
+};
+const TOLERANT_LOADER = [
+  '_settings_lib="$HOME/.local/libexec/ccrc/ccrc-settings.sh"',
+  'if [ -r "$_settings_lib" ] && . "$_settings_lib" 2>/dev/null && declare -F _ccrc_knob >/dev/null 2>&1 && declare -F _slice_limit_ok >/dev/null 2>&1; then',
 ] as const;
 
 /** The settings a sibling takes by a literal `_ccrc_knob` call, by file. */
@@ -760,18 +784,29 @@ describe('W29: the ccd-* sweeps read their settings through the shared reader fi
     let readers = 0;
     for (const f of SIBLING_FILES) {
       const lines = SIBLING_CODE[f]!.split('\n');
-      const first = lines.findIndex((l) => /\b_ccrc_knob\b/.test(l) && l !== LOADER[1]);   // the loader's `declare -F` is not a read
+      const loader = f in TOLERANT_SWEEPS ? TOLERANT_LOADER : LOADER;
+      const first = lines.findIndex((l) => /\b_ccrc_knob\b/.test(l) && l !== loader[1]);   // the loader's `declare -F` is not a read
       if (first < 0) {
         if (lines.some((l) => l.includes('_settings_lib'))) faults.push(`${f}: names _settings_lib but reads no setting`);
         continue;
       }
       readers++;
-      const at = lines.findIndex((l) => l === LOADER[0]);
-      if (lines.filter((l) => l === LOADER[0]).length !== 1 || lines.filter((l) => l === LOADER[1]).length !== 1) faults.push(`${f}: the loader's two lines, byte for byte, once each`);
-      else if (lines[at + 1] !== LOADER[1] || at + 1 >= first) faults.push(`${f}: the loader is not two adjacent lines above the first _ccrc_knob`);
+      const at = lines.findIndex((l) => l === loader[0]);
+      if (lines.filter((l) => l === loader[0]).length !== 1 || lines.filter((l) => l === loader[1]).length !== 1) faults.push(`${f}: the loader's two lines, byte for byte, once each`);
+      else if (lines[at + 1] !== loader[1] || at + 1 >= first) faults.push(`${f}: the loader is not two adjacent lines above the first _ccrc_knob`);
     }
-    expect(readers, 'non-vacuity: two sweeps read settings (D-7500: not the graph sweep)').toBe(2);
+    expect(readers, 'non-vacuity: two sweeps read settings (D-7500: not the graph sweep), and the cap, a tolerant one (effortless install wave 2)').toBe(3);
     expect(faults).toEqual([]);
+  });
+
+  it('W29-S5t (effortless install wave 2): a tolerant sweep is a sibling that reads a setting, with one sentence of reason, and never exits for a missing reader', () => {
+    expect(Object.keys(TOLERANT_SWEEPS).length, 'non-vacuity: one tolerant sweep').toBeGreaterThan(0);
+    for (const [f, why] of Object.entries(TOLERANT_SWEEPS)) {
+      expect(SIBLING_FILES, `${f} is a sibling`).toContain(f);
+      expect(siblingTakes().get(f)!.length, `${f} reads at least one setting`).toBeGreaterThan(0);
+      expect(why, `${f}'s reason is one sentence`).toMatch(/^[^\n]+\.$/);
+      expect(SIBLING_CODE[f]!.split('\n').filter((l) => /\bexit [1-9]/.test(l)), `${f} never ends the pass with a failure`).toEqual([]);
+    }
   });
 
   it('W29-S6: a unit that runs a sweep reading a setting gives it no shell, no EnvironmentFile= and no CCRC_ environment', () => {

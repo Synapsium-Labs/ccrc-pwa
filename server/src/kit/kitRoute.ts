@@ -12,7 +12,7 @@ import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetR
 import { KIT_ROLE_LANES, type KitLaunchRole, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
 import type { ReadFailure } from '../../../shared/agent-protocol.js';
 import {
-  KIT_CCRC_PACKAGE, KIT_LANE_WORDS, KIT_LAUNCH_WORDS, KIT_ROUTE_MAX_BYTES, KIT_ROUTE_MODES, KIT_ROUTE_NAME_RE, KIT_ROUTE_VERSION_RE,
+  KIT_LANE_WORDS, KIT_LAUNCH_WORDS, KIT_ROUTE_MAX_BYTES, KIT_ROUTE_MODES, KIT_ROUTE_NAME_RE, KIT_ROUTE_VERSION_RE, parseKitEntries,
   type KitEntry, type KitLaunchView, type KitLayer, type KitPin, type KitPinCheck, type KitPinView, type KitRefusal, type KitRouteMode,
   type KitRouteValue, type KitTornPinRoute,
 } from '../../../shared/kit.js';
@@ -43,18 +43,9 @@ export function parseKitRoute(s: string): KitRouteValue | null {
   if (parts.length !== 5) return null;
   const [tag, mode, role, digest, list] = parts as [string, string, string, string, string];
   if (tag !== 'v1' || !(KIT_ROUTE_MODES as readonly string[]).includes(mode) || !isFleetRole(role) || !DIGEST_RE.test(digest)) return null;
-  const entries: KitEntry[] = [];
-  for (const item of list.split(',')) {
-    const eq = item.indexOf('=');
-    const name = eq < 0 ? '' : item.slice(0, eq);
-    const version = eq < 0 ? '' : item.slice(eq + 1);
-    if (!KIT_ROUTE_NAME_RE.test(name) || !KIT_ROUTE_VERSION_RE.test(version)) return null;
-    const prev = entries[entries.length - 1];
-    if (prev !== undefined && !(prev.name < name)) return null;
-    entries.push({ name, version, builtin: name === KIT_CCRC_PACKAGE && version === 'builtin' });
-  }
-  // Every kit holds the built-in (K12): a value without it is no decided kit.
-  if (!entries.some((e) => e.builtin)) return null;
+  // The entry list's one reader (Kit W4 fix round 1), which also holds that every kit carries the built-in (K12).
+  const entries = parseKitEntries(list);
+  if (entries === null) return null;
   return { mode: mode as KitRouteMode, role, digest, entries };
 }
 

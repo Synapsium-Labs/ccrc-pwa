@@ -5,11 +5,12 @@
 Description=Run the weekly replay quiz unattended: arms, judge, report, then record and confirm it
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/env node --no-warnings %h/ccrc/deploy/history-quiz-unattended.mjs
+# The shim runs the private Node the current tree names, else `env node` (effortless install wave 5; ccd/ccrc-node).
+ExecStart=%h/.local/libexec/ccrc/ccrc-node --no-warnings %h/ccrc/deploy/history-quiz-unattended.mjs
 # NO `Environment=PATH=`, deliberately, for ccd-history-sweep.service's reason: a bare
-# `Environment=PATH=` REPLACES the user manager's PATH rather than extending it, and `node`
-# and `claude` are found through exactly that manager PATH, so a spelled-out PATH could only
-# lose one of them.
+# `Environment=PATH=` REPLACES the user manager's PATH rather than extending it, and a system
+# `node` and `claude` are found through exactly that manager PATH, so a spelled-out PATH could
+# only lose one of them.
 # A week's arms are real Claude Code turns and can run for hours, so the deadline is generous
 # rather than tight: past it the run is wedged, not slow. A killed run loses nothing, because
 # the runner resumes the same week's directory at the next tick, and its stop handler ends its

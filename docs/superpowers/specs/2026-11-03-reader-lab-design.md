@@ -279,7 +279,7 @@ door: 151 counted, 0 ignored; session cookie sent
 - **No network beyond its own origin.** Every URL a lab frame can form is the console's origin plus the probe path; a test builds every frame and checks each URL in it. The only other `http` text in the lab's source is the SVG namespace string, which loads nothing.
 - **No clipboard write, no storage.** The page and its modules name no `localStorage`, `sessionStorage`, `indexedDB`, `caches` or `clipboard`, import no storage module, and the production mount gets no storage port under the lab profile. The frame scripts' probes of those names are text that runs only inside opaque frames, and a store that opens there is deleted at once.
 - **No upload.** The result stays on the page until the operator selects it.
-- **No port, no message listener, no same-origin frame.** The lab adds no `MessageChannel`, no `message` listener and no `allow-same-origin`, anywhere in `pwa/src`.
+- **No port, no message listener, no same-origin frame.** The lab adds no `MessageChannel`, no `message` listener and no `allow-same-origin`, anywhere in `pwa/src`. Except the memory port of a scripted walls frame (interactive pages design §7.1, §7.2): one transferred port, still no window listener (amended 2026-12-07; wave M2b); the lab adds none.
 - **Nothing left behind.** Stop, finishing and leaving the page close the door run and remove every frame and mount.
 
 ## 8. Relation to W8b, W8a's residue and Mermaid on open

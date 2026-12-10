@@ -12,10 +12,10 @@
 import { advisorLineOf, type AdvisorLine } from '../fleet/advisorWords';
 import {
   backgroundWork, backgroundWords, isArchivedRow, sessionWithCoordinator, withCoordinatorWords,
-  type FleetSession, type PrState, type RosterWire, type RouteField, type SessionBucket, type SessionStatus,
+  type FleetSession, type RosterWire, type RouteField, type SessionBucket, type SessionStatus,
 } from '../../../shared/api';
 import { restartWords, type RestartWords } from '../lib/restart';
-import { programmeIsOpenable, programmePath } from '../lib/routes';
+import { programmeIsOpenable } from '../lib/routes';
 import { accountLabel } from '../lib/accounts';
 import { sessionLabel } from '../fleet/sessionLabel';
 import { hibernatedSince } from '../fleet/hibernated';
@@ -25,15 +25,16 @@ import {
 } from '../fleet/sessionFacts';
 import type { Coordination } from '../fleet/fleetTree';
 import type { Fact, SessionFactSet } from '../fleet/sessionFacts';
-import { hasPrCap } from './prCap';
 import { liveStatus } from './liveStatus';
 import { sessionMenu, type SessionMenuEntry } from './sessionMenu';
+import { generationLineOf, type GenerationLine } from './generationWords';
 
-/** The effort chip's word before the pane reports an effort. The inspector's routing line says the same word on its
- *  effort door (`routingLine.ts`), so it is spelled here once. The header draws the chip only while it has meta to show
- *  (`hasMeta`: a live pane with a model, an effort, a branch or ultracode read), so with none of them read the rail
- *  says this word and the header shows no effort chip. */
+/** The effort chip's word before the pane reports an effort. The routing line says the same word on its effort door
+ *  (`routingLine.ts`), so it is spelled here once. */
 export const UNREAD_EFFORT = 'set effort';
+/** The model chip's word before the pane reports a model (the old Routing section's "not read yet"; `routingLine.ts` says it
+ *  too, from here). */
+export const UNREAD_MODEL = 'not read yet';
 
 export interface SessionHeaderViewInput {
   session: FleetSession | null;
@@ -52,7 +53,24 @@ export interface SessionHeaderViewInput {
   /** The session's programme, its slug (`sessionProgramme`, read off its fleet row and the runs) and its title
    *  (`programmeTitle`), or `null`/absent: in none. */
   programme?: { readonly slug: string; readonly title: string } | null;
+  /** What the routing record says of each field beyond its value, in words (`routingLine`'s `chipMarks`, wave 231): the
+   *  model and effort chips' pending marks say them. Absent: nothing to say. */
+  marks?: ChipMarks;
 }
+
+/** The words the model and effort chips' pending marks say for the routing record (wave 231, spec §2.8: the Routing section
+ *  that said them is gone): what is asked and not read back yet, else a field the lane sets, else a field that could not
+ *  be read; null for a field with none of these. */
+export interface ChipMarks {
+  readonly model: string | null;
+  readonly effort: string | null;
+  /** The effort chip's word for an effort the pane has not read (desktop polish wave 232, carry F5 of the card trim review,
+   *  the coordinator's ruling): the lane's word when the lane sets effort, as the Routing section's effort door said it,
+   *  and then `effort` is null, so it is said once. Absent or null: the view's own `UNREAD_EFFORT`. */
+  readonly effortWord?: string | null;
+}
+
+const NO_MARKS: ChipMarks = { model: null, effort: null };
 
 /** The status strip's four tints (chat.css's `status-line--*`). */
 export type StatusVariant = 'attention' | 'idle' | 'busy' | 'dead';
@@ -74,14 +92,18 @@ export type HeaderChip =
   /** `parts` are the words as the chip draws them, `archived` then ` · merged #N` (two text runs, as main draws them,
    *  so the extraction moves no pixel); `text` is them joined. */
   | { kind: 'archived'; text: string; parts: readonly string[] }
-  /** `text: null` is a queued `class` write before the pane has a model string: the bare `queued` badge alone. */
-  | { kind: 'model'; text: string | null; queued: boolean }
-  | { kind: 'effort'; text: string; ultra: boolean; queued: boolean }
+  /** The model and effort chips are the session's chooser doors, drawn whenever the session has a fleet row (wave 231 review
+   *  fix round 1, F3: the overview card is about to be their only home), whether or not the pane has read anything: `text`
+   *  is the pane's value, else `UNREAD_MODEL` / `UNREAD_EFFORT`. `mark` (wave 231, spec §2.8): the routing record's words
+   *  for the field (`ChipMarks`: "asked Opus", "set by the lane", "routing could not be read"), which the chip's pending
+   *  mark says in place of `queued`; null when it has none. */
+  | { kind: 'model'; text: string; queued: boolean; mark: string | null }
+  | { kind: 'effort'; text: string; ultra: boolean; queued: boolean; mark: string | null }
   | { kind: 'branch'; text: string }
-  /** D-5545: every other fact (the context fact among them), `SessionDetails`. */
-  | { kind: 'details'; facts: SessionFactSet; coordination: Coordination | null }
-  /** A workspace's PR cap (`hasPrCap`); `pr: null` is a PR not checked yet. */
-  | { kind: 'pr'; pr: PrState | null };
+  /** D-5545: every other fact (the context fact among them), `SessionDetails`. The header's PR cap chip went with the
+   *  header's PR door (desktop polish wave 229), and the overview card's PR section went in wave 232: the card's Landing
+   *  section shows where the PR stands. */
+  | { kind: 'details'; facts: SessionFactSet; coordination: Coordination | null };
 
 export type HeaderChipKind = HeaderChip['kind'];
 
@@ -104,16 +126,21 @@ export interface SessionHeaderView {
    *  role badge right after the name (desktop polish C51, D-8834). False before the first fleet frame, when no facts are known. */
   coordinatorRole: boolean;
   chips: HeaderChip[];
-  /** The ⋯ menu's items, each with its command id: `sessionMenu`, the one reader the menu sheet renders. */
+  /** The session's acts, each with its command id and gate: `sessionMenu`, the one reader of their gates (the ⋯ menu's items
+   *  until desktop polish wave 232 removed the menu). The overview card's Overview rows and the Session chips draw them, and
+   *  the commands the palette runs ask the same gate. */
   menu: SessionMenuEntry[];
+  /** What the Browser tools switch reads of the row (desktop polish wave 232): its route and what its run's spawn applied,
+   *  or null before the first fleet frame. The switch adds the box default (`browserMcpView`). */
+  browserRow: Pick<FleetSession, 'route' | 'browserMcp'> | null;
+  /** The session's generation in words (Overlord wave 355, `generationLineOf`), which the Overview section draws beside Renew
+   *  now, or null when the row says nothing (no generation, a server that did not say, or no row yet). */
+  generation: GenerationLine | null;
   /** The interrupt: shown where no Escape key exists, enabled only while the LIVE status is busy. */
   stop: { shown: boolean; enabled: boolean };
-  /** GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30): the door to the Goals page of the programme this
-   *  session is in, through the one programme-path builder (`programmePath`), or `null`: a session in no programme, or one whose
-   *  programme's slug the page would refuse (never a dead door). `label` is its accessible name and title, "Goals: <the
-   *  programme's title>", which begins with the word the door shows (review 1537 A10). One place draws it: the overview
-   *  card's Programme section, last on the coordination line (session overview card wave D; the header keeps one line). */
-  goals: { href: string; label: string } | null;
+  /** The programme whose plan the card's Programme section can read while open (desktop polish wave 233, spec §2.8).
+   *  Null if the session has no programme or the programme screen would refuse its slug. */
+  programme: NonNullable<SessionHeaderViewInput['programme']> | null;
   /** THE FAULT BESIDE THE STATUS (session overview card, plan wave D, task D1; spec §2.1 and §2.5): exactly the fleet row's
    *  one attention marker, `cardFacts(facts).marker`, so a fault that needs attention now is seen without opening the card
    *  and the header and the row never disagree. `null`: no marker, or no facts yet (before the first fleet frame). Both
@@ -151,13 +178,14 @@ export function detailRows(facts: SessionFactSet, coordination: Coordination | n
   };
 }
 
-/** Whether the session's details row has anything to show: one of its own facts (`detailRows`), a cell of its meta row
- *  (`headerMetaHasCells`), or a worktree. When it has none the header draws no row and no Details door: a door that opens
- *  nothing goes, and the line the row would stand on is not drawn (desktop polish C51, review 2963 F3 to F6). It reaches a
- *  worker's header as well as a coordinator's. */
+/** Whether the session's details row has anything to show: one of its own facts (`detailRows`) or a cell of its meta row
+ *  (`headerMetaHasCells`). When it has none the header draws no row and no Details door: a door that opens nothing goes, and
+ *  the line the row would stand on is not drawn (desktop polish C51, review 2963 F3 to F6). It reaches a worker's header as
+ *  well as a coordinator's. A worktree is no longer one of its facts: the card's Worktrees section lists them (desktop polish
+ *  wave 231, spec 2026-11-29 §2.8). */
 export function detailsHaveFacts(facts: SessionFactSet, coordination: Coordination | null): boolean {
   const rows = detailRows(facts, coordination);
-  return Object.values(rows).some((v) => v !== null) || headerMetaHasCells(facts) || facts.worktrees.length > 0;
+  return Object.values(rows).some((v) => v !== null) || headerMetaHasCells(facts);
 }
 
 /** The coordination line's clauses, each `null` when it has none: whose code it works on, its programme's run (a coordinator's
@@ -172,8 +200,8 @@ export function coordinationClauses(facts: SessionFactSet, coordination: Coordin
   return { workingOn, run, from };
 }
 
-/** Whether the coordination line has a clause of its own to draw, beside which the Goals door can stand (PL11, D-7986; review
- *  1537 F1). A coordinator that holds no run of its own has none: its runs bind its workers. */
+/** Whether the coordination line has a clause of its own to draw. A coordinator that holds no run of its own has none:
+ *  its runs bind its workers. */
 export function hasCoordinationClause(facts: SessionFactSet, coordination: Coordination | null): boolean {
   const { workingOn, run, from } = coordinationClauses(facts, coordination);
   return workingOn !== null || run !== null || from !== null;
@@ -247,7 +275,7 @@ export function deepLinkFallback(
 
 export function sessionHeaderView({
   session, status, statusUpdatedAt, queuedField = null, fallback, roster = [], repo = null, coordination = null,
-  facts = null, now, finePointer, programme = null,
+  facts = null, now, finePointer, programme = null, marks = NO_MARKS,
 }: SessionHeaderViewInput): SessionHeaderView {
   // Live stream status wins; the fleet snapshot fills in before it connects (`liveStatus`, the screen's one derivation).
   const st: SessionStatus | null = liveStatus(status, session);
@@ -332,22 +360,27 @@ export function sessionHeaderView({
     const parts = session.pr?.number != null ? ['archived', ` · merged #${session.pr.number}`] : ['archived'];
     chips.push({ kind: 'archived', text: parts.join(''), parts });
   }
-  if (hasMeta) {
-    // The model chip is gated on a model string; a queued `class` write on a freshly spawned session (no model on the
-    // pane yet) still shows its `queued` badge, alone, in the chip's place.
-    if (model !== null || queuedField === 'class') chips.push({ kind: 'model', text: model, queued: queuedField === 'class' });
-    chips.push({ kind: 'effort', text: ultracode ? 'ultracode' : (effort ?? UNREAD_EFFORT), ultra: ultracode, queued: queuedField === 'effort' });
-    if (branch !== null && !branchDuplicatesTitle) chips.push({ kind: 'branch', text: branch });
+  // The model and effort doors, whenever the session has a fleet row (F3): a dead session's, and a pane's that has read
+  // nothing, with their unread words and their marks, as the Routing section drew them for any row. The branch keeps the
+  // meta rule: a live pane that has read something.
+  if (session !== null) {
+    chips.push({ kind: 'model', text: model ?? UNREAD_MODEL, queued: queuedField === 'class', mark: marks.model });
+    chips.push({
+      kind: 'effort', text: ultracode ? 'ultracode' : (effort ?? marks.effortWord ?? UNREAD_EFFORT), ultra: ultracode,
+      queued: queuedField === 'effort',
+      mark: marks.effort,
+    });
   }
+  if (hasMeta && branch !== null && !branchDuplicatesTitle) chips.push({ kind: 'branch', text: branch });
   if (facts !== null) chips.push({ kind: 'details', facts, coordination });
-  if (hasPrCap(session)) chips.push({ kind: 'pr', pr: session.pr });
 
-  const goals = programme !== null && programmeIsOpenable(programme.slug)
-    ? { href: programmePath(programme.slug), label: `Goals: ${programme.title}` }
-    : null;
   const fault = facts === null ? null : cardFacts(facts).marker;
   return {
     title, crumb, renames: workspace, coordinatorRole: facts?.coordinatorRole === true, chips, menu: sessionMenu(session),
-    stop: { shown: !finePointer, enabled: busy }, goals, fault,
+    browserRow: session,
+    generation: generationLineOf(session),
+    stop: { shown: !finePointer, enabled: busy },
+    programme: programme !== null && programmeIsOpenable(programme.slug) ? programme : null,
+    fault,
   };
 }

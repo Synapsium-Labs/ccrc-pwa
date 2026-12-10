@@ -447,7 +447,7 @@ describe('gatherCardFacts: the notes and the checkpoint (the notes piece, Task 3
     const first = mint(c);
     expect((await gather(c)).facts.checkpoint).toEqual({ kind: 'read', value: null });
     // The notes piece's handover row is not the card's source any more: the lane copies it into the checkpoint row.
-    expect(c.putHandover({ generationId: first, note: { threads: [], cautions: [], tone: 'notes row' }, dropped: 0, at: NOW - 9 }).ok).toBe(true);
+    expect(c.putHandover({ generationId: first, note: { threads: [], cautions: [], tone: 'notes row' }, dropped: 0, at: NOW - 9, since: 0 }).ok).toBe(true);
     expect(c.putCheckpoint({ generationId: first, notes: [], rulings: [], at: NOW - 9,
       handover: { n: 1, dropped: 1, note: { threads: [{ ref: { kind: 'run', id: 4 }, waitsOn: 'w', next: 'n' }], cautions: ['c'], tone: 't' } } }).ok).toBe(true);
     // Still the first generation: no generation before it stored a checkpoint.

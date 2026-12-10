@@ -115,6 +115,41 @@ export interface AgentReady {
   /** ADDITIVE (Overlord W1, the isolation word, §7.4): the agent's uid and two keyed digests of its host ids. Its one reader
    *  is `readHostReport` (`shared/isolation.ts`), called only by the client's ready handler; an older agent omits it. */
   host?: HostReport;
+  /** ADDITIVE (Overlord W2r PR 4, the research fetcher's ruling 6): the fleet box's own host name and interface addresses, so
+   *  the research lane refuses a URL naming that host and an address that is that box's. `'unmeasured'` = the agent could not
+   *  read them; absent = an older agent. Its one reader is `readReadyBoxNames`; never logged, never on a wire to the console. */
+  boxNames?: BoxNames | 'unmeasured';
+}
+
+/** The fleet box's host name and the addresses of its interfaces, as its agent read them. */
+export interface BoxNames { readonly host: string; readonly addresses: readonly string[] }
+
+/** What the server reads of `AgentReady.boxNames`: `absent` is an older agent, `malformed` a value off the grammar; neither is
+ *  ever read as an empty list. */
+export type ReadyBoxNames =
+  | { readonly kind: 'names'; readonly names: BoxNames } | { readonly kind: 'unmeasured' } | { readonly kind: 'absent' }
+  | { readonly kind: 'malformed' };
+
+/** The bounds of `BoxNames`: a host name's length, how many addresses, and an address's length and characters (an IPv4 or IPv6
+ *  address, its zone left out, as the platform's interface list gives it). */
+export const BOX_NAMES_BOUNDS = { hostChars: 253, addresses: 256, addressChars: 45 } as const;
+const BOX_ADDRESS = /^[0-9A-Fa-f:.]+$/u;
+
+/** THE ONE reader of the ready frame's `boxNames`: anything off the grammar is `malformed`, never a partial answer. */
+export function readReadyBoxNames(raw: unknown): ReadyBoxNames {
+  if (raw === undefined) return { kind: 'absent' };
+  if (raw === 'unmeasured') return { kind: 'unmeasured' };
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { kind: 'malformed' };
+  const r = raw as Record<string, unknown>;
+  if (Object.keys(r).some((k) => k !== 'host' && k !== 'addresses')) return { kind: 'malformed' };
+  if (typeof r.host !== 'string' || r.host.trim() === '' || r.host.length > BOX_NAMES_BOUNDS.hostChars) return { kind: 'malformed' };
+  if (!Array.isArray(r.addresses) || r.addresses.length > BOX_NAMES_BOUNDS.addresses) return { kind: 'malformed' };
+  const addresses: string[] = [];
+  for (const a of r.addresses) {
+    if (typeof a !== 'string' || a.length === 0 || a.length > BOX_NAMES_BOUNDS.addressChars || !BOX_ADDRESS.test(a)) return { kind: 'malformed' };
+    addresses.push(a);
+  }
+  return { kind: 'names', names: { host: r.host, addresses } };
 }
 
 /**
@@ -1035,10 +1070,11 @@ export const PRESSURE_OP = 'pressure';
  *  (`readHostMachine`, `agent-older`), never as a small machine. A box with no PSI (the two kernel files unreadable)
  *  answers `PressureOpSizeOnly`: a size does not depend on the PSI, and a reply with no PSI reads as no reading
  *  (`readHostPsi`), exactly as the error such a box answered before did. */
-export type PressureOpReply = HostPsi & { headroomBytes?: number | null; machine?: HostMachine | null };
-/** The `pressure` op's reply from a box with no PSI: the size alone. */
-export interface PressureOpSizeOnly { machine: HostMachine | null }
-import type { HostMachine, HostPsi } from './pressure.js';
+export type PressureOpReply = HostPsi & { headroomBytes?: number | null; machine?: HostMachine | null; testQueue?: TestQueueWire | null };
+/** The `pressure` op's reply from a box with no PSI: the size alone, and the test queue (ADDITIVE, D-9334: an older agent
+ *  omits `testQueue`, which the server's one reader, `shared/pressure.ts#readTestQueue`, reads as `agent-older`). */
+export interface PressureOpSizeOnly { machine: HostMachine | null; testQueue?: TestQueueWire | null }
+import type { HostMachine, HostPsi, TestQueueWire } from './pressure.js';
 
 // ── the `testbox` and `testbox-tools-sync` ops (test box plan TB9, D-7411; spec 2026-10-28 §2.7, §2.10) ─────────────
 // The fleet agent reads its host's test box settings through the wrapper's own printer, measures the six tools with

@@ -9,9 +9,13 @@
 // or a show may fill is L1's `docsCacheVerdict` and `docsCacheFill`, applied by the routes. What stays here is
 // bookkeeping: insertion-ordered `Map`s used as LRUs (a read or a write moves its key to the end; eviction takes the
 // first key), the charges, the counts, and the comparisons of a running total or an age against an L1 bound.
-import type { DocSectionSlug, DocsIndexOk, DocsTreeOk } from '../../../shared/docs.js';
+import type {
+  DocSectionSlug, DocsIndexOk, DocsProgrammeOk, DocsSectionsAsk, DocsTreeOk, DocsWhereOk,
+} from '../../../shared/docs.js';
+import type { LedgerScan } from './ledgerScan.js';
 import {
-  DOCS_CACHE_BYTES, DOCS_DRAFT_SIZE_ENTRIES, DOCS_INDEX_CACHE_MS, DOCS_LISTING_MAP_ENTRIES, docsBlobKey,
+  DOCS_CACHE_BYTES, DOCS_DRAFT_SIZE_ENTRIES, DOCS_INDEX_CACHE_MS, DOCS_LISTING_MAP_ENTRIES, DOCS_PROGRAMME_CACHE_ENTRIES,
+  DOCS_PROGRAMME_CACHE_MS, DOCS_PROGRAMME_SCAN_MEMO, DOCS_WHERE_CACHE_ENTRIES, DOCS_WHERE_CACHE_MS, docsBlobKey,
   docsDraftSizeKey, docsListingKey, type DocsListedFile, type DocsStoredShow,
 } from './policy.js';
 
@@ -56,12 +60,40 @@ export interface DocsDraftSizes {
   size(): number;
 }
 
-/** The per-node index micro-cache (section 6.5). `get` answers `undefined` for one meaning: nothing usable (absent,
- *  dropped, or not within `0 <= age < DOCS_INDEX_CACHE_MS`); a hit carries its age for `cacheAgeMs`. */
+/** The per-node index micro-cache (section 6.5), one entry per node and sections word (spec 2026-12-03 section 3.2, N13), so
+ *  an index read with today's six sections is never served as the seven-section one, nor the reverse. `get` answers
+ *  `undefined` for one meaning: nothing usable (absent, dropped, or not within `0 <= age < DOCS_INDEX_CACHE_MS`); a hit
+ *  carries its age for `cacheAgeMs`. `drop` forgets every entry of the node. */
 export interface DocsIndexCache {
-  get(node: string, nowMs: number): { index: DocsIndexOk; ageMs: number } | undefined;
-  set(node: string, index: DocsIndexOk, nowMs: number): void;
+  get(node: string, sections: DocsSectionsAsk, nowMs: number): { index: DocsIndexOk; ageMs: number } | undefined;
+  set(node: string, sections: DocsSectionsAsk, index: DocsIndexOk, nowMs: number): void;
   drop(node: string): void;
+}
+
+/** A keyed micro-cache of believed answers. `get` answers `undefined` for one meaning: nothing usable (absent, or not
+ *  within `0 <= age <` its lifetime; an expired entry is dropped); a hit moves its entry to the newest and carries its age
+ *  for `cacheAgeMs`. Only a believed ok answer is ever `set`: a failure never reaches it. */
+export interface DocsAnswerCache<T> {
+  get(key: string, nowMs: number): { answer: T; ageMs: number } | undefined;
+  set(key: string, answer: T, nowMs: number): void;
+  size(): number;
+}
+
+/** The where micro-cache (W88, spec 2026-12-02 section 2.2), keyed by `docsWhereFlightKey`, which carries the node and the
+ *  project's generation: a Refresh or a Fetch from origin bumps the generation, so no older answer is ever read again.
+ *  Its lifetime is `DOCS_WHERE_CACHE_MS`. */
+export type DocsWhereCache = DocsAnswerCache<DocsWhereOk>;
+
+/** The programme micro-cache (W96, spec 2026-12-03 section 5.1), keyed by `docsProgrammeFlightKey` (node, project, slug,
+ *  ref and the project's generation), the where cache's shape with its own bounds (`DOCS_PROGRAMME_CACHE_MS`, `_ENTRIES`).
+ *  Only an answer L1's `docsProgrammeCacheable` passes is ever `set`. */
+export type DocsProgrammeCache = DocsAnswerCache<DocsProgrammeOk>;
+
+/** The ledger scan memo (W96): a committed ledger's scan by the blob its listing entry carries. A draft is never set. */
+export interface DocsLedgerScanMemo {
+  get(blob: string): LedgerScan | undefined;
+  set(blob: string, scan: LedgerScan): void;
+  size(): number;
 }
 
 /** One composition's caches (Task 6's `DocsNodeLanes.caches`). */
@@ -70,6 +102,9 @@ export interface DocsCaches {
   listing: DocsListingMap;
   draftSizes: DocsDraftSizes;
   index: DocsIndexCache;
+  where: DocsWhereCache;
+  programme: DocsProgrammeCache;
+  ledgerScans: DocsLedgerScanMemo;
 }
 
 /** A blob entry and the charge it was admitted with, so a replacement or an eviction gives back exactly that. */
@@ -238,25 +273,78 @@ function docsDraftSizes(): DocsDraftSizes {
   };
 }
 
-/** The index micro-cache: one `{index, atMs}` per node. A hit needs `0 <= age < DOCS_INDEX_CACHE_MS` (a clock that
- *  went back vouches for nothing, as in `docsCacheVerdict`); `drop` forgets the node's entry at once. */
+/** The index micro-cache: one `{index, atMs}` per node and sections word. A hit needs `0 <= age < DOCS_INDEX_CACHE_MS` (a
+ *  clock that went back vouches for nothing, as in `docsCacheVerdict`); `drop` forgets every entry of the node at once. */
 function docsIndexCache(): DocsIndexCache {
-  const held = new Map<string, { index: DocsIndexOk; atMs: number }>();
+  const held = new Map<string, Map<DocsSectionsAsk, { index: DocsIndexOk; atMs: number }>>();
 
   return {
-    get(node, nowMs) {
-      const e = held.get(node);
+    get(node, sections, nowMs) {
+      const e = held.get(node)?.get(sections);
       if (e === undefined) return undefined;
       const ageMs = nowMs - e.atMs;
       if (!(ageMs >= 0 && ageMs < DOCS_INDEX_CACHE_MS)) return undefined;
       return { index: e.index, ageMs };
     },
-    set(node, index, nowMs) {
-      held.set(node, { index, atMs: nowMs });
+    set(node, sections, index, nowMs) {
+      const of = held.get(node) ?? new Map<DocsSectionsAsk, { index: DocsIndexOk; atMs: number }>();
+      of.set(sections, { index, atMs: nowMs });
+      held.set(node, of);
     },
     drop(node) {
       held.delete(node);
     },
+  };
+}
+
+/** A keyed micro-cache of believed answers: insertion-ordered `Map` as an LRU (a hit or a write moves its key to the
+ *  end; past `entries` the first key goes). A hit needs `0 <= age < ttlMs`, as the index cache's; an expired entry is
+ *  dropped. The where cache and the programme cache (W96) are two of these, each with its own L1 bounds. */
+function docsAnswerCache<T>(ttlMs: number, entries: number): DocsAnswerCache<T> {
+  const held = new Map<string, { answer: T; atMs: number }>();
+
+  return {
+    get(key, nowMs) {
+      const e = held.get(key);
+      if (e === undefined) return undefined;
+      const ageMs = nowMs - e.atMs;
+      held.delete(key);
+      if (!(ageMs >= 0 && ageMs < ttlMs)) return undefined;
+      held.set(key, e);
+      return { answer: e.answer, ageMs };
+    },
+    set(key, answer, nowMs) {
+      held.delete(key);
+      held.set(key, { answer, atMs: nowMs });
+      while (held.size > entries) held.delete(held.keys().next().value as string);
+    },
+    size: () => held.size,
+  };
+}
+
+/** The where micro-cache: `DOCS_WHERE_CACHE_ENTRIES` answers for `DOCS_WHERE_CACHE_MS`. */
+function docsWhereCache(): DocsWhereCache {
+  return docsAnswerCache<DocsWhereOk>(DOCS_WHERE_CACHE_MS, DOCS_WHERE_CACHE_ENTRIES);
+}
+
+/** The ledger scan memo: the scan of one committed ledger blob, LRU of `DOCS_PROGRAMME_SCAN_MEMO`. No age: a blob never
+ *  changes, so its scan never goes stale. */
+function docsLedgerScanMemo(): DocsLedgerScanMemo {
+  const held = new Map<string, LedgerScan>();
+  return {
+    get(blob) {
+      const scan = held.get(blob);
+      if (scan === undefined) return undefined;
+      held.delete(blob);
+      held.set(blob, scan);
+      return scan;
+    },
+    set(blob, scan) {
+      held.delete(blob);
+      held.set(blob, scan);
+      while (held.size > DOCS_PROGRAMME_SCAN_MEMO) held.delete(held.keys().next().value as string);
+    },
+    size: () => held.size,
   };
 }
 
@@ -267,5 +355,8 @@ export function docsCaches(): DocsCaches {
     listing: docsListingMap(),
     draftSizes: docsDraftSizes(),
     index: docsIndexCache(),
+    where: docsWhereCache(),
+    programme: docsAnswerCache<DocsProgrammeOk>(DOCS_PROGRAMME_CACHE_MS, DOCS_PROGRAMME_CACHE_ENTRIES),
+    ledgerScans: docsLedgerScanMemo(),
   };
 }

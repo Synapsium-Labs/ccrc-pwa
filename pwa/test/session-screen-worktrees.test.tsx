@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import type { FleetSession } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
 import { CommandLayer } from '../src/command/CommandLayer';
+import { setSectionFolded } from '../src/inspector/sectionFold';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { createSessionStore, type SessionStore } from '../src/stores/session';
 import { createFleetStore, type FleetStore } from '../src/stores/fleet';
@@ -42,8 +43,10 @@ const coord = (over: Partial<FleetSession> = {}): FleetSession =>
 const worker = fleetSession({ id: 'worker-a', project: 'project-a', workspace: 'worker-a', workdir: '/work/project-a/.ws/worker-a', name: 'worker-a' });
 
 /** The screen of session `id` over `sessions` and a frame of `leases`, its overview card open: since the session overview
- *  card's wave D the details (the worktrees among them) are the card's, drawn in full, on a phone in its sheet. */
+ *  card's wave D the details are the card's, on a phone in its sheet, and since desktop polish wave 231 the worktrees are its
+ *  Worktrees section's (spec §2.8), opened here (it is folded by default). */
 const openScreen = (id: string, sessions: FleetSession[], leases: ReturnType<typeof lease>[]): void => {
+  setSectionFolded('worktrees', false);
   const fleet = makeFleet();
   act(() => { fleet.setState({ sessions, delegation: frame({ leases }) }); });
   render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={id} store={makeStore(id)} fleet={fleet} /></>);
@@ -55,8 +58,8 @@ const openScreen = (id: string, sessions: FleetSession[], leases: ReturnType<typ
 /** A worktree whose path ends in its admin record, as Claude Code names them (a row says its path, H3, D-8875). */
 const tree = (over: Parameters<typeof lease>[0] & { adminRecord: string }): ReturnType<typeof lease> =>
   lease({ canonicalPath: `/work/project-a/.claude/worktrees/${over.adminRecord}`, ...over });
-const section = (): HTMLElement | null => document.querySelector<HTMLElement>('.sess-worktrees');
-const rows = (): string[] => [...document.querySelectorAll('.sess-worktrees .proj-work')].map((r) => r.textContent ?? '');
+const section = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-section="worktrees"]');
+const rows = (): string[] => [...document.querySelectorAll('.sess-worktrees .sess-worktree')].map((r) => r.textContent ?? '');
 
 describe('the session page lists the worktrees the session holds (D-8782)', () => {
   it('SW-S1: the coordinator\'s page lists its worktree with the three controls, and another session\'s worktree is not on it', () => {

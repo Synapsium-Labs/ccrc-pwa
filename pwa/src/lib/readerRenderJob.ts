@@ -37,6 +37,12 @@
 // the parse runs here, never on the main thread); its `result.html` is the print mode's html. A parse that throws answers `threw`
 // as any throw does. A refusal or a render that did not render answers as for any job, with no tree. A job without `print` (only
 // `true` counts) is answered exactly as before, with no `printTree` key; a job with both flags is a `blocks` job.
+//
+// A job with `headings: true` (and no `blocks`; section comments SC4.1) runs the same pre-scan, then the library's `render` under the
+// page's own caps (`DOCS_RENDER_GATE_BYTES`, `READER_HTML_MAX_BYTES`, so its heading ids are the ids the frame shows) with no
+// highlighting (an id does not depend on it), parses the html and answers `headings`: `renderTree.ts#renderedHeadings`, and no html.
+// A refusal, a render that did not render and a throw answer as for any job; `print` and `reader` are ignored. A job without
+// `headings` (only `true` counts) is answered exactly as before and parses no html unless it is a print job.
 import { render, scanRefs, type FrontEntry, type Heading, type ScanRefsResult } from '@synapsium-labs/pinax-lib/render';
 import { prescanMarkdown } from './markdownGuard';
 import { DOCS_RENDER_GATE_BYTES } from './markdownLimits';
@@ -44,7 +50,7 @@ import type { ParseOutcome } from './markdownParse';
 import { printAllow, type PrintTree } from './printAllow';
 import { READER_BLOCKS_HTML_MAX_BYTES, READER_BLOCKS_MAX_BYTES, READER_HTML_MAX_BYTES } from './readerLimits';
 import { printReaderVocabulary } from './readerVocabulary';
-import { parseRendered, renderedBlocks, type MdBlock } from './renderTree';
+import { parseRendered, renderedBlocks, renderedHeadings, type MdBlock, type RenderedHeading } from './renderTree';
 import { answerTrackerMessage } from './trackerLinkJob';
 
 // The tracker job rides this chunk (see the header): the worker entry takes it from here.
@@ -57,6 +63,8 @@ export interface ReaderRenderJob {
   readonly src: string;
   /** Ask for the source's top-level blocks instead of the page (the Markdown parts' cutter). */
   readonly blocks?: true;
+  /** Ask for the document's headings with their source lines instead of the page (section comments SC4.1). Ignored with `blocks`. */
+  readonly headings?: true;
   /** Ask for the print tree beside the page (X2 P6.1 Step 1): the same render, then the allow-list. Ignored with `blocks`. */
   readonly print?: true;
   /** The item words (X2 P5.2) the reader's render lists `meta.items` for. Absent: the render lists none. Never given to a blocks read. */
@@ -88,6 +96,7 @@ export type ReaderRenderOutcome =
     }
   | Extract<ParseOutcome, { kind: 'refused' }>
   | { kind: 'blocks'; blocks: readonly MdBlock[] }
+  | { kind: 'headings'; headings: readonly RenderedHeading[] }
   | { kind: 'not-rendered'; why: 'over-limit' | 'output-over-limit' | 'failed' }
   | Extract<ParseOutcome, { kind: 'threw' | 'timeout' | 'worker-unavailable' | 'worker-failed' }>;
 
@@ -110,6 +119,13 @@ function blocksOutcome(src: string): ReaderRenderOutcome {
   return { kind: 'blocks', blocks: renderedBlocks(parseRendered(rendered.html), src) };
 }
 
+/** The outcome of a headings job for a source the pre-scan passed. May throw (the caller wraps it). */
+function headingsOutcome(src: string): ReaderRenderOutcome {
+  const rendered = render(src, { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES, highlight: false });
+  if (rendered.outcome !== 'rendered') return { kind: 'not-rendered', why: rendered.outcome };
+  return { kind: 'headings', headings: renderedHeadings(parseRendered(rendered.html), src) };
+}
+
 /** The item words of a job's `reader`, or undefined: only a plain object holding two arrays of strings counts, and only those two
  *  lists are read from it (the library judges the words themselves). */
 function readerWords(x: unknown): ReaderRenderJob['reader'] {
@@ -121,10 +137,11 @@ function readerWords(x: unknown): ReaderRenderJob['reader'] {
 
 /** The outcome for one source. May throw (the caller wraps it). `print`: on a `rendered` answer, also the print tree of the
  *  same render's html (the allow-list over the parsed output); a `blocks` job ignores it. */
-function renderOutcome(src: string, blocks: boolean, print: boolean, reader?: ReaderRenderJob['reader']): ReaderRenderOutcome {
+function renderOutcome(src: string, blocks: boolean, headings: boolean, print: boolean, reader?: ReaderRenderJob['reader']): ReaderRenderOutcome {
   const scan = prescanMarkdown(src);
   if (!scan.ok) return { kind: 'refused', why: scan.why, line: scan.line, value: scan.value };
   if (blocks) return blocksOutcome(src);
+  if (headings) return headingsOutcome(src);
   // One options object: print mode's flag, words and rules (`printReaderVocabulary`) when `print`, and the item words beside them
   // when the job carries `reader`. The item words never replace print's words, and the retry drops only them.
   const base = print
@@ -164,12 +181,12 @@ function renderOutcome(src: string, blocks: boolean, print: boolean, reader?: Re
  *  import the worker entry. Never throws. */
 export function answerRenderJob(data: unknown, post: (reply: ReaderRenderReply) => void): void {
   if (typeof data !== 'object' || data === null) return;
-  const job = data as { readonly id?: unknown; readonly src?: unknown; readonly blocks?: unknown; readonly print?: unknown; readonly reader?: unknown };
+  const job = data as { readonly id?: unknown; readonly src?: unknown; readonly blocks?: unknown; readonly headings?: unknown; readonly print?: unknown; readonly reader?: unknown };
   const id = job.id;
   if (typeof id !== 'number' || !Number.isFinite(id)) return;
   let outcome: ReaderRenderOutcome;
   try {
-    outcome = typeof job.src === 'string' ? renderOutcome(job.src, job.blocks === true, job.print === true, readerWords(job.reader)) : { kind: 'threw', error: 'TypeError' };
+    outcome = typeof job.src === 'string' ? renderOutcome(job.src, job.blocks === true, job.headings === true, job.print === true, readerWords(job.reader)) : { kind: 'threw', error: 'TypeError' };
   } catch (e) {
     outcome = { kind: 'threw', error: errorName(e) };
   }

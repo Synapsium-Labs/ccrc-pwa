@@ -8,6 +8,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { Bus } from '../src/bus.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
+import { noticeSink } from '../src/notice.js';
 import { registerLedgerOperatorRoutes } from '../src/coord/ledgersRoutes.js';
 import type { LiveAskAnswer } from '../src/coord/ports.js';
 import type { WaitingView } from '../../shared/ledgers.js';
@@ -39,7 +40,7 @@ function rig(): Rig {
     registerSecret: () => 'unregistered', retireSecret: () => {},
     withAbandon: (async () => { throw new Error('no abandon hold in this rig'); }) as never, sendClose: ((reply: unknown) => reply) as never,
     authEnabled: false, sessionAuth: () => ({ pass: true }) as never, mailToken: () => null,
-    liveAsk: (child) => live.get(child) ?? { kind: 'read', key: null },
+    liveAsk: (child) => live.get(child) ?? { kind: 'read', key: null }, notice: noticeSink({ coord }),
   });
   const runA = (coord.openRun({ program: 'prog-a', title: 'PROG-A', project: 'project-a', wave: 1, waveOf: null, claimedBy: 'lane-a' }) as { id: number }).id;
   return { app, coord, live, waiting: () => waiting, runA };

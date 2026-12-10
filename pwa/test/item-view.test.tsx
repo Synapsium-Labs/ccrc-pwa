@@ -14,7 +14,7 @@ import { MIN, NOW, itemView } from './ledgersFixture';
 import { READINESS_ITEM_TEXT } from '../../shared/overlord-readiness';
 import { OVERLORD_ITEM_PROGRAMME } from '../../shared/overlord-sequence';
 import { FACT_WORDS } from '../src/overlord/overlordSettingsWords';
-import { EARLIER_HISTORY_WORD } from '../src/ledgers/ledgerWords';
+import { EARLIER_HISTORY_WORD, itemPath } from '../src/ledgers/ledgerWords';
 
 afterEach(cleanup);
 
@@ -651,6 +651,13 @@ describe('item references and a closed item (D-8194)', () => {
       ['item #12', '/waiting/12'], ['item 12', '/waiting/12'], ['items 13', '/waiting/13'], ['40', '/waiting/40'], ['item #12', '/waiting/12'],
     ]);
     expect(screen.getByText(/not item 99\./)).toBeTruthy();
+  });
+
+  it('a summary line "Put back from item 42" renders item 42 as a link to its page (review fix round 1, F5)', () => {
+    show(itemView({ id: 5, how: ['TEAMB: migrated; migration 3, 0 moved since by hand, 1 left, 0 skipped; Put back from item 42'] }),
+      { itemHref: (id) => itemPath(id) });
+    const link = screen.getByRole('link', { name: 'item 42' });
+    expect(link.getAttribute('href')).toBe(itemPath(42));
   });
 
   it('without an itemHref no number is a link', () => {

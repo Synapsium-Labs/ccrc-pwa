@@ -259,13 +259,13 @@ describe('an OpenRouter lane card at every width and skin (D-8023 (13))', () => 
         expect(card('lane-q').source).toBe('credit low · $62.25 of $1250.50 left');
         expect(card('lane-q').wrong).toBe("lane-q's OpenRouter key has $62.25 of $1250.50 left.");
         expect(card('lane-q').effect).toBe('When it hits zero, requests on it fail.');
-        expect(card('lane-q').commands).toEqual(['ccrc account credential --id lane-q --credential - < /path/to/credential-file']);
+        expect(card('lane-q').commands).toEqual(['overlord account credential --id lane-q --credential - < /path/to/credential-file']);
         // Credit used up.
         expect([card('lane-r').state, card('lane-r').word]).toEqual(['rate-limited', 'Rate-limited']);
         expect(card('lane-r').source).toBe('credit used up · $0.00 of $20 left');
         expect(card('lane-r').wrong).toBe("lane-r's OpenRouter key has used up its credit.");
         expect(card('lane-r').effect).toBe('No sessions are on it.');
-        expect(card('lane-r').commands).toEqual(['ccrc account disable --id lane-r']);
+        expect(card('lane-r').commands).toEqual(['overlord account disable --id lane-r']);
         // No limit: the same plain card, and no figure anywhere on it.
         expect([card('lane-s').state, card('lane-s').word, card('lane-s').source]).toEqual(['signed-in', 'Signed in', 'checked 2h ago']);
         expect(card('lane-s').text).not.toContain('$');

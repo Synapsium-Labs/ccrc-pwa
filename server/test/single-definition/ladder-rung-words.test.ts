@@ -8,12 +8,14 @@
 //     words; the writer validates against `RUNGS`), and `RUNG_MAP` is defined once. The rung cells moved into the act
 //     catalogue (`shared/overlord.ts`, W2 act catalogue A1), which is their one home.
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { SERVER_CAPS } from '../../../shared/api.js';
 import { RUNGS, RUNG_WORDS_NOT_YET_SHIPPED, rungNeeds } from '../../../shared/overlord-ladder.js';
-import { OVERLORD_ACT_KIND_LIST } from '../../../shared/overlord.js';
+import { NOT_AN_ASK_CODES, OVERLORD_ACT_KIND_LIST, STATED_CLASSES, notAnAskText, overlordClassText, statedClassText } from '../../../shared/overlord.js';
 import { ALL, ccrcRoot, rel } from './helpers.js';
+import { MANUAL_PATH } from '../manualText.js';
 
 const SPEC = path.join(ccrcRoot, 'docs/superpowers/specs/2026-11-09-overlord-design.md');
 
@@ -110,7 +112,7 @@ describe('one home for the rung words and the rung cells (F15)', () => {
 // map, a list of act kinds, a map from class words to covers, a group's ceiling values or the map of the five cell words.
 const CELL = String.raw`['"](?:allow|refuse|proposal|armed|by-grant)['"]`;
 const CELL_MAP = new RegExp(String.raw`\{\s*chat:\s*${CELL}\s*,\s*advise:\s*${CELL}\s*,\s*full:\s*${CELL}\s*,?\s*\}`);
-const CLASS_COVERS_MAP = /\bO[1-6]\s*:\s*\[\s*(?:\]|['"](?:grant|command|operator-request|stated-entry)['"])/;
+const CLASS_COVERS_MAP = /\bO[1-8]\s*:\s*\[\s*(?:\]|['"](?:grant|command|operator-request|stated-entry)['"])/;
 /** The catalogue's kinds that are not plain words, so a list of three of them is a list of act kinds. */
 const DISTINCT_KINDS = new Set<string>(OVERLORD_ACT_KIND_LIST.filter((k) => k.includes('-')));
 /** A group's ceiling spelled as values (Table 5): a per-programme number or null beside an all number, in either order (act rows
@@ -158,5 +160,82 @@ describe('one home for the act catalogue (W2 act catalogue A3)', () => {
   });
   it('no file spells a list of act kinds (the catalogue derives its list from its map)', () => {
     expect(ALL.filter((f) => hasKindList(code(f))).map(rel).sort()).toEqual([]);
+  });
+});
+
+// The closed list of what is and is not an ask has one home (collaboration spec 2026-12-01 §4.2, red case 8; plan
+// `2026-12-04-overlord-collab-ask-list.md` Task 1): the skill text, the decision procedure and the console point at
+// `shared/overlord.ts` and never copy its wording. Each not-an-ask text, and each class's text, O1 to O8 (review 4907 A6),
+// is searched in the tracked text of every root a copy could hide in, prose included (a skill file is prose). Whitespace is
+// folded, so a copy wrapped across lines is still found. The collaboration spec defines the list, so it is its source, not a
+// copy; it is named by its full path (review 4907 A4), so a copy in any other spec is found.
+const ASK_LIST_ROOTS = ['ccd', 'server/src', 'pwa/src', 'shared', 'docs'];
+const ASK_LIST_SOURCE = 'docs/superpowers/specs/2026-12-01-overlord-collaboration-design.md';
+const fold = (t: string): string => t.replace(/\s+/g, ' ');
+const ASK_LIST_TEXTS: readonly string[] = [...NOT_AN_ASK_CODES.map(notAnAskText), ...STATED_CLASSES.map(statedClassText)].map(fold);
+const askListFiles = (): string[] => {
+  const r = spawnSync('git', ['ls-files', '-z', '--', ...ASK_LIST_ROOTS], { cwd: ccrcRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`git ls-files failed: ${r.stderr}`);
+  return r.stdout.split('\0').filter((f) => f !== '' && f !== CATALOGUE_HOME && f !== ASK_LIST_SOURCE);
+};
+/** The list texts a file's text copies. */
+const askListCopies =(text: string): string[] => {
+  const t = fold(text);
+  return ASK_LIST_TEXTS.filter((n) => t.includes(n));
+};
+/** The copies that predate the list (review 4907 A6), each by file and text. O1 to O6 were D-8126's classes before this list
+ *  took them: the designs and plans that defined them, the coordinator's clause 21 (pinned verbatim) and the Overlord's
+ *  constitution (R1) still carry their words, and the delegated rulings spec cites two. MAY ONLY SHRINK: a new copy, in any
+ *  file or of any other text, reds the case below, and an entry whose copy has gone reds the control. */
+const ASK_LIST_KNOWN_COPIES: Readonly<Record<string, readonly string[]>> = {
+  'ccd/coordinator-skill/SKILL.md': ['O2', 'O3', 'O4'],
+  'ccd/lib/overlord-constitution.md': ['O2', 'O4'],
+  'docs/superpowers/plans/2026-11-09-coordinator-autonomy-default.md': ['O2', 'O4'],
+  'docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-catalogue.md': ['O2', 'O3', 'O4', 'O5', 'O6'],
+  'docs/superpowers/research/2026-11-10-overlord-model-check/round-three-accounts-privacy/REPORT.md': ['O5'],
+  'docs/superpowers/specs/2026-11-09-coordinator-autonomy-default-design.md': ['O2', 'O3', 'O4', 'O5', 'O6'],
+  'docs/superpowers/specs/2026-11-09-overlord-design.md': ['O2', 'O4', 'O5'],
+  'docs/superpowers/specs/2026-12-02-overlord-delegated-rulings-design.md': ['N8', 'O6'],
+  // Not a new copy: the README's "brought it to you" sentence, which the scan never read at the root, moved unchanged
+  // into the manual under docs/ (spec 2026-12-09-readme-rewrite-design.md §2.1).
+  [MANUAL_PATH]: ['O2', 'O6'],
+};
+const knownCopyText = (code: string): string =>
+  fold(NOT_AN_ASK_CODES.includes(code as never) ? notAnAskText(code as never) : statedClassText(code as never));
+
+describe('one home for the ask list (collaboration spec §4.2, red case 8)', () => {
+  it('CONTROL: the texts were read, the scan sees the skill file, and a copy in a skill-shaped string is found', () => {
+    expect(ASK_LIST_TEXTS).toHaveLength(NOT_AN_ASK_CODES.length + STATED_CLASSES.length);
+    // The stated none (D-9355) has its text in the list too, so no file may copy it either: one home.
+    expect(STATED_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8', 'none']);
+    expect(ASK_LIST_TEXTS).toContain(fold(statedClassText('none')));
+    for (const t of ASK_LIST_TEXTS) expect(t.length).toBeGreaterThan(10);
+    const files = askListFiles();
+    expect(files).toContain('ccd/coordinator-skill/SKILL.md');
+    expect(files).toContain('docs/superpowers/specs/2026-12-02-overlord-delegated-rulings-design.md');
+    expect(files).not.toContain(CATALOGUE_HOME);
+    expect(files).not.toContain(ASK_LIST_SOURCE);
+    const skill = `25. Never ask the operator about\n${notAnAskText('N4').replace(/ /g, '\n  ')}; rule it yourself.`;
+    expect(askListCopies(skill)).toEqual([fold(notAnAskText('N4'))]);
+    expect(askListCopies('N4 is a case you rule yourself (shared/overlord.ts).')).toEqual([]);
+    // A class the first guard did not read (O2 to O6) is found too, in the console's words module as anywhere.
+    expect(askListCopies(`const O5_WORDS = '${overlordClassText('O5')}';`)).toEqual([fold(overlordClassText('O5'))]);
+  });
+  it('CONTROL: every known copy still stands, so the list only shrinks', () => {
+    for (const [f, codes] of Object.entries(ASK_LIST_KNOWN_COPIES)) {
+      const copies = askListCopies(readFileSync(path.join(ccrcRoot, f), 'utf8'));
+      for (const c of codes) expect(copies, `${f}: ${c}`).toContain(knownCopyText(c));
+    }
+  });
+  it('no tracked file outside shared/overlord.ts and the collaboration spec copies a list text, beyond the known copies', () => {
+    const out: string[] = [];
+    for (const f of askListFiles()) {
+      let text: string;
+      try { text = readFileSync(path.join(ccrcRoot, f), 'utf8'); } catch { continue; }
+      if (text.includes('\0')) continue;
+      const known = new Set((ASK_LIST_KNOWN_COPIES[f] ?? []).map(knownCopyText));
+      for (const c of askListCopies(text)) if (!known.has(c)) out.push(`${f}: ${c}`);
+    }
+    expect(out).toEqual([]);
   });
 });

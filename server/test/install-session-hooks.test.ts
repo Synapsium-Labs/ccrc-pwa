@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
+import { MANUAL_PATH } from './manualText.js';
 import { DEFAULT_TEST_ROSTER } from './helpers.js';
 import { seedAccountsSh } from './ccdWsHelpers.js';
 import { ACCOUNT_DENY_RULES, CHILD_DENY_RULES, childDenyRules } from '../../shared/api.js';
@@ -337,7 +338,7 @@ describe('every managed hook entry but SessionEnd\'s carries HOOK_TIMEOUT_S, a b
   });
 
   it("README's hook section states the managed timeout from HOOK_TIMEOUT_S, SessionEnd's exception and the spool append's one blocking open (W1-B2 task 33)", () => {
-    const readme = fs.readFileSync(path.resolve(__dirname, '../../README.md'), 'utf8').replace(/\s+/g, ' ');
+    const readme = fs.readFileSync(path.resolve(__dirname, '../..', MANUAL_PATH), 'utf8').replace(/\s+/g, ' ');
     expect(readme).toContain(`Every managed entry but \`SessionEnd\`'s carries \`"timeout": ${timeoutS()}\``);
     expect(readme).toContain("`SessionEnd`'s carries none, because Claude Code runs `SessionEnd` hooks under its own 1.5 s budget");
     expect(readme).toContain("a FIFO swapped in between that test and the append blocks the hook until Claude Code kills it at its entry's timeout");

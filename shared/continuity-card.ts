@@ -1,6 +1,7 @@
 import type { KeyFact, NoteKind } from './continuity.js';
 import type { FleetRole } from './fleetRoles.js';
 import type { ItemKind, ItemState, NeededBy, RatifiedByKind } from './ledgers.js';
+import type { WorkStatePhase } from './work-state.js';
 
 /** The card's vocabulary (Overlord design spec §3.3.3, C38; §3.3.9, C50 to C52; the spec is
  *  `docs/superpowers/specs/2026-11-09-overlord-design.md`). Ring L0, context K: pure vocabulary, type-only imports of
@@ -14,10 +15,12 @@ import type { ItemKind, ItemState, NeededBy, RatifiedByKind } from './ledgers.js
 
 /** The renderer each role's card is drawn by, one per `FLEET_ROLES` row's `cardRenderer` column. `auditor` and
  *  `replay` take `plain` (C51). `overlord` draws the Overlord's W1 card (`overlord-v1`): its unsettled messages, its timers,
- *  its notes and its checkpoint. */
-export type CardRenderer = 'overlord' | 'coordinator' | 'worker' | 'reviewer' | 'plain';
+ *  its notes and its checkpoint. `none` is the null card (spec §3.9 C89; W2r PR 2, plan question 5): the research body's,
+ *  which renders no section, so its start carries nothing of the fleet. The word is `none`, never `null`, so a jq or JSON
+ *  reader never takes it for an absent value. */
+export type CardRenderer = 'overlord' | 'coordinator' | 'worker' | 'reviewer' | 'plain' | 'none';
 const CARD_RENDERER_MAP: Readonly<Record<CardRenderer, true>> = {
-  overlord: true, coordinator: true, worker: true, reviewer: true, plain: true,
+  overlord: true, coordinator: true, worker: true, reviewer: true, plain: true, none: true,
 };
 export const CARD_RENDERERS = Object.keys(CARD_RENDERER_MAP) as readonly CardRenderer[];
 
@@ -206,7 +209,36 @@ export interface CardFacts {
    *  card-messages-field-is-optional). The card's one reader of it is `card.ts#messagesFactOf`, which reads an absent field
    *  as unmeasured, never as no messages. */
   readonly messages?: Fact<readonly CardMessage[]>;
+  /** The name the operator saved for the character in force (delegated rulings PR 1), or `name: null` when none is saved.
+   *  Present on the Overlord's card only, as `messages` is, so no other card's snapshot JSON or id moves; its one reader is
+   *  `card.ts#characterNameFactOf`, which reads an absent field as no name saved. Never a rolled or default name. */
+  readonly characterName?: Fact<CardCharacterName>;
+  /** The session's work state (collaboration section 3), present only while the work-state Shadow lanes row is Live and the
+   *  state is worth printing (not empty, not `done`, its run not closed); read or unmeasured. ABSENT otherwise, so no card of a
+   *  shadow row, an empty or finished state keeps anything but main's snapshot JSON and id (slug
+   *  card-work-state-field-is-optional). Its one reader is `cardWorkStateOf`: an absent field is "no section", never unmeasured. */
+  readonly workState?: Fact<CardWorkState>;
 }
+
+/** The part of a work-state fold the card draws: no times, so one state is one snapshot. Every text in it is untrusted. */
+export interface CardWorkState {
+  readonly goal: string | null;
+  readonly phase: WorkStatePhase | null;
+  readonly reason: string | null;
+  readonly tried: readonly { readonly what: string; readonly why: string }[];
+  readonly artifacts: readonly { readonly label: string; readonly ref: string }[];
+  /** Stored entries the reader could not read: said on the card, never folded into "nothing there". */
+  readonly unreadable: number;
+}
+
+/** The one reader of the optional `workState` fact: an absent field is no section (null), as `characterNameFactOf` reads an
+ *  absent name. A read that FAILED is the gatherer's `unmeasured` fact, kept apart from this absence. */
+export function cardWorkStateOf(f: CardFacts): Fact<CardWorkState> | null {
+  return f.workState ?? null;
+}
+
+/** The Overlord's saved character name, read from the face door's rows (`CoordStore.faceNames`). */
+export interface CardCharacterName { readonly name: string | null }
 
 /** THE ANCHOR (C38; plan `w1a-anchor.md`): the card's short part, which the session hook prints in its first slot at a
  *  start, and once after an automatic compaction that brought no start. Its ceilings, counted in UTF-8 BYTES, so the text

@@ -42,22 +42,40 @@ export const MIGRATION_BODY_TEXT = {
  *  waiting, the replaced levels closed with no ticket placed under them (review 2918 F2), and after a put back the issues moved
  *  since and the milestones left under the canceled project. */
 export const REPORT_LISTS = [
+  { key: 'failure', title: 'The migration could not build' }, { key: 'failed', title: 'Failed' }, { key: 'rateLimited', title: 'Rate limited' },
   { key: 'skipped', title: 'Skipped as changed' }, { key: 'taken', title: 'Taken by the Linear owner' }, { key: 'waiting', title: 'Still waiting' },
   { key: 'unrelated', title: 'Closed with no ticket placed under them' },
-  { key: 'movedSince', title: 'Moved since' }, { key: 'milestonesLeft', title: 'Milestones left' },
+  { key: 'reopened', title: 'Reopened after closing' }, { key: 'unknown', title: 'Not known after re-reading' },
+  { key: 'movedSince', title: 'Moved since' }, { key: 'putBackFailed', title: 'Put back failed' }, { key: 'milestonesLeft', title: 'Milestones left' },
 ] as const;
+/** The sentence of the rate-limit line: the executor met Linear's limit, so some writes came later than they would have. */
+export const RATE_LIMITED_WORDS = "Linear's rate limit was met during this migration, so some writes came later than planned.";
 /** Why a waiting issue waits, as the report says it (review 2892 F3). */
 export const WAITING_WHY_WORDS: Readonly<Record<MigrationWaitingWhy, string>> = {
   'live-programme': 'its programme is mid-wave; it moves at the wave boundary',
   'epic-not-in-linear': 'its epic is not in Linear yet',
   'upkeep-not-in-linear': 'the project\'s Upkeep epic is not in Linear yet',
+  'write-uncertain': 'a write\'s outcome is not known yet; ccrc reads it again before sending more',
+  'no-state': 'the team has no workflow state of that type',
   'placed-ticket-not-applied': 'a ticket under it is still to be placed, or placed and not settled yet; it closes related to the first one placed, or with no relation if none is placed (each skipped, or taken by the Linear owner)',
 };
-export const reportLists = (r: NonNullable<MigrationView['report']> | null | undefined): { key: (typeof REPORT_LISTS)[number]['key']; title: string; items: string[] }[] =>
-  r === null || r === undefined ? [] : REPORT_LISTS.map((l) => ({
-    key: l.key, title: l.title,
-    items: l.key === 'waiting' ? r.waiting.map((id) => { const why = r.waitingWhy?.[id]; return why === undefined ? id : `${id}: ${WAITING_WHY_WORDS[why]}`; }) : r[l.key] ?? [],
-  })).filter((l) => l.items.length > 0);
+type Report = NonNullable<MigrationView['report']>;
+const reread = (r: Report, which: 'reopened' | 'unknown'): string[] =>
+  Object.entries(r.reread ?? {}).filter(([, v]) => v === which).map(([id]) => id).sort();
+/** Each list's items, one row per key (a new key is a compile error until it has its reader). */
+const REPORT_ITEMS: Readonly<Record<(typeof REPORT_LISTS)[number]['key'], (r: Report) => string[]>> = {
+  failure: (r) => (r.failure === undefined ? [] : [`${r.failure.object}: ${r.failure.word}`]),
+  failed: (r) => (r.failed ?? []).map((f) => `${f.identifier}: ${f.word}`),
+  rateLimited: (r) => (r.rateLimited === true ? [RATE_LIMITED_WORDS] : []),
+  skipped: (r) => r.skipped, taken: (r) => r.taken ?? [],
+  waiting: (r) => r.waiting.map((id) => { const why = r.waitingWhy?.[id]; return why === undefined ? id : `${id}: ${WAITING_WHY_WORDS[why]}`; }),
+  unrelated: (r) => r.unrelated ?? [],
+  reopened: (r) => reread(r, 'reopened'), unknown: (r) => reread(r, 'unknown'),
+  movedSince: (r) => r.movedSince, putBackFailed: (r) => (r.putBackFailed ?? []).map((f) => `${f.identifier}: ${f.word}`),
+  milestonesLeft: (r) => r.milestonesLeft,
+};
+export const reportLists = (r: Report | null | undefined): { key: (typeof REPORT_LISTS)[number]['key']; title: string; items: string[] }[] =>
+  r === null || r === undefined ? [] : REPORT_LISTS.map((l) => ({ key: l.key, title: l.title, items: REPORT_ITEMS[l.key](r) })).filter((l) => l.items.length > 0);
 
 export const nameConsequence = (project: string, id: string): string => `${id} becomes the Linear owner of ${project}.`;
 

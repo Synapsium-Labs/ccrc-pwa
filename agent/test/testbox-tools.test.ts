@@ -556,7 +556,10 @@ describe('tools-sync on a fixture box laid out as TB7\'s bootstrap leaves it (D-
     const [ranUnder, argv] = v[0]!.split('\t');
     expect(ranUnder).toBe(BOOT_NODE);
     expect(argv).toContain(`${path.join(b.tools, 'release', 'installed', 'ccd')}/../deploy/verify-provenance.mjs`);
-    expect(argv).toMatch(new RegExp(`--blob \\S+/ccrc-${reEscape(NEW_TAG)}\\.tar\\.gz --bundle \\S+\\.sigstore\\.json --tag ${reEscape(NEW_TAG)} --owner \\S+ --repo \\S+$`));
+    expect(argv).toMatch(new RegExp(`--blob \\S+/ccrc-${reEscape(NEW_TAG)}\\.tar\\.gz --bundle \\S+\\.sigstore\\.json --tag ${reEscape(NEW_TAG)} --owner \\S+ --repo \\S+ --also-owner \\S+ --also-repo \\S+$`));
+    // Overlord wave 308: the repository's other name rides beside the source,
+    // so a release signed under either name verifies across the rename.
+    expect(argv).not.toMatch(/--also-repo (\S+) .*--also-repo/);
     expect(argv).not.toContain('allow-unsigned');
     expect(builtSha(b)).toBe('a'.repeat(40));
     // 2. node, with the root-owned npmrc's three lines (spec §2.2).

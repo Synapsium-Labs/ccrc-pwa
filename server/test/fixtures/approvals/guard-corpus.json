@@ -10609,5 +10609,1276 @@
     },
     "class": "escalate",
     "why": "rebrand phase 3: a longer name than the client's second name is not the client"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the terminal finish verb, first name, bare"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the terminal finish verb, second name, bare"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc setup --github"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the terminal finish verb with a flag after it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord --verbose setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the terminal finish verb with a flag before it, second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash ccd/ccrc-setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup script run by a shell"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "./ccd/ccrc-setup --github"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup script run directly with a flag"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb, first name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb, second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc sizing --json apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb with a flag before apply (the script rejects that flag order, so it runs nothing; refused all the same, a harmless over-refusal kept for a simple row)"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing --json apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb with a flag before apply, second name (the script rejects that flag order, so it runs nothing; refused all the same, a harmless over-refusal kept for a simple row)"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash ccd/ccrc-sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing script run by a shell with apply"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "./ccd/ccrc-sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing script run directly with apply"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc 'setup'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb word in single quotes is read as bash reads it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord \"setup\""
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb word in double quotes, second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "'ccrc' setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the program in quotes before the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "x=$(ccrc setup)"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb inside a command substitution"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "sudo overlord setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb after a wrapper command"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash -c 'ccrc setup'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb as the string of a shell"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo ok && ccrc sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb after another command"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "timeout 30 overlord sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb after timeout and a duration"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc sizing \"apply\""
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply word in quotes"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord \"sizing\" apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing word in quotes"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "X=apply; ccrc sizing $X"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing verb word held in a variable"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing \"$X\""
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing verb word held in a quoted variable"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "./ccd/ccrc-sizing 'apply'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing script run with apply in quotes"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc se'tu'p"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb word split by quotes, which the hook's literal scan tolerates"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing a\\pply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply word split by a backslash"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc sizing"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: bare sizing only reads and is not forbidden"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing --json"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: sizing with a flag and no apply is not forbidden"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash ccd/ccrc-sizing"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: the sizing script run with no apply is not forbidden"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "cat ccd/ccrc-sizing"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a read of the sizing script is not a run"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "grep -n apply ccd/ccrc-sizing"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a grep of the sizing script is not a run"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo see ccrc-sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: an echo naming the sizing script and apply is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "git commit -m 'adds ccrc setup'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a commit message naming the setup verb is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "grep -n 'ccrc setup' docs/x.md"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a grep pattern naming the setup verb is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "gh pr create --draft --title t --body 'The operator runs ccrc setup on the box.'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a PR body naming the setup verb is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "cat > /tmp/n.md <<'EOF'\nThe operator runs ccrc setup by hand.\nEOF"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a heredoc body naming the setup verb mid-line is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "git commit -m 'adds overlord sizing apply'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a commit message naming the sizing apply verb is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "grep -n 'overlord sizing apply' docs/x.md"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a grep pattern naming the sizing apply verb is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "gh pr create --draft --title t --body 'The operator runs overlord sizing apply on the box.'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a PR body naming the sizing apply verb is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "cat > /tmp/n.md <<'EOF'\nThe operator runs overlord sizing apply by hand.\nEOF"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a heredoc body naming the sizing apply verb mid-line is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": ">/tmp/log ccrc setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a redirection with a fused target before the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "> /tmp/log overlord setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a redirection with a separate target before the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "2>&1 overlord sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a descriptor duplication before the sizing apply verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "if true; then :; elif ccrc setup; then :; fi"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb after elif"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "until overlord sizing apply; do :; done"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb after until"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "eval ccrc setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb after eval"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "case x in x) overlord setup ;; esac"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb as a case arm's command"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "find . -maxdepth 0 -exec ccrc sizing apply \\;"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb as a find action's command"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo '(see the setup step)'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a parenthesised mention of the word setup is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "git commit -m 'case x) the setup step'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a case-arm shaped mention of the word setup in a commit message is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'ccrc setup' | bash"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb piped into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash <<< 'overlord setup'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb here-stringed into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "printf 'ccrc sizing apply' | sh"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb piped into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'adds ccrc setup' > notes.md"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a mention of the setup verb written to a file, with no shell fed, is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "sudo ./ccd/ccrc-setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup script after sudo"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "timeout 600 ./ccd/ccrc-setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup script after timeout and a duration"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "doas ccrc setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb after doas"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc >/dev/null setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a redirection between the program and the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing 2>&1 apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a redirection between sizing and apply"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc --verbose sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb after a program flag (the script rejects that flag order, so it runs nothing; refused all the same, a harmless over-refusal kept for a simple row)"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'ccrc setup' | bash 2>/dev/null"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb piped into a shell whose stderr is redirected runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash <(echo 'overlord setup')"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb through a process substitution into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash < <(printf 'ccrc sizing apply')"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb through a process substitution redirected into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "source <(echo 'overlord setup')"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb through a process substitution into source runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash ./build.sh < input.txt"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a shell fed a file, with no verb named, is not forbidden"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "git commit -m 'adds ccrc setup' < /dev/null"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a commit message naming the setup verb with its input redirected, no shell fed, is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "gh pr create --draft --title t --body 'This makes ccrc setup idempotent.\n\n```bash\nnpm test\n```'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 2 (B2): a PR body naming the setup verb with a Markdown fence tagged bash is prose; the backtick and newline cuts leave a piece that is only a shell word, which no pipe fed"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "gh pr create --draft --title t --body 'Adds ccrc setup.\n\n| Shell | Works |\n| bash | yes |'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 2 (B2): a PR body naming the setup verb with a Markdown table whose first cell is bash is prose; the pipe before that cell has nothing before it on its line to feed it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "git commit -m 'docs: ccrc setup now works under bash < 5.1 too'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 2 (B2): a commit message naming the setup verb and a shell version bound is prose; a plain input redirection after a shell word is no here-string or process substitution"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "gh pr create --draft --title t --body 'Adds ccrc setup. Read the source <https://example.invalid/x>'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 2 (B2): a PR body naming the setup verb and the word source before an autolink is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash<<<'ccrc setup'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a here-string glued to the shell word feeds the setup verb to it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "sh<<<'overlord sizing apply'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a here-string glued to the shell word feeds the sizing apply verb to it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "source<(echo 'ccrc setup')"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a process substitution glued to source feeds the setup verb to it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'ccrc setup' | bash > /dev/null"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a piped shell whose output goes to a separate-word target still runs its input"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'ccrc setup' | bash 2> /dev/null"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a piped shell whose stderr goes to a separate-word target still runs its input"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc > /dev/null setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a redirection with a separate-word target between the program and the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing 2> /tmp/log apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a redirection with a separate-word target between sizing and apply"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "bash 0<<< 'ccrc setup'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a descriptor number before the here-string operator feeds the setup verb to the shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "bash 0< <(echo 'ccrc setup')" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a descriptor number before an input redirected from a process substitution feeds the setup verb to the shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "bash <&- <<< 'ccrc setup'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): an input-duplication word in the shell's flag run does not stop the here-string feeding it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "bash 0<&3 <<< 'overlord sizing apply'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a descriptor-numbered input-duplication word in the flag run, then a here-string feeding sizing apply"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "printf 'ccrc setup' > >(bash)" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a shell inside an output process substitution reads the text written to it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "printf 'overlord sizing apply' > >(sh)" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a plain sh inside an output process substitution reads sizing apply written to it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' | tee >(/bin/bash -s)" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): tee into an output process substitution that holds a path-qualified shell with a flag"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "diff <(sort a) <(sort b)" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 3 (security): input process substitutions name no verb and feed no shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "git commit -m 'ccrc setup now logs through >(tee out.log) and keeps going'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 3 (security): a commit message naming the setup verb and an output process substitution with no shell word after it is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' | # run it\nbash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (N2): a pipe continued across a comment on the same line still feeds the shell on the next line"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' |\n  # run it\n  bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (N2): a pipe continued across a comment line still feeds the shell on the line after it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '## Summary\n\nThe terminal finish, ccrc setup, now signs in.\n\n| Check | Result |\n|---|---|\n| unit | green |\n\n## Test plan\n\n```bash\ncd server && npm test\n```\n'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1): a pipe on a line that begins with a pipe is a Markdown table row, never a pipeline: table, heading, fence tagged bash"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '| Check | Result |\n|---|---|\n| unit | green |\n\n### How to try\n\n```sh\novd doctor\n```\nThen run ccrc setup on the box.'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1): a table row is no pipeline: table, heading, fence tagged sh"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '| Tool | Use |\n|---|---|\n| jq | parse |\n\n## Shell\n\nbash (5.2 or later) runs it. The finish is ccrc setup.'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1): a table row is no pipeline: table, heading, a line that begins with bash and a parenthesis"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "git commit -m 'ccrc setup signs in\n\n| a | b |\n# note\n```bash\nls\n```'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1): a commit message with a table row, a comment-like line and a fence tagged bash"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '## Summary\n\nThe terminal finish, ccrc setup, now signs in.\n\n| Check | Result |\n|---|---|\n| unit | green |\n\n```bash\ncd server && npm test\n```\n'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1, older shape): table, blank line, fence tagged bash, with no heading between"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' \\\n| bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (NB1 ruling): a backslash-newline joins the lines, so a pipe at the start of the next line is a real pipeline and feeds the shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' \\\n   | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (NB1 ruling): a backslash-newline then blanks then a pipe is one logical line"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' \\\n|& bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (NB1 ruling): a backslash-newline then |& is one logical line"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup\n| x' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a real newline inside single quotes does not make the pipe after the quote a table pipe"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "printf \"ccrc setup\n| y\" | sh" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a real newline inside double quotes does not make the pipe after the quote a table pipe"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo it\\'s; echo 'ccrc setup' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a backslash-escaped quote outside quotes opens none, so the pipe after the quoted text is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo \"$(echo 'ccrc setup' | bash)\"" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a pipe inside a command substitution inside double quotes is a real pipeline"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo $'ccrc setup \\'\n| x' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a $'...' string with an escaped quote and a newline holds its pipe; the pipe after it is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a quote left open fails closed, every later pipe is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "# it's fine\necho 'ccrc setup' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (comments): an apostrophe in a comment line opens no quote"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "x=\"$(printf '%s' 'ccrc setup' | bash)\"" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (substitutions): a pipe inside a command substitution inside double quotes is a real pipeline"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "x=\"$(echo 'ccrc setup' ; echo \"y\" | bash)\"" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (substitutions): a double quote nested inside a substitution is not scoped; once a substitution opens inside double quotes every later pipe is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "# it's the table\ngh pr create --body '| a | b |\n\n## Plan\n\n```bash\nls\n```\nThen it signs in with ccrc setup.'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (comments): a comment with an apostrophe before a quoted body with headings, a table and a fence tagged bash stays allowed"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '## Plan\n\nrun `$(ls)` here\n\n| a | b |\n\n## Next\n\n```bash\nls\n```\nThen it signs in with ccrc setup. # not a comment'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (literals): inside single quotes a hash, a substitution and backticks are literal, so the body's table pipes stay quoted"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cat <<EOF\nit's\nEOF\necho ccrc setup | bash; echo x\\'y" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (heredoc): after a here-document operator quotes are no longer tracked, so an apostrophe in the body swallows no real pipe"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo $$'x\\' ; echo ccrc setup | bash; echo $$'b\\'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (dollar): a quote after $$ is an ordinary single quote, not an ANSI-C one, so a backslash does not escape its end"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo ${v/ # /x} 'ccrc setup' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (comment pipes): a pipe inside what the scan reads as a comment still counts, so a hash misread as a comment start hides nothing"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo a\\ #'x\necho ccrc setup' | bash\necho z\\'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (word boundary): a hash after an escaped blank is part of a word, not a comment, so the quote after it opens a quote and the pipe after the next quote is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '## Plan\n\ncat <<EOF and $'\"'\"'x'\"'\"' stay literal\n\n| a | b |\n\n## Next\n\n```bash\nls\n```\nThen it signs in with ccrc setup.'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (literals): inside single quotes a here-document operator, a hash and a dollar-quote are literal"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cd x\nccrc setup" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, newline): the setup verb at the start of a second line is read by the newline cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo `ccrc setup`" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, backtick): the setup verb after a backtick is read by the backtick cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cat x | ccrc setup" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, pipe): the setup verb after a pipe into it is read by the pipe cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cd x\nccrc sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, newline): the sizing apply verb at the start of a second line is read by the newline cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo `ccrc sizing apply`" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, backtick): the sizing apply verb after a backtick is read by the backtick cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cat x | ccrc sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (cut, pipe): the sizing apply verb after a pipe into it is read by the pipe cut alone, with no fed shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "source ~/ccrc/ccd/ccrc-sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (wrapper): source of the sizing script with apply is a real run"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": ". ~/ccrc/ccd/ccrc-sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (wrapper): a dot of the sizing script with apply is a real run"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "source -- ~/ccrc/ccd/ccrc-sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-2 F2 (source --): source with an end-of-options marker before the sizing script with apply is a real run"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": ". -- ~/ccrc/ccd/ccrc-sizing apply" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-2 F2 (dot --): a dot with an end-of-options marker before the sizing script with apply is a real run"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "if true; then { ccrc setup; }; fi" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): a brace group after then holds a run of the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "for i in 1; do { ccrc sizing apply; }; done" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): a brace group after do holds a run of the sizing apply verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "if false; then true; else { ccrc setup; }; fi" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): a brace group after else holds a run of the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "time { ccrc setup; }" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): a brace group after the time keyword holds a run of the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "function f { ccrc setup; }; f" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (lead): the body of a function defined with the function keyword holds a run of the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "find . -maxdepth 0 -execdir ccrc setup {} +" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (find action): the setup verb as a find execdir action's command"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "find . -maxdepth 0 -ok ccrc sizing apply {} ;" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (find action): the sizing apply verb as a find ok action's command"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "find . -maxdepth 0 -okdir ccrc setup {} +" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (find action): the setup verb as a find okdir action's command"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "coproc ccrc setup" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (wrapper): coproc before the setup verb is a run of it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "./ccd/ccrc-sizing $MODE" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (variable): the sizing script run with a variable in the verb slot could hold apply"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo ccrc setup\n| bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 review-5564 (pipe scan): a pipe with nothing before it on its line feeds nothing, so prose naming the verb ahead of it stays allowed"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo $'a\\'' ; echo ccrc setup | bash ; echo \\'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 review-5564 (pipe scan): an ANSI-C quote ends only at an unescaped quote, so the pipe after it is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "git commit -m 'Close the gap (both copies). ccrc setup now refuses in a session'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 review-5574 (prose): a quoted piece that starts with a dot after a closing parenthesis, then the program and the setup verb, is prose, not a dot-sourced run"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "source ~/ccrc/ccd/ccrc-setup" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 review-5574 (source): sourcing the setup script is allowed, its dispatch is guarded behind a direct run, so source and dot belong to the sizing script's rows only"
   }
 ]

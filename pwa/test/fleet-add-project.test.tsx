@@ -119,23 +119,24 @@ describe('the Add project door', () => {
     expect(screen.getByTestId('pool-epoch-lag')).toHaveTextContent('epoch 1 / observed never synced');
   });
 
-  it('is in the first-run panel too, beside Start a session, and only there', async () => {
+  it('is in the empty-fleet plain block, whose first-run read failed, and in the project list', async () => {
     vi.spyOn(api, 'projects').mockResolvedValue({ roots: [], projects: [] });
     mount([]);
-    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
+    // The empty block is drawn once the first-run read settles (it fails here, so the plain block), never before.
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
     fireEvent.click(door());
     await waitFor(() => expect(sheetOpen()).toBe(true));
   });
 
   it.each([
     ['the project list', [session()]],
-    ['the first-run panel', []],
+    ['the empty-fleet plain block (the first-run read fails)', []],
   ])('an add from %s posts the form, re-reads the projects, closes and toasts', async (_where, sessions) => {
     const toastText = projectAddedText('repo', 'github');
     const projects = vi.spyOn(api, 'projects').mockResolvedValue({ roots: [], projects: [] });
     const add = vi.spyOn(api, 'projectAdd').mockResolvedValue({ ok: true, name: 'repo', source: 'github' });
     mount(sessions);
-    fireEvent.click(door());
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_ADD_TEXT.open }));
     await waitFor(() => expect(sheetOpen()).toBe(true));
     const before = projects.mock.calls.length;
     fireEvent.change(screen.getByLabelText(PROJECT_ADD_TEXT.repo), { target: { value: 'example/repo' } });

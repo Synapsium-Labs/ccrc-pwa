@@ -14,6 +14,7 @@ import path from 'node:path';
 import { makeCcdHarness, ghContainedEnv, CCD, ccdSource, type CcdHarness } from './ccdWsHelpers.js';
 import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
+import { platformContrast } from './platformFixtures.js';
 import { committedDigest } from './sim/launchProfileSets.js';
 import { encodeKitRoute } from '../src/kit/kitRoute.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
@@ -601,16 +602,25 @@ describe('E. a lane\'s own CLAUDE.md rides by value, read only', () => {
 
   // F12 (review 4574): ONE bounded read. The check-time size test is fooled (a file that grew after the check); the copy's own
   // measurement still refuses, and leaves no copy and no temp file.
-  it('a lane file that grows past 256 KiB after the size check refuses home-instructions-unreadable and leaves no copy or temp file', () => {
+  // The stub fools only the check: `wc -c` reading the lane file on stdin answers 100; every other `wc` (the copy's, the
+  // header's) is real. How the stub knows its stdin is the lane file is a platform means, and nothing else differs: Linux
+  // reads the path behind /proc/self/fd/0; darwin has no /proc, so it compares stdin's device and inode with the lane
+  // file's, through BSD `stat`, which reads fd 0 when it is given no file. Without a working stub the honest check
+  // refuses before the copy, and the copy's own measurement goes untested.
+  const growsPastTheCheck = (fool: string) => (): void => {
     stage(k);
     laneMd(k, 'claude-a', Buffer.alloc(300000, 0x61));
-    // fools only the check: `wc -c` reading the lane file on stdin answers 100; every other `wc` (the copy's, the header's) is real
-    const fool = `wc() { local t; t=$(readlink /proc/self/fd/0 2>/dev/null); if [[ "$t" == "$HOME/.claude-a/CLAUDE.md" ]]; then echo 100; else command wc "$@"; fi; };`;
     expect(k.spawn(fool)).toEqual([]);
     expect(refusals(k)).toEqual([`kit-live-refused ${ID}: home-instructions-unreadable`]);
     expect(fs.existsSync(copyOf(k))).toBe(false);
     expect(fs.readdirSync(k.dir('.cc-sessions', 'kit', 'run')).filter((n) => n.startsWith(`.${ID}.`) || n.endsWith('.instructions.md'))).toEqual([]);
     expect(k.spawn()).toEqual([]);   // and without the stub the honest check refuses the same
+  };
+  platformContrast('a lane file that grows past 256 KiB after the size check refuses home-instructions-unreadable and leaves no copy or temp file', {
+    darwin: ['the stub knows its stdin by device and inode', growsPastTheCheck(
+      `wc() { local t f; t=$(stat -f %d:%i 2>/dev/null); f=$(stat -f %d:%i "$HOME/.claude-a/CLAUDE.md" 2>/dev/null); if [[ -n "$t" && "$t" == "$f" ]]; then echo 100; else command wc "$@"; fi; };`)],
+    linux: ['the stub knows its stdin by /proc/self/fd/0', growsPastTheCheck(
+      `wc() { local t; t=$(readlink /proc/self/fd/0 2>/dev/null); if [[ "$t" == "$HOME/.claude-a/CLAUDE.md" ]]; then echo 100; else command wc "$@"; fi; };`)],
   });
 
   it('exactly 256 KiB composes', () => {

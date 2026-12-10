@@ -10,7 +10,7 @@ import type {
   TailData,
   TailReset,
 } from '../../../shared/agent-protocol.js';
-import { UPDATE_OP_DETAIL_MAX, readReadyWitness } from '../../../shared/agent-protocol.js';
+import { UPDATE_OP_DETAIL_MAX, readReadyBoxNames, readReadyWitness } from '../../../shared/agent-protocol.js';
 import { parseBuildInfo } from '../../../shared/buildinfo.js';
 import { validCapWords } from '../../../shared/api.js';
 import type { Runner } from '../exec.js';
@@ -542,6 +542,9 @@ export class FleetClient {
     this.state.agentOps = readReadyOps(frame.ops);
     // THE SINGLE READER of `frame.authorityWitness` (Overlord W1 Task 6), reset on EVERY ready: a downgraded agent reads `absent`.
     this.state.authorityWitness = readReadyWitness(frame.authorityWitness);
+    // THE SINGLE READER of `frame.boxNames` (Overlord W2r PR 4), reset on EVERY ready: a downgraded agent reads `absent`. Read by
+    // the research facts alone; never logged.
+    this.state.boxNames = readReadyBoxNames(frame.boxNames);
     // THE SINGLE READER of `frame.host` (Overlord W1, the isolation word, §7.4), and the one place the link's peer is
     // measured, on the socket that delivered this ready. Both are reset on every ready, a re-sent one included, so a
     // reconnect to an older agent keeps nothing from before. Nothing here decides: `isolationWord` reads these facts.

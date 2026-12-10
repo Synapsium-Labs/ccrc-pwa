@@ -7,7 +7,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { ApiError, api } from '../src/lib/api';
 import { TimersSection } from '../src/session/TimersSection';
 import {
-  TIMERS_WORDS as W, TIMER_CANCEL_TEXT, cancelOutcome, readTimers, runTimerSections, timerBinding, timerDueLine, untilWords,
+  TIMERS_WORDS as W, TIMER_CANCEL_TEXT, cancelOutcome, pendingTimerCount, readTimers, runTimerSections, timerBinding, timerDueLine,
+  timersHaveSomethingToShow, timersPill, untilWords,
 } from '../src/session/timersWords';
 
 afterEach(() => {
@@ -120,6 +121,34 @@ describe('the words', () => {
     expect(runTimerSections({ sessionId: 'lane-a-project-a', claimedBy: 'lane-a-project-a' })).toHaveLength(1);
     expect(runTimerSections({ sessionId: null, claimedBy: null })).toEqual([]);
     expect(runTimerSections({})).toEqual([]);
+  });
+
+  it('has something to show unless the read is loading or lists nothing, and nothing is pending to say; a notice always shows', () => {
+    const listed = readTimers(answer([view()]));
+    const none = readTimers(answer([]));
+    expect(timersHaveSomethingToShow({ kind: 'loading' }, null)).toBe(false);
+    expect(timersHaveSomethingToShow(none, null)).toBe(false);
+    expect(timersHaveSomethingToShow(listed, null)).toBe(true);
+    expect(timersHaveSomethingToShow({ kind: 'unread' }, null)).toBe(true);
+    for (const read of [{ kind: 'loading' } as const, none, listed, { kind: 'unread' } as const]) {
+      expect(timersHaveSomethingToShow(read, 'a notice')).toBe(true);
+    }
+  });
+
+  it('counts the pending timers of a listed read, and counts nothing for a read in flight or unread', () => {
+    expect(pendingTimerCount(readTimers(answer([view({ id: 1 }), view({ id: 2 })])))).toBe(2);
+    expect(pendingTimerCount(readTimers(answer([])))).toBe(0);
+    expect(pendingTimerCount({ kind: 'loading' })).toBeNull();
+    expect(pendingTimerCount({ kind: 'unread' })).toBeNull();
+  });
+
+  // The card's pill (wave 241): a count only while one is pending, so a notice over an empty list never reads "Timers 0".
+  it('timersPill is the pending count while it is above zero, and no pill for none, a read in flight or an unread one', () => {
+    expect(timersPill(readTimers(answer([view({ id: 1 }), view({ id: 2 })])))).toBe(2);
+    expect(timersPill(readTimers(answer([view({ id: 1 })])))).toBe(1);
+    expect(timersPill(readTimers(answer([])))).toBeUndefined();
+    expect(timersPill({ kind: 'loading' })).toBeUndefined();
+    expect(timersPill({ kind: 'unread' })).toBeUndefined();
   });
 });
 

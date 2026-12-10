@@ -248,3 +248,16 @@ describe('overlordLanePortOf: beforeRenew, the write-set before a renewal (desig
     expect(r.log.filter((l) => l.startsWith('write-'))).toStrictEqual([]);
   });
 });
+
+describe('overlordLanePortOf: the doors\' first prompts (wave 357 fix B, fix round 1 F8d)', () => {
+  it('carries the doors\' record to the renewal acts as it is, with the generation the act asks about; absent, the port has none', async () => {
+    const { recordFirstPrompts } = await import('../src/coord/overlordStartSteps.js');
+    const rec = recordFirstPrompts({ deliver: async () => ({ kind: 'sent' }) }, () => NOW);
+    await rec.host.deliver(OLD, 'overlord-first-prompt');
+    const port = overlordLanePortOf({ ...rig().deps, prompted: rec.prompted });
+    expect(port.designationPrompted?.(OLD, 7)).toBe(true);
+    expect(port.designationPrompted?.(OLD, 8)).toBe(false);
+    expect(port.designationPrompted?.(NEW, 7)).toBe(false);
+    expect(overlordLanePortOf(rig().deps).designationPrompted).toBeUndefined();
+  });
+});

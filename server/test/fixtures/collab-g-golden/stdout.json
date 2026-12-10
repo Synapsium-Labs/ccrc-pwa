@@ -1,0 +1,24 @@
+{
+  "base": "f9c958b251",
+  "home": "<HOME>",
+  "outputs": {
+    "child: PreToolUse allowed": "",
+    "child: PreToolUse denied": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"ccrc: this Agent call names a Fable model. Fable runs only when the operator selects it (operator ruling 2026-10-24; D-6792): a coordinator, a worker, an agent or a script never picks it. Use opus, sonnet or haiku for the agent's model instead, and leave the choice of Fable to the operator.\"}}\n",
+    "child: PreToolUse denied, the third repeat (the loop report)": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"ccrc: this Agent call names a Fable model. Fable runs only when the operator selects it (operator ruling 2026-10-24; D-6792): a coordinator, a worker, an agent or a script never picks it. Use opus, sonnet or haiku for the agent's model instead, and leave the choice of Fable to the operator.\"}}\n",
+    "child: PostToolUse": "",
+    "child: Stop": "",
+    "child: SubagentStop": "",
+    "child: SessionStart compact": "",
+    "child: SessionStart resume": "",
+    "child: SessionStart clear": "",
+    "plain: PreToolUse allowed": "",
+    "plain: PreToolUse denied": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"ccrc: this Agent call names a Fable model. Fable runs only when the operator selects it (operator ruling 2026-10-24; D-6792): a coordinator, a worker, an agent or a script never picks it. Use opus, sonnet or haiku for the agent's model instead, and leave the choice of Fable to the operator.\"}}\n",
+    "plain: PreToolUse denied, the third repeat (the loop report)": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"ccrc: this Agent call names a Fable model. Fable runs only when the operator selects it (operator ruling 2026-10-24; D-6792): a coordinator, a worker, an agent or a script never picks it. Use opus, sonnet or haiku for the agent's model instead, and leave the choice of Fable to the operator.\"}}\n",
+    "plain: PostToolUse": "",
+    "plain: Stop": "",
+    "plain: SubagentStop": "",
+    "plain: SessionStart compact": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"ccrc-role: You are still this project's coordinator. If the `ccrc-coordinator` skill is not loaded in this context, load it now. Your children's questions and permission prompts come to you first; your own you work out from the programme's goals first; only operator-only decisions go to the operator.\"}}\n",
+    "plain: SessionStart resume": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"ccrc-role: You are still this project's coordinator. If the `ccrc-coordinator` skill is not loaded in this context, load it now. Your children's questions and permission prompts come to you first; your own you work out from the programme's goals first; only operator-only decisions go to the operator.\"}}\n",
+    "plain: SessionStart clear": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"ccrc-role: You are this project's coordinator from your first turn. Load the `ccrc-coordinator` skill now, before anything else, and act as it says. When your work belongs to a programme, read its goals and definition of done in its ledger (`docs/superpowers/programs/<slug>.md`) before you plan or ask. Your children's questions and permission prompts come to you first; your own you work out from the programme's goals first; only operator-only decisions go to the operator.\"}}\n"
+  }
+}

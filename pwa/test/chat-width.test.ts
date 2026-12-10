@@ -102,39 +102,103 @@ describe('the column and the chat prose measure, as tokens (D-8059)', () => {
   });
 });
 
-describe('the chat\'s rules at a desk (D-8059)', () => {
-  it('at ≥900, .chat-item .msg-assist\'s prose children read max-width: var(--chat-prose-cap)', () => {
+/** The rules of `text` outside every block: what holds at every width. */
+const topLevel = (text: string): { prelude: string; body: string }[] => {
+  const scan = stripComments(text);
+  let out = '';
+  let depth = 0;
+  let open = -1;
+  for (let i = 0; i < scan.length; i += 1) {
+    const c = scan[i];
+    if (c === '{') {
+      if (depth === 0) open = i;
+      depth += 1;
+    } else if (c === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        // Keep a top-level rule whole; drop an at-rule's block (an `@media`) with its prelude.
+        const start = Math.max(scan.lastIndexOf('}', open) + 1, scan.lastIndexOf(';', open) + 1);
+        if (!scan.slice(start, open).trim().startsWith('@')) out += `${scan.slice(start, i + 1)}\n`;
+      }
+    }
+  }
+  return rules(out);
+};
+
+// Desktop polish wave 228 (spec 2026-12-01 §3.1, R2-B): the transcript's prose reads at its own reading edge, at every
+// width, in both skins, where D-8059's rules read the skin's chat measure from 900 only. Wave 237 (D-9445) put the skin's
+// measure back from 900 for the assistant's prose alone (its case closes this block); below 900 and for the user's bubble
+// the reading edge holds.
+//   the edge left at the skin's measure, or moved back inside the ≥900 block ..... "at every width, .chat-item .msg-assist's prose …"
+//   the edge declared somewhere other than the transcript's row, or not 54ch ..... "the transcript declares its reading edge …"
+//   the bubble's desk cap left at the skin's measure .............................. "at ≥900, .msg-user and .msg-attach …"
+describe('the chat\'s rules: the reading edge (wave 228, after D-8059)', () => {
+  it('the transcript declares its reading edge once, 54ch, on .chat-item, outside every width block', () => {
+    const declared = rules(CHAT).filter((r) => declValue(r.body, '--chat-reading-edge') !== null);
+    expect(declared.map((r) => r.prelude)).toEqual(['.chat-item']);
+    expect(topLevel(CHAT).filter((r) => r.prelude === '.chat-item').map((r) => declValue(r.body, '--chat-reading-edge'))
+      .filter((v) => v !== null)).toEqual(['54ch']);
+  });
+
+  it('at every width, .chat-item .msg-assist\'s prose children read max-width: var(--chat-prose-cap)', () => {
     const list = proseMeasureList();
     expect(list, 'premise: the measure list read from prose.css').toEqual(['p', 'ul', 'ol', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'hr', '.callout']);
     const want = norm(`.chat-item .msg-assist > :is(${list.join(', ')})`);
-    const desk = mediaBlocks(CHAT).filter((b) => b.prelude === DESK);
-    const hits = desk.flatMap((b) => rules(b.body)).filter((r) => r.prelude === want).map((r) => declValue(r.body, 'max-width'));
+    const hits = topLevel(CHAT).filter((r) => r.prelude === want).map((r) => declValue(r.body, 'max-width'));
     expect(hits).toEqual([`var(${CAP})`]);
-    // Nowhere else: below 900 the shared measure holds (spec §2: nothing changes on a phone).
-    const everywhere = rules(CHAT).filter((r) => r.prelude === want);
-    expect(everywhere, 'the chat prose rule is written once, inside the ≥900 block').toHaveLength(1);
+    // Written once, so no width block narrows or widens it again.
+    expect(rules(CHAT).filter((r) => r.prelude === want), 'the chat prose rule is written once').toHaveLength(1);
   });
 
-  it('the chat measure is resolved once, on .msg-assist, as a registered length whose source is --measure-chat-prose', () => {
+  it('a paragraph holding an image keeps the column, as code does: it reads max-width: none, after the prose rule', () => {
+    // Fix round 1, A1: a markdown image is drawn inside a paragraph (`markdown.tsx`'s `ImageLink`), which the prose rule
+    // would cap at the reading edge. This rule outranks it (one more element in its selector) and comes after it.
+    const want = norm('.chat-item .msg-assist > p:has(> .msg-img-link, > .msg-img)');
+    const top = topLevel(CHAT);
+    const at = top.findIndex((r) => r.prelude === want);
+    expect(at, 'the image exemption is a top-level rule').toBeGreaterThanOrEqual(0);
+    expect(declValue(top[at]!.body, 'max-width')).toBe('none');
+    const prose = top.findIndex((r) => r.prelude === norm(`.chat-item .msg-assist > :is(${proseMeasureList().join(', ')})`));
+    expect(at, 'the exemption comes after the prose rule').toBeGreaterThan(prose);
+  });
+
+  it('the chat measure is resolved once, on .msg-assist, as a registered length whose source is the reading edge', () => {
     // Fix round 1, F3: `ch` resolves in each element's own font, so a heading capped in `ch` ran past the paragraphs.
     // A registered <length> computes to px where it is set, on `.msg-assist`, and its children inherit that one length.
     const registered = rules(CHAT).filter((r) => r.prelude === `@property ${CAP}`);
     expect(registered, `one @property ${CAP}`).toHaveLength(1);
     expect(declValue(registered[0]!.body, 'syntax')).toBe("'<length>'");
     expect(declValue(registered[0]!.body, 'inherits')).toBe('true');
-    const desk = mediaBlocks(CHAT).filter((b) => b.prelude === DESK);
-    const set = desk.flatMap((b) => rules(b.body)).filter((r) => r.prelude === '.chat-item .msg-assist').map((r) => declValue(r.body, CAP));
-    expect(set).toEqual(['var(--measure-chat-prose)']);
-    // Set nowhere else, so below 900 nothing reads it.
-    expect(rules(CHAT).filter((r) => declValue(r.body, CAP) !== null)).toHaveLength(1);
+    const set = topLevel(CHAT).filter((r) => r.prelude === '.chat-item .msg-assist').map((r) => declValue(r.body, CAP));
+    expect(set).toEqual(['var(--chat-reading-edge)']);
+    // Set twice, on `.msg-assist` alone: the reading edge at every width, the skin's measure at a desk (wave 237, below).
+    const setters = rules(CHAT).filter((r) => declValue(r.body, CAP) !== null);
+    expect(setters.map((r) => r.prelude)).toEqual(['.chat-item .msg-assist', '.chat-item .msg-assist']);
   });
 
-  it('at ≥900, .msg-user and .msg-attach read max-width: min(70%, var(--measure-chat-prose))', () => {
+  // Desktop polish wave 237 (D-9445): from 900 the assistant's prose reads the skin's chat measure again (D-8059's 90ch
+  // Refined, 100ch Instrument), yielding to the pane, where wave 228 held it at the reading edge at every width.
+  //   the desk override deleted, or moved out of the ≥900 block ................... "at ≥900, .msg-assist's cap is the skin's …"
+  //   the override pointed at a copied number, or at the bubble's edge ............ "at ≥900, .msg-assist's cap is the skin's …"
+  //   the skin role read anywhere else in the chat ................................ "at ≥900, .msg-assist's cap is the skin's …"
+  it('at ≥900, .msg-assist\'s cap is the skin\'s chat measure, var(--measure-chat-prose), in the one desk block', () => {
+    const hits = mediaBlocks(CHAT).filter((b) => b.prelude === DESK).flatMap((b) => rules(b.body))
+      .filter((r) => declValue(r.body, CAP) !== null);
+    expect(hits.map((r) => r.prelude)).toEqual(['.chat-item .msg-assist']);
+    expect(declValue(hits[0]!.body, CAP)).toBe('var(--measure-chat-prose)');
+    // The skin role is read once in the chat, there: the ledgers' item column still reads it too.
+    const scan = stripComments(CHAT);
+    expect(scan.match(/--measure-chat-prose/g)).toHaveLength(1);
+    // The desk setter comes after the top-level one, so at equal specificity it wins from 900.
+    expect(scan.indexOf('var(--measure-chat-prose)')).toBeGreaterThan(scan.indexOf('var(--chat-reading-edge);'));
+  });
+
+  it('at ≥900, .msg-user and .msg-attach read max-width: min(70%, var(--chat-reading-edge))', () => {
     const desk = mediaBlocks(CHAT).filter((b) => b.prelude === DESK);
     for (const sel of ['.msg-user', '.msg-attach']) {
       const values = desk.flatMap((b) => rules(b.body)).filter((r) => listed(r.prelude, sel))
         .map((r) => declValue(r.body, 'max-width')).filter((v) => v !== null);
-      expect(values, sel).toEqual(['min(70%,var(--measure-chat-prose))']);
+      expect(values, sel).toEqual(['min(70%,var(--chat-reading-edge))']);
     }
   });
 

@@ -13,6 +13,14 @@
 // for why the two-copy shape it replaces was a real cost, not a style
 // preference.
 //
+// The BOUND of a case that installs twice is not copied either: this file's
+// runner reports each install to `countInstallerRun` and those cases open
+// through `itInstalls(2)`, both from `ccrc-installFixture.ts`, which exports
+// them and registers no suite. One install in this fixture is about 9.8 s on
+// the test box (its closing doctor about 5.2 s of it), so a two-install case
+// sat at 19 to 20 s on the 20 s default and timed out under load; the family's
+// one formula gives it 45 s and fails it if its install count changes.
+//
 // HOME is a throwaway `mkTmp` directory in every test, exactly as in
 // `ccrc-install-*.test.ts`: this verb writes `~/.ccrc/*` and, as of this task,
 // `~/.ccrc/graphify-venv/` and `~/.ccrc/graphify.pin`. Nothing here may ever
@@ -21,7 +29,7 @@ import { describe, it, expect } from 'vitest';
 import { spawnSync, execFileSync } from 'node:child_process';
 import {
   copyFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync,
-  chmodSync, readdirSync, rmSync, symlinkSync, lstatSync, realpathSync, readlinkSync,
+  chmodSync, readdirSync, rmSync, renameSync, symlinkSync, lstatSync, realpathSync, readlinkSync,
 } from 'node:fs';
 import path, { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,8 +39,10 @@ import { ccrcContainedEnv } from './ccrcContainment.js';
 import { assertNoRealTool } from './containedTools.js';
 import { PKG_DESCRIPTION, installedSkillMd, skillMd } from './graphifySkillFixture.js';
 import { installFixtureTree, rsyncRecorder } from './installTreeFixture.js';
+import { countInstallerRun, itInstalls } from './ccrc-installFixture.js';
 import { itLinux } from './platformFixtures.js';
 import { scaled } from './timeScale.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -336,15 +346,25 @@ function replantDoctorStubs(home: string): void {
  *  `umask`/`from` options this file's tests never reach for). */
 function runInstall(home: string, args: string[] = ['install'],
   extraEnv: NodeJS.ProcessEnv = {},
-  opts: { omit?: string[]; stubs?: Record<string, string> } = {}): Result {
+  opts: { omit?: string[]; stubs?: Record<string, string>; manager?: boolean } = {}): Result {
   const env = { ...ccrcEnv(home, opts.omit ?? []), ...extraEnv };
   replantDoctorStubs(home);
+  if (opts.manager === true) {
+    // Wave 6: a box WITH a user manager. `_svc_have_user_manager` asks `systemctl --user show-environment`, which the base
+    // stub above refuses (exit 90); this front answers it and hands every other argv to the base stub.
+    const bin = join(home, '.local', 'bin');
+    renameSync(join(bin, 'systemctl'), join(bin, '.systemctl-base'));
+    writeFileSync(join(bin, 'systemctl'),
+      '#!/bin/sh\n[ "$1" = --user ] && [ "$2" = show-environment ] && { echo "HOME=$HOME"; exit 0; }\n'
+      + `exec "${bin}/.systemctl-base" "$@"\n`, { mode: 0o755 });
+  }
   for (const [name, body] of Object.entries(opts.stubs ?? {})) {
     writeFileSync(join(home, '.local', 'bin', name), body, { mode: 0o755 });
   }
   // Wave 9 R10d: on the FINAL env, as `ccrc-install-*.test.ts`'s runner does.
   assertNoRealTool(env, home);
   const ccrc = ccrcIn(treeRoot(home));
+  countInstallerRun(args);
   const r = spawnSync(BASH, [ccrc, ...args], { env, encoding: 'utf8' });
   return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
@@ -403,23 +423,76 @@ describe('ccrcEnv: containment (wave 9 R10d)', () => {
   });
 });
 
+/** Wave 6: the `systemd-run` of a box with a user manager — records every argv, starts nothing, answers 0. */
+const RUN_RECORDER = '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HOME/gfx-run-calls"\nexit 0\n';
+const runCalls = (home: string): string[] => {
+  const f = path.join(home, 'gfx-run-calls');
+  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
+};
+const MARKER = (home: string): string => path.join(home, '.ccrc', 'graphify-venv.building');
+const VALUES = (home: string): string => path.join(home, '.ccrc', 'graphify-venv.env');
+/** Fix round 2 (F1'): the `systemd-run` of a systemd 249 box (Ubuntu 22.04, on the install's floor). It refuses the name-only
+ *  `--setenv=NAME`, which only 250 and later understand, and reads the `-p EnvironmentFile=` it is given as the manager
+ *  would: it keeps a copy of the file and its mode. */
+const RUN_249 = [
+  '#!/bin/sh',
+  'printf \'%s\\n\' "$*" >> "$HOME/gfx-run-calls"',
+  'prev=',
+  'for a in "$@"; do',
+  '  case "$a" in --setenv=*=*) ;; --setenv=*) echo "Failed to parse environment assignment: $a" >&2; exit 1 ;; esac',
+  '  if [ "$prev" = -p ]; then case "$a" in EnvironmentFile=*) f="${a#EnvironmentFile=}"',
+  '    cp "$f" "$HOME/gfx-envfile" || exit 1; stat -c %a "$f" > "$HOME/gfx-envfile-mode" || exit 1 ;; esac; fi',
+  '  prev="$a"',
+  'done',
+  'exit 0',
+].join('\n') + '\n';
+/** How systemd reads an EnvironmentFile= (src/basic/env-file.c, `parse_env_file_internal`): a key, `=`, then single-quoted
+ *  (literal), double-quoted (`\` unescapes `"`, `\`, `` ` `` and `$`) and bare runs; a closing quote returns to the
+ *  pre-value state, so adjacent quoted runs join, and a bare run loses its trailing blanks. */
+const readEnvFile = (text: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  let s = 'preKey', key = '', val = '';
+  const push = (): void => { if (key !== '') out[key] = val; key = ''; val = ''; s = 'preKey'; };
+  for (const c of text + '\n') {
+    if (s === 'preKey') { if (c === '#' || c === ';') s = 'comment'; else if (!/\s/.test(c)) { key = c; s = 'key'; } }
+    else if (s === 'key') { if (c === '=') s = 'preValue'; else if (c === '\n') { key = ''; s = 'preKey'; } else key += c; }
+    else if (s === 'preValue') {
+      if (c === '\n') push(); else if (c === '\'') s = 'sq'; else if (c === '"') s = 'dq'; else if (c === '\\') s = 'valueEsc';
+      else if (!/[ \t]/.test(c)) { val += c; s = 'value'; }
+    } else if (s === 'value') { if (c === '\n') { val = val.replace(/[ \t]+$/, ''); push(); } else if (c === '\\') s = 'valueEsc'; else val += c; }
+    else if (s === 'valueEsc') { if (c !== '\n') val += c; s = 'value'; }
+    else if (s === 'sq') { if (c === '\'') s = 'preValue'; else val += c; }
+    else if (s === 'dq') { if (c === '"') s = 'preValue'; else if (c === '\\') s = 'dqEsc'; else val += c; }
+    else if (s === 'dqEsc') { if ('"\\`$'.includes(c)) val += c; else if (c !== '\n') val += `\\${c}`; s = 'dq'; }
+    else if (c === '\n') s = 'preKey';   // comment
+  }
+  return out;
+};
+/** Every name `_ge_job_env` lists, plus every `PIP_*` the runner itself exports, unset: a case sets only its own. */
+const NET_NAMES = ['http_proxy', 'https_proxy', 'no_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY',
+  'REQUESTS_CA_BUNDLE', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE'];
+const noNetEnv = (): NodeJS.ProcessEnv => Object.fromEntries(
+  [...NET_NAMES, ...Object.keys(process.env).filter((k) => k.startsWith('PIP_'))].map((k) => [k, undefined]));
+
 describe('ccrc install: graphify engine step', () => {
-  it('installs the pin into the venv and writes the stamp', () => {
+  it('a ready engine (the venv answers the pin, no marker) is stamped and starts no job, no pip', () => {
     const home = freshBox('ccrc-inst-gfx-');
     plantFakeVenv(home);
-    runInstall(home, ['install']);
-    const calls = readFileSync(path.join(home, 'venv-python-calls'), 'utf8');
-    expect(calls).toContain('-m pip install');
-    expect(calls).toContain('graphifyy==0.9.9');
+    runInstall(home, ['install'], {}, { manager: true, stubs: { 'systemd-run': RUN_RECORDER } });
+    const py = path.join(home, 'venv-python-calls');   // the fake python logs every argv, the skill's package probe included
+    expect(existsSync(py) ? readFileSync(py, 'utf8') : '', 'a ready venv was pip-installed into again').not.toContain('pip install');
+    expect(existsSync(path.join(home, 'gfx-run-calls')), 'a ready venv started a build job').toBe(false);
     expect(readFileSync(path.join(home, '.ccrc', 'graphify.pin'), 'utf8')).toBe('0.9.9\n');
   });
 
-  it('dies loudly when the installed version disagrees with the pin', () => {
+  it('a venv whose engine is not the pin starts a build job instead of dying the install (wave 6)', () => {
     const home = freshBox('ccrc-inst-gfx-bad-');
     plantFakeVenv(home, '0.9.50');
-    const r = runInstall(home, ['install']);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain('did not converge');
+    writeFileSync(path.join(home, '.ccrc', 'graphify.pin'), '0.9.50\n');
+    const r = runInstall(home, ['install'], {}, { manager: true, stubs: { 'systemd-run': RUN_RECORDER } });
+    expect(r.stderr).not.toContain('did not converge');
+    expect(runCalls(home), 'one build job for a venv at the wrong version').toHaveLength(1);
+    expect(existsSync(path.join(home, '.ccrc', 'graphify.pin')), 'the old pin stamp stands over a venv about to change').toBe(false);
   });
 
   it('is skipped entirely on a server-role box', () => {
@@ -427,6 +500,223 @@ describe('ccrc install: graphify engine step', () => {
     plantFakeVenv(home);
     runInstall(home, ['install', '--role', 'server']);
     expect(existsSync(path.join(home, '.ccrc', 'graphify.pin'))).toBe(false);
+  });
+});
+
+// Effortless install wave 6 (task 3): the engine's venv is built by a background job, never on the install path. The
+// job is `ccd/graphify-engine-build.sh`, started by `_inst_graphify_bg` (`ccd/lib/ccrc-graphify-engine.sh`), which owns the
+// marker `~/.ccrc/graphify-venv.building`. A box here HAS a user manager (`manager: true`) and a `systemd-run` that records.
+describe('ccrc install: the engine builds in the background (wave 6)', { timeout: scaled(120_000) }, () => {
+  const install = (home: string, extra: { stubs?: Record<string, string> } = {}): Result =>
+    runInstall(home, ['install'], {}, { manager: true, stubs: { 'systemd-run': RUN_RECORDER, ...(extra.stubs ?? {}) } });
+  const unitOf = (home: string): string => /^unit=(.*)$/m.exec(readFileSync(MARKER(home), 'utf8'))![1]!;
+
+  itInstalls(1)('install returns before the venv exists, with one marker and one transient unit started', () => {
+    const home = freshBox('ccrc-inst-gfx-bg-');
+    const r = install(home);
+    expect(r.stdout).toMatch(/install: graphify: the engine build started in the background \(ccrc-graphify-engine-/);
+    expect(existsSync(path.join(home, '.ccrc', 'graphify-venv')), 'the venv was built on the install path').toBe(false);
+    expect(existsSync(path.join(home, '.ccrc', 'graphify.pin')), 'a pin was stamped for an engine that is not built').toBe(false);
+    const marker = readFileSync(MARKER(home), 'utf8');
+    expect(marker).toMatch(/^unit=ccrc-graphify-engine-\d{8}T\d{6}Z$/m);
+    expect(marker).toContain(`log=${path.join(home, '.ccrc', 'graphify-venv.log')}`);
+    const calls = runCalls(home);
+    expect(calls, 'exactly one transient unit').toHaveLength(1);
+    expect(calls[0]).toMatch(/--user --unit ccrc-graphify-engine-\d{8}T\d{6}Z --collect /);
+    expect(calls[0]).toMatch(/ bash \S+\/ccd\/graphify-engine-build\.sh \S+\/\.ccrc\/graphify-venv 0\.9\.9 \S+\/graphify-venv\.building \S+\/graphify-venv\.log graphifyy==0\.9\.9$/);
+    // the PATH link half still ran: a link to the path the venv will have, not degraded
+    const link = path.join(home, '.local', 'bin', 'graphify');
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(link)).toBe(path.join(home, '.ccrc', 'graphify-venv', 'bin', 'graphify'));
+  });
+
+  itInstalls(2)('a second install while the build runs starts no second job and leaves the link converged', () => {
+    const home = freshBox('ccrc-inst-gfx-bg2-');
+    install(home);
+    const r2 = install(home);   // the base systemctl stub answers `is-active` active for a unit nobody marked otherwise
+    expect(runCalls(home), 'a second job was started over a live one').toHaveLength(1);
+    expect(r2.stdout).toMatch(/install: graphify: the engine is building in the background \(ccrc-graphify-engine-/);
+    expect(r2.stdout).toContain('install: graphify: graphify on $PATH already points at the pinned venv');   // not degraded to "points nowhere"
+    expect(r2.stderr).not.toMatch(/symlink whose target this box cannot reach/);
+  });
+
+  itInstalls(2)('a marker whose job is gone makes the next install remove the venv and start again', () => {
+    const home = freshBox('ccrc-inst-gfx-bgdead-');
+    install(home);
+    const venv = path.join(home, '.ccrc', 'graphify-venv');
+    mkdirSync(path.join(venv, 'bin'), { recursive: true });
+    writeFileSync(path.join(venv, 'bin', 'half-built'), 'x');
+    writeFileSync(path.join(home, `fixture-unit-${unitOf(home)}`), 'inactive\n');   // the base stub's is-active reads this
+    const r2 = install(home);
+    expect(r2.stdout).toMatch(/the engine build's job is gone/);
+    expect(existsSync(path.join(venv, 'bin', 'half-built')), 'the half-built venv survived').toBe(false);
+    expect(runCalls(home), 'a fresh job after the dead one').toHaveLength(2);
+    expect(existsSync(MARKER(home))).toBe(true);
+  });
+
+  itInstalls(1)('the unit reads the caller\'s proxy, pip and CA variables from a 0600 values file, byte for byte, on systemd 249, and nothing else of its environment', () => {
+    const home = freshBox('ccrc-inst-gfx-bgenv-');
+    mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+    writeFileSync(VALUES(home), 'STALE_FROM_A_DEAD_START=1\n', { mode: 0o644 });   // a dead start's file: replaced, not reused
+    const proxy = 'http://user:p%a#s"s\\w o\'rd@proxy.example.invalid:3128/';   // %, #, ", \, a space and a '
+    const index = 'https://index.example.invalid/simple';
+    const ca = '/etc/ssl/example.invalid/ca bundle.pem';
+    const r = runInstall(home, ['install'], {
+      ...noNetEnv(), https_proxy: proxy, PIP_INDEX_URL: index, SSL_CERT_FILE: ca, CCRC_TEST_UNRELATED_SECRET: 'x',
+    }, { manager: true, stubs: { 'systemd-run': RUN_249 } });
+    expect(r.stdout, r.stderr).toMatch(/install: graphify: the engine build started in the background \(ccrc-graphify-engine-/);
+    const call = runCalls(home)[0]!;
+    expect(call).toContain(`-p EnvironmentFile=${VALUES(home)} bash `);
+    expect(call.match(/--setenv=[A-Za-z_]+/g), 'only PATH rides argv').toEqual(['--setenv=PATH']);
+    for (const v of ['proxy.example.invalid', 'index.example.invalid', 'ca bundle', 'CCRC_TEST_UNRELATED_SECRET']) {
+      expect(call, `${v} reached the argv`).not.toContain(v);
+    }
+    expect(readFileSync(path.join(home, 'gfx-envfile-mode'), 'utf8').trim(), 'the values file is not 0600').toBe('600');
+    expect(readEnvFile(readFileSync(path.join(home, 'gfx-envfile'), 'utf8')), 'the unit\'s environment, as systemd reads it')
+      .toEqual({ https_proxy: proxy, PIP_INDEX_URL: index, SSL_CERT_FILE: ca });
+    expect(readFileSync(MARKER(home), 'utf8')).toContain(`env=${VALUES(home)}\n`);   // the job removes the file it names
+  });
+
+  itInstalls(1)('a refused systemd-run leaves neither the marker nor the values file', () => {
+    const home = freshBox('ccrc-inst-gfx-bgenvno-');
+    const r = runInstall(home, ['install'], { ...noNetEnv(), https_proxy: 'http://proxy.example.invalid:3128/' },
+      { manager: true, stubs: { 'systemd-run': '#!/bin/sh\nexit 1\n' } });
+    expect(r.stderr).toContain('install: graphify: could not start the engine build');
+    expect(existsSync(MARKER(home)), 'the marker outlived a refused start').toBe(false);
+    expect(existsSync(VALUES(home)), 'the values file outlived a refused start').toBe(false);
+  });
+
+  itInstalls(2)('a marker whose pid is a live unrelated process is a dead job: the next install starts again', () => {
+    const home = freshBox('ccrc-inst-gfx-bgpid-');
+    install(home);
+    const other = spawnSync(BASH, ['-c', 'sleep 30 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' });
+    const pid = other.stdout.trim();
+    try {
+      writeFileSync(MARKER(home), `pid=${pid}\nlog=x\n`);
+      const r2 = install(home);
+      expect(r2.stdout).toMatch(/the engine build's job is gone/);
+      expect(runCalls(home), 'a fresh job after the unrelated pid').toHaveLength(2);
+    } finally {
+      try { process.kill(Number(pid)); } catch { /* already gone */ }
+    }
+  });
+
+  itInstalls(1)('the graphify skill step waits for the engine instead of dying, and still places the installer the job runs', () => {
+    const home = freshBox('ccrc-inst-gfx-bgskill-');
+    const r = install(home);
+    expect(r.stderr).not.toMatch(/install-graphify-skill\.sh refused/);
+    expect(r.stdout).toContain('install: graphify: skill waits for the engine build; the build installs it when it finishes');
+    expect(existsSync(path.join(home, '.cc-sessions', 'install-graphify-skill.sh'))).toBe(true);
+  });
+
+  itInstalls(2)('the kit step leaves the graphify skill out while the engine builds, and the next install adds it', () => {
+    const home = freshBox('ccrc-inst-gfx-bgkit-');
+    const r = install(home);
+    expect(r.stderr).not.toMatch(/the ccrc package names/);
+    expect(r.stdout).toContain('install: kit: the graphify skill is left out of the ccrc package while the engine is not ready');
+    const root = path.join(home, '.cc-sessions', 'kit', 'ccrc');
+    const v1 = readFileSync(path.join(root, 'current'), 'utf8').trim();
+    expect(existsSync(path.join(root, v1, 'skills', 'ccrc-worker'))).toBe(true);
+    expect(existsSync(path.join(root, v1, 'skills', 'graphify'))).toBe(false);
+    mkdirSync(path.join(home, '.cc-sessions', 'graphify-skill'), { recursive: true });   // what the finished build places
+    writeFileSync(path.join(home, '.cc-sessions', 'graphify-skill', 'SKILL.md'), 'x\n');
+    install(home);
+    const v2 = readFileSync(path.join(root, 'current'), 'utf8').trim();
+    expect(v2).not.toBe(v1);
+    expect(existsSync(path.join(root, v2, 'skills', 'graphify', 'SKILL.md'))).toBe(true);
+  });
+
+  describe('the job itself (ccd/graphify-engine-build.sh, run in the foreground)', () => {
+    const SCRIPT = path.join(REPO, 'ccd', 'graphify-engine-build.sh');
+    const PY = realPath('python3');
+    const haveVenv = spawnSync(PY, ['-c', 'import ensurepip, venv'], { encoding: 'utf8' }).status === 0;
+    /** A local wheel of a `graphifyy` whose console script `graphify` answers `--version` with `graphify <pin>`. */
+    const writeWheel = (dir: string, pin: string): void => {
+      mkdirSync(dir, { recursive: true });
+      const prog = [
+        'import sys, zipfile',
+        'd, v = sys.argv[1], sys.argv[2]',
+        'di = "graphifyy-%s.dist-info" % v',
+        'files = {',
+        '  "graphifyy_stub/__init__.py": "import sys\\ndef main():\\n    if \\"--version\\" in sys.argv: print(\\"graphify %s\\")\\n" % v,',
+        '  di + "/METADATA": "Metadata-Version: 2.1\\nName: graphifyy\\nVersion: %s\\n" % v,',
+        '  di + "/WHEEL": "Wheel-Version: 1.0\\nGenerator: t\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n",',
+        '  di + "/entry_points.txt": "[console_scripts]\\ngraphify = graphifyy_stub:main\\n",',
+        '}',
+        'files[di + "/RECORD"] = "".join(n + ",,\\n" for n in files) + di + "/RECORD,,\\n"',
+        'with zipfile.ZipFile("%s/graphifyy-%s-py3-none-any.whl" % (d, v), "w") as z:',
+        '  for n, c in files.items(): z.writestr(n, c)',
+      ].join('\n');
+      execFileSync(PY, ['-I', '-c', prog, dir, pin]);
+    };
+    const runJob = (home: string, links: string, pin = '0.9.9', spec = `graphifyy==${pin}`): Result => {
+      const r = spawnSync(BASH, [SCRIPT, path.join(home, '.ccrc', 'graphify-venv'), pin, MARKER(home), path.join(home, '.ccrc', 'graphify-venv.log'), spec], {
+        env: { PATH: process.env['PATH'] ?? '', HOME: home, PIP_NO_INDEX: '1', PIP_FIND_LINKS: links, PIP_DISABLE_PIP_VERSION_CHECK: '1' },
+        encoding: 'utf8',
+      });
+      return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+    };
+    const jobHome = (prefix: string): string => {
+      const home = mkTmp(prefix);
+      mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+      writeFileSync(MARKER(home), 'unit=ccrc-graphify-engine-x\nlog=x\n');
+      return home;
+    };
+
+    it('the job removes the values file its marker names before any step can fail', () => {
+      const home = mkTmp('ccrc-gfx-jobenv-');
+      mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+      writeFileSync(VALUES(home), 'https_proxy=\'x\'\n', { mode: 0o600 });
+      writeFileSync(MARKER(home), `unit=ccrc-graphify-engine-x\nlog=x\nenv=${VALUES(home)}\n`);
+      const bin = path.join(home, 'bin');
+      mkdirSync(bin);
+      writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });   // the venv step fails at once
+      const r = spawnSync(BASH, [SCRIPT, path.join(home, '.ccrc', 'graphify-venv'), '0.9.9', MARKER(home),
+        path.join(home, '.ccrc', 'graphify-venv.log'), 'graphifyy==0.9.9'],
+      { env: { PATH: `${bin}:${process.env['PATH'] ?? ''}`, HOME: home }, encoding: 'utf8' });
+      expect(r.status).toBe(1);
+      expect(existsSync(VALUES(home)), 'the values file outlived the job').toBe(false);
+      expect(existsSync(MARKER(home)), 'a failed build removed its marker').toBe(true);
+    });
+
+    // Both cases need a python3 that can build a venv with pip (ensurepip); a box without it skips them.
+    it.skipIf(!haveVenv)('the built venv runs: graphify --version reports the pin, pyvenv.cfg names the final path, the marker is gone', () => {
+      const home = jobHome('ccrc-gfx-job-');
+      const links = path.join(home, 'wheels');
+      writeWheel(links, '0.9.9');
+      const r = runJob(home, links);
+      const log = readFileSync(path.join(home, '.ccrc', 'graphify-venv.log'), 'utf8');
+      expect(r.code, log).toBe(0);
+      const venv = path.join(home, '.ccrc', 'graphify-venv');
+      const v = spawnSync(path.join(venv, 'bin', 'graphify'), ['--version'], { encoding: 'utf8' });
+      expect(v.status).toBe(0);
+      expect(v.stdout).toContain('0.9.9');
+      expect(readFileSync(path.join(venv, 'pyvenv.cfg'), 'utf8')).toContain(venv);
+      expect(existsSync(MARKER(home)), 'the marker outlived a finished build').toBe(false);
+      expect(readFileSync(path.join(home, '.ccrc', 'graphify.pin'), 'utf8')).toBe('0.9.9\n');
+    });
+
+    it.skipIf(!haveVenv)('an engine that answers another version than the pin fails the build, leaves the marker and stamps no pin', () => {
+      const home = jobHome('ccrc-gfx-jobwrongver-');
+      const links = path.join(home, 'wheels');
+      writeWheel(links, '0.9.8');
+      const r = runJob(home, links, '0.9.9', 'graphifyy==0.9.8');
+      expect(r.code).toBe(1);
+      expect(readFileSync(path.join(home, '.ccrc', 'graphify-venv.log'), 'utf8')).toMatch(/FAILED: graphify --version reports '0\.9\.8' but the pin is 0\.9\.9/);
+      expect(existsSync(MARKER(home)), 'a wrong-version build removed its marker').toBe(true);
+      expect(existsSync(path.join(home, '.ccrc', 'graphify.pin'))).toBe(false);
+    });
+
+    it.skipIf(!haveVenv)('a failed build names the failure in its log, exits 1 and LEAVES the marker', () => {
+      const home = jobHome('ccrc-gfx-jobfail-');
+      const empty = path.join(home, 'no-wheels');
+      mkdirSync(empty, { recursive: true });
+      const r = runJob(home, empty);
+      expect(r.code).toBe(1);
+      expect(readFileSync(path.join(home, '.ccrc', 'graphify-venv.log'), 'utf8')).toMatch(/graphify-engine-build: .* FAILED: pip install graphifyy==0\.9\.9 failed/);
+      expect(existsSync(MARKER(home)), 'a failed build removed its marker').toBe(true);
+      expect(existsSync(path.join(home, '.ccrc', 'graphify.pin'))).toBe(false);
+    });
   });
 });
 
@@ -515,7 +805,7 @@ describe('README: the graphify step enumeration is DERIVED, not remembered (D-12
   // the same class of staleness in the paragraph immediately below it. A prose
   // count that nothing checks is a comment, so this checks it.
   const ccrc = readFileSync(path.resolve(here, '../../ccd/ccrc'), 'utf8');
-  const readme = readFileSync(path.resolve(here, '../../README.md'), 'utf8');
+  const readme = readFileSync(path.resolve(here, '../..', MANUAL_PATH), 'utf8');
   const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
   const steps = (): string[] => {
@@ -739,7 +1029,7 @@ describe("R5's decline deferred to a reading nobody was told to take — it was 
   // SLICED, not whole-file. Both files name `graphQueries` and the plans
   // directory elsewhere, so a whole-file assertion would stay green with the
   // revisit criterion deleted — the hole D-1355 measured twice already.
-  const readme = readFileSync(path.resolve(REPO, 'README.md'), 'utf8');
+  const readme = readFileSync(path.resolve(REPO, MANUAL_PATH), 'utf8');
   const spec = readFileSync(path.resolve(
     REPO, 'docs/superpowers/specs/2026-09-02-graphify-read-side-ccrc-level-design.md'), 'utf8');
   const hook = readFileSync(path.resolve(REPO, 'ccd/session-hook.sh'), 'utf8');
@@ -750,7 +1040,7 @@ describe("R5's decline deferred to a reading nobody was told to take — it was 
    *  matches the heading it was meant to stop at. */
   const R5: { label: string; text: string; start: RegExp; end: RegExp }[] = [
     {
-      label: 'README.md', text: readme,
+      label: MANUAL_PATH, text: readme,
       start: /The `PreToolUse` speed bump/, end: /\n\*\*The sweep\.\*\*/,
     },
     {
@@ -882,7 +1172,7 @@ describe("README R1's freshness vocabulary is HARVESTED from the hook, not remem
   // overview could describe a card that does not exist in the one direction
   // this branch had already fixed twice elsewhere.
   const hook = readFileSync(path.resolve(REPO, 'ccd/session-hook.sh'), 'utf8');
-  const readme = readFileSync(path.resolve(REPO, 'README.md'), 'utf8');
+  const readme = readFileSync(path.resolve(REPO, MANUAL_PATH), 'utf8');
 
   /** Every freshness word the card can carry, harvested from the hook's own
    *  assignments and normalised over the count (`$behind commits behind HEAD`
@@ -1038,14 +1328,14 @@ describe("the retirement's evidence sentence names the window its numbers came f
   // whichever pair you swap, in whichever file you swap it.
   const spec = readFileSync(path.resolve(
     REPO, 'docs/superpowers/specs/2026-09-02-graphify-read-side-ccrc-level-design.md'), 'utf8');
-  const readme = readFileSync(path.resolve(REPO, 'README.md'), 'utf8');
+  const readme = readFileSync(path.resolve(REPO, MANUAL_PATH), 'utf8');
   const ccrcSrc = readFileSync(path.resolve(REPO, 'ccd/ccrc'), 'utf8');
 
   /** Every file that restates the retirement's evidence. `comment: true` means
    *  its copy lives in `#` comments, whose leaders would otherwise land
    *  mid-sentence the moment whitespace collapses. */
   const CORPORA: { label: string; text: string; comment: boolean }[] = [
-    { label: 'README.md', text: readme, comment: false },
+    { label: MANUAL_PATH, text: readme, comment: false },
     { label: 'ccd/ccrc', text: ccrcSrc, comment: true },
   ];
   const flatten = (c: { text: string; comment: boolean }): string =>
@@ -1435,7 +1725,7 @@ describe('ccrc install: the always-on block is REMOVED (_inst_graph_always_on_of
     expect(r.stdout).toMatch(/degraded step/);
   });
 
-  it('is idempotent: the second run removes nothing and cuts no backup', () => {
+  itInstalls(2)('is idempotent: the second run removes nothing and cuts no backup', () => {
     const home = freshBox('ccrc-inst-gfx-off-idem-');
     plantFakeVenv(home);
     const PRE = `# head\n\n${BLOCK}\n`;
@@ -2025,7 +2315,7 @@ describe('ccrc install: ~/.local/bin/graphify converges onto the pinned venv (R3
     expect(realpathSync(link(home))).toBe(realpathSync(join(stale, 'graphify')));
   });
 
-  it('names a BROKEN link for what it measured — not for a cause it guessed (D-1352)', () => {
+  itInstalls(2)('names a BROKEN link for what it measured — not for a cause it guessed (D-1352)', () => {
     // EMPTY FROM `readlink -f` IS ITSELF OVERLOADED. Measured with GNU
     // coreutils 9.4 on the box this was written on: `ln -s
     // /gone/deeper/bin/graphify x; readlink -f x` exits 1 printing nothing,
@@ -2239,7 +2529,9 @@ describe('N14: the sweep\'s timer and service are rendered from the graph settin
     const home = freshBox('ccrc-inst-gfx-units-');
     plantFakeVenv(home);
     const unit = (n: string): string => join(home, '.config', 'systemd', 'user', n);
-    const r = runInstall(home, ['install']);
+    // A first install writes sized.env from this machine (effortless install wave 2), which sizes CCRC_GRAPH_BUDGET; the
+    // environment beats it, so the budget is pinned at its built-in 4 and the service renders as the template.
+    const r = runInstall(home, ['install'], { CCRC_GRAPH_BUDGET: '4' });
     expect(r.code, r.stderr).toBe(0);
     expect(readFileSync(unit('ccd-graph-sweep.timer'))).toEqual(readFileSync(GRAPH_TIMER_T));
     expect(readFileSync(unit('ccd-graph-sweep.service'))).toEqual(readFileSync(GRAPH_SERVICE_T));
@@ -2312,7 +2604,7 @@ describe('deploy.sh agent renders the sweep\'s units through the same functions 
 });
 
 describe('install and update: the graph store and the sweep\'s hold (D-7360, D-7365)', () => {
-  it('install creates the store root with its .ccrc-graph-store marker, and a second run keeps it', () => {
+  itInstalls(2)('install creates the store root with its .ccrc-graph-store marker, and a second run keeps it', () => {
     const home = freshBox('ccrc-inst-gfx-store-');
     plantFakeVenv(home);
     const r = runInstall(home, ['install']);
@@ -2351,7 +2643,7 @@ describe('install and update: the graph store and the sweep\'s hold (D-7360, D-7
     expect(r.code, r.stdout + r.stderr).toBe(1);
   });
 
-  itLinux('install (and so update, whose spine it is) leaves ~/.ccrc/graph-sweep-paused in place while it enables the timer', () => {
+  itInstalls(2, itLinux)('install (and so update, whose spine it is) leaves ~/.ccrc/graph-sweep-paused in place while it enables the timer', () => {
     const home = freshBox('ccrc-inst-gfx-paused-');
     plantFakeVenv(home);
     const paused = join(home, '.ccrc', 'graph-sweep-paused');
