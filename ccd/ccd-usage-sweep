@@ -48,7 +48,12 @@ _usage_days_ok "$CCRC_USAGE_SWEEP_DAYS" || {
   v="$(LC_ALL=C; v="${v:0:32}"; printf '%s' "${v//[^[:print:]]/?}")"
   echo "usage-sweep: CCRC_USAGE_SWEEP_DAYS must be $(_usage_days_says) — got '$v', as set in $src; nothing was swept" >&2; exit 1
 }
-for bin in jq python3 node; do
+# THE BOX'S NODE (effortless install wave 5): the private Node the current tree names, else PATH's, by the one resolver
+# (`_pn_resolve`, ccd/lib/private-node.sh), found as the settings library is; a box placed before it runs PATH's.
+_pn_lib="${BASH_SOURCE[0]%/*}/lib/private-node.sh"; [ -f "$_pn_lib" ] || _pn_lib="$HOME/.local/libexec/ccrc/lib/private-node.sh"
+# shellcheck disable=SC1090  # the library is found at run time: beside this file, else the installed copy
+{ . "$_pn_lib" && _pn_resolve; } 2>/dev/null || : "${CCRC_NODE:=node}"
+for bin in jq python3 "$CCRC_NODE"; do
   command -v "$bin" >/dev/null 2>&1 || { echo "usage-sweep: $bin is required" >&2; exit 1; }
 done
 [ -r "$SCANNER" ] || { echo "usage-sweep: scanner missing at $SCANNER" >&2; exit 1; }
@@ -61,7 +66,7 @@ if ! [ -r "$ACCOUNTS_SH" ] || ! . "$ACCOUNTS_SH" 2>/dev/null || ! declare -F _cc
    || [ "${#CCRC_ACCOUNTS[@]}" -eq 0 ]; then
   echo "usage-sweep: no usable roster projection at $ACCOUNTS_SH (generate it: ccrc install)" >&2; exit 1
 fi
-tokens="$(node --input-type=module -e "import { FAMILY_TOKENS } from '$MODELS_MJS'; console.log(JSON.stringify(FAMILY_TOKENS));" 2>/dev/null)" \
+tokens="$("$CCRC_NODE" --input-type=module -e "import { FAMILY_TOKENS } from '$MODELS_MJS'; console.log(JSON.stringify(FAMILY_TOKENS));" 2>/dev/null)" \
   || { echo "usage-sweep: could not read FAMILY_TOKENS from $MODELS_MJS" >&2; exit 1; }
 [ -n "$tokens" ] || { echo "usage-sweep: FAMILY_TOKENS read empty from $MODELS_MJS" >&2; exit 1; }
 mkdir -p "$(dirname "$LOCK")" "$OUT_DIR"

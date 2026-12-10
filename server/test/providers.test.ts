@@ -41,6 +41,7 @@ import { fileURLToPath } from 'node:url';
 import {
   PROVIDERS, PROVIDER_IDS, GENERATABLE, isProviderId, ACCOUNT_FINDINGS,
 } from '../../shared/providers.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -56,6 +57,11 @@ function trackedFiles(): string[] {
   });
   return out.split('\0').filter((p) => p !== '' && !BINARY.test(p));
 }
+
+/** The two table scans below skip `docs/`, whose prose quotes the table, but keep the manual: it is the README's text
+ *  moved unchanged under `docs/` (spec 2026-12-09-readme-rewrite-design.md §2.1), and the root README it came from was
+ *  scanned, so the move takes no file out of either scan's reach. */
+const scansDoc = (f: string): boolean => !f.startsWith('docs/') || f === MANUAL_PATH;
 
 // The L0 ring of shared/providers.ts and shared/base-url.ts (no import outside ./) is held by
 // server/test/rings/shared-imports.test.ts (D-6045); base-url.test.ts keeps its own stricter "imports nothing" over
@@ -173,6 +179,8 @@ describe('the provider table has ONE home, in a scan that can see a .mjs', () =>
     // A scan over an empty list passes everything (`source-bytes.test.ts:79-84`
     // makes the same check for the same reason).
     expect(trackedFiles().length).toBeGreaterThan(100);
+    // The manual is the one `docs/` file both scans read, and it is tracked, so keeping it is not vacuous.
+    expect(trackedFiles().filter((f) => f.startsWith('docs/') && scansDoc(f))).toEqual([MANUAL_PATH]);
   });
 
   it('no tracked file but shared/providers.ts declares a PROVIDERS table', () => {
@@ -192,7 +200,7 @@ describe('the provider table has ONE home, in a scan that can see a .mjs', () =>
     // this very file lands under `docs/superpowers/plans/`. A scan that cannot
     // survive its own plan being committed is not a mechanism.
     const holders = trackedFiles()
-      .filter((f) => !f.startsWith('docs/') && !f.endsWith('server/test/providers.test.ts'))
+      .filter((f) => scansDoc(f) && !f.endsWith('server/test/providers.test.ts'))
       .filter((f) => { try { return RE.test(readFileSync(path.join(REPO, f), 'utf8')); } catch { return false; } });
     expect(holders, 'a second provider table').toEqual(['shared/providers.ts']);
   });
@@ -273,7 +281,7 @@ describe('the provider table has ONE home, in a scan that can see a .mjs', () =>
 
     const holders = trackedFiles()
       .filter((f) => f !== 'shared/providers.ts' && !f.endsWith('server/test/providers.test.ts')
-        && !f.startsWith('docs/'))
+        && scansDoc(f))
       .filter((f) => {
         try { return rowsCopied(readFileSync(path.join(REPO, f), 'utf8')); } catch { return false; }
       });

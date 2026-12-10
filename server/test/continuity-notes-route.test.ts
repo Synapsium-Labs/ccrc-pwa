@@ -269,7 +269,8 @@ function genOf(): GenRow {
 /** Walk the caller's generation to `state` on its walk's column. */
 function walkTo(state: 'checkpointed' | 'active' | 'draining', live: boolean): void {
   const g = genOf();
-  const r = c().stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state }, live, NOW);
+  // At the door's own clock (wave 357, fix F: a note the door stamps earlier than the walk's entry is an earlier walk's).
+  const r = c().stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state }, live, time.ports.clock.wall());
   if (!r.changed) throw new Error('step');
 }
 const goodHandover = (run: number) => ({
@@ -338,6 +339,22 @@ describe('POST /api/sessions/:id/handover: only when asked, every reference a li
     // The next generation reads it as the one before it.
     const next = mint();
     expect(c().handoverBefore(ID, next.id)).toMatchObject({ ok: true, handover: { generationId: gen.id, dropped: 2 } });
+  });
+
+  it('wave 357, fix F: a later walk of the same generation stores its own note (fresh), and the earlier walk\'s is replaced', async () => {
+    app = await open();
+    const run = runOf('prog-a', ID);
+    const gen = mint();
+    walkTo('checkpointed', true);
+    expect((await handover(app, goodHandover(run))).json()).toMatchObject({ fresh: true });
+    // The walk fails after the note; later the generation walks to checkpointed again.
+    walkTo('active', true);
+    time.advance(60_000);
+    walkTo('checkpointed', true);
+    const res = await handover(app, { ...goodHandover(run), cautions: ['the second walk'] });
+    expect([res.statusCode, res.json()]).toEqual([202, { ok: true, generationId: gen.id, dropped: 2, fresh: true }]);
+    const row = c().db.prepare('SELECT note FROM continuity_handovers WHERE generationId = ?').get(gen.id) as { note: string };
+    expect(JSON.parse(row.note).cautions).toEqual(['the second walk']);
   });
 
   it('a handover at every field cap, in four-byte text, is 400 note-too-long, never 413 (review 2039, F3)', async () => {

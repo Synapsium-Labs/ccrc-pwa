@@ -1,0 +1,8 @@
+{
+  "file": "ccd/ccd",
+  "maxDelta": 207,
+  "d": "D-9269",
+  "reason": "Docs reader wave 88 B2: the read verb docs-where, which says which branches of one project carry one docs path (spec 2026-12-02 section 2.1): the bash wrapper that takes exactly six tokens by position, its caps words and dispatcher line, and in the Docs helper its argv reader, two git allowlist rows (a cat-file batch whose path rides stdin, and a last-touch log under literal pathspecs), the one ref listing, the one carry batch, the served-side walk and the last-touch reads; measured +195 net code lines against the merge-base (24394 to 24589, on wave 220's merge as the base), and +203 after review fix round 1, whose eight lines make an unmeasured ancestry check count in counts.unmeasured, mark the answer bounded and report a shallow repository, so an empty list is never read as absent, and +207 after review fix round 2, whose two code lines and two more comment lines (the guard counts the helper's heredoc as code) list a name whose comparison was not measured, outside a shallow repository, only when both its sides carry the path; kept in ccd/ccd because the Docs helper is the one owner of a project's refs, the bare grammar and the served side (resolve_default, resolve_bare, relation_of), which the verb reuses instead of writing a second resolver",
+  "added": "2026-12-02",
+  "createdAt": "2026-12-02"
+}

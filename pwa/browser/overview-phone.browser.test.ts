@@ -30,6 +30,7 @@ import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
 import { resolveChrome } from './harness';
 import { backlogFrame, longTranscript, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';
 import { fleetSession } from '../test/fleetFixture';
+import { frame, lease } from '../test/delegationFixture';
 import { PULL_OPEN_PX } from '../src/inspector/overviewPlacement';
 
 const NOW = 1_792_362_479;
@@ -53,7 +54,11 @@ const FIXTURE: AppFixture = {
     '/api/projects': { roots: ['/w'], projects: [{ name: 'project-a', workdir: '/w/project-a' }] },
     '/api/runs': [], '/api/claims': [],
   },
-  fleetFrames: [{ type: 'fleet', sessions: [row] }],
+  // One worktree of the session's, so the card draws its Worktrees section (desktop polish wave 231), folded by default: the
+  // section the fold cases below drive, as Routing was until it left the card.
+  fleetFrames: [{ type: 'fleet', sessions: [row] }, { type: 'delegation', delegation: frame({ leases: [lease({
+    leaseId: 'l-a1', parentId: ID, adminRecord: 'agent-a1', canonicalPath: '/w/project-a/.claude/worktrees/agent-a1',
+  })] }) }],
   socketFrames: {
     [`/ws/session/${ID}`]: [
       backlogFrame(EVENTS),
@@ -340,6 +345,181 @@ describe('a short phone, 360 x 520 (wave D)', () => {
         const head = await page.evaluate(() => document.querySelector('.chat-head')!.getBoundingClientRect().height);
         expect(head, `the header's one line (${SHORT_HEAD_PX[skin]} px)`).toBeLessThanOrEqual(SHORT_HEAD_PX[skin]);
         await handleAboveComposer(page);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});
+
+// WAVE H IN THE SHEET, at 390 (fix round 1, review 4681 F2; the desk's 1440 and 1100 are `overview-card.browser.test.ts`'s):
+// the sections fold from their headings by a tap and by Enter and Space, folded to the heading line only; a fold kept across
+// a reload; the chevron by the pointer the page has. The cases fold Session (open by default) and Worktrees (folded; Routing
+// until desktop polish wave 231, when it left the card); the sheet folds Programme, PR and Landing too. On a phone the chat keeps its tasks, mail and helpers strips, so the
+// sheet draws no Tasks, Mail or Helpers list, and "four rows, then See all" cannot be driven here (the wave H note's Not
+// measured list says so; the desk's cases drive it). The
+// harness gives every phone width a touch screen, so the mouse case opens a desk-width context and narrows it to 390 x 844
+// (the short phone's way), which keeps a fine pointer that can hover.
+
+describe.each(SKINS)('the sheet\'s sections fold from their headings in %s at 390 (wave H)', (skin) => {
+  const fold = (name: string) => `${SHEET} .insp-fold:has(.insp-fold-name:text-is("${name}"))`;
+  const state = (page: Page, name: string) => page.evaluate((a) => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>(`${a.sheet} .insp-fold`)]
+      .find((x) => x.querySelector('.insp-fold-name')?.textContent === a.name)!;
+    const body = document.getElementById(b.getAttribute('aria-controls')!)!;
+    return { expanded: b.getAttribute('aria-expanded'), bodyHeight: body.getBoundingClientRect().height, hidden: body.hidden };
+  }, { sheet: SHEET, name });
+  const chevron = (page: Page) => page.evaluate((sheet) => getComputedStyle(
+    [...document.querySelectorAll(`${sheet} .insp-fold`)]
+      .find((x) => x.querySelector('.insp-fold-name')?.textContent === 'Worktrees')!.querySelector('.insp-fold-chevron')!,
+  ).visibility, SHEET);
+  /** The sheet open, its sections drawn, vaul's entrance over. */
+  const openSheet = async (page: Page, by: 'tap' | 'click' = 'tap'): Promise<void> => {
+    await (by === 'tap' ? page.locator(HANDLE).tap() : page.locator(HANDLE).click());
+    await page.waitForSelector(`${SHEET} .insp-fold`);
+    await page.waitForTimeout(500);
+  };
+  const go = async (page: Page): Promise<void> => {
+    await page.goto(`${server!.origin}/s/${ID}`);
+    await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
+    await page.waitForSelector(HANDLE, { timeout: 20_000 });
+    await page.waitForTimeout(600);
+  };
+
+  it('Worktrees opens and folds by a tap, Enter and Space; folded, its heading line only', async () => {
+    const { ctx, page, errors } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 390 }, FIXTURE);
+    try {
+      await go(page);
+      await openSheet(page);
+      expect(await state(page, 'Worktrees'), 'folded by default').toEqual({ expanded: 'false', bodyHeight: 0, hidden: true });
+      await page.locator(fold('Worktrees')).tap();
+      const open = await state(page, 'Worktrees');
+      expect(open.expanded).toBe('true');
+      expect(open.bodyHeight, 'opened, its body is drawn').toBeGreaterThan(0);
+      await page.locator(fold('Worktrees')).focus();
+      await page.keyboard.press('Enter');
+      expect((await state(page, 'Worktrees')).expanded, 'Enter folds it').toBe('false');
+      await page.keyboard.press('Space');
+      expect((await state(page, 'Worktrees')).expanded, 'Space opens it').toBe('true');
+      await page.keyboard.press('Space');
+      expect(await state(page, 'Worktrees')).toEqual({ expanded: 'false', bodyHeight: 0, hidden: true });
+      expect(await page.locator(SHEET).count(), 'the sheet stays open').toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('a fold is kept across a reload', async () => {
+    const { ctx, page, errors } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 390 }, FIXTURE);
+    try {
+      await go(page);
+      await openSheet(page);
+      await page.locator(fold('Worktrees')).tap();
+      await page.locator(fold('Session')).tap();
+      expect((await state(page, 'Worktrees')).expanded).toBe('true');
+      expect((await state(page, 'Session')).expanded).toBe('false');
+      await page.reload();
+      await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
+      await page.waitForSelector(HANDLE, { timeout: 20_000 });
+      await page.waitForTimeout(600);
+      await openSheet(page);
+      expect((await state(page, 'Worktrees')).expanded, 'Worktrees, after a reload').toBe('true');
+      expect((await state(page, 'Session')).expanded, 'Session, after a reload').toBe('false');
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('on the phone\'s touch screen the chevron always shows', async () => {
+    const { ctx, page } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 390 }, FIXTURE);
+    try {
+      await go(page);
+      expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches), 'the page has a touch screen').toBe(true);
+      await openSheet(page);
+      expect(await chevron(page), 'at rest, on a touch screen').toBe('visible');
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('with a mouse at 390 the chevron shows under the pointer and on keyboard focus, and is hidden at rest', async () => {
+    const { ctx, page } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 1100 }, FIXTURE);
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await go(page);
+      expect(await page.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches), 'a mouse').toBe(true);
+      expect(await page.evaluate(() => document.querySelector('.session-pane')?.getAttribute('data-overview')), 'the sheet').toBe('sheet');
+      await openSheet(page, 'click');
+      await page.mouse.move(0, 0);
+      expect(await chevron(page), 'at rest').toBe('hidden');
+      await page.locator(fold('Worktrees')).hover();
+      expect(await chevron(page), 'under the pointer').toBe('visible');
+      await page.mouse.move(0, 0);
+      expect(await chevron(page), 'the pointer gone').toBe('hidden');
+      // Keyboard focus: Tab on from Session's heading, through whatever its body holds, until Worktrees' heading has it.
+      await page.locator(fold('Session')).focus();
+      for (let i = 0; i < 16; i += 1) {
+        await page.keyboard.press('Tab');
+        if (await page.evaluate(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent === 'Worktrees')) break;
+      }
+      expect(await page.evaluate(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent), 'Tab reached Worktrees')
+        .toBe('Worktrees');
+      expect(await chevron(page), 'on keyboard focus').toBe('visible');
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+});
+
+// Desktop polish wave 232 (spec §2.8): on a phone the Overview section's Browser tools row is a real switch, at the 44 px tap
+// floor both ways, named by its row; its closing rows (Move to another account, Archive) follow it, each at the floor, Archive in
+// the danger tone; nothing scrolls sideways; and the header draws no More door. A tap on the row's name reaches the switch
+// (its `<label>`): measured as the hit target of the name's centre being the label, which the browser forwards.
+describe.each(SKINS)('the Overview section\'s switch and closing rows on a phone in %s (wave 232)', (skin) => {
+  for (const theme of THEMES) {
+    it(`${theme} at 390: a named switch and the closing rows, each at the tap floor, no sideways scroll`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme, width: 390 });
+      try {
+        expect(await page.locator('.chat-head .keycap--more').count(), 'no More door').toBe(0);
+        await page.locator(HANDLE).tap();
+        await page.waitForSelector(`${SHEET} [data-section="overview"]`);
+        await page.waitForTimeout(500);
+        const m = await page.evaluate((sheet) => {
+          const section = document.querySelector<HTMLElement>(`${sheet} [data-section="overview"]`)!;
+          const box = (el: Element | null) => {
+            if (el === null) return null;
+            const r = el.getBoundingClientRect();
+            return { w: r.width, h: r.height, right: r.right };
+          };
+          const sw = section.querySelector<HTMLElement>('[role="switch"]');
+          const label = sw === null ? null : section.querySelector<HTMLLabelElement>(`label[for="${sw.id}"]`);
+          const lr = label?.getBoundingClientRect();
+          const hit = lr === undefined ? null : document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2);
+          return {
+            sw: box(sw), name: sw?.getAttribute('aria-label') ?? null, checked: sw?.getAttribute('aria-checked') ?? null,
+            labelHit: label !== null && hit !== null && label.contains(hit),
+            rows: ['session-swap', 'session-archive'].map((c) => ({ c, b: box(section.querySelector(`[data-command="${c}"]`)) })),
+            danger: section.querySelector('[data-command="session-archive"]')?.classList.contains('insp-link--danger') ?? false,
+            sectionRight: section.getBoundingClientRect().right,
+            side: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        }, SHEET);
+        expect(m.sw, 'the switch is drawn').not.toBeNull();
+        expect(m.name).toBe('Browser tools');
+        expect(['true', 'false']).toContain(m.checked);
+        expect(m.sw!.h, 'the switch at the tap floor, tall').toBeGreaterThanOrEqual(44 - 0.5);
+        expect(m.sw!.w, 'the switch at the tap floor, wide').toBeGreaterThanOrEqual(44 - 0.5);
+        expect(m.sw!.right, 'inside the section').toBeLessThanOrEqual(m.sectionRight + 0.5);
+        expect(m.labelHit, 'the row\'s name takes its own tap').toBe(true);
+        for (const { c, b } of m.rows) {
+          expect(b, `${c} is drawn`).not.toBeNull();
+          expect(b!.h, `${c} at the tap floor`).toBeGreaterThanOrEqual(44 - 0.5);
+        }
+        expect(m.danger, 'Archive in the danger tone').toBe(true);
+        expect(m.side, 'no sideways page scroll').toBe(0);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

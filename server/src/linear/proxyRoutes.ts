@@ -32,13 +32,21 @@
  *
  * ABSENT SERVICES (D-7684). Each Linear service is `T | null`; a route that needs one that is absent answers
  * `linear-unavailable` after its `onRequest` checks and before anything else, and calls Linear for nothing.
+ *
+ * THE IN-PROCESS ENTRY (Kit W4). Everything the handler does AFTER attribution is `linearProxyAnswer(deps, ask)`: it takes
+ * the attributed identity (`ask.who`, whose uuid is null for a hand launch, which has none), runs the other-lane refusal and
+ * every step of the order above from the validator on, and returns the answer as DATA (`status`, `payload`, `headers`),
+ * touching no request and no reply. The thirteen routes keep their `onRequest`, their identity shape, their absent-service
+ * check and their attribution, then call it and send its answer; any other caller (the credential gateway) attributes in
+ * its own way and calls it too, so there is one writer of every refusal, bucket, journal row and shaped answer. A caller
+ * with no uuid may only read: its writes are refused `hand-write-refused` before any bucket, journal row or call.
  */
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { RouteRefusal } from '../../../shared/refusal.js';
 import { cleanName } from '../../../shared/unprintable.js';
 import type { AttributionRead } from '../coord/openRun.js';
 import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from '../coord/token.js';
-import { refuseOtherLane, refuseRateLimited, refuseRoute } from '../refuse.js';
+import { refuseOtherLane, refuseRateLimited, refuseRoute, type AnswerSink } from '../refuse.js';
 import { linearLaneOf, type OtherLaneReads } from '../coord/otherLanes.js';
 import { valueDigestHex } from '../token/files.js';
 import { callLinear, type FetchLike, type LinearCall } from './client.js';
@@ -165,6 +173,53 @@ function callRefusal(r: Exclude<LinearCall, { ok: true }>, write: boolean): Call
 const shapedOutcome = (body: unknown, word: string): 'failed' | 'unknown' =>
   (linearErrorWord(body) !== null || word !== 'malformed' ? 'failed' : 'unknown');
 
+/** What `linearProxyAnswer` is asked: one verb, for an attributed caller, with the request's parts as plain data. `who` is
+ *  the pair attribution vouched for; `uuid` is null for a caller that has none (a hand launch). `params` is the route's
+ *  path parameters (`id`), `query` the parsed query, `body` the parsed body. */
+export interface LinearProxyAsk {
+  verb: LinearVerb;
+  who: { id: string; uuid: string | null };
+  params: Record<string, string>;
+  query: Record<string, unknown>;
+  body: unknown;
+  /** When the caller's request started, on `deps.now`'s clock: the route's twenty-second budget runs from it. Absent:
+   *  the entry's own start. */
+  startedAt?: number;
+}
+
+/** What it answers: the status, the payload to send as JSON, and the headers beside it (`retry-after`, `cache-control`),
+ *  names lower-cased. */
+export interface LinearProxyAnswer {
+  status: number;
+  payload: unknown;
+  headers: Record<string, string>;
+}
+
+/** The answer collector: an `AnswerSink` (`refuse.ts`), the three methods the answering helpers write through
+ *  (`refuseRoute`, `refuseAfter`, `refuseOtherLane`, `reply.send`), so the entry returns data and is typed against what it
+ *  supports, never cast to a full reply. Each method returns itself, as a reply does. */
+class AnswerCollector implements AnswerSink {
+  private status = 200;
+  private payload: unknown = undefined;
+  private sent = false;
+  private readonly headers: Record<string, string> = {};
+  code(status: number): this { this.status = status; return this; }
+  header(name: string, value: string): this { this.headers[name.toLowerCase()] = value; return this; }
+  send(payload?: unknown): this { this.payload = payload; this.sent = true; return this; }
+  /** The collected answer, or null when nothing was sent. */
+  answer(): LinearProxyAnswer | null {
+    return this.sent ? { status: this.status, payload: this.payload, headers: { ...this.headers } } : null;
+  }
+}
+
+/** Whether a verb needs a service this server was not given (D-7684): the one predicate, asked by a route before its
+ *  attribution and again by the entry, so a caller of the entry alone is refused the same way. */
+const linearServiceAbsent = (verb: LinearVerb, deps: LinearProxyDeps): boolean => {
+  const row = LINEAR_OPS[verb];
+  return row.source === 'linear'
+    && (deps.rate === null || deps.refresher === null || deps.journal === null || (row.class === 'write' && deps.policy === null));
+};
+
 /** A write the route journals: what it knows at the moment it refuses or sends. */
 interface WriteRecord {
   op: LinearWriteOp;
@@ -193,8 +248,6 @@ function slotTeams(store: Extract<LinearStoreRead, { kind: 'listed' }>, slot: Li
 }
 
 export function registerLinearProxyRoutes(app: FastifyInstance, deps: LinearProxyDeps): void {
-  const now = deps.now ?? Date.now;
-
   /** `onRequest`, for every route: the token verdict (computed by the route's own registration, which names its lane),
    *  then the identity pair's shape. Sends and returns the reply on a refusal; undefined lets the request on. */
   const admit = (reply: FastifyReply, verdict: ReturnType<typeof checkMailToken>, query: unknown): FastifyReply | undefined => {
@@ -232,16 +285,51 @@ export function registerLinearProxyRoutes(app: FastifyInstance, deps: LinearProx
   app.post('/api/linear/proxy/issues/:id/comments', opts((req) => checkMailToken(deps.mailToken(), req.headers[MAIL_TOKEN_HEADER], LINEAR_PROXY_ROUTES.comment)), (req, reply) => handle('comment', req, reply));
   app.post('/api/linear/proxy/issues/:id/links', opts((req) => checkMailToken(deps.mailToken(), req.headers[MAIL_TOKEN_HEADER], LINEAR_PROXY_ROUTES.link)), (req, reply) => handle('link', req, reply));
 
+  /** Each route's handler: the absent-service check, then attribution (spec §6.2), then the entry; the answer it returns
+   *  is copied onto the reply as it stands (status, headers, payload), so a route's wire is the entry's answer and nothing else. */
+  async function handle(verb: LinearVerb, req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    // The route's budget starts here, before attribution, as it always has (spec §6.6); the entry is handed this moment.
+    const startedAt = (deps.now ?? Date.now)();
+    reply.header('cache-control', 'no-store');
+
+    // Absent services (D-7684): after the onRequest checks, before any other work, and nothing calls Linear.
+    if (linearServiceAbsent(verb, deps)) return refuseRoute(reply, 'linear-unavailable');
+
+    // 3. Attribution: the pair the client derived from its pane, which the registry vouches for (spec §6.2).
+    const who = identityOf(req.query);
+    if (!who.ok) return refuseRoute(reply, 'bad-request', { detail: who.field });
+    const attributed = await deps.attribute(who.id, who.uuid);
+    if (!attributed.ok) return refuseRoute(reply, attributed.error, { detail: attributed.detail });
+
+    const answer = await linearProxyAnswer(deps, {
+      verb, who: { id: who.id, uuid: who.uuid }, params: req.params as Record<string, string>,
+      query: req.query as Query, body: req.body, startedAt,
+    });
+    for (const [name, value] of Object.entries(answer.headers)) reply.header(name, value);
+    return reply.code(answer.status).send(answer.payload);
+  }
+}
+
+/**
+ * Everything after attribution, as data (see the file's header, "THE IN-PROCESS ENTRY"). The caller has attributed `ask.who`
+ * and checked its own door; this asks the other-lane refusal, then the spec §6.3 order from the validator on. It reads no
+ * request and sends nothing: the helpers below write to a collector, and the answer is what it collected.
+ */
+export async function linearProxyAnswer(deps: LinearProxyDeps, ask: LinearProxyAsk): Promise<LinearProxyAnswer> {
+  const now = deps.now ?? Date.now;
+  const collector = new AnswerCollector();
+  const reply: AnswerSink = collector;
+
   /** A refusal that carries a wait: `Retry-After` beside the word. */
-  const refuseAfter = (reply: FastifyReply, word: RouteRefusal, seconds: number, extra: Record<string, unknown>): FastifyReply => {
+  const refuseAfter = (reply: AnswerSink, word: RouteRefusal, seconds: number, extra: Record<string, unknown>): AnswerSink => {
     reply.header('retry-after', String(Math.max(1, Math.ceil(seconds))));
     return refuseRoute(reply, word, extra);
   };
 
   /** A routing refusal (spec §4.2, §4.3, §3.4). A team or prefix miss queues the background refresher and answers at
    *  once; nothing here calls Linear, and no journal row is written (no slot was chosen). */
-  const routeRefusal = (reply: FastifyReply, routed: Extract<LinearRoute, { kind: 'refused' }>,
-    store: Extract<LinearStoreRead, { kind: 'listed' }>, refresher: LinearRefresher | null): FastifyReply => {
+  const routeRefusal = (reply: AnswerSink, routed: Extract<LinearRoute, { kind: 'refused' }>,
+    store: Extract<LinearStoreRead, { kind: 'listed' }>, refresher: LinearRefresher | null): AnswerSink => {
     switch (routed.word) {
       case 'not-configured': {
         const unlearned = store.slots.length === 0 && store.legacy !== null && store.legacy.workspace === null;
@@ -263,8 +351,8 @@ export function registerLinearProxyRoutes(app: FastifyInstance, deps: LinearProx
   };
 
   /** The store-answered verbs (spec §5.4): `workspaces` and `teams`, read from the slots' records, no Linear call. */
-  const storeAnswer = (verb: 'workspaces' | 'teams', input: LinearOpInput, reply: FastifyReply,
-    store: Extract<LinearStoreRead, { kind: 'listed' }>, refresher: LinearRefresher | null): FastifyReply => {
+  const storeAnswer = (verb: 'workspaces' | 'teams', input: LinearOpInput, reply: AnswerSink,
+    store: Extract<LinearStoreRead, { kind: 'listed' }>, refresher: LinearRefresher | null): AnswerSink => {
     if (verb === 'workspaces') {
       const rows = store.slots.map((s) => {
         const d = s.key.kind === 'key' && s.record.kind === 'details' && s.record.details.keyDigest === s.key.digest ? s.record.details : null;
@@ -283,29 +371,30 @@ export function registerLinearProxyRoutes(app: FastifyInstance, deps: LinearProx
     return reply.send({ ok: true, items: shapeLinearTeams(routed.slot.urlKey, slotTeams(store, routed.slot)), next: null });
   };
 
-  async function handle(verb: LinearVerb, req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
-    const startedAt = now();
+  async function handle(): Promise<AnswerSink> {
+    const { verb, who } = ask;
+    // The route's whole budget starts where the caller's request started: a route passes the moment it took before its
+    // attribution, so a slow attribution still counts against the twenty seconds (spec §6.6); a caller with none starts now.
+    const startedAt = ask.startedAt ?? now();
     reply.header('cache-control', 'no-store');
     const row = LINEAR_OPS[verb];
     const { rate, refresher, journal, policy } = deps;
 
-    // Absent services (D-7684): after the onRequest checks, before any other work, and nothing calls Linear.
-    if (row.source === 'linear' && (rate === null || refresher === null || journal === null || (row.class === 'write' && policy === null))) {
-      return refuseRoute(reply, 'linear-unavailable');
-    }
+    // A write needs an attributed pair: a caller with no uuid (a hand launch, which the gateway proves by its launch
+    // credential, not by the registry) is refused here, before any bucket, journal row or call to Linear (the Linear
+    // programme's ruling: an id spelling is not launch attribution, so hand writes stay out of the journal).
+    if (row.class === 'write' && who.uuid === null) return refuseRoute(reply, 'hand-write-refused');
 
-    // 3. Attribution: the pair the client derived from its pane, which the registry vouches for (spec §6.2).
-    const who = identityOf(req.query);
-    if (!who.ok) return refuseRoute(reply, 'bad-request', { detail: who.field });
-    const attributed = await deps.attribute(who.id, who.uuid);
-    if (!attributed.ok) return refuseRoute(reply, attributed.error, { detail: attributed.detail });
+    // Absent services (D-7684): the route asked this before its attribution; a caller of the entry alone is refused here.
+    if (linearServiceAbsent(verb, deps)) return refuseRoute(reply, 'linear-unavailable');
+
     // Overlord W1 other lanes (H10): a write verb refuses the Overlord's body, before the validator and any call to Linear.
     const lane = linearLaneOf(verb);
     if (lane !== null && !(await refuseOtherLane(reply, lane, who.id, deps.otherLaneReads))) return reply;
 
     // 5. The body and the query against the operation's validator, then `linear-egress` over the outbound text.
-    const params = req.params as { id?: unknown };
-    const validated = validateLinearCall(verb, { ref: params.id, query: req.query, body: req.body });
+    const params = ask.params;
+    const validated = validateLinearCall(verb, { ref: params['id'], query: ask.query, body: ask.body });
     if (!validated.ok) return refuseRoute(reply, validated.word, validated.field === null ? {} : { detail: validated.field });
     const { input, masked } = row.class === 'write' || verb === 'search'
       ? linearOutbound(validated.input) : { input: validated.input, masked: 0 };
@@ -326,15 +415,15 @@ export function registerLinearProxyRoutes(app: FastifyInstance, deps: LinearProx
 
   async function run(
     row: LinearCallRow, input: LinearOpInput, masked: number, slot: LinearRouteSlot, urlKey: string,
-    teams: { id: string; key: string; name: string }[], who: { id: string; uuid: string }, startedAt: number,
-    reply: FastifyReply, rate: LinearRateService, refresher: LinearRefresher, journal: LinearJournal,
+    teams: { id: string; key: string; name: string }[], who: { id: string; uuid: string | null }, startedAt: number,
+    reply: AnswerSink, rate: LinearRateService, refresher: LinearRefresher, journal: LinearJournal,
     policy: LinearWritePolicy | null,
-  ): Promise<FastifyReply> {
+  ): Promise<AnswerSink> {
     const write = row.class === 'write';
     const plan = linearResolvePlan(input);
     // What a write's journal row says. Before the resolve, the target is the reference the caller named (the only
     // identifier known yet) and the team only a create's own; after it, both are the resolved ones (spec §4.5, §7).
-    const record: WriteRecord | null = write ? {
+    const record: WriteRecord | null = write && who.uuid !== null ? {
       op: row.op as LinearWriteOp, sessionId: who.id, sessionUuid: who.uuid, workspaceId: slot.workspaceId,
       teamKey: row.op === 'create' ? input.team : null,
       target: row.op === 'create' ? (input.fields.parent ?? null) : input.ref,
@@ -357,7 +446,7 @@ export function registerLinearProxyRoutes(app: FastifyInstance, deps: LinearProx
       pendingId = null;
       journal.settle(id, outcome, code, result ?? null, masked, decisionId);
     };
-    const refuseWrite = (outcome: LinearSettledOutcome, word: RouteRefusal, extra: Record<string, unknown> = {}, retryAfterS?: number): FastifyReply => {
+    const refuseWrite = (outcome: LinearSettledOutcome, word: RouteRefusal, extra: Record<string, unknown> = {}, retryAfterS?: number): AnswerSink => {
       journalEnd(outcome, word);
       return retryAfterS === undefined ? refuseRoute(reply, word, extra) : refuseAfter(reply, word, retryAfterS, extra);
     };
@@ -382,7 +471,7 @@ export function registerLinearProxyRoutes(app: FastifyInstance, deps: LinearProx
     };
     /** A failed call: a 401 marks a file slot rejected, by the digest of the key it used (the legacy pair is the legacy
      *  routes' alone, spec §3.4). */
-    const failed = async (r: Exclude<LinearCall, { ok: true }>, digest: string, sent: boolean): Promise<FastifyReply> => {
+    const failed = async (r: Exclude<LinearCall, { ok: true }>, digest: string, sent: boolean): Promise<AnswerSink> => {
       const why = callRefusal(r, write && sent);
       if (r.reason === 'unauthorised' && slot.ref.source === 'file') {
         await markLinearSlotRejected(deps.ccrcDir, slot.ref.id, digest, now())
@@ -421,7 +510,7 @@ export function registerLinearProxyRoutes(app: FastifyInstance, deps: LinearProx
       // 10 and 11. The policy point, asked with the resolved team, then the journal's pending row (spec §8, §7).
       if (write && record !== null && policy !== null) {
         const verdict = await askWithDeadline(policy, {
-          actor: { kind: 'session', id: who.id, uuid: who.uuid },
+          actor: { kind: 'session', id: record.sessionId, uuid: record.sessionUuid },
           verb: 'operate',
           route: LINEAR_PROXY_ROUTES[row.op],
           resource: {
@@ -485,4 +574,11 @@ export function registerLinearProxyRoutes(app: FastifyInstance, deps: LinearProx
       // A route that left without settling its pending row (a throw) leaves it pending: "outcome unknown", the truth.
     }
   }
+
+  await handle();
+  const sent = collector.answer();
+  if (sent !== null) return sent;
+  // Unreachable: every path of `handle` sends. One that did not is an internal refusal, never an answer of nothing.
+  refuseRoute(reply, 'internal');
+  return collector.answer()!;
 }

@@ -20,10 +20,14 @@ describe('the docs ring — server/src/docs is classified by its imports (spec 2
   const DOCS_RING_ROLES: Readonly<Record<string, DocsRing>> = {
     'policy.ts': 'L1', 'ports.ts': 'L2', 'ccdsource.ts': 'L3',
     'routes.ts': 'L4', 'hooks.ts': 'L4', 'lane.ts': 'L4', 'cache.ts': 'L4',
+    'ledgerScan.ts': 'L1', 'programmeSet.ts': 'L1',
   };
-  /** The files W2 created. A FLOOR, not a count (the update ring's argument): a new file raises it, and a listed
-   *  file that is gone reds instead of disarming the scan. */
-  const DOCS_RING_FLOOR: readonly string[] = ['policy.ts', 'ports.ts', 'ccdsource.ts', 'routes.ts', 'hooks.ts', 'lane.ts', 'cache.ts'];
+  /** The files W2 created, and the programme read's two pure files (W96). A FLOOR, not a count (the update ring's
+   *  argument): a new file raises it, and a listed file that is gone reds instead of disarming the scan. */
+  const DOCS_RING_FLOOR: readonly string[] = [
+    'policy.ts', 'ports.ts', 'ccdsource.ts', 'routes.ts', 'hooks.ts', 'lane.ts', 'cache.ts', 'ledgerScan.ts',
+    'programmeSet.ts',
+  ];
   /** What L3 may import (the W2 plan's Global Constraints): its server neighbours, node's hash, its own ring's
    *  policy and ports, and L0. A type import is an import. */
   const L3_IMPORTS: ReadonlySet<string> = new Set([
@@ -605,7 +609,9 @@ describe('docs-ring: only docsApi builds the folder paths URL, only pwa/src/lib/
 // all the values) run a rule's pattern against a document's item value, and nothing may do that on a main thread, so ONE file imports
 // either: the tracker job, which runs in the parse worker under its own budget. The scan is textual over the four roots, on comment-stripped text. A file imports it when an import or export-from
 // statement (single- or multi-line) names it in braces, aliased or not, a re-export included; when a namespace import of the
-// rule core uses it as a member (`T.resolveItemLink`, `T['resolveItemLink']`); or when it does `export *` from the rule core.
+// rule core uses it as a member (`T.resolveItemLink`, `T['resolveItemLink']`); when it does `export *` from the rule core; or
+// (wave 117, review 4300 A3) when it has a dynamic `import()` of the rule core and names either function anywhere in its code (by
+// destructuring, a member or a bracket; a name built at run time is not seen).
 // `shared/docsTracker.ts` re-exports every other name of the core, never this one, so no importer reaches it by that file.
 // Its definition is in the rule core alone. Tests are not in the four roots and import it freely.
 describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P5.2)', () => {
@@ -620,13 +626,16 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
   /** Every `import ... from 'x'` and `export ... from 'x'` statement of comment-stripped code: its clause, and its specifier. */
   const statements = (code: string): { clause: string; spec: string }[] =>
     [...code.matchAll(/^\s*(?:import|export)\b([^;]*?)\bfrom\s*(['"])([^'"\n]+)\2/gm)].map((m) => ({ clause: m[1]!, spec: m[3]! }));
+  /** Whether comment-stripped code has a dynamic `import()` of the rule core, its specifier a string or template literal. */
+  const dynamicCore = (code: string): boolean =>
+    [...code.matchAll(/\bimport\s*\(\s*(['"`])([^'"`\n]+)\1\s*\)/g)].some((m) => CORE_SPEC.test(m[2]!));
   const importsIt = (code: string): boolean => statements(code).some(({ clause, spec }) => {
     if (new RegExp(`\\b${ANY}\\b`).test(clause)) return true;
     if (!CORE_SPEC.test(spec)) return false;
     if (/^\s*\*\s*$/.test(clause)) return true; // `export * from '.../docsTrackerRule'`
     const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause)?.[1];
     return ns !== undefined && new RegExp(`\\b${ns}\\s*(?:\\.\\s*${ANY}\\b|\\[\\s*['"\`]${ANY}['"\`]\\s*\\])`).test(code);
-  });
+  }) || (dynamicCore(code) && new RegExp(`\\b${ANY}\\b`).test(code)); // wave 117, review 4300 A3: a dynamic import that names it
   const importers = (files: readonly Text[]): string[] => files.filter(([, t]) => importsIt(stallCodeText(t))).map(([n]) => n);
   const DEFINITION = new RegExp(`\\bfunction\\s+${ANY}\\b|\\b(?:const|let|var)\\s+${ANY}\\b`);
   const definers = (files: readonly Text[]): string[] => files.filter(([, t]) => DEFINITION.test(stallCodeText(t))).map(([n]) => n);
@@ -654,6 +663,10 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
       `export { ${NAME} as other } from './docsTrackerRule.js';`,
       `export * from './docsTrackerRule.js';`,
       `import { ${NAME} } from './somewhereElse';`,
+      // A dynamic `import()` of the rule core that takes the runner (wave 117, review 4300 A3): by destructuring, by member, in a `then`.
+      `export async function f() { const { ${NAME} } = await import('../../../shared/docsTrackerRule'); return ${NAME}; }`,
+      `export const f = async () => (await import("./docsTrackerRule.js")).${NAME}([], 'p', 'v');`,
+      `export const f = () => import(\`../../shared/docsTrackerRule\`).then((m) => m['${NAME}']([], 'p', 'v'));`,
     ]);
     for (const s of SPELLINGS) expect(importers([['planted.ts', s]]), s).toEqual(['planted.ts']);
     const FINE = [
@@ -666,6 +679,9 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
       `import * as Rule from '../../../shared/docsTrackerRule';\nexport const c = Rule.checkTrackerRule;`,
       `import type { TrackerRule } from '../../../shared/docsTracker';`,
       `export { checkTrackerRule, checkTrackerRules } from './docsTrackerRule.js';`,
+      `export async function f() { const { checkTrackerRule } = await import('../../../shared/docsTrackerRule'); return checkTrackerRule; }`,
+      ...NAMES.map((NAME) => `export async function f() { const m = await import('./somewhereElse'); return m.x; }\nexport const ${NAME}Words = 1;`),
+      ...NAMES.map((NAME) => `// const { ${NAME} } = await import('../../../shared/docsTrackerRule');`),
     ];
     for (const s of FINE) expect(importers([['planted.ts', s]]), s).toEqual([]);
     // A planted import beside the live corpus is the only new importer, whichever name it takes.
@@ -681,5 +697,51 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
       expect(definers([...LIVE, ['planted.ts', `export const ${NAME} = (): null => null;`]]), NAME).toEqual([CORE, 'planted.ts']);
       expect(definers([['planted.ts', `// function ${NAME}() is named here in prose only`]]), NAME).toEqual([]);
     }
+  });
+});
+
+
+// W96 review 4904 F3: the ledger scanner is L1 and imports NOTHING, not even the shared kernel (its header, and the design's
+// row N5 "pure, no imports"). The ring's L1 rule above admits any `shared/` import, so it cannot hold this; this case does.
+// Every import form is counted: `import … from`, `export … from`, a bare `import 'x'`, a dynamic `import(` and a
+// `require(`, read on comment-stripped text. APPENDED, for the citation audit's reason above.
+describe('docs-ring: the ledger scanner imports nothing (W96)', () => {
+  const SCANNER = path.join(ccrcRoot, 'server/src/docs/ledgerScan.ts');
+  /** The code with its comments cut exactly (`growthCheck.ts#stripTs`), so code after a same-line block comment stays. */
+  const codeOf = async (text: string): Promise<string> => (await import('../growthCheck.js')).stripTs(text);
+  /** Every import of any form, wherever it starts on its line, as the matched text. Between `import`/`export` and `from`
+   *  only names, braces, commas, `*` and space may stand, so a quoted `'from'` in an honest array is never the keyword. */
+  const importsOf = (code: string): string[] => [
+    ...code.matchAll(
+      /(?<![\w$.'"`])(?:import|export)\b(?:[\w$*,{}]|\s)*?(?<![\w$'"`])from\s*['"][^'"\n]+['"]|(?<![\w$.])import\s*['"][^'"\n]+['"]|(?<![\w$.])import\s*\(|(?<![\w$.])require\s*\(/g,
+    ),
+  ].map((m) => m[0].trim());
+
+  it('ledgerScan.ts has no import of any form', async () => {
+    expect(importsOf(await codeOf(readFileSync(SCANNER, 'utf8')))).toEqual([]);
+  });
+
+  it('CONTROL: a planted shared import, a type import, a bare import, a re-export, a dynamic import and a require are each seen', async () => {
+    const live = readFileSync(SCANNER, 'utf8');
+    for (const line of [
+      "import { DOC_SECTIONS } from '../../../shared/docs.js';", "import type { DocSectionSlug } from '../../../shared/docs.js';",
+      "import '../../../shared/docs.js';", "export { DOC_SECTIONS } from '../../../shared/docs.js';",
+      "const m = await import('../../../shared/docs.js');", "const n = require('node:fs');",
+    ]) {
+      expect(importsOf(await codeOf(`${line}\n${live}`)), line).toHaveLength(1);
+    }
+    expect(importsOf(await codeOf(`// import { DOC_SECTIONS } from '../../../shared/docs.js';\n${live}`))).toEqual([]);
+  });
+
+  it.each([
+    ['after a block comment on its line', "/* kernel */ import { DOC_SECTIONS } from '../../../shared/docs.js';"],
+    ['after another statement on its line', "const KERNEL = 1; import { DOC_SECTIONS } from '../../../shared/docs.js';"],
+  ])('CONTROL (review 4928): an import that does not start its line is seen, %s', async (_what, line) => {
+    expect(importsOf(await codeOf(`${readFileSync(SCANNER, 'utf8')}\n${line}\n`)), line).toHaveLength(1);
+  });
+
+  it('CONTROL (review 4928): a quoted word in an honest array is not an import', async () => {
+    const line = "export const LINK_WORDS = ['from', 'to'] as const;";
+    expect(importsOf(await codeOf(`${readFileSync(SCANNER, 'utf8')}\n${line}\n`)), line).toEqual([]);
   });
 });

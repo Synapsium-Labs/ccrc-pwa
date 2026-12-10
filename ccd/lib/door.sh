@@ -79,7 +79,7 @@ _door_spawn() {   # id -> 0 with --mcp-config on PROFILE_SPAWN_FLAGS and CCRC_DO
   prog="$dir/door-process.mjs" d="$REG/$DOOR_REG_DIR" f="$REG/$DOOR_REG_DIR/$id/mcp.json"
   DOOR_SPAWN_WHY="the door program is missing, linked or not the pinned one"; _door_prog_ok "$prog" || return 1
   DOOR_SPAWN_WHY="the client is missing, linked or not executable"; [[ ! -L "$api" && -f "$api" && -x "$api" ]] || return 1
-  DOOR_SPAWN_WHY="no node on PATH"; nodebin=$(command -v node 2>/dev/null) && [[ "$nodebin" == /* ]] || return 1
+  DOOR_SPAWN_WHY="no node on PATH"; nodebin=$(command -v "${CCRC_NODE:-node}" 2>/dev/null) && [[ "$nodebin" == /* ]] || return 1
   DOOR_SPAWN_WHY="a door path holds a quote"; [[ "$f$prog$nodebin" != *"'"* ]] || return 1
   DOOR_SPAWN_WHY="no launch nonce could be read"
   nonce=$(_plat_timeout 5 od -An -N32 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n') && [[ "$nonce" =~ ^[0-9a-f]{64}$ ]] || return 1

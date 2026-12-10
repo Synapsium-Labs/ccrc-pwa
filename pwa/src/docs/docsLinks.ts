@@ -14,7 +14,7 @@ import { urlAttributes } from 'html-url-attributes';
 import type { FleetSession } from '../../../shared/api';
 import {
   DOC_SECTIONS, DOC_SECTION_SLUGS, admitDraft, docsPageUrl, entryView, isDocsBareRef, isDocsProject, isDocsRelPath,
-  type DocPin, type DocsEntry, type DocsFailure, type DocsPageLocation, type DocsRefSpec, type DocsTreeOk,
+  type DocPin, type DocsEntry, type DocsPageLocation, type DocsRefSpec, type DocsTreeOk,
 } from '../../../shared/docs';
 import { defaultBranchOf, type DocsSettings } from '../../../shared/docsTracker';
 import { docsLocation } from './docLinkTarget';
@@ -31,16 +31,8 @@ export function docsListingHome(project: string, settings?: DocsSettings): Extra
   return { kind: 'project', project, ref: branch === undefined ? null : { kind: 'bare', name: branch } };
 }
 
-/** Only an unresolved configured branch falls back. A failed fetch, an explicit different ref, or a version pin does not. */
-export function docsDefaultBranchFallback(
-  page: DocsPageLocation, failure: DocsFailure | null, settings?: DocsSettings,
-): { href: string; branch: string } | null {
-  if (failure !== 'unresolved-ref' || settings === undefined || page.kind === 'index' || page.ref?.kind !== 'bare'
-    || (page.kind === 'path' && page.at !== null)) return null;
-  const branch = defaultBranchOf(settings, page.project);
-  if (branch !== page.ref.name) return null;
-  return { branch, href: docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref: null })) };
-}
+// `docsDefaultBranchFallback` lives in `branchFallback.ts` (the reader's pure decision, W88 B5) and is re-exported here.
+export { docsDefaultBranchFallback } from './branchFallback';
 
 /** What `detachUrls` recorded for one element of the copy. `attrs` holds every URL property moved off it (empty when it
  *  carried none), keyed by its hast property name, its value as text. `imageIndex: null` means the element is not an

@@ -969,6 +969,184 @@ describe('phases without a PR', () => {
   });
 });
 
+// A project made by `project-add --empty` has ccd's own local bare origin (`ccd.emptyorigin`) and no GitHub remote. There
+// is no pull request: the work lands when the origin's base is fast-forwarded to the branch, and pr-state says so on a full
+// line, with no gh call, so a run's done claim and its close can be measured.
+describe('a project whose origin is ccd\'s own local bare repository', () => {
+  const ID = 'fresh-quiet-basin';
+  const emptyProject = (): { main: string; wt: string } => {
+    h.sh('cmd_project_add --name fresh --empty >/dev/null');
+    h.sh(`${WS_ADD} CCD_WS_SLUG=quiet-basin cmd_ws_add fresh`);
+    return { main: path.join(h.home, 'projects', 'fresh'), wt: path.join(h.home, 'worktrees', 'fresh', 'quiet-basin') };
+  };
+  const commit = (wt: string): string => {
+    fs.writeFileSync(path.join(wt, 'f.txt'), 'work\n');
+    h.git(wt, 'add', 'f.txt');
+    h.git(wt, 'commit', '-m', 'the work');
+    return h.git(wt, 'rev-parse', 'HEAD');
+  };
+  const session = (): Record<string, any> => line(h.sh(`${GH_STUB} cmd_pr_state --session ${ID}`));
+  afterEach(() => {
+    expect(h.ghCalls()).toEqual([]);
+    expect(h.ghPoison()).toEqual([]);
+  });
+
+  it('is none on a full line while the work is not on the origin\'s base', () => {
+    const { wt } = emptyProject();
+    const tip = commit(wt);
+    const o = session();
+    expect(isFullLine(o as never)).toBe(true);
+    expect(o).toMatchObject({ id: ID, phase: 'none', number: null, reason: null, tip, ahead: 1, rows: [], repo: '',
+      localOrigin: { landed: false } });
+    expect(phaseFor(o as never).phase).toBe('none');
+    expect(h.reg(ID, 'prphase')).toBe('none');
+  });
+
+  it('stays none when the branch is pushed to the origin under its own name', () => {
+    const { wt } = emptyProject();
+    commit(wt);
+    h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/ws/quiet-basin');
+    expect(session()).toMatchObject({ phase: 'none', localOrigin: { landed: false } });
+  });
+
+  it('is merged, with no PR number, once the origin\'s base is fast-forwarded to the branch', () => {
+    const { wt } = emptyProject();
+    const tip = commit(wt);
+    h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+    const o = session();
+    expect(o).toMatchObject({ phase: 'merged', number: null, reason: null, tip, localOrigin: { landed: true } });
+    expect(phaseFor(o as never)).toMatchObject({ phase: 'merged', number: null, mergedAt: null });
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+    expect(h.reg(ID, 'prnumber')).toBeNull();
+  });
+
+  it('a workspace with no commits of its own is no-commits, never merged, though its tip is on the base', () => {
+    emptyProject();
+    const o = session();
+    expect(o).toMatchObject({ phase: 'no-commits', ahead: 0, localOrigin: { landed: false } });
+    expect(phaseFor(o as never).phase).toBe('no-commits');
+  });
+
+  // A workspace with no commit of its own that syncs to the origin's base (someone else's work landed there) leaves the
+  // commit it was created at, and its tip is on the base: that is not landed work.
+  it.each([
+    ['a fast-forward merge', ['merge', '-q', '--ff-only', 'origin/main']],
+    ['a hard reset', ['reset', '-q', '--hard', 'origin/main']],
+    ['a rebase', ['rebase', '-q', 'origin/main']],
+  ])('a workspace with no commit of its own that syncs by %s is no-commits, never merged', (_how, sync) => {
+    const { main, wt } = emptyProject();
+    h.git(main, 'commit', '-q', '--allow-empty', '-m', 'another workspace\'s work');
+    h.git(main, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+    h.git(wt, 'fetch', '-q', 'origin');
+    h.git(wt, ...sync);
+    expect(session()).toMatchObject({ phase: 'no-commits', ahead: 0, localOrigin: { landed: false } });
+  });
+
+  // The ordinary landing when the base moved: rebase onto it, then fast-forward the origin. The rebase rewrote the branch's
+  // own commit, so its `commit` reflog entry no longer reaches the tip; the rebase's own entry proves the work instead.
+  it.each([['rebase', ['rebase', '-q', 'origin/main']], ['pull --rebase', ['pull', '-q', '--rebase', 'origin', 'main']]])(
+    'a branch with its own commit that runs %s onto a moved base and is fast-forwarded reads merged', (_how, sync) => {
+      const { main, wt } = emptyProject();
+      commit(wt);
+      h.git(main, 'commit', '-q', '--allow-empty', '-m', 'another workspace\'s work');
+      h.git(main, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+      h.git(wt, 'fetch', '-q', 'origin');
+      h.git(wt, ...sync);
+      h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+      expect(session()).toMatchObject({ phase: 'merged', number: null, localOrigin: { landed: true } });
+    });
+
+  it('a row with no recorded base, whose origin has no branch of that name, is not landed, never unknown', () => {
+    const { wt } = emptyProject();
+    commit(wt);
+    h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/ws/quiet-basin');
+    fs.rmSync(path.join(h.home, '.cc-sessions', `${ID}.base`));
+    expect(session()).toMatchObject({ phase: 'none', localOrigin: { landed: false } });
+  });
+
+  // A read that fails is unmeasured: the id-carrying `unknown`, which persists nothing, so a stored `merged` stays and a
+  // merged claim reads unmeasurable, never regressed.
+  const landedThen = (): { main: string; wt: string; origin: string } => {
+    const p = emptyProject();
+    commit(p.wt);
+    h.git(p.wt, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+    expect(session().phase).toBe('merged');
+    return { ...p, origin: h.git(p.main, 'config', '--get', 'remote.origin.url') };
+  };
+
+  it('an origin base that cannot be read answers unknown and keeps the stored merged', () => {
+    const { origin } = landedThen();
+    fs.writeFileSync(path.join(origin, 'refs', 'heads', 'main'), `${'0'.repeat(39)}1\n`);
+    expect(session()).toEqual({ id: ID, phase: 'unknown', reason: 'error' });
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+  });
+
+  // `show-ref --verify` exits 1 for these as for an absent ref (measured, git 2.55), so only `--exists` tells them apart.
+  it('an origin base ref with garbage content answers unknown and keeps the stored merged', () => {
+    const { origin } = landedThen();
+    fs.writeFileSync(path.join(origin, 'refs', 'heads', 'main'), 'garbage\n');
+    expect(session()).toEqual({ id: ID, phase: 'unknown', reason: 'error' });
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+  });
+
+  it.skipIf(process.getuid?.() === 0)('an origin base ref git cannot read (mode 000) answers unknown and keeps the stored merged', () => {
+    const { origin } = landedThen();
+    const ref = path.join(origin, 'refs', 'heads', 'main');
+    fs.chmodSync(ref, 0o000);
+    try {
+      expect(session()).toEqual({ id: ID, phase: 'unknown', reason: 'error' });
+    } finally { fs.chmodSync(ref, 0o644); }
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+  });
+
+  // A git older than `show-ref --exists` (2.43) refuses the option with 129: a standing base still reads, so a landed
+  // branch still reads merged there, never unknown.
+  it('on a git that does not know show-ref --exists, a landed branch still reads merged', () => {
+    landedThen();
+    const shim = path.join(h.home, 'oldgit');
+    fs.mkdirSync(shim);
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    fs.writeFileSync(path.join(shim, 'git'),
+      `#!/bin/sh\nfor a in "$@"; do [ "$a" = --exists ] && exit 129; done\nexec ${real} "$@"\n`, { mode: 0o755 });
+    const o = line(h.sh(`PATH=${shim}:$PATH ${GH_STUB} cmd_pr_state --session ${ID}`));
+    expect(o).toMatchObject({ phase: 'merged', localOrigin: { landed: true } });
+  });
+
+  it('a branch reflog that cannot be read answers unknown and keeps the stored merged', () => {
+    const { main } = landedThen();
+    const log = path.join(main, '.git', 'logs', 'refs', 'heads', 'ws', 'quiet-basin');
+    fs.chmodSync(log, 0o000);
+    try {
+      expect(session()).toEqual({ id: ID, phase: 'unknown', reason: 'error' });
+    } finally { fs.chmodSync(log, 0o644); }
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+  });
+
+  it('the --project form answers a full line for every workspace, with no gh call', () => {
+    const { wt } = emptyProject();
+    commit(wt);
+    h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+    h.sh(`${WS_ADD} CCD_WS_SLUG=still-pond cmd_ws_add fresh`);
+    const lines = parsePrLines(h.sh(`${GH_STUB} cmd_pr_state --project fresh`));
+    expect(lines.every(isFullLine)).toBe(true);
+    const by = Object.fromEntries(lines.map((l) => [(l as { id: string }).id, (l as { phase: string }).phase]));
+    expect(by).toEqual({ [ID]: 'merged', 'fresh-still-pond': 'no-commits' });
+  });
+
+  it('a local bare origin that is not ccd\'s still answers no-remote', () => {
+    h.makeRepo('demo');
+    h.sh(`${WS_ADD} CCD_WS_SLUG=quiet-basin cmd_ws_add demo`);
+    expect(line(h.sh(`${GH_STUB} cmd_pr_state --session demo-quiet-basin`))).toEqual({ phase: 'unknown', reason: 'no-remote' });
+  });
+
+  it('an origin ccd made for ANOTHER project still answers no-remote', () => {
+    const { main } = emptyProject();
+    const origin = h.git(main, 'config', '--get', 'remote.origin.url');
+    h.git(h.home, '--git-dir', origin, 'config', 'ccd.emptyorigin', 'other');
+    expect(session()).toEqual({ phase: 'unknown', reason: 'no-remote' });
+  });
+});
+
 describe('a branch the registry names that no longer resolves', () => {
   // `git branch -m` inside the worktree. Deviation 7 measured this exact state
   // for `ws-archive` and calls it ORDINARY — it is what a user comparing two

@@ -296,6 +296,22 @@ describe('decideDispatch, the admit step', () => {
     expect(outcomeOf(decideDispatch(admit([], freed, { n: 0 }))))
       .toEqual({ ok: false, kind: 'refused', code: 'cap-concurrency', limit: 3, running: 3 });
   });
+  // Collaboration spec section 5.3 (plan Task 7): a refusal the effective adaptive cap set says so, in two additive fields.
+  it('a refusal carries source and signals when the reading says the adaptive cap set the limit, and neither otherwise', () => {
+    const full = { overConcurrency: { limit: 2, running: 4 }, usage: { running: 4 } };
+    expect(outcomeOf(decideDispatch(admit([], caps({ ...full, adaptive: { signals: ['memory', 'oom-end'] } }), { n: 0 }))))
+      .toEqual({ ok: false, kind: 'refused', code: 'cap-concurrency', limit: 2, running: 4, source: 'adaptive', signals: ['memory', 'oom-end'] });
+    const plain = outcomeOf(decideDispatch(admit([], caps(full), { n: 0 })));
+    expect(plain).toEqual({ ok: false, kind: 'refused', code: 'cap-concurrency', limit: 2, running: 4 });
+    expect(plain).not.toHaveProperty('source');
+    expect(plain).not.toHaveProperty('signals');
+  });
+  it('a freed slot refused at the window carries the adaptive fields too', () => {
+    const freed = caps({ overConcurrency: null, usage: { running: 4, waiting: 1, workingOnly: true }, freedSlot: { limit: 2, running: 4 },
+      adaptive: { signals: ['test-queue', 'memory'] } });
+    expect(outcomeOf(decideDispatch({ ...admit([], freed, { n: 0 }), freedSlotAdmitted: false })))
+      .toEqual({ ok: false, kind: 'refused', code: 'cap-concurrency', limit: 2, running: 4, source: 'adaptive', signals: ['test-queue', 'memory'] });
+  });
   it('gate order: concurrency is the last admission gate', () => {
     const full = caps({ overConcurrency: { limit: 3, running: 3 }, usage: { running: 3 } });
     expect(outcomeOf(decideDispatch(admit([], full, { n: 0 }))))

@@ -151,7 +151,7 @@ describe('a tool-activity row (desktop polish wave 168)', () => {
     toolUse('t2', 'Bash', '{"command":"npm test"}'),
   ];
   const row = (evs: ChatEvent[], fold: Partial<ActivityFold> = {}) =>
-    only(foldToolActivity(buildChatItems(evs, [], true), { runs: 'tool-runs', wait: { kind: 'none' }, busy: true, ...fold }), 'tool-activity');
+    only(foldToolActivity(buildChatItems(evs, [], true), { wait: { kind: 'none' }, busy: true, ...fold }), 'tool-activity');
 
   it('a freshly built row over the same events is the same row, its arrays new', () => {
     const evs = events();
@@ -191,7 +191,9 @@ describe('a tool-activity row (desktop polish wave 168)', () => {
     const prompted = row([...evs, { kind: 'user', uuid: 'q2', ts: TS, text: 'Next.' }], { busy: false });
     expect([done.past, prompted.past, done.live, prompted.live]).toEqual([false, true, false, false]);
     expect(sameTranscriptItem(done, prompted)).toBe(false);
-    // The skin's inner grouping changed (a switch): the same calls, other opened rows.
-    expect(sameTranscriptItem(row(evs, { runs: 'tool-runs' }), row(evs, { runs: 'none' }))).toBe(false);
+    // The rows it opens into changed, the same calls (a row built by hand): a different row. Since desktop polish wave 228
+    // no set groups a stretch's calls, so no switch changes them; the comparison still reads them.
+    const built = row(evs);
+    expect(sameTranscriptItem(built, { ...built, inner: [...built.inner].reverse() })).toBe(false);
   });
 });

@@ -225,9 +225,10 @@ describe('Layers', () => {
     const row = layerRow('role:worker');
     const select = within(row).getByRole('combobox') as HTMLSelectElement;
     const options = Array.from(select.options).map((o) => o.value).filter((v) => v !== '');
-    expect(options).toEqual([LONG, 'pkg-c@market-a'].sort());
+    expect(options).toEqual([LONG, 'pkg-c@market-a', 'ccrc-linear', 'ccrc-atlassian'].sort());
     expect(options).not.toContain('ccrc');
     expect(options).not.toContain('pkg-a@market-a');
+    expect(Array.from(select.options).find((o) => o.value === 'ccrc-linear')!.textContent, 'the service package is marked').toBe('ccrc-linear (gateway service)');
     fireEvent.change(select, { target: { value: 'pkg-c@market-a' } });
     fireEvent.click(within(row).getByRole('button', { name: /^Add/ }));
     await settle();
@@ -510,7 +511,7 @@ describe('a package whose source is not trusted', () => {
     await open({ store: store() });
     const select = within(layerRow('project:project-a')).getByRole('combobox') as HTMLSelectElement;
     const byValue = Object.fromEntries(Array.from(select.options).filter((o) => o.value !== '').map((o) => [o.value, o.textContent]));
-    expect(Object.keys(byValue).sort()).toEqual(['pkg-a@market-a', 'pkg-b@market-b']);
+    expect(Object.keys(byValue).sort()).toEqual(['ccrc-atlassian', 'ccrc-linear', 'pkg-a@market-a', 'pkg-b@market-b']);
     expect(byValue['pkg-a@market-a']).toBe('pkg-a@market-a');
     expect(byValue['pkg-b@market-b']).toContain('not trusted');
   });
@@ -685,5 +686,25 @@ describe('Seed', () => {
     const text = document.querySelector('[data-settings-refusal="seed"]')!.textContent!;
     expect(text).not.toContain('census-changed');
     expect(text.length).toBeGreaterThan(10);
+  });
+});
+
+describe('the credential gateway line (Kit W4)', () => {
+  const grow = (outcome: string, lane: 'live' | 'shadow' = 'shadow') => ({ at: 1, launch: { kind: 'fleet' as const, id: 'launch-a' }, service: 'service-a', tool: 'tool-a', lane, outcome });
+  const line = (): string | null => document.querySelector('[data-kit-gateway]')?.textContent ?? null;
+
+  it('draws the shadow line with its last refusals', async () => {
+    await open({ store: storeOf({ gateway: { counts: { live: {}, shadow: { pass: 2, 'no-grant': 2 } }, last: [grow('no-grant'), grow('pass'), grow('no-grant'), grow('pass')], since: 1_700_000_000_000 } }) });
+    expect(line()).toMatch(/^Gateway \(shadow\): 4 calls since .+, 2 would pass; last refusals: no-grant ×2$/);
+  });
+
+  it('draws the empty ring as one plain sentence', async () => {
+    await open({ store: storeOf({ gateway: { counts: { live: {}, shadow: {} }, last: [], since: 1_700_000_000_000 } }) });
+    expect(line()).toBe('Gateway: no call recorded yet (a restart empties the record)');
+  });
+
+  it('draws nothing when the server sends no record', async () => {
+    await open();
+    expect(line()).toBeNull();
   });
 });

@@ -17,7 +17,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeCcdHarness, seedAccountsSh, rosterWithFacts, plantPoolEpoch, type CcdHarness } from './ccdWsHelpers.js';
+import { makeCcdHarness, seedAccountsSh, rosterWithFacts, plantPoolEpoch, touchAtSh, type CcdHarness } from './ccdWsHelpers.js';
 
 let h: CcdHarness;
 const ID = 'claude-a-overlord';
@@ -137,7 +137,7 @@ describe('step 2: the fallback class, Opus, only for a Fable-designated session'
 
 describe('the hold-down: step 1 waits while a long-lived role\'s degraded stamp is young', () => {
   const stamp = (ageS: number): void => {
-    h.sh(`_reg_set ${ID} degraded opus; touch -d @${now() - ageS} "$REG/${ID}.degraded"`);
+    h.sh(`_reg_set ${ID} degraded opus; ${touchAtSh(now() - ageS, `"$REG/${ID}.degraded"`)}`);
   };
   const servable = (): void => {
     route('fable', 'claude-b,claude-d'); limits('claude-b', 20); limits('claude-d', 30);
@@ -299,7 +299,7 @@ describe('writes nothing but `_authdead`\'s expiry of a stale marker, and one ve
       () => { route('fable', 'claude-b'); limits('claude-b', 20); sweep({ 'claude-b': 0.1 }); },
       () => { route('fable', 'claude-b'); sweep({ 'claude-b': 0.9 }); },
       () => { route('fable', 'claude-b,claude-a,claude-a'); },
-      () => { route('fable', 'claude-b'); h.sh(`_reg_set ${ID} degraded opus; touch -d @${now() + 3600} "$REG/${ID}.degraded"`); },
+      () => { route('fable', 'claude-b'); h.sh(`_reg_set ${ID} degraded opus; ${touchAtSh(now() + 3600, `"$REG/${ID}.degraded"`)}`); },
     ];
     for (const seed of cases) {
       seed();
@@ -402,7 +402,7 @@ describe('step 3: the least loaded account at any measured load, when no account
 
   it('the hold-down holds step 3 on the designated class too: the least loaded on opus', () => {
     route('fable', 'claude-b,claude-d'); limits('claude-b', 75); limits('claude-d', 80); sweep({ 'claude-b': 0.1, 'claude-d': 0.1 });
-    h.sh(`_reg_set ${ID} degraded opus; touch -d @${now() - 60} "$REG/${ID}.degraded"`);
+    h.sh(`_reg_set ${ID} degraded opus; ${touchAtSh(now() - 60, `"$REG/${ID}.degraded"`)}`);
     const r = pick('claude-a', `_class_gate() { echo "$1 $2" >> "$HOME/gates"; return 0; };`);
     expect(r).toMatchObject({ pick: 'claude-b', step: '3' });
     expect(fs.readFileSync(path.join(h.home, 'gates'), 'utf8')).toBe('claude-b opus\nclaude-d opus\n');

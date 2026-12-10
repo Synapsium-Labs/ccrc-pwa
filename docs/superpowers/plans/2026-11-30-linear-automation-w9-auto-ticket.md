@@ -365,8 +365,8 @@ export function rereadOutcome(read, now): { kind: 'observe'; phase: FleetPrPhase
     run-less landing entries and re-reads; a cached read is fresh for `FLEET_READ_FRESH_MS`.)
   - The pass: setting unreadable → nothing at all (warn once); sessions in `plan.sessionsWithOpenRun()` or
     `plan.sessionsOfTicketedRuns()` are not sights;
-    `managed` is `projectState(...) === 'migrated'` (`'unmeasured'` on `unmeasured`); acts each step through the store,
-    a refused `fileFleetTicket` is skipped silently (the next pass decides again).
+    the span's `hierarchyStateOfRow` measures `managed` for Upkeep from the current plan rows and the last routes read.
+    The lane acts each step through the store; a refused `fileFleetTicket` is skipped silently (the next pass decides again).
   - The watcher test files gain `quietAtTestEnd` where they build a `FleetWatcher`.
 
 - [ ] **Step 1: Write the failing tests** in `fleet-ticket-lane.test.ts` over a real `coord.db` in a temp dir and stub
@@ -505,8 +505,9 @@ route's wiring (`routes.ts` is held): the lane writes it within one pass of the 
   rows and the routes just read), runs the L1 policy and inserts: one synchronous span. A project whose link (team key or
   workspace pin) or whose resolved route differs from what its earlier measurements used, or whose routes or landing line no
   longer read, waits a pass. So a switch to Off, a switch to On across a read (its landing line is then read in the span, a
-  run-bound entry still blocks and an unreadable line still waits), an unlink, a relink to an unmigrated team, a put-back or
-  newer migration of the team, a route move, or a run binding the pull request during a pass files nothing that pass.
+  run-bound entry still blocks and an unreadable line still waits), an unlink, a route move, or a run binding the pull
+  request during a pass prevents a stale insert. A relink to an unmigrated team, a put-back or a newer migration prevents
+  a stale Upkeep insert. The managed-team requirement does not gate an otherwise eligible programme epic home.
   Limits: local inputs are fresh as of that span and the routes as of the read just before it; nothing is atomic with
   Linear itself; team keys compare as stored, so a change of case alone waits one pass; a throwing landing read can warn
   twice a pass (it is read before the awaits to choose the pass's reads, and again in the span). The store's check that the
@@ -536,3 +537,20 @@ route's wiring (`routes.ts` is held): the lane writes it within one pass of the 
   `review-done` mail; no report file is read and nothing is counted, and a `failed` review comments nothing. A comment
   Linear refuses is given up once (its word recorded on the note, its programme's coordinator told once, as a refused
   pull-request link is): a comment never fails its ticket's binding, so it never stops the ticket's own sync.
+- **D-9492** — Review 5444 of #3952 at `17a34661b4`, finding F1, accepted as a departure (the coordinator, 2026-12-08).
+  The console draws Put back on every settled `linear-report` item, whatever its migration's state, where the worker
+  plan's P13 says only while the migration is `applied` (`LinearItemControls.tsx`, `ItemActs.tsx`). It fails safe: the
+  server's `putBackVerdict` refuses with a fixed sentence (`item-act-mismatch` unless the migration is `applied` or
+  `failed`, `migration-in-flight` when a later row stands for the team), and nothing is written. It is not fixed in
+  #3952 because item 825 allowed one repair round only. A follow-up ticket gates the control on the loaded migration's
+  state (`ItemView.tsx` already loads it).
+- **D-9493** — Review 5444, finding F2, accepted (the coordinator, 2026-12-08; the class was chosen by call 4272). The
+  rollout summary is a server item raised as O8, its `reservedBy` citing the operator's ruling of 2026-11-30 (rollout
+  problems are dealt with after the rollout). `askClass.ts`'s note says no server item is O7 or O8 because the server
+  cannot write their proof, and the ask-list plan says the same; here the proof is a fixed citation of a recorded
+  ruling, which the server can write. Main's checks accept it. A follow-up amends that note and the plan sentence after
+  #3952 merges.
+- **D-9494** — Review 5444, advisory A6, accepted (the coordinator, 2026-12-08). The spec's 0.2 "edited by hand" bound is
+  not built: `rolloutOrder` ranks measured teams by their unmarked share of open issues, so a team people edit more by
+  hand still goes later (the ruling of 2026-11-29 holds as an order), but a team above 20% is not held behind the
+  `too-many` teams and is not shown as "edited by hand". The follow-up ticket of D-9492 carries it.

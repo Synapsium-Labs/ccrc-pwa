@@ -1,8 +1,8 @@
 // The session header's host for suites that render the header alone (W2 Task S2d; `session-host-test-wrapper`).
 //
-// `SessionHeader` no longer owns the ⋯ menu, the PR sheet or the Escape interrupt: `SessionScreen` hosts
-// `SessionFlows` around it and calls `useEscapeInterrupt` once, and every menu item, chip and keycap that runs a
-// session command is a `commandDoor`, run by the one `CommandLayer`. A suite that rendered `<SessionHeader {...p}/>`
+// `SessionHeader` no longer owns the PR sheet or the Escape interrupt (and the ⋯ menu is gone since desktop polish wave
+// 232): `SessionScreen` hosts `SessionFlows` around it and calls `useEscapeInterrupt` once, and every row, chip and keycap
+// that runs a session command is a `commandDoor`, run by the one `CommandLayer`. A suite that rendered `<SessionHeader {...p}/>`
 // with the old handler props renders `<SessionHeaderHost {...p}/>` instead: the same props, wired the way
 // `SessionScreen` wires them, so no assertion changes. One helper rather than a copy per suite (D-5676's reason), so
 // the host a test mounts is the one the screen mounts.
@@ -58,11 +58,9 @@ export function SessionHeaderHost(
       {layer && <CommandLayer openNewSession={() => {}} />}
       <SessionFlows
         session={header.session}
-        title={header.session?.project ?? header.fallback?.title ?? '…'}
         actions={{
           changeModel: onChangeModel,
           changeEffort: onChangeEffort,
-          openBrowser: () => {},
           openHistory: onOpenHistory,
           moveAccount: onMoveAccount,
           archive: onArchive,

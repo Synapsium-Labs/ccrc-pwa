@@ -15,6 +15,7 @@ import { PlanSync } from '../src/linear/planSync.js';
 import { readLinearStore } from '../src/linear/store.js';
 import { valueDigestHex } from '../src/token/files.js';
 import type { MapBody, MapEntry } from '../../shared/plan.js';
+import type { CoordinatorPresence } from '../../shared/ledgers.js';
 import { memCoordDb } from './linearServicesFake.js';
 import { seedSlot, WS } from './linearProxyRig.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -51,7 +52,9 @@ export interface MigRig {
   override: { current: Override | null };
   /** Called with every ask before it is answered (to look at the stores at that moment). */
   watch: { current: ((ask: CcrcOpAsk) => void) | null };
-  sync: PlanSync; mig: LinearMigration; workspaceId: string;
+  sync: PlanSync; mig: LinearMigration; workspaceId: string; deps: LinearMigrationDeps;
+  /** Who the coordinator-presence port answers for (default: everyone alive). */
+  presence: { current: (id: string) => CoordinatorPresence };
   /** Another PlanSync-built object counter for created ids. */
   addIssue(n: number, over?: Partial<FakeIssue>): FakeIssue;
   /** A programme row (no plan unless `plan` is true), its state and the runs it holds. */
@@ -88,7 +91,13 @@ export function cleanMigRigs(): void {
 }
 
 let counter = 5000;
-export async function migRig(o: { synced?: boolean; routing?: (store: Awaited<ReturnType<typeof readLinearStore>>) => Awaited<ReturnType<typeof readLinearStore>> } = {}): Promise<MigRig> {
+export async function migRig(o: {
+  synced?: boolean; routing?: (store: Awaited<ReturnType<typeof readLinearStore>>) => Awaited<ReturnType<typeof readLinearStore>>;
+  /** D-9221: the rollout lane's deps and the coordination serialiser it runs inside (both absent: no lane). */
+  rollout?: LinearMigrationDeps['rollout']; serial?: Parameters<LinearMigration['useSerial']>[0];
+  /** The directory both the sync and the migration read (default `DIRECTORY`). */
+  directory?: LinearDirectoryEntries;
+} = {}): Promise<MigRig> {
   const dir = mkTmp('ccrc-migration-');
   dirs.push(dir);
   const ccrcDir = path.join(dir, '.ccrc');
@@ -104,9 +113,10 @@ export async function migRig(o: { synced?: boolean; routing?: (store: Awaited<Re
   const r = {
     db, coord, plan, ccrcDir, t: { now: T }, asks: [] as CcrcOpAsk[], issues: new Map<string, FakeIssue>(),
     override: { current: null as Override | null }, watch: { current: null as ((ask: CcrcOpAsk) => void) | null }, workspaceId: WS.a.id,
+    presence: { current: (): CoordinatorPresence => 'alive' },
   } as unknown as MigRig;
 
-  const typeOf = (stateId: unknown): string | null => DIRECTORY.states.find((s) => s.id === stateId)?.type ?? null;
+  const typeOf = (stateId: unknown): string | null => (o.directory ?? DIRECTORY).states.find((s) => s.id === stateId)?.type ?? null;
   const nodeOf = (i: FakeIssue) => ({ ...i });
   const call = async (ask: CcrcOpAsk): Promise<CcrcOpOutcome> => {
     r.asks.push(ask);
@@ -150,7 +160,7 @@ export async function migRig(o: { synced?: boolean; routing?: (store: Awaited<Re
   r.sync = new PlanSync({
     coord, plan, ccrcDir, readLinearStore: () => readLinearStore(ccrcDir), migrating: () => migratingLocals(db),
     call,
-    directory: { get: () => DIRECTORY, filledAt: () => T - 1000, projectStatusesRead: () => 'read' },
+    directory: { get: () => o.directory ?? DIRECTORY, filledAt: () => T - 1000, projectStatusesRead: () => 'read' },
     directoryMiss: () => undefined,
     markSlotRejected: async () => undefined,
     now: () => r.t.now, privateTrackerKeys: [],
@@ -160,11 +170,14 @@ export async function migRig(o: { synced?: boolean; routing?: (store: Awaited<Re
       const store = await readLinearStore(ccrcDir);
       return o.routing === undefined ? store : o.routing(store);
     }, call,
-    directory: { get: () => DIRECTORY, filledAt: () => T - 1000, projectStatusesRead: () => 'read' },
-    presenceOf: () => 'alive', now: () => r.t.now,
+    directory: { get: () => o.directory ?? DIRECTORY, filledAt: () => T - 1000, projectStatusesRead: () => 'read' },
+    presenceOf: (id) => r.presence.current(id), now: () => r.t.now,
+    ...(o.rollout === undefined ? {} : { rollout: o.rollout }),
   };
+  r.deps = deps;
   r.mig = new LinearMigration(deps);
-  r.restart = () => { r.mig = new LinearMigration(deps); };
+  if (o.serial !== undefined) r.mig.useSerial(o.serial);
+  r.restart = () => { r.mig = new LinearMigration(deps); if (o.serial !== undefined) r.mig.useSerial(o.serial); };
 
   r.addIssue = (n, over = {}) => {
     const i: FakeIssue = {

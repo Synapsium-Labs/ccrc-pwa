@@ -367,6 +367,21 @@ describe('POST /api/items/:id/dismiss (plan PL4)', () => {
     expect((await dismiss(r, id)).statusCode).toBe(409);
   });
 
+  // Review fix round 1, F1 (D-9223): a dismissed map or report item stranded the automatic rollout.
+  it.each([
+    ['linear-map', { verb: 'linear-map', migrationId: 3 }],
+    ['linear-report', { verb: 'linear-report', migrationId: 3 }],
+  ] as const)('refuses the dismiss of a %s item, which stays open with no dismiss in its history', async (_name, action) => {
+    const r = await rig();
+    const id = raise(r, { title: 'A migration item', action });
+    closeRuns(r, 'prog-a');
+    const res = await dismiss(r, id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ ok: false, error: 'not-open' });
+    expect(stateOf(r, id)).toBe('open');
+    expect(r.coord.itemHistory(id).some((e) => e.act === 'dismiss')).toBe(false);
+  });
+
   it('an item that is not there is 404', async () => {
     const r = await rig();
     expect((await dismiss(r, 424242)).statusCode).toBe(404);

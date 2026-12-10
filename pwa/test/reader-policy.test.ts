@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRIDGE_LIMITS } from '@synapsium-labs/pinax-lib/frame';
 import { DOC_SECTION_SLUGS } from '../../shared/docs';
 import { DOCS_PARSE_BUDGET_MS } from '../src/lib/markdownLimits';
-import { READER_COPY_WRITE_MAX_BYTES, READER_LAB_DRAW_WATCHDOG_MS } from '../src/lib/readerLimits';
+import { READER_BOOT_ALLOWANCE_MS, READER_COPY_WRITE_MAX_BYTES, READER_LAB_DRAW_WATCHDOG_MS } from '../src/lib/readerLimits';
 import { enumerablePageStorage } from '../src/lib/storage';
 import { replaceFragment } from '../src/lib/router';
 import type { DocLinkContextValue } from '../src/docs/DocLink';
@@ -250,8 +250,21 @@ describe('readerPrefsOf', () => {
 });
 
 describe('readerWatchdogMs', () => {
-  it('the watchdog equals DOCS_PARSE_BUDGET_MS at 0, 65536 and 524288 bytes', () => {
-    for (const bytes of [0, 65536, 524288]) expect(readerWatchdogMs(bytes)).toBe(DOCS_PARSE_BUDGET_MS(bytes));
+  // D-9512 (wave 123, call 4570): the frame's boot allowance plus the Docs parse budget. The allowance is pinned by value, so
+  // neither a watchdog without it nor an allowance of nothing passes.
+  it('the watchdog is the frame\'s boot allowance plus DOCS_PARSE_BUDGET_MS at 0, 65536 and 524288 bytes', () => {
+    expect(READER_BOOT_ALLOWANCE_MS).toBe(3000);
+    expect([0, 65536, 524288].map(readerWatchdogMs)).toEqual([5000, 6000, 13000]);
+    for (const bytes of [0, 65536, 524288]) expect(readerWatchdogMs(bytes)).toBe(READER_BOOT_ALLOWANCE_MS + DOCS_PARSE_BUDGET_MS(bytes));
+  });
+
+  // Review 5626, F2 (call 4675): the allowance is the frame's own start and nothing else. The page's waits before the mount (the
+  // Mermaid text, the faces) keep the parse budget alone, as before D-9512; the reader lab's keep its watchdog. Pinned by value.
+  it('the page\'s asset waits before the mount keep the parse budget alone; only the frame\'s watchdog takes the boot allowance', () => {
+    const docs = (bytes: number) => readerMountPlan(undefined, bytes, 'frame-bar', 'does-not-hold');
+    expect([0, 65536, 524288].map((b) => docs(b).assetWaitMs)).toEqual([2000, 3000, 10000]);
+    expect([0, 65536, 524288].map((b) => docs(b).watchdogMs)).toEqual([5000, 6000, 13000]);
+    expect(readerMountPlan('lab-draw', 524288, 'frame-bar', 'holds').assetWaitMs).toBe(60000);
   });
 });
 
@@ -415,7 +428,7 @@ describe('the library 1.1 take-up: the reader\'s decisions (the take-up plan, Ta
     for (const e17 of READINGS) {
       for (const chrome of CHROMES) {
         expect(readerMountPlan(undefined, 100, chrome, e17))
-          .toEqual({ draw: docsDrawFor(e17), watchdogMs: readerWatchdogMs(100), store: true, chrome, history: true, appearance: true });
+          .toEqual({ draw: docsDrawFor(e17), watchdogMs: readerWatchdogMs(100), assetWaitMs: 2000, store: true, chrome, history: true, appearance: true });
       }
     }
   });
@@ -423,8 +436,10 @@ describe('the library 1.1 take-up: the reader\'s decisions (the take-up plan, Ta
   it('readerMountPlan: lab-draw draws on open in the auto mode, on the frame\'s own bar, whatever the reading and the bar asked for', () => {
     for (const e17 of READINGS) {
       for (const chrome of CHROMES) {
-        expect(readerMountPlan('lab-draw', 100, chrome, e17))
-          .toEqual({ draw: 'auto', watchdogMs: READER_LAB_DRAW_WATCHDOG_MS, store: false, chrome: 'frame-bar', history: false, appearance: false });
+        expect(readerMountPlan('lab-draw', 100, chrome, e17)).toEqual({
+          draw: 'auto', watchdogMs: READER_LAB_DRAW_WATCHDOG_MS, assetWaitMs: READER_LAB_DRAW_WATCHDOG_MS, store: false, chrome: 'frame-bar',
+          history: false, appearance: false,
+        });
       }
     }
   });

@@ -17,7 +17,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeCcdHarness, type CcdHarness, boxed } from './ccdWsHelpers.js';
+import { makeCcdHarness, type CcdHarness, boxed, touchAtSh } from './ccdWsHelpers.js';
 import { eventsOf, measOf, decOf } from './lifecycleHelpers.js';
 
 let h: CcdHarness;
@@ -385,7 +385,13 @@ describe('ccd hibernate --roll --fresh: the roll whose wake starts a fresh conve
   const SPAWNS = '_have_systemctl() { return 1; }; _spawn_settle() { return 0; };';
   const news = (): string[] => calls().filter((l) => /^tmux new-session/.test(l));
   const uuidNow = (): string => fs.readFileSync(regPath('uuid'), 'utf8').trim();
-  const claimed = (): void => { idle(); h.sh(`_reg_claim ${ID}`); };
+  /** A transcript under the row's account: a claimed uuid with none spawns `new` (#4536), so the resume cases need one. */
+  const transcript = (uuid: string): void => {
+    const d = path.join(h.home, '.claude', 'projects', '-x-project-a');
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, `${uuid}.jsonl`), '{"type":"message"}\n');
+  };
+  const claimed = (): void => { idle(); h.sh(`_reg_claim ${ID}`); transcript(UUID); };
   const fresh = (flags = '--roll --fresh', extra = ''): { rc: number; err: string; out: string } =>
     run(`${flags} --surface agent --actor 'sweep:renew' ${ID}`, `${SPAWNS} ${extra}`, REAL);
 
@@ -441,11 +447,14 @@ describe('ccd hibernate --roll --fresh: the roll whose wake starts a fresh conve
     claimed();
     expect(fresh().rc).toBe(0);
     const u2 = uuidNow();
+    // u2 has no turn yet, so no transcript: the restart is `--session-id u2` at once, not a `--resume` that exits (#4536).
     h.sh(`${REAL} ${SPAWNS} ( cmd_ensure ${ID} ) >/dev/null 2>&1`, { TMUX: '' });
-    expect(news()[1]).toContain(`--resume '${u2}'`);
-    // The restart's resume of u2 finds no conversation (no pane comes up), so `_spawn_start`'s one retry is `--session-id u2`.
-    expect(news()[2]).toContain(`--session-id '${u2}'`);
-    expect(news()).toHaveLength(3);
+    expect(news()[1]).toContain(`--session-id '${u2}'`);
+    expect(news()).toHaveLength(2);
+    // Once u2 has a conversation, a restart resumes it.
+    transcript(u2);
+    h.sh(`${REAL} ${SPAWNS} ( cmd_ensure ${ID} ) >/dev/null 2>&1`, { TMUX: '' });
+    expect(news()[2]).toContain(`--resume '${u2}'`);
     expect(news().every((l) => l.includes(`'${u2}'`)), 'every later spawn names the same new uuid').toBe(true);
     expect(uuidNow()).toBe(u2);
   });
@@ -942,6 +951,10 @@ describe('the Overlord W1 ccd arms, PR C2: the fresh start wakes on the account 
 
   it('a concurrent wake between the wrapper write and .fresh resumes the old uuid, leaves no receipt: exit 7, old uuid and wrapper back, no swap row', () => {
     moving();
+    // The old uuid has a conversation: a claimed uuid with no transcript anywhere spawns `new` (#4536).
+    const d = path.join(h.home, '.claude', 'projects', '-x-project-a');
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, `${UUID}.jsonl`), '{"type":"message"}\n');
     const r = fresh(RACE);
     expect(r.rc, r.err).toBe(7);
     expect(r.err).toContain('roll-fresh-unproven');
@@ -1041,7 +1054,7 @@ describe('the Overlord W1 ccd arms, PR C2: the fresh start wakes on the account 
     const cred = path.join(h.home, h.sh('_ccrc_secrets_file claude-a'));
     fs.mkdirSync(path.dirname(cred), { recursive: true }); fs.writeFileSync(cred, 'x');
     fs.writeFileSync(path.join(reg(), 'claude-a-authdead'), '1000000000 auth-401');
-    h.sh(`_reg_set ${ID} degraded opus; touch -d @1700000000 "$REG/${ID}.degraded"`);
+    h.sh(`_reg_set ${ID} degraded opus; ${touchAtSh(1700000000, `"$REG/${ID}.degraded"`)}`);
     const snap = (): string[] => fs.readdirSync(reg()).sort().map((f) => `${f} ${fs.lstatSync(path.join(reg(), f)).mtimeMs}`);
     const before = snap();
     const callsBefore = calls().length;

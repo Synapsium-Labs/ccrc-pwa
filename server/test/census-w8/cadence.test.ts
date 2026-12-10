@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkTmp } from '../tmpHelpers.js';
+import { QUIZ_SLOT_HOURS_UTC, QUIZ_SLOT_MINUTE } from '../../../shared/lane-arm.js';
 import { ddnsTranscriptCadences, doctorRestatedCadences, doctorSourceTimeCalls, launchdCadenceLiterals, timerSpellings } from './cadence.js';
 
 /** A fixture tree: `ccd/ccrc`, `ccd/ccd` and `deploy/systemd/*.timer`, each as given. */
@@ -154,6 +155,39 @@ describe('the cadence census, on the real tree', () => {
       'OnUnitActiveSec=60s',
       'OnUnitInactiveSec=15min',   // D-7876: ccd-graph-sweep.timer counts its period from the previous pass's end
     ]);
+  });
+
+  // Auto-start PR 4, D-9431: the console names the quiz's next slot from L0 constants, and this line is the timer's own spelling.
+  it('the quiz slots of shared/lane-arm.ts spell the quiz timer\'s OnCalendar line', () => {
+    const line = timerSpellings().find((s) => s.startsWith('OnCalendar=*-*-* 00/') && s.endsWith(' UTC'));
+    expect(line).toBeDefined();
+    const m = /^OnCalendar=\*-\*-\* 00\/(\d+):(\d{2}):00 UTC$/.exec(line ?? '');
+    expect(m).not.toBeNull();
+    const step = Number(m?.[1]);
+    const hours: number[] = [];
+    for (let h = 0; h < 24; h += step) hours.push(h);
+    expect(hours).toEqual([...QUIZ_SLOT_HOURS_UTC]);
+    expect(Number(m?.[2])).toBe(QUIZ_SLOT_MINUTE);
+  });
+
+  // The ISO week key is spelled in two places that cannot share one module: `shared/iso-week.ts#utcIsoWeek`, which the server's
+  // clock rules re-export and the console's baseline wait reads (D-9444, review 5093 CF5), and the weekly runner
+  // (`deploy/*.mjs`, run by the timer, which bundles no TypeScript). Held equal here, through all three readers, over every day
+  // of four years and the year edges, so the console's "next run is in week …" names the week the runner keys on (review of
+  // #4358).
+  it('the console\'s ISO week, the runner\'s week key and the server\'s are one rule', async () => {
+    const root = join(import.meta.dirname, '../../..');
+    const { isoWeekOf } = await import(join(root, 'pwa/src/overlord/consentWords.ts')) as { isoWeekOf: (at: number) => string };
+    const { weekKeyOf } = await import(join(root, 'deploy/history-quiz-unattended.mjs')) as { weekKeyOf: (at: number) => string };
+    const { utcIsoWeek } = await import('../../src/time/rules.js');
+    const DAY = 86_400_000;
+    const instants: number[] = [];
+    for (let t = Date.UTC(2024, 0, 1); t < Date.UTC(2028, 0, 8); t += DAY) instants.push(t, t + DAY - 1, t + 12 * 3_600_000);
+    for (const y of [2020, 2021, 2026, 2027, 2032]) instants.push(Date.UTC(y, 0, 1), Date.UTC(y, 0, 3, 23, 59), Date.UTC(y, 11, 28), Date.UTC(y, 11, 31, 23, 59, 59));
+    const disagree = instants.filter((t) => isoWeekOf(t) !== weekKeyOf(t) || isoWeekOf(t) !== utcIsoWeek(t).key);
+    expect(disagree.map((t) => new Date(t).toISOString())).toEqual([]);
+    expect(isoWeekOf(Date.UTC(2026, 11, 31))).toBe('2026-W53');
+    expect(isoWeekOf(Date.UTC(2027, 0, 4))).toBe('2027-W01');
   });
 });
 

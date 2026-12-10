@@ -33,8 +33,12 @@ export type FleetMode = 'local' | 'remote';
  */
 export type RoleSource = 'recorded' | 'derived-absent' | 'derived-invalid';
 
-/** The GitHub owner/repo the catalogue poller lists (design 2026-09-20 §7). */
-export interface ReleaseSource { owner: string; repo: string }
+/** The GitHub owner/repo the catalogue poller lists (design 2026-09-20 §7).
+ *  `alsoRepo` (overlord wave 308, the rename made safe) is the repository's
+ *  other name under the same owner, present only when the tree spells one
+ *  that differs from `repo`: after a rename the old name answers the API with
+ *  a 301, which the poller never follows, so it asks this name instead. */
+export interface ReleaseSource { owner: string; repo: string; alsoRepo?: string }
 
 /**
  * The release source as READ (D-3175), failure included. No TS
@@ -48,10 +52,12 @@ export interface ReleaseSource { owner: string; repo: string }
  * EISDIR) are kept apart for `loadRoster`'s reason: a file that plainly exists
  * is not fixed by reinstalling. `env-malformed` (D-3196)
  * is an override the operator set and this process cannot use; it refuses
- * rather than quietly polling the tree's pair instead.
+ * rather than quietly polling the tree's pair instead. The other name
+ * (`alsoRepo`) comes from the tree only: the environment override names one
+ * repository and carries none.
  */
 export type ReleaseSourceRead =
-  | { ok: true; owner: string; repo: string; from: 'env' | 'tree' }
+  | { ok: true; owner: string; repo: string; alsoRepo?: string; from: 'env' | 'tree' }
   | { ok: false; why: 'tree-absent' | 'tree-unreadable' | 'tree-malformed'; path: string }
   | { ok: false; why: 'env-malformed'; path: null };
 
@@ -124,6 +130,9 @@ export function derivedRoleNote(c: Pick<CcrcConfig, 'role' | 'roleSource' | 'fle
  * Split on `\n` and anchored per line WITHOUT the `m` flag, so `$` is the end
  * of the line: under `m`, `$` also matches before a bare `\r`, and a CRLF line
  * would parse (measured with node, 2026-09-23).
+ * Overlord wave 308: `CCRC_RELEASE_ALSO_REPO="…"`, the repository's other
+ * name, is read by the same rule: absent is no other name, once and a plain
+ * name is `alsoRepo` (left out when it equals `repo`), anything else is `null`.
  */
 export function parseReleaseSource(ccrcText: string): ReleaseSource | null {
   const lines = ccrcText.split('\n');
@@ -131,10 +140,14 @@ export function parseReleaseSource(ccrcText: string): ReleaseSource | null {
     lines.map((l) => re.exec(l)).filter((m): m is RegExpExecArray => m !== null);
   const owners = pick(/^CCRC_RELEASE_OWNER="([^"]+)"$/);
   const repos = pick(/^CCRC_RELEASE_REPO="([^"]+)"$/);
-  if (owners.length !== 1 || repos.length !== 1) return null;
+  const alsos = pick(/^CCRC_RELEASE_ALSO_REPO="([^"]+)"$/);
+  if (owners.length !== 1 || repos.length !== 1 || alsos.length > 1) return null;
   const owner = owners[0]![1]!;
   const repo = repos[0]![1]!;
-  return isReleaseSourceName(owner) && isReleaseSourceName(repo) ? { owner, repo } : null;
+  const alsoRepo = alsos[0]?.[1];
+  if (!isReleaseSourceName(owner) || !isReleaseSourceName(repo)) return null;
+  if (alsoRepo === undefined || alsoRepo === repo) return { owner, repo };
+  return isReleaseSourceName(alsoRepo) ? { owner, repo, alsoRepo } : null;
 }
 
 /**
@@ -365,6 +378,12 @@ export interface CcrcConfig {
    */
   origin: string;
   /**
+   * Whether `CCRC_ORIGIN` was set (non-empty), so {@link origin} is the operator's and not its localhost default. The one owner
+   * of that fact (review 4749 F13): the console sign-in's callback mode reads it through the injected config, and refuses
+   * `origin-unset` when it is false, rather than read the environment a second time.
+   */
+  originSet: boolean;
+  /**
    * The artifact tier's config (native Docs HTML artifacts X5, spec §2.3), decided ONCE here by `artifactConfig` from
    * `CCRC_ARTIFACT_ORIGIN`, `CCRC_ARTIFACT_CONTENT_ORIGIN`, `CCRC_ARTIFACT_PORT` and `CCRC_EXPOSE_MODE` beside {@link origin}
    * and {@link port}. ALL OR NOTHING: all three keys present and valid is `on`; anything else is `off` with a word, never a
@@ -581,6 +600,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CcrcConfig {
   const dispatchAbandonMs = dispatchAbandonMsOf(env.CCRC_DISPATCH_ABANDON_MS);
   // Hoisted for the `port`/`origin` reason above: the console origin is read by `origin` and by the artifact decision.
   const consoleOrigin = env.CCRC_ORIGIN || `http://localhost:${port}`;
+  // Read beside the line above, with the same `||` sense: a bare `CCRC_ORIGIN=` line is unset (review 4749 F13).
+  const consoleOriginSet = Boolean(env.CCRC_ORIGIN);
   const artifact = artifactConfig(
     {
       origin: env.CCRC_ARTIFACT_ORIGIN, content: env.CCRC_ARTIFACT_CONTENT_ORIGIN,
@@ -666,6 +687,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CcrcConfig {
     // refuses with an opaque `SecurityError` and no server-side trace.
     rpId: env.CCRC_RP_ID || 'localhost',
     origin: consoleOrigin,
+    originSet: consoleOriginSet,
     artifact,
     passkeysPath: env.CCRC_PASSKEYS_PATH || defaultPasskeysPath(home),
   };

@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { MANUAL_PATH } from './manualText.js';
 
 const root = path.join(import.meta.dirname, '..', '..');
 const read = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -133,7 +134,7 @@ describe('the skills teach `mail inbox` first (D-6781)', () => {
   });
 
   it('the README lists the verb, and says its stdout is plain text and it is run bare', () => {
-    const readme = read('README.md');
+    const readme = read(MANUAL_PATH);
     expect(readme).toContain('`mail list|send|fetch|ack|inbox`');
     const para = paragraphs(readme).find((p) => p.startsWith('**`ccrc-api mail inbox`'));
     expect(para, 'the README has no mail inbox paragraph').toBeDefined();

@@ -358,6 +358,9 @@ describe.each(SKINS)('the chip opens the filtered list in %s (PL11)', (skin) => 
   }
 });
 
+// Since desktop polish wave 234 the programme page has a header and three tabs: Goals sits at the top of the Work map tab (with
+// its strip, the spec link, under the heading), and the Waiting on you card is the Waiting tab's. The same facts are measured
+// on the page as it now is (review 4952 F1): the goals on arrival, the Waiting card once its tab is opened.
 describe.each(SKINS)('the programme\'s Goals page, opened from the title in %s', (skin) => {
   for (const theme of THEMES) {
     for (const width of WIDTHS) {
@@ -393,32 +396,43 @@ describe.each(SKINS)('the programme\'s Goals page, opened from the title in %s',
             return {
               sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
               title: document.querySelector('.pv-head .pv-title')?.textContent ?? '',
-              heading: document.querySelector('.pv-card .pv-h')?.textContent ?? '',
-              rows: document.querySelectorAll('.pv .wl-item').length,
-              waitingLink: [document.querySelector('.pv a.pv-waiting')?.textContent ?? '', document.querySelector('.pv a.pv-waiting')?.getAttribute('href') ?? ''],
               nameRatio: ratio(icon), nameColour: getComputedStyle(icon).color, hueColour,
               pending: document.querySelector('.pg-goals-pending')?.textContent ?? '',
               pendingRatio: ratio(document.querySelector('.pg-goals-pending')!),
               inShortRatio: ratio(document.querySelector('.pg-goals-text')!),
               specLink: document.querySelector('.pg-goals-open a')?.getAttribute('href') ?? '',
+              stripSpecLink: document.querySelector('.pg-goals .pw-goals-strip a.pw-goals-spec')?.getAttribute('href') ?? '',
               itemLink: document.querySelector('.pg-goals-item a')?.getAttribute('href') ?? '',
-              overflowing: [...document.querySelectorAll<HTMLElement>('.pv, .pv-two, .pv-card, .pg-goals')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className),
+              overflowing: [...document.querySelectorAll<HTMLElement>('.pv, .ph-head, .ph-panel, .pw-map, .pg-goals')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className),
             };
           });
           expect(m.sideScroll, 'sideways scroll').toBe(0);
           expect(m.overflowing, 'a panel wider than its frame').toEqual([]);
           expect(m.title).toBe('Billing rework');
+          // The Waiting card moved to its own tab with the programme page's header and tabs (desktop polish wave 234): open it.
+          await page.getByRole('tab', { name: /^Waiting/ }).click();
+          await page.waitForSelector('.ph-panel[data-panel="waiting"] .pv-card', { timeout: 10_000 });
+          const w = await page.evaluate(() => ({
+            sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            heading: document.querySelector('.ph-panel .pv-card .pv-h')?.textContent ?? '',
+            rows: document.querySelectorAll('.pv .wl-item').length,
+            waitingLink: [document.querySelector('.pv a.pv-waiting')?.textContent ?? '', document.querySelector('.pv a.pv-waiting')?.getAttribute('href') ?? ''],
+            overflowing: [...document.querySelectorAll<HTMLElement>('.ph-panel, .pv-card')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className),
+          }));
+          expect(w.sideScroll, 'sideways scroll on the Waiting tab').toBe(0);
+          expect(w.overflowing, 'a panel wider than its frame on the Waiting tab').toEqual([]);
           // The page draws no list of its own; it counts what the combined list counts, the 100 open items and the asking
           // worker's question, as a link to that list filtered to the programme.
-          expect(m.heading).toBe('Waiting on you');
-          expect(m.rows, 'no row of the list on the Goals page').toBe(0);
-          expect(m.waitingLink).toEqual(['101 waiting on you', '/waiting?programme=billing']);
+          expect(w.heading).toBe('Waiting on you');
+          expect(w.rows, 'no row of the list on the Goals page').toBe(0);
+          expect(w.waitingLink).toEqual(['101 waiting on you', '/waiting?programme=billing']);
           expect(m.nameColour, 'the icon is drawn in the programme\'s hue').toBe(m.hueColour);
           expect(m.nameRatio, 'the icon on the surface').toBeGreaterThanOrEqual(4.5);
           expect(m.inShortRatio).toBeGreaterThanOrEqual(4.5);
           expect(m.pending).toBe('spec update pending (PR #77)');
           expect(m.pendingRatio, 'a pending change on the attention tint').toBeGreaterThanOrEqual(4.5);
           expect(m.specLink).toBe('/docs/project-a/specs/2026-10-31-billing-design.md');
+          expect(m.stripSpecLink, 'the goals strip under the heading opens the same spec').toBe('/docs/project-a/specs/2026-10-31-billing-design.md');
           expect(m.itemLink, 'the change that came from item 3 links to it').toBe('/waiting/3?from=goals%3Abilling'); // the filtered list, its way back this Goals page (plan PL9; PL11; review 1537 F2)
           expect(errors).toEqual([]);
         } finally {

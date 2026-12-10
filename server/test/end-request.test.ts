@@ -373,9 +373,10 @@ describe('the asker is told, in the move\'s own transaction (A22)', () => {
 
   it('a request raised with a failing notice leaves no item behind', async () => {
     const r = await rig();
+    // A server raise names its class (the ask list, D-9315); this one carries no action verb, so it states end-run's O1.
     expect(() => r.coord.raiseItemWithMail({
       program: 'prog-a', runId: r.run, raisedBy: 'worker-a', kind: 'do', title: 'End run: x', why: 'x', how: ['a'], options: null,
-      neededBy: 'soon', soonLabel: null, secretSlot: null,
+      neededBy: 'soon', soonLabel: null, secretSlot: null, operatorClass: 'O1',
     }, Date.now(), 'ccrc', () => { throw new Error('mail failed'); })).toThrow('mail failed');
     expect(r.coord.db.prepare('SELECT COUNT(*) AS n FROM operator_items').get()).toEqual({ n: 0 });
   });

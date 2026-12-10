@@ -43,7 +43,7 @@ import type { AccountLimits } from '../limits.js';
 /** The store's members the wiring reads. */
 export type ReadinessWiringCoord = Pick<CoordStore,
   'designationRead' | 'ladderRows' | 'liveGenerationOfIdentity' | 'restartsSince' | 'laneArmSetting' | 'accountPoolEdges'
-  | 'limitSamplesSince' | 'lastContinuityRead' | 'accountHolds'>;
+  | 'limitSamplesSince' | 'lastContinuityRead' | 'accountHolds' | 'autoStartRow' | 'consentRead'>;
 
 /** What the root hands the builder. `deps` is read at call time, so a sink set after this call (the response stamp) is seen. */
 export interface ReadinessWiringInputs {
@@ -116,6 +116,8 @@ export function readinessLaneOver(i: ReadinessWiringInputs): ReadinessLane {
     lastServedReadAt: (generation, sinceMs) => i.operatorModel?.lastServedReadAt(generation, sinceMs) ?? { kind: 'unmeasured', why: NO_STORE },
     lastContinuityRead: (sessionId) => coord.lastContinuityRead(sessionId),
     holds: () => { const h = coord.accountHolds(); return h.ok ? { kind: 'read', lanes: h.lanes } : { kind: 'unmeasured' }; },
+    autoStartRow: () => coord.autoStartRow(),
+    consentRead: () => coord.consentRead(),
     push: readinessPushVia(deps),
     log: (line) => console.warn(line),
   };

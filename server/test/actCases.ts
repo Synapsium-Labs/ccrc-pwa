@@ -227,7 +227,7 @@ export function allowFor(d: typeof import('../src/coord/overlordMayAct.js'), a: 
     command: { id: 31, live: true, forThisProposal: true, targetsMoved: false },
     request: { kind: 'bound', id: 11, origin: 'operator', namesTarget: true }, statedEntry: a.statedEntry ?? { kind: 'none' },
     answer: a.answer ?? { kind: 'not-an-answer' }, grantFacts: null, effectCeiling: { pass: true }, cell: a.cell ?? 'allow', armedLive: true,
-    naturalKey: a.naturalKey, generation: a.generation ?? 2,
+    entrust: { kind: 'none' }, naturalKey: a.naturalKey, generation: a.generation ?? 2,
   }, 1, a.lookup);
   if (r.kind !== 'allowed') throw new Error(`the decider did not allow ${a.act}: ${r.kind} ${r.evidence.step} ${r.evidence.read}`);
   return r.allow;

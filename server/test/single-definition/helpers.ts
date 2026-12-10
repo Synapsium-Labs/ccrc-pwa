@@ -159,6 +159,11 @@ export const codeLines = (f: string): string[] =>
 export const holdersOf = (needle: string): string[] =>
   BASH.filter((f) => codeLines(f).some((l) => l.includes(needle))).map(rel).sort();
 
+/** #4395: the cleanup lanes' arming files are named on a code line of `ccd/ccrc` once, in the first install's seed
+ *  list (`CCRC_CLEANUP_MARKERS`, `CCRC_CLEANUP_CCRC_FILES`). Each lane's no-writer pin admits that one holder; the
+ *  seed pin at the foot of switches-history.test.ts holds what its lines are and who reads them. */
+export const CLEANUP_SEED = 'ccd/ccrc';
+
 
 // ── Worker stall watch, wave 1 (spec 2026-09-29 §9.14 and §4.2 "Spelled once").
 // (Formerly APPENDED after the last describe so no cited line moved; see the note at the head of this file.)

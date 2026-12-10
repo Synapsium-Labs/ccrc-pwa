@@ -293,6 +293,51 @@ describe('the routing line says what runs and asks only what it can measure', ()
       .toBe('ultracode');
   });
 
+  // Wave 231 (spec §2.8): the Routing section is gone, and the chips' pending marks say what it said beyond their values.
+  // RED FIRST: a field's ask, its lane-set note or its failed read missing from its chip's mark, or put on the other chip.
+  it("chipMarks: each field's ask, else the lane setting it, else its failed read, in the line's own words", () => {
+    // An effort is read in every row here, so the chip keeps its own value and no word comes from the line (wave 232, F5).
+    const marks = (r: Route) => {
+      const { effortWord, ...m } = line(fleetSession({ wrapper: 'lane-a', model: 'Sonnet 5', effort: 'low', route: r }), 'anthropic').chipMarks;
+      expect(effortWord).toBeNull();
+      return m;
+    };
+    expect(marks(route({ fields: { class: 'opus', effort: 'high' } }))).toEqual({ model: 'asked Opus class', effort: 'asked effort high' });
+    expect(marks(route({ fields: { class: 'sonnet', effort: 'low' } }))).toEqual({ model: null, effort: null });
+    expect(marks(route({ fields: { class: 'opus', effort: 'high' }, inert: ['class', 'effort'] })))
+      .toEqual({ model: 'model set by the lane', effort: 'set by the lane' });
+    expect(marks(route({ unreadable: ['class'] }))).toEqual({ model: 'routing could not be read', effort: null });
+    expect(marks(route({ unreadable: ['effort'] }))).toEqual({ model: null, effort: 'routing could not be read' });
+    // The ask wins over a failed read of the other field; each word is a part the line itself says.
+    const both = line(fleetSession({ wrapper: 'lane-a', model: 'Sonnet 5', effort: 'low',
+      route: route({ fields: { class: 'opus' }, unreadable: ['effort'] }) }), 'anthropic');
+    expect(both.chipMarks).toEqual({ model: 'asked Opus class', effort: 'routing could not be read', effortWord: null });
+    for (const w of [both.chipMarks.model, both.chipMarks.effort]) expect(both.parts.map((p) => p.text)).toContain(w);
+    // No record at all: nothing to say.
+    expect(line(fleetSession({ wrapper: 'lane-a', model: 'Sonnet 5', route: null }), 'anthropic').chipMarks)
+      .toEqual({ model: null, effort: null, effortWord: null });
+  });
+
+  // Desktop polish wave 232, carry F5 of the card trim wave's review (the coordinator's ruling): with no effort read and the
+  // lane setting effort, the effort chip says the lane's word, as the Routing section's effort door did ("set by the lane"),
+  // not the unread word; and the mark, which would say the same words beside it, is left off, so it is said once. An effort
+  // the pane did read keeps its value and the mark as before. RED FIRST: `effortWord` absent; the chip said "set effort".
+  it('an unread effort the lane sets: the chip says the lane\'s word, once (wave 232, F5)', () => {
+    const marks = (over: Partial<FleetSession>, r: Route) =>
+      line(fleetSession({ wrapper: 'lane-a', model: 'Sonnet 5', ...over, route: r }), 'anthropic').chipMarks;
+    const inert = route({ fields: { effort: 'high' }, inert: ['effort'] });
+    expect(marks({ effort: null }, inert)).toEqual({ model: null, effort: null, effortWord: 'set by the lane' });
+    // The line's own effort part says the same word: the chip's word is the line's.
+    expect(line(fleetSession({ wrapper: 'lane-a', model: 'Sonnet 5', effort: null, route: inert }), 'anthropic')
+      .parts.find((p) => p.kind === 'effort')?.text).toBe('set by the lane');
+    // CONTROL: an effort read keeps its own value on the chip and the mark beside it.
+    expect(marks({ effort: 'low' }, inert)).toEqual({ model: null, effort: 'set by the lane', effortWord: null });
+    // CONTROL: unread, the lane not setting it: the view's unread word stays (no word from here).
+    expect(marks({ effort: null }, route({ fields: {} }))).toEqual({ model: null, effort: null, effortWord: null });
+    // Ultracode is a read: never the lane's word.
+    expect(marks({ effort: null, ultracode: true }, inert).effortWord).toBeNull();
+  });
+
   it('the line never says queued', () => {
     const rows: FleetSession[] = [
       fleetSession({ wrapper: 'lane-a', model: 'Sonnet 5', effort: 'low', route: route({ fields: { class: 'opus', effort: 'high' } }) }),

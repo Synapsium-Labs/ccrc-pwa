@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { REVIEWER_KICKOFF_PREFIX } from '../src/coord/dispatch.js';
 import { COLLECT_LANE_LIVE_MARKER } from '../src/collectLane.js';
 
@@ -86,7 +87,7 @@ describe('the reviewer skill: its contract', () => {
     expect(stated.length, 'SKILL.md no longer states its own clause count').toBeGreaterThanOrEqual(2);
     for (const w of stated) expect(w, `SKILL.md says ${w} where the CONTRACT pins ${CONTRACT.length}`).toBe(COUNT_WORD);
     const marker = 'ccd/reviewer-skill/SKILL.md';
-    for (const rel of ['README.md', 'CLAUDE.md']) {
+    for (const rel of [MANUAL_PATH, 'CLAUDE.md']) {
       const text = readFileSync(path.join(root, rel), 'utf8');
       let hits = 0;
       for (let i = text.indexOf(marker); i >= 0; i = text.indexOf(marker, i + 1)) {

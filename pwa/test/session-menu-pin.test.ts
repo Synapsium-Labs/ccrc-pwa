@@ -1,12 +1,12 @@
-// The ⋯ menu's items and the predicates they read, held exactly (D-7573, ARCH-05). `sessionMenu` is the one reader of
-// every item's gate: Move, Archive and a main checkout's Restore refuse under a standing substrate fault (the swap and
+// The session's acts (the ⋯ menu's items until desktop polish wave 232, which gave each a home on the page) and the
+// predicates they read, held exactly (D-7573, ARCH-05). `sessionMenu` is the one reader of every act's gate: Move, Archive and a main checkout's Restore refuse under a standing substrate fault (the swap and
 // destructive path), and `isPutAway` / `restoreReachesEnsure` choose Archive against Restore and whether Restore is
 // gated. This pin was green against the definitions in their old files (`SessionFlows.tsx`, `PrKeycap.tsx`,
 // `ArchiveSheet.tsx`); each move commit changes one of its import lines and nothing else, so every row below is the
 // same answer before and after the move.
 import { describe, expect, it } from 'vitest';
 import { UNCHECKED_PR, type FleetSession, type PrPhase, type PrState } from '../../shared/api';
-import { hasPrCap, prDoorWord } from '../src/session/prCap';
+import { hasPrCap } from '../src/session/prCap';
 import { isPutAway, restoreReachesEnsure } from '../src/fleet/archivePutAway';
 import { sessionMenu } from '../src/session/sessionMenu';
 import { fleetSession } from './fleetFixture';
@@ -50,30 +50,31 @@ describe('sessionMenu: the exact entry list, in its order', () => {
     expect(sessionMenu(fleetSession())).toEqual([...HEAD, DOCS, TERMINAL, SWAP, ARCHIVE]);
   });
 
+  // Desktop polish wave 229 (the console visual polish's round 2, row R2-C; the operator, 2026-12-03: "nobody is going to be
+  // opening PRs manually"): the acts hold no PR door, whatever the workspace's PR is. The command palette opens the PR sheet
+  // (the overview card's PR section, which did, went in wave 232).
   it.each([
-    ['no pr read yet (null)', null, 'Check PR'],
-    ['none', pr('none'), 'Open PR'],
-    ['unchecked', pr('unchecked'), 'Check PR'],
-    ['unknown', pr('unknown'), 'Retry PR'],
-    ['a number', pr('open', 42), '#42'],
-  ] as const)('a workspace whose pr is %s: the PR door carries the cap\'s word', (_name, state, word) => {
-    expect(sessionMenu(workspace({ pr: state }))).toEqual([
-      ...HEAD, DOCS, TERMINAL, { id: 'session-pr', label: word, enabled: true }, SWAP, ARCHIVE,
-    ]);
+    ['no pr read yet (null)', null],
+    ['none', pr('none')],
+    ['unchecked', pr('unchecked')],
+    ['unknown', pr('unknown')],
+    ['an open PR with a number', pr('open', 42)],
+  ] as const)('a workspace whose pr is %s: no PR door', (_name, state) => {
+    expect(sessionMenu(workspace({ pr: state }))).toEqual([...HEAD, DOCS, TERMINAL, SWAP, ARCHIVE]);
   });
 
   it('an archived workspace (the Archived fold): Restore in Archive\'s place, ungated', () => {
     const s = workspace({ archivedAt: 9 });
     expect(s.bucket).toBe('archived');
     expect(sessionMenu(s)).toEqual([
-      ...HEAD, DOCS, TERMINAL, { id: 'session-pr', label: 'Check PR', enabled: true }, SWAP,
+      ...HEAD, DOCS, TERMINAL, SWAP,
       { id: 'session-restore', label: 'Restore', enabled: true, title: undefined },
     ]);
   });
 
   it('an archived workspace under a fault: Move refuses, Restore (ws-restore) stays enabled with no title', () => {
     expect(sessionMenu(workspace({ archivedAt: 9, substrate: FAULT }))).toEqual([
-      ...HEAD, DOCS, TERMINAL, { id: 'session-pr', label: 'Check PR', enabled: true }, SWAP_FAULTED,
+      ...HEAD, DOCS, TERMINAL, SWAP_FAULTED,
       { id: 'session-restore', label: 'Restore', enabled: true, title: undefined },
     ]);
   });
@@ -82,7 +83,7 @@ describe('sessionMenu: the exact entry list, in its order', () => {
     const s = workspace({ archivedAt: 9, pr: pr('merged', 7) });
     expect(s.bucket).toBe('cleanup');
     expect(sessionMenu(s)).toEqual([
-      ...HEAD, DOCS, TERMINAL, { id: 'session-pr', label: '#7', enabled: true }, SWAP,
+      ...HEAD, DOCS, TERMINAL, SWAP,
       { id: 'session-restore', label: 'Restore', enabled: true, title: undefined },
     ]);
   });
@@ -105,9 +106,9 @@ describe('sessionMenu: the exact entry list, in its order', () => {
     expect(sessionMenu(fleetSession({ substrate: FAULT }))).toEqual([...HEAD, DOCS, TERMINAL, SWAP_FAULTED, ARCHIVE_FAULTED]);
   });
 
-  it('a live workspace under a fault: the PR door stays enabled, Move and Archive refuse', () => {
+  it('a live workspace under a fault: Move and Archive refuse, and there is no PR door', () => {
     expect(sessionMenu(workspace({ substrate: FAULT, pr: pr('open', 3) }))).toEqual([
-      ...HEAD, DOCS, TERMINAL, { id: 'session-pr', label: '#3', enabled: true }, SWAP_FAULTED, ARCHIVE_FAULTED,
+      ...HEAD, DOCS, TERMINAL, SWAP_FAULTED, ARCHIVE_FAULTED,
     ]);
   });
 
@@ -131,19 +132,6 @@ describe('hasPrCap: a workspace has a PR cap, a main checkout has none', () => {
     ['a workspace named the empty string', { workspace: '' }, true],
   ] as const)('%s', (_name, s, want) => {
     expect(hasPrCap(s)).toBe(want);
-  });
-});
-
-describe('prDoorWord: the number once known, otherwise what a tap does', () => {
-  it.each([
-    ['unchecked', 'Check PR'], ['none', 'Open PR'], ['unknown', 'Retry PR'],
-    ['no-commits', 'PR'], ['open', 'PR'], ['draft', 'PR'], ['merged', 'PR'], ['closed', 'PR'],
-  ] as const)('phase %s with no number: %s', (phase, word) => {
-    expect(prDoorWord(pr(phase))).toBe(word);
-  });
-
-  it.each(['unchecked', 'none', 'unknown', 'open', 'merged'] as const)('phase %s with a number: the number wins', (phase) => {
-    expect(prDoorWord(pr(phase, 12))).toBe('#12');
   });
 });
 

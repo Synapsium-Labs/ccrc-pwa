@@ -85,11 +85,16 @@ had already lapsed.
 ```bash
 : "${ask_id:?set ask_id to the held ask row positive decimal id}"
 "$API" asks release "$ask_id" --json - <<JSON
-{"fromId":"$id","fromUuid":"$uuid"}
+{"fromId":"$id","fromUuid":"$uuid","class":"O<n>"}
 JSON
 ```
 
-Decline to rule on it with that body. A decline is not a failure: it is what turns the grace window
+Decline to rule on it with that body, naming the ask's class, O1 to O8, or `none` for a routine preference that
+touches no operator-only class (`shared/overlord.ts`). O7 also carries
+`"notInferable"` (what you read, and why it still does not decide), and O8 `"reservedBy"` (where the operator
+reserved it). An N case (N1 to N8) is not an ask: rule it yourself, because a release naming one is refused
+`not-an-ask` and the ask stays held. While the `ask-class` lane is Live a release with no class is refused
+`class-required`; in Shadow it is released and stored as `unclassed`. A decline is not a failure: it is what turns the grace window
 into a CEILING rather than a flat tax on every question you cannot answer — the operator's
 notification fires AT ONCE on release, instead of the child's question sitting quiet until the
 window lapses on its own. A release is FINAL: the row moves to `declined`, a terminal state,

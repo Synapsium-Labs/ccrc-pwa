@@ -3,6 +3,9 @@
 // and the store, and runs the steps this returns.
 import { isPlanKey, MAP_CLASSES, TICKET_KINDS, type HierarchyState, type IssueSnapshot, type MapBody, type MapClass, type MapCounts, type MapEntry, type MigrationState, type PlanEpicBody, type TicketKind } from '../../../shared/plan.js';
 import type { LinkingMode } from '../../../shared/api.js';
+import { LINEAR_TEAMS_MAX } from '../../../shared/linear.js';
+import type { MigrationStarter } from '../../../shared/plan.js';
+import { linearFailureClass, PLAN_SYNC_BACKOFF_MS, requeueTarget } from './planSyncPolicy.js';
 import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
 import type { RaiseItemInput } from '../coord/ledgersStore.js';
 import { parsePlanPut, teamOwnerUnmeasured } from '../coord/planPolicy.js';
@@ -331,10 +334,174 @@ export function finishedComment(t: Pick<NonNullable<MapEntry['target']>, 'pr' | 
 export interface MigrationFacts {
   id: number; workspaceId: string; teamKey: string; state: MigrationState; appliedAt: number | null; putBackAt: number | null;
   reportDoneAt: number | null; itemId: number | null; reportItemId: number | null; createdAt: number; updatedAt: number;
+  /** When the operator asked for Put back (queued until it is the executor's turn); null: none asked. */
+  putBackAskedAt: number | null;
+  /** Who started it, as the stored row carries it; null (a row from before the column) reads as an operator's. */
+  startedBy: MigrationStarter | null;
 }
-/** A migration that no longer holds the order (§10.2): put back, failed, or applied with its report closed. */
-export const migrationSettled = (m: Pick<MigrationFacts, 'state' | 'reportDoneAt'>): boolean =>
-  m.state === 'put-back' || m.state === 'failed' || (m.state === 'applied' && m.reportDoneAt !== null);
+/** A migration that no longer holds the order (§10.2, P5): put back, or failed or applied (its report closed) with no Put back
+ *  queued. A queued Put back keeps its row unsettled until it drains, so every start waits. */
+export const migrationSettled = (m: Pick<MigrationFacts, 'state' | 'reportDoneAt' | 'putBackAskedAt'>): boolean =>
+  m.state === 'put-back' || (m.putBackAskedAt === null && (m.state === 'failed' || (m.state === 'applied' && m.reportDoneAt !== null)));
+
+/** The executor's one turn (P5), from stored columns only so a restart picks the same one: an `applying` row first (the lowest
+ *  id), then the `applied` or `failed` row whose Put back was asked first (a tie to the lower id), then the lowest-id `approved`. */
+export type ExecutorTurn = { kind: 'apply' | 'put-back'; id: number } | { kind: 'idle' };
+export function executorTurn(rows: readonly Pick<MigrationFacts, 'id' | 'state' | 'putBackAskedAt'>[]): ExecutorTurn {
+  const lowest = <R extends { id: number }>(rs: readonly R[]): R | undefined => rs.reduce<R | undefined>((a, r) => (a === undefined || r.id < a.id ? r : a), undefined);
+  const applying = lowest(rows.filter((r) => r.state === 'applying'));
+  if (applying !== undefined) return { kind: 'apply', id: applying.id };
+  const asked = rows.filter((r) => (r.state === 'applied' || r.state === 'failed') && r.putBackAskedAt !== null);
+  const first = asked.reduce<(typeof asked)[number] | undefined>((a, r) =>
+    a === undefined || r.putBackAskedAt! < a.putBackAskedAt! || (r.putBackAskedAt === a.putBackAskedAt && r.id < a.id) ? r : a, undefined);
+  if (first !== undefined) return { kind: 'put-back', id: first.id };
+  const approved = lowest(rows.filter((r) => r.state === 'approved'));
+  return approved === undefined ? { kind: 'idle' } : { kind: 'apply', id: approved.id };
+}
+
+/** The follow-up map a team waits for (P6): applied with issues skipped as changed, its report open and no Put back asked. One
+ *  predicate for the lane's `waits` (beside `proposing`), its mail and its shed path. A rollout team never waits on one: nobody
+ *  there is asked to propose a second map. `skipped` is the report's skipped count. */
+export const awaitsFollowUp = (m: Pick<MigrationFacts, 'state' | 'reportDoneAt' | 'putBackAskedAt' | 'startedBy'> & { skipped: number }): boolean =>
+  m.startedBy !== 'rollout' && m.state === 'applied' && m.reportDoneAt === null && m.putBackAskedAt === null && m.skipped > 0;
+
+/** Sends of one kind (comment or state) an issue's write may spend before the migration holds `write-uncertain` (P7). */
+export const MIGRATION_SEND_BUDGET = PLAN_SYNC_BACKOFF_MS.length;
+
+/** What one issue's write comes to (P7), the READ first: an issue ends only by what a fresh read shows. `refusal` is the write's
+ *  last refusal, if any; `sends` is the counter of THE write in question (comment or state), never their sum. A read of `expect`
+ *  is `applied` whatever was refused. A read of `before` is `terminal` only after a definitive refusal (class `fail`, not maybe
+ *  sent), so an unknown earlier attempt is never classed failed by a later definitive one; else `resend` within the budget and
+ *  `hold` past it. `unread` holds; `gone` or any other read is `skip`. A row with no recorded `before` (null) cannot show the
+ *  issue unchanged, so only `applied` can end it: any other read holds (final review M7). */
+export function issueVerdict(o: {
+  refusal: { word: string; maybeSent: boolean; outsideTable?: true } | null; sends: number; read: IssueSnapshot | 'gone' | 'unread';
+  before: IssueSnapshot | null; expect: Partial<IssueSnapshot>;
+  /** The write's proven refusals: Linear's 429s to attempts that did not apply (review fix round 1, F2). */
+  refusals: number;
+}): 'applied' | 'terminal' | 'skip' | 'resend' | 'hold' {
+  if (o.read === 'unread') return 'hold';
+  if (o.read === 'gone') return 'skip';
+  // An `expect` that names no field proves nothing, as in `reconcileMove`.
+  const named = FIELDS.filter((f) => f in o.expect);
+  if (named.length > 0 && sameOn(o.read, o.expect, named)) return 'applied';
+  if (o.before === null) return 'hold';
+  if (!snapshotHolds(o.before, o.read)) return 'skip';
+  if (o.refusal !== null && definitiveRefusal(o.refusal)) return 'terminal';
+  // Review fix round 1, F2: terminal only when EVERY attempt was a proven refusal; a possibly-sent one stands and holds.
+  if (o.refusals >= MIGRATION_REFUSAL_BUDGET) return o.sends === 0 ? 'terminal' : 'hold';
+  return o.sends < MIGRATION_SEND_BUDGET ? 'resend' : 'hold';
+}
+
+/** Proven refusals (Linear's 429s to the state write) an issue's close may take before it is given up (review fix round 1, F2). */
+export const MIGRATION_REFUSAL_BUDGET = MIGRATION_SEND_BUDGET;
+
+/** The word a terminal verdict is listed under: a definitive refusal's own, else `rate-limited` when the refusal budget made it
+ *  terminal, else `linear-invalid` (review fix round 1, F2). */
+export const terminalWord = (o: { refusal: { word: string; maybeSent: boolean } | null; refusals: number }): string =>
+  o.refusal !== null && definitiveRefusal(o.refusal) ? o.refusal.word : o.refusals >= MIGRATION_REFUSAL_BUDGET ? 'rate-limited' : 'linear-invalid';
+
+/** A refusal Linear gave for good (P7): class `fail` and not maybe sent. Anything else (a hold-class word, a word outside the grammar,
+ *  a maybe-sent one) may have landed or may pass, so it proves nothing. */
+export const definitiveRefusal = (r: { word: string; maybeSent: boolean }): boolean => !r.maybeSent && linearFailureClass(r) === 'fail';
+
+/** What one moved issue's Put back write comes to after Linear refused its restore for good, from a fresh read (final review F5b, P7's
+ *  rule for Put back): the read shows the restored value (`restored`: the write had landed), still shows the moved value (`give-up`:
+ *  list it as a put-back failure and go on), shows neither (`moved`: it changed since, listed as moved since), or could not be read
+ *  (`unread`: the row stays and the tick tries again). A restore Linear did not refuse for good never comes here: it is tried again. */
+export function putBackRefusalVerdict(o: { before: IssueSnapshot; expect: Partial<IssueSnapshot>; read: IssueSnapshot | 'gone' | 'unread' }):
+  'restored' | 'give-up' | 'moved' | 'unread' {
+  if (o.read === 'unread') return 'unread';
+  if (o.read === 'gone') return 'moved';
+  if (snapshotHolds(o.before, o.read)) return 'restored';
+  const named = FIELDS.filter((f) => f in o.expect);
+  return named.length > 0 && sameOn(o.read, o.expect, named) ? 'give-up' : 'moved';
+}
+
+/** A finite inability to restore one issue, measured before any write (review fix round 1, task 5, D-9222): the restored team is not
+ *  among the teams of a slot whose team list was read (`team-gone`). An empty list says nothing about the workspace's teams, and a list at
+ *  `LINEAR_TEAMS_MAX` may have been cut, so both are unmeasured (null: the row holds and is tried again). Never the directory's states: it is stored only when every page of its four
+ *  collections was read, but a page-count cap can cut one short silently, so "no state of that type" is never proof of absence
+ *  (the row holds). The caller still reads the issue and asks `putBackRefusalVerdict` before giving up. */
+export function putBackInability(o: { wasTeam: string; teams: readonly { key: string }[] }): 'team-gone' | null {
+  // A list at the record's cap may have been cut (the key check keeps at most LINEAR_TEAMS_MAX and the slot does not keep `more`).
+  if (o.teams.length === 0 || o.teams.length >= LINEAR_TEAMS_MAX) return null;
+  return o.teams.some((t) => t.key.toUpperCase() === o.wasTeam.toUpperCase()) ? null : 'team-gone';
+}
+
+/** The counter of the write a move row would send next, as `issueVerdict`'s budget reads it (P7; final review F5a). An adopted row has
+ *  the state's alone (its sends are the sync's). A closer's comment carries a request id, so a resend can never duplicate it (Linear
+ *  answers `conflict` for one made already, which reads as made): it is exempt from the budget, and counts 0 until it is made. Its
+ *  state write is budgeted, and holds `write-uncertain` past the budget as before. */
+export const budgetedSends = (o: { adopted: boolean; commented: boolean; stateSends: number }): number =>
+  o.adopted || o.commented ? o.stateSends : 0;
+
+/** The proven refusals of the write a move row would send next, as `issueVerdict` reads them (review fix round 1, F2): a close row's
+ *  `stateRefusals`; an adopted row's sends are the sync's, so it has none. */
+export const budgetedRefusals = (o: { adopted: boolean; stateRefusals: number }): number => (o.adopted ? 0 : o.stateRefusals);
+
+/** The failed-cutover proof (P8), through the sync's own create recovery. `failed` is the first object the apply needs whose
+ *  binding is failed; `probe` what the report holds of the one probe. No failed object: go on. A failed object with no probe
+ *  for that binding: probe it (`to` by the requeue rule). Only a definitive failure AFTER the probe (class `fail`; not
+ *  `malformed`, which is outside-grammar) fails the migration, and only with no unreconciled send and no unfenced writer; any
+ *  other failure, or one no newer than the probe, holds. A probe is never sent twice. */
+export type CutoverVerdict = { kind: 'go-on' } | { kind: 'probe'; to: 'pending' | 'bound' } | { kind: 'hold' } | { kind: 'fail'; failure: { word: string; object: string } };
+export function cutoverVerdict(o: {
+  failed: { object: string; bindingId: number; word: string; failedAt: number; hasLinearId: boolean } | null;
+  probe: { object: string; bindingId: number; requeuedAt: number } | null; unreconciled: number; unfenced: number;
+}): CutoverVerdict {
+  if (o.failed === null) return { kind: 'go-on' };
+  if (o.probe === null || o.probe.bindingId !== o.failed.bindingId) {
+    return { kind: 'probe', to: requeueTarget(o.failed.hasLinearId) === 'to-bound' ? 'bound' : 'pending' };
+  }
+  const definitive = o.failed.failedAt > o.probe.requeuedAt && linearFailureClass({ word: o.failed.word }) === 'fail';
+  if (!definitive || o.unreconciled > 0 || o.unfenced > 0) return { kind: 'hold' };
+  return { kind: 'fail', failure: { word: o.failed.word, object: o.failed.object } };
+}
+
+/** Which hierarchy object the cutover judges this tick, from the objects the apply needs and the probe records by binding id (final
+ *  review F6; was inline in the apply). A probe the sync has not answered (its binding still `pending`) takes precedence over every
+ *  other failed object: the tick holds and probes nothing else, so no create is sent twice for it. Each binding keeps its OWN probe, so
+ *  a failed object that already has one is judged first (its record is the proof or the wait), then any other failed object is probed
+ *  in its turn. `under` is the object the verdict is asked about; `blockers` are the objects whose entries are not written this tick. */
+export function cutoverSubject<O extends { bindingId: number; state: string }>(objects: readonly O[], probes: Readonly<Record<string, unknown>>):
+  { unanswered: O | null; failedObj: O | null; under: O | null; blockers: O[] } {
+  const probed = (o: O): boolean => probes[o.bindingId] !== undefined;
+  const unanswered = objects.find((o) => probed(o) && o.state === 'pending') ?? null;
+  const failedObj = unanswered !== null ? null : objects.find((o) => o.state === 'failed' && probed(o)) ?? objects.find((o) => o.state === 'failed') ?? null;
+  return { unanswered, failedObj, under: unanswered ?? failedObj, blockers: objects.filter((o) => o.state === 'failed' || o === unanswered) };
+}
+
+/** The write's last refusal, as an issue's verdict reads it (P7; final review F6, was `bindingRefusal` in the apply). An adopted row's is
+ *  the word the sync failed its binding with, maybe sent unless the word is a definitive one (`linearFailureClass` `fail`); no binding,
+ *  or one that has not failed, is none. A closer's is the one its last send was refused with, kept on the row (`kept`), maybe sent unless
+ *  it says otherwise. Null: none (never sent, or a send whose answer was lost, which is unknown). */
+export function bindingRefusalOf(o: { adopted: boolean; binding: { state: string; failedWord: string | null } | null; kept: unknown }):
+  { word: string; maybeSent: boolean; outsideTable?: true } | null {
+  if (o.adopted) {
+    if (o.binding === null || o.binding.state !== 'failed') return null;
+    const word = o.binding.failedWord ?? 'malformed';
+    return { word, maybeSent: linearFailureClass({ word }) !== 'fail' };
+  }
+  const kept = o.kept;
+  if (!isObj(kept) || typeof kept['word'] !== 'string') return null;
+  return { word: kept['word'], maybeSent: kept['maybeSent'] !== false, ...(kept['outsideTable'] === true ? { outsideTable: true as const } : {}) };
+}
+
+/** The `do` item a failed cutover raises (P8): Put back (reverses the moves that landed) and Done. */
+export function failedReportItemInput(migrationId: number, team: string, c: MapCounts, failure: { word: string; object: string }): RaiseItemInput {
+  return {
+    program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', neededBy: 'later', soonLabel: null, secretSlot: null,
+    title: `Linear migration failed for team ${team}`,
+    why: `The migration for team ${team} could not build ${failure.object}: Linear refused it with ${failure.word}. So far ${c.created} created, ${c.moved} moved, ${c.closed} closed. Put back reverses the moves that landed; nothing else changes in Linear.`,
+    how: [
+      'Read the object and its word above.',
+      'Put back: ccrc reverses every move that landed from its record, cancels what it created (nothing is deleted), and lists any issue moved since.',
+      'Done: the report closes with the team as it stands.',
+    ],
+    options: null, action: { verb: 'linear-report', migrationId },
+  };
+}
 
 export const NO_TEAM_KEY = { ok: false, word: 'no-team-key', detail: 'the project has no Linear team key' } as const;
 
@@ -391,7 +558,7 @@ export function hierarchyStateOf(m: MigrationFacts | null): { state: HierarchySt
     case 'proposing': case 'approved': case 'applying': return { state: 'migrating', at: m.createdAt, itemId: m.itemId };
     case 'applied': return { state: 'migrated', at: m.appliedAt, itemId: m.reportItemId };
     case 'put-back': return { state: 'put-back', at: m.putBackAt, itemId: m.reportItemId };
-    default: return { state: 'not-migrated', at: null, itemId: null };
+    case 'failed': return { state: 'failed', at: m.updatedAt, itemId: m.reportItemId };
   }
 }
 
@@ -411,7 +578,7 @@ export function hierarchyStateOfRow<M extends MigrationFacts & { id: number; wor
 /** Put back is offered until the team's next migration starts (§10.4): a later row for the same team refuses it. */
 export function putBackVerdict(m: MigrationFacts, rows: readonly MigrationFacts[]):
   { ok: true } | { ok: false; word: 'migration-in-flight' | 'item-act-mismatch'; detail: string } {
-  if (m.state !== 'applied') return { ok: false, word: 'item-act-mismatch', detail: `the migration is ${m.state}` };
+  if (m.state !== 'applied' && m.state !== 'failed') return { ok: false, word: 'item-act-mismatch', detail: `the migration is ${m.state}` };
   const later = rows.some((r) => r.id > m.id && r.teamKey.toUpperCase() === m.teamKey.toUpperCase() && r.workspaceId === m.workspaceId);
   return later ? { ok: false, word: 'migration-in-flight', detail: 'the team\'s next migration has started' } : { ok: true };
 }
@@ -527,7 +694,7 @@ export function resolveMapProposal(p: MapProposal, eligible: readonly IssueSnaps
 
 // ── Items and mails (§11.3; every one raised under `linear-sync`, acted on in the console only) ──
 
-const countsLine = (c: MapCounts): string =>
+export const countsLine = (c: MapCounts): string =>
   `${c.created} to create, ${c.moved} to move, ${c.closed} to close, ${c.left} left as they are${c.skipped > 0 ? `, ${c.skipped} skipped as changed` : ''}`;
 
 /** The map's `decide` item: Approve (recommended) or Return with a note to the Linear owner. */
@@ -547,13 +714,18 @@ export function mapItemInput(migrationId: number, team: string, owner: string, c
 }
 /** The report's `do` item: Put back (confirm) or Done. `done` names the finished programmes the map placed open tickets into:
  *  their initiatives are not forced to Completed (D-8796, point 6), and the report says so (review 2892 A6). */
-export function reportItemInput(migrationId: number, team: string, c: MapCounts, done: readonly string[] = []): RaiseItemInput {
+export function reportItemInput(
+  migrationId: number, team: string, c: MapCounts, done: readonly string[] = [], failed: readonly { identifier: string }[] = [],
+): RaiseItemInput {
+  // P9: a migration the executor finished with some issues given up on is "migrated with issue failures", and says so (final review F4).
+  const failures = failed.length === 0 ? ''
+    : ` It is migrated with ${failed.length} issue ${failed.length === 1 ? 'failure' : 'failures'}: Linear refused ${failed.map((f) => f.identifier).join(', ')}; the report lists each with its word.`;
   const doneLine = done.length === 0 ? ''
     : ` ${done.length === 1 ? 'Programme' : 'Programmes'} ${done.join(', ')} ${done.length === 1 ? 'is' : 'are'} done: each one's initiative stays active in Linear while its placed tickets are open.`;
   return {
     program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', neededBy: 'later', soonLabel: null, secretSlot: null,
     title: `Linear migration report for team ${team}`,
-    why: `The map for team ${team} is applied: ${c.created} created, ${c.moved} moved, ${c.closed} closed, ${c.skipped} skipped as changed, ${c.left} left. Team ${team} is now managed: ccrc keeps its Linear hierarchy.${doneLine}`,
+    why: `The map for team ${team} is applied: ${c.created} created, ${c.moved} moved, ${c.closed} closed, ${c.skipped} skipped as changed, ${c.left} left.${failures} Team ${team} is now managed: ccrc keeps its Linear hierarchy.${doneLine}`,
     how: [
       'Read the counts and the full list below.',
       'Done: the report closes, and the next team may start.',
@@ -563,7 +735,7 @@ export function reportItemInput(migrationId: number, team: string, c: MapCounts,
   };
 }
 /** The mail asking the team's Linear owner for the map (Task 7.2), deduped by its subject. */
-export function proposeMail(migrationId: number, team: string, project: string, followUp: readonly string[] = []): { subject: string; body: string } {
+export function proposeMail(migrationId: number, team: string, project: string, followUp: readonly string[] = [], by: MigrationStarter | null = null): { subject: string; body: string } {
   return {
     subject: followUp.length === 0 ? `linear migration ${migrationId}: propose the map for team ${team}`
       : `linear migration ${migrationId}: propose a follow-up map for team ${team} (${followUp.length} skipped)`,
@@ -572,7 +744,7 @@ export function proposeMail(migrationId: number, team: string, project: string, 
       followUp.length === 0
         ? 'Read the team\'s open issues, then send the map with `ccrc-api plan map-propose ' + team + ' --json -` (references/plan.md, "The migration map").'
         : `A follow-up map covers only the issues skipped as changed: ${followUp.join(', ')}. Send it with \`ccrc-api plan map-propose ${team} --json -\`.`,
-      'The operator approves it in the console; nothing in Linear changes before that.',
+      `${by === 'rollout' ? 'The automatic rollout approves it' : 'The operator approves it in the console'}; nothing in Linear changes before that.`,
     ].join('\n'),
   };
 }

@@ -375,7 +375,8 @@ describe("notify: the Overlord readiness lane's dead push (Overlord W1 readiness
     const { rec, push } = await over('ccrc-notice-readiness-restart-');
     push(readinessPushOf(7, true));
     expect(rec.pushes).toHaveLength(1);
-    expect(rec.pushes[0]).toMatchObject({ tag: 'overlord-readiness', url: '/', actions: [{ action: 'overlord-restart', title: 'Restart' }] });
+    // Overlord wave 299: Restart is a control of Settings › The Overlord, so the push that offers it opens that screen.
+    expect(rec.pushes[0]).toMatchObject({ tag: 'overlord-readiness', url: '/settings/overlord', actions: [{ action: 'overlord-restart', title: 'Restart' }] });
   });
 
   it('carries no Restart action when the door would not act', async () => {

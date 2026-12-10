@@ -13,7 +13,7 @@ before you report.
 
 ## The contract
 
-These twenty-one clauses are the boundary between "a wave worker" and "an agent with
+These twenty-two clauses are the boundary between "a wave worker" and "an agent with
 a shell on the fleet host". They are not advice.
 
 1. Learn who you are on EVERY call: `fromId` and `fromUuid` come from `ccrc-api whoami`, which reads the pane you are in and REFUSES rather than naming another session. Re-read them each time. `/clear` rotates that uuid and dispatch `/clear`s you on every wave >= 2, so a uuid you cached is guaranteed stale.
@@ -36,11 +36,12 @@ a shell on the fleet host". They are not advice.
 18. A workflow script, a subagent brief or a test step never sets `TMPDIR` to a path inside a work tree and never writes scratch inside one: it uses the temp root this session was started with (`TMPDIR`, or `CCRC_SESSION_TMPDIR` where `TMPDIR` has been overridden). Long command output goes to a file there, or through `tail`, never into the work tree. Work, scratch repositories, reports and build output never go under the `projects/` transcript folders of a Claude config dir (`~/.claude*/projects/`): they belong in the workspace or in that temp root. Every test and typecheck runs through `ccrc test -- <command>` (for example `ccrc test -- npx vitest run --maxWorkers=2 test/foo.test.ts` or `ccrc test -- npx tsc --noEmit -p test/tsconfig.tests.json`), which runs it in the fleet test slice and queues heavy runs fleet-wide; never run one bare, and never under a `systemd-run` of your own, which the session hook denies.
 19. Never launch a workflow. A worker is the fan-out unit: work that wants a wider fan-out is more workers, which the coordinator dispatches, and your wave's review is a separate review run, never a workflow of yours. A mechanical edit, such as a D-number substitution, a PR body edit or a re-pin, is done in your own main thread.
 20. Commit as often as useful, but push once per round: when the wave's build or a review fix round is complete, push its code, tests and notes together (plan, ledger and deviation lines in the same push), then measure the wave-done fingerprint. Every push re-runs the PR's checks, so a push per commit buys CI runs and nothing else. Push before that only to hand work to another session, or before a stop that could lose the work (D-8397).
-21. A container this session starts with a temp folder mounted runs as this session's own user (`--user $(id -u):$(id -g)`), never as root: a file root writes into a temp root is one no cleanup can remove.
+21. Keep your work state with ccrc-api work-state set: the goal at the start of a wave, the phase with its reason whenever it changes, and each approach you set aside with why; keep your next step in a thread note keyed to your run (ccrc-api note add), because after a compaction these come back to you and the summary may not.
+22. A container this session starts with a temp folder mounted runs as this session's own user (`--user $(id -u):$(id -g)`), never as root: a file root writes into a temp root is one no cleanup can remove.
 
 ## Notes on the contract
 
-**Editing note (D-104):** these twenty-one lines are pinned verbatim by
+**Editing note (D-104):** these twenty-two lines are pinned verbatim by
 `server/test/worker-skill.test.ts`, whose clause literals are double-quoted.
 Keep every apostrophe STRAIGHT — a curly one is a different byte and reds the
 pin unseen — and keep double-quote characters out of a
@@ -48,7 +49,7 @@ clause, where they would have to be escaped on the other side, except the
 `rm -rf "$X"` shape in clause 5 (D-5292), which the pin spells escaped.
 
 **Clause 5 is not a style preference:** prose in your pane reads as a
-session gone quiet, and reaches neither parent nor operator.
+quiet session, and reaches no parent or operator.
 
 ## What you are
 

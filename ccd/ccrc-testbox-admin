@@ -223,8 +223,8 @@ _tba_repo_ok() {   # <base64url>
   [ "${#dec}" -ge 2 ] && [ "${#dec}" -le 8192 ] || return 1
   [[ "$dec" == \{*\} ]] || return 1
   if command -v iconv >/dev/null 2>&1; then printf '%s' "$dec" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || return 1; fi
-  if command -v node >/dev/null 2>&1; then
-    printf '%s' "$dec" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{try{const v=JSON.parse(s);process.exit(v!==null&&typeof v==="object"&&!Array.isArray(v)?0:1)}catch{process.exit(1)}})' || return 1
+  if command -v "${CCRC_NODE:-node}" >/dev/null 2>&1; then
+    printf '%s' "$dec" | "${CCRC_NODE:-node}" -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{try{const v=JSON.parse(s);process.exit(v!==null&&typeof v==="object"&&!Array.isArray(v)?0:1)}catch{process.exit(1)}})' || return 1
   fi
   return 0
 }
@@ -1149,21 +1149,21 @@ _tba_b64url_dec() {   # <base64url> -> the bytes, trailing newlines dropped
 # `_tba_row_name <base64url>` -> the row's name (the installer's file name), rc 1 when it is not one.
 _tba_row_name() {
   local n
-  n="$(_tba_b64url_dec "${1-}" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{try{const n=JSON.parse(s).name;if(typeof n==="string")process.stdout.write(n)}catch{}})' 2>/dev/null)" || return 1
+  n="$(_tba_b64url_dec "${1-}" | "${CCRC_NODE:-node}" -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{try{const n=JSON.parse(s).name;if(typeof n==="string")process.stdout.write(n)}catch{}})' 2>/dev/null)" || return 1
   [[ "$n" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || return 1
   printf '%s' "$n"
 }
 # `_tba_row_mirror <base64url>` -> the row's mirrorPath, rc 1 when it is not one string.
 _tba_row_mirror() {
   local m
-  m="$(_tba_b64url_dec "${1-}" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{try{const m=JSON.parse(s).mirrorPath;if(typeof m==="string")process.stdout.write(m)}catch{}})' 2>/dev/null)" || return 1
+  m="$(_tba_b64url_dec "${1-}" | "${CCRC_NODE:-node}" -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{try{const m=JSON.parse(s).mirrorPath;if(typeof m==="string")process.stdout.write(m)}catch{}})' 2>/dev/null)" || return 1
   [[ "$m" == /* ]] && [[ "$m" != *[[:space:]]* ]] && [[ "$m" != *[[:cntrl:]]* ]] || return 1
   printf '%s' "$m"
 }
 # `_tba_row_record <base64url>` -> `name fetchUrl package command-head`, one line, for a row whose words the parity tool may run
 # (a name, a fetch URL without a space, a package folder and a command head of plain words), rc 1 otherwise.
 _tba_row_record() {
-  _tba_b64url_dec "${1-}" | node -e '
+  _tba_b64url_dec "${1-}" | "${CCRC_NODE:-node}" -e '
 let s = "";
 process.stdin.on("data", (c) => (s += c)).on("end", () => {
   try {
@@ -1480,7 +1480,7 @@ _tba_cx_map_installer() {
 # phase 4, install: the staging tree's own installer, as root, with the fleet host's tag and node version.
 _tba_cx_install() {
   local node mine distro args=() nm
-  node="$(node --version 2>/dev/null)"; node="${node#v}"
+  node="$("${CCRC_NODE:-node}" --version 2>/dev/null)"; node="${node#v}"
   [[ "$node" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || { TBA_CODE=install-failed; return 1; }
   mine="$(head -c 65536 "${TBA_OS_RELEASE:-/etc/os-release}" 2>/dev/null)"
   distro="$(_tba_osrel ID "$mine")-$(_tba_osrel VERSION_ID "$mine")"

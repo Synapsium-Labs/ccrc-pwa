@@ -6,7 +6,7 @@ import * as pty from 'node-pty';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, chmodSync, readdirSync, symlinkSync, lstatSync, readlinkSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { scaled } from './timeScale.js';
+import { scaled, platformDeadline } from './timeScale.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
 import { assertNoRealTool } from './containedTools.js';
 import { describeLinux, itLinux } from './platformFixtures.js';
@@ -468,7 +468,8 @@ describe('ccrc install --role: the refusals and the default', () => {
 
   it('an unknown role is a usage error at exit 2, refused before the first step', () => {
     const home = freshBox('ccrc-install-role-bogus-');
-    const r = runInstall(home, ['install', '--role', 'bogus']);
+    // No planted engine (the fixture plants a ready one under ~/.ccrc by default), so `~/.ccrc` is absent unless ccrc made it.
+    const r = runInstall(home, ['install', '--role', 'bogus'], {}, { omit: ['graphify-venv'] });
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/--role/);
     expect(r.stderr).toMatch(/usage: ccrc/);
@@ -477,7 +478,7 @@ describe('ccrc install --role: the refusals and the default', () => {
 
   it('--role with no value is the same usage error', () => {
     const home = freshBox('ccrc-install-role-empty-');
-    const r = runInstall(home, ['install', '--role']);
+    const r = runInstall(home, ['install', '--role'], {}, { omit: ['graphify-venv'] });
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/--role/);
     expect(existsSync(join(home, '.ccrc'))).toBe(false);
@@ -755,7 +756,9 @@ describe('ccrc install: the node\'s three files (design 2026-09-20 §3, §9)', (
     expect(c.stdout).toMatch(/^install: floor: not raised — this stamp carries no version/m);
     // AN EXPLICIT BOUND (final review F4): three whole install spines. Measured alone (one file, `-t`):
     // 8.2 s at load average 12 (2026-09-28), 10.1 s at load 30 (the final review) — half the 20 s default.
-  }, scaled(60_000));
+    // A Darwin deadline (D-8398), measured: the three spines ran to their end in 62.0 s on the Mac, past its 60 (macos.yml
+    // run 47628446721, where one install alone took 18 to 22 s); slow there, never a hang.
+  }, platformDeadline(60_000));
 
   it('_ver_newer agrees with sort -V on a fixture list, and the v is stripped nowhere else', () => {
     const src = read(join(REPO, 'ccd', 'ccrc'));

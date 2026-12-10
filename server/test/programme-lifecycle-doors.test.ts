@@ -12,7 +12,12 @@ import { gateActorOf } from '../src/accounts/audit.js';
 import { attributionIdentity } from '../src/auth/attributionIdentity.js';
 import { designatePending } from '../src/coord/overlordDesignationStore.js';
 import { otherLaneReadsOf } from '../src/coord/otherLaneReads.js';
-import { attributionVerdict } from '../src/coord/attribution.js';
+import { attributionVerdict, registryRowOf, registryUuidOf } from '../src/coord/attribution.js';
+import { reclaimRun } from '../src/coord/reclaim.js';
+import { registerLedgerCoordinatorRoutes } from '../src/coord/ledgersRoutes.js';
+import { Bus } from '../src/bus.js';
+import { degradedItemTitle } from '../src/continuity/renewalActs.js';
+import { RENEWAL_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
 import * as lifecycle from '../src/coord/programmeLifecycleStore.js';
 import type { CloseOutcome } from '../src/coord/close.js';
 import type { ProgrammesAnswer } from '../../shared/api.js';
@@ -60,7 +65,9 @@ async function rig(opts: { authEnabled?: boolean } = {}): Promise<Rig> {
     sendClose: (reply: FastifyReply, o: CloseOutcome) => reply.code(409).send(o),
     changed: () => undefined,
     ports: { reclaim: { coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux, otherLaneReads }, serial: (fn) => fn(),
-      readingOf: (s) => coordinatorReadingOf(deps.io, deps.cfg, s), attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid') },
+      readingOf: (s) => coordinatorReadingOf(deps.io, deps.cfg, s), attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
+      registryUuidOf: (id) => registryUuidOf(deps.io, deps.cfg, id),
+      registryRowOf: (id) => registryRowOf(deps.io, deps.cfg, id) },
   });
   app = Fastify({ logger: false });
   app.post('/api/programmes', (req, reply) => doors.start(req, reply));
@@ -68,6 +75,10 @@ async function rig(opts: { authEnabled?: boolean } = {}): Promise<Rig> {
   app.post('/api/programmes/:slug/coordinator', (req, reply) => doors.handOver(req, reply));
   app.post('/api/items/:id/act', (req, reply) => doors.confirm(req, reply, coord.itemById(Number((req.params as { id: string }).id))!));
   app.post('/api/items/:id/decline', (req, reply) => doors.decline(req, reply, coord.itemById(Number((req.params as { id: string }).id))!));
+  // The coordinator's item doors (the confirm among them), whose ownership check is `claimsProgramme` on the caller's
+  // `byId`/`byUuid`; the box token and the sender's attribution pass here, as their own suites pin them.
+  registerLedgerCoordinatorRoutes(app, { coord, requireMailToken: () => true, requireAttribution: async () => true, bus: new Bus(),
+    now: () => Date.now(), notice: (() => ({})) as never, presenceOf: () => ({ kind: 'live' }) as never, secretOf: () => null });
   // `?via=token` stands for the box-token arm the registration picks when no session passed (`ledgersRoutes.ts`).
   const viaToken = (req: { query: unknown }) => (req.query as { via?: string }).via === 'token';
   app.get('/api/programmes/:slug/history', (req, reply) => doors.history(req, reply, viaToken(req)));
@@ -287,6 +298,74 @@ describe('POST /api/programmes/:slug/coordinator: the hand-over (spec §3 ladder
     expect(row(r, 'prog-a').coordinator).toBe('lane-a');
     expect((r.coord.db.prepare("SELECT DISTINCT claimedBy FROM runs WHERE program = 'prog-a'").all() as { claimedBy: string }[]).map((x) => x.claimedBy)).toEqual(['lane-a']);
     expect(mails(r)).toEqual([]);
+  });
+
+  it('a hand-over to the SAME session id after its conversation moved on binds the conversation the registry reads now (B2)', async () => {
+    const r = await rig();
+    // lane-a was renewed: the same session id, a new conversation in the registry.
+    seedRow(r.home, 'lane-a', { project: 'project-a', uuid: 'u-lane-a-2' });
+    const res = await post(r, '/api/programmes/prog-a/coordinator', { session: 'lane-a', why: 'renewed' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a-2' });
+    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(true);
+    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a')).toBe(false);
+    expect(events(r, 'prog-a').at(-1)).toMatchObject({ edge: 'coordinator', session: 'lane-a', why: 'renewed', actor: 'device:stepped' });
+    // Nobody is told the programme moved: it stayed with its coordinator.
+    expect(mails(r)).toEqual([]);
+  });
+
+  it('ACCEPTANCE, the live state: binding on the old conversation, the session live under a new one, its degraded renewal\'s item already ticked; one same-id Hand over repairs it', async () => {
+    const r = await rig();
+    // The degraded renewal's server-minted item, ticked by the operator: it sits in `checking`, out of a tick's reach.
+    const item = r.coord.raiseItem({ program: 'prog-a', runId: null, raisedBy: 'lane-a', kind: 'do', title: degradedItemTitle('lane-a', 2, 'probes failed twice'),
+      why: 'w', how: ['h'], options: null, neededBy: 'soon', soonLabel: RENEWAL_ITEM_SOON_LABEL, secretSlot: null, operatorClass: 'O5' }, Date.now(), 'ccrc');
+    expect(r.coord.tickWithMail(item, null, Date.now(), () => null)).toMatchObject({ ok: true, item: { state: 'checking' } });
+    seedRow(r.home, 'lane-a', { project: 'project-a', uuid: 'u-lane-a-2' });
+    // The programmes read: the line is not `led` (the binding names a conversation the session no longer holds), so
+    // `coordinator` is null, and `boundSession` still names the session the Hand over sheet starts on (review A7).
+    const read = await programmesWithLifecycle(r.coord, { ok: true, programmes: [], closedToday: { operator: 0, sweep: 0, coordinator: 0 } } as ProgrammesAnswer,
+      (s) => coordinatorReadingOf(testDeps(r.home).io, testDeps(r.home).cfg, s));
+    expect(read.programmes.find((p) => p.slug === 'prog-a')).toMatchObject({ coordinatorLine: 'no-coordinator', coordinator: null, boundSession: 'lane-a' });
+    // Today's failure: every ownership check of the renewed conversation refuses, the item's confirm through its route included.
+    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(false);
+    const refused = await post(r, `/api/items/${item}/confirm`, { byId: 'lane-a', byUuid: 'u-lane-a-2' });
+    expect([refused.statusCode, refused.json().error], refused.body).toEqual([403, 'not-your-programme']);
+    expect(r.coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 2, waveOf: null, claimedBy: 'lane-a', claimedByUuid: 'u-lane-a-2' }))
+      .toMatchObject({ refused: 'claimed-by-another' });
+    // The operator's one act.
+    const res = await post(r, '/api/programmes/prog-a/coordinator', { session: 'lane-a', why: 'its renewal degraded; it works' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a-2' });
+    // The coordinator's checks pass: the items and goals doors (`claimsProgramme`), a run's open, and the item's confirm,
+    // through its route under the renewed conversation (the route checks the caller owns the item's programme).
+    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(true);
+    expect(r.coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 2, waveOf: null, claimedBy: 'lane-a', claimedByUuid: 'u-lane-a-2' }))
+      .toMatchObject({ program: 'prog-a' });
+    const stale = await post(r, `/api/items/${item}/confirm`, { byId: 'lane-a', byUuid: 'u-lane-a' });
+    expect([stale.statusCode, stale.json().error], stale.body).toEqual([403, 'not-your-programme']);
+    const confirmed = await post(r, `/api/items/${item}/confirm`, { byId: 'lane-a', byUuid: 'u-lane-a-2' });
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(r.coord.itemById(item)).toMatchObject({ state: 'done' });
+  });
+
+  it('a same-id hand-over whose registry row cannot be measured refuses, and the binding stays (B2)', async () => {
+    const r = await rig();
+    // An empty uuid file: the row's identity cannot be measured, which the ladder's heir rung answers `unknown-session`.
+    seedRow(r.home, 'lane-a', { project: 'project-a', uuid: '' });
+    const res = await post(r, '/api/programmes/prog-a/coordinator', { session: 'lane-a', why: 'renewed' });
+    expect(res.json()).toMatchObject({ ok: false, error: 'unknown-session' });
+    expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a' });
+  });
+
+  it('the ungated reclaim door re-naming the same session id never takes its new conversation (W1 review S3 kept)', async () => {
+    const r = await rig();
+    seedRow(r.home, 'lane-a', { project: 'project-a', uuid: 'u-lane-a-2' });
+    const runId = (r.coord.db.prepare("SELECT id FROM runs WHERE program = 'prog-a'").get() as { id: number }).id;
+    const deps = testDeps(r.home);
+    const out = await reclaimRun({ coord: r.coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux,
+      otherLaneReads: otherLaneReadsOf({ coord: r.coord, io: deps.io, cfg: deps.cfg }) }, runId, 'lane-a');
+    expect(out).toMatchObject({ ok: true });
+    expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a' });
   });
 
   it('refuses an ended programme, and takes the step-up', async () => {

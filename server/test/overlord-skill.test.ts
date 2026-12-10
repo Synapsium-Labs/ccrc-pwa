@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { OVERLORD_DOORS } from '../src/coord/overlordDoors.js';
 import { OVERLORD_ACT_KINDS } from '../../shared/overlord.js';
 import { TEAM_CONFIRM_REFUSALS, type TeamConfirmRefusal } from '../../shared/linking.js';
@@ -49,7 +50,7 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
   'twenty', 'twenty-one', 'twenty-two'] as const;
 const COUNT_WORD = WORDS[CONTRACT.length];
 // 5,000 tokens at 3.2 bytes a token (spec §11.3). Not the ratchet's CONTRACT_BUDGET_BYTES, which operator
-// item 326 raised to 16,750.
+// item 326 raised to 16,750 and the operator's decision of 2026-12-10 to 16,950.
 const WHOLE_FILE_BYTES = 16_000;
 // The spec's four repository write verbs (§3.6), as literals: OVERLORD_DENY_RULES is not on `main`.
 const WRITE_VERBS = ['git commit', 'git push', 'gh pr create', 'gh pr merge'] as const;
@@ -98,7 +99,7 @@ describe('the Overlord skill: its contract', () => {
 
   // Task 4: the README half of the count, beside the paragraph it reads; CLAUDE.md's bullet landed with `overlord-v1` (plan
   // slug overlord-skill-prose-in-readme-only), so the scan reads both files, and each must name the skill at least once.
-  for (const file of ['README.md', 'CLAUDE.md']) {
+  for (const file of [MANUAL_PATH, 'CLAUDE.md']) {
     it(`spells that same count wherever ${file} names the file`, () => {
       const marker = 'ccd/overlord-skill/SKILL.md';
       const text = readFileSync(path.join(root, file), 'utf8');
@@ -299,8 +300,8 @@ function steps(text: string): Array<{ n: number; text: string }> {
 
 // Doors another programme's plan added to the Overlord's table that the spec's Table 11.1e does not name, each keyed by its
 // door name in starting.md to its row in server/src/coord/overlordDoors.ts, whose word it must carry (D-8809: the Linear
-// hierarchy's team confirm).
-const OUTSIDE_SPEC: Readonly<Record<string, string>> = { 'link team': 'link-team' };
+// hierarchy's team confirm; delegated rulings PR 13: the name pool's read and door).
+const OUTSIDE_SPEC: Readonly<Record<string, string>> = { 'link team': 'link-team', 'name pool read': 'name-pool-read', 'name pool': 'name-pool' };
 
 describe('the Overlord skill: its references', () => {
   it('carries exactly the four references', () => {

@@ -39,7 +39,7 @@ export interface HierarchyRouteOpts {
   driftAct?: (itemId: number, act: 'hand' | 'keep', bindingId: number, routes: TeamRoutes | null) => { ok: true } | { ok: false; word: 'not-found' | 'not-open' | 'unavailable' | 'unreachable' | HierarchyItemRefusal };
   /** The per-team migration (D-8186, wave 7): its start, the map's and the report's acts, the item body's read and each team's
    *  state; undefined (a test, a script): those doors answer `unavailable` and every row reads "Not migrated". */
-  migration?: Pick<LinearMigration, 'start' | 'workspaceOfProject' | 'act' | 'view' | 'stateOfProject'>;
+  migration?: Pick<LinearMigration, 'start' | 'workspaceOfProject' | 'act' | 'view' | 'stateOfProject' | 'rolloutStatus'>;
   /** The local routing snapshot, never a Linear call. A failed read makes unpinned membership unmeasured. */
   readLinearStore?: () => Promise<LinearStoreRead>;
   now?: () => number;
@@ -63,7 +63,8 @@ function parseSettings(body: unknown): HierarchySettingsBody | null {
   return { initiatives, linearOwner, ownsTeam, autoTickets: autoTickets as AutoTicketOverride };
 }
 
-/** D-9205: the closed body of the global setting's door: exactly `{ value }`, one of `AUTO_TICKET_CHOICES`. */
+/** D-9205, D-9223: the closed body of the global setting's door and of the rollout switch's: exactly `{ value }`, one of
+ *  `AUTO_TICKET_CHOICES` (the rollout's `RolloutChoice` is the same vocabulary). The one parser both doors share. */
 function parseAutoTicketBody(body: unknown): AutoTicketChoice | null {
   if (!isObject(body)) return null;
   const keys = Object.keys(body);
@@ -117,16 +118,18 @@ export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRou
   });
 
   /** `POST /api/projects/:project/hierarchy/migrate` (D-8186, Task 7.2): the operator's "Reshape in Linear". The team's workspace is
-   *  read before the mutex; the row is written inside it. One team at a time (`migration-in-flight`), never a project with no key
+   *  read inside the mutex (P5, D-9222), and the row is written under it. One team at a time (`migration-in-flight`), never a project with no key
    *  (`no-team-key`). Session-gated, no box token. */
   app.post('/api/projects/:project/hierarchy/migrate', async (req, reply) => {
     const { project } = req.params as { project: string };
     if (!PROJECT_RE.test(project)) return refuseRoute(reply, 'bad-request', { detail: 'project' });
     const migration = opts.migration;
     if (migration === undefined) return refuseRoute(reply, 'unavailable');
-    const where = await migration.workspaceOfProject(project).catch((): { ok: false; word: string; detail: string } => ({ ok: false, word: 'unreachable', detail: 'the Linear workspaces could not be read' }));
     try {
       return await opts.serial(async () => {
+        // P5 (D-9222): the workspace is read INSIDE the serial, so the routing it names is the one `start` writes under; a read taken
+        // before it could have gone stale while this waited its turn.
+        const where = await migration.workspaceOfProject(project).catch((): { ok: false; word: string; detail: string } => ({ ok: false, word: 'unreachable', detail: 'the Linear workspaces could not be read' }));
         const out = migration.start(project, where);
         return out.ok ? out : refuseRoute(reply, out.word as RouteRefusal, { detail: out.detail });
       });
@@ -163,6 +166,26 @@ export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRou
         const s = plan.autoTicketSetting();
         if ('unreadable' in s) return refuseRoute(reply, 'write-failed', { detail: 'autoTickets' });
         return { ok: true, autoTickets: { value: s.value, updatedAt: s.updatedAt } };
+      });
+    } catch (err) {
+      return refuseRoute(reply, 'write-failed', { detail: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  /** `POST /api/hierarchy/rollout` `{ value }` (D-9223): the automatic rollout's switch. Session-gated, no box token, no account
+   *  gate; the body is closed, through the parser the automatic-ticket door shares. After the write the setting is read back
+   *  inside the mutex: unreadable is `write-failed`. */
+  app.post('/api/hierarchy/rollout', async (req, reply) => {
+    const value = parseAutoTicketBody(req.body);
+    if (value === null) return refuseRoute(reply, 'bad-request', { detail: 'body' });
+    const plan = opts.plan;
+    if (plan === undefined) return refuseRoute(reply, 'unavailable');
+    try {
+      return await opts.serial(async () => {
+        plan.setRolloutChoice(value, opts.by(req), now());
+        const s = plan.rolloutSetting();
+        if ('unreadable' in s) return refuseRoute(reply, 'write-failed', { detail: 'rollout' });
+        return { ok: true, rollout: { value: s.value, updatedAt: s.updatedAt } };
       });
     } catch (err) {
       return refuseRoute(reply, 'write-failed', { detail: err instanceof Error ? err.message : String(err) });
@@ -298,9 +321,13 @@ export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRou
       // D-9205: an unreadable setting omits the answer's word and every row's `autoTicketsNow`: absence is unknown, never off.
       const setting = plan.autoTicketSetting();
       const global = 'unreadable' in setting ? null : setting;
+      // D-9223: the rollout's word rides only with a measured status and a readable switch; an unreadable one omits it (absence is unknown).
+      const rolloutSwitch = plan.rolloutSetting();
+      const rolloutStatus = 'unreadable' in rolloutSwitch ? null : (opts.migration?.rolloutStatus(routes) ?? null);
       const answer: HierarchyAnswer = {
         ok: true,
         ...(global === null ? {} : { autoTickets: { value: global.value, updatedAt: global.updatedAt } }),
+        ...(rolloutStatus === null || 'unreadable' in rolloutSwitch ? {} : { rollout: { value: rolloutSwitch.value, updatedAt: rolloutSwitch.updatedAt, status: rolloutStatus } }),
         // The team's newest migration names the state and its item (D-8186); the waiting count is the inbound path's (D-8183).
         projects: await Promise.all(rows.map(async (r) => {
           const st = (await opts.migration?.stateOfProject({ teamKey: r.teamKey, workspaceId: r.workspaceId ?? null }, routes)) ?? { state: 'not-migrated' as const, at: null, itemId: null };

@@ -10,7 +10,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyReply } from 'fastify';
-import { ADVANCE_REJECT_STATUS, GENERIC_REFUSALS, HIERARCHY_ITEM_REFUSALS, LANDING_REFUSAL_STATUS, LINEAR_PROXY_REFUSALS, PROJECT_ADD_REFUSALS, REFUSAL_STATUS, ROUTE_REFUSALS, type RouteRefusal } from '../../shared/refusal.js';
+import { ADVANCE_REJECT_STATUS, GENERIC_REFUSALS, HIERARCHY_ITEM_REFUSALS, LANDING_REFUSAL_STATUS, LINEAR_PROXY_REFUSALS, PAGE_MEMORY_REFUSALS, PROJECT_ADD_REFUSALS, REFUSAL_STATUS, ROUTE_REFUSALS, type RouteRefusal } from '../../shared/refusal.js';
 import { CLAIM_REFUSALS } from '../../shared/box-token.js';
 import { ACCOUNT_ROUTE_REFUSALS } from '../../shared/api.js';
 import { LANDING_INFRASTRUCTURE_CODES, LANDING_MUTATION_CODES } from '../../shared/landingLine.js';
@@ -522,5 +522,18 @@ describe('the hierarchy item acts\' own word (D-8736)', () => {
     const reply = { code: (n: number) => { sent.code = n; return reply; }, send: (b: unknown) => { sent.body = b; return reply; } };
     refuseRoute(reply as unknown as FastifyReply, HIERARCHY_ITEM_REFUSALS.noLinearOwner);
     expect(sent).toEqual({ code: 409, body: { ok: false, error: 'no-linear-owner' } });
+  });
+});
+
+// Pages that remember (Docs interactive pages, plan M1.4 and M1.5): the doors' own words, declared once in
+// `PAGE_MEMORY_REFUSALS`, each at its chosen status and spread into the one table.
+describe('page memory\'s words (Docs interactive pages M1)', () => {
+  it('bad-batch is 400, folder-unmeasured 503 and no-memory-here 409, each a route refusal and none a generic one', () => {
+    expect(PAGE_MEMORY_REFUSALS).toEqual({ 'bad-batch': 400, 'folder-unmeasured': 503, 'no-memory-here': 409 });
+    for (const [w, status] of Object.entries(PAGE_MEMORY_REFUSALS)) {
+      expect(REFUSAL_STATUS[w as RouteRefusal], w).toBe(status);
+      expect(ROUTE_REFUSALS, w).toContain(w);
+      expect(GENERIC_REFUSALS as readonly string[], w).not.toContain(w);
+    }
   });
 });
