@@ -57,7 +57,7 @@ elif mode == 'train-check':
     # of them (`gh pr list --search`). A train proves the member landed when it
     # is MERGED into the member's base, from this repository, with a merge
     # commit, and its train record lists the member at exactly the member's
-    # head; the record's two forms are README.md's "The train record". Prints `<train>\t<merge oid>` for the
+    # head; the record's two forms are the manual's "The train record". Prints `<train>\t<merge oid>` for the
     # first that proves; else `?<sentence>` when a candidate's answer was not
     # definitive (an OPEN train, a missing or odd state), `!<sentence>` for the
     # first failed candidate's reason, nothing when there was no candidate at
@@ -414,7 +414,7 @@ _ws_train_record() {   # main repo number headOid baseShort [keep] -> 0 with the
   # search on the member's head sha finds, is MERGED and its train record, the
   # `ccrc-train v1` block or the train tool's `train-members` block (D-9111),
   # lists this member at exactly this member's head sha (`_pr_py train-check`,
-  # D-7335; both forms are in the README).
+  # D-7335; both forms are in the manual).
   #
   # EVERY REFERENCE IS A CANDIDATE, AND A BAD ONE IS ONLY A FAILED CANDIDATE
   # (D-7362) — and a candidate FAILS only when GitHub DEFINITIVELY answered

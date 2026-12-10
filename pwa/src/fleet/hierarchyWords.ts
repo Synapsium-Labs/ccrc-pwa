@@ -10,6 +10,8 @@ import { isPlaceableInstant, releaseDate } from '../lib/format';
 export const HIERARCHY_TEXT = {
   owner: 'Linear owner',
   initiatives: 'File into initiatives',
+  /** D-9537: on is `close` (the default); off is `leave`, for a project whose own automation moves the issue on merge and release. */
+  ticketDone: 'Mark the Linear issue Done when its ticket is done',
   owning: 'Owning project',
   mapWaiting: 'Map waiting for you',
   /** The link of a failed cutover's report: it holds Put back, and Reshape is not offered until that is settled. */

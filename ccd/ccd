@@ -24355,7 +24355,7 @@ _route_type_model() {   # id class wrapper -> 0 acknowledged | 1 unconfirmed | 2
 # maps through `ROUTE_EFFORTS`.
 #
 # NEVER A FAILURE IN THE STOP PATH; the silent cases are named below and listed in
-# README (the stage-7 subsection). Every path is rc 0 and the stop goes on exactly
+# the manual (the stage-7 subsection). Every path is rc 0 and the stop goes on exactly
 # as before. Silent where nothing was lost: no registry row, no transcript, no
 # command, a non-Anthropic lane (skipped), a value already held, a field newer than the keystroke (asked
 # FIRST, so an out-of-vocabulary or unacknowledged command older than its field is not logged either). Logged as
@@ -24366,7 +24366,7 @@ _route_type_model() {   # id class wrapper -> 0 acknowledged | 1 unconfirmed | 2
 # that is not a readable regular file — never `grep` on a FIFO — no python, a
 # reader that failed) or could not recognise what it read (a /model or /effort
 # command with no acknowledgement in the wording this ccd knows). A choice IS
-# lost without a line in a few cases, each named in README: a command within
+# lost without a line in a few cases, each named in the manual: a command within
 # TYPED_MATCH_WINDOW after a rotated-out keystroke, a round trip through a non-Anthropic
 # lane, a uuid that the background follow or a continuation chain moves without a promotion
 # (a pane-observed /clear does promote), an unrostered source account, a deploy-transition

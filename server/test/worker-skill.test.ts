@@ -40,7 +40,7 @@ const skill = readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
  *  first. */
 const frontmatter = skill.slice(4, skill.indexOf('\n---', 4));
 
-// The twenty-one clauses, verbatim. Every entry is DOUBLE-quoted on purpose: clause 3
+// The twenty-two clauses, verbatim. Every entry is DOUBLE-quoted on purpose: clause 3
 // quotes `toId:'coordinator'` — the one genuinely single-quoted literal left,
 // since clause 1 stopped quoting `'#S'` — and clause 9 carries the apostrophe in
 // `done-claim's` (its eight enum words are BACKTICKED, not single-quoted).
@@ -93,6 +93,8 @@ const CONTRACT = [
   // Push once per round, operator ruling 2026-11-12 (D-8397): ASCII only, no double quote.
   "Commit as often as useful, but push once per round: when the wave's build or a review fix round is complete, push its code, tests and notes together (plan, ledger and deviation lines in the same push), then measure the wave-done fingerprint. Every push re-runs the PR's checks, so a push per commit buys CI runs and nothing else. Push before that only to hand work to another session, or before a stop that could lose the work (D-8397).",
   "Keep your work state with ccrc-api work-state set: the goal at the start of a wave, the phase with its reason whenever it changes, and each approach you set aside with why; keep your next step in a thread note keyed to your run (ccrc-api note add), because after a compaction these come back to you and the summary may not.",
+  // Clause 22 (temp-root cleanup spec §4.5, D-9257): a container never writes into a temp root as root.
+  "A container this session starts with a temp folder mounted runs as this session's own user (`--user $(id -u):$(id -g)`), never as root: a file root writes into a temp root is one no cleanup can remove.",
 ];
 
 /** The absorb clause, by its own index — the one clause licensed to name
@@ -222,7 +224,7 @@ describe('the worker skill: its contract', () => {
     }
   });
 
-  it('carries all twenty-one clauses verbatim', () => {
+  it('carries all twenty-two clauses verbatim', () => {
     for (const clause of CONTRACT) {
       expect(skill, `missing contract clause: ${clause.slice(0, 48)}…`).toContain(clause);
     }
@@ -259,7 +261,7 @@ describe('the worker skill: its contract', () => {
    *  aimed here at the single count this repo spells out in prose five times. */
   const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
     'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen',
-    'eighteen', 'nineteen', 'twenty', 'twenty-one'];
+    'eighteen', 'nineteen', 'twenty', 'twenty-one', 'twenty-two'];
   const COUNT_WORD = WORDS[CONTRACT.length];
 
   it('numbers exactly as many clauses as the CONTRACT pins, 1..N with no gaps', () => {

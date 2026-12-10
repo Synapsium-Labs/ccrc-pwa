@@ -9,7 +9,7 @@
  * issue's link to its pull request ride the stored fingerprint as `<base>+<mark>` (`withLinkMark`, D-8183): no link row.
  */
 import { createHash } from 'node:crypto';
-import type { BindingKind, EpicState, PlanEndOutcome, TicketState } from '../../../shared/plan.js';
+import type { BindingKind, EpicState, PlanEndOutcome, TicketDoneMode, TicketState } from '../../../shared/plan.js';
 import type { LinkingMode } from '../../../shared/linking.js';
 import { rfc8785Json } from '../canonical.js';
 import { redactShapedCount } from '../coord/redact.js';
@@ -43,7 +43,11 @@ export interface SyncSnapshot {
     /** The slot's learned teams (C3): the one place team ids live. */
     teams: { id: string; key: string }[];
   }[];
-  projects: { project: string; teamKey: string | null; workspaceId: string | null; mode: LinkingMode; initiatives: 'on' | 'off' }[];
+  projects: {
+    project: string; teamKey: string | null; workspaceId: string | null; mode: LinkingMode; initiatives: 'on' | 'off';
+    /** D-9537: what a done ticket's issue is sent; absent reads `close`. */
+    ticketDone?: TicketDoneMode;
+  }[];
   /** The installer's private tracker keys, for the public-text check. */
   privateTrackerKeys: string[];
   /** D-8182 (§5.6): the pull request each ticket's run opened, by ticket id (the sync builds the URL from the project's
@@ -73,6 +77,9 @@ export type SyncStep =
     kind: 'update'; op: CcrcOpName; bindingId: number; input: CcrcOpInput; fields: string[]; fingerprint: string;
     /** An issue update: the state TYPE the plan wants (C12: the pass reads Linear's before it sends a state). */
     stateType?: string;
+    /** D-9537: `false` on a done ticket's update in a `leave` project: the issue is still read (C12, C15, A10), but no state it
+     *  reads decides the verdict, and the update carries none. */
+    stateOwned?: false;
     /** A cancel's comment, sent once BEFORE the update that cancels (C13); the update writes the fingerprint after its ok. */
     comment?: { requestId: string; body: string };
   })
@@ -328,7 +335,7 @@ export function planSyncSteps(s: SyncSnapshot, opts: { force?: ReadonlyMap<numbe
     create: () => { input: CcrcOpInput; fields: string[] };
     /** A project's planned teams' keys (D-8707), on its create and update steps. */
     teamKeys?: readonly string[];
-    update: (linearId: string) => { input: CcrcOpInput; fields: string[]; extras?: { stateType?: string; comment?: { requestId: string; body: string } } };
+    update: (linearId: string) => { input: CcrcOpInput; fields: string[]; extras?: { stateType?: string; stateOwned?: false; comment?: { requestId: string; body: string } } };
     recover: Recover;
     /** A link step on the bound object; its `inputs` are the object's own (what a failed binding reports), set by `decide`. Given
      *  the restore's tag when the binding is forced (its link is then made again), else null. */
@@ -607,10 +614,13 @@ export function planSyncSteps(s: SyncSnapshot, opts: { force?: ReadonlyMap<numbe
         continue;
       }
       const milestoneId = t.checkpointId === null ? null : (msIds.get(t.checkpointId) ?? null);
-      const stateType = ISSUE_STATE_TYPE[te.state];
+      // D-9537: a project whose `ticketDone` is `leave` owns no state of a done ticket: its update sends none (its issue is still
+      // read, `stateOwned: false`, so a move and a current issue are told as for any update), the drift pass puts none back, and one never created is created `started`, the state its run held.
+      const leaveDone = te.state === 'done' && tpl.fact.ticketDone === 'leave';
+      const stateType = ISSUE_STATE_TYPE[leaveDone ? 'started' : te.state];
       const iStatus = statusId(tpl.ws.directory, 'issue', stateType, tpl.teamKey);
       const ip = {
-        title: egress(t.title), description: issueText(t), teamId: tpl.teamId, stateId: iStatus, projectId, projectMilestoneId: milestoneId,
+        title: egress(t.title), description: issueText(t), teamId: tpl.teamId, ...(leaveDone ? {} : { stateId: iStatus }), projectId, projectMilestoneId: milestoneId,
       };
       const cancelBody = te.comment === null ? null : withCcrcProvenance(egress(te.comment));
       // §5.6: the PR link rides on the bound issue; its URL enters the planned inputs only once the link was sent (the same
@@ -651,17 +661,19 @@ export function planSyncSteps(s: SyncSnapshot, opts: { force?: ReadonlyMap<numbe
           input: { teamId: ip.teamId, title: ip.title, description: ip.description, stateId: iStatus, projectId, ...(milestoneId === null ? {} : { projectMilestoneId: milestoneId }) },
           fields: ['team', 'title', 'description', 'state', 'project', ...(milestoneId === null ? [] : ['milestone'])],
         }),
-        update: (id) => ({
-          input: { id, teamId: ip.teamId, title: ip.title, description: ip.description, stateId: iStatus, projectId, projectMilestoneId: milestoneId },
-          fields: ['title', 'description', 'state', 'project', 'milestone', 'team'],
-          extras: { stateType, ...(cancelBody === null ? {} : { comment: { requestId: requestIdOf('ticket', t.id, wsId, 'cancel'), body: cancelBody } }) },
-        }),
+        update: (id) => {
+          const input: CcrcOpInput = { id, teamId: ip.teamId, title: ip.title, description: ip.description, ...(leaveDone ? {} : { stateId: iStatus }), projectId, projectMilestoneId: milestoneId };
+          return leaveDone ? { input, fields: ['title', 'description', 'project', 'milestone', 'team'], extras: { stateOwned: false } } : {
+            input, fields: ['title', 'description', 'state', 'project', 'milestone', 'team'],
+            extras: { stateType, ...(cancelBody === null ? {} : { comment: { requestId: requestIdOf('ticket', t.id, wsId, 'cancel'), body: cancelBody } }) },
+          };
+        },
         recover: 'request-id',
         // ccrc sets no parent, so `parentId` is not owned now (`undefined`); the team key is compared as Linear writes it.
         owned: {
           kind: 'issue',
           fields: {
-            title: ip.title, description: ip.description, teamKey: tpl.teamKey.toUpperCase(), projectId, milestoneId, stateType, parentId: undefined,
+            title: ip.title, description: ip.description, teamKey: tpl.teamKey.toUpperCase(), projectId, milestoneId, stateType: leaveDone ? undefined : stateType, parentId: undefined,
           },
         },
       });
@@ -848,9 +860,10 @@ export type IssueReadVerdict = 'same' | 'state-held' | 'send';
  * in the planned team with every other planned field the same is `same` (only the fingerprint is written); the type alone
  * agreeing is `state-held` (the update goes without its state: Linear owns the state's name).
  */
-export function issueReadVerdict(issue: IssueRead, step: { stateType?: string; teamKey: string | null; input: CcrcOpInput }): IssueReadVerdict {
+export function issueReadVerdict(issue: IssueRead, step: { stateType?: string; stateOwned?: false; teamKey: string | null; input: CcrcOpInput }): IssueReadVerdict {
   const sameTeam = typeof issue.teamKey === 'string' && step.teamKey !== null && issue.teamKey.toUpperCase() === step.teamKey.toUpperCase();
-  if (issue.stateType !== step.stateType || !sameTeam) return 'send';
+  // D-9537: a state not owned agrees with any state the issue reads.
+  if ((step.stateOwned !== false && issue.stateType !== step.stateType) || !sameTeam) return 'send';
   const sameRest = issue.title === step.input['title'] && (issue.description ?? '').trim() === String(step.input['description'] ?? '').trim()
     && issue.projectId === step.input['projectId'] && (issue.milestoneId ?? null) === (step.input['projectMilestoneId'] ?? null);
   return sameRest ? 'same' : 'state-held';
