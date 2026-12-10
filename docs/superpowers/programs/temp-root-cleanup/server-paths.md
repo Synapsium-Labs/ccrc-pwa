@@ -23,9 +23,9 @@ coordinator folds these lines into its ledger.
 
 ## Departures (numbers for the coordinator to issue)
 
-- **D-TBD-temp-cleanup-server-paths** — this change itself (named by PR 6's note). It must land, and reach the server
+- **D-9550** — this change itself (named by PR 6's note). It must land, and reach the server
   box, before PR 6 reaches the fleet box: `journalparse.ts` keeps only declared meas keys, so a line PR 6 writes before
   this server runs loses `tmpInc` at ingest for good.
-- **D-TBD-temp-cleanup-meas-key-first** — `meas.tmpInc` is declared before ccd emits it (`ccd-lifecycle-contain`'s count
+- **D-9551** — `meas.tmpInc` is declared before ccd emits it (`ccd-lifecycle-contain`'s count
   42 -> 43); PR 6 adds the emit. `LIFECYCLE_MEAS_KEY_MAP`'s last seven single-key lines are joined into one to keep
   `shared/api.ts` under its cap (5140, measured 5135 after).
