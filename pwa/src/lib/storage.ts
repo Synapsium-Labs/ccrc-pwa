@@ -110,6 +110,20 @@ export function rewritingWrites(
   };
 }
 
+/** `port`, with every write and removal done only while `open()` answers true, asked at each one, and dropped otherwise. Every read
+ *  and the enumeration pass through either way. The reader mount hands the library such a port, open while its frame is on the page:
+ *  a frame the Docs drawer has already taken away still saves its place as it goes, finds none, and would remove the reading
+ *  position the reader comes back to (wave 126). */
+export function writesWhile(port: EnumerableStoragePort, open: () => boolean): EnumerableStoragePort {
+  return {
+    getItem: (k) => port.getItem(k),
+    setItem: (k, value) => { if (open()) port.setItem(k, value); },
+    removeItem: (k) => { if (open()) port.removeItem(k); },
+    key: (index) => port.key(index),
+    get length() { return port.length; },
+  };
+}
+
 /** The answer a caller passes to tell "the read threw, or there is no store" from "nothing is stored". */
 export const UNREADABLE: unique symbol = Symbol('unreadable');
 

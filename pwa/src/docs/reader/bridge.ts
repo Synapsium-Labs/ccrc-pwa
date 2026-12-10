@@ -53,7 +53,9 @@
 //
 // The storage port handed to the library is wrapped (`layoutKeepingPort`): the frame writes its whole prefs snapshot back on any
 // prefs change, so every write of the prefs key keeps the `layout` stored at that moment (`policy.ts#withStoredLayoutKept`), and the
-// device's layout has one writer, `layoutPref.ts` (I-3).
+// device's layout has one writer, `layoutPref.ts` (I-3). It writes only while this mount's element is on the page
+// (`lib/storage.ts#writesWhile`, wave 126, point 8): the Docs drawer takes a frame's element away before the library mount ends,
+// and that frame's last save, finding no place in a frame that is gone, would remove the reading position Previous comes back to.
 //
 // The arrival (wave 97, D-9348): every frame is opened at an ARRIVAL, the opening hash the input's `document.initialHash` or an
 // `openAt` names, decided over the rendered html by `fragmentMark.ts#frameArrival` with the library's own grammar: an anchor under a
@@ -83,7 +85,7 @@ import {
 } from '@synapsium-labs/pinax-lib/host';
 import { isDocsCommit } from '../../../../shared/docs';
 import { READER_STORE_PREFIX } from '../../lib/readerLimits';
-import { enumerablePageStorage, rewritingWrites, type EnumerableStoragePort } from '../../lib/storage';
+import { enumerablePageStorage, rewritingWrites, writesWhile, type EnumerableStoragePort } from '../../lib/storage';
 import {
   READER_E17_MERMAID, READER_PREFS_KEY, isHostedMount, readerFeatures, readerMountAsks, readerMountFocusFor, readerMountPlan,
   readerSeedChangesBase, withStoredLayoutKept,
@@ -394,7 +396,7 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
   }
 
   const pageStore = plan.store ? (deps.store ?? enumerablePageStorage)() : null;
-  const port = pageStore === null ? null : layoutKeepingPort(pageStore);
+  const port = pageStore === null ? null : writesWhile(layoutKeepingPort(pageStore), () => el.isConnected);
   const historyChanges = plan.history ? input.changes : undefined;
   const historyOpen = plan.history ? input.openVersion : undefined;
   // The theme the next library mount starts with: the input's, then the latest `setPrefs` (a fresh mount does not know
