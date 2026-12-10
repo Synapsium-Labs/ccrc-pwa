@@ -16,7 +16,9 @@
 // there reads it as indented code. So `renderedBlocks` takes the source the html was rendered from and moves the block's start
 // up to the definition's label line, only when the lines between are blank, indented four columns or more, and not covered by
 // another block's mark, and no comment opener before the label line is left unclosed in the text the scan may read (a comment
-// draws no mark, so a label-like line inside one would pass the other tests); any doubt leaves the span as the marks give it.
+// draws no mark, so a label-like line inside one would pass the other tests); in doubt the block joins the block before it, so no
+// part starts on its drawn line (wave 124, review 5524 F4), and with no block before it the block starts at line 0, never at a line
+// inside a comment (review 5586 F1, review 5598 F1). A block drawn out of a definition starts the same way (`detachedStart`).
 //
 // The kinds: `h1` and `h2` are `heading` (a part may start at one), `ul` and `ol` are `list`, `blockquote` is `quote`, a fence's
 // wrapper (`div.codehilite`, `figure.mermaid-figure`) is `fence`, a bare `pre` is `code`, anything else `other`. A `list`'s
@@ -161,22 +163,26 @@ function isLabelLine(line: string): boolean {
   return i > end + 2 && line.startsWith(']:', i);
 }
 
+/** Line `k` of `src`, without its line end. */
+function lineOf(src: string, starts: readonly number[], k: number): string {
+  return src.slice(starts[k]!, k + 1 < starts.length ? starts[k + 1]! : src.length).replace(/[\r\n]+$/, '');
+}
+
 /** Where a footnote definition's block starts: its label line when the scan up from the first drawn line `from` finds it, else
  *  `from`. The scan reads only lines in `[floor, from)`, over blank lines and lines indented four columns or more, and stops
- *  at any other line; a label line it reaches is refused (`from` kept) when the text from `floor` up to it holds a comment
- *  opener with no closer after it. */
-function noteStart(src: string, starts: readonly number[], from: number, floor: number): number {
-  const lineAt = (k: number): string => src.slice(starts[k]!, k + 1 < starts.length ? starts[k + 1]! : src.length).replace(/[\r\n]+$/, '');
-  if (floor >= from || from >= starts.length || isLabelLine(lineAt(from))) return from;
+ *  at any other line; a label line it reaches is in DOUBT (`{ open }`, the offset of the opener) when the text from `floor` up to
+ *  it holds a comment opener with no closer after it. */
+function noteScan(src: string, starts: readonly number[], from: number, floor: number): number | { readonly open: number } {
+  if (floor >= from || from >= starts.length || isLabelLine(lineOf(src, starts, from))) return from;
   for (let k = from - 1; k >= floor; k -= 1) {
-    const line = lineAt(k);
+    const line = lineOf(src, starts, k);
     if (isLabelLine(line)) {
       // A comment draws no mark, so the floor does not cover one: a label-like line after an opener that the text from the floor
       // does not close before it may lie inside that comment, not start this definition. The text decides, as the cutter's
       // conservative rule does (an opener with no closer after it in the range is doubt).
       const before = src.slice(starts[floor]!, starts[k]!);
       const open = before.lastIndexOf('<!--');
-      return open >= 0 && before.indexOf('-->', open + 4) < 0 ? from : k;
+      return open >= 0 && before.indexOf('-->', open + 4) < 0 ? { open: starts[floor]! + open } : k;
     }
     const { cols, end } = leading(line);
     if (end !== line.length && cols < 4) return from;
@@ -184,13 +190,33 @@ function noteStart(src: string, starts: readonly number[], from: number, floor: 
   return from;
 }
 
-/** Whether line `k` of `src` is indented four columns or more and is not blank: at the top level such a line is indented code, so
- *  a top-level block whose mark starts on one and is not code was drawn out of a footnote definition (`detachedStart`). */
-function indentedLine(src: string, starts: readonly number[], k: number): boolean {
+/** Where a footnote definition's block starts (`noteScan`): its label line, or its first drawn line `from` when the scan finds none.
+ *  In doubt (a label line the scan reached may lie inside a comment), it joins the block before it (wave 124, review 5524 F4): the
+ *  answer is a line inside that block, so the merge in `renderedBlocks` makes them one and no part starts on the drawn line, which
+ *  a part would read as indented code, a comment after it included. With no block before it, it starts at line 0 (review 5586 F1,
+ *  review 5598 F1): every line above it is unmarked, a part that starts at the text's start reads it as the whole does, and a
+ *  start is never moved to a line inside a comment (a label line above it can lie inside an earlier closed comment). */
+function noteStart(src: string, starts: readonly number[], from: number, floor: number): number {
+  const at = noteScan(src, starts, from, floor);
+  if (typeof at === 'number') return at;
+  return floor > 0 ? floor - 1 : 0;
+}
+
+/** Whether line `k` of `src`, after its quote marks when `quoted` (each `>` with one space or tab after it), is indented `cols`
+ *  columns or more and is not blank. At the top level a line indented four columns is indented code, so a top-level block whose mark
+ *  starts on one and is not code was drawn out of a footnote definition (`detachedStart`); one indented eight columns is code
+ *  inside a definition's content (wave 124, review 5545 F5); and inside a quote the same holds after its marks. */
+function indentedLine(src: string, starts: readonly number[], k: number, cols = 4, quoted = false): boolean {
   if (k >= starts.length) return false;
-  const line = src.slice(starts[k]!, k + 1 < starts.length ? starts[k + 1]! : src.length).replace(/[\r\n]+$/, '');
-  const { cols, end } = leading(line);
-  return cols >= 4 && end < line.length;
+  let line = src.slice(starts[k]!, k + 1 < starts.length ? starts[k + 1]! : src.length).replace(/[\r\n]+$/, '');
+  if (quoted) {
+    for (let lead = leading(line); lead.cols < 4 && line[lead.end] === '>'; lead = leading(line)) {
+      line = line.slice(lead.end + 1);
+      if (line[0] === ' ' || line[0] === '\t') line = line.slice(1);
+    }
+  }
+  const lead = leading(line);
+  return lead.cols >= cols && lead.end < line.length;
 }
 
 /** Where a DETACHED block starts (wave 117, ticket `x2-fu-footnote-nested-definition-leak`). The library's footnote rule can draw a
@@ -201,12 +227,24 @@ function indentedLine(src: string, starts: readonly number[], k: number): boolea
  *  starts where `noteStart` finds its definition's label line; when the scan finds none above its floor (the label line is
  *  inside the block before it, as in `[^1]: a`, `    [^2]: x`, a blank line and `    para`), it joins the block before it (the
  *  answer is a line inside that block, so the merge below makes them one), never starting a part of its own. With no block
- *  before it, it keeps its line. The block's items are dropped (`renderedBlocks`), so no part starts on a later item's indented
- *  line either. */
+ *  before it, it starts at line 0, as `noteStart` does (review 5586 F1, review 5598 F1: never at a label line above it, which can
+ *  lie inside an earlier closed comment). The block's items are dropped (`renderedBlocks`), so no part starts on a later item's
+ *  indented line either. Indented code drawn out of a definition is such a block too when its line is indented eight columns or more (wave
+ *  124, review 5545 F5: `        code` after a detached paragraph is code inside the definition's content, and a part that started
+ *  on it read the indented comment after it as code too). Top-level indented code whose own content is indented four columns, in a
+ *  source with footnotes, joins the block before it as well: a cost in size, never a shown comment. */
 function detachedStart(src: string, starts: readonly number[], from: number, floor: number): number {
-  const at = noteStart(src, starts, from, floor);
-  if (at !== from) return at;
-  return floor > 0 ? floor - 1 : from;
+  const at = noteScan(src, starts, from, floor);
+  if (typeof at === 'number' && at !== from) return at;
+  return floor > 0 ? floor - 1 : 0;
+}
+
+/** Whether a quote's items must be dropped in a source with footnotes (wave 124, review 5524 F4): one of them starts on a line
+ *  indented four columns or more after the quote marks and is not code (eight or more when it is), so the library drew it out of a
+ *  definition nested in the quote, and a part that started on it read it, and a comment after it, as code. Without items the quote
+ *  is one unit, cut whole when it holds an opener (the conservative rule). */
+function quoteDetached(src: string, starts: readonly number[], quote: MdBlock): boolean {
+  return (quote.items ?? []).some((it) => indentedLine(src, starts, it.from, it.kind === 'code' ? 8 : 4, true));
 }
 
 /** The top-level blocks of a rendered tree, in source order (see the header). `src` is the source the html was rendered from; a
@@ -221,7 +259,7 @@ export function renderedBlocks(root: Root, src: string): MdBlock[] {
   const footnotes = notes.length > 0 || src.includes('[^');
   const starts = footnotes ? lineStarts(src) : [];
   const noted = new Set(notes);
-  const detached = footnotes ? found.filter((b) => b.kind !== 'code' && !noted.has(b) && indentedLine(src, starts, b.from)) : [];
+  const detached = footnotes ? found.filter((b) => !noted.has(b) && indentedLine(src, starts, b.from, b.kind === 'code' ? 8 : 4)) : [];
   if (notes.length > 0 || detached.length > 0) {
     // reach[i]: the furthest `to` among the first i+1 blocks, so the floor of a note is one lookup: the blocks that start before it.
     const reach: number[] = [];
@@ -241,6 +279,8 @@ export function renderedBlocks(root: Root, src: string): MdBlock[] {
     for (const b of detached) moved.set(b, { from: detachedStart(src, starts, b.from, floorOf(b.from)), to: b.to, kind: b.kind });
     found = found.map((b) => moved.get(b) ?? b).sort((a, b) => a.from - b.from || a.to - b.to);
   }
+  // A quote that holds a definition's detached block drops its items, as a detached block does (wave 124, `quoteDetached`).
+  if (footnotes) found = found.map((b) => (b.kind === 'quote' && b.items !== undefined && quoteDetached(src, starts, b) ?{ from: b.from, to: b.to, kind: b.kind } : b));
   const merged: MdBlock[] = [];
   for (const b of found) {
     const last = merged[merged.length - 1];
