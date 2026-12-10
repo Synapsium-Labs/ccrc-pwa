@@ -1271,10 +1271,12 @@ describe('ccrc expose artifacts: the console port (X5-FU item 4)', () => {
     ['U+2000 leading the line', `${u(0x2000)}CCRC_PORT=7789\n`, false],
     ['CONTROL: a tab after export, which both locales read alike', 'export\tCCRC_PORT= 7789\n', true],
   ])('expose: on a Mac under a UTF-8 locale, %s: the CCRC_PORT remedy only where C reads a blank (D-9557)', (_what, line, port) => {
-    // The locale must be installed and must make bash read U+3000 as a blank, or the shape measures nothing.
-    const probe = spawnSync(BASH, ['-c', '[[ $1 =~ ^[[:blank:]]$ ]]', '_', u(0x3000)], { env: { ...process.env, LC_ALL: LOCALE } });
-    expect(probe.status, `the ${LOCALE} locale is not installed here, or bash does not read U+3000 as a blank in it: this `
-      + 'shape was not measured').toBe(0);
+    // The locale must be installed and must make bash read each of the four spaces as a blank, or the shape measures nothing.
+    for (const cp of [0x3000, 0x2003, 0x2000, 0x1680]) {
+      const probe = spawnSync(BASH, ['-c', '[[ $1 =~ ^[[:blank:]]$ ]]', '_', u(cp)], { env: { ...process.env, LC_ALL: LOCALE } });
+      expect(probe.status, `the ${LOCALE} locale is not installed here, or bash does not read U+${cp.toString(16).toUpperCase()} `
+        + 'as a blank in it: this shape was not measured').toBe(0);
+    }
     const portFix = 'remove the CCRC_PORT line from';
     const home = box('ccrc-art-exp-locale-');
     const base = byoEnv('https://ccrc.example.test', 'example.test') + line;

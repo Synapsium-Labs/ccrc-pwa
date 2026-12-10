@@ -8150,7 +8150,8 @@ _exp_art_cport() {
     case "$BUE_WHY" in
       "$CCRC_EXPOSURE_FILE names CCRC_PORT "*) p=1 ;;
       "$CCRC_EXPOSURE_FILE line $BEP_LINE is not a plain "*) mapfile -t -s "$((BEP_LINE - 1))" -n 1 l 2>/dev/null < "$CCRC_EXPOSURE_FILE"
-        # In the C locale (D-9557): a UTF-8 locale would read U+3000, U+2003, U+2000 or U+1680 as a blank, and C does not.
+        # In the C locale (D-9557): a UTF-8 locale reads a Unicode space (U+3000, U+2003 …) as a blank, and C does not. A
+        # subshell, not the file's `local … LC_ALL=C`: only this match changes locale, and the rest keeps the caller's.
         ( LC_ALL=C; [[ ${l[0]-} =~ ^[[:blank:]]*(export[[:blank:]]+)?CCRC_PORT[[:blank:]]*= ]] ) && p=1 ;;
     esac
     [ -z "$p" ] || EXP_CPORT_FIX="remove the CCRC_PORT line from $CCRC_EXPOSURE_FILE and write it in $BOX_ENV_FILE as KEY=value, digits only"
