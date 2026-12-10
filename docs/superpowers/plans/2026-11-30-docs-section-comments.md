@@ -1298,6 +1298,9 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   the one copy `commentOffer` asks too), so a loading `x.markdown` or `X.MD` is not told Comment will appear and `x.md` is (red
   first 2 of 98, beside the load-sensitive sub-pixel case). Known limit: the offer's size, view and encoding tests cannot be known while the file loads, so a loading
   Markdown file that fails one of them is still told Comment will appear; the sentence goes when the file opens.
+  Amended 2026-12-09 (native Docs reader wave 125, review 5549 F3, D-9514): the size is known while the file loads, from the tree
+  listing, so the limit above is now the view and the encoding only. A loading Markdown file whose listed size is over the offer's
+  size gate is told nothing; where the listing holds no size, the sentence stands.
 - **D-9499** (native Docs reader wave 116, `x6-f1-fu-desk-github-focus-carry`, `x6-f1-fu-desk-github-coarse-probe`,
   `x6-f1-fu-desk-listing-coarse-stage`, `x6-fu-head-probe-hook-shared`; review 4798 F5, review 4866 F8; amends D-9282 and the
   drawer plan's D-9288) — one width probe for the head, and View on GitHub's fifth stage without a mark.

@@ -31,17 +31,20 @@ export interface DeskDetailsFile { readonly s: string; readonly size?: number; r
  *  takes comments (`docSectionTakesComments`). Comment is named only then, since no other page ever offers it. So:
  *  - `ok`, `none` (a settled page with no read), `changing` (the page itself says its listing changed and offers Retry; nothing
  *    is opening): null.
- *  - `loading`: `opening` where commentable; else null, since nothing is proved of what will appear.
+ *  - `loading`: `opening` where commentable and the listed size, where the listing has one, passes the offer's size gate
+ *    (`loadingSized`, review 5549 F3: a file over the gate opens and then gets no Comment, so it is promised none); else null,
+ *    since nothing is proved of what will appear. `loadingSized` is asked of this arm alone, and is true where the listing holds no
+ *    size: today's sentence stays there.
  *  - over the size limit: a `too-large` or `stat-pinned` slot, or a `failed` slot whose body is the file route's too-large answer
  *    (a version page reads it by range, `rangeOfTooLarge`), with a size past the class cap (`DOCS_CLASS_CAP`) that is not a PDF up
  *    to the inline ceiling (`pdfVerdict`). Commentable: `too-large-print` when a print control is drawn (`printDrawn`), else
  *    `too-large`. Not commentable: null when Print is drawn, else `too-large-no-print`.
  *  - any other word is a failure (a docs word or a client slot): `failed`, or `failed-no-comment` where not commentable. */
 export function deskDetailsNoteFor(
-  file: DeskDetailsFile, cls: DocContentClass, printDrawn: boolean, commentable: boolean,
+  file: DeskDetailsFile, cls: DocContentClass, printDrawn: boolean, commentable: boolean, loadingSized = true,
 ): DeskDetailsNote | null {
   if (file.s === 'ok' || file.s === 'none' || file.s === 'changing') return null;
-  if (file.s === 'loading') return commentable ? 'opening' : null;
+  if (file.s === 'loading') return commentable && loadingSized ? 'opening' : null;
   const size = file.s === 'too-large' || file.s === 'stat-pinned' ? file.size ?? Number.NaN
     : file.s === 'failed' && file.body !== undefined ? rangeOfTooLarge(file.body)?.size : undefined;
   if (size !== undefined) {

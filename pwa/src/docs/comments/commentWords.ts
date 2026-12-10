@@ -75,6 +75,11 @@ export interface CommentOfferInput {
  *  The one copy of this rule: the desk head's loading sentence asks it too (review 5530 F5). */
 export const commentPathOffered = (path: string): boolean => path.endsWith('.md');
 
+/** The offer's own size test: the file's bytes are at most the reader's render gate (512 KiB; a Markdown file above it is read in
+ *  parts). The one copy of this rule: `commentOffer` asks it of the opened file's bytes, and the desk head's loading sentence asks it
+ *  of the size the tree listing holds, where the listing has one (review 5549 F3). */
+export const commentSizeOffered = (bytes: number): boolean => bytes <= DOCS_RENDER_GATE_BYTES;
+
 /** Is the Comment action offered? Only on a project's Markdown file the reader renders whole, in a section that takes section
  *  comments: not a docs-folder page (an outside folder has no git version), not a programme ledger or task note (N16), not a
  *  file that did not open, not another type (HTML, PDF, an image), not a text above the render gate (the reader then reads
@@ -83,7 +88,7 @@ export const commentPathOffered = (path: string): boolean => path.endsWith('.md'
 export function commentOffer(d: CommentOfferInput): { readonly offered: boolean } {
   return {
     offered: d.place === 'project' && d.sectionTakesComments && d.fileOk && commentPathOffered(d.path)
-      && d.bytes <= DOCS_RENDER_GATE_BYTES && d.body === 'reader',
+      && commentSizeOffered(d.bytes) && d.body === 'reader',
   };
 }
 
@@ -334,9 +339,10 @@ export function draftAcrossVersions(
 
 /** Which note the composer says over a kept draft's section (review 4798 F2, F10): the one choice, made here, and the component only
  *  draws it. None once a send was accepted (`sent`: the select is off and the section is no longer a guess to check; review 4822
- *  F5), and none unless the kept section still stands (the select names it and the headings are ready). Then `twin` when more than
- *  one section of this version read the same as the one chosen before and the person has not picked a section since (the mark is
- *  kept with the stored draft until a pick), so the composer asks them to check it and never says it is the one chosen then; else
+ *  F5), and none unless the kept section still stands (the select names it and the headings are ready). Then `twin` while the draft
+ *  is marked: more than one section read the same as the one chosen before, on this commit or an earlier one, and the person has not
+ *  picked a section since (the mark is kept with the stored draft until a pick, even after a later commit leaves one match; review
+ *  5549 F6), so the composer asks them to check it and never says it is the one chosen then; else
  *  `chosen-then` when it is not the page's own section; else none. */
 export type DraftNote = 'twin' | 'chosen-then';
 export function draftNoteFor(o: {

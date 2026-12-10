@@ -93,8 +93,9 @@ export function CommentSheet(p: {
   // Whether a draft of another version waits for this version's headings: the box is empty and off, and nothing is written.
   const [waiting, setWaiting] = useState(store.other);
   // The section the kept draft names (null: none), its digest and heading path when they are known without the headings, and
-  // whether more than one section of this version matched it (`twin`: the composer asks the person to check the section). The mark
-  // is kept with the stored draft until the person picks a section, so a reopen on this version reads it back (review 4798 F2).
+  // whether more than one section read the same as the one chosen when the draft came across a commit (`twin`: the composer asks
+  // the person to check the section). The mark is kept with the stored draft until the person picks a section, even after a later
+  // commit leaves one match, so a reopen on this version reads it back (reviews 4798 F2, 5549 F6).
   const [restored, setRestored] = useState<{ key: string; digest: string | null; path: readonly string[] | null; twin: boolean } | null>(() =>
     saved?.lines == null ? null : { key: sectionKey(saved.lines.line, saved.lines.lineEnd), digest: saved.digest, path: saved.path, twin: saved.twin });
   const savedKey = restored?.key ?? null;

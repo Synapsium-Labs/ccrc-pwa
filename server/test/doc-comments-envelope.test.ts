@@ -273,12 +273,15 @@ function pageFallback(): { table: Map<string, string>; list: string; read: strin
  *  that worked, with the commit still absent, ends in an answer or a decline. */
 const PAGE_STOP_UNFETCHED = 'When `git fetch origin` itself fails (it exits non-zero: no network, no sign-in, or no `origin`), '
   + 'stop: build no other command, do not answer or decline the comment, leave it open, and say in your closing turn text which '
-  + 'document\'s version could not be fetched and why; try again when you are next woken about that comment.';
+  + 'document\'s version could not be fetched and why; at your next wake, whatever woke you, run `comments list` and try again '
+  + 'each comment you read and left open.';
 const PAGE_STOP_FETCHED = 'When the fetch worked and the command still fails, stop: build no other command, and answer or decline '
   + 'the comment saying that version of the document could not be read.';
-/** The same two stops, said again where the page's list and read commands are. */
-const PAGE_STOP_AGAIN = 'a fetch that failed leaves the comment open, and a fetch that worked ends in an answer or a decline '
-  + 'saying that version could not be read.';
+/** The same two stops, said again where the page's list and read commands are: the page's whole sentence, its lead-in included
+ *  (review 5549 F2), not only the clause after its last colon. */
+const PAGE_STOP_AGAIN = 'Both commands run where `git show` did, and a checkout that lacks the commit is handled as said above: '
+  + 'the fetch, the same command again, and the stop that fits: a fetch that failed leaves the comment open, and a fetch that '
+  + 'worked ends in an answer or a decline saying that version could not be read.';
 
 const HEX_ID = /^[0-9a-f]{40}$/;
 

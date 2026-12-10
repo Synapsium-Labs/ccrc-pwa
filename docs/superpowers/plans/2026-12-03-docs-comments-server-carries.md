@@ -99,3 +99,26 @@ Each mutant was made alone with the file tools, the named test file run through 
   origin` itself fails (`origin` names no repository). The last two run git with `LC_ALL=C`, since the first of them compares
   git's own error text (review 5530 F7). Red first 3 of 57. With the failed fetch's stop removed, 2 of 57 are red; with the worked fetch's stop
   removed, 2 of 57.
+  Amended 2026-12-09 (native Docs reader wave 125, review 5549 F1; the coordinator's ruling, routine): the quote above is the
+  older wording. Nothing wakes a comment that was read and left open: the failed-fetch stop is reached only after `comments read`
+  recorded it Read, and Notify is refused for a Read comment. So the page now says, in its first place only, that the session
+  tries again at its next wake, whatever woke it, by running `comments list` and trying again each comment it read and left
+  open. No server change and no new notice; the page's second place says only that a failed fetch leaves the comment open, and
+  stays as it was. The resume reference sends a session that takes a programme over to the same list, so the two agree: the
+  page's sentence is the general case, the resume reference's the hand-over's. `PAGE_STOP_UNFETCHED` follows the new words, and
+  `PAGE_STOP_AGAIN` now holds the second place's whole sentence, lead-in included (review 5549 F2; red without the lead-in:
+  1 of 57, where it was 0 before). The new words reach a coordinator's home only through an install, so they are live after the
+  next release, not at the merge.
+- **D-9514** (native Docs reader wave 125, `close-fu-comments-desk-review2-carries`; review 5549 F3; amends D-9498's known
+  limit in the section-comments plan) — the desk head's loading sentence is true from the listed size. The sentence "Still
+  opening. Print and Comment appear when the document is here." was said of every loading Markdown file at a path the offer
+  takes, and a listed file between the offer's size gate (512 KiB, `commentWords.ts#commentSizeOffered`, the one copy
+  `commentOffer` asks too) and the Markdown class cap opened and then got no Comment. The head now asks that size test of the
+  size the tree listing holds (`DocsHead.tsx#listedSizeOf`: the draft's where the page opens a draft, else the committed
+  side's), for the loading sentence alone: such a file is told nothing while it loads. Where the listing holds no size, and on a
+  version page (another commit's blob, not sized by the listing at the served commit), today's sentence stays. The failed and
+  too-large sentences are untouched for every size, so one narrow size band changes and no other head sentence. The view and
+  the encoding still cannot be known while the file loads, so a loading file that fails one of them is still told Comment will
+  appear. Pinned in `docs-desk-head.test.tsx`: five listed sizes (100 B, exactly the gate, no size, one byte over, 1.5 MiB), the
+  same size failed and too large saying what they said before, and the decider's own arm. Red first 2 of 108 (the two sizes
+  over the gate) with the listed size ignored.
