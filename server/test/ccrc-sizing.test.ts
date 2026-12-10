@@ -306,6 +306,27 @@ describeLinux('ccrc sizing apply', () => {
     expect(sliceValue(home, 'MemoryMax')).toBe('88G');
   }, installBudgetMs(1) + scaled(60_000));
 
+  // sizing-4 F1 (call 4745): apply renders the drop-in through `_inst_slice_limits`, so the step-down guard holds there too, and
+  // apply's closing words name the kept value rather than saying the new cap took effect.
+  it('a lower slice cap over an active slice whose use does not fit: the drop-in keeps 109G, and apply says so', async () => {
+    const home = installedNeverSized('ccrc-sizing-apply-kept-');
+    const CCRC_NODE = fakeMachineNode(home);
+    const dropIn = join(home, '.config', 'systemd', 'user', 'app-claude\\x2dsession.slice.d', 'limits.conf');
+    writeFileSync(dropIn, read(dropIn).replace(/^MemoryMax=.*$/m, 'MemoryMax=109G'));
+    const cg = '/user.slice/app.slice/session.slice';
+    writeFileSync(join(home, 'fixture-slice-show'), `ActiveState=active\nControlGroup=${cg}\n`);
+    mkdirSync(join(home, 'cg', cg), { recursive: true });
+    writeFileSync(join(home, 'cg', cg, 'memory.stat'), `anon ${95 * 2 ** 30}\nfile ${2 ** 30}\nshmem 0\n`);
+    const r = await runTty(home, ['apply'], { CCRC_NODE, CCRC_CGROUP_ROOT: join(home, 'cg') });
+    expect(r.code, r.out).toBe(0);
+    expect(rowOf(shown(home), 'CCRC_SESSION_SLICE_MEMORY_MAX')).toMatchObject({ value: '88G', from: 'sized.env' });
+    expect(sliceValue(home, 'MemoryMax')).toBe('109G');
+    expect(r.out).toMatch(/WARN: CCRC_SESSION_SLICE_MEMORY_MAX .*from 109G to 88G.*to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=88G/);
+    expect(r.out).toMatch(/^sizing: re-rendered the session slice's drop-in, which keeps MemoryMax=109G \(the warning above says why\); a later update or '\S+ sizing apply' moves it$/m);
+    expect(r.out).toMatch(/^sizing: nothing was restarted: the session slice kept MemoryMax=109G at the reload and took its other limit;/m);
+    expect(r.out).not.toMatch(/the session slice took its limits at the reload/);
+  }, installBudgetMs(1) + scaled(60_000));
+
   it('refuses inside a Claude Code session, and without a terminal; nothing is written', async () => {
     const home = installedNeverSized('ccrc-sizing-apply-refused-');
     rmSync(join(home, 'systemctl-calls'), { force: true });

@@ -29,7 +29,9 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const CCRC = join(REPO, 'ccd', 'ccrc');
 const TEMPLATE = join(REPO, 'deploy', 'systemd', 'app-claude-session.slice.d', 'limits.conf');
 const SLICE_DIR = 'app-claude\\x2dsession.slice.d';
-const SHOW_ARGV = '--user show app-claude\\x2dsession.slice -p ActiveState -p MemoryCurrent';
+const SHOW_ARGV = '--user show app-claude\\x2dsession.slice -p ActiveState -p ControlGroup';
+/** The slice's cgroup as the stub names it; its memory.stat is planted under `<home>/cg` (CCRC_CGROUP_ROOT). */
+const CG = '/user.slice/app.slice/session.slice';
 const GiB = 2 ** 30;
 const G88 = 88 * GiB;
 /** The margin at a new cap of 88G: a tenth of it, above the 1G floor. */
@@ -38,9 +40,14 @@ const MARGIN_88 = Math.floor(G88 / 10);
 interface Ran { code: number; stdout: string; stderr: string; dest: string }
 
 /** A box HOME: an installed drop-in carrying `installed` as its MemoryMax, `sized` as sized.env's slice line when given,
- *  `pins` in ccrc.env, and a `systemctl` that answers `show` with `answer` (or exits 1 when it is null). */
-function box(o: { installed?: string; sized?: string | null; pins?: string[]; answer?: string | null }): string {
+ *  `pins` in ccrc.env, a `systemctl` that answers `show` with `answer` (or exits 1 when it is null), and the slice's
+ *  memory.stat holding `stat` when given. */
+function box(o: { installed?: string; sized?: string | null; pins?: string[]; answer?: string | null; stat?: string }): string {
   const home = mkTmp('slice-step-down-');
+  if (o.stat !== undefined) {
+    mkdirSync(join(home, 'cg', CG), { recursive: true });
+    writeFileSync(join(home, 'cg', CG, 'memory.stat'), o.stat);
+  }
   mkdirSync(join(home, '.ccrc'), { recursive: true });
   if (o.sized != null) writeFileSync(join(home, '.ccrc', 'sized.env'), `CCRC_SESSION_SLICE_MEMORY_MAX=${o.sized}\n`);
   if (o.pins !== undefined) writeFileSync(join(home, '.ccrc', 'ccrc.env'), o.pins.map((l) => `${l}\n`).join(''));
@@ -68,7 +75,7 @@ function render(home: string): Ran {
   const dest = join(home, '.config', 'systemd', 'user', SLICE_DIR, 'limits.conf');
   const r = spawnSync('bash', [driver, CCRC, TEMPLATE, dest], {
     encoding: 'utf8', cwd: home,
-    env: { PATH: `${join(home, 'bin')}:${process.env['PATH'] ?? '/usr/bin:/bin'}`, HOME: home, LC_ALL: 'C' },
+    env: { PATH: `${join(home, 'bin')}:${process.env['PATH'] ?? '/usr/bin:/bin'}`, HOME: home, LC_ALL: 'C', CCRC_CGROUP_ROOT: join(home, 'cg') },
   });
   return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '', dest };
 }
@@ -76,11 +83,17 @@ const memoryMax = (r: Ran): string | undefined =>
   readFileSync(r.dest, 'utf8').split('\n').find((l) => l.startsWith('MemoryMax='))?.slice('MemoryMax='.length);
 const calls = (home: string): string[] =>
   existsSync(join(home, 'systemctl-calls')) ? readFileSync(join(home, 'systemctl-calls'), 'utf8').split('\n').filter(Boolean) : [];
-const active = (bytes: number): string => `ActiveState=active\nMemoryCurrent=${bytes}\n`;
+/** An active slice at CG. */
+const ACTIVE = `ActiveState=active\nControlGroup=${CG}\n`;
+/** A memory.stat whose anon and shmem sum to `bytes` (split, so the sum is what is read), with page cache beside them. */
+const stat = (bytes: number, file = 40 * GiB): string =>
+  `anon ${bytes - Math.floor(bytes / 4)}\nfile ${file}\nkernel 1048576\nshmem ${Math.floor(bytes / 4)}\n`;
+/** A box whose active slice uses `bytes` (anon plus shmem). */
+const using = (bytes: number) => ({ answer: ACTIVE, stat: stat(bytes) });
 
 describeLinux('the session slice steps down on update only when its use fits (F1)', () => {
-  it('use above the new cap: the drop-in keeps 109G, and a WARN names the key, from, to, the use and the later update', () => {
-    const home = box({ installed: '109G', sized: '88G', answer: active(95 * GiB) });
+  it('use above the new cap: the drop-in keeps 109G, and a WARN names the key, from, to, the use, the later update and the way out', () => {
+    const home = box({ installed: '109G', sized: '88G', ...using(95 * GiB) });
     const r = render(home);
     expect(r.code, r.stderr).toBe(0);
     expect(memoryMax(r)).toBe('109G');
@@ -89,25 +102,33 @@ describeLinux('the session slice steps down on update only when its use fits (F1
     expect(r.stderr).toContain('from 109G to 88G');
     expect(r.stderr).toContain(`uses ${95 * 1024}M`);
     expect(r.stderr).toMatch(/later update/);
+    expect(r.stderr).toContain('to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=88G in ~/.ccrc/ccrc.env');
   });
 
   it('use below the new cap by more than the margin: it moves to 88G, with no WARN', () => {
-    const home = box({ installed: '109G', sized: '88G', answer: active(10 * GiB) });
+    const home = box({ installed: '109G', sized: '88G', ...using(10 * GiB) });
     const r = render(home);
     expect(r.code, r.stderr).toBe(0);
     expect(memoryMax(r)).toBe('88G');
     expect(r.stderr).toBe('');
   });
 
+  it('page cache is not use: 100G of file pages beside 10G of anon and shmem still moves (call 4745)', () => {
+    const home = box({ installed: '109G', sized: '88G', answer: ACTIVE, stat: stat(10 * GiB, 100 * GiB) });
+    const r = render(home);
+    expect(memoryMax(r)).toBe('88G');
+    expect(r.stderr).toBe('');
+  });
+
   it('use exactly the new cap less the margin: it moves (the rule is "above")', () => {
-    const home = box({ installed: '109G', sized: '88G', answer: active(G88 - MARGIN_88) });
+    const home = box({ installed: '109G', sized: '88G', ...using(G88 - MARGIN_88) });
     const r = render(home);
     expect(memoryMax(r)).toBe('88G');
     expect(r.stderr).toBe('');
   });
 
   it('use within the margin: the drop-in keeps 109G, and WARNs', () => {
-    const home = box({ installed: '109G', sized: '88G', answer: active(G88 - MARGIN_88 + 1) });
+    const home = box({ installed: '109G', sized: '88G', ...using(G88 - MARGIN_88 + 1) });
     const r = render(home);
     expect(r.code, r.stderr).toBe(0);
     expect(memoryMax(r)).toBe('109G');
@@ -115,21 +136,23 @@ describeLinux('the session slice steps down on update only when its use fits (F1
   });
 
   it('the margin is at least 1G: a new cap of 4G keeps 9G at 3G of use plus one byte, and moves at 3G', () => {
-    const over = box({ installed: '9G', sized: '4G', answer: active(3 * GiB + 1) });
+    const over = box({ installed: '9G', sized: '4G', ...using(3 * GiB + 1) });
     expect(memoryMax(render(over))).toBe('9G');
-    const at = box({ installed: '9G', sized: '4G', answer: active(3 * GiB) });
+    const at = box({ installed: '9G', sized: '4G', ...using(3 * GiB) });
     expect(memoryMax(render(at))).toBe('4G');
   });
 
-  const UNMEASURED: [string, string | null, RegExp][] = [
-    ['the call fails', null, /systemctl --user show .* did not answer/],
-    ['MemoryCurrent is [not set] while the slice is active', 'ActiveState=active\nMemoryCurrent=[not set]\n', /MemoryCurrent='\[not set\]' while the slice is active/],
-    ['MemoryCurrent is not a number', 'ActiveState=active\nMemoryCurrent=lots\n', /MemoryCurrent='lots' while the slice is active/],
-    ['no ActiveState line', 'MemoryCurrent=1024\n', /did not say whether the slice is active/],
+  const UNMEASURED: [string, string | null, string | undefined, RegExp][] = [
+    ['the call fails', null, stat(GiB), /systemctl --user show .* did not answer/],
+    ['no ActiveState line', `ControlGroup=${CG}\n`, stat(GiB), /did not say whether the slice is active/],
+    ['an empty ControlGroup while active', 'ActiveState=active\nControlGroup=\n', stat(GiB), /named no cgroup for the slice while it is active/],
+    ['memory.stat is missing', ACTIVE, undefined, /memory\.stat could not be read, or has no anon and shmem lines/],
+    ['memory.stat has no shmem line', ACTIVE, `anon ${GiB}\nfile ${GiB}\n`, /has no anon and shmem lines/],
+    ['memory.stat\'s anon is not a number', ACTIVE, 'anon lots\nshmem 0\n', /has no anon and shmem lines/],
   ];
-  for (const [name, answer, cause] of UNMEASURED) {
+  for (const [name, answer, st, cause] of UNMEASURED) {
     it(`unmeasured (${name}): the drop-in keeps 109G, and the WARN names the cause`, () => {
-      const home = box({ installed: '109G', sized: '88G', answer });
+      const home = box({ installed: '109G', sized: '88G', answer, ...(st === undefined ? {} : { stat: st }) });
       const r = render(home);
       expect(r.code, r.stderr).toBe(0);
       expect(memoryMax(r)).toBe('109G');
@@ -139,15 +162,15 @@ describeLinux('the session slice steps down on update only when its use fits (F1
     });
   }
 
-  it('idle (the slice is inactive): it counts as 0, so it moves', () => {
-    const home = box({ installed: '109G', sized: '88G', answer: 'ActiveState=inactive\nMemoryCurrent=[not set]\n' });
+  it('idle (the slice is inactive): it counts as 0, so it moves, and memory.stat is never read', () => {
+    const home = box({ installed: '109G', sized: '88G', answer: 'ActiveState=inactive\nControlGroup=\n' });
     const r = render(home);
     expect(memoryMax(r)).toBe('88G');
     expect(r.stderr).toBe('');
   });
 
   it('a lower pin in ccrc.env moves at once: pins are not guarded, and the use is never read', () => {
-    const home = box({ installed: '109G', pins: ['CCRC_SESSION_SLICE_MEMORY_MAX=88G'], answer: active(100 * GiB) });
+    const home = box({ installed: '109G', pins: ['CCRC_SESSION_SLICE_MEMORY_MAX=88G'], ...using(100 * GiB) });
     const r = render(home);
     expect(memoryMax(r)).toBe('88G');
     expect(calls(home)).toEqual([]);
@@ -155,7 +178,7 @@ describeLinux('the session slice steps down on update only when its use fits (F1
   });
 
   it('no sized.env: the default renders as it always has, and the use is never read', () => {
-    const home = box({ installed: '24G', answer: active(100 * GiB) });
+    const home = box({ installed: '24G', ...using(100 * GiB) });
     const r = render(home);
     expect(readFileSync(r.dest, 'utf8')).toBe(readFileSync(TEMPLATE, 'utf8'));
     expect(calls(home)).toEqual([]);
@@ -163,29 +186,29 @@ describeLinux('the session slice steps down on update only when its use fits (F1
   });
 
   it('a higher or equal value moves without reading the use; equal is compared in bytes (90112M is 88G)', () => {
-    const up = box({ installed: '24G', sized: '88G', answer: active(100 * GiB) });
+    const up = box({ installed: '24G', sized: '88G', ...using(100 * GiB) });
     expect(memoryMax(render(up))).toBe('88G');
     expect(calls(up)).toEqual([]);
-    const same = box({ installed: '90112M', sized: '88G', answer: active(100 * GiB) });
+    const same = box({ installed: '90112M', sized: '88G', ...using(100 * GiB) });
     expect(memoryMax(render(same))).toBe('88G');
     expect(calls(same)).toEqual([]);
   });
 
   it('a lower value spelled in another unit is compared in bytes: 89G installed, 90111M sized is lower', () => {
-    const home = box({ installed: '89G', sized: '90111M', answer: active(100 * GiB) });
+    const home = box({ installed: '89G', sized: '90111M', ...using(100 * GiB) });
     expect(memoryMax(render(home))).toBe('89G');
     expect(calls(home)).toEqual([SHOW_ARGV]);
   });
 
   it('an installed percentage resolves against the machine\'s memory, as systemd resolves it: 100% is above 1G, and the use decides', () => {
-    const home = box({ installed: '100%', sized: '1G', answer: active(2 * GiB) });
+    const home = box({ installed: '100%', sized: '1G', ...using(2 * GiB) });
     const r = render(home);
     expect(memoryMax(r)).toBe('100%');
     expect(r.stderr).toContain(`uses ${2 * 1024}M`);
   });
 
   it('nothing installed yet: the sized value renders, and the use is never read', () => {
-    const home = box({ sized: '88G', answer: active(100 * GiB) });
+    const home = box({ sized: '88G', ...using(100 * GiB) });
     expect(memoryMax(render(home))).toBe('88G');
     expect(calls(home)).toEqual([]);
   });
@@ -277,6 +300,6 @@ describeLinux('a real update of an opted-in box (F1)', () => {
     expect(r.stdout).toContain('install: sizing: CCRC_TEST_SLICE_CPU_QUOTA: from none to 1400%\n');
     expect(readFileSync(join(home, '.ccrc', 'sized.env'), 'utf8')).toMatch(/^CCRC_SESSION_SLICE_MEMORY_MAX=88G$/m);
     expect(readFileSync(join(dir, 'limits.conf'), 'utf8')).toMatch(/^MemoryMax=109G$/m);
-    expect(r.stderr).toMatch(/WARN: CCRC_SESSION_SLICE_MEMORY_MAX .*from 109G to 88G.*later update/);
+    expect(r.stderr).toMatch(/WARN: CCRC_SESSION_SLICE_MEMORY_MAX .*from 109G to 88G.*later update.*to move it now, pin/);
   }, scaled(120_000));
 });
