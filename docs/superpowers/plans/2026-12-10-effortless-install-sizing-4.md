@@ -1,7 +1,7 @@
 # Effortless install, a follow-up under wave 12: the session slice's step down on update (`sizing-4`)
 
 Bound by the [index's global constraints](2026-12-05-effortless-install.md#global-constraints). Carries review 5651 of
-wave 12 (#4668, merged; calls 4735, 4736, 4743).
+wave 12 (#4668, merged; calls 4735, 4736, 4743 and 4745), and fix round 1 on review 5660.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -27,7 +27,7 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
   keys on `write`), `shared/sizing.mjs` and `shared/sizing.d.mts` (`sizedEnvMoves`; the built-ins read from
   `TEST_BUILT_INS`), `deploy/ccrc.env.example`, `ccd/ccrc-test` (one comment), `ccd/ccrc-doctor-checks` (one WARN's words),
   `server/test/sizing-decider.test.ts`, `server/test/installTreeFixture.ts` (`fakeMachineNode`), `ccd/ccrc-sizing` (apply's
-  words when the guard keeps), `server/test/ccrc-sizing.test.ts` (one apply case), `server/test/ccrc-installFixture.ts`
+  words when the guard keeps), `server/test/ccrc-sizing.test.ts` (two apply cases), `server/test/ccrc-installFixture.ts`
   (its `systemctl` answers the slice's `show`; agreed with its holder, run 5649).
 - Create: `server/test/slice-limits-step-down.test.ts`, this plan, and the task note
   `docs/superpowers/programs/effortless-install/sizing-4.md`.
@@ -48,15 +48,20 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
 3. The margin is the larger of 1G and a tenth of the new cap. When the use plus the margin is above the new cap, or the
    use is unmeasured, the installed value is kept, and a WARN on stderr names the key, the from, the to, why, that a later
    update moves it, and the way out: pin `CCRC_SESSION_SLICE_MEMORY_MAX` in `ccrc.env` to move it now. Otherwise the value
-   moves. When it keeps, `sizing apply`'s closing words name the kept value, never that the new cap took effect.
+   moves. When it keeps, `sizing apply`'s closing words name the kept value, never that the new cap took effect. Every
+   unmeasured shape keeps, the installed value's included (fix round 1, C1): an installed drop-in that exists but cannot
+   be read, or whose `MemoryMax=` `_slice_installed` refuses (`infinity`, a lower-case unit, two lines), is left as it
+   stands under a sized value, its swap line too, with a WARN that ends with the same way out, and `sizing apply` says it
+   was not re-rendered. A box with no drop-in, or no `sized.env`, takes no new path.
 4. `_inst_sizing` prints one line per sized key the rewrite changed, `KEY: from <old> to <new>`, `none` for an absent
    key, and nothing when nothing moved.
 
 ## Tasks
 
 - [x] **1. Red first (F1).** `server/test/slice-limits-step-down.test.ts`: the guard's cases through a fixed driver with
-  `systemctl` stubbed on PATH, `sizedEnvMoves`, `_inst_sizing`'s lines, and one real update of an opted-in box. Measured
-  13 failed, 9 passed before the guard; the 9 are today's behaviour, kept.
+  `systemctl` stubbed on PATH, `sizedEnvMoves`, `_inst_sizing`'s lines, and one real update of an opted-in box. The test
+  file and its fixture at 6ae9e73c5b, run over the merge base c59608fa9d (no guard, no `sizedEnvMoves`): 14 failed, 8
+  passed of 22; the 8 are today's behaviour, kept (re-measured for review 5660, R3).
 - [x] **2. The guard.** `_slice_bytes`, `_slice_use` and `_slice_step_down` in `ccd/ccrc`, beside `_slice_installed`;
   `_inst_slice_limits` calls the last after `_slice_limit` when the value came from `sized.env`. Task 1 green.
 - [x] **2b. The addendum (call 4745).** The reader moves to `memory.stat`'s anon plus shmem, every keep WARN names the pin,
@@ -65,6 +70,16 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
   `_sizing_write` (`SIZING_MOVED`) and relayed by `_inst_sizing` on a rewrite.
 - [x] **4. F2 to F5, m1 to m7.** The words and the decider rows the brief lists; m1's `README` lines are carried (below).
 - [x] **5. The scoped suites and the guards** through `ccrc test --`, then the wave-done fingerprint.
+- [x] **6. Fix round 1 (review 5660).** F1: `deploy/sizing-op.mjs` reads the old `sized.env` only when `lstat` says it is
+  a regular file, so a FIFO there no longer hangs the write; a bounded FIFO case. F2: a `systemctl` that never answers
+  pins `_slice_use`'s 10 s bound. F3: a first install pins the quiet moved-key lines. C1: the rule 3 arm above, with its
+  cases and one apply case. Each new case measured red with its guard deleted or before its fix. Words: S1, C5/S4, S5, S7,
+  R3, and S3 (the shared keep WARN says "once that cause is gone", not that the use is the blocker).
+
+## Notes
+
+- The guard's one systemd call, `systemctl --user show` of the session slice bounded at 10 s, is how rule 2 reads the
+  use; `ccd/ccrc` made no call about the slice before. It is not a deviation (fix round 1 ruling on review 5660, S6).
 
 ## Not in this plan
 
@@ -79,5 +94,5 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
   `deploy/sizing-op.mjs`. The comparison is `sizedEnvMoves` in `shared/sizing.mjs`, the op's own import and the file that
   writes the format it reads (`sizedEnvText`), with types in `shared/sizing.d.mts` so the tests import it. The op prints the
   lines on `write`; `_sizing_write` captures them and `_inst_sizing` relays them on a rewrite, while `sizing apply` keeps its
-  own from-and-to lines, which name each value's source. So the comparison has one owner and ccd/ccrc stays under its
-  growth cap (+39 net code lines).
+  own from-and-to lines, which name each value's source. So the comparison has one owner and ccd/ccrc stays within its
+  growth cap (+39 net code lines, +40 after fix round 1's C1 arm, the cap).

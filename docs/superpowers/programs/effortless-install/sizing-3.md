@@ -81,9 +81,10 @@ memory grows (3 to 128 GiB), and the session slice never exceeds avail. Recorded
   ruling: `sized.env` would then depend on `ccrc.env`).
 - **An opted-in box's update moves its session cap and its run cap.** The update prints only that `sized.env` was
   rewritten; on the large box the session slice's `MemoryMax` falls from 109G to 88G at the update's reload, and the run
-  cap, which reads it, falls with it. Nothing checks the slice's current use first. Follow-up: the rewrite arm of
-  `_inst_sizing` prints each moved key's from and to, and the drop-in keeps its old value, saying so, when the slice's
-  current use is above the new cap.
+  cap, which reads it, falls with it. Closed by `sizing-4` (#4680): the rewrite arm of `_inst_sizing` prints each moved
+  key's from and to, and a lower sized `MemoryMax` moves only when the slice's current use, plus a margin, fits under it;
+  otherwise, or when the use or the installed value cannot be read, the drop-in keeps its old value and a WARN says so
+  (`docs/superpowers/programs/effortless-install/sizing-4.md`).
 
 ## An installed box, and an opted-in one
 

@@ -2,7 +2,7 @@
 
 Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
 `docs/superpowers/plans/2026-12-05-effortless-install.md`). Carries review 5651 of wave 12 (#4668), as ruled in calls
-4735, 4736 and 4743. This note records what was built, what was measured, and what the ledger should learn.
+4735, 4736, 4743 and 4745, and fix round 1 on review 5660. This note records what was built, what was measured, and what the ledger should learn.
 
 ## What was built
 
@@ -17,6 +17,18 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
   which keeps. Every keep WARN ends with the way out: pin `CCRC_SESSION_SLICE_MEMORY_MAX` in `ccrc.env` to move it now. A
   pin in `ccrc.env` or the environment is never guarded, and a box with no `sized.env` takes no new path (D8, D12). Install,
   update, `deploy.sh agent` and `sizing apply` all render through the same function, so all take the guard.
+- **Fix round 1, C1: the installed value's unmeasured shapes keep too.** When the installed drop-in exists but cannot be
+  read, or its `MemoryMax=` is one `_slice_installed` refuses (`infinity`, a lower-case unit, two lines), a sized value
+  does not move it: its value cannot be re-rendered, so `_slice_step_down` WARNs (ending with the same way out) and
+  returns 1, and `_inst_slice_limits` renders nothing, so the drop-in stands as it was, its swap line included.
+  `sizing apply` then says it left the drop-in as it stands and that the slice kept the limits its drop-in had. A box with
+  no drop-in, or no `sized.env`, takes no new path.
+- **Fix round 1, F1: the op's read of the old file.** `deploy/sizing-op.mjs write` reads the old `sized.env` for the
+  moved-key lines only when `lstat` says it is a regular file. A FIFO, a link or anything else reads as no before: no
+  lines, and the rename replaces it as it did before this branch (a FIFO there had hung install, update and `sizing
+  apply`).
+- **Fix round 1, S3.** The shared keep WARN ends "a later update or `sizing apply` moves it once that cause is gone",
+  since in the unresolvable-percentage arm the use is not the blocker. The same line, so no line was added.
 - **F1, `sizing apply`'s words** (`ccd/ccrc-sizing`, call 4745). When the guard keeps, the re-render line names the kept
   `MemoryMax` and says a later update or apply moves it, and the closing line says the slice kept it at the reload and took
   its other limit, never that it took its limits. `_slice_step_down` hands the kept value over in `SLICE_KEPT`.
@@ -50,11 +62,15 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
 
 ## Measurements
 
-- **Red first (F1):** `slice-limits-step-down.test.ts` was 13 failed / 9 passed of 22 before the guard. Red: use above the
-  cap, use within the margin, the 1G margin floor, the four unmeasured shapes, a lower value in another unit, an installed
-  percentage, the two `sizedEnvMoves` cases, `_inst_sizing` with a move, and the real update. Green before and after, as
-  today's behaviour: use below by more than the margin, use at exactly the cap less the margin, idle, a lower pin, no
-  `sized.env`, a higher or equal value, nothing installed, nothing moved, and `_inst_sizing` with no move.
+- **Red first (F1):** `slice-limits-step-down.test.ts` and its fixture as committed at 6ae9e73c5b, run over the merge base
+  c59608fa9d (no guard and no `sizedEnvMoves`): 14 failed / 8 passed of 22. To reproduce: check out c59608fa9d, then
+  `git checkout 6ae9e73c5b -- server/test/slice-limits-step-down.test.ts server/test/installTreeFixture.ts`, and run that
+  file. Red: use above the cap, use within the margin, the 1G margin floor, the four unmeasured shapes, a lower value in
+  another unit, an installed percentage, the three `sizedEnvMoves` cases (the function did not exist), `_inst_sizing` with
+  a move, and the real update. Green before and after, as today's behaviour: use below by more than the margin, use at
+  exactly the cap less the margin, idle, a lower pin, no `sized.env`, a higher or equal value, nothing installed, and
+  `_inst_sizing` with no move. The count first written here, 13 / 9, was taken over a tree no commit names (review 5660,
+  R3); this one replaces it.
 - **Red first (call 4745's addendum):** with the reader moved to `memory.stat`, the way-out sentence and apply's words, the
   new tests were run against the `ccd/ccrc` and `ccd/ccrc-sizing` before that change: 13 failed / 26 passed of the 39 run
   (the step-down file's 25 cases and `ccrc-sizing`'s 14 apply cases). Red: every case that reads the slice's use through
@@ -69,8 +85,14 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
   property (vitest stops at its first failure, 11 GiB; counted over its whole sweep, 25 size and swap pairs fail, 11 to 15
   GiB with each of five swaps), the never-decreasing property, and the terms case (its 12 GiB plateau term). This matches
   the review's count. `sizing-3.md` now records all six.
-- **Growth:** `ccd/ccrc` +39 net code lines against the merge-base (comments and blanks excluded, measured with the
-  guard's own `codeLines`), `ccd/ccrc-doctor-checks` +0, `ccd/ccrc-sizing` +5 (no cap). One trap for the record: the guard's bash stripper reads
+- **Red first (fix round 1), each case red with its guard deleted or before its fix:** the FIFO case against the op before
+  F1 (1 failed of 78: its 10 s bound fired); the F2 case with `_plat_timeout 10` deleted from `_slice_use` (red at its
+  18 s bound, the driver ended by it); the F3 case with `[ "$why" != rewritten ]` deleted (a `from none to 88G` line
+  printed); the four C1 step-down cases and the apply case before the arm (4 failed of 31, and the apply case's drop-in
+  rewritten); and the four C1 step-down cases again with only `_inst_slice_limits`' new `|| return 0` deleted.
+- **Growth:** `ccd/ccrc` +40 net code lines against the merge-base (+39 before fix round 1; C1's arm took the one line
+  left, at the cap of 40; comments and blanks excluded, measured with the guard's own `codeLines`),
+  `ccd/ccrc-doctor-checks` +0, `ccd/ccrc-sizing` +8 (no cap). One trap for the record: the guard's bash stripper reads
   `x << name` as a heredoc opener, so an arithmetic shift by a variable (`$(( n << sh ))`) made the rest of the file count as
   heredoc body (+6110, which `growth-check` reported as `GROWTH_OVER`). The code uses `* 2 ** sh` instead, and
   `growth-check` with `GROWTH_CHECK=1` now passes.
@@ -92,19 +114,36 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
 - The brief said the use is read "with the systemd calls `ccd/ccrc` already makes for the slice". `ccd/ccrc` made none for
   the session slice, as the addendum (call 4745) confirmed. The new call takes the shape `ccd/ccrc-test` uses for
   `ccrctests.slice` (`systemctl --user show <slice> -p …`), bounded by `_plat_timeout`, and reads `memory.stat` under
-  `CCRC_CGROUP_ROOT` (default `/sys/fs/cgroup`), the seam `ccd/ccrc-test` already reads `memory.events` through.
+  `CCRC_CGROUP_ROOT` (default `/sys/fs/cgroup`), the seam `ccd/ccrc-test` already reads `memory.events` through. Ruled
+  not a deviation (fix round 1, S6): it is how the plan's guard reads the use, named in the plan's notes. Its 10 s bound
+  now has a case that goes red without it (F2).
 - `settings-defaults-census.test.ts` (held by run 5649) reads `_inst_sizing`; it stayed green with this change (8 passed),
   so it was not touched.
 
 ## Residuals
 
-- **The swap cap is not guarded.** `MemorySwapMax` falls with the slice (F2) and the reload applies it at once. A slice
-  using more swap than the new cap has its excess pushed back into memory, under a `MemoryMax` the guard may have kept.
+- **The swap cap is not guarded.** `MemorySwapMax` falls with the slice (F2) and the reload applies it at once. Lowering
+  `memory.swap.max` below the slice's current swap use stops further swap-out; it pushes nothing back into memory (corrected
+  in fix round 1, C5/S4).
+- **What the use leaves out.** The read is anon plus shmem (call 4745). Kernel memory, unevictable pages and zswap count
+  against `memory.max` but are outside that read; the margin is their only cover.
 - **An unresolvable percentage keeps the installed value**, but no test pins that arm. It needs a `/proc/meminfo` without
   `MemTotal`, and the code has no seam for that. Every other arm has a case that goes red without it.
 - **During a keep, the files and the drop-in differ.** `sized.env` and doctor's `sizing` rows show the new value (88G)
   while the drop-in carries the kept one (109G), until a later update or `sizing apply` moves it. The WARN says which
-  value the slice keeps.
+  value the slice keeps. On a box of about 35 GiB or more, a keep also leaves the kept session cap and the derived test
+  cap summing past the machine's memory less its reserve, by up to the test cap (109G and 21G against 109G on the large
+  box), until the next update or `sizing apply` (fix round 1, S1).
+- **Carried from review 5660, minors, one line each:**
+  - C4: a moved-key line prints while a keep holds the drop-in, and for a key `ccrc.env` pins, since `sizedEnvMoves`
+    compares `sized.env` alone; words only, no `ccd/ccrc` line for it.
+  - C3's narrower mutant: no case pins a lower value through the environment, so guarding pins from the environment only
+    (`!= file`) would survive; the `ccrc.env` pin case kills the wider one.
+  - R4: the percentage case reads the real `/proc/meminfo` (read-only; the same answer on any box over 1 GiB).
+  - R5: no case reads an old `sized.env` that exists but cannot be read (no moved-key lines); the FIFO case now covers
+    the same skip for a file that is not regular.
+  - R6: the `[ "$was" != "$SLICE_LIMIT" ]` short-circuit is an equivalent mutant (the byte compare returns the same).
+  - R7: one of the two `SLICE_KEPT` resets is an equivalent mutant; removing both is caught by `set -u`.
 - **m1's manual lines are not changed here:** `docs/manual/README.md` is held by another run. The words to change:
   - about line 1403: "hold for the whole box, so they are read from `ccrc.env` alone (the reader's `file` mode)" becomes
     "hold for the whole box, so they are read from `ccrc.env`, else `sized.env` for the sized keys, else the default (the
