@@ -78,10 +78,10 @@ Files: `.github/ci/retry.mjs` (new), `.github/ci/file-times-reporter.mjs`, `.git
 `server/test/ci-retry.test.ts` (new), `server/test/ci-quarantine.test.ts` (new), `server/test/ci-pipeline.test.ts`,
 `server/test/ci-flake-ledger.test.ts`.
 
-- [ ] **1.1 The reporter records state.** `file-times-reporter.mjs` adds `state: 'pass'|'fail'|'skip'` per file, from
+- [x] **1.1 The reporter records state.** `file-times-reporter.mjs` adds `state: 'pass'|'fail'|'skip'` per file, from
   `testModule.state()`. Older readers ignore the new field, and `durationsFromVitestJson` is unchanged. Red first: a
   test feeds a failing module to the reporter and expects `state: 'fail'` (red before the field exists).
-- [ ] **1.2 `retry.mjs`.** Pure exports:
+- [x] **1.2 `retry.mjs`.** Pure exports:
   - `mayRetry(event)`: true for `merge_group`, `push`, `schedule` and `workflow_dispatch`, and false for `pull_request` and
     anything unknown.
   - `retryPlan({ results, quarantine, today })`: returns `{ retry: string[], quarantined: string[], refuse: string | null }`.
@@ -92,21 +92,31 @@ Files: `.github/ci/retry.mjs` (new), `.github/ci/file-times-reporter.mjs`, `.git
   The CLI reads the reporter's file and writes `retry=<files>` and the flake list to `$GITHUB_OUTPUT`, plus a summary.
   Red-first cases: `pull_request` never retries (red when `mayRetry` returns true for it); the cap refuses at 11 files; an
   expired quarantine entry blocks again.
-- [ ] **1.3 `quarantine.json`.** Its shape is `[{ file, test?, issue: "#n", added: "YYYY-MM-DD", expires: "YYYY-MM-DD",
+- [x] **1.3 `quarantine.json`.** Its shape is `[{ file, test?, issue: "#n", added: "YYYY-MM-DD", expires: "YYYY-MM-DD",
   reason }]`. `ci-quarantine.test.ts` checks that every file exists, the issue is `#<digits>`, `expires` is no more than
   14 days after `added`, there are at most 10 entries, and nothing is duplicated. Red-first: a 15-day entry, a missing
   file and an 11th entry each red. Seed it with the two measured flakes, pwa `test/instrument-shell.test.tsx`
   ("every route says where you are") and server `test/ccrc-account-auth-start.test.ts` (the code relay; confirm the file
   name from task 0.3), after filing a public issue for each that describes the failure in neutral terms.
-- [ ] **1.4 The shard steps.** In `server-shard`, `pwa-shard` and `browser-pwa`, the Test step runs non-quarantined files
+- [x] **1.4 The shard steps.** In `server-shard`, `pwa-shard` and `browser-pwa`, the Test step runs non-quarantined files
   and writes the reporter's file. A `Retry failed files once` step runs when the Test step failed and `retry.mjs` allows a
   retry; it runs `vitest run <files> --maxWorkers=1 --no-file-parallelism`. Quarantined files run in a
   `continue-on-error: true` step. An `Upload flakes` step uploads `flakes-<job>-<shard>`. The job's result is the retry
   verdict. `ci-pipeline.test.ts` pins that each of the three jobs carries the retry step, guarded on the event list from
   `retry.mjs` (one spelling), and that the quarantine step is the only `continue-on-error` in a shard. Red-first: delete
   the retry step's event guard and the pin reds.
-- [ ] **1.5 The ledger reads the flake artifacts.** `flake-ledger.mjs` gains `--artifacts` (the `flakes-*` of a run) as a
+- [x] **1.5 The ledger reads the flake artifacts.** `flake-ledger.mjs` gains `--artifacts` (the `flakes-*` of a run) as a
   second source of rows with `signatureSource: 'retry'`. Red-first: a fixture artifact gives one row.
+- **Built (PR 1), where this plan was silent.** The Test step records vitest's exit (`exit=<rc>`) and fails nothing;
+  `Plan the retry` (`retry.mjs plan`) is the shard's verdict and is red at once on a pull request, past the cap, or on a
+  non-zero exit with no failed file recorded. `Judge the retry` runs whenever the plan asked for a retry, so a retry step
+  that did not run is red. A quarantine entry holds through its `expires` day; its `test` names the case for the reader
+  and the whole file is quarantined. Quarantine `file`s are repo-relative; a `pwa/browser/` file is the browser leg's.
+  The server shards' retry and quarantined steps carry `QUEUE_BASE` too (the growth check measures against the same
+  parent), so `ci-merge-queue.test.ts` pins it on the three vitest steps, and allows the retry guard's line once in
+  each test shard. A quarantined file's time is not in that shard's `times.json`. Artifacts are
+  `flakes-server-shard-<n>`, `flakes-pwa-shard-<n>` and `flakes-browser-pwa-<n>`, kept 14 days. The quarantine holds
+  pwa `test/instrument-shell.test.tsx` (#4622); the server code-relay flake has no public issue yet, so it is not listed.
 - [ ] **1.6 Measure.** After merge, count `failed_checks` removals over the next 30 merges against the baseline of 0.52 a
   merge.
 

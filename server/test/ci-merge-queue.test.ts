@@ -44,6 +44,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decideMode, modeInvariantViolation } from '../../.github/ci/select.mjs';
 import { serverVerdict } from '../../.github/ci/verdict.mjs';
+import { RETRY_EVENTS } from '../../.github/ci/retry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ci = (): string => readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
@@ -162,6 +163,18 @@ const QUEUE_LIVE_STEP = new RegExp(String.raw`^ {6}# D-9015 \(landing-order wave
 /** The queue's base handed to the server shards' test step (D-9016): an env value the growth check reads, gating nothing. */
 const QUEUE_BASE_ENV_LINE = '          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}';
 
+/** The flake retry's guard (fast-merge plan PR 1, spec 2026-12-10 §5): a STEP of each test shard that retries the
+ *  shard's failed files once on `retry.mjs`'s `RETRY_EVENTS`, spelled once. It cannot skip a red to success: the judge
+ *  after it runs whenever the plan asked for a retry and is red on a retry that did not run (ci-pipeline.test.ts
+ *  evaluates both), so its line is allowed once in each test shard and nowhere else. */
+const retryGuardLine = (gate: string): string =>
+  `        if: ${gate}steps.retry-plan.outputs.verdict == 'retry' && contains(fromJSON('${JSON.stringify(RETRY_EVENTS)}'), github.event_name)`;
+const RETRY_GUARD_LINES: Record<string, string> = {
+  'server-shard': retryGuardLine(''),
+  'pwa-shard': retryGuardLine("env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && needs.select.outputs.docs_followup != 'true' && "),
+  'browser-pwa': retryGuardLine("env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true' && "),
+};
+
 const QUEUE_FLOOR_LEG_LINE = "      CCRC_LEG: ${{ (github.event.schedule == '23 */3 * * *' || inputs.mode == 'refresh' || inputs.mode == 'rebuild' || (github.event_name == 'pull_request' && (needs.select.outputs.fast == 'true' || needs.select.outputs.floor != 'true' || needs.select.outputs.docs_followup == 'true')) || (github.event_name == 'merge_group' && needs.select.outputs.fast == 'true')) && 'skip' || 'run' }}";
 
 describe('ci.yml and the merge queue (landing-order stage 2, on CI selection\'s shape)', () => {
@@ -224,19 +237,21 @@ describe('ci.yml and the merge queue (landing-order stage 2, on CI selection\'s 
     let floorLeg = 0;
     const liveSteps: string[] = [];
     let shardBase = 0;
+    const retryGuards: string[] = [];
     for (const id of req) {
       const whole = (all.get(id) ?? []).join('\n') + '\n';
       for (const _ of whole.match(QUEUE_LIVE_STEP) ?? []) liveSteps.push(id);
       const text = whole.replace(QUEUE_LIVE_STEP, '');
       shardBase += id === 'server-shard' ? text.split('\n').filter((l) => l === QUEUE_BASE_ENV_LINE).length : 0;
       for (const m of text.match(QUEUE_REFUSAL) ?? []) refusals.push(`${id}: ${/needs\.([a-z-]+)\./.exec(m)?.[1]}`);
+      for (const l of text.split('\n')) if (l === RETRY_GUARD_LINES[id]) retryGuards.push(id);
       const asks = (l: string): boolean => (id === 'browser-pwa' && QUEUE_BROWSER_ASK_LINES.includes(l))
         || (id === 'test' && QUEUE_AGENT_ASK_LINES.includes(l)) || (id === 'node-floor' && l === QUEUE_FLOOR_LEG_LINE);
       browserAsk += id === 'browser-pwa' ? text.split('\n').filter(asks).length : 0;
       agentAsk += id === 'test' ? text.split('\n').filter(asks).length : 0;
       floorLeg += id === 'node-floor' ? text.split('\n').filter(asks).length : 0;
       const code = text.replace(QUEUE_REFUSAL, '').split('\n').filter((l) => !/^\s*#/.test(l) && !PIPELINE_STEP_LINES.includes(l) && !asks(l)
-        && !(id === 'server-shard' && l === QUEUE_BASE_ENV_LINE)).join('\n');
+        && !(id === 'server-shard' && l === QUEUE_BASE_ENV_LINE) && l !== RETRY_GUARD_LINES[id]).join('\n');
       expect(code, `\`${id}\` mentions merge_group — a required leg skipped by if: reports as PASSING, and the queue would merge an untested tree`)
         .not.toContain('merge_group');
     }
@@ -249,7 +264,9 @@ describe('ci.yml and the merge queue (landing-order stage 2, on CI selection\'s 
     // D-9015 and D-9016: the liveness step once in each required job that carries it, and the queue base once.
     expect(liveSteps.sort(), 'the queue liveness step, whole, once per long required job')
       .toEqual(['browser-pwa', 'build-pwa', 'deps', 'node-floor', 'pwa-shard', 'pwa-static', 'server-shard', 'server-typecheck', 'test']);
-    expect(shardBase, 'server-shard hands the growth check the queue base once').toBe(1);
+    // Fast-merge plan PR 1: the growth check sees the queue base in every step of server-shard that runs the suite.
+    expect(shardBase, 'server-shard hands the growth check the queue base on its three vitest steps').toBe(3);
+    expect(retryGuards.sort(), 'the flake retry guard, once in each test shard').toEqual(['browser-pwa', 'pwa-shard', 'server-shard']);
   });
 
   it('hands the queue base to the step that runs the server suite, and to no other step of server-shard (review 3762 F1)', () => {
@@ -264,12 +281,17 @@ describe('ci.yml and the merge queue (landing-order stage 2, on CI selection\'s 
     }
     expect(stepsOf.length, 'parsed no steps of server-shard').toBeGreaterThan(0);
     const holders = stepsOf.filter((st) => st.includes(QUEUE_BASE_ENV_LINE));
-    expect(holders.length, 'server-shard carries the queue base on exactly one step').toBe(1);
-    const step = holders[0]!;
-    expect(step[0], 'the step that carries the queue base is no longer the one named Test').toBe('      - name: Test');
-    const script = step.slice(step.indexOf('        run: |') + 1).join('\n');
-    expect(step.includes('        run: |') && /\.\/node_modules\/\.bin\/vitest run /.test(script),
-      'the step that carries the queue base does not run the server suite with vitest').toBe(true);
+    // Fast-merge plan PR 1: the Test step, the retry of its failed files and the quarantined files each run the suite,
+    // and a retried growth check must measure against the same parent.
+    expect(holders.map((st) => st[0]), 'server-shard carries the queue base on exactly its vitest steps')
+      .toEqual(['      - name: Test', '      - name: Retry failed files once', '      - name: Quarantined files']);
+    const runsVitest = stepsOf.filter((st) => st.includes('        run: |') && /\.\/node_modules\/\.bin\/vitest run /.test(st.slice(st.indexOf('        run: |') + 1).join('\n')));
+    expect(runsVitest.map((st) => st[0]), 'a server-shard step runs vitest without the queue base').toEqual(holders.map((st) => st[0]));
+    for (const step of holders) {
+      const script = step.slice(step.indexOf('        run: |') + 1).join('\n');
+      expect(step.includes('        run: |') && /\.\/node_modules\/\.bin\/vitest run /.test(script),
+        `${step[0]}: carries the queue base and does not run the server suite with vitest`).toBe(true);
+    }
   });
 
   it('runs the full suite where a pull request runs the light one: the mode table has the row, and decideMode agrees for every input', () => {
