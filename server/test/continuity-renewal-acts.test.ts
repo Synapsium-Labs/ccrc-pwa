@@ -672,6 +672,89 @@ describe('the renewal act, live (Task 4)', () => {
     expect(cp?.handover ?? '').toContain('unclaimed walk');
   });
 
+  // Wave 358 (ticket renewal-checkpointed-entry-column), T1: the residual's two other shapes (review 5622 F1, call 4671),
+  // pinned at today's answer through the lane and the acts before the stored entry changes it.
+  /** One soft walk into `checkpointed`, live. */
+  const enterCheckpointed = async (f: Fx): Promise<void> => {
+    f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+  };
+  /** The session writes its handover note 5 s into `checkpointed`. */
+  const writeNote = (f: Fx, tone: string): number => {
+    f.t.advance(5_000);
+    const at = f.t.ports.clock.wall();
+    expect(f.s.putHandover({ generationId: f.gen().id, note: { threads: [], cautions: [], tone }, dropped: 0, at,
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    return at;
+  };
+  /** The hold-off runs out, as the cases above let it. */
+  const holdOffOut = (f: Fx): void => {
+    f.t.advance(HOLD_OFF_MS);
+    f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(f.gen().id);
+  };
+  /** The row is switched off in `checkpointed`: the walk is disarmed and goes back to active before any renew call is claimed. */
+  const disarmUnclaimed = async (f: Fx): Promise<void> => {
+    f.s.setLaneArm(CONTINUITY_LANE, 'shadow', f.t.ports.clock.wall());
+    f.t.advance(1_000);
+    await f.cycle(() => hardCap(HELD));
+    expect(f.gen().state).toBe('active');
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', f.t.ports.clock.wall());
+    holdOffOut(f);
+  };
+  /** `checkpointed`'s deadline passes with no note fed: the walk enters clearing and claims its renew call. */
+  const deadlineRenews = async (f: Fx): Promise<void> => {
+    f.t.advance(STATE_DEADLINE_S.checkpointed * 1000);
+    await f.cycle(() => hardCap());
+  };
+  const sealed = (f: Fx, id: number): string => {
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(id) as { handover: string | null } | undefined;
+    expect(cp).toBeDefined();
+    return cp!.handover ?? '';
+  };
+
+  it('wave 358 T1, the residual pinned: an unclaimed walk after an older claimed one leaves the earlier episode older than its note, so a later walk with no note seals it', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    // Walk A claims a renew call, which is refused: an episode is written, and the generation goes back to active.
+    await enterCheckpointed(f);
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
+    await deadlineRenews(f);
+    expect(f.gen().state).toBe('active');
+    expect(f.host.renews).toHaveLength(1);
+    const episodeA = f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER);
+    expect(episodeA).toMatchObject({ ok: true });
+    holdOffOut(f);
+    // Walk B writes its note and is disarmed before it claims anything: the newest episode is still walk A's.
+    await enterCheckpointed(f);
+    const noteAt = writeNote(f, 'unclaimed after a claimed walk');
+    await disarmUnclaimed(f);
+    expect(f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER)).toEqual(episodeA);
+    expect(episodeA.ok && episodeA.episode !== null && noteAt > episodeA.episode).toBe(true);
+    // Walk C writes no note and leaves checkpointed at its deadline.
+    await enterCheckpointed(f);
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(2);
+    expect(sealed(f, g.id)).toContain('unclaimed after a claimed walk');
+  });
+
+  it('wave 358 T1, the residual pinned: repeated unclaimed walks leave no episode, so walk 3 seals walk 1\'s note', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    // Walk 1 writes its note and claims nothing; walk 2 writes none and claims nothing.
+    await enterCheckpointed(f);
+    writeNote(f, 'walk one');
+    await disarmUnclaimed(f);
+    await enterCheckpointed(f);
+    await disarmUnclaimed(f);
+    expect(f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER)).toEqual({ ok: true, episode: null });
+    // Walk 3 writes no note and leaves checkpointed at its deadline.
+    await enterCheckpointed(f);
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(1);
+    expect(sealed(f, g.id)).toContain('walk one');
+  });
+
   it('wave 357, fix H: the gather reads the drain of a checkpointed generation', async () => {
     const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
     const f = await atRest();
