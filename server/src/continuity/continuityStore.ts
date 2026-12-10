@@ -1534,8 +1534,9 @@ export function checkpointedEntryOf(db: DatabaseSync, generationId: number): Che
     const row = stmt(db, 'SELECT checkpointedAt FROM continuity_generations WHERE id = ?').get(generationId) as { checkpointedAt?: unknown } | undefined;
     if (row === undefined) return { ok: false, detail: `continuity_generations has no row ${generationId}` };
     if (row.checkpointedAt === null) return { ok: true, at: null };
+    // `intOrNull` takes any finite number; a stored REAL such as 1.5 is no entry time either (review 5665 A2).
     const at = intOrNull(row.checkpointedAt);
-    return at === null
+    return at === null || !Number.isSafeInteger(at)
       ? { ok: false, detail: `continuity_generations row ${generationId}'s checkpointedAt ${String(row.checkpointedAt)} does not read` }
       : { ok: true, at };
   } catch (e) {

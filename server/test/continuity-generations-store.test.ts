@@ -312,7 +312,10 @@ describe('checkpointedAt: the walk\'s stored entry into checkpointed (wave 358, 
     const id = only(s).id;
     expect(s.checkpointedEntryOf(id + 1)).toMatchObject({ ok: false, detail: expect.stringContaining('no row') });
     s.db.prepare("UPDATE continuity_generations SET checkpointedAt = 'soon' WHERE id = ?").run(id);
-    expect(s.checkpointedEntryOf(id)).toMatchObject({ ok: false, detail: expect.stringContaining('does not read') });
+    expect(s.checkpointedEntryOf(id)).toMatchObject({ ok: false, detail: expect.stringContaining('soon does not read') });
+    // A REAL keeps its fraction in the INTEGER column (review 5665 A2): a number that is not an integer is a failed read too.
+    s.db.prepare('UPDATE continuity_generations SET checkpointedAt = 1.5 WHERE id = ?').run(id);
+    expect(s.checkpointedEntryOf(id)).toMatchObject({ ok: false, detail: expect.stringContaining('1.5 does not read') });
     s.db.close();
     expect(s.checkpointedEntryOf(id)).toMatchObject({ ok: false, detail: expect.stringContaining('read failed') });
   });
