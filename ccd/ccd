@@ -26418,8 +26418,7 @@ _ws_tmproot_mint() {   # id -> rc 0 and the <inc> on stdout, its root made; 1 no
   local LC_ALL=C id="${1-}" root="$HOME/.cc-tmp" inc i
   [[ -d "$root" ]] || mkdir -m 0700 -- "$root" 2>/dev/null; [[ -d "$root" ]] || return 1
   for (( i = 0; i < 8; i++ )); do
-    _ws_slug_tail; inc=$_WS_TAIL
-    [[ "$inc" =~ ^[0-9a-z]{4}$ ]] || return 1
+    _ws_slug_tail; inc=$_WS_TAIL; [[ "$inc" =~ ^[0-9a-z]{4}$ ]] || return 1
     if mkdir -m 0700 -- "$root/$id+$inc" 2>/dev/null; then printf '%s' "$inc"; return 0; fi
   done
   return 1
