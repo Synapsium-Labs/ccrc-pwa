@@ -32086,7 +32086,8 @@ console.log("restamped");
 # ── _test_knobs — `ccrc test`'s settings (D-7298) ───────────
 # The test slice's five limits and the admission queue's three numbers, read through `_ccrc_knob` like every other
 # setting. The five limits, the slot count and the wide line hold for the WHOLE BOX (one slice, one queue), so they are
-# read in `file` mode, ~/.ccrc/ccrc.env else the default: a caller's environment that set them would change the slice
+# read in `file` mode, ~/.ccrc/ccrc.env, else ~/.ccrc/sized.env for the sized keys, else the default; a session's
+# environment is ignored: a caller's environment that set them would change the slice
 # for every run on the box, count its own slots, or read its own wide runs as light. The pressure bound is the caller's own: the environment, else
 # ~/.ccrc/ccrc.env, else the default. One line per setting, `KEY<US>default<US>value
 # <US>from` with US the unit separator (octal 037, never in a setting; the value empty and `from` the reader's sentence when it cannot be read), for ccd/ccrc-test; `_tshape` below owns

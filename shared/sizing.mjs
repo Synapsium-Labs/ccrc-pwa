@@ -51,8 +51,9 @@ const SLICE_SWAP_BUILT_IN_GIB = 6;
 /** The built-in defaults of the test slice's two keys (a pinned copy of ccd/ccrc's `_test_knobs`, as above); neither is
  *  ever sized below it. The slice's CPU weight is never sized. */
 export const TEST_BUILT_INS = Object.freeze({ CCRC_TEST_SLICE_MEMORY_MAX: '6G', CCRC_TEST_SLICE_CPU_QUOTA: '400%' });
-const TEST_MEMORY_BUILT_IN_GIB = 6;
-const TEST_CPU_BUILT_IN_PERCENT = 400;
+/** The two as numbers, read from those strings, so the copy is written once ('6G' is 6 GiB, '400%' is 400). */
+const TEST_MEMORY_BUILT_IN_GIB = Number.parseInt(TEST_BUILT_INS.CCRC_TEST_SLICE_MEMORY_MAX, 10);
+const TEST_CPU_BUILT_IN_PERCENT = Number.parseInt(TEST_BUILT_INS.CCRC_TEST_SLICE_CPU_QUOTA, 10);
 /** The session slice's floor: one run's budget. Under it the slice is unsized. */
 const SLICE_FLOOR_GIB = 3;
 /** The largest slice the small-machine rule keeps (D-9529): a slice of `avail` that could not also leave the test runs
