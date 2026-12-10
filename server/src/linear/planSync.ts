@@ -600,9 +600,10 @@ export class PlanSync {
     const projectNames = [...new Set(stored.epics.flatMap((e) => [e.project, ...e.tickets.map((t) => t.project)]))];
     const projects: SyncSnapshot['projects'] = projectNames.map((project) => {
       const l = coord.linkingOf(project);
+      const settings = plan.hierarchySettingsOf(project);
       return {
         project, teamKey: l.teamKey, workspaceId: this.workspaceOfProject(project, listed),
-        mode: l.mode, initiatives: plan.hierarchySettingsOf(project).initiatives,
+        mode: l.mode, initiatives: settings.initiatives, ticketDone: settings.ticketDone,
       };
     });
     const waiting: string[] = [];

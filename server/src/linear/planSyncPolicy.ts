@@ -9,7 +9,7 @@
  * issue's link to its pull request ride the stored fingerprint as `<base>+<mark>` (`withLinkMark`, D-8183): no link row.
  */
 import { createHash } from 'node:crypto';
-import type { BindingKind, EpicState, PlanEndOutcome, TicketState } from '../../../shared/plan.js';
+import type { BindingKind, EpicState, PlanEndOutcome, TicketDoneMode, TicketState } from '../../../shared/plan.js';
 import type { LinkingMode } from '../../../shared/linking.js';
 import { rfc8785Json } from '../canonical.js';
 import { redactShapedCount } from '../coord/redact.js';
@@ -43,7 +43,11 @@ export interface SyncSnapshot {
     /** The slot's learned teams (C3): the one place team ids live. */
     teams: { id: string; key: string }[];
   }[];
-  projects: { project: string; teamKey: string | null; workspaceId: string | null; mode: LinkingMode; initiatives: 'on' | 'off' }[];
+  projects: {
+    project: string; teamKey: string | null; workspaceId: string | null; mode: LinkingMode; initiatives: 'on' | 'off';
+    /** D-9537: what a done ticket's issue is sent; absent reads `close`. */
+    ticketDone?: TicketDoneMode;
+  }[];
   /** The installer's private tracker keys, for the public-text check. */
   privateTrackerKeys: string[];
   /** D-8182 (§5.6): the pull request each ticket's run opened, by ticket id (the sync builds the URL from the project's
@@ -607,10 +611,13 @@ export function planSyncSteps(s: SyncSnapshot, opts: { force?: ReadonlyMap<numbe
         continue;
       }
       const milestoneId = t.checkpointId === null ? null : (msIds.get(t.checkpointId) ?? null);
-      const stateType = ISSUE_STATE_TYPE[te.state];
+      // D-9537: a project whose `ticketDone` is `leave` owns no state of a done ticket: its update sends none (and asks no state
+      // read), the drift pass puts none back, and one never created is created `started`, the state its run held.
+      const leaveDone = te.state === 'done' && tpl.fact.ticketDone === 'leave';
+      const stateType = ISSUE_STATE_TYPE[leaveDone ? 'started' : te.state];
       const iStatus = statusId(tpl.ws.directory, 'issue', stateType, tpl.teamKey);
       const ip = {
-        title: egress(t.title), description: issueText(t), teamId: tpl.teamId, stateId: iStatus, projectId, projectMilestoneId: milestoneId,
+        title: egress(t.title), description: issueText(t), teamId: tpl.teamId, ...(leaveDone ? {} : { stateId: iStatus }), projectId, projectMilestoneId: milestoneId,
       };
       const cancelBody = te.comment === null ? null : withCcrcProvenance(egress(te.comment));
       // §5.6: the PR link rides on the bound issue; its URL enters the planned inputs only once the link was sent (the same
@@ -651,17 +658,19 @@ export function planSyncSteps(s: SyncSnapshot, opts: { force?: ReadonlyMap<numbe
           input: { teamId: ip.teamId, title: ip.title, description: ip.description, stateId: iStatus, projectId, ...(milestoneId === null ? {} : { projectMilestoneId: milestoneId }) },
           fields: ['team', 'title', 'description', 'state', 'project', ...(milestoneId === null ? [] : ['milestone'])],
         }),
-        update: (id) => ({
-          input: { id, teamId: ip.teamId, title: ip.title, description: ip.description, stateId: iStatus, projectId, projectMilestoneId: milestoneId },
-          fields: ['title', 'description', 'state', 'project', 'milestone', 'team'],
-          extras: { stateType, ...(cancelBody === null ? {} : { comment: { requestId: requestIdOf('ticket', t.id, wsId, 'cancel'), body: cancelBody } }) },
-        }),
+        update: (id) => {
+          const input: CcrcOpInput = { id, teamId: ip.teamId, title: ip.title, description: ip.description, ...(leaveDone ? {} : { stateId: iStatus }), projectId, projectMilestoneId: milestoneId };
+          return leaveDone ? { input, fields: ['title', 'description', 'project', 'milestone', 'team'] } : {
+            input, fields: ['title', 'description', 'state', 'project', 'milestone', 'team'],
+            extras: { stateType, ...(cancelBody === null ? {} : { comment: { requestId: requestIdOf('ticket', t.id, wsId, 'cancel'), body: cancelBody } }) },
+          };
+        },
         recover: 'request-id',
         // ccrc sets no parent, so `parentId` is not owned now (`undefined`); the team key is compared as Linear writes it.
         owned: {
           kind: 'issue',
           fields: {
-            title: ip.title, description: ip.description, teamKey: tpl.teamKey.toUpperCase(), projectId, milestoneId, stateType, parentId: undefined,
+            title: ip.title, description: ip.description, teamKey: tpl.teamKey.toUpperCase(), projectId, milestoneId, stateType: leaveDone ? undefined : stateType, parentId: undefined,
           },
         },
       });

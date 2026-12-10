@@ -359,7 +359,7 @@ describe('the handle ring', () => {
 
 describe('the hierarchy settings', () => {
   it('a project with no row reads the defaults; ownsTeam on project-b clears it on project-a with the same key', () => {
-    expect(hierarchySettingsOf(db, 'project-a')).toEqual({ initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'default' });
+    expect(hierarchySettingsOf(db, 'project-a')).toEqual({ initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'default', ticketDone: 'close' });
     db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'KEY'), ('project-b', 'KEY'), ('project-c', 'OTHER')").run();
     setHierarchySettings(db, 'project-a', { initiatives: 'off', linearOwner: 'coord-a', ownsTeam: true }, 'op', 1);
     setHierarchySettings(db, 'project-c', { initiatives: 'on', linearOwner: null, ownsTeam: true }, 'op', 2);
@@ -405,6 +405,19 @@ describe('the automatic-ticket setting (D-9205)', () => {
     db.prepare("UPDATE project_linking SET autoTickets = 'weird' WHERE project = 'project-a'").run();
     expect(hierarchySettingsOf(db, 'project-a').autoTickets).toBe('default');
     expect(hierarchyProjectsOf(db).find((r) => r.project === 'project-a')?.autoTickets).toBe('default');
+  });
+  it("D-9537: the project's done-ticket word: stored when present, kept when omitted, close stores NULL, unknown words read close", () => {
+    expect(hierarchySettingsOf(db, 'project-a').ticketDone).toBe('close');
+    setHierarchySettings(db, 'project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, ticketDone: 'leave' }, 'op', 1);
+    expect(hierarchySettingsOf(db, 'project-a').ticketDone).toBe('leave');
+    setHierarchySettings(db, 'project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false, autoTickets: 'off' }, 'op', 2);
+    expect(hierarchySettingsOf(db, 'project-a')).toMatchObject({ initiatives: 'off', autoTickets: 'off', ticketDone: 'leave' });
+    expect(hierarchyProjectsOf(db).find((r) => r.project === 'project-a')?.ticketDone).toBe('leave');
+    setHierarchySettings(db, 'project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false, ticketDone: 'close' }, 'op', 3);
+    expect(db.prepare("SELECT ticketDone FROM project_linking WHERE project = 'project-a'").get()).toEqual({ ticketDone: null });
+    db.prepare("UPDATE project_linking SET ticketDone = 'weird' WHERE project = 'project-a'").run();
+    expect(hierarchySettingsOf(db, 'project-a').ticketDone).toBe('close');
+    expect(hierarchyProjectsOf(db).find((r) => r.project === 'project-a')?.ticketDone).toBe('close');
   });
 });
 
