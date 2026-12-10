@@ -14,7 +14,7 @@ import { describeLinux, describeDarwin, itLinux, itDarwin } from './platformFixt
 import { TREE_STUBS, installFixtureTree, rsyncRecorder } from './installTreeFixture.js';
 import { GPT_LANE_BINS } from './codexLaneFixture.js';
 import { PN_PIN_VERSION, NO_DIST, ensurePnFiles, plantPrivateNode, npmRan } from './privateNodeFixture.js';
-import { realPath, INSTALL_FAMILY_FILES, here, REPO, LANE_BINS_IN_LINE, treeRoot, ccrcIn, treeFile, placed, versionDir, healthyDoctorBox, FIXTURE_BINS, freshBox, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, installBudgetMs, LANDING_TWO_INSTALL_MS, SLOWEST_HOSTED_MS, SUITE_CASE_MS, runLauncherVersion, pathWithout, read, dotCcrc, mtime, preexisting, strays, DEFAULT_SEED, FIVE_ACCOUNT_ROSTER, gitInit, type Result } from './ccrc-installFixture.js';
+import { realPath, INSTALL_FAMILY_FILES, here, REPO, LANE_BINS_IN_LINE, treeRoot, ccrcIn, treeFile, placed, versionDir, healthyDoctorBox, FIXTURE_BINS, freshBox, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, installBudgetMs, LANDING_TWO_INSTALL_MS, PERSONAL_TMUX_CONF_MS, SLOWEST_HOSTED_MS, SUITE_CASE_MS, runLauncherVersion, pathWithout, read, dotCcrc, mtime, preexisting, strays, DEFAULT_SEED, FIVE_ACCOUNT_ROSTER, gitInit, type Result } from './ccrc-installFixture.js';
 
 removeTmpFixturesEachTest();
 
@@ -510,6 +510,8 @@ describe('ccrc install: the fixture tree', () => {
     // A case's own minimum only raises its bound (review 5250 F3): the landing pair's is at least 1.7 times their hosted
     // estimate, 1.6 times their slowest fleet-box median of 21.3 s.
     expect(LANDING_TWO_INSTALL_MS, 'the landing pair\'s bound fell under 1.7 times their hosted estimate').toBeGreaterThanOrEqual(Math.ceil(1.7 * 1.6 * 21_300));
+    // The personal-tmux.conf case's (bundles-3, T1): at least twice the 20,192 ms a loaded queue shard killed it at.
+    expect(PERSONAL_TMUX_CONF_MS, 'the personal-tmux.conf case\'s bound fell under twice its measured floor').toBeGreaterThanOrEqual(2 * 20_192);
     expect(wrapper, 'the count assertion is gone').toMatch(/expect\(installerRuns - before, [^\n]*\)\.toBe\(runs\);/);
     expect(fixture, 'runInstall no longer counts the install verb').toMatch(/if \(args\[0\] === 'install'\) installerRuns\+\+;/);
     expect(fixture, 'the bound is no longer held at the suite default').toMatch(/Math\.max\(platformDeadline\([^\n]*SUITE_CASE_MS\)/);
@@ -545,6 +547,8 @@ describe('ccrc install: the fixture tree', () => {
       ['a second run rewrites none of them, and leaves no temp file behind', 2],
       ['repairs a mode someone changed — without rewriting the file', 3],
       ['a second run makes no second copy — the file it would save is its own', 2],
+      // One install, killed at the 20 s default in a loaded merge-queue shard (bundles-3, T1).
+      ['keeps a personal ~/.tmux.conf aside before replacing it', 1, 'PERSONAL_TMUX_CONF_MS'],
     ]],
     ['ccrc-install-versioned.test.ts', [
       ['a fresh box: the tree lands in ~/ccrc-versions/<name>/, never at the live name, ', 1],
@@ -1736,7 +1740,7 @@ describe('ccrc install: the executables and files it installs', () => {
     }
   });
 
-  it('keeps a personal ~/.tmux.conf aside before replacing it', () => {
+  itInstalls(1, it, PERSONAL_TMUX_CONF_MS)('keeps a personal ~/.tmux.conf aside before replacing it', () => {
     // The two files this verb installs into the OPERATOR's namespace rather
     // than into ccrc's own (`~/.tmux.conf`, `~/.claude/statusline-command.sh`)
     // may already be somebody's, written years before ccrc arrived. deploy.sh
