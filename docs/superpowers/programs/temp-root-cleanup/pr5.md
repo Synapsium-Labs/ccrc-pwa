@@ -18,13 +18,13 @@ into its ledger.
 
 ## Departures (numbers for the coordinator to issue)
 
-- **D-TBD-temp-cleanup-row-verbs** — `_ws_tmproot_id_ok` is also the id gate of `ws-reclaim`, `ws-expire` and
+- **D-9545** — `_ws_tmproot_id_ok` is also the id gate of `ws-reclaim`, `ws-expire` and
   `ws-audit --expire`, which bind a registry row. Widened to accept `<id>+<inc>`, it would have let those verbs take a
   name no row can have, so each refuses a `+` before it asks.
-- **D-TBD-temp-cleanup-reap-lock** — The spec does not say which reap lock an incarnation root's collection takes. It
+- **D-9546** — The spec does not say which reap lock an incarnation root's collection takes. It
   takes its id's, `$REG/.reap-<id>.lock`, never one named for `<id>+<inc>`: the row's reclaim and expiry tails act on the
   row's own root under that lock (PR 6), so the two stay serialised, and no new lock name is ever made.
-- **D-TBD-temp-cleanup-attention-hide** — `collectAttentionViews` hid every remembered id whose row stands unless a
+- **D-9547** — `collectAttentionViews` hid every remembered id whose row stands unless a
   record named it. A superseded root's row always stands, so its items would have been hidden while it was a
   candidate. The hide now reads the population's candidates.
 
