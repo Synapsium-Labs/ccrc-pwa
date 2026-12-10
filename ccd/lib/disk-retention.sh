@@ -781,7 +781,7 @@ _ws_reclaim_stale_idle() {   # id transcript probe-verdict pane-activity -> 0 (t
 _DISK_CRITICAL_PCT=92   # equal to L0's DISK_CRITICAL_PCT; server/test/disk-twins.test.ts reads this line
 WS_LOOSE_CENSUS_MAX=1024
 WS_LOOSE_FLOOR_S=172800            # 48 h: twice the witnessed floor
-WS_LOOSE_PRESSURE_FLOOR_S=86400    # 24 h under pressure, never below the witnessed 24 h floor
+WS_LOOSE_PRESSURE_FLOOR_S=86400    # 24 h under pressure, never below the witnessed arm's floor (24 h, 6 h under pressure)
 _WS_LOOSE_NAME=''; _WS_LOOSE_CLASS=''; _WS_LOOSE_WHY=''; _WS_LOOSE_SHA=''; _WS_LOOSE_FLOOR=''; _WS_LOOSE_PRESSURE=0
 _WS_LOOSE_DEV=''; _WS_LOOSE_INO=''; _WS_LOOSE_BT=''; _WS_LOOSE_TYPE=''; _WS_LOOSE_UID=''; _WS_LOOSE_ACCEPTED=''
 _WS_LOOSE_RECORD=''; _WS_LOOSE_PHASE=''; _WS_LOOSE_RECS=(); _WS_LOOSE_SLOTS=()
@@ -916,7 +916,8 @@ _ws_loose_idle() {   # path type -> 0 with _WS_IDLE_NEWEST_NS and _WS_IDLE_COUNT
 _ws_loose_floor() {   # -> 0 with _WS_LOOSE_FLOOR (whole seconds) and _WS_LOOSE_PRESSURE (1 under _disk_pressure);
   #                      2 with _WS_FLOOR_WHY when the raise knob WS_COLLECT_LOOSE_FLOOR_S is set and not a whole number
   # max(base, knob): the knob only raises. The base is 48 h; under pressure on the box's own file system it is 24 h, never
-  # lower: the witnessed arm's floor is the lowest any collector keeps (spec §2.5.3).
+  # lower: the witnessed arm's floor is the lowest any collector keeps (spec §2.5.3; 6 h under pressure since temp-root
+  # cleanup spec 2026-12-02 §4.2).
   local b="$WS_LOOSE_FLOOR_S" o="${WS_COLLECT_LOOSE_FLOOR_S-}"
   _WS_FLOOR_WHY=''; _WS_LOOSE_FLOOR=''; _WS_LOOSE_PRESSURE=0
   if _disk_pressure "$HOME/.cc-tmp"; then _WS_LOOSE_PRESSURE=1; b="$WS_LOOSE_PRESSURE_FLOOR_S"; fi

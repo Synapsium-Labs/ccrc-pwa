@@ -159,7 +159,12 @@ knob stays raise-only.
 
 **Tests:** under a pressure seam, 6 h; without it, 24 h; the token binds the floor it used.
 
-**Growth:** about +3.
+**As built:** the token does not bind the floor, and never did: it binds the witness and the walk. The verb's evaluation,
+in its own lock, reads the floor in force at the act, so a token minted under pressure is refused (`changed-recently`)
+once the pressure is gone, and nothing moves. That is pinned instead. L0's `ws-collect-witnessed-floor` row becomes
+86400/21600, and ccd's two numbers twin it (`disk-twins.test.ts`).
+
+**Growth:** about +3 (as built: +1).
 
 ## PR 5 — incarnation roots, readers first (spec §5)
 
@@ -252,6 +257,7 @@ updates. The fleet box deploys first, then the server box.
 
 - **D-9254** — `ccd/lib/disk-retention.sh#cmd_scratch_rescue` says it is "called ONLY by `ccd-tmp-sweep`", but nothing calls it. The sweep keeps an unpushed scratch repository as `git-work-unrescued` instead (disk-retention §2.1.1 planned the call). §4.1.1 calls its rescue (`_ws_nested_rescue`) from the removal helper, and class F, an outside-pointing `.git`, stays refused for now.
 - **D-9539** — Spec §4.1 binds each unreadable folder by `dev:ino` and restores its mode with `find -inum`. As built, only a folder this uid cannot *search* is opaque: nothing under it is reachable by path, so a writer there must hold a working directory or an open file, which the holder probe catches. A folder it can search but not list stays unmeasured, because a write by name under it changes no ctime the idle walk can see, so a root with recent work there was collectable. Residual: a folder whose owner lacks the search bit but whose group or others can write; negligible in single-uid temp roots.
+- **D-9540** — PR 4's audit document reports the floor it read (`floorS`), while the decision re-reads the floor inside the verb's lock. Under a pressure flip between the two the document can name the other floor. Harmless: the decision always takes the floor it read under the lock.
 - **D-9255** — Disk-retention §2.1 says the live arm walks each witnessed child root "whose row is live". `ccd/ccd-tmp-sweep#_ts_add_root`'s child loop adds every witnessed root without checking the row. That is harmless, because the arm's candidates need a live uuid, but the prose and the code disagree.
 - **D-9256** — The generated-names change and the spec both read "an id's temp leftovers". One ccd reader owns the answer, and both consumers call it.
 - **D-9550** — Two server readers composed `~/.cc-tmp/<id>` from the row id: `server/src/coord/approvalguard.ts#rootsForChild` and `server/src/childReclaimSweep.ts#childReclaimLeafKept`. By the operator's ruling of 2026-12-10 the server learns incarnation roots first, in a change of its own off main: the registry reads `$REG/<id>.tmpinc` (`registry.ts#tmpIncOf`), one composer names the root (`childTmpRootName`), and the kept-leaf item takes the incarnation from the reclaim line's `meas.tmpInc`. It must reach the server box before PR 6 reaches the fleet box.

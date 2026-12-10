@@ -49,7 +49,7 @@ export const DISK_PRESSURE_AGES: readonly DiskPressureAge[] = [
   { sweep: 'tmp-sweep-test-run-quiet', normalS: 21600, pressureS: 3600 },
   { sweep: 'tmp-sweep-retired-units', normalS: 21600, pressureS: 21600 },
   { sweep: 'ws-collect-loose-floor', normalS: 172800, pressureS: 86400 },
-  { sweep: 'ws-collect-witnessed-floor', normalS: 86400, pressureS: 86400 },
+  { sweep: 'ws-collect-witnessed-floor', normalS: 86400, pressureS: 21600 },   // 6 h under pressure: temp-root cleanup spec 2026-12-02 §4.2
   { sweep: 'orphan-trees-idle', normalS: 604800, pressureS: 259200 },
   { sweep: 'orphan-trees-census-cadence', normalS: 21600, pressureS: 3600 },
 ];

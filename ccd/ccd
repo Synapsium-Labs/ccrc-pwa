@@ -43732,9 +43732,14 @@ _ws_collect_floor_s() {   # -> rc 0 and the idle floor on stdout, whole seconds:
   #                          (`172800s`, `48h`, `172800 `): a raise asked for unreadably is unmeasured, never folded to
   #                          24 h. The knob only RAISES the floor. This is the floor's ONE definition (ruling G4): the
   #                          only test-only seam that lowers it is a sourced harness redefining this function
-  #                          (`_ws_collect_floor_s() { echo 0; };`), never the knob
+  #                          (`_ws_collect_floor_s() { echo 0; };`), never the knob. UNDER THE BOX'S OWN PRESSURE
+  #                          (`_disk_pressure` of ~/.cc-tmp, critical at 92%) the base is 21600 (6 h, temp-root cleanup
+  #                          spec 2026-12-02 §4.2, the operator's ruling), the way `_ws_loose_floor`'s halves; the knob
+  #                          still only raises it. The token never binds the floor: the verb's evaluation, in its lock,
+  #                          reads the floor in force at the act. Both numbers twin L0's `ws-collect-witnessed-floor`
   local b=86400 o="${WS_COLLECT_IDLE_FLOOR_S-}"
   _WS_FLOOR_WHY=''
+  if _disk_pressure "$HOME/.cc-tmp"; then b=21600; fi
   if [[ -n "$o" ]]; then
     [[ "$o" =~ ^[0-9]+$ ]] \
       || { _WS_FLOOR_WHY="WS_COLLECT_IDLE_FLOOR_S is set and is not a whole number of seconds, so the raised floor it asks for was never read"; return 2; }
