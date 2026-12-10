@@ -1038,6 +1038,8 @@ describe('ccrc expose artifacts: a name the answer mask would alter (X5-FU item 
       '_art_config "$3" 7788 https://a.example.org "$3" 7800; printf %s "$ART_DETAIL"',
       '_art_config "$2" 7788 "$3" "$3" 7800; printf %s "$ART_DETAIL"',
       '_art_config http://localhost:7788 7788 "http://127.0.0.1:$1" http://127.0.0.1:7801 7800; printf %s "$ART_DETAIL"',
+      ...['.1', '.example.org:070', '.example.org:0', '.example.org:443'].map((tail) =>
+        `_art_config "$2" 7788 "https://$1${tail}" https://b.example.net 7800; printf %s "$ART_DETAIL"`),
     ], [tok, con, host]);
     expect(said).toEqual([
       `CCRC_PORT=${SHAPE_WORDS} is not a plain port number: write it as digits only (1 to 65535, no leading zero)`,
@@ -1047,17 +1049,28 @@ describe('ccrc expose artifacts: a name the answer mask would alter (X5-FU item 
       `CCRC_ARTIFACT_CONTENT_ORIGIN=${SHAPE_WORDS} is the console origin`,
       `CCRC_ARTIFACT_CONTENT_ORIGIN=${SHAPE_WORDS} is the same origin as CCRC_ARTIFACT_ORIGIN`,
       `CCRC_ARTIFACT_ORIGIN=${SHAPE_WORDS}: beside a loopback console only http://127.0.0.1:<port> is accepted`,
+      `CCRC_ARTIFACT_ORIGIN=${SHAPE_WORDS} is an address; artifacts need names`,
+      `CCRC_ARTIFACT_ORIGIN=${SHAPE_WORDS} writes its port with a leading zero`,
+      `CCRC_ARTIFACT_ORIGIN=${SHAPE_WORDS} names port 0, which is not a port`,
+      `CCRC_ARTIFACT_ORIGIN=${SHAPE_WORDS} names the default port; write it without :443`,
     ]);
     for (const l of said) expect(l).not.toContain(tok.slice(3));
+    // A refusal line whose value holds a tab (a hand edit systemd would trim): named by the control character (review 4285 L3-3).
+    expect(bashSays(['_art_config "$1" 7788 https://a.example.org https://b.example.net "$2"; printf %s "$ART_DETAIL"'], [con, '7800\t']))
+      .toEqual([`CCRC_ARTIFACT_PORT=${CTRL_WORDS} is not a port (digits only, no leading zero, 1 to 65535)`]);
   });
 
   it('withheld: a value with a control character and no shape is named by the control character, in the quote and the shown form', () => {
     const tok = `sk-${randomBytes(12).toString('hex')}`;
     // Row 5: a token behind a terminal escape (`ESC[0m`, whose `m` hides the shape's start from the bash test, review 4266 A1)
-    // keeps the shape's words, since the server's mask still finds it; row 6: a shape and a control character, the shape's.
-    const said = bashSays(['_art_q "$1"', '_art_shown "$1"', '_art_q "$2"', '_art_shown "$2"', '_art_q "$3"', '_art_shown "$4"', '_art_q "$5"'],
-      ['https://a\u001b[0m.example.test', 'a\tb', `\u001b[0m${tok}`, `${tok}\u0007`, 'https://a.example.test']);
-    expect(said).toEqual([CTRL_WORDS, CTRL_WORDS, CTRL_WORDS, CTRL_WORDS, SHAPE_WORDS, SHAPE_WORDS, '"https://a.example.test"']);
+    // keeps the shape's words, since the server's mask still finds it; row 6: a shape and a control character, the shape's;
+    // row 7: an escape inside the token (the server's mask reads past it), the shape's; row 8: a newline, the shape's.
+    const split = `s\u001b[0m${tok.slice(1)}`;
+    const said = bashSays(['_art_q "$1"', '_art_shown "$1"', '_art_q "$2"', '_art_shown "$2"', '_art_q "$3"', '_art_shown "$4"',
+      '_art_q "$6"', '_art_q "$7"', '_art_q "$5"'],
+    ['https://a\u0007.example.test', 'a\tb', `\u001b[0m${tok}`, `${tok}\u0007`, 'https://a.example.test', split, 'a\nb']);
+    expect(said).toEqual([CTRL_WORDS, CTRL_WORDS, CTRL_WORDS, CTRL_WORDS, SHAPE_WORDS, SHAPE_WORDS, SHAPE_WORDS, SHAPE_WORDS,
+      '"https://a.example.test"']);
     for (const l of said) expect(l).not.toContain(tok.slice(3));
   });
 
@@ -1097,6 +1110,17 @@ describe('ccrc expose artifacts: a name the answer mask would alter (X5-FU item 
       expect(r.code, `${label}: ${r.stderr}`).toBe(0);
       expect(bytesAt(exposurePath(home)), label).toContain(`CCRC_ARTIFACT_ORIGIN=https://${label}.art.invalid\n`);
     }
+  });
+
+  it('expose: the DuckDNS prompt names a label with a control character by that, never by a shape (wave 128, point 7)', async () => {
+    const home = box('ccrc-art-ctrl-tty-');
+    await seedDuckdns(home, genLabel());
+    const before = bytesAt(exposurePath(home));
+    const r = await runTty(home, ['artifacts'], [`${genLabel()}\tx`, genLabel()]);
+    expect(r.code, r.stdout).toBe(1);
+    expect(r.stdout).toContain('(a value with a control character, not shown) is not a bare DuckDNS label');
+    expect(r.stdout).not.toContain('credential\'s shape');
+    expect(bytesAt(exposurePath(home))).toBe(before);
   });
 
   it('expose: the DuckDNS prompt\'s refusals never print a shaped label', async () => {
@@ -1257,14 +1281,14 @@ describe('ccrc expose artifacts: the console port (X5-FU item 4)', () => {
     expect(r.code, r.stderr).toBe(1);
     expect(r.stderr).toContain('names CCRC_PORT, and every ccrc expose write rewrites that file without it, so the console\'s port after the next '
       + `write is not that one: move the CCRC_PORT line to ${join(home, '.ccrc', 'ccrc.env')}, after checking what CCRC_PORT that file `
-      + 'already names (keep one line there). Nothing was written.');
+      + 'already names: keep one line there. Nothing was written.');
     expect(bytesAt(exposurePath(home))).toBe(base);
   });
 
   it('expose: an undecided CCRC_PORT line in the exposure file gets the one-step remedy on both platforms (X5-FU2 item 1)', () => {
     // Linux's unit reader and the Mac's shell reader word an undecided line otherwise; both remedies send it to ccrc.env.
     const fix = (home: string): string => `remove the CCRC_PORT line from ${exposurePath(home)} and write it in ${join(home, '.ccrc', 'ccrc.env')} `
-      + 'as KEY=value, digits only, after checking what CCRC_PORT that file already names (keep one line there). Nothing was written.';
+      + 'as KEY=value, digits only, after checking what CCRC_PORT that file already names: keep one line there. Nothing was written.';
     // The last line's value has a credential's shape: the remedy names the line, never its bytes (the review of item 1).
     const shaped = `sk-${randomBytes(12).toString('hex')}`;
     for (const os of [FORCE_LINUX, FORCE_DARWIN]) {

@@ -177,6 +177,10 @@ describe('ccrc doctor: artifacts', () => {
       '_', ccrcIn(home), CHECKS_SRC, `${label()}${String.fromCharCode(7)}.duckdns.org`, `${tok}\u0007`], { env: doctorEnv(home), encoding: 'utf8' });
     expect(s.stdout).toBe('a host of CCRC_HOST (a value with a control character, not shown)'
       + '|a host of K (a value with a credential\'s shape, not shown)');
+    // Without ccrc's words helper, the printer still withholds, in the shape's words.
+    const f = spawnSync(BASH, ['-c', '. "$1"; . "$2"; unset -f _art_words; _dr_host_shown "$3" CCRC_HOST',
+      '_', ccrcIn(home), CHECKS_SRC, `${label()}${String.fromCharCode(7)}.duckdns.org`], { env: doctorEnv(home), encoding: 'utf8' });
+    expect(f.stdout).toBe('a host of CCRC_HOST (a value with a credential\'s shape, not shown)');
   });
 
   it('doctor: exposure, cert and artifacts print an ordinary host byte for byte, and withhold a host with a credential\'s shape in name\'s words, in one run (X5-FU2 point 2)', () => {
@@ -499,17 +503,17 @@ describe('ccrc doctor: artifacts (X5-FU)', () => {
     expect(artifactLine(r.stdout), r.stdout).toMatch(/^FAIL artifacts: .*\/\.ccrc\/exposure\.env names CCRC_PORT, and every ccrc expose write rewrites that file without it/);
     const remedy = remedyFor(r.stdout, 'artifacts');
     // Review 4266 L1-5: the remedy tells the operator to check what ccrc.env already names, so the move leaves one line there.
-    expect(remedy).toMatch(/^ {2}remedy: move the CCRC_PORT line to .*\/\.ccrc\/ccrc\.env, after checking what CCRC_PORT that file already names \(keep one line there\), then restart: /);
+    expect(remedy).toMatch(/^ {2}remedy: move the CCRC_PORT line to .*\/\.ccrc\/ccrc\.env, after checking what CCRC_PORT that file already names: keep one line there, then restart: /);
     expect(remedy).not.toContain('exposure.env');
     // A line there in a shape the reader does not decide: the remedy is still to move it, never to rewrite it in place, on
     // Linux and, since X5-FU2 item 1, on a Mac, whose shell reader names the line by its number.
     writeFileSync(exp, readFileSync(exp, 'utf8').replace('CCRC_PORT=07789\n', 'CCRC_PORT =7789\n'));
     const u = runDoctor(home, ['doctor'], AS_LINUX);
     expect(artifactLine(u.stdout), u.stdout).toMatch(/^FAIL artifacts: .*\/\.ccrc\/exposure\.env names CCRC_PORT in a shape this reader does not decide/);
-    expect(remedyFor(u.stdout, 'artifacts')).toMatch(/^ {2}remedy: remove the CCRC_PORT line from .*\/\.ccrc\/exposure\.env and write it in .*\/\.ccrc\/ccrc\.env as KEY=value, digits only, after checking what CCRC_PORT that file already names \(keep one line there\), then restart: /);
+    expect(remedyFor(u.stdout, 'artifacts')).toMatch(/^ {2}remedy: remove the CCRC_PORT line from .*\/\.ccrc\/exposure\.env and write it in .*\/\.ccrc\/ccrc\.env as KEY=value, digits only, after checking what CCRC_PORT that file already names: keep one line there, then restart: /);
     const mac = runDoctor(home, ['doctor'], AS_DARWIN);
     expect(artifactLine(mac.stdout), mac.stdout).toMatch(/^FAIL artifacts: .*\/\.ccrc\/exposure\.env line [0-9]+ is not a plain NAME=value line/);
-    expect(remedyFor(mac.stdout, 'artifacts')).toMatch(/^ {2}remedy: remove the CCRC_PORT line from .*\/\.ccrc\/exposure\.env and write it in .*\/\.ccrc\/ccrc\.env as KEY=value, digits only, after checking what CCRC_PORT that file already names \(keep one line there\), then restart: /);
+    expect(remedyFor(mac.stdout, 'artifacts')).toMatch(/^ {2}remedy: remove the CCRC_PORT line from .*\/\.ccrc\/exposure\.env and write it in .*\/\.ccrc\/ccrc\.env as KEY=value, digits only, after checking what CCRC_PORT that file already names: keep one line there, then restart: /);
   }, 3 * SLOW);
 
   it('doctor: with no artifact keys, a CCRC_PORT line with a space before its = is still a skip', () => {
