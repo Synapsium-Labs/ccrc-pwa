@@ -53,8 +53,23 @@ On a 5 to 10 GiB machine the session slice cannot also leave the test runs their
 session slice keeps today's derivation, not reduced for the test runs, so no machine is worse than today (rule 5, D8). The
 joint cap (rule 1) therefore holds only above that size, and the term says so ("…; too small to also leave the test runs
 their built-in 6 GiB, so nothing is taken for them, and the joint cap does not hold at this size"). The consequence is a
-step: a 10 GiB machine keeps 8G, an 11 GiB machine gets 3G (11 less a 2 GiB reserve less the built-in 6 GiB). Recorded in
-the plan's `## Deviations found`.
+step: a 10 GiB machine keeps 8G, an 11 GiB machine gets 3G (11 less a 2 GiB reserve less the built-in 6 GiB), and every
+machine of 11 to 15 GiB derives less than the 10 GiB one (3G to 7G) until 16 GiB is level again at 8G. A plateau instead
+(`avail − min(6, max(0, avail − 8))`, 8G from 10 to 16 GiB) would give up the joint cap up to 15 GiB, so it is the
+coordinator's to rule, not the builder's; the wave-done asks. Recorded in the plan's `## Deviations found`.
+
+## What the final review left open
+
+- **A pin of one cap only.** Sizing reads the machine, not `ccrc.env`, so a box that pins only the test cap (12G, say) and
+  opts in still has its session slice give up the derived test share (21G on the large box), and a pin above it, or of
+  the session slice alone, can sum past the machine less its reserve. `ccrc.env.example` now says so (pin both or
+  neither). Follow-up: doctor's `sizing` check notes a one-sided pin, or the op passes an effective pin to the decider (a
+  ruling: `sized.env` would then depend on `ccrc.env`).
+- **An opted-in box's update moves its session cap and its run cap.** The update prints only that `sized.env` was
+  rewritten; on the large box the session slice's `MemoryMax` falls from 109G to 88G at the update's reload, and the run
+  cap, which reads it, falls with it. Nothing checks the slice's current use first. Follow-up: the rewrite arm of
+  `_inst_sizing` prints each moved key's from and to, and the drop-in keeps its old value, saying so, when the slice's
+  current use is above the new cap.
 
 ## An installed box, and an opted-in one
 

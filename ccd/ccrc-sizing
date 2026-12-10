@@ -11,8 +11,9 @@
 #                          (`_inst_slice_limits`) and the graph sweep's unit (`_inst_graph_service`), each only where the
 #                          install placed it, and reloads systemd once (Linux). It restarts nothing: the slice takes its
 #                          limits at the reload, pane scopes take theirs at the cap-scopes timer's next pass for scopes it
-#                          has not capped yet, and the counts at their next read. On a server box (`CCRC_ROLE=server` in
-#                          ccrc.env), which reads none of the sized settings, it writes nothing.
+#                          has not capped yet, the test runs at their next run, and the counts at their next read. On a
+#                          server box (`CCRC_ROLE=server` in ccrc.env), which reads none of the sized settings, it writes
+#                          nothing.
 #
 # WHAT "NOW" MEANS. The value each key reads from the file layers alone (ccrc.env, then sized.env, then the built-in
 # default), read by doctor's own reader (`_dr_sizing_reads`, ccd/ccrc-doctor-checks), so this verb and doctor's `sizing`
@@ -183,7 +184,7 @@ cmd_sizing_apply() {
   systemctl --user daemon-reload \
     || _ccrc_die "systemctl --user daemon-reload failed, so systemd has not read the re-rendered units; run it again when the user manager answers"
   SZ_RENDERED=1
-  echo "sizing: nothing was restarted: the session slice took its limits at the reload; pane scopes take theirs at the cap timer's next pass, for scopes it has not capped yet; the counts at their next read"
+  echo "sizing: nothing was restarted: the session slice took its limits at the reload; pane scopes take theirs at the cap timer's next pass, for scopes it has not capped yet; the test runs at their next run; the counts at their next read"
 }
 
 _ccrc_ask_names

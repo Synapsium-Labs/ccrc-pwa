@@ -107,4 +107,6 @@ The formulas are the builder's (spec §6), held to these rules. Each is a row in
   the test key is unsized (rule 3) and the session slice keeps today's derivation, not reduced for the test runs: no
   machine is worse than today (rule 5, D8), and the joint cap does not hold at that size. Its term says so, and the
   decider's table pins 5 GiB at 3G and 8 GiB at 6G. Above it rules 1 and 2 stand as written, so the session slice steps
-  from 8G at 10 GiB to 3G at 11 GiB. The coordinator's ruling on the wave's one structured ask.
+  from 8G at 10 GiB to 3G at 11 GiB and climbs back a gigabyte per gigabyte of memory: every machine of 11 to 15 GiB
+  derives a smaller session slice than a 10 GiB one (3G to 7G), and 16 GiB is level again at 8G. The coordinator's ruling
+  on the wave's one structured ask.
