@@ -1,6 +1,6 @@
 <div align="center">
 
-# Overlord ADE
+# The Overlord manual
 
 **The ultimate tool for an agentic solo developer.**
 Self-hosted remote control for a fleet of Claude Code sessions.
@@ -86,7 +86,7 @@ spec  →  plan  →  waves of subagents  →  per-PR review lenses  →  whole-
 One box, no TLS, no exposure — the default install:
 
 ```bash
-git clone https://github.com/Synapsium-Labs/ccrc-pwa.git && cd ccrc-pwa
+git clone https://github.com/Synapsium-Labs/overlord.git && cd overlord
 bash install.sh
 ```
 
@@ -159,7 +159,7 @@ same origin as the tarball, is the whole of the first install's verification; ev
 `ccrc update` after it also verifies the provenance attestation ("Releases"):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Synapsium-Labs/ccrc-pwa/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/Synapsium-Labs/overlord/main/install.sh
 bash install.sh --release              # the newest stable release
 bash install.sh --release vX.Y.Z       # one tag — a dev prerelease needs its tag
 ```
@@ -177,7 +177,7 @@ release run; any other merge builds, and it releases unless its tarball matches 
 release it contains. A merge that publishes none is in the next release. `stable` moves only by promotion, so it can trail `dev` by many
 releases. A bare `--release` installs the newest **stable** release (`latest/download`
 never serves a prerelease); name a tag to take any published build, a `dev` one included.
-The repository's Releases page, or `gh release list -R Synapsium-Labs/ccrc-pwa`, lists both
+The repository's Releases page, or `gh release list -R Synapsium-Labs/overlord`, lists both
 channels. This README describes `main`, so a stable install can predate parts of it —
 `ccrc version` names what a box runs. To build an artifact yourself:
 `bash deploy/build-release.sh --untagged --out release-out`.
@@ -460,14 +460,14 @@ still fetched and, on Linux, `node-pty` compiled — below); the clone is only a
 `install.sh`:
 
 ```bash
-git clone https://github.com/Synapsium-Labs/ccrc-pwa.git && cd ccrc-pwa && bash install.sh --release
+git clone https://github.com/Synapsium-Labs/overlord.git && cd overlord && bash install.sh --release
 ```
 
 or from the **checkout** — builds the server, the PWA and the agent here, then installs
 the same way:
 
 ```bash
-git clone https://github.com/Synapsium-Labs/ccrc-pwa.git && cd ccrc-pwa
+git clone https://github.com/Synapsium-Labs/overlord.git && cd overlord
 bash install.sh
 ```
 
@@ -1091,10 +1091,10 @@ tarball's own lockfile integrity hashes, never installed from the tarball's byte
 check PASSes, naming the next step, while `~/.ccrc/installed` says `unsigned`, whatever made it so (a checkout
 install, that first install, or `--allow-unsigned`); the next `ccrc update` that installs a release (a newer one, or `--force` on this one) verifies it and clears the mark.
 To narrow the first-install gap by hand, verify the artifact before running `install.sh`: fetch the release's
-assets (with a logged-in `gh`: `gh release download vX.Y.Z --repo Synapsium-Labs/ccrc-pwa`; or save the same
+assets (with a logged-in `gh`: `gh release download vX.Y.Z --repo Synapsium-Labs/overlord`; or save the same
 three files from the release page — `ccrc-vX.Y.Z.tar.gz`, its
 `.sigstore.json` bundle and `SHA256SUMS`), run
-`gh attestation verify ccrc-vX.Y.Z.tar.gz --bundle ccrc-vX.Y.Z.tar.gz.sigstore.json --repo Synapsium-Labs/ccrc-pwa`
+`gh attestation verify ccrc-vX.Y.Z.tar.gz --bundle ccrc-vX.Y.Z.tar.gz.sigstore.json --repo Synapsium-Labs/overlord`
 (gh ≥ 2.49; the box's own verifier is stricter, also pinning the signing workflow —
 `release-main.yml@refs/heads/main`, or `release.yml@refs/tags/<tag>` for a hand-cut tag), check the tarball
 against its own line of `SHA256SUMS` (compare `sha256sum ccrc-vX.Y.Z.tar.gz`, or `shasum -a 256` on macOS, with
