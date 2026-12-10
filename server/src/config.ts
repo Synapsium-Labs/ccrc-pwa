@@ -78,8 +78,9 @@ const shapeAlters = (s: string): boolean => SHAPE_MASK.maskDeep(s) !== s || matc
 
 /** The one printer of a rejected value in a boot warning (wave 128, point 3). A value with a credential's shape
  *  (`shapeAlters`), judged on the whole value and on the cut that would print, is named by its key only (`MASKED_VALUE`):
- *  the mask strips an escape sequence whole, so an OSC a byte past the cut closes hides, in the whole value, a token the cut
- *  prints in the open.
+ *  the mask strips an escape sequence whole, so a sequence closed past the cut hides, in the whole value, a token the cut
+ *  prints in the open; a token glued to a DCS introducer (`ESC P sk-…`) hides from the raw test too, so only the cut's
+ *  test withholds it (review 5703 F3, pinned in config.test.ts).
  *  Any other is quoted by `quotedForLog` (C0, DEL, C1 and direction marks escaped), cut at `max` characters; with
  *  `lengthWhenLong` a value over `max` is described by its length instead (the port: a credential no shape knows would
  *  otherwise print whole). */

@@ -417,13 +417,23 @@ describe('loadConfig', () => {
       const cut = said(() => call(`${'9'.repeat(38)}-${shaped}`));
       expect(cut).toContain(`${key}=${MASKED_VALUE} `);
       expect(cut).not.toContain('9'.repeat(38));
-      // Judged on the cut that would print: an OSC closed past the cut hides the token from the whole value's mask, and the
-      // cut leaves it open, so the token would print.
+      // An OSC closed past the cut hides the token from the whole value's mask; the raw test still finds it there (the `]`
+      // is a boundary), so this row holds with or without the cut's test.
       const osc = `zz\x1b]${shaped}${'q'.repeat(30)}\x07tail`;
       expect(SHAPE_MASK.maskDeep(osc), 'CONTROL: the whole value\'s mask does not alter it').toBe(osc);
       const outOsc = said(() => call(osc));
       expect(outOsc).toContain(`${key}=${MASKED_VALUE} `);
       expect(outOsc).not.toContain(shaped.slice(3));
+      // Judged on the cut, and ONLY there (review 5703 F3): a token glued to a DCS introducer, closed one character past the
+      // cut. The whole value is clean by both tests (the `P` hides the shape's start from the raw test, and the mask strips
+      // the closed sequence with the token in it); the cut leaves the sequence open, so its mask finds the token.
+      const dcs = `${'x'.repeat(20)}\x1bP${shaped}zz\x1b\\tail`;
+      expect(matchesShape(dcs), 'CONTROL: the whole value\'s raw text matches no shape').toBe(false);
+      expect(SHAPE_MASK.maskDeep(dcs), 'CONTROL: the whole value\'s mask does not alter it').toBe(dcs);
+      expect(SHAPE_MASK.maskDeep(dcs.slice(0, 40)), 'CONTROL: the cut\'s mask alters it').not.toBe(dcs.slice(0, 40));
+      const outDcs = said(() => call(dcs));
+      expect(outDcs).toContain(`${key}=${MASKED_VALUE} `);
+      expect(outDcs).not.toContain(shaped.slice(3));
       // A token that starts inside the first 40 characters and ends outside them is withheld too.
       const tail = said(() => call(`${'9'.repeat(30)}-${shaped}`));
       expect(tail).toContain(`${key}=${MASKED_VALUE} `);
