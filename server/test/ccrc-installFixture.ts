@@ -619,6 +619,13 @@ export function ccrcEnv(home: string, omit: string[] = []): NodeJS.ProcessEnv {
     // that stayed up); `fixture-mainpid-drift` makes the SECOND sample differ,
     // which is exactly how a crash loop shows itself.
     '  show)',
+    // sizing-4 F1: before a lower sized MemoryMax moves, `_slice_use` asks the session slice's state and use. A fixture
+    // box runs no sessions, so its slice is inactive (idle, counted as 0), and the value moves as it did before the guard.
+    // `<home>/fixture-slice-show` is printed instead when a case plants an active slice.
+    '    if [ "$2" = \'app-claude\\x2dsession.slice\' ]; then',
+    '      if [ -f "$HOME/fixture-slice-show" ]; then cat "$HOME/fixture-slice-show"; else printf \'ActiveState=inactive\\nControlGroup=\\n\'; fi',
+    '      exit 0',
+    '    fi',
     // D-7298: the closing doctor's `test-slice` check asks `show ccrctests.slice -p …` through
     // `ccrc test --status`. The slice is loaded once `_inst_units` has placed its file (the causal chain a real
     // `daemon-reload` gives), at the shipped defaults; before that the manager does not know it.
