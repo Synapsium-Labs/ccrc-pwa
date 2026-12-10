@@ -22,6 +22,7 @@ import { SIZED_KEYS, deriveSizing, sizedEnvMoves, sizedEnvText } from '../../sha
 import { fakeMachineNode } from './installTreeFixture.js';
 import { fullTree, freshUpdateBox, packRelease, plantOldBox, runUpdate } from './ccrc-updateFixture.js';
 import { scaled } from './timeScale.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 
 removeTmpFixturesEachTest();
 
@@ -70,12 +71,13 @@ function box(o: { installed?: string; sized?: string | null; pins?: string[]; an
 }
 
 /** `_inst_slice_limits <template> <dest>` from a fixed driver, PATH fronted by the stub; `timeout` bounds the run, so a
- *  case that waits on a call cannot hang the suite. */
+ *  case that waits on a call cannot hang the suite. In a process group of its own (`spawnSyncGroup`, #896), so a run the
+ *  bound ends takes the stub's `sleep` with it. */
 function render(home: string, timeout?: number): Ran {
   const driver = join(home, 'driver.sh');
   writeFileSync(driver, '. "$1" || exit 97\nshift\n_inst_slice_limits "$@"\n');
   const dest = join(home, '.config', 'systemd', 'user', SLICE_DIR, 'limits.conf');
-  const r = spawnSync('bash', [driver, CCRC, TEMPLATE, dest], {
+  const r = spawnSyncGroup('bash', [driver, CCRC, TEMPLATE, dest], {
     encoding: 'utf8', cwd: home, ...(timeout === undefined ? {} : { timeout }),
     env: { PATH: `${join(home, 'bin')}:${process.env['PATH'] ?? '/usr/bin:/bin'}`, HOME: home, LC_ALL: 'C', CCRC_CGROUP_ROOT: join(home, 'cg') },
   });
