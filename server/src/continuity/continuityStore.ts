@@ -1376,9 +1376,11 @@ export function handoverBefore(db: DatabaseSync, identity: string, liveGeneratio
 // ------------------------------------------------------------------------------------------------- the checkpoint
 // `continuity_checkpoints` and `continuity_renew_calls` (Overlord spec §3.3.2 C37, §3.3.11 H12, W1a, the renewal act; its
 // migration). ONE writer, the generations lane, through `putCheckpoint`, `claimRenewCall` and `answerRenewCall`; the card's gatherer
-// reads the checkpoint of the generation that ended last (`checkpointBefore`), the lane the renew calls of one generation
-// (`renewCallsOf`) and a coordinator's rulings (`rulingRowsOf`, which reads mail and writes nothing). A failed statement
-// answers ok: false, never a throw; a row this build cannot read fails the read whole, never a partial row.
+// reads the checkpoint of the generation that ended last (`checkpointBefore`); the lane reads `continuity_renew_calls` twice,
+// the calls of one renewal (`renewCallsOf`) and, for the seal's fallback window, the generation's newest earlier episode
+// (`renewEpisodeBefore`), and a coordinator's rulings (`rulingRowsOf`, which reads mail and writes nothing). The seal's window
+// itself is the generation's stored entry into `checkpointed` (`checkpointedEntryOf`, on `continuity_generations`). A failed
+// statement answers ok: false, never a throw; a row this build cannot read fails the read whole, never a partial row.
 
 /** One stored checkpoint, with the outcome the generation it was assembled for ended with (null while it is still live). */
 export interface CheckpointRow {

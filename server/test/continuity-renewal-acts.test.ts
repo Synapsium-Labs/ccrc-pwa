@@ -1501,6 +1501,34 @@ describe('wave 357, fix B: the first prompt is typed once', () => {
     expect(f.logs.some((l) => l.includes('moved on'))).toBe(false);
   });
 
+  it('wave 358 (review 5622 F3): a seal whose window cannot be read logs the read with its detail, never a failed write, at both callers', async () => {
+    const f = await atRest();
+    const run = (over: Partial<CoordStore>, planned: readonly PlannedAct[]) => runRenewalActs({
+      coord: Object.assign(Object.create(f.s) as CoordStore, over), host: f.host, now: () => f.t.ports.clock.wall(),
+      log: (l) => f.logs.push(l), memo: new Set(), mail: () => true }, planned);
+    const columnGone = { checkpointedEntryOf: () => ({ ok: false as const, detail: 'column gone' }) };
+    const episodeGone = { checkpointedEntryOf: () => ({ ok: true as const, at: null }), renewEpisodeBefore: () => ({ ok: false as const, detail: 'episode gone' }) };
+    const assemble = (): PlannedAct[] => [{ target: { genId: f.gen().id, identity: COORD, sessionId: COORD, role: 'coordinator', n: f.gen().n,
+      startId: f.gen().startId, cls: 'soft', episode: f.t.ports.clock.wall() }, act: { kind: 'assemble-checkpoint' } }];
+    // The act at the step into checkpointed: the stored entry's read fails, then (no entry stored) the episode's.
+    expect(await run(columnGone, assemble())).toMatchObject({ failed: 1 });
+    expect(await run(episodeGone, assemble())).toMatchObject({ failed: 1 });
+    expect(f.logs).toEqual([
+      `ccrc-server: renewal: ${COORD} n=1: the checkpoint was not sealed: its window could not be read (column gone)`,
+      `ccrc-server: renewal: ${COORD} n=1: the checkpoint was not sealed: its window could not be read (episode gone)`,
+    ]);
+    expect(f.s.db.prepare('SELECT COUNT(*) AS n FROM continuity_checkpoints').get()).toEqual({ n: 0 });
+    // The renew's seal: the renewal goes on, and the line says the read failed.
+    f.logs.length = 0;
+    f.pass(() => hardCap());
+    f.t.advance(PERIOD);
+    const renew = f.pass(() => hardCap()).planned.filter((p) => p.act.kind === 'renew');
+    expect(await run(columnGone, renew)).toMatchObject({ renewed: 1 });
+    expect(f.logs.filter((l) => l.includes('checkpoint'))).toEqual([
+      `ccrc-server: renewal: ${COORD} n=1: the checkpoint was not sealed before the renewal: its window could not be read (column gone)`,
+    ]);
+  });
+
   it('the act re-reads: a generation that left carded before the act gets no first prompt', async () => {
     const f = await atRest();
     f.start('startup', U2);

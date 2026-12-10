@@ -200,7 +200,11 @@ async function act(deps: RenewalActsDeps, t: ActTarget, a: RenewalAct, r: Counts
       deps.memo?.add(key);
       return;
     }
-    case 'assemble-checkpoint': { if (!seal(deps, t)) { r.failed += 1; say('the checkpoint could not be stored'); } return; }
+    case 'assemble-checkpoint': {
+      const line = sealLine(seal(deps, t), '');
+      if (line !== null) { r.failed += 1; say(line); }
+      return;
+    }
     case 'raise-item': return raiseDegraded(deps, t, a, r, say);
     case 'settle-item': return settleDegraded(deps, t, a, r, say);
     case 'set-hold-off': {
@@ -248,7 +252,8 @@ async function renew(deps: RenewalActsDeps, t: ActTarget, tryN: number, r: Count
   const claim = deps.coord.claimRenewCall(key, deps.now());
   if (!claim.ok) { r.failed += 1; say(`try ${tryN} not made: its claim could not be written`); return; }
   if (!claim.claimed) { r.skipped += 1; return; }
-  if (!seal(deps, t)) say('the checkpoint could not be stored before the renewal');
+  const sealedLine = sealLine(seal(deps, t), ' before the renewal');
+  if (sealedLine !== null) say(sealedLine);
   const answer = await deps.host.renew(t.sessionId, t.n);
   deps.coord.answerRenewCall(key, answer.kind);
   if (answer.kind === 'started') r.renewed += 1; else say(`try ${tryN}: ${answer.kind}${'reason' in answer ? ` (${answer.reason})` : 'detail' in answer ? ` (${answer.detail})` : ''}`);
@@ -265,14 +270,21 @@ async function renew(deps: RenewalActsDeps, t: ActTarget, tryN: number, r: Count
   for (const next of actsOfStep(step.actions, g.state, event, itemAboutOf(answer.kind))) await actOnce(deps, t, next, r);
 }
 
+/** What a seal did: stored the checkpoint; stored nothing because its window could not be read (`window-unread`, with the
+ *  read's own detail: review 5622 F3, so a failed read is never reported as a failed write); or stored nothing for any other
+ *  reason (`not-stored`: the write, or one of the three older reads, the notes, the handover note and the rulings, whose
+ *  failures still fold into this, a carry of wave 358's note). */
+type Sealed = { readonly kind: 'stored' } | { readonly kind: 'window-unread'; readonly detail: string } | { readonly kind: 'not-stored' };
+
 /** Seal this generation's checkpoint (the lane is its one writer): the identity's live notes, this generation's handover
  *  note if one arrived, and for a coordinator its newest rulings. */
-function seal(deps: RenewalActsDeps, t: ActTarget): boolean {
+function seal(deps: RenewalActsDeps, t: ActTarget): Sealed {
   const notes = deps.coord.liveNotes(t.sessionId); // notes are keyed by session id (review 2349 F2)
   const handover = deps.coord.handoverOf(t.genId);
   const rulings = t.role === 'coordinator' ? deps.coord.rulingRowsOf(t.sessionId, CHECKPOINT_RULINGS_MAX) : { ok: true as const, rulings: [] };
   const window = sealWindow(deps, t);
-  if (!notes.ok || !handover.ok || !rulings.ok || !window.ok) return false;
+  if (!window.ok) return { kind: 'window-unread', detail: window.detail };
+  if (!notes.ok || !handover.ok || !rulings.ok) return { kind: 'not-stored' };
   const h = handover.handover !== null && handoverInRenewal(handover.handover.at, window.window) ? handover.handover : null;
   const cp = assembleCheckpoint({
     role: t.role, trigger: t.cls ?? 'hard',
@@ -280,7 +292,16 @@ function seal(deps: RenewalActsDeps, t: ActTarget): boolean {
     handover: h === null ? null : { n: h.n, dropped: h.dropped, note: h.note },
     rulings: rulings.rulings,
   });
-  return deps.coord.putCheckpoint({ ...cp, generationId: t.genId, at: deps.now() }).ok;
+  return deps.coord.putCheckpoint({ ...cp, generationId: t.genId, at: deps.now() }).ok ? { kind: 'stored' } : { kind: 'not-stored' };
+}
+
+/** The seal's log line when it stored nothing (`when` places it: '' at the step into checkpointed, ' before the renewal' in a
+ *  renew), or null when it stored the checkpoint. */
+function sealLine(s: Sealed, when: string): string | null {
+  if (s.kind === 'stored') return null;
+  return s.kind === 'window-unread'
+    ? `the checkpoint was not sealed${when}: its window could not be read (${s.detail})`
+    : `the checkpoint could not be stored${when}`;
 }
 
 /** The seal's window (wave 358): the walk's stored entry into `checkpointed`. A generation that entered it before migration 169
