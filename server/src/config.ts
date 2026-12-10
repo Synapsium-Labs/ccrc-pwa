@@ -13,7 +13,7 @@ import { DISPATCH_ABANDON_DEFAULT_MS } from '../../shared/dispatch-abandon.js';
 import { backupStaleHoursOf } from '../../shared/backup.js';
 import { privateTrackerKeysOf } from './linking/publicTextClasses.js';
 import type { FingerprintAnswer } from './accounts/mask.js';
-import { SHAPE_MASK } from './accounts/shapes.js';
+import { matchesShape, SHAPE_MASK } from './accounts/shapes.js';
 import { artifactConfig, MASKED_VALUE, quotedForLog, type ArtifactConfig } from './artifacts/policy.js';
 import { DEPS_SHED_AFTER_HOURS_DEFAULT, DEPS_SHED_PER_PASS_DEFAULT } from './depsShed.js';
 import {
@@ -70,13 +70,15 @@ const PORT_QUOTE_MAX = 8;
 /** How much of a rejected value the other boot warnings quote. */
 const REJECTED_QUOTE_MAX = 40;
 
-/** Whether the answer mask's shape half would alter `s` (`SHAPE_MASK`, escapes stripped and PEM blocks included): one
- *  definition, the printer below's and the artifact tier's (`artifactConfig`'s `masks`). */
-const shapeAlters = (s: string): boolean => SHAPE_MASK.maskDeep(s) !== s;
+/** Whether `s` has a credential's shape, by the wider of two tests on the mask's one shape list: the answer mask's shape half
+ *  would alter it (`SHAPE_MASK`, escapes stripped and PEM blocks included), or its raw text, escapes kept, matches a shape
+ *  (`matchesShape`). The mask leaves a token inside an escape sequence (an OSC, a CSI, an APC) as it is, and the raw test
+ *  finds it there. One definition, the printer below's and the artifact tier's (`artifactConfig`'s `masks`). */
+const shapeAlters = (s: string): boolean => SHAPE_MASK.maskDeep(s) !== s || matchesShape(s);
 
-/** The one printer of a rejected value in a boot warning (wave 128, point 3). A value the shape mask
- *  would alter, judged on the whole value and on the cut that would print, is named by its key only (`MASKED_VALUE`): the
- *  mask strips an escape sequence whole, so an OSC a byte past the cut closes hides, in the whole value, a token the cut
+/** The one printer of a rejected value in a boot warning (wave 128, point 3). A value with a credential's shape
+ *  (`shapeAlters`), judged on the whole value and on the cut that would print, is named by its key only (`MASKED_VALUE`):
+ *  the mask strips an escape sequence whole, so an OSC a byte past the cut closes hides, in the whole value, a token the cut
  *  prints in the open.
  *  Any other is quoted by `quotedForLog` (C0, DEL, C1 and direction marks escaped), cut at `max` characters; with
  *  `lengthWhenLong` a value over `max` is described by its length instead (the port: a credential no shape knows would
@@ -627,8 +629,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CcrcConfig {
     // D-9161: the shape half of the answer mask (`SHAPE_MASK`, `accounts/shapes.ts`, its one home, which the masker reads), so
     // an origin a credential shape matches turns the tier off. An exact origin holds no escape and no PEM line, which is
     // why D-9161's decision could take the raw-text test; but the same function decides what every refusal detail withholds,
-    // and a rejected value may hold an escape that splits a token, so it takes the mask's whole shape half (escapes
-    // stripped, PEM blocks included), the one `shapeAlters` the boot warnings' printer uses.
+    // and a rejected value may hold an escape that splits a token, or a token inside an escape, so it takes `shapeAlters`,
+    // the wider test the boot warnings' printer uses (the mask's whole shape half, or the raw-text test), losing nothing
+    // the raw-text test caught.
     consoleOrigin, port, shapeAlters);
   if (artifact.state === 'off' && (artifact.why === 'partial' || artifact.why === 'invalid')) {
     console.warn(`ccrc-server: artifact tier off — ${artifact.detail}`);

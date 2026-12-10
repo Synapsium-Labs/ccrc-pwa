@@ -446,6 +446,24 @@ describe('loadConfig', () => {
       for (const raw of ['\x7f', '\u009b', RLO]) expect(out).not.toContain(raw);
     });
 
+    // The answer mask leaves a token inside an escape sequence as it is; the raw-text test finds it there (the ruling's either-or).
+    const inEscape = (tok: string): Array<[string, string]> => [
+      ['an OSC', `\x1b]${tok}\x07`], ['a CSI', `\x1b[${tok}`], ['an APC', `\x1b_${tok}\x1b\\`]];
+
+    it.each(FOUR)('%s: a token inside an OSC, a CSI or an APC is named by its key only; an ordinary escape is quoted', (key, call) => {
+      const tok = 'sk-' + randomBytes(6).toString('hex');
+      for (const [what, v] of inEscape(tok)) {
+        expect(SHAPE_MASK.maskDeep(v), `CONTROL (${what}): the mask leaves it as it is`).toBe(v);
+        const out = said(() => call(v));
+        expect(out, what).toContain(`${key}=${MASKED_VALUE} `);
+        expect(out, what).not.toContain(tok.slice(3));
+      }
+      // An escape that holds no shape is quoted, escaped, to the first 40 characters.
+      const plain = `\x1b]0;title\x07${'w'.repeat(50)}`;
+      expect(matchesShape(plain), 'CONTROL: no shape in it').toBe(false);
+      expect(said(() => call(plain))).toContain(`${key}=${JSON.stringify(plain.slice(0, 40))} `);
+    });
+
     it('CCRC_PORT: a shaped value the mask catches is withheld, a DEL/C1/mark value prints escaped (and is bounded at 8)', () => {
       expect(said(() => { loadConfig({ ...BASE, CCRC_PORT: splitToken() }); })).toContain(`CCRC_PORT=${MASKED_VALUE} is not a TCP port`);
       const out = said(() => { loadConfig({ ...BASE, CCRC_PORT: `a\x7fb\u009bc${RLO}` }); });
@@ -465,6 +483,13 @@ describe('loadConfig', () => {
       const raw = said(() => { loadConfig(env(RAW_CHARS)); });
       expect(raw).toContain(`CCRC_ARTIFACT_ORIGIN="${ESCAPED}"`);
       for (const c of ['\x7f', '\u009b', RLO]) expect(raw).not.toContain(c);
+      // A token inside an OSC, a CSI or an APC: the mask leaves it, the raw-text test withholds it.
+      const tok = 'sk-' + randomBytes(6).toString('hex');
+      for (const [what, v] of inEscape(tok)) {
+        const o = said(() => { loadConfig(env(v)); });
+        expect(o, what).toContain(`CCRC_ARTIFACT_ORIGIN=${MASKED_VALUE}`);
+        expect(o, what).not.toContain(tok.slice(3));
+      }
     });
   });
 
