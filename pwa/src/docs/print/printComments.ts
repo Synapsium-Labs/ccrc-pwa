@@ -32,25 +32,28 @@
 // about 4.4 MiB of prose) marks 0 of its 9 parts; the same with one closed comment at its end marks 9 of 9, because the false opener
 // stays pending until that closer.
 // What it guarantees: no part the rule leaves unmarked shows, rendered alone, text of a comment the whole text's render hides, through
-// the block cutter in everything measured, and through the line cutter except the two residuals named below. The library hides a
+// the block cutter and the line cutter in everything measured. The library hides a
 // block comment from its opener to the first `-->` at or after it, an inline one from its opener to the first `-->` after the
 // opener's four characters (`blockComment` and `safeInlineHtml` in its `allowlist.js`), so a hidden span never runs past the first
 // closer after its opener's four characters: a cut inside such a span is open, and every other span lies in a part the rule marks.
 // The cases in `pwa/test/print-comments.test.ts` hold it end to end, through the real cutters, the render job and the plan.
-// A marked part prints as the plain view shows it, so nothing is lost but its formatting. Residuals for comments, both made by lines
-// the line cutter adds to a part, which the rule never reads as tokens; the fix is the cutter's (`mdParts.ts`, outside this rule;
-// ticket x2-fu-line-cutter-added-lines-leak-comment-text), and a case pins each as today's behaviour:
-//   - A comment that holds a fence-looking line whose info string has a lone carriage return: the cutter reopens the fence in every
-//     later part with the info string's first word, which runs past the carriage return, so those parts hold the comment's text and
-//     no token, and alone they print it as code. Line-end cuts are enough. Measured by review 5555 at the real part size (5 parts,
-//     parts 3 and 4 print it) and at 29 of 30 sizes from 24 to 136 bytes; pinned on one small shape at every fourth size from 24 to
-//     136 bytes (29 sizes, 97 leaking part-sightings).
-//   - A comment token cut in the middle of a line inside a fence the cutter believes open: the cutter puts a line end, a close line
-//     and a reopen line between the token's two halves, so the scan never reads the token. An opener cut so leaves a later comment
-//     unmarked; a closer cut so leaves its opener without a closer, so nothing is marked. It needs a line longer than the part, or a
-//     lone carriage return before the closer. Measured by review 5555 (the opener cut at 40 bytes, and at the real part size with a
-//     line of 524 275 bytes; the closer cut at 24 bytes); pinned on the review's two small shapes.
-// Beside them, one that is not a comment and not this rule's: a link reference definition prints as indented code when a part the line
+// A marked part prints as the plain view shows it, so nothing is lost but its formatting. What the rule depends on in the line
+// cutter, since wave 124 (ticket x2-fu-line-cutter-added-lines-leak-comment-text; review 5555 F1 and F2, review 5561 F1 and F2,
+// review 5586 F2 and F6): a reopen line carries no text past its fence line's end, since its info word, read after the info string's
+// leading spaces and tabs, ends at a space, a tab or a lone carriage return, and is empty when what is left starts with a carriage
+// return (review 5598 M3; other white space stays in the word and adds no line) (the word is the opener's own, a comment's text when the
+// fence-looking line sits inside a comment, and the library draws no fence info string); and no line it adds stands between the
+// halves of a token the rule needs. A cut in the middle of a line that it follows with a close line never lands inside `<!--`, and
+// inside `-->` only where an opener overlaps it (`<!-->`, `<!--->`: that `-->` ends nothing the opener begins); a cut it follows
+// with no line (a part with less than four bytes of room beside its reopen line) can split either token, and the halves meet when
+// the parts are read in order (`mdParts.ts#codePointCut`). The block cutter's own mid-line cuts can end a part inside a token on a
+// line of a fence or a comment it cuts (its residual class 12, D-9513); measured, no part printed hidden text at any such split, and
+// that the rule fails closed there (a closer it does not see leaves the opener pending, so more parts are marked) is by reading: no
+// case shows it is what prevents a leak (review 5598 F4). Before, a reopen line copied
+// a comment's text past a carriage return into every later part, and a mid-line cut put a close and a reopen line between a token's
+// halves, wherever a line did not fit beside the fence lines the cutter adds; the rule then saw no token, and a part printed the
+// comment's text, as code or as an ordinary paragraph. The cases that pinned that leak now hold that nothing hidden prints.
+// Beside it, one that is not a comment and not this rule's: a link reference definition prints as indented code when a part the line
 // cutter cut inside a list item starts with it (alone, the part has lost its item), as the parts view shows it. Measured on one shape
 // (a list item, ten paragraphs indented two columns, a definition indented four, ten more paragraphs) at every fourth part size from
 // 24 to 160 bytes: 30 of 35 cuts. It is the line cutter's residual class 5 (`mdParts.ts`), pinned as today's behaviour by a case.

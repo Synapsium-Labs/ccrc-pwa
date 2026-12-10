@@ -18,9 +18,12 @@
 // weight is its text, not its elements); above either the plan holds the part on screen alone, with `notice` saying so and how to
 // print the rest, so Print is never a silent short print and never the tap that kills the tab. The measure is counted here, from what
 // is prepared, before anything mounts. The two bounds are checked separately: a part printed plain (not ready, or marked for a
-// comment) holds no element, so plain parts are bounded by the text budget alone, and the weight of a document near both bounds at
-// once (about 120 000 elements and 8 MiB of text) is unmeasured. Printing every part above it, one part a print, is ticket
-// x2-fu-print-bounded-sequence (D-9163); no print selects or moves to another part.
+// comment) holds no element, so in a whole print plain parts are weighed by the text budget alone, and the weight of a document near
+// both bounds at once (about 120 000 elements and 8 MiB of text) is unmeasured. The part on screen printed alone is held to neither
+// (below, `withinCeiling`), and a part printed plain has no render to bound it: since D-9500 a comment the unread tail keeps whole
+// is one part as large as the tail, up to the range read, and it prints whole, as the parts view shows it (wave 124, review 5569
+// F1; a case in `print-plain-budget.test.ts` pins it, and bounding it would be a new print bound). Printing every part above it,
+// one part a print, is ticket x2-fu-print-bounded-sequence (D-9163); no print selects or moves to another part.
 import type { DocListPin, DocPin, DocsPageLocation, DocsTreeOk } from '../../../../shared/docs';
 import type { PrintNode } from '../../lib/printAllow';
 import type { DocLinkContextValue } from '../DocLink';
@@ -183,7 +186,8 @@ function commentMarks(parts: readonly string[]): readonly boolean[] {
  *  (PL3; the text D-9503); above either, the part on screen alone (`source.at`)
  *  and the sentence that says so, decided here before anything mounts. A source with one part has no part to choose, so it is never
  *  held to the ceiling: one part, a one-part Markdown text or the part on screen printed alone, is bounded by the render gate and the
- *  HTML cap its render ran under, not by this count (review 4301 A2). */
+ *  HTML cap its render ran under, not by this count (review 4301 A2), when it renders. One printed plain is not rendered, so nothing
+ *  here bounds it: since D-9500 such a part can be as large as the unread tail (wave 124, review 5569 F1). */
 function withinCeiling(source: PrintSource, parts: readonly PrintPart[]): PrintPlan {
   if ((source.kind === 'markdown-parts' || source.kind === 'text') && parts.length > 1
     && (printElementCount(parts) > PRINT_WHOLE_MAX_ELEMENTS || printCharCount(parts) > PRINT_WHOLE_MAX_CHARS)) {

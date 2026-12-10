@@ -2072,12 +2072,12 @@ TB_OVERLAY_KEYS=(CCRC_TESTBOX_URL CCRC_TESTBOX_TOKEN_FILE CCRC_TESTBOX_GIT_URL_B
 
 # ── THE SIZED LAYER, WHICH THE SIZING OP WRITES (effortless install wave 2, spec §2.6) ──
 # `~/.ccrc/sized.env` — ccrc-OWNED: `deploy/sizing-op.mjs write` derives it from the machine (`shared/sizing.mjs`), and `_ccrc_knob`,
-# ccrc's one reader, reads it BELOW ccrc.env for the nine keys of `SIZED_KEYS` alone (one literal list, held equal to the decider's
+# ccrc's one reader, reads it BELOW ccrc.env for the eleven keys of `SIZED_KEYS` alone (one literal list, held equal to the decider's
 # by sizing-layer.test.ts and disjoint from `TB_OVERLAY_KEYS`): the order is the environment (outside `file` mode), ccrc.env,
 # sized.env, the default, and the source word it sets is `sized`. Both lines are copied into the generated
 # ccd/lib/ccrc-settings.sh (deploy/gen-settings-lib.mjs).
 CCRC_SIZED_FILE="$HOME/.ccrc/sized.env"
-SIZED_KEYS=(CCRC_SESSION_SLICE_MEMORY_MAX CCRC_SESSION_SLICE_SWAP_MAX CCRC_PANE_SCOPE_MEMORY_HIGH CCRC_PANE_SCOPE_MEMORY_MAX CCRC_PANE_SCOPE_SWAP_MAX CCRC_TEST_HEAVY_SLOTS CCRC_GRAPH_MAX_WORKERS CCRC_GRAPH_BUDGET CCRC_SWEEP_BATCH)
+SIZED_KEYS=(CCRC_SESSION_SLICE_MEMORY_MAX CCRC_SESSION_SLICE_SWAP_MAX CCRC_PANE_SCOPE_MEMORY_HIGH CCRC_PANE_SCOPE_MEMORY_MAX CCRC_PANE_SCOPE_SWAP_MAX CCRC_TEST_HEAVY_SLOTS CCRC_TEST_SLICE_MEMORY_MAX CCRC_TEST_SLICE_CPU_QUOTA CCRC_GRAPH_MAX_WORKERS CCRC_GRAPH_BUDGET CCRC_SWEEP_BATCH)
 
 # ── THE CADDYFILE, WHICH `expose` REGENERATES ON EVERY RUN ────────────────
 # `~/.ccrc/Caddyfile` — ccrc-OWNED, the REGENERATE class: `cmd_expose`

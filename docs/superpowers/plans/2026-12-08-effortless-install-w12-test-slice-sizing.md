@@ -76,26 +76,40 @@ The formulas are the builder's (spec §6), held to these rules. Each is a row in
 
 ## Tasks
 
-- [ ] **1. Red first.** Add the decider's table rows: 4, 16, 64 and 128 GiB Linux machines, the tuned large box, a 2 GiB
+- [x] **1. Red first.** Add the decider's table rows: 4, 16, 64 and 128 GiB Linux machines, the tuned large box, a 2 GiB
   machine and a macOS machine, with core counts from 2 to 32. Each asserts both new values or their nulls and words; on
   every Linux row the joint memory sum within `mem − reserve`, and the quota within the cores less the core reserve. Run `ccrc test -- ./node_modules/.bin/vitest run --maxWorkers=2 test/sizing-decider.test.ts`
   from `server/`, and see it red.
-- [ ] **2. The decider.** Add the two keys to `SIZED_KEYS` in `shared/sizing.mjs` (after `CCRC_TEST_HEAVY_SLOTS`, so the
+- [x] **2. The decider.** Add the two keys to `SIZED_KEYS` in `shared/sizing.mjs` (after `CCRC_TEST_HEAVY_SLOTS`, so the
   test keys sit together), their types in `sizing.d.mts`, the formulas, and the session slice's reduction. Task 1 goes green.
-- [ ] **3. The layer.** `SIZED_KEYS` in `ccd/ccrc`; regenerate `ccd/lib/ccrc-settings.sh`. `sizing-layer.test.ts` holds the
+- [x] **3. The layer.** `SIZED_KEYS` in `ccd/ccrc`; regenerate `ccd/lib/ccrc-settings.sh`. `sizing-layer.test.ts` holds the
   two lists equal; for each key add a case where `sized.env` names it, `ccrc.env` does not, and `_test_knobs` prints it
   with `sized`; and one where `ccrc.env` pins it and wins.
-- [ ] **4. Doctor and `overlord sizing`.** The two literal reads; the `sizing` row lists them with their sources and terms,
+- [x] **4. Doctor and `overlord sizing`.** The two literal reads; the `sizing` row lists them with their sources and terms,
   and `overlord sizing` shows the from, to and why for them like the other nine. Update `ccrc-doctor-core.test.ts` and
   `ccrc-sizing.test.ts`.
-- [ ] **5. An installed box is unchanged.** An update test: a box with no `sized.env` keeps 6G and 400% (or its pins) after
+- [x] **5. An installed box is unchanged.** An update test: a box with no `sized.env` keeps 6G and 400% (or its pins) after
   the update. A box that has a `sized.env` gets the two lines on its next update, and its session slice line changes with
   them. The pull request body says that second behaviour in one sentence, because an opted-in box's session cap moves on
   update.
-- [ ] **6. Words.** `deploy/ccrc.env.example`'s paragraph; the counts and "nine" in comments; the plan's checkboxes.
-- [ ] **7. The scoped suites** through `ccrc test --`, then the wave-done fingerprint.
+- [x] **6. Words.** `deploy/ccrc.env.example`'s paragraph; the counts and "nine" in comments; the plan's checkboxes.
+- [x] **7. The scoped suites** through `ccrc test --`, then the wave-done fingerprint.
 
 ## Not in this wave
 
 - The test slice's CPU and IO weights and its swap cap.
 - Any change to `ccrctests.slice`'s built-in values or to how `ccrc test` applies them.
+
+## Deviations found
+
+- **D-9529** (`small-machine-session-slice`) — rule 1 holds only above the small-machine size. On a 5 to 10 GiB machine
+  the session slice cannot also leave the test runs their built-in 6G without falling under its 3 GiB floor, so there
+  the test key is unsized (rule 3) and the session slice keeps today's derivation, not reduced for the test runs: no
+  machine is worse than today (rule 5, D8), and the joint cap does not hold at that size. Its term says so, and the
+  decider's table pins 5 GiB at 3G and 8 GiB at 6G. The coordinator's ruling on the wave's one structured ask. Amended by
+  call 4729 (the plateau): a bigger machine never derives a smaller session slice, so from 11 to 15 GiB the session slice
+  is held at 8G, the largest slice the small-machine rule keeps (its 3 GiB floor plus the test cap's built-in 6, less one),
+  and the joint cap does not hold there yet: the two caps exceed `mem − reserve` by 5 GiB down to 1 GiB, less than today's
+  6 GiB, so no box is worse than today (D8). From 16 GiB up rules 1 and 2 stand as written. The table pins 11, 12, 15 and
+  16 GiB at 8G, and two properties hold that the slice never decreases as memory grows and that the excess is never above
+  today's.
