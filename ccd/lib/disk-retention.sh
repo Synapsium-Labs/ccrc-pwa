@@ -688,7 +688,7 @@ cmd_scratch_rescue() {   # ccd scratch-rescue --session <id> <path> — keep a s
   _ws_reclaim_contained _ws_scratch_rescue_run "$2" "$PROJECTS_ROOT/$project" "$3"
 }
 
-# RETIRED UUIDS (temp-root cleanup spec 2026-12-02 §4.4, D-TBD-temp-cleanup-retired-uuids). `ccd ws-audit --retired-uuids`,
+# RETIRED UUIDS (temp-root cleanup spec 2026-12-02 §4.4, D-9541). `ccd ws-audit --retired-uuids`,
 # READ-ONLY: the Claude Code uuids a tombstone names (the reap, reclaim and expire tails' record) that no current row
 # carries, an archived row's included (`ws-restore` resumes the same uuid), one per line. `ccd-tmp-sweep`'s dead pass is
 # its one caller, so the tombstone's grammar keeps its one owner here and the sweep never reads a tombstone. A tombstone
