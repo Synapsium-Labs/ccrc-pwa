@@ -3209,8 +3209,8 @@ DSP_DEFS='def maxline: dspcap; def maxlabel: 128; def maxpath: 512; def isid: ty
 #
 # DEFINED HERE, ABOVE THE `case`: the SessionStart arm calls it, and the arm runs
 # inside the case, before the tail. This block is the ONE sanctioned insertion
-# above README's anchor into this file (the emitter call in the SessionStart
-# arm); README re-points that anchor by content (D-4748 (history-card-reader-above-the-arm)).
+# above the manual's anchor into this file (the emitter call in the SessionStart
+# arm); the manual re-points that anchor by content (D-4748 (history-card-reader-above-the-arm)).
 #
 # BUILTINS ONLY: no command substitution and no external command, because the
 # compact card's serve lock may still be held when the arm calls this. `_ct_read`
@@ -3881,12 +3881,12 @@ fi
 
 # THE TURN MARKER (worker stall watch, spec §5.1): `$REG/<id>.turn.json`, one JSON
 # line that the stall lane and the mail gate read. It is written HERE, below the
-# case, because README anchors this file at :2900 and nothing new may land above
+# case, because the manual anchors this file at :2900 and nothing new may land above
 # that line (marker-logic-in-the-tail (D-3615)). ONE SANCTIONED EXCEPTION since
 # ccrc history W1-B3: `_hook_history_card` and its four constants sit above the
 # `case`, because the SessionStart arm calls the function before the tail runs.
-# README's anchor moved with them and was re-pointed by content, so ":2900" here
-# reads "README's anchor": the emitter call in the SessionStart arm, found by
+# The manual's anchor moved with them and was re-pointed by content, so ":2900" here
+# reads "the manual's anchor": the emitter call in the SessionStart arm, found by
 # its text (D-4748 (history-card-reader-above-the-arm)). The rule itself stands.
 #
 # WHO WRITES: main-thread events only. A subagent's event is one whose `agent_id`
@@ -4127,7 +4127,7 @@ _hook_history_spool_append() {   # <json> -> one fenced line appended to $_hs_p 
 # ccd-history-sweep drains on its next tick. HERE, below the turn marker and
 # above the StopFailure exit and the hookstate write, so neither a failed
 # hookstate write nor compact-card-off can cost the line. Like the turn marker,
-# it is in the tail because nothing new may land above README's anchor (the
+# it is in the tail because nothing new may land above the manual's anchor (the
 # emitter call in the SessionStart arm, found by content).
 #
 # BUILTINS ONLY, ON THE HOT PATH: no command substitution, no jq, no fork of
@@ -4214,7 +4214,7 @@ fi
 # there, spelled again here because a hook cannot import it, and `delegation-spool.test.ts` fails on any drift.
 #
 # THE LINE IS BUILT IN THE PAYLOAD PARSE (the one `jq -r` above; its two lines are single physical lines because nothing may be added above
-# the `_hook_emit_context "$CARD" "$CARD_COMPACT"` line, whose number README cites; `DSP_DEFS`, the spool's jq text, opens the first, the one form the merge-deny scan reads). That is the hook's existing single jq call, so the spool adds no fork on
+# the `_hook_emit_context "$CARD" "$CARD_COMPACT"` line, whose number the manual cites; `DSP_DEFS`, the spool's jq text, opens the first, the one form the merge-deny scan reads). That is the hook's existing single jq call, so the spool adds no fork on
 # any path: the same events fork jq as often with the directory as without it (`session-hook-turnmark.test.ts`). Its COST is
 # compile time, about 11 ms of CPU for the extra jq text (measured on jq 1.7), so the text (`dsp_defs`) is added only when the
 # raw payload contains the QUOTED name of a delegation tool or event, or the tag of a task notification (`"Bash"`, `"SessionStart"`,

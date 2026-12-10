@@ -1856,7 +1856,7 @@ export function recover(opts) {
     throw new SnapError('rollback-unfinished', `${ROLLBACK_UNFINISHED} again once the fault is gone: ${oneLine(err instanceof Error ? err.message : String(err))}`);
   }
   // The report is read from the quarantine directory BEFORE the marker goes (8B N12): a kill after the finalize and before the throw
-  // loses only this sentence; the files stay in `coordination-restore.foreign/<id>/`, which README names, and nothing else is lost.
+  // loses only this sentence; the files stay in `coordination-restore.foreign/<id>/`, which the manual names, and nothing else is lost.
   const q = quarantineReport(fs, ccrcDir, marker.id);
   finalizeRestore(fs, ccrcDir);
   if (q !== '') throw new SnapError('rollback-quarantined', q);
