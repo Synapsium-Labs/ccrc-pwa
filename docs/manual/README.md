@@ -4153,7 +4153,11 @@ project's row: its Linear owner proposes a map, which waits on Waiting on you, n
 and **Put back** restores every issue that moved and has not changed since. Issues filed straight into Linear are routed
 to the team's owner. **File a ticket for work that has none**, in the same section, is on by default, with a per-project
 Default, On or Off: work outside a programme (a PR landed with no run, or from a session in no programme) gets a
-ticket, a programme's runs ride their epic's, and a project with no team key never gets one.
+ticket, a programme's runs ride their epic's, and a project with no team key never gets one. A run that works an issue
+already in its plan names that issue's identifier when it opens, and files no new ticket. **Mark the Linear issue Done
+when its ticket is done**, on each project's Project linking row, is on by default. Turn it off for a project whose own
+automation moves its issues on merge and release: a done ticket then sends its issue no state, and the drift pass puts
+none back.
 
 ### Commenting on a document section
 

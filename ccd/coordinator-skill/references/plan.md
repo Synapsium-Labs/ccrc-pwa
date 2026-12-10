@@ -358,6 +358,16 @@ refused `ticket-required` while the epic it opens into has an open ticket with n
 lists the run's wave: with a live epic that lists no waves that is also `ticket-required` (phased or not), and naming a
 ticket of an epic that lists no waves answers it; where every live epic lists waves it is `wave-epic-mismatch`, above.
 
+**A run on an existing Linear issue names that issue.** A run that names no ticket gets a new one (`run-<run id>`), which
+files a new Linear issue. For a run that works an issue that already exists, take the issue into the plan first (`plan
+triage` with `hand`, or `plan take`, below), then open with `"ticket":"<identifier>"`, such as `"ticket":"AAA-12"` in any
+letter case: the run attaches to the ticket bound to that issue, and nothing new is filed. A plan key that equals the
+text is read first.
+
+**A project on a ticket route.** When a project's own automation moves its Linear issues on merge and release, the
+operator turns off "Mark the Linear issue Done when its ticket is done" on its Project linking row. Then a ticket that is
+done sends its issue no state, and ccrc never puts a state back that the project set.
+
 **Record a slip as a carry.** A ticket the programme moves to a later phase is carried, so the card says it slipped. A
 carry needs the ticket to be the earlier phase's own work, which it is when that phase holds the ticket, or its whole epic.
 
