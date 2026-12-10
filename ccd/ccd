@@ -40723,8 +40723,9 @@ _ws_leaf_checkouts() {   # leaf [alias accepted] -> 0 when no checkout in it is 
   # nothing stands at that spelling. Every other caller passes neither, and
   # nothing it is answered changes.
   # THE OPAQUE READ (the collector's alone, temp-root cleanup spec §4.1): with
-  # `_WS_WALK_OPAQUE` set, a directory this uid owns and cannot read or search
-  # is pruned, unread and unchanged, so nothing under it is examined. The
+  # `_WS_WALK_OPAQUE` set, a directory this uid owns and cannot SEARCH is
+  # pruned, unread and unchanged, so nothing under it is examined (one it can
+  # search but not list is not: a name under it stays reachable, D-TBD-trc-opaque-search). The
   # removal helper unlocks such directories and asks again with full sight
   # before anything is removed (its UNLOCK says why that is safe).
   local lp outf errf err rc f why='' n=0 deadline alias="${2-}" accepted="${3-}"
@@ -40741,7 +40742,7 @@ _ws_leaf_checkouts() {   # leaf [alias accepted] -> 0 when no checkout in it is 
   lp="$_WS_PHYS"
   outf=$(_plat_mktemp) || { _WS_CHECKOUTS_WHY="could not make a scratch file to walk $lp for checkouts"; return 2; }
   errf=$(_plat_mktemp) || { rm -f "$outf"; _WS_CHECKOUTS_WHY="could not make a scratch file to walk $lp for checkouts"; return 2; }
-  [[ -z "${_WS_WALK_OPAQUE-}" ]] || opq=(-type d -user "$(id -u)" ! -perm -u=rx -prune -o)
+  [[ -z "${_WS_WALK_OPAQUE-}" ]] || opq=(-type d -user "$(id -u)" ! -perm -u=x -prune -o)
   _plat_timeout "$REAP_SCAN_SECONDS" find -P "$lp" -xdev -mindepth 1 ${opq[@]+"${opq[@]}"} -name .git -print0 >"$outf" 2>"$errf"; rc=$?
   err=$(cat "$errf" 2>/dev/null); rm -f "$errf"
   if (( rc == 124 )); then
@@ -40951,12 +40952,14 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
   #   caller has proven the leaf no live session's before calling (the tail
   #   after its kill and its users probe; the collector after its move into a
   #   slot and its re-prove, under the lock), and owner bits lose no content. The
-  #   collector's audit changed no mode: it read these directories as opaque
-  #   (`_WS_WALK_OPAQUE`), its token binds their own ctimes and the entry count
-  #   (a chmod or an entry made or removed in one is another token), and the
-  #   holder probe answers for an open file inside. So this chmod, which stamps
-  #   ctime, runs after every token compare, and what the opaque read could not
-  #   see is asked here.
+  #   collector's audit changed no mode: it read the ones it cannot SEARCH as
+  #   opaque (`_WS_WALK_OPAQUE`; one it can search but not list stayed
+  #   unmeasured there). Nothing under an unsearchable one is reachable by a
+  #   path, so a writer there holds a cwd or an fd, which the holder probe
+  #   answers for; its token binds their own ctimes and the entry count (a
+  #   chmod or an entry made or removed in one is another token). So this
+  #   chmod, which stamps ctime, runs after every token compare, and what the
+  #   opaque read could not see is asked here.
   # - THE COLLECTOR'S ALIAS (spec §5.10): `alias` and `accepted`, passed by the
   #   collector alone, with the witness's dev:ino, for a leaf in a quarantine
   #   slot (`<slot>/leaf`), and handed to the checkout question unchanged
@@ -43635,9 +43638,11 @@ _ws_collect_idle() {   # leaf -> 0 with _WS_IDLE_NEWEST_NS = the newest CTIME un
   # points at — is refused unwalked. It never crosses a file system. No pass
   # before it makes anything readable, so an unreadable entry is unmeasured,
   # said in its own word, and never normalised here; with `_WS_WALK_OPAQUE` set
-  # (the collector's eval), a directory this uid owns and cannot read or search
-  # is opaque instead: its own entry and ctime count, nothing under it is
-  # walked (`_ws_leaf_remove`'s UNLOCK says why that is safe). It writes nothing inside
+  # (the collector's eval), a directory this uid owns and cannot SEARCH is
+  # opaque instead: its own entry and ctime count, nothing under it is walked
+  # (`_ws_leaf_remove`'s UNLOCK says why that is safe). One it can search but
+  # not list stays unreadable: a write by name under it stamps no ctime the
+  # walk could see (D-TBD-trc-opaque-search). It writes nothing inside
   # the leaf UNLESS `$TMPDIR` is at or under it: its one write is the stderr
   # scratch file `_plat_mktemp` makes in `$TMPDIR` before `find` starts, so the
   # walk then counts that file with a ctime of now and the leaf reads busy —
@@ -43656,7 +43661,7 @@ _ws_collect_idle() {   # leaf -> 0 with _WS_IDLE_NEWEST_NS = the newest CTIME un
   [[ -d "$leaf" && ! -L "$leaf" ]] \
     || { _WS_IDLE_WHY=walk-failed; _WS_IDLE_DETAIL="$leaf is not a real directory, so it was not walked"; return 2; }
   errf=$(_plat_mktemp) || { _WS_IDLE_WHY=walk-failed; _WS_IDLE_DETAIL="could not make a scratch file to walk $leaf"; return 2; }
-  [[ -z "${_WS_WALK_OPAQUE-}" ]] || opq=(-type d -user "$(id -u)" ! -perm -u=rx -prune -printf '%C@\n' -o)
+  [[ -z "${_WS_WALK_OPAQUE-}" ]] || opq=(-type d -user "$(id -u)" ! -perm -u=x -prune -printf '%C@\n' -o)
   res=$(LC_ALL=C _plat_timeout "$WS_COLLECT_IDLE_SCAN_S" find -P "$leaf" -xdev ${opq[@]+"${opq[@]}"} -printf '%C@\n' 2>"$errf" \
         | LC_ALL=C awk -v cap="$WS_COLLECT_IDLE_CAP" '
             { if (++n > cap) { over = 1; exit }
