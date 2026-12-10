@@ -1,5 +1,5 @@
 // The `sized` settings layer (effortless install wave 2, plan step 4): `_ccrc_knob` reads `~/.ccrc/sized.env` BELOW
-// `ccrc.env`, for the nine keys of `SIZED_KEYS` alone, and says `sized` when that file answered. The order is the
+// `ccrc.env`, for the eleven keys of `SIZED_KEYS` alone, and says `sized` when that file answered. The order is the
 // environment (outside `file` mode), then `ccrc.env`, then `sized.env`, then the default. The same cases are run against
 // ccd/ccrc and against the generated library (`ccd/lib/ccrc-settings.sh`) sourced alone, as `ccd-cap-scopes` sources it.
 // Every case is a fixture HOME; nothing here reaches the live HOME.
@@ -132,6 +132,38 @@ describe.each(READERS)('the sized layer, read through %s', (_name, reader) => {
     const [rc, v, from, why] = ask(home, knob(PANE, '12G')).split('|');
     expect([rc, v, from]).toEqual(['1', '', '']);
     expect(why).toContain('~/.ccrc/sized.env');
+  });
+});
+
+// The test slice's two sized keys, read by `_test_knobs` (ccd/ccrc alone: the generated library does not define it).
+describe.each([
+  ['CCRC_TEST_SLICE_MEMORY_MAX', '6G', '21G', '12G', '9G'],
+  ['CCRC_TEST_SLICE_CPU_QUOTA', '400%', '1400%', '800%', '900%'],
+])('the test slice key %s, read by _test_knobs', (key, def, sizedV, pin, envV) => {
+  /** The key's own line of `_test_knobs`, split on the unit separator. */
+  const line = (home: string, extra: NodeJS.ProcessEnv = {}): string[] => {
+    const r = sourced(CCRC, home, '_test_knobs', extra);
+    expect(r.code).toBe(0);
+    const mine = r.out.split('\n').find((l) => l.startsWith(`${key}\x1f`));
+    expect(mine, `a ${key} line in _test_knobs`).toBeDefined();
+    return mine!.split('\x1f');
+  };
+
+  it('named only in sized.env: the sized value, from sized', () => {
+    expect(line(box(null, `${key}=${sizedV}\n`))).toEqual([key, def, sizedV, 'sized']);
+  });
+
+  it('pinned in ccrc.env while sized.env names another value: the pin, from file', () => {
+    expect(line(box(`${key}=${pin}\n`, `${key}=${sizedV}\n`))).toEqual([key, def, pin, 'file']);
+  });
+
+  it('named in neither file: the default (a box never sized keeps it)', () => {
+    expect(line(box(null, null))).toEqual([key, def, def, 'default']);
+  });
+
+  it('the environment does not win in file mode: the file layers still decide', () => {
+    expect(line(box(null, `${key}=${sizedV}\n`), { [key]: envV })).toEqual([key, def, sizedV, 'sized']);
+    expect(line(box(`${key}=${pin}\n`, `${key}=${sizedV}\n`), { [key]: envV })).toEqual([key, def, pin, 'file']);
   });
 });
 

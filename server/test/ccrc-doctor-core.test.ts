@@ -1762,15 +1762,22 @@ const SIZING_KEYS = SIZED_KEYS as readonly string[];
 const SIZING_DEFAULTS: Record<string, string> = {
   CCRC_SESSION_SLICE_MEMORY_MAX: '24G', CCRC_SESSION_SLICE_SWAP_MAX: '6G', CCRC_PANE_SCOPE_MEMORY_HIGH: '8G',
   CCRC_PANE_SCOPE_MEMORY_MAX: '12G', CCRC_PANE_SCOPE_SWAP_MAX: '2G', CCRC_TEST_HEAVY_SLOTS: '2',
+  CCRC_TEST_SLICE_MEMORY_MAX: '6G', CCRC_TEST_SLICE_CPU_QUOTA: '400%',
   CCRC_GRAPH_MAX_WORKERS: '4', CCRC_GRAPH_BUDGET: '4', CCRC_SWEEP_BATCH: '5',
 };
-/** Six of the nine differ from the built-in defaults; the three pane keys equal them. */
+/** Eight of the eleven differ from the built-in defaults; the three pane keys equal them. */
 const SIZING_DERIVED: Record<string, string> = {
   CCRC_SESSION_SLICE_MEMORY_MAX: '109G', CCRC_SESSION_SLICE_SWAP_MAX: '16G', CCRC_PANE_SCOPE_MEMORY_HIGH: '8G',
   CCRC_PANE_SCOPE_MEMORY_MAX: '12G', CCRC_PANE_SCOPE_SWAP_MAX: '2G', CCRC_TEST_HEAVY_SLOTS: '1',
+  CCRC_TEST_SLICE_MEMORY_MAX: '21G', CCRC_TEST_SLICE_CPU_QUOTA: '1400%',
   CCRC_GRAPH_MAX_WORKERS: '3', CCRC_GRAPH_BUDGET: '3', CCRC_SWEEP_BATCH: '4',
 };
-const MEMORY_KEYS = SIZING_KEYS.slice(0, 5);
+/** The seven keys with a cgroup behind them (the five memory keys and the test slice's two limits): macOS has none. */
+const CGROUP_KEYS = [
+  'CCRC_SESSION_SLICE_MEMORY_MAX', 'CCRC_SESSION_SLICE_SWAP_MAX', 'CCRC_PANE_SCOPE_MEMORY_HIGH',
+  'CCRC_PANE_SCOPE_MEMORY_MAX', 'CCRC_PANE_SCOPE_SWAP_MAX', 'CCRC_TEST_SLICE_MEMORY_MAX', 'CCRC_TEST_SLICE_CPU_QUOTA',
+];
+const COUNT_KEYS = SIZING_KEYS.filter((k) => !CGROUP_KEYS.includes(k));
 const termOf = (k: string): string => `the fixture's reason for ${k}`;
 /** The text `sizing-op.mjs derive` prints (the decider's `sizedEnvText` shape): a header, a machine line, then a term line and a value line per key. */
 function deriveText(values: Record<string, string>, keys: readonly string[] = SIZING_KEYS): string {
@@ -1814,19 +1821,19 @@ describe('ccrc doctor: sizing', () => {
     const home = healthy('ccrc-doctor-sizing-sized-');
     plantSized(home, deriveText(SIZING_DERIVED));
     const r = sizingCheck(home);
-    expect(r.verdict).toBe('PASS sizing: sized (9 values from sized.env)');
+    expect(r.verdict).toBe('PASS sizing: sized (11 values from sized.env)');
     expect(r.code).toBe(0);
     expect(r.notes).toEqual(SIZING_KEYS.map((k) => valueLine(k, SIZING_DERIVED[k]!, 'sized', termOf(k))));
   });
 
-  it('a ccrc.env pin beats one sized key: the count is 8 and that line says pinned in ccrc.env', () => {
+  it('a ccrc.env pin beats one sized key: the count is 10 and that line says pinned in ccrc.env', () => {
     const home = healthy('ccrc-doctor-sizing-pinned-');
     plantSized(home, deriveText(SIZING_DERIVED));
     appendFileSync(join(home, '.ccrc', 'ccrc.env'), 'CCRC_TEST_HEAVY_SLOTS=6\n');
     const r = sizingCheck(home);
-    expect(r.verdict).toBe('PASS sizing: sized (8 values from sized.env)');
+    expect(r.verdict).toBe('PASS sizing: sized (10 values from sized.env)');
     expect(r.notes).toContain(valueLine('CCRC_TEST_HEAVY_SLOTS', '6', 'file', 'pinned in ccrc.env'));
-    expect(r.notes.filter((l) => l.includes(' from sized: '))).toHaveLength(8);
+    expect(r.notes.filter((l) => l.includes(' from sized: '))).toHaveLength(10);
   });
 
   it('not sized: counts the keys sizing would change, with a would change line each, in key order', () => {
@@ -1834,14 +1841,14 @@ describe('ccrc doctor: sizing', () => {
     const node = planDeriveNode(home, deriveText(SIZING_DERIVED));
     const r = sizingCheck(home, 'linux', { CCRC_NODE: node });
     // The plan's words, restored by wave 3 once its verb exists (review 5152 F1).
-    expect(r.verdict).toMatch(/^PASS sizing: not sized: 6 values would change; run (ccrc|overlord) sizing apply$/);
+    expect(r.verdict).toMatch(/^PASS sizing: not sized: 8 values would change; run (ccrc|overlord) sizing apply$/);
     expect(r.out).not.toContain('re-run');
     expect(r.code).toBe(0);
     const changed = SIZING_KEYS.filter((k) => SIZING_DERIVED[k] !== SIZING_DEFAULTS[k]);
-    expect(changed).toHaveLength(6);
+    expect(changed).toHaveLength(8);
     expect(r.notes.filter((l) => l.startsWith('  would change: '))).toEqual(
       changed.map((k) => `  would change: ${k} ${SIZING_DEFAULTS[k]!} -> ${SIZING_DERIVED[k]!}: ${termOf(k)}`));
-    // Nine value lines, every one `built-in default`: a key whose derived value equals its built-in (the three pane keys here)
+    // Eleven value lines, every one `built-in default`: a key whose derived value equals its built-in (the three pane keys here)
     // is still the built-in's, never attributed to the machine (M1).
     const values = r.notes.filter((l) => l.startsWith('  value: '));
     expect(SIZING_KEYS.filter((k) => SIZING_DERIVED[k] === SIZING_DEFAULTS[k])).toHaveLength(3);
@@ -1865,7 +1872,7 @@ describe('ccrc doctor: sizing', () => {
     appendFileSync(join(home, '.ccrc', 'ccrc.env'), 'CCRC_SWEEP_BATCH=9\n');
     const node = planDeriveNode(home, deriveText(SIZING_DERIVED));
     const r = sizingCheck(home, 'linux', { CCRC_NODE: node });
-    expect(r.verdict).toMatch(/^PASS sizing: not sized: 5 values would change; run (ccrc|overlord) sizing apply$/);
+    expect(r.verdict).toMatch(/^PASS sizing: not sized: 7 values would change; run (ccrc|overlord) sizing apply$/);
     expect(r.notes.join('\n')).not.toContain('would change: CCRC_SWEEP_BATCH');
     expect(r.notes).toContain(valueLine('CCRC_SWEEP_BATCH', '9', 'file', 'pinned in ccrc.env'));
   });
@@ -1955,9 +1962,10 @@ describe('ccrc doctor: sizing', () => {
     expect(r.code).toBe(3);
   });
 
-  it('macOS lists the four counts only: five memory keys have no cgroup there', () => {
+  it('macOS lists the four counts only: seven keys have no cgroup there', () => {
     const home = healthy('ccrc-doctor-sizing-darwin-');
-    const counts = SIZING_KEYS.slice(5);
+    const counts = COUNT_KEYS;
+    expect(counts).toHaveLength(4);
     plantSized(home, deriveText(SIZING_DERIVED, counts));
     const sized = sizingCheck(home, 'darwin');
     expect(sized.verdict).toBe('PASS sizing: sized (4 values from sized.env)');
@@ -1966,7 +1974,7 @@ describe('ccrc doctor: sizing', () => {
     const node = planDeriveNode(home2, deriveText(SIZING_DERIVED, counts));
     const plain = sizingCheck(home2, 'darwin', { CCRC_NODE: node });
     expect(plain.verdict).toMatch(/^PASS sizing: not sized: 4 values would change; run (ccrc|overlord) sizing apply$/);
-    for (const k of MEMORY_KEYS) expect(plain.out).not.toContain(k);
+    for (const k of CGROUP_KEYS) { expect(plain.out).not.toContain(k); expect(sized.out).not.toContain(k); }
   });
 
   it('a full doctor run on the healthy box: one sizing verdict, indented notes after it, exit 0', () => {
@@ -1984,11 +1992,11 @@ describe('ccrc doctor: sizing', () => {
 
   it('the built-in defaults doctor holds are the literals each reader passes to _ccrc_knob', () => {
     const readers = `${readFileSync(CCRC_SRC, 'utf8')}\n${readFileSync(join(REPO, 'ccd', 'ccd-cap-scopes'), 'utf8')}`;
-    // The doctor's own nine reads: the body of `_dr_sizing_reads`, each `_ccrc_knob <KEY> <default> file` by its literal name.
+    // The doctor's own eleven reads: the body of `_dr_sizing_reads`, each `_ccrc_knob <KEY> <default> file` by its literal name.
     const src = readFileSync(CHECKS_SRC, 'utf8');
     const body = /^_dr_sizing_reads\(\) \{\n([\s\S]*?)^\}/m.exec(src)?.[1] ?? '';
     const rows = [...body.matchAll(/_ccrc_knob (CCRC_[A-Z0-9_]+) (\S+) file; _dr_sizing_got \1 \2 \$\?/g)].map((m) => [m[1]!, m[2]!] as const);
-    expect(rows.map(([k]) => k), 'the nine keys in SIZED_KEYS order').toEqual([...SIZING_KEYS]);
+    expect(rows.map(([k]) => k), 'the eleven keys in SIZED_KEYS order').toEqual([...SIZING_KEYS]);
     for (const [k, d] of rows) {
       const reads = [...readers.matchAll(new RegExp(`_ccrc_knob ${k} ([^\\s;]+)`, 'g'))].map((m) => m[1]);
       expect(reads.length, `a reader of ${k}`).toBeGreaterThan(0);
