@@ -2,8 +2,8 @@
 // from the machine's memory, cores and swap. `shared/sizing.mjs` is L0 (imports nothing), `deploy/sizing-op.mjs`
 // measures the machine and prints or writes the answer.
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -457,6 +457,21 @@ describe('deploy/sizing-op.mjs', () => {
     expect(first.stdout).toBe(sizedEnvMoves('CCRC_SWEEP_BATCH=99\n', j).map((l) => `${l}\n`).join(''));
     expect(first.stdout).toContain(`CCRC_SWEEP_BATCH: from 99 to ${j.values.CCRC_SWEEP_BATCH.value}\n`);
     expect(run('write', target).stdout).toBe('');
+  });
+
+  // The op read the old file before the rename and blocked for ever on a FIFO, where it used to replace it. Run bounded,
+  // so a regression fails here instead of hanging the suite.
+  it('write onto a FIFO finishes, prints no moved-key line and leaves a regular file (sizing-4 fix round 1, F1)', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const target = path.join(dir, 'sized.env');
+    execFileSync('mkfifo', [target]);
+    const r = spawnSync(process.execPath, [OP, 'write', target], { encoding: 'utf8', timeout: 10_000 });
+    expect(r.error, 'the op must not block on the FIFO').toBeUndefined();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(lstatSync(target).isFile()).toBe(true);
+    expect(readFileSync(target, 'utf8')).toBe(run('derive').stdout);
+    expect(readdirSync(dir)).toEqual(['sized.env']);
   });
 
   // The core count is the machine's logical CPUs, as memory is the machine's memory: `availableParallelism()` honours the

@@ -6,12 +6,14 @@
 //   sizing-op.mjs write <path>      `sizedEnvText(...)` to `<path>.tmp.<pid>.<hex>` beside the target (exclusive create,
 //                                   mode 0644, fsync), then a rename; the temp file is removed on any failure. Then
 //                                   one `KEY: from <old> to <new>` line per key that moved (`sizedEnvMoves`) on stdout.
+//                                   A target that is not a regular file (a FIFO, a link) is read as no before: no
+//                                   lines, and the rename replaces it.
 //
 // Exit codes follow ccd/ccrc's table: 0 ok, 2 a usage error, 3 the machine could not be measured (a one-line
 // reason on stderr, and `write` writes nothing). The decision is `shared/sizing.mjs`'s; this file only measures
 // (memory, cores, `SwapTotal` of /proc/meminfo, 0 swap on macOS) and writes.
 import { randomBytes } from 'node:crypto';
-import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fchmodSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { availableParallelism, cpus, totalmem } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -59,9 +61,11 @@ function main(argv) {
     const s = deriveSizing(measure());
     if (s.kind !== 'measured') return fail(3, 'sizing-op: the machine could not be measured (memory, cores or swap unreadable)');
     // An exclusive create of an unpredictable name beside the target, flushed to disk, then the rename.
-    // What was there before, for the moved-key lines; absent reads as no file, and any other failure skips the lines.
-    let before = null;
-    try { before = readFileSync(target, 'utf8'); } catch (e) { before = e?.code === 'ENOENT' ? null : undefined; }
+    // What was there before, for the moved-key lines; absent reads as no file. Only a regular file is read: a FIFO would
+    // block the read and a link to a device never end it, so anything else, like any other failure, skips the lines and
+    // is left to the rename, as before the lines existed.
+    let before;
+    try { before = lstatSync(target).isFile() ? readFileSync(target, 'utf8') : undefined; } catch (e) { before = e?.code === 'ENOENT' ? null : undefined; }
     const tmp = join(dirname(target), `${basename(target)}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`);
     let fd = -1;
     try {
