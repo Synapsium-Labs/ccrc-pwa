@@ -6,7 +6,7 @@
 // - the collector's audit reads such a directory as OPAQUE (`_WS_WALK_OPAQUE`) when this uid cannot SEARCH it: its own
 //   entry and ctime count, nothing under it is walked and nothing is changed, and the removal helper asks again with full
 //   sight in the slot. One it can search but not list stays unmeasured: a writer can still reach a name under it, and a
-//   change there would never reach the opaque directory's own ctime, so the idle walk could not see it (D-TBD-trc-opaque-search).
+//   change there would never reach the opaque directory's own ctime, so the idle walk could not see it (D-9539).
 // A directory another uid owns is never unlocked and stays unmeasured, as before. FIXTURE HOME only.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -134,7 +134,7 @@ describe('the collector’s opaque read (`_WS_WALK_OPAQUE`)', () => {
   }, 60_000);
 
   it.skipIf(ROOT_USER)('a directory this uid can search but not list is not opaque: the question stays unmeasured', () => {
-    // A name under it is still reachable, so what stands there was never seen (D-TBD-trc-opaque-search).
+    // A name under it is still reachable, so what stands there was never seen (D-9539).
     const listless = path.join(leafOf(), 'listless');
     fs.mkdirSync(path.join(listless, 'inner'), { recursive: true });
     fs.chmodSync(listless, 0o300);
@@ -167,7 +167,7 @@ describe.skipIf(!LINUX)('the collector’s idle walk reads an unreadable directo
   }, 60_000);
 
   it.skipIf(ROOT_USER)('a directory this uid can search but not list is not opaque: a write under it would be unseen, so unreadable', () => {
-    // `echo > listless/inner/f` needs search alone and stamps no ctime on `listless` (D-TBD-trc-opaque-search).
+    // `echo > listless/inner/f` needs search alone and stamps no ctime on `listless` (D-9539).
     const listless = path.join(leafOf(), 'listless');
     fs.mkdirSync(path.join(listless, 'inner'), { recursive: true });
     fs.chmodSync(listless, 0o100);
