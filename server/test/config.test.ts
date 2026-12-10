@@ -417,6 +417,13 @@ describe('loadConfig', () => {
       const cut = said(() => call(`${'9'.repeat(38)}-${shaped}`));
       expect(cut).toContain(`${key}=${MASKED_VALUE} `);
       expect(cut).not.toContain('9'.repeat(38));
+      // Judged on the cut that would print: an OSC closed past the cut hides the token from the whole value's mask, and the
+      // cut leaves it open, so the token would print.
+      const osc = `zz\x1b]${shaped}${'q'.repeat(30)}\x07tail`;
+      expect(SHAPE_MASK.maskDeep(osc), 'CONTROL: the whole value\'s mask does not alter it').toBe(osc);
+      const outOsc = said(() => call(osc));
+      expect(outOsc).toContain(`${key}=${MASKED_VALUE} `);
+      expect(outOsc).not.toContain(shaped.slice(3));
       // A token that starts inside the first 40 characters and ends outside them is withheld too.
       const tail = said(() => call(`${'9'.repeat(30)}-${shaped}`));
       expect(tail).toContain(`${key}=${MASKED_VALUE} `);
