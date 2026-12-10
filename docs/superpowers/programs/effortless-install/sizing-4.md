@@ -134,6 +134,10 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
   value the slice keeps. On a box of about 35 GiB or more, a keep also leaves the kept session cap and the derived test
   cap summing past the machine's memory less its reserve, by up to the test cap (109G and 21G against 109G on the large
   box), until the next update or `sizing apply` (fix round 1, S1).
+- **A drop-in left as it stands holds everything it carries** (C1). While its `MemoryMax=` is one the renderer refuses,
+  including one below the renderer's floor (`0`, `512M`, a bare number), an update renders nothing there: a swap pin in
+  `ccrc.env` and any change to the shipped template wait too, though the WARN names only the memory key. Fixing or
+  removing the drop-in, or pinning the memory key, ends it (found by this round's own review pass).
 - **Carried from review 5660, minors, one line each:**
   - C4: a moved-key line prints while a keep holds the drop-in, and for a key `ccrc.env` pins, since `sizedEnvMoves`
     compares `sized.env` alone; words only, no `ccd/ccrc` line for it.

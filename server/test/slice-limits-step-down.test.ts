@@ -165,15 +165,15 @@ describeLinux('the session slice steps down on update only when its use fits (F1
   }
 
   // Fix round 1, F2: the one call `_slice_use` makes is bounded at 10 s (`_plat_timeout 10`), so a user manager that does
-  // not answer holds an update for 10 s, not for ever. The stub never answers; the driver runs bounded at 18 s, so a
-  // regression fails here instead of hanging the suite.
+  // not answer holds an update for 10 s, not for ever. The stub never answers; the driver runs bounded at the 10 s plus a
+  // scaled 8 s, so a regression fails here instead of hanging the suite. The 10 s is ccd/ccrc's own and is not scaled.
   it('a systemctl that never answers is cut off at 10 s: the use is unmeasured, and the drop-in keeps 109G', () => {
     const home = box({ installed: '109G', sized: '88G', slow: true, stat: stat(GiB) });
     const t0 = Date.now();
-    const r = render(home, 18_000);
+    const r = render(home, 10_000 + scaled(8_000));
     const took = Date.now() - t0;
     expect(r.code, `the driver ran ${took} ms and was ended by its bound: ${r.stderr}`).toBe(0);
-    expect(took).toBeLessThan(16_000);
+    expect(took).toBeLessThan(10_000 + scaled(6_000));
     expect(calls(home)).toEqual([SHOW_ARGV]);
     expect(memoryMax(r)).toBe('109G');
     expect(r.stderr).toMatch(/systemctl --user show .* did not answer/);
