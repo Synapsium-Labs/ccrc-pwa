@@ -20,12 +20,15 @@ export function planFactsOf(plan: PlanStorePort, coord: CoordStore, slug: string
     epics: stored.epics,
     ticket: (key) => {
       // D-9538: a run names an existing ticket by its plan key, or by the identifier of the Linear issue bound to it, in any
-      // letter case (`AAA-12`). The key wins: an identifier is read only when no ticket has that key.
-      const ref = key.toUpperCase();
-      const bound = stored.epics.some((e) => e.tickets.some((x) => x.key === key)) ? undefined
-        : plan.bindingsOf(slug).find((b) => b.localKind === 'ticket' && b.identifier !== null && b.identifier.toUpperCase() === ref);
+      // letter case (`AAA-12`), padding trimmed. The key wins: an identifier is read only when no ticket has that key. A retired
+      // binding names no ticket, and a bound one is taken before a pending or failed one.
+      const k = key.trim();
+      const ref = k.toUpperCase();
+      const hits = stored.epics.some((e) => e.tickets.some((x) => x.key === k)) ? []
+        : plan.bindingsOf(slug).filter((b) => b.localKind === 'ticket' && b.state !== 'retired' && b.identifier !== null && b.identifier.toUpperCase() === ref);
+      const bound = hits.find((b) => b.state === 'bound') ?? hits[0];
       for (const e of stored.epics) {
-        const t = e.tickets.find((x) => (bound === undefined ? x.key === key : x.id === bound.localId));
+        const t = e.tickets.find((x) => (bound === undefined ? x.key === k : x.id === bound.localId));
         if (t === undefined) continue;
         let runId = t.runId;
         if (runId !== null) {

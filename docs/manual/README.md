@@ -4156,8 +4156,8 @@ Default, On or Off: work outside a programme (a PR landed with no run, or from a
 ticket, a programme's runs ride their epic's, and a project with no team key never gets one. A run that works an issue
 already in its plan names that issue's identifier when it opens, and files no new ticket. **Mark the Linear issue Done
 when its ticket is done**, on each project's Project linking row, is on by default. Turn it off for a project whose own
-automation moves its issues on merge and release: a done ticket then sends its issue no state, and the drift pass puts
-none back.
+automation moves its issues on merge and release: a done ticket then sends its issue no state, a migration's finished
+close only comments, and the drift pass puts none back.
 
 ### Commenting on a document section
 

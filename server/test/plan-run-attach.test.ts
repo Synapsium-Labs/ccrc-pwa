@@ -153,6 +153,40 @@ describe('runs attach to tickets (D-8181)', () => {
     expect(ticketsOf(w).map((t) => t.key)).toEqual(['t1']);
   });
 
+  it('D-9538: a retired binding of the identifier names no ticket, and a bound one is taken before a failed one, whatever their ids', async () => {
+    const w = await world();
+    await declare(w, { home: 'project-a', epics: [epic('e1', [1], { tickets: [{ key: 't1', kind: 'work', title: 'A' }, { key: 't2', kind: 'work', title: 'B' }] })] });
+    const [t1, t2] = ['t1', 't2'].map((k) => ticketsOf(w).find((t) => t.key === k)!);
+    const ins = w.coord.db.prepare("INSERT INTO linear_bindings (id, localKind, localId, workspaceId, teamKey, linearId, identifier, state) VALUES (?, 'ticket', ?, 'ws-a', 'AAA', 'lin-12', 'AAA-12', ?)");
+    ins.run(10, t1!.id, 'retired');
+    expect(refused(await open(w, { ...OPEN, ticket: 'AAA-12' }))).toEqual([409, 'ticket-unavailable']);
+    w.coord.db.prepare("INSERT INTO linear_bindings (id, localKind, localId, workspaceId, teamKey, linearId, identifier, state) VALUES (5, 'ticket', ?, 'ws-b', 'AAA', 'lin-12', 'AAA-12', 'failed')").run(t1!.id);
+    ins.run(20, t2!.id, 'bound');
+    const res = await open(w, { ...OPEN, ticket: ' aaa-12 ' });
+    expect(res.statusCode, res.body).toBe(200);
+    const id = (res.json() as { id: number }).id;
+    expect(ticketsOf(w).map((t) => [t.key, t.runId])).toEqual([['t1', null], ['t2', id]]);
+  });
+
+  it("D-9538: a plan key wins over another ticket's Linear identifier", async () => {
+    const w = await world();
+    await declare(w, { home: 'project-a', epics: [epic('e1', [1], { tickets: [{ key: 'aaa-12', kind: 'work', title: 'A' }, { key: 't2', kind: 'work', title: 'B' }] })] });
+    const t2 = ticketsOf(w).find((t) => t.key === 't2')!;
+    w.coord.db.prepare("INSERT INTO linear_bindings (localKind, localId, workspaceId, teamKey, linearId, identifier, state) VALUES ('ticket', ?, 'ws-a', 'AAA', 'lin-12', 'AAA-12', 'bound')").run(t2.id);
+    const res = await open(w, { ...OPEN, ticket: 'aaa-12' });
+    expect(res.statusCode, res.body).toBe(200);
+    const id = (res.json() as { id: number }).id;
+    expect(ticketsOf(w).map((t) => [t.key, t.runId])).toEqual([['aaa-12', id], ['t2', null]]);
+  });
+
+  it('D-9538: an unknown identifier at a wave no epic lists is ticket-unavailable, not wave-epic-mismatch', async () => {
+    const w = await world();
+    await declare(w, { home: 'project-a', epics: [epic('e1', [1], { tickets: [{ key: 't1', kind: 'work', title: 'T' }] })] });
+    const res = await open(w, { ...OPEN, wave: 5, ticket: 'AAA-99' });
+    expect(refused(res)).toEqual([409, 'ticket-unavailable']);
+    expect((res.json() as { detail?: string }).detail).toMatch(/plan take/);
+  });
+
   it('the reserved linear-sync programme is reserved-programme', async () => {
     const w = await world();
     expect(refused(await open(w, { ...OPEN, program: 'linear-sync' }))).toEqual([409, 'reserved-programme']);

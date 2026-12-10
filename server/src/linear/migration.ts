@@ -726,7 +726,7 @@ export class LinearMigration {
           if (seen === 'unread') return 'unread' as const;
           if (seen === 'gone' || !snapshotHolds(was, seen)) return 'changed' as const;
           if (this.heldIdentifier(m, e.identifier)) return 'taken' as const;   // review 2998 F1: no move row for a held issue
-          return plan.insertMove({ migrationId: m.id, subject: `issue:${e.issue}`, kind: 'issue', linearId: e.issue, identifier: e.identifier, before: seen, after: this.closeAfter(e) });
+          return plan.insertMove({ migrationId: m.id, subject: `issue:${e.issue}`, kind: 'issue', linearId: e.issue, identifier: e.identifier, before: seen, after: this.closeAfter(m, e) });
         });
         if (out === 'unread') { this.saveReport(m, report, lists, now); return; }
         if (out === 'taken') { taken.add(e.identifier); continue; }
@@ -1125,8 +1125,12 @@ export class LinearMigration {
     });
   }
 
-  /** What closing an issue writes (§10.4): its state type, and its comment and relation. */
-  private closeAfter(e: MapEntry): Record<string, unknown> {
+  /** What closing an issue writes (§10.4): its state type, and its comment and relation. D-9537: a finished issue of a project
+   *  whose done-ticket word is `leave` keeps its state (`stateLeft`): its comment is the close, decided once, on the row. */
+  private closeAfter(m: MigrationRow, e: MapEntry): Record<string, unknown> {
+    if (e.class === 'finished' && m.project !== null && this.deps.plan.hierarchySettingsOf(m.project).ticketDone === 'leave') {
+      return { expect: {}, close: e.class, stateLeft: true };
+    }
     const state = e.class === 'finished' ? 'completed' : 'canceled';
     return { expect: { state }, close: e.class };
   }
@@ -1142,9 +1146,10 @@ export class LinearMigration {
   ): Promise<void> {
     const { plan, coord } = this.deps;
     const state = String((row.after['expect'] as Record<string, unknown> | undefined)?.['state'] ?? 'canceled');
+    const stateLeft = row.after['stateLeft'] === true;
     const status = statusOfType(entries, 'issue', state, m.teamKey);
     // No directory state to send: the close holds with its reason and sends nothing (D-9222), never silently.
-    if (status === null) { this.turn.why.set(e.identifier, 'no-state'); return; }
+    if (status === null && !stateLeft) { this.turn.why.set(e.identifier, 'no-state'); return; }
     const base = { pass: 'migration', lane: 'migration', slot: slot.ref, workspaceId: m.workspaceId, teamKey: m.teamKey, target: e.identifier } as const;
     // A live binding that comes to hold the issue ends the close before the next write: it goes to `taken`, its row stays unapplied
     // (review 2998 F1). The one window left is a binding made while a single write is already in flight.
@@ -1209,6 +1214,7 @@ export class LinearMigration {
         if (budget.stopped) return;
       }
       if (heldNow()) return;
+      if (stateLeft || status === null) { stampClosed(); return; }   // `status` is null only when the state is left
       const n = num(after['stateSends']);
       if (n >= MIGRATION_SEND_BUDGET) { this.turn.why.set(e.identifier, 'write-uncertain'); return; }
       // Review fix round 1, F2: no state goes before a 429's retry time, also after a restart (the in-process rest is lost with it).

@@ -20,12 +20,19 @@ Two operator rulings of 2026-12-10, relayed by the Manager.
   Project linking row draws a toggle, "Mark the Linear issue Done when its ticket is done", only when the answer carries the
   word. `measuredTeamRoutes` and `linear/route.ts` route calls to workspaces; they hold no workflow state, so they are not
   the home.
-- **What `leave` does.** A done ticket's issue update sends no state and asks no state read; the drift pass owns no
+- **What `leave` does.** A done ticket's issue update sends no state. Its issue is still read first (C12's read, with
+  `stateOwned: false`, so no state it reads decides the verdict): a move is still asked with the team the issue sits in
+  now, an issue already as planned writes only its fingerprint, and the identifier is refreshed. The drift pass owns no
   state for it, so a state the project's automation set is never put back; a done ticket never created is created
-  `started`. A dropped ticket and an abandoned programme still cancel.
+  `started`. A Reshape migration's `finished` close comments its evidence and sends no state (`stateLeft` on the move
+  row, decided when the row is written). A dropped ticket and an abandoned programme still cancel.
+- **Switching a project to `leave`.** Every done ticket's planned inputs change (no state), so the next pass reads each
+  done issue once; one whose fields are as planned writes only its fingerprint, and one whose title or description
+  differs is rewritten, as any update does.
 - **The one ticket lookup.** `planRunFacts.ts#planFactsOf`'s `ticket(key)` also matches the identifier of a Linear issue
-  bound to a ticket of this plan, in any letter case; a plan key equal to the text wins. A ticket the plan does not hold is
-  refused `ticket-unavailable` with a detail that says how to take an existing issue in (`plan triage` `hand`, `plan take`).
+  bound to a ticket of this plan, in any letter case, padding trimmed; a plan key equal to the text wins. A retired binding
+  names no ticket, and a bound one is taken before a pending or failed one. A ticket the plan does not hold is refused
+  `ticket-unavailable`, before the wave's epic is chosen, with a detail that says how to take an existing issue in (`plan triage` `hand`, `plan take`).
   Nothing in the open path reads Linear.
 
 ## Tasks
@@ -34,6 +41,8 @@ Two operator rulings of 2026-12-10, relayed by the Manager.
 - [x] Policy, migration 169, store, door, sync snapshot, PWA toggle; the five migration pins and rewinds.
 - [x] Red: `plan-run-attach.test.ts` (an identifier attaches, an unknown one files nothing).
 - [x] `planFactsOf` and the refusal detail; coordinator reference (`plan.md`, `api.md`) and the manual.
+- [x] Review round 1: the issue read kept under `leave`; retired bindings skipped and bound ones preferred; an unknown
+  named ticket refused before the epic; the migration's `finished` close leaves the state under `leave`.
 
 ## Deviations found
 

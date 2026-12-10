@@ -706,6 +706,18 @@ describe('review 2918 fix round 2 (D-8186)', () => {
     expect(comments(r, U(102))).toEqual([expect.stringContaining('no pull request: shipped before ccrc kept a plan')]);
   });
 
+  it("D-9537: on a project whose done-ticket word is leave, a finished close comments its evidence and sends no state", async () => {
+    const r = await migRig();
+    r.db.prepare("UPDATE project_linking SET ticketDone = 'leave' WHERE project = 'project-a'").run();
+    r.addIssue(1);
+    const was = r.issues.get(U(101))!.stateType;
+    const id = await r.applied([entry(1, 'finished', { pr: 'org-a/repo-a#12' })]);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(comments(r, U(101))).toEqual([expect.stringContaining('org-a/repo-a#12')]);
+    expect(r.opsOf('issueUpdate')).toEqual([]);
+    expect(r.issues.get(U(101))!.stateType).toBe(was);
+  });
+
   it('F5 (3): the call budget bounds a tick that the writes cap alone does not (two closes with relations are 8 calls)', async () => {
     const r = await migRig();
     for (let n = 1; n <= 4; n += 1) r.addIssue(n);

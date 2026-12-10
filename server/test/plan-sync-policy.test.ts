@@ -229,12 +229,13 @@ describe("D-9537: a project's ticketDone decides what a done ticket's issue is s
       expect(u?.kind === 'update' && u.fields).toContain('state');
     }
   });
-  it('leave: the update sends no state and asks no state read', () => {
+  it('leave: the update sends no state, and its issue read is asked with the state not owned', () => {
     const u = doneBound('leave');
     if (u?.kind !== 'update') throw new Error('no issue update');
     expect(u.input).not.toHaveProperty('stateId');
     expect(u.fields).not.toContain('state');
     expect(u.stateType).toBeUndefined();
+    expect(u.stateOwned).toBe(false);
   });
   it('leave: the drift pass owns no state of a done ticket, so a Linear state set by the project is never put back', () => {
     const d = planSyncSteps(snapBound({ tickets: [tk({ state: 'done' })], ticketDone: 'leave' }, [bind({ localKind: 'ticket', localId: 1 })]));
@@ -362,6 +363,16 @@ describe('final-review rulings: the pure verdicts (D-8182)', () => {
   ];
   it.each(READS)('issueReadVerdict: $name', (row) => {
     expect(issueReadVerdict({ ...issue, ...row.over }, step)).toBe(row.verdict);
+  });
+  // D-9537: a done ticket on a `leave` project owns no state, so whatever state the issue reads never decides the verdict.
+  const LEAVE_READS: { name: string; over: Record<string, unknown>; verdict: 'same' | 'state-held' | 'send' }[] = [
+    { name: 'any state, everything else planned', over: { stateType: 'completed' }, verdict: 'same' },
+    { name: 'any state, the title differs', over: { stateType: 'unstarted', title: 'Edited' }, verdict: 'state-held' },
+    { name: 'any state, another team (a move)', over: { stateType: 'completed', teamKey: 'CCC' }, verdict: 'send' },
+  ];
+  it.each(LEAVE_READS)('issueReadVerdict, the state not owned: $name', (row) => {
+    const { stateType: _s, ...rest } = step;
+    expect(issueReadVerdict({ ...issue, ...row.over }, { ...rest, stateOwned: false })).toBe(row.verdict);
   });
 
   const failed = (o: Partial<BindingRow> = {}): BindingRow => bind({ localKind: 'epic', localId: 1, state: 'failed', failedAt: 1_000, failedInputs: 'in-1', ...o });
