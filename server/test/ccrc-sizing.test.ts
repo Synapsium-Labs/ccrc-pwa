@@ -157,7 +157,7 @@ describeLinux('an installed box is unchanged by an update until its operator app
     return { home, node: fakeMachineNode(home) };
   }
 
-  it('a never-sized box keeps 6G and 400% after an update, both from the default, though the machine would derive more', () => {
+  it('a never-sized box keeps 6G and 400% after an update, both from the default, on a machine that would derive more', () => {
     const { home, node } = updatable('ccrc-sizing-update-testslice-');
     const r = runUpdate(home, [], { CCRC_NODE: node });
     expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);

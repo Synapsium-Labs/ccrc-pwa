@@ -82,7 +82,7 @@ export function settingsLibText(ccrcText) {
     // D-8166: the test box overlay's path and the sixteen keys that read it, so the sweeps read the overlay as ccrc does.
     oneLine(lines, /^CCRC_TESTBOX_OVERLAY_FILE=/, 'CCRC_TESTBOX_OVERLAY_FILE='),
     oneLine(lines, /^TB_OVERLAY_KEYS=\(/, 'TB_OVERLAY_KEYS=('),
-    // Effortless install wave 2: the sized layer's path and the nine keys that read it, so the sweeps read sized.env as ccrc does.
+    // Effortless install wave 2: the sized layer's path and the keys that read it (eleven since wave 12), so the sweeps read sized.env as ccrc does.
     oneLine(lines, /^CCRC_SIZED_FILE=/, 'CCRC_SIZED_FILE='),
     oneLine(lines, /^SIZED_KEYS=\(/, 'SIZED_KEYS=('),
     '',

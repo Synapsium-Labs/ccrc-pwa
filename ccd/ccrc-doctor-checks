@@ -13213,8 +13213,9 @@ _check_second-names() {
 # never sized has nothing wrong, so this is no WARN). A key pinned in ccrc.env is not counted as a change: sizing
 # writes sized.env, which ccrc.env beats. A refusal that does not name sized.env is the `box-settings` check's, so it SKIPs
 # here with its words. The notes follow the verdict (and its remedy), one `  value:` line per key and, when not sized, one
-# `  would change:` line per key that would, each through `_dr_note`; on macOS the five memory keys and the test slice's two limits are left out (no
-# cgroups there). The derive text is read line by line (`# term <KEY> <words>`, then `<KEY>=<value>`), never as JSON.
+# `  would change:` line per key that would, each through `_dr_note`; on macOS the seven cgroup keys (the five memory keys
+# and the test slice's two limits) are left out (no cgroups there). The derive text is read line by line
+# (`# term <KEY> <words>`, then `<KEY>=<value>`), never as JSON.
 # These functions sit just before the model-advance checks, whose functions are pinned as the last five in this file.
 # <KEY> <default> <_ccrc_knob's rc> -> records one key's reading in DRS_KEYS, DRS_DEFS, DRS_VALS and DRS_FROMS (`refused` for a
 # key the reader refused, with DRS_BAD_SIZED set when the reader's KNOB_REFUSER is the sized file, never by matching its
