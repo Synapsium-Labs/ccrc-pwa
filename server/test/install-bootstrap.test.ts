@@ -26,7 +26,7 @@ import { spawnSyncGroup } from './spawnGroup.js';
 import { BASH32_FORBIDDEN, bash32Violations } from './bash32Helpers.js';
 import { PN_PIN_VERSION, writeDotNode } from './privateNodeFixture.js';
 import {
-  REPO as DOCTOR_REPO, SIZING_OP_CLOSURE, containedPath, doctorEnv, ghStub, healthy, linkReal, unstub,
+  HEALTHY_SHA, REPO as DOCTOR_REPO, SIZING_OP_CLOSURE, containedPath, doctorEnv, ghStub, healthy, linkReal, unstub,
 } from './ccrc-doctorFixture.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -158,9 +158,9 @@ function machine(o: MachineOpts = {}): Machine {
   // The finish: `ccrc setup` and `ccrc doctor` run from the placed `~/.local/bin/ccrc`, a recorder here. It appends
   // `<args>` to `order` (the payload's install appends its own line there) and the Node it saw to `node-seen`.
   mkdirSync(join(home, '.local', 'bin'), { recursive: true });
-  // A `setup` that is asked to (CCRC_TEST_READ_STDIN) counts the lines it can read from its stdin into `setup-stdin`.
+  // A verb that is asked to (CCRC_TEST_READ_STDIN) counts the lines it can read from its stdin into `<verb>-stdin`.
   stub(join(home, '.local', 'bin'), 'ccrc', [
-    'if [ "$1" = setup ] && [ -n "${CCRC_TEST_READ_STDIN:-}" ]; then n=0; while read -r x; do n=$((n + 1)); done; printf \'%s\\n\' "$n" > "$CCRC_TEST_REC/setup-stdin"; fi',
+    'if [ -n "${CCRC_TEST_READ_STDIN:-}" ]; then n=0; while read -r x; do n=$((n + 1)); done; printf \'%s\\n\' "$n" > "$CCRC_TEST_REC/$1-stdin"; fi',
     'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/order"',
     'printf \'%s %s\\n\' "$1" "${CCRC_TEST_BASH:-plain}" >> "$CCRC_TEST_REC/interp"',
     'printf \'%s %s %s\\n\' "$1" "${CCRC_NODE:-unset}" "${CCRC_NODE_PATH_PREFIX:-unset}" >> "$CCRC_TEST_REC/node-seen"',
@@ -324,19 +324,32 @@ function fixtureRelease(m: Machine, opts: ReleaseOpts = {}): void {
     const payload = join(m.base, `payload-${label}`);
     mkdirSync(join(payload, 'ccd', 'lib'), { recursive: true });
     mkdirSync(join(payload, 'deploy'), { recursive: true });
+    // It models `cmd_install`'s two facts the bootstrap meets: `--private-node` is refused (exit 2) on a box whose
+    // completed-install record exists (`-e` or a symlink), and a successful install (exit 0 or 3) writes that record.
     writeFileSync(join(payload, 'ccd', 'ccrc'), [
       '#!/bin/sh',
       'printf \'%s\\n\' "$0" "$@" > "$CCRC_TEST_REC/ccrc-argv"',
+      'if [ -n "${CCRC_TEST_READ_STDIN:-}" ]; then n=0; while read -r x; do n=$((n + 1)); done; printf \'%s\\n\' "$n" > "$CCRC_TEST_REC/install-stdin"; fi',
+      'marker="$HOME/.ccrc/installed"',
+      'for a in "$@"; do',
+      '  if [ "$a" = --private-node ] && { [ -e "$marker" ] || [ -L "$marker" ]; }; then',
+      '    echo "ccrc: --private-node is for a fresh install only; this box is installed" >&2; exit 2',
+      '  fi',
+      'done',
       'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/order"',
       'printf \'%s\\n\' "$PATH" > "$CCRC_TEST_REC/install-path"',
       'printf \'%s\\n\' ccrc-install >> "$CCRC_TEST_REC/events"',
       'printf \'%s %s\\n\' "$1" "${CCRC_TEST_BASH:-plain}" >> "$CCRC_TEST_REC/interp"',
       'printf \'%s %s %s\\n\' "$1" "${CCRC_NODE:-unset}" "${CCRC_NODE_PATH_PREFIX:-unset}" >> "$CCRC_TEST_REC/node-seen"',
       'read -r a < "${0%/*}/../ASSET"; printf \'%s\\n\' "$a" > "$CCRC_TEST_REC/asset"',
-      'exit "${CCRC_TEST_INSTALL_RC:-0}"',
+      'rc="${CCRC_TEST_INSTALL_RC:-0}"',
+      'if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then mkdir -p "$HOME/.ccrc"; printf \'%s\\n\' "${CCRC_TEST_INSTALLED_BODY:-fixture}" > "$marker"; fi',
+      'exit "$rc"',
     ].join('\n') + '\n', { mode: 0o755 });
     writeFileSync(join(payload, 'ASSET'), `${asset}\n`);
     if (opts.noPrivateNode !== true) {
+      // the finish verb's file: an older release has none
+      writeFileSync(join(payload, 'ccd', 'ccrc-setup'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
       copyFileSync(join(REPO, 'ccd', 'lib', 'private-node.sh'), join(payload, 'ccd', 'lib', 'private-node.sh'));
       writeFileSync(join(payload, 'deploy', 'node-pin.conf'), `${pinLines.join('\n')}\n`);
     }
@@ -617,6 +630,14 @@ describe('install.sh bootstrap: the survey and the plan, per machine', () => {
       expect(plan).toContain("install.sh: plan: add Overlord's PATH to ~/.profile (a new terminal reads it)");
       expect(plan).toContain('install.sh: plan: create ~/projects');
       expect(plan).toContain('install.sh: plan: fetch and verify the release (latest), then run ccrc install, ccrc setup and a final ccrc doctor');
+    });
+    it('an installed box (C1): the plan does not promise a private Node fetch, it says the box keeps its Node', () => {
+      const m = machine();
+      mkdirSync(join(m.home, '.ccrc'), { recursive: true });
+      writeFileSync(join(m.home, '.ccrc', 'installed'), 'sha-a\n');
+      const plan = planOf(m);
+      expect(plan.some((l) => l.includes('fetch the private Node'))).toBe(false);
+      expect(plan).toContain('install.sh: plan: leave alone: the Node this box runs (an installed box opts in to the private Node with: ccrc update --private-node)');
     });
     it('Claude Code present is left alone, and an existing ~/projects is not planned', () => {
       const m = machine({ claude: true });
@@ -1083,7 +1104,38 @@ describe('install.sh bootstrap: the asset, the private Node, the install and the
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
       expect(r.stdout).toMatch(/^install\.sh: this release predates the private Node, so ccrc install uses this box's own Node$/m);
       expect(handedOff(m).slice(1)).toEqual(['install']);
-      expect(existsSync(join(m.home, '.ccrc'))).toBe(false);
+      // M6: that older tree has no `ccd/ccrc-setup` either, so the finish verb is skipped with one line and the doctor runs
+      expect(r.stdout).toMatch(/^install\.sh: this release has no setup step \(an older release\), so going on to the final doctor$/m);
+      expect(order(m)).toEqual(['install', 'doctor']);
+      expect(existsSync(join(m.home, '.ccrc', 'node'))).toBe(false);
+    });
+
+    // C1: `cmd_install` refuses `--private-node` on a box with a completed-install record, so a re-run after a finished
+    // install (or a box installed before this wave) must not fetch a Node it never opted into or pass the flag.
+    it('a box that already has ~/.ccrc/installed: no Node fetch, install without --private-node, one line saying why', () => {
+      const m = machine();
+      fixtureRelease(m);
+      mkdirSync(join(m.home, '.ccrc'), { recursive: true });
+      writeFileSync(join(m.home, '.ccrc', 'installed'), 'sha-a\n');
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(recLines(m, 'curl-argv').filter((u) => u.includes('/nodedist/')), 'the Node was fetched').toEqual([]);
+      expect(existsSync(join(m.home, '.ccrc', 'node'))).toBe(false);
+      expect(handedOff(m).slice(1)).toEqual(['install']);
+      expect(order(m)).toEqual(['install', 'setup --yes', 'doctor']);
+      expect(r.stdout).toMatch(/^install\.sh: this box is already installed, so it keeps the Node it runs; it opts in to the private Node with: ccrc update --private-node$/m);
+      expect(nodeSeen(m)[0]).toBe('install unset unset');
+    });
+
+    it('an installed marker that is a dangling symlink counts too (the same -e or -L test as the verb)', () => {
+      const m = machine();
+      fixtureRelease(m);
+      mkdirSync(join(m.home, '.ccrc'), { recursive: true });
+      symlinkSync(join(m.home, 'nowhere'), join(m.home, '.ccrc', 'installed'));
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(handedOff(m).slice(1)).toEqual(['install']);
+      expect(existsSync(join(m.rec, 'curl-argv')) && recLines(m, 'curl-argv').some((u) => u.includes('/nodedist/'))).toBe(false);
     });
   });
 
@@ -1229,6 +1281,16 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(order(m)).toEqual(FULL);
     });
 
+    // M8: with no sudo word the echoed command had two spaces after "running:"
+    it('root with linger off: the echoed linger command has no doubled space', () => {
+      const m = machine({ linger: 'no', root: true });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout.split('\n')).toContain('install.sh: running: loginctl enable-linger user-a');
+      expect(r.stdout).not.toContain('running:  ');
+    });
+
     it('dnf with the repository steps: each step and the install line run through sudo, in order', () => {
       const m = machine({ os: 'rocky-9', missing: ['gh'], sudo: 'passwordless' });
       fixtureRelease(m);
@@ -1248,6 +1310,9 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(r.stderr).toContain('install.sh: apt-get failed (exit 100) — nothing after the package step ran');
       expect(existsSync(join(m.rec, 'curl-argv'))).toBe(false);
       expect(order(m)).toEqual([]);
+      // M2: the failed run leaves no cached grant behind
+      expect(sudoCalls(m), `sudo calls: ${sudoCalls(m).join(' | ')}`).toContain('-k');
+      expect(recLines(m, 'events').filter((l) => l === 'sudo -k')).toHaveLength(1);
     });
 
     it('a linger command that fails prints one line and the install goes on', () => {
@@ -1335,6 +1400,77 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(sudoArgv(m).filter((l) => l.includes('brew'))).toEqual([]);
       expect(order(m)).toEqual(FULL);
     });
+
+    // D-9470: on macOS `brew install` needs no privilege (brew refuses root), so only Homebrew's own installer needs the grant.
+    it('present, bash and coreutils missing, --yes with a password-only sudo: no sudo call, brew install runs as the person and the run finishes', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', missing: ['bash', 'timeout'], sudo: 'password' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(existsSync(join(m.rec, 'sudo-calls')), 'a sudo call was made').toBe(false);
+      expect(recLines(m, 'brew-argv')).toEqual(['install bash coreutils']);
+      expect(sudoArgv(m).filter((l) => l.includes('brew'))).toEqual([]);
+      const ev = recLines(m, 'events');
+      expect(ev.indexOf('brew install')).toBeGreaterThan(-1);
+      expect(ev.indexOf('brew install'), `events: ${ev.join(' | ')}`).toBeLessThan(ev.indexOf('claude-installer'));
+      expect(ev.indexOf('claude-installer')).toBeLessThan(ev.indexOf('ccrc-install'));
+      expect(order(m)).toEqual(FULL);
+    });
+
+    it('present, a package missing, run as root: brew install is not run (brew refuses root), exit 5 printing the line for a non-root user', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', missing: ['tmux'], root: true });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+      expect(existsSync(join(m.rec, 'brew-argv'))).toBe(false);
+      expect(r.stderr.split('\n')).toContain('  brew install tmux');
+      expect(order(m)).toEqual([]);
+    });
+
+    it('present, a failed brew install: exit 1 naming it, nothing after it ran', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', missing: ['tmux'] });
+      fixtureRelease(m);
+      stub(join(m.root, 'opt', 'homebrew', 'bin'), 'brew', 'case "$1" in --prefix) echo "$CCRC_BOOTSTRAP_ROOT/opt/homebrew"; exit 0 ;; shellenv) exit 0 ;; esac\nexit 7');
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+      expect(r.stderr).toContain('install.sh: brew failed (exit 7)');
+      expect(order(m)).toEqual([]);
+    });
+
+    it('absent with no passwordless sudo: exit 5 with the Homebrew installer line, then the brew install line', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, missing: ['tmux'], sudo: 'password' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+      const lines = r.stderr.split('\n');
+      const inst = lines.findIndex((l) => l.includes('raw.githubusercontent.com/Homebrew/install/HEAD/install.sh'));
+      expect(inst).toBeGreaterThan(-1);
+      expect(lines.indexOf('  brew install tmux')).toBeGreaterThan(inst);
+      expect(existsSync(join(m.rec, 'brew-installer-ran'))).toBe(false);
+      expect(existsSync(join(m.rec, 'brew-argv'))).toBe(false);
+    });
+
+    it('absent with a passwordless sudo: the installer runs inside the grant, sudo -k comes after it, brew install after -k', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, missing: ['tmux'], sudo: 'passwordless' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      const ev = recLines(m, 'events');
+      const at = (w: string): number => ev.indexOf(w);
+      expect(at('brew-installer'), `events: ${ev.join(' | ')}`).toBeGreaterThan(-1);
+      expect(at('sudo -k')).toBeGreaterThan(at('brew-installer'));
+      expect(at('brew install')).toBeGreaterThan(at('sudo -k'));
+      expect(recLines(m, 'brew-argv')).toEqual(['install tmux']);
+    });
+
+    it('on a terminal the grant sentence says what needs the administrator: Homebrew\'s installer', async () => {
+      const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, sudo: 'password' });
+      fixtureRelease(m);
+      const r = await runPty(m, 'y');
+      expect(r.code, `output: ${r.stdout}`).toBe(0);
+      expect(r.stdout).toContain("install.sh: Homebrew's installer needs an administrator — sudo asks for your password once");
+      expect(r.stdout).not.toContain('the packages and linger need an administrator');
+    }, 45_000);
 
     it('absent with no sudo: exit 5 prints the Homebrew installer line, and nothing ran', () => {
       const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, sudo: 'none' });
@@ -1452,6 +1588,66 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(profileOf(m)).toBe(BLOCK);
     });
 
+    // M3: a login shell that may not read ~/.profile is told so, in the plan and in the run.
+    it('fish: still ~/.profile, and the plan and the run say plainly that fish may not read it', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const sentence = 'install.sh: fish may not read ~/.profile, so add ~/.local/bin to its PATH yourself';
+      const plan = runFile(m, [], { SHELL: '/usr/bin/fish' });
+      expect(plan.code).toBe(2);
+      expect(plan.stdout).toContain(`plan: add Overlord's PATH to ~/.profile (fish may not read it; add ~/.local/bin to its PATH yourself)`);
+      const r = runFile(m, ['--yes'], { SHELL: '/usr/bin/fish' });
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout.split('\n')).toContain(sentence);
+      expect(profileOf(m)).toBe(BLOCK);
+    });
+
+    it('sh, dash and ksh read ~/.profile: no such sentence', () => {
+      for (const sh of ['/bin/sh', '/bin/dash', '/bin/ksh']) {
+        const m = machine();
+        fixtureRelease(m);
+        const r = runFile(m, ['--yes'], { SHELL: sh });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+        expect(r.stdout).not.toContain('may not read');
+        expect(profileOf(m)).toBe(BLOCK);
+      }
+    });
+
+    // I2: a login bash that finds no ~/.bash_profile or ~/.bash_login reads ~/.profile; creating ~/.bash_profile on a Mac
+    // would shadow an existing ~/.profile.
+    it('darwin bash with only ~/.profile: the block goes there, ~/.bash_profile is not made', () => {
+      const m = machine({ os: 'macos', arch: 'arm64' });
+      fixtureRelease(m);
+      writeFileSync(join(m.home, '.profile'), '# mine\n');
+      const plan = runFile(m, [], { SHELL: '/bin/bash' });
+      expect(plan.stdout).toContain("plan: add Overlord's PATH to ~/.profile (a new terminal reads it)");
+      expect(runFile(m, ['--yes'], { SHELL: '/bin/bash' }).code).toBe(0);
+      expect(profileOf(m)).toBe(`# mine\n${`# added by the Overlord installer\neval "$(${join(m.root, 'opt', 'homebrew')}/bin/brew shellenv)"\nexport PATH="$HOME/.local/bin:$PATH"\n`}`);
+      expect(existsSync(join(m.home, '.bash_profile'))).toBe(false);
+    });
+
+    // M4: a profile that cannot be written is told about, never an abort under `set -e`.
+    it('an unwritable ~/.profile: one line naming the file and the lines to add, and the run goes on to exit 0', () => {
+      const m = machine();
+      fixtureRelease(m);
+      mkdirSync(join(m.home, '.profile'));          // a directory cannot be appended to, whoever runs the test
+      const r = runFile(m, ['--yes'], { SHELL: '/bin/bash' });
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      const out = `${r.stdout}${r.stderr}`;
+      expect(out).toContain('install.sh: could not write ~/.profile — add these lines to it yourself: export PATH="$HOME/.local/bin:$PATH"');
+      expect(order(m)).toEqual(['install --private-node', 'setup --yes', 'doctor']);
+    });
+
+    it('a read-only ~/.profile file: the same line, the run goes on', () => {
+      const m = machine();
+      fixtureRelease(m);
+      writeFileSync(join(m.home, '.profile'), '# mine\n', { mode: 0o444 });
+      const r = runFile(m, ['--yes'], { SHELL: '/bin/bash' });
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      // root ignores the mode (the directory case above holds the claim there)
+      if (process.getuid?.() !== 0) expect(`${r.stdout}${r.stderr}`).toContain('install.sh: could not write ~/.profile — add these lines to it yourself');
+    });
+
     it('darwin: ~/.bash_profile, the Homebrew shellenv line first', () => {
       const m = machine({ os: 'macos', arch: 'arm64' });
       fixtureRelease(m);
@@ -1497,6 +1693,17 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
       expect(recLines(m, 'setup-stdin')).toEqual(['0']);
     });
+
+    // M5: the staged install and the final doctor take the same stdin rule as the finish verb
+    it('with no terminal the staged install and the final doctor read nothing from a piped script either', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const r = runShell(m, `${q(REAL.cat)} ${q(m.script)} | bash -s -- --yes`, { CCRC_TEST_READ_STDIN: '1' });
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(recLines(m, 'install-stdin'), 'install').toEqual(['0']);
+      expect(recLines(m, 'setup-stdin'), 'setup').toEqual(['0']);
+      expect(recLines(m, 'doctor-stdin'), 'doctor').toEqual(['0']);
+    });
   });
 });
 
@@ -1507,8 +1714,9 @@ function runFileSignal(m: Machine, extraEnv: NodeJS.ProcessEnv = {}): Result & {
   return { code: r.status ?? -1, signal: r.signal, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 
-describe('install.sh bootstrap: a re-run after an interrupt', () => {
+describe('install.sh bootstrap: the re-run and the real final doctor', () => {
   const nodeUrls = (m: Machine): string[] => recLines(m, 'curl-argv').filter((u) => u.includes('/nodedist/'));
+  const assetUrls = (m: Machine): string[] => recLines(m, 'curl-argv').filter((u) => u.endsWith(`/${bundleName('linux-amd64')}`));
   const BLOCK = '# added by the Overlord installer\nexport PATH="$HOME/.local/bin:$PATH"\n';
 
   it('rerun after interrupt converges', () => {
@@ -1545,6 +1753,9 @@ describe('install.sh bootstrap: a re-run after an interrupt', () => {
     expect(existsSync(join(m.bin, 'jq')), 'the package step got as far as planting jq').toBe(true);
     expect(order(m)).toEqual([]);
     expect(existsSync(join(m.home, '.ccrc', 'node'))).toBe(false);
+    // M1: a re-run reuses only the Node and Claude Code; the release asset is downloaded again on every run that reaches
+    // step 4 (staging is per run, nothing of it survives). Run 1 died in the package step, before it.
+    expect(assetUrls(m), 'run 1 died before the asset').toHaveLength(0);
 
     // Run 2: jq is there; killed in the middle of the Node download, which leaves a partial with a dead pid.
     const two = runFileSignal(m);
@@ -1555,6 +1766,7 @@ describe('install.sh bootstrap: a re-run after an interrupt', () => {
     expect(partials(), 'the killed download left a partial').toHaveLength(1);
     expect(partials()[0]).toMatch(new RegExp(`^${PN_PIN_VERSION.replace(/\./g, '\\.')}\\.partial\\.\\d+\\.\\d+$`));
     expect(nodeUrls(m)).toHaveLength(1);
+    expect(assetUrls(m), 'run 2 fetched the asset once').toHaveLength(1);
     expect(order(m)).toEqual([]);
     expect(existsSync(nodeBin(m))).toBe(false);
 
@@ -1566,6 +1778,7 @@ describe('install.sh bootstrap: a re-run after an interrupt', () => {
     expect(order(m), 'install, the finish verb and doctor, once each, in order').toEqual(['install --private-node', 'setup --yes', 'doctor']);
     expect(recLines(m, 'apt-get-argv'), 'no package command ran again').toEqual(['update', 'install -y jq']);
     expect(nodeUrls(m), 'cut off once, downloaded once more').toHaveLength(2);
+    expect(assetUrls(m), 'run 3 fetched the asset again').toHaveLength(2);
     expect(partials(), 'the stale partial was cleaned up and this run left none').toEqual([]);
     const node = spawnSync(nodeBin(m), ['--version'], { encoding: 'utf8' });
     expect(node.stdout.trim()).toBe(`v${PN_PIN_VERSION}`);
@@ -1575,10 +1788,15 @@ describe('install.sh bootstrap: a re-run after an interrupt', () => {
     expect(readdirSync(m.tmp).filter((n) => !stagingBefore.includes(n)), 'run 3 left no staging behind').toEqual([]);
     expect(recLines(m, 'claude-installer-ran')).toEqual(['ran']);
 
-    // Run 4: the finished box. The Node is not fetched again, Claude Code's installer does not run, the profile is untouched.
+    // Run 4: the finished box. Run 3's install wrote the completed-install record, so (C1) this run passes no
+    // `--private-node` (the verb refuses it on an installed box); the Node is not fetched again, Claude Code's installer
+    // does not run, the profile is untouched.
+    expect(existsSync(join(m.home, '.ccrc', 'installed'))).toBe(true);
     const profile = readFileSync(join(m.home, '.profile'));
     const four = runFileSignal(m);
     expect(four.code, `stdout: ${four.stdout}\nstderr: ${four.stderr}`).toBe(0);
+    expect(order(m).slice(-3), 'run 4: install without --private-node, the finish verb, the doctor').toEqual(['install', 'setup --yes', 'doctor']);
+    expect(assetUrls(m), 'run 4 fetched the asset again').toHaveLength(3);
     expect(nodeUrls(m)).toHaveLength(2);
     expect(recLines(m, 'claude-installer-ran')).toEqual(['ran']);
     expect(readFileSync(join(m.home, '.profile')).equals(profile)).toBe(true);
@@ -1629,7 +1847,13 @@ describe('install.sh bootstrap: a re-run after an interrupt', () => {
     // bootstrap's wins on the bootstrap's own calls (`curl` serves `local://` URLs, `jq`/`gh`/`git` etc. only have to be
     // present for the survey); that changes neither side's answer, because the doctor itself runs on the contained PATH set
     // above, in which its own stubs (`stubCurl`, the real `jq`, the `gh` that is signed out) are the only ones.
-    const env: NodeJS.ProcessEnv = { ...m.env, ...doctorEnv(home), HOME: home, PATH: `${m.bin}:${doctorPath}`, TMPDIR: m.tmp, USER: 'user-a' };
+    // This is a FRESH install: `healthy()` carries a completed-install record, which the bootstrap would read as an installed
+    // box (no private Node fetch, C1), so it is taken out; the payload's install writes it again, as `cmd_install` does.
+    rmSync(join(home, '.ccrc', 'installed'));
+    const env: NodeJS.ProcessEnv = {
+      ...m.env, ...doctorEnv(home), HOME: home, PATH: `${m.bin}:${doctorPath}`, TMPDIR: m.tmp, USER: 'user-a',
+      CCRC_TEST_INSTALLED_BODY: HEALTHY_SHA,
+    };
     const r = spawnDetached(['-c', `bash ${q(m.script)} --yes`], env);
     const out = r.stdout ?? '';
     expect(r.status, `stdout: ${out}\nstderr: ${r.stderr}`).toBe(0);
