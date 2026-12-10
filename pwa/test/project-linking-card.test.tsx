@@ -289,6 +289,17 @@ describe('the hierarchy settings', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith('project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false }));
   });
 
+  it('D-9537: the done-ticket toggle shows only for a row that carries the word, and a tap saves the word alone beside the settings', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' })), row('project-b', wire({ teamKey: 'BBB' }))],
+      hier([hrow('project-a', { ticketDone: 'close' }), hrow('project-b', { teamKey: 'BBB' })]));
+    const toggle = await within(rowOf('project-a')).findByRole('checkbox', { name: HIERARCHY_TEXT.ticketDone });
+    expect(toggle).toBeChecked();
+    expect(within(rowOf('project-b')).queryByRole('checkbox', { name: HIERARCHY_TEXT.ticketDone })).toBeNull();
+    const save = vi.spyOn(api, 'saveHierarchy').mockResolvedValue({ ok: true, settings: { initiatives: 'on', linearOwner: null, ownsTeam: false } });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(save).toHaveBeenCalledWith('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, ticketDone: 'leave' }));
+  });
+
   it('the owning-project control shows only for a shared key', async () => {
     await mount([
       row('project-a', wire({ teamKey: 'AAA' })), row('project-b', wire({ teamKey: 'aaa' })), row('project-c', wire({ teamKey: 'BBB' })),

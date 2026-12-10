@@ -5563,13 +5563,27 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 169: user_version 168 -> 169 ──────────────────────────────────────────
+  // A project's done-ticket word (D-9537): `project_linking.ticketDone`, what the plan sync sends a done ticket's Linear issue.
+  // NULL (and any word but `leave`) reads `close`, the team's completed state, as every build before it sent; `leave` sends no
+  // state, for a project whose own automation moves the issue on merge and release. ONE writer, `planStore.ts#setHierarchySettings`.
+  // ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads as-is and migrates
+  // nothing); its statements name their columns and never this one, so it sends the completed state as before. The slot is
+  // POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE
+  // (it must print 168 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE project_linking ADD COLUMN ticketDone TEXT;
+  `,
+
+  // ── 170: user_version 169 -> 170 ──────────────────────────────────────────
   // Temp-root cleanup spec 2026-12-02 §7, the stop's server half: the collector's own latch, ONE ROW. `cause` is the cause
   // in a person's words while the stop stands, NULL otherwise; `at` is when it was last set or cleared (the journal rows
   // before a clear are not counted again), NULL until the first. Its own table, not columns on `collect_lane_settings`
   // (as the spec sketched): that row has one writer, `setCollectLane` (`collect-lane-writers.test.ts`), and the stop is
   // another fact. Writer: `store.ts#writeCollectNewClassStop` alone. A NEW TABLE AND ITS SEED: an older build opening a file
   // at this `user_version` takes `db.ts` rule 3 and never names it. The slot is POSITIONAL (main may be ahead): whoever
-  // lands later renumbers; RE-MEASURE before merge (it must print 168 before this entry is counted):
+  // lands later renumbers; RE-MEASURE before merge (it must print 169 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   CREATE TABLE collect_new_class_stop (

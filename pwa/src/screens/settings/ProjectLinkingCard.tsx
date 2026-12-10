@@ -146,7 +146,7 @@ function CoordinatorSelect({ id, value, disabled, first, coordinators, unlisted,
  *  reason and the rest in the hierarchy cell. `owning` is null where the team key is not shared; `map` is null unless a
  *  map waits. */
 interface HierarchyParts {
-  owner: ReactNode; auto: ReactNode | null; initiatives: ReactNode; owning: ReactNode | null; map: ReactNode | null;
+  owner: ReactNode; auto: ReactNode | null; initiatives: ReactNode; ticketDone: ReactNode | null; owning: ReactNode | null; map: ReactNode | null;
   state: HierarchyState; stateWords: string; rest: ReactNode; confirm: ReactNode;
 }
 
@@ -165,8 +165,9 @@ function useHierarchyParts({ name, answer, reread, busy, locked, setBusy, raise,
   if (answer === null) return null;
   // A project the answer does not list is drawn at the server's defaults (`defaultHierarchyRow`), and a write sends them.
   const h = answer.projects.find((p) => p.project === name) ?? defaultHierarchyRow(name);
-  // `autoTickets` rides the body only when the operator changed it (D-9205): the other controls' writes leave it as stored.
-  const write = (patch: Partial<Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam' | 'autoTickets'>>): void => {
+  // `autoTickets` and `ticketDone` ride the body only when the operator changed them (D-9205, D-9537): the other controls'
+  // writes leave them as stored.
+  const write = (patch: Partial<Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam' | 'autoTickets' | 'ticketDone'>>): void => {
     setBusy(true);
     track(1);
     result.clear();
@@ -227,6 +228,11 @@ function useHierarchyParts({ name, answer, reread, busy, locked, setBusy, raise,
       <OptionRow label={HIERARCHY_TEXT.initiatives} checked={h.initiatives === 'on'} disabled={off}
         onClick={() => write({ initiatives: h.initiatives === 'on' ? 'off' : 'on' })} />
     ),
+    // D-9537: drawn only for a row that carries the word (an older server omits it).
+    ticketDone: h.ticketDone === undefined ? null : (
+      <OptionRow label={HIERARCHY_TEXT.ticketDone} checked={h.ticketDone !== 'leave'} disabled={off}
+        onClick={() => write({ ticketDone: h.ticketDone === 'leave' ? 'close' : 'leave' })} />
+    ),
     owning: !sharesTeamKey(name, answer.projects) ? null : (
       <OptionRow label={HIERARCHY_TEXT.owning} checked={h.ownsTeam} disabled={off} onClick={() => write({ ownsTeam: !h.ownsTeam })} />
     ),
@@ -263,6 +269,7 @@ function HierarchyCell({ parts, lifted }: { parts: HierarchyParts; lifted: reado
       {parts.auto}
       <div className="linking-cell linking-toggles">
         {parts.initiatives}
+        {parts.ticketDone}
         {!lifted.includes('owning') && parts.owning}
       </div>
       <div className="linking-cell linking-state" data-linking-state={parts.state}>

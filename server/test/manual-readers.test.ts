@@ -38,6 +38,8 @@ const FRONT_PAGE_READERS: readonly string[] = [
   // The front page's title is the full product name and no other front-page line names it or its abbreviation, and the
   // front page names no old command; the same file reads the manual for the commands it moved.
   'server/test/single-definition/docs-command-names.test.ts',
+  // It pins the front page: its clone address and licence, the phrases it must not use, and its links.
+  'server/test/readme-front-page.test.ts',
 ];
 
 /** Why a file names the README without reading this repository's. */
@@ -115,8 +117,8 @@ const NOT_A_READER: Readonly<Record<string, string>> = {
   // It leaves the root README.md out of a `git grep` of prose; the manual is under docs/, which the same grep leaves out.
   'server/test/single-definition/late-census.test.ts': PATH_DATA,
   'server/test/testbox-transport.test.ts': FIXTURE_REPO,
-  // It checks that its tree walk listed the root README.md (still tracked, as the front page), and plants the name in a
-  // fixture corpus; it reads no README's text.
+  // It checks that its tree walk listed the root README.md (still tracked, as the front page), and names README.md
+  // otherwise only in its header comments; it reads no README's text.
   'server/test/topology-clean.test.ts': PATH_DATA,
   'server/test/workflow-control-census.test.ts': COMMENT_ONLY,
 };
@@ -158,7 +160,7 @@ describe('every test that names the README follows the manual, pins the front pa
     expect(offendersOf(FILES)).toEqual([]);
   });
 
-  it('every listed file exists, still names the README, reads no manual, and sits in one group', () => {
+  it('every listed file exists, still names the README, and sits in one group, and a file that is not a reader reads no manual', () => {
     const listedTwice = FRONT_PAGE_READERS.filter((f) => Object.hasOwn(NOT_A_READER, f));
     expect(listedTwice, 'a file in both lists').toEqual([]);
     const stale = [...FRONT_PAGE_READERS, ...Object.keys(NOT_A_READER)].filter((f) => {

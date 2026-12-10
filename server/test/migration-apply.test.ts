@@ -706,6 +706,35 @@ describe('review 2918 fix round 2 (D-8186)', () => {
     expect(comments(r, U(102))).toEqual([expect.stringContaining('no pull request: shipped before ccrc kept a plan')]);
   });
 
+  it("D-9537: on a project whose done-ticket word is leave, a finished close comments its evidence and sends no state", async () => {
+    const r = await migRig();
+    r.db.prepare("UPDATE project_linking SET ticketDone = 'leave' WHERE project = 'project-a'").run();
+    r.addIssue(1);
+    const was = r.issues.get(U(101))!.stateType;
+    const id = await r.applied([entry(1, 'finished', { pr: 'org-a/repo-a#12' })]);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(comments(r, U(101))).toEqual([expect.stringContaining('org-a/repo-a#12')]);
+    expect(r.opsOf('issueUpdate')).toEqual([]);
+    expect(r.issues.get(U(101))!.stateType).toBe(was);
+  });
+
+  it('D-9537: a finished issue whose state the close left is never inbound, and a later map cannot name it', async () => {
+    const r = await migRig();
+    r.db.prepare("UPDATE project_linking SET ticketDone = 'leave' WHERE project = 'project-a'").run();
+    r.addIssue(1);
+    await r.applied([entry(1, 'finished', { pr: 'org-a/repo-a#12' })]);
+    const lane = new InboundLane({
+      coord: r.coord, plan: r.plan, planSync: r.sync, readLinearStore: () => readLinearStore(r.ccrcDir), call: async () => fail('not-found'),
+      now: () => r.t.now, presenceOf: () => 'alive', viaFleet: () => new Set(), directory: { get: () => null, filledAt: () => null, projectStatusesRead: () => 'none' },
+    } as unknown as ConstructorParameters<typeof InboundLane>[0]);
+    lane.detect(WS.a.id, [{ ...r.issues.get(U(101))! }], new Set(['AAA']), r.t.now);
+    expect(r.plan.inboundOf(U(101))).toBeNull();
+    r.plan.insertMigration({ workspaceId: WS.a.id, teamKey: 'AAA', project: 'project-a', now: r.t.now });
+    const open = await r.mig.readOpen('AAA', WS.a.id);
+    if (!open.ok) throw new Error('read');
+    expect(r.mig.storeProposal('AAA', OWNER, { entries: [entry(1, 'finished', { pr: 'org-a/repo-a#12' })] }, open)).toMatchObject({ ok: false });
+  });
+
   it('F5 (3): the call budget bounds a tick that the writes cap alone does not (two closes with relations are 8 calls)', async () => {
     const r = await migRig();
     for (let n = 1; n <= 4; n += 1) r.addIssue(n);

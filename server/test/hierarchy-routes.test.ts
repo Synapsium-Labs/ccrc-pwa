@@ -49,7 +49,7 @@ describe('hierarchy routes', () => {
     expect((await setProject('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: true })).statusCode).toBe(200);
     const res = await setProject('project-b', { initiatives: 'off', linearOwner: null, ownsTeam: true });
     expect(res.statusCode).toBe(200);
-    expect(res.json().settings).toEqual({ initiatives: 'off', linearOwner: null, ownsTeam: true, autoTickets: 'default' });
+    expect(res.json().settings).toEqual({ initiatives: 'off', linearOwner: null, ownsTeam: true, autoTickets: 'default', ticketDone: 'close' });
     const a = (await get()).json().projects.find((p: { project: string }) => p.project === 'project-a');
     expect(a.ownsTeam).toBe(false);
   });
@@ -72,7 +72,7 @@ describe('hierarchy routes', () => {
     expect(body.projects).toEqual([{
       project: 'project-a', teamKey: null, initiatives: 'on', linearOwner: null, ownsTeam: false,
       ownerNow: { id: 'sess-2', source: 'default', live: true, project: 'project-a', ifUnnamed: { id: 'sess-2', live: true } }, state: 'not-migrated', stateAt: null, itemId: null, inboundWaiting: 0,
-      autoTickets: 'default', autoTicketsNow: 'off',
+      autoTickets: 'default', autoTicketsNow: 'off', ticketDone: 'close',
     }]);
     expect(body.coordinators).toEqual([{ id: 'sess-1', live: false }, { id: 'sess-2', live: true }]);
   });
@@ -204,6 +204,17 @@ describe('hierarchy routes', () => {
       await setProject('project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false });
       expect((await rowOf('project-a')).autoTickets).toBe('off');
       expect((await setProject('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'maybe' })).statusCode).toBe(400);
+    });
+
+    it("D-9537: the project's done-ticket word is set by the door, kept by an old-shape POST, and an unknown word is bad-request", async () => {
+      db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'AAA')").run();
+      expect((await rowOf('project-a')).ticketDone).toBe('close');
+      const set = await setProject('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, ticketDone: 'leave' });
+      expect(set.json().settings.ticketDone).toBe('leave');
+      await setProject('project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false });
+      expect((await rowOf('project-a')).ticketDone).toBe('leave');
+      expect((await setProject('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, ticketDone: 'done' })).statusCode).toBe(400);
+      expect((await rowOf('project-a')).ticketDone).toBe('leave');
     });
 
     it('an unreadable setting omits the answer word and every row word', async () => {

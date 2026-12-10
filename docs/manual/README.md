@@ -1,6 +1,6 @@
 <div align="center">
 
-# Overlord ADE
+# The Overlord manual
 
 **The ultimate tool for an agentic solo developer.**
 Self-hosted remote control for a fleet of Claude Code sessions.
@@ -86,7 +86,7 @@ spec  →  plan  →  waves of subagents  →  per-PR review lenses  →  whole-
 One box, no TLS, no exposure — the default install:
 
 ```bash
-git clone https://github.com/Synapsium-Labs/ccrc-pwa.git && cd ccrc-pwa
+git clone https://github.com/Synapsium-Labs/overlord.git && cd overlord
 bash install.sh
 ```
 
@@ -159,7 +159,7 @@ same origin as the tarball, is the whole of the first install's verification; ev
 `ccrc update` after it also verifies the provenance attestation ("Releases"):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Synapsium-Labs/ccrc-pwa/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/Synapsium-Labs/overlord/main/install.sh
 bash install.sh --release              # the newest stable release
 bash install.sh --release vX.Y.Z       # one tag — a dev prerelease needs its tag
 ```
@@ -177,7 +177,7 @@ release run; any other merge builds, and it releases unless its tarball matches 
 release it contains. A merge that publishes none is in the next release. `stable` moves only by promotion, so it can trail `dev` by many
 releases. A bare `--release` installs the newest **stable** release (`latest/download`
 never serves a prerelease); name a tag to take any published build, a `dev` one included.
-The repository's Releases page, or `gh release list -R Synapsium-Labs/ccrc-pwa`, lists both
+The repository's Releases page, or `gh release list -R Synapsium-Labs/overlord`, lists both
 channels. This README describes `main`, so a stable install can predate parts of it —
 `ccrc version` names what a box runs. To build an artifact yourself:
 `bash deploy/build-release.sh --untagged --out release-out`.
@@ -460,14 +460,14 @@ still fetched and, on Linux, `node-pty` compiled — below); the clone is only a
 `install.sh`:
 
 ```bash
-git clone https://github.com/Synapsium-Labs/ccrc-pwa.git && cd ccrc-pwa && bash install.sh --release
+git clone https://github.com/Synapsium-Labs/overlord.git && cd overlord && bash install.sh --release
 ```
 
 or from the **checkout** — builds the server, the PWA and the agent here, then installs
 the same way:
 
 ```bash
-git clone https://github.com/Synapsium-Labs/ccrc-pwa.git && cd ccrc-pwa
+git clone https://github.com/Synapsium-Labs/overlord.git && cd overlord
 bash install.sh
 ```
 
@@ -1091,11 +1091,11 @@ tarball's own lockfile integrity hashes, never installed from the tarball's byte
 check PASSes, naming the next step, while `~/.ccrc/installed` says `unsigned`, whatever made it so (a checkout
 install, that first install, or `--allow-unsigned`); the next `ccrc update` that installs a release (a newer one, or `--force` on this one) verifies it and clears the mark.
 To narrow the first-install gap by hand, verify the artifact before running `install.sh`: fetch the release's
-assets (with a logged-in `gh`: `gh release download vX.Y.Z --repo Synapsium-Labs/ccrc-pwa`; or save the same
+assets (with a logged-in `gh`: `gh release download vX.Y.Z --repo Synapsium-Labs/overlord`; or save the same
 three files from the release page — `ccrc-vX.Y.Z.tar.gz`, its
 `.sigstore.json` bundle and `SHA256SUMS`), run
-`gh attestation verify ccrc-vX.Y.Z.tar.gz --bundle ccrc-vX.Y.Z.tar.gz.sigstore.json --repo Synapsium-Labs/ccrc-pwa`
-(gh ≥ 2.49; the box's own verifier is stricter, also pinning the signing workflow —
+`gh attestation verify ccrc-vX.Y.Z.tar.gz --bundle ccrc-vX.Y.Z.tar.gz.sigstore.json --repo Synapsium-Labs/overlord`
+(gh ≥ 2.49; for a release cut before the 2026-12-07 rename, use `--owner Synapsium-Labs` in place of `--repo Synapsium-Labs/overlord`, which the certificate of an older release does not name; the box's own verifier is stricter, also pinning the signing workflow —
 `release-main.yml@refs/heads/main`, or `release.yml@refs/tags/<tag>` for a hand-cut tag), check the tarball
 against its own line of `SHA256SUMS` (compare `sha256sum ccrc-vX.Y.Z.tar.gz`, or `shasum -a 256` on macOS, with
 that line's digest; `sha256sum -c` opens every path the file names), then install that tag —
@@ -4153,7 +4153,11 @@ project's row: its Linear owner proposes a map, which waits on Waiting on you, n
 and **Put back** restores every issue that moved and has not changed since. Issues filed straight into Linear are routed
 to the team's owner. **File a ticket for work that has none**, in the same section, is on by default, with a per-project
 Default, On or Off: work outside a programme (a PR landed with no run, or from a session in no programme) gets a
-ticket, a programme's runs ride their epic's, and a project with no team key never gets one.
+ticket, a programme's runs ride their epic's, and a project with no team key never gets one. A run that works an issue
+already in its plan names that issue's identifier when it opens, and files no new ticket. **Mark the Linear issue Done
+when its ticket is done**, on each project's Project linking row, is on by default. Turn it off for a project whose own
+automation moves its issues on merge and release: a done ticket then sends its issue no state, a migration's finished
+close only comments, and the drift pass puts none back.
 
 ### Commenting on a document section
 
@@ -4640,9 +4644,9 @@ pre-flight before a programme's first run, cross-repo programmes, and workspace 
 
 **All five skills ship to every rostered account's config dir, and `ccrc-overlord` is staged once per box (below).** The
 coordinator's protocol is now a trio: its worker counterpart is the
-`ccrc-worker` skill (`ccd/worker-skill/SKILL.md`, twenty-one clauses pinned by
+`ccrc-worker` skill (`ccd/worker-skill/SKILL.md`, twenty-two clauses pinned by
 `server/test/worker-skill.test.ts`), and its reviewer counterpart is the
-`ccrc-reviewer` skill (`ccd/reviewer-skill/SKILL.md`, ten clauses pinned by
+`ccrc-reviewer` skill (`ccd/reviewer-skill/SKILL.md`, eleven clauses pinned by
 `server/test/reviewer-skill.test.ts`), which reads a finished wave in its own
 workspace and reports — it never rules. Neither carries a `references/` of
 its own — both point at the coordinator's — so each must land *beside* it,
@@ -5342,10 +5346,10 @@ database is a server-side re-measurement of what they already say, never a
 replacement for them, and a lost `coord.db` reconstructs from them.
 
 **The skill's contract.** A coordinator is an ordinary fleet session running
-the `ccrc-coordinator` skill (`ccd/coordinator-skill/SKILL.md`), and its twenty-four
+the `ccrc-coordinator` skill (`ccd/coordinator-skill/SKILL.md`), and its twenty-five
 clauses are pinned verbatim by `server/test/coordinator-skill.test.ts` — a
 softened clause is a red suite, not a silent drift. **A worker is the same
-shape:** the `ccrc-worker` skill (`ccd/worker-skill/SKILL.md`), twenty-one clauses,
+shape:** the `ccrc-worker` skill (`ccd/worker-skill/SKILL.md`), twenty-two clauses,
 pinned the same way by `server/test/worker-skill.test.ts`, and it is what a
 dispatched session is told to run by the kickoff sentence dispatch composes
 onto every brief mail. That is why a wave brief is short: the standing
@@ -6864,7 +6868,7 @@ is that the read side lives only where Overlord owns the file it is written in, 
   `server/test/session-hook-sync-advisory.test.ts`, the merge deny by
   `server/test/session-hook-merge-deny.test.ts`, the role-skill deny by
   `server/test/session-hook-role-skill-deny.test.ts`.
-- **Worker clause 12 (R2).** `ccd/worker-skill/SKILL.md` now carries twenty-one clauses (thirteen at R2; routing slice 2 added 14 and 15, landing-order wave 1 added 16, the stall watch added 17, the temp-root clause added 18, the workflow rule added 19, the push-once rule added 20, the work-state rule added 21), pinned verbatim: a
+- **Worker clause 12 (R2).** `ccd/worker-skill/SKILL.md` now carries twenty-two clauses (thirteen at R2; routing slice 2 added 14 and 15, landing-order wave 1 added 16, the stall watch added 17, the temp-root clause added 18, the workflow rule added 19, the push-once rule added 20, the work-state rule added 21, the container rule added 22), pinned verbatim: a
   workspace with a `graphify-out/graph.json` takes a codebase question to `graphify query` before
   `grep`, **weighted by the card's freshness word** — only `fresh` licenses taking an answer as read,
   and every other word makes a query answer a lead to verify by opening the file it names — and never
