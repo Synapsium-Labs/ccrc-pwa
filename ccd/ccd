@@ -40725,7 +40725,7 @@ _ws_leaf_checkouts() {   # leaf [alias accepted] -> 0 when no checkout in it is 
   # THE OPAQUE READ (the collector's alone, temp-root cleanup spec §4.1): with
   # `_WS_WALK_OPAQUE` set, a directory this uid owns and cannot SEARCH is
   # pruned, unread and unchanged, so nothing under it is examined (one it can
-  # search but not list is not: a name under it stays reachable, D-TBD-trc-opaque-search). The
+  # search but not list is not: a name under it stays reachable, D-9539). The
   # removal helper unlocks such directories and asks again with full sight
   # before anything is removed (its UNLOCK says why that is safe).
   local lp outf errf err rc f why='' n=0 deadline alias="${2-}" accepted="${3-}"
@@ -43642,7 +43642,7 @@ _ws_collect_idle() {   # leaf -> 0 with _WS_IDLE_NEWEST_NS = the newest CTIME un
   # opaque instead: its own entry and ctime count, nothing under it is walked
   # (`_ws_leaf_remove`'s UNLOCK says why that is safe). One it can search but
   # not list stays unreadable: a write by name under it stamps no ctime the
-  # walk could see (D-TBD-trc-opaque-search). It writes nothing inside
+  # walk could see (D-9539). It writes nothing inside
   # the leaf UNLESS `$TMPDIR` is at or under it: its one write is the stderr
   # scratch file `_plat_mktemp` makes in `$TMPDIR` before `find` starts, so the
   # walk then counts that file with a ctime of now and the leaf reads busy —
