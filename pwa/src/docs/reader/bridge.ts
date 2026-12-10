@@ -61,7 +61,8 @@
 // `openAt` names, decided over the rendered html by `fragmentMark.ts#frameArrival` with the library's own grammar: an anchor under a
 // heading opens at the heading, and the place it opens at is flashed, by the frame's `goto(id)` with no `from`, at THAT frame's
 // `ready`, unless a command is held for that `ready`: the held command replaces the flash, since it moves the reader away from
-// the arrival and a flash there would mark the place being left (wave 126, D-9533). The flash travels with the opening it belongs to, never by itself: an anchor riding reader mode's
+// the arrival and a flash there would mark the place being left (wave 126, D-9533); a held command the frame refuses moves nothing,
+// so the arrival is flashed after it. The flash travels with the opening it belongs to, never by itself: an anchor riding reader mode's
 // swap carries it to the frame the swap opens (the old frame is sent nothing), and a frame replaced before its `ready` hands its
 // opening, flash included, to the frame that replaces it, and is sent nothing. A frame still showing at its `ready` is flashed
 // even when its replacement is already asked for (a remount whose texts load after that `ready`): the replacement then opens with
@@ -483,16 +484,19 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
 
   const mountFrame = deps.mount ?? mountDocFrame;
   let destroyed = false;
-  const deliver = (h: Held): void => {
+  /** Runs `h` on the live frame; `false` when the frame refused it (warned about, nothing moved). */
+  const deliver = (h: Held): boolean => {
     try {
       h.run(frame);
+      return true;
     } catch (e) {
       console.warn(`ccrc-reader: the frame refused ${h.what}`, e);
+      return false;
     }
   };
   /** The adapter for frame number `gen`'s `ready`: it releases the held command or, with none held, flashes the place the frame
    *  opened at (wave 97; the library's `goto(id)` with no `from`, only on a mount with `onPlace`, as every `goto`; a held command moves
-   *  the reader away from there, so it replaces the flash, wave 126, D-9533), then tells the input. */
+   *  the reader away from there, so it replaces the flash, wave 126, D-9533, unless the frame refuses it), then tells the input. */
   const readyOf = (gen: number) => (): void => {
     if (gen === mountGen) {
       isReady = true;
@@ -500,8 +504,9 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
       unreached = null;
       const h = held;
       held = null;
-      if (flash !== null && h === null && !destroyed) deliver({ what: 'goto', run: (f) => f.goto(flash) });
-      if (h !== null && !destroyed) deliver(h);
+      // A held command the frame refuses moves nothing, so the arrival is marked as it is with none held (review 5663 F3).
+      const moved = h !== null && !destroyed && deliver(h);
+      if (flash !== null && !moved && !destroyed) deliver({ what: 'goto', run: (f) => f.goto(flash) });
     }
     input.onReady();
   };

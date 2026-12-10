@@ -159,6 +159,17 @@ describe('the bridge\'s arrival: where a frame opens and what it flashes (the re
     expect(b.frames[0]!.goto.mock.calls, 'no flash of the place being left').toEqual([['goal-one', 'token']]);
   });
 
+  // Review 5663 F3: a held command the frame refuses moves nothing, so the frame stands at its arrival, which is marked as it is with
+  // nothing held.
+  it('a held Back the frame refuses: the arrival is flashed after it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const b = await bridge({ hash: 'g-2' });
+    b.frames[0]!.goto.mockImplementation((_id: string, from?: string) => { if (from !== undefined) throw new Error('refused'); });
+    b.m.goto!('goal-one', 'token');
+    b.ready(0);
+    expect(b.frames[0]!.goto.mock.calls, 'the refused Back, then the flash of the arrival').toEqual([['goal-one', 'token'], ['goal-two']]);
+  });
+
   it('a frame replaced before its ready hands its opening and its flash to the frame that replaces it', async () => {
     // Review 4954 F13: a layout chosen while the first frame loads remounts before its ready.
     const b = await bridge({ hash: 'g-2' });

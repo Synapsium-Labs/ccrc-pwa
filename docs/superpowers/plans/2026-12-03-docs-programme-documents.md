@@ -1149,6 +1149,9 @@ None of this build's paths was held. Wave 93's drawer files are not touched. Eve
   key is current, and lets go of that key's `retried` mark, so a later read of it, after a return, still gets its one
   automatic re-read. The header's auto re-read sentence gains "when its key is still the one asked then"; the `retry`
   contract holds as written.
+  *Amended 2026-12-10 (native Docs reader wave 126, point 2):* that later read is now the read on the return itself. When the
+  reader comes back to a key whose automatic failure's re-read timer fired while another key was shown, the key is read
+  again on the return, once. Any other key is not read on a return.
 - **A2.** The settle comment states the rule the hook follows: the newest settled request of the programme moves the carry,
   whatever its answer, a superseded failure that was never shown included. No behaviour change, no case.
 - **A3.** Build 3's note spells out W98-M18's second mutant in the form that reds one case:
@@ -1318,6 +1321,10 @@ Build 4 defines the two numbers issued to it, in the commit that needs them.
   makes the cure). The rich reader design's `goto` row (amended 2026-12-04, wave 97) says a frame opened at an arrival that
   marks is flashed at its `ready` "before any held command". Instead: a command held before that `ready` replaces the flash,
   and the frame is sent the held command alone. A Back or a Forward decided before `ready` moves the reader away from the
-  arrival, so a flash there marks the place being left. The bridge's ready handler (`pwa/src/docs/reader/bridge.ts`) flashes only
-  when nothing is held; the fragment mark test's held-Back case now expects the Back alone. The design carries a dated clause
-  after the row; the wave's note, `closeout-programme-documents-and-place.md`, gives the measured red count.
+  arrival, so a flash there marks the place being left. What a person sees: a Back pressed while a document is still opening
+  takes them back with no flash of the place they are leaving. A held command the frame refuses moves nothing, so the frame
+  stands at its arrival, which is then flashed after it, as it is with nothing held (fix round 1, review 5663 F3). The
+  bridge's ready handler (`pwa/src/docs/reader/bridge.ts`) flashes only when nothing is held or the held command was refused;
+  the fragment mark test's held-Back case now expects the Back alone, and a new case pins the refused Back. The design
+  carries a dated clause after the message table; the wave's note, `closeout-programme-documents-and-place.md`, gives the
+  measured red counts.
