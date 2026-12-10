@@ -327,6 +327,25 @@ describeLinux('ccrc sizing apply', () => {
     expect(r.out).not.toMatch(/the session slice took its limits at the reload/);
   }, installBudgetMs(1) + scaled(60_000));
 
+  // Fix round 1, C1: a drop-in whose MemoryMax the renderer refuses is left as it stands, so apply says it was not
+  // re-rendered, and never that the slice took a new limit.
+  it('an installed MemoryMax of infinity: the drop-in is left as it stands, and apply says so', async () => {
+    const home = installedNeverSized('ccrc-sizing-apply-stands-');
+    const CCRC_NODE = fakeMachineNode(home);
+    const dropIn = join(home, '.config', 'systemd', 'user', 'app-claude\\x2dsession.slice.d', 'limits.conf');
+    writeFileSync(dropIn, read(dropIn).replace(/^MemoryMax=.*$/m, 'MemoryMax=infinity'));
+    const before = read(dropIn);
+    const r = await runTty(home, ['apply'], { CCRC_NODE });
+    expect(r.code, r.out).toBe(0);
+    expect(rowOf(shown(home), 'CCRC_SESSION_SLICE_MEMORY_MAX')).toMatchObject({ value: '88G', from: 'sized.env' });
+    expect(read(dropIn)).toBe(before);
+    expect(r.out).toMatch(/WARN: CCRC_SESSION_SLICE_MEMORY_MAX .*left as it stands.*to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=88G/);
+    expect(r.out).toMatch(/^sizing: left the session slice's drop-in as it stands \(the warning above says why\);/m);
+    expect(r.out).toMatch(/^sizing: nothing was restarted: the session slice kept the limits its drop-in had;/m);
+    expect(r.out).not.toMatch(/re-rendered the session slice's drop-in/);
+    expect(r.out).not.toMatch(/the session slice took its limits at the reload/);
+  }, installBudgetMs(1) + scaled(60_000));
+
   it('refuses inside a Claude Code session, and without a terminal; nothing is written', async () => {
     const home = installedNeverSized('ccrc-sizing-apply-refused-');
     rmSync(join(home, 'systemctl-calls'), { force: true });

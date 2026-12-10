@@ -13,7 +13,7 @@
 // Tests run through the fleet test slice (`ccrc test -- ./node_modules/.bin/vitest run … test/slice-limits-step-down.test.ts`).
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
@@ -40,9 +40,9 @@ const MARGIN_88 = Math.floor(G88 / 10);
 interface Ran { code: number; stdout: string; stderr: string; dest: string }
 
 /** A box HOME: an installed drop-in carrying `installed` as its MemoryMax, `sized` as sized.env's slice line when given,
- *  `pins` in ccrc.env, a `systemctl` that answers `show` with `answer` (or exits 1 when it is null), and the slice's
- *  memory.stat holding `stat` when given. */
-function box(o: { installed?: string; sized?: string | null; pins?: string[]; answer?: string | null; stat?: string }): string {
+ *  `pins` in ccrc.env, a `systemctl` that answers `show` with `answer` (or exits 1 when it is null; or, `slow`, records
+ *  the call and then never answers), and the slice's memory.stat holding `stat` when given. */
+function box(o: { installed?: string; sized?: string | null; pins?: string[]; answer?: string | null; stat?: string; slow?: boolean }): string {
   const home = mkTmp('slice-step-down-');
   if (o.stat !== undefined) {
     mkdirSync(join(home, 'cg', CG), { recursive: true });
@@ -62,19 +62,21 @@ function box(o: { installed?: string; sized?: string | null; pins?: string[]; an
   writeFileSync(join(bin, 'systemctl'), [
     '#!/bin/sh',
     'printf \'%s\\n\' "$*" >> "$HOME/systemctl-calls"',
-    o.answer === null ? 'exit 1' : 'cat "$HOME/sc-answer"',
+    // `slow`: the stub becomes a sleep that holds no pipe, so only the caller's own bound can end the wait.
+    o.slow ? 'exec sleep 30 >/dev/null 2>&1' : o.answer === null ? 'exit 1' : 'cat "$HOME/sc-answer"',
     '',
   ].join('\n'), { mode: 0o755 });
   return home;
 }
 
-/** `_inst_slice_limits <template> <dest>` from a fixed driver, PATH fronted by the stub. */
-function render(home: string): Ran {
+/** `_inst_slice_limits <template> <dest>` from a fixed driver, PATH fronted by the stub; `timeout` bounds the run, so a
+ *  case that waits on a call cannot hang the suite. */
+function render(home: string, timeout?: number): Ran {
   const driver = join(home, 'driver.sh');
   writeFileSync(driver, '. "$1" || exit 97\nshift\n_inst_slice_limits "$@"\n');
   const dest = join(home, '.config', 'systemd', 'user', SLICE_DIR, 'limits.conf');
   const r = spawnSync('bash', [driver, CCRC, TEMPLATE, dest], {
-    encoding: 'utf8', cwd: home,
+    encoding: 'utf8', cwd: home, ...(timeout === undefined ? {} : { timeout }),
     env: { PATH: `${join(home, 'bin')}:${process.env['PATH'] ?? '/usr/bin:/bin'}`, HOME: home, LC_ALL: 'C', CCRC_CGROUP_ROOT: join(home, 'cg') },
   });
   return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '', dest };
@@ -162,6 +164,58 @@ describeLinux('the session slice steps down on update only when its use fits (F1
     });
   }
 
+  // Fix round 1, F2: the one call `_slice_use` makes is bounded at 10 s (`_plat_timeout 10`), so a user manager that does
+  // not answer holds an update for 10 s, not for ever. The stub never answers; the driver runs bounded at 18 s, so a
+  // regression fails here instead of hanging the suite.
+  it('a systemctl that never answers is cut off at 10 s: the use is unmeasured, and the drop-in keeps 109G', () => {
+    const home = box({ installed: '109G', sized: '88G', slow: true, stat: stat(GiB) });
+    const t0 = Date.now();
+    const r = render(home, 18_000);
+    const took = Date.now() - t0;
+    expect(r.code, `the driver ran ${took} ms and was ended by its bound: ${r.stderr}`).toBe(0);
+    expect(took).toBeLessThan(16_000);
+    expect(calls(home)).toEqual([SHOW_ARGV]);
+    expect(memoryMax(r)).toBe('109G');
+    expect(r.stderr).toMatch(/systemctl --user show .* did not answer/);
+  }, scaled(30_000));
+
+  // Fix round 1, C1 (the coordinator's ruling): every unmeasured shape keeps, the installed value's included. An installed
+  // drop-in this renderer cannot read, or whose MemoryMax it would refuse, is left as it stands, bytes and all, with a
+  // WARN and no call to systemd; a box with no drop-in, or with no sized.env, takes no new path (the cases above and below).
+  const UNPARSEABLE: [string, string][] = [
+    ['infinity', 'infinity'],
+    ['a lower-case unit', '109g'],
+    ['two MemoryMax lines', '109G\nMemoryMax=100G'],
+  ];
+  for (const [name, installed] of UNPARSEABLE) {
+    it(`an installed MemoryMax the renderer refuses (${name}), sized lower: the drop-in is left as it stands, with a WARN`, () => {
+      const home = box({ installed, sized: '88G', ...using(GiB) });
+      const dest = join(home, '.config', 'systemd', 'user', SLICE_DIR, 'limits.conf');
+      const before = readFileSync(dest, 'utf8');
+      const r = render(home);
+      expect(r.code, r.stderr).toBe(0);
+      expect(readFileSync(r.dest, 'utf8')).toBe(before);
+      expect(calls(home)).toEqual([]);
+      expect(r.stderr).toMatch(/WARN: CCRC_SESSION_SLICE_MEMORY_MAX/);
+      expect(r.stderr).toContain('left as it stands');
+      expect(r.stderr).toContain('to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=88G in ~/.ccrc/ccrc.env');
+    });
+  }
+
+  // Root reads a file whatever its mode, so the case means nothing there.
+  it.skipIf(process.getuid?.() === 0)('an installed drop-in that cannot be read, sized lower: it is left as it stands, with a WARN', () => {
+    const home = box({ installed: '109G', sized: '88G', ...using(GiB) });
+    const dest = join(home, '.config', 'systemd', 'user', SLICE_DIR, 'limits.conf');
+    const before = readFileSync(dest, 'utf8');
+    chmodSync(dest, 0o000);
+    const r = render(home);
+    chmodSync(dest, 0o644);
+    expect(r.code, r.stderr).toBe(0);
+    expect(readFileSync(r.dest, 'utf8')).toBe(before);
+    expect(calls(home)).toEqual([]);
+    expect(r.stderr).toContain('left as it stands');
+  });
+
   it('idle (the slice is inactive): it counts as 0, so it moves, and memory.stat is never read', () => {
     const home = box({ installed: '109G', sized: '88G', answer: 'ActiveState=inactive\nControlGroup=\n' });
     const r = render(home);
@@ -246,18 +300,19 @@ describe('sizedEnvMoves: one line per sized key the rewrite changed', () => {
 });
 
 describeLinux('_inst_sizing prints the moved keys on a rewrite (F1 ruling 4)', () => {
-  /** `_inst_sizing` from a fixed driver on a box whose sized.env holds `old`, the op measuring the large box. */
-  function instSizing(old: string): { code: number; stdout: string; stderr: string } {
+  /** `_inst_sizing` from a fixed driver on a box whose sized.env holds `old`, the op measuring the large box; `old` null is
+   *  a first install (no sized.env, `INST_FRESH=1`). */
+  function instSizing(old: string | null): { code: number; stdout: string; stderr: string; home: string } {
     const home = mkTmp('slice-step-down-sizing-');
     mkdirSync(join(home, '.ccrc'), { recursive: true });
-    writeFileSync(join(home, '.ccrc', 'sized.env'), old);
+    if (old !== null) writeFileSync(join(home, '.ccrc', 'sized.env'), old);
     const driver = join(home, 'driver.sh');
-    writeFileSync(driver, '. "$1" || exit 97\nINST_ROLE=both INST_FRESH=0\n_inst_sizing\n');
+    writeFileSync(driver, `. "$1" || exit 97\nINST_ROLE=both INST_FRESH=${old === null ? 1 : 0}\n_inst_sizing\n`);
     const r = spawnSync('bash', [driver, CCRC], {
       encoding: 'utf8', cwd: home,
       env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: home, LC_ALL: 'C', CCRC_NODE: fakeMachineNode(home) },
     });
-    return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+    return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '', home };
   }
 
   it('with a move: one install line per moved key, from and to', () => {
@@ -266,6 +321,15 @@ describeLinux('_inst_sizing prints the moved keys on a rewrite (F1 ruling 4)', (
     expect(r.stdout).toMatch(/^install: sizing: rewritten /m);
     expect(r.stdout).toContain('install: sizing: CCRC_SESSION_SLICE_MEMORY_MAX: from 109G to 88G\n');
     expect(r.stdout).toContain('install: sizing: CCRC_TEST_SLICE_MEMORY_MAX: from none to 21G\n');
+  });
+
+  // Fix round 1, F3: on a first install the op reads no file before, so it prints a `from none to` line for every key;
+  // only `_inst_sizing`'s `[ "$why" != rewritten ]` keeps them out, and this case is what pins that check.
+  it('a first install: the written line alone, and no "from none to" line for any key', () => {
+    const r = instSizing(null);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toBe(`install: sizing: written ${join(r.home, '.ccrc', 'sized.env')} from this machine\n`);
+    expect(r.stdout).not.toContain('from none to');
   });
 
   it('without a move: the rewrite line alone', () => {
