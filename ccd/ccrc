@@ -7533,6 +7533,10 @@ cmd_expose() {
     # (a subshell, so the rest of the verb keeps the caller's); this step only judges it, and the refusal never quotes the value.
     ( LC_ALL=C; [[ $subdomain =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] ) ||
       _ccrc_die "the DuckDNS subdomain (the console's host in CCRC_DDNS_DOMAIN) is not a bare DuckDNS subdomain — one DNS label: 1 to 63 letters, digits and hyphens, with no hyphen first or last (mybox, not mybox.duckdns.org). Nothing was written."
+    # The one credential this step asks for is the service's token: a label with its shape (8-4-4-4-12 hex) is a paste
+    # error, refused by key and rule. No other credential shape is refused here: prints withhold those (call 4807).
+    ( LC_ALL=C; [[ $subdomain =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] ) &&
+      _ccrc_die "the DuckDNS subdomain (the console's host in CCRC_DDNS_DOMAIN) has the shape of a DuckDNS token (8-4-4-4-12 hex digits), not of a label: enter the subdomain at this prompt and the token at the next one. Nothing was written."
     if ! IFS= read -rsp "DuckDNS token (from duckdns.org; not echoed): " token; then
       printf '\n' >&2
       unset token

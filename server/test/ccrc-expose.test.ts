@@ -23,6 +23,7 @@
 //     only writes the file caddy will read once the OPERATOR has armed it.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, statSync,
 } from 'node:fs';
@@ -380,7 +381,29 @@ describe('ccrc expose duckdns', () => {
     });
   }
 
+  // Wave 128, point 1 (the coordinator's ruling, call 4807): a label with the service's own token shape (8-4-4-4-12 hex, either
+  // case) is the one paste error this step can make, so it is refused, naming the key and the rule, never the value.
   for (const [what, label] of [
+    ['the token shape, lower case', randomUUID()],
+    ['the token shape, upper case', randomUUID().toUpperCase()],
+  ] as Array<[string, string]>) {
+    it(`refuses a label with ${what}, writes nothing and never echoes the value in the refusal`, async () => {
+      const home = box('ccrc-expose-duck-tokenlabel-');
+      const r = await runExposeTty(home, ['duckdns'], [label, TOKEN, '']);
+      expect(r.code, r.stdout).toBe(1);
+      const line = r.stdout.split(/\r?\n/).find((l) => /the shape of a DuckDNS token/.test(l));
+      expect(line, r.stdout).toBeDefined();
+      expect(line).not.toContain(label);
+      expect(line).not.toContain(label.slice(0, 8));
+      expect(ccrcDirEntries(home)).toEqual([]);
+    });
+  }
+
+  for (const [what, label] of [
+    // A pin (call 4807): `sk-` then eight or more letters or digits can be an ordinary working name, so this step accepts it;
+    // prints withhold it through the wider test instead. Widening the refusal to it needs a ruling.
+    ['sk- then eight letters and digits', `sk-${randomBytes(4).toString('hex')}`],
+    ['a token shape with one hex group short', randomUUID().slice(1)],
     ['63 characters', 'a'.repeat(63)],
     ['one character', 'x'],
     ['an inner hyphen run', 'my--box-1'],
