@@ -71,8 +71,12 @@ describe('the plain view after a frame error opens at the place the opening name
       input.onFallback('error');
     });
     expect(await screen.findByText(READER_FALLBACK_NOTE)).toBeInTheDocument();
-    const target = container.querySelector('article li#user-content-fn-1');
-    expect(target, 'the plain view draws the footnote').not.toBeNull();
+    // The plain view parses the document after the note shows, so wait for its footnote.
+    const target = await waitFor(() => {
+      const el = container.querySelector('article li#user-content-fn-1');
+      expect(el, 'the plain view draws the footnote').not.toBeNull();
+      return el;
+    });
     await waitFor(() => expect(scroll.mock.contexts).toContain(target));
   });
 
@@ -98,8 +102,12 @@ describe('the plain view after a frame error opens at the place the opening name
       input.onFallback('error');
     });
     expect(await screen.findByText(READER_FALLBACK_NOTE)).toBeInTheDocument();
-    const target = container.querySelector('article li#user-content-fn-1');
-    expect(target, 'the plain view draws the footnote').not.toBeNull();
+    // The plain view parses the document after the note shows, so wait for its footnote.
+    const target = await waitFor(() => {
+      const el = container.querySelector('article li#user-content-fn-1');
+      expect(el, 'the plain view draws the footnote').not.toBeNull();
+      return el;
+    });
     await waitFor(() => expect(scroll.mock.contexts).toContain(target));
   });
 });
