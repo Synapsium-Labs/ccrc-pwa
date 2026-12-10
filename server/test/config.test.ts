@@ -6,8 +6,9 @@ import { randomBytes } from 'node:crypto';
 import { matchesShape, SHAPE_MASK } from '../src/accounts/shapes.js';
 import {
   configDirFor, deriveRole, derivedRoleNote, loadConfig, parseReleaseSource, readReleaseSource,
-  DEFAULT_RELEASE_API_URL, DEFAULT_UPDATE_DEADLINE_MS,
+  DEFAULT_RELEASE_API_URL, DEFAULT_UPDATE_DEADLINE_MS, depsShedConfigOf, dispatchAbandonMsOf, wakeGateConfigOf,
 } from '../src/config.js';
+import { MASKED_VALUE } from '../src/artifacts/policy.js';
 import { mungePath } from '../src/munge.js';
 import { RosterError } from '../../shared/roster.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -384,6 +385,80 @@ describe('loadConfig', () => {
       expect(plain).toContain('CCRC_PORT="7790/tcp" is not a TCP port');
       expect(plain).toContain('CCRC_PORT=(a value of 9 characters, not shown) is not a TCP port');
     } finally { warn.mockRestore(); }
+  });
+
+  describe('one printer for a rejected value in a boot warning (wave 128, point 3)', () => {
+    const BASE = { CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH };
+    // Each of the four keys that quote a rejected value, as a call that returns what the warning said.
+    const FOUR: [string, (v: string) => void][] = [
+      ['CCRC_DISPATCH_ABANDON_MS', (v) => { dispatchAbandonMsOf(v); }],
+      ['CCRC_DEPS_SHED_PER_PASS', (v) => { depsShedConfigOf({ CCRC_DEPS_SHED_PER_PASS: v }); }],
+      ['CCRC_WAKE_PRESSURE_GATE', (v) => { wakeGateConfigOf({ CCRC_WAKE_PRESSURE_GATE: v }); }],
+      ['CCRC_WAKE_HEADROOM_MIN_GIB', (v) => { wakeGateConfigOf({ CCRC_WAKE_HEADROOM_MIN_GIB: v }); }],
+    ];
+    const said = (run: () => void): string => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try { run(); return warn.mock.calls.flat().join('\n'); } finally { warn.mockRestore(); }
+    };
+    // A split token: the raw text matches no shape, the mask (escapes stripped) alters it.
+    const splitToken = (): string => `sk-abc\x1b[0m${randomBytes(4).toString('hex')}`;
+    // DEL, a C1 control, and a right-to-left override: JSON.stringify prints all three raw.
+    // Built from code points, so this file holds no direction mark itself.
+    const RLO = String.fromCharCode(0x202e);
+    const RAW_CHARS = `a\x7fb\u009bc${RLO}d`;
+    const ESCAPED = 'a\\u007fb\\u009bc\\u202ed';
+
+    it.each(FOUR)('%s: a value with a credential\'s shape is named by its key only; an ordinary one is quoted', (key, call) => {
+      const shaped = 'sk-' + randomBytes(6).toString('hex');
+      const out = said(() => call(shaped));
+      expect(out).toContain(`${key}=${MASKED_VALUE} `);
+      expect(out).not.toContain(shaped.slice(3));
+      // Judged on the whole value: a token that starts before the cut and is cut there is withheld too.
+      const cut = said(() => call(`${'9'.repeat(38)}-${shaped}`));
+      expect(cut).toContain(`${key}=${MASKED_VALUE} `);
+      expect(cut).not.toContain('9'.repeat(38));
+      // Judged on the cut that would print: the token's start is inside the first 40 characters, its end outside.
+      const tail = said(() => call(`${'9'.repeat(30)}-${shaped}`));
+      expect(tail).toContain(`${key}=${MASKED_VALUE} `);
+      const split = splitToken();
+      expect(matchesShape(split), 'CONTROL: the raw text matches no shape').toBe(false);
+      expect(SHAPE_MASK.maskDeep(split), 'CONTROL: the mask alters it').not.toBe(split);
+      const outSplit = said(() => call(split));
+      expect(outSplit).toContain(`${key}=${MASKED_VALUE} `);
+      expect(outSplit).not.toContain(split.slice(-8));
+      // Ordinary: quoted as before, to the first 40 characters.
+      const plain = 'zz' + 'q'.repeat(60);
+      expect(SHAPE_MASK.maskDeep(plain), 'CONTROL: no shape alters it').toBe(plain);
+      expect(said(() => call(plain))).toContain(`${key}=${JSON.stringify(plain.slice(0, 40))} `);
+    });
+
+    it.each(FOUR)('%s: DEL, a C1 control and a direction mark print escaped, never raw', (key, call) => {
+      expect(SHAPE_MASK.maskDeep(RAW_CHARS), 'CONTROL: no shape alters it').toBe(RAW_CHARS);
+      const out = said(() => call(RAW_CHARS));
+      expect(out).toContain(`${key}="${ESCAPED}" `);
+      for (const raw of ['\x7f', '\u009b', RLO]) expect(out).not.toContain(raw);
+    });
+
+    it('CCRC_PORT: a shaped value the mask catches is withheld, a DEL/C1/mark value prints escaped (and is bounded at 8)', () => {
+      expect(said(() => { loadConfig({ ...BASE, CCRC_PORT: splitToken() }); })).toContain(`CCRC_PORT=${MASKED_VALUE} is not a TCP port`);
+      const out = said(() => { loadConfig({ ...BASE, CCRC_PORT: `a\x7fb\u009bc${RLO}` }); });
+      expect(out).toContain('CCRC_PORT="a\\u007fb\\u009bc\\u202e" is not a TCP port');
+      for (const raw of ['\x7f', '\u009b', RLO]) expect(out).not.toContain(raw);
+    });
+
+    it('the artifact tier\'s refusal detail withholds a split token and escapes DEL, a C1 control and a direction mark', () => {
+      const env = (origin: string) => ({
+        ...BASE, CCRC_ARTIFACT_ORIGIN: origin, CCRC_ARTIFACT_CONTENT_ORIGIN: 'http://127.0.0.1:9101', CCRC_ARTIFACT_PORT: '9102',
+      });
+      const split = splitToken();
+      const out = said(() => { loadConfig(env(split)); });
+      expect(out).toContain('artifact tier off —');
+      expect(out).toContain(`CCRC_ARTIFACT_ORIGIN=${MASKED_VALUE}`);
+      expect(out).not.toContain(split.slice(-8));
+      const raw = said(() => { loadConfig(env(RAW_CHARS)); });
+      expect(raw).toContain(`CCRC_ARTIFACT_ORIGIN="${ESCAPED}"`);
+      for (const c of ['\x7f', '\u009b', RLO]) expect(raw).not.toContain(c);
+    });
   });
 
   it('takes CCRC_RP_ID / CCRC_ORIGIN / CCRC_PASSKEYS_PATH as written', () => {

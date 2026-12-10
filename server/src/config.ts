@@ -13,8 +13,8 @@ import { DISPATCH_ABANDON_DEFAULT_MS } from '../../shared/dispatch-abandon.js';
 import { backupStaleHoursOf } from '../../shared/backup.js';
 import { privateTrackerKeysOf } from './linking/publicTextClasses.js';
 import type { FingerprintAnswer } from './accounts/mask.js';
-import { matchesShape, SHAPE_MASK } from './accounts/shapes.js';
-import { artifactConfig, MASKED_VALUE, type ArtifactConfig } from './artifacts/policy.js';
+import { SHAPE_MASK } from './accounts/shapes.js';
+import { artifactConfig, MASKED_VALUE, quotedForLog, type ArtifactConfig } from './artifacts/policy.js';
 import { DEPS_SHED_AFTER_HOURS_DEFAULT, DEPS_SHED_PER_PASS_DEFAULT } from './depsShed.js';
 import {
   WAKE_GATE_DEFAULT, WAKE_HEADROOM_MIN_GIB_DEFAULT, WAKE_HEADROOM_MIN_GIB_MAX, WAKE_PRESSURE_GATES, type WakeGateConfig, type WakePressureGate,
@@ -67,6 +67,23 @@ export const DEFAULT_RELEASE_API_URL = 'https://api.github.com';
 /** The longest rejected CCRC_PORT value the boot warning quotes (X5-FU2 item 3): a port's five digits and a typo's few
  *  more; a longer value is described by its length, never quoted. */
 const PORT_QUOTE_MAX = 8;
+/** How much of a rejected value the other boot warnings quote. */
+const REJECTED_QUOTE_MAX = 40;
+
+/** Whether the answer mask's shape half would alter `s` (`SHAPE_MASK`, escapes stripped and PEM blocks included): one
+ *  definition, the printer below's and the artifact tier's (`artifactConfig`'s `masks`). */
+const shapeAlters = (s: string): boolean => SHAPE_MASK.maskDeep(s) !== s;
+
+/** The one printer of a rejected value in a boot warning (wave 128, point 3). A value the shape mask
+ *  would alter, judged on the whole value and on the cut that would print, is named by its key only (`MASKED_VALUE`).
+ *  Any other is quoted by `quotedForLog` (C0, DEL, C1 and direction marks escaped), cut at `max` characters; with
+ *  `lengthWhenLong` a value over `max` is described by its length instead (the port: a credential no shape knows would
+ *  otherwise print whole). */
+function shownRejected(raw: string, max: number = REJECTED_QUOTE_MAX, lengthWhenLong = false): string {
+  if (shapeAlters(raw) || shapeAlters(raw.slice(0, max))) return MASKED_VALUE;
+  if (raw.length <= max) return quotedForLog(raw);
+  return lengthWhenLong ? `(a value of ${raw.length} characters, not shown)` : quotedForLog(raw.slice(0, max));
+}
 /** How long an update may run before the server calls it failed (§10). Stored
  *  from W2; nothing reads it until W4's dispatcher. */
 export const DEFAULT_UPDATE_DEADLINE_MS = 15 * 60_000;
@@ -78,7 +95,7 @@ export function dispatchAbandonMsOf(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === '') return DISPATCH_ABANDON_DEFAULT_MS;
   const n = Number(raw.trim());
   if (Number.isSafeInteger(n) && n >= SPAWN_STALL_MS) return n;
-  console.warn(`ccrc-server: CCRC_DISPATCH_ABANDON_MS=${JSON.stringify(raw.slice(0, 40))} is not a whole number of `
+  console.warn(`ccrc-server: CCRC_DISPATCH_ABANDON_MS=${shownRejected(raw)} is not a whole number of `
     + `milliseconds at or above ${SPAWN_STALL_MS}; using ${DISPATCH_ABANDON_DEFAULT_MS}`);
   return DISPATCH_ABANDON_DEFAULT_MS;
 }
@@ -476,7 +493,7 @@ function depsShedKey(env: NodeJS.ProcessEnv, key: string): number | null {
   const raw = env[key];
   if (raw === undefined || raw === '') return null;
   if (/^[1-9][0-9]{0,8}$/.test(raw)) return Number(raw);
-  console.warn(`ccrc-server: ${key}=${JSON.stringify(raw.slice(0, 40))} is not a positive whole number; it reads as unset (the default).`);
+  console.warn(`ccrc-server: ${key}=${shownRejected(raw)} is not a positive whole number; it reads as unset (the default).`);
   return null;
 }
 
@@ -500,13 +517,13 @@ export function wakeGateConfigOf(env: NodeJS.ProcessEnv): WakeGateConfig {
   let pressure: WakePressureGate = WAKE_GATE_DEFAULT.pressure;
   if (rawGate !== undefined && rawGate !== '') {
     if ((WAKE_PRESSURE_GATES as readonly string[]).includes(rawGate)) pressure = rawGate as WakePressureGate;
-    else console.warn(`ccrc-server: CCRC_WAKE_PRESSURE_GATE=${JSON.stringify(rawGate.slice(0, 40))} is not one of ${WAKE_PRESSURE_GATES.join('|')}; it reads as ${pressure} (the default).`);
+    else console.warn(`ccrc-server: CCRC_WAKE_PRESSURE_GATE=${shownRejected(rawGate)} is not one of ${WAKE_PRESSURE_GATES.join('|')}; it reads as ${pressure} (the default).`);
   }
   const rawMin = env['CCRC_WAKE_HEADROOM_MIN_GIB'];
   let gib = WAKE_HEADROOM_MIN_GIB_DEFAULT;
   if (rawMin !== undefined && rawMin !== '') {
     if (/^(0|[1-9][0-9]{0,3})$/.test(rawMin) && Number(rawMin) <= WAKE_HEADROOM_MIN_GIB_MAX) gib = Number(rawMin);
-    else console.warn(`ccrc-server: CCRC_WAKE_HEADROOM_MIN_GIB=${JSON.stringify(rawMin.slice(0, 40))} is not a whole number from 0 to ${WAKE_HEADROOM_MIN_GIB_MAX}; it reads as ${gib} (the default).`);
+    else console.warn(`ccrc-server: CCRC_WAKE_HEADROOM_MIN_GIB=${shownRejected(rawMin)} is not a whole number from 0 to ${WAKE_HEADROOM_MIN_GIB_MAX}; it reads as ${gib} (the default).`);
   }
   return { pressure, headroomMinBytes: gib * 2 ** 30 };
 }
@@ -578,13 +595,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CcrcConfig {
   const portNum = Number(env.CCRC_PORT);
   const portOk = Number.isInteger(portNum) && portNum > 0 && portNum <= 65535;
   if (!portOk && env.CCRC_PORT !== undefined && env.CCRC_PORT !== '') {
-    // X5-FU2 item 3: a value the answer mask's shape half would alter (`SHAPE_MASK`, escapes stripped and PEM blocks
-    // included, judged on the whole value) is named by its key only, in `artifactConfig`'s phrase. Any other value is
-    // quoted only up to PORT_QUOTE_MAX characters: a port is five digits, and a longer value may be a credential no shape
-    // knows (a 40-character token would have been printed whole), so it is described by its length.
-    const v = env.CCRC_PORT;
-    const shownPort = SHAPE_MASK.maskDeep(v) !== v ? MASKED_VALUE
-      : v.length <= PORT_QUOTE_MAX ? JSON.stringify(v) : `(a value of ${v.length} characters, not shown)`;
+    // X5-FU2 item 3: `shownRejected`, the one printer of a rejected value. A value the answer mask's shape half would alter
+    // is named by its key only, in `artifactConfig`'s phrase. Any other value is quoted only up to PORT_QUOTE_MAX
+    // characters: a port is five digits, and a longer value may be a credential no shape knows (a 40-character token would
+    // have been printed whole), so it is described by its length.
+    const shownPort = shownRejected(env.CCRC_PORT, PORT_QUOTE_MAX, true);
     console.warn(`ccrc-server: CCRC_PORT=${shownPort} is not a ` +
       'TCP port (want an integer 1-65535); falling back to 7788. Both the listening port AND the ' +
       'default CCRC_ORIGIN come from this value.');
@@ -607,9 +622,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CcrcConfig {
       origin: env.CCRC_ARTIFACT_ORIGIN, content: env.CCRC_ARTIFACT_CONTENT_ORIGIN,
       port: env.CCRC_ARTIFACT_PORT, exposeMode: env.CCRC_EXPOSE_MODE,
     },
-    // D-9161: the shape half of the answer mask (`accounts/shapes.ts`, its one home, which the masker reads), so an origin a
-    // credential shape matches turns the tier off. An exact origin holds no escape and no PEM line, the masker's other halves.
-    consoleOrigin, port, matchesShape);
+    // D-9161: the shape half of the answer mask (`SHAPE_MASK`, `accounts/shapes.ts`, its one home, which the masker reads), so
+    // an origin a credential shape matches turns the tier off. An exact origin holds no escape and no PEM line, which is
+    // why D-9161's decision could take the raw-text test; but the same function decides what every refusal detail withholds,
+    // and a rejected value may hold an escape that splits a token, so it takes the mask's whole shape half (escapes
+    // stripped, PEM blocks included), the one `shapeAlters` the boot warnings' printer uses.
+    consoleOrigin, port, shapeAlters);
   if (artifact.state === 'off' && (artifact.why === 'partial' || artifact.why === 'invalid')) {
     console.warn(`ccrc-server: artifact tier off — ${artifact.detail}`);
   }
