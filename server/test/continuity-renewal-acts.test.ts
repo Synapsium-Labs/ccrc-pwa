@@ -639,7 +639,7 @@ describe('the renewal act, live (Task 4)', () => {
     expect(cp?.handover ?? '').toContain('late beat');
   });
 
-  it('wave 357 fix round 1, departure 4 (call 4627), the residual pinned: an earlier walk that claimed no renew call leaves no episode, so a later walk with no note seals the earlier note', async () => {
+  it('wave 358, departure 4\'s residual closed: an earlier walk that claimed no renew call leaves no episode, and a later walk with no note seals none', async () => {
     const f = await atRest();
     const g = f.gen();
     const soft = (): void => { f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall()); };
@@ -666,14 +666,14 @@ describe('the renewal act, live (Task 4)', () => {
     f.t.advance(STATE_DEADLINE_S.checkpointed * 1000);
     await f.cycle(() => hardCap());
     expect(f.host.renews).toHaveLength(1);
-    // What the seal does today: no earlier episode, so the earlier walk's note is sealed. A stored checkpointed entry would
-    // refuse it (the follow-up departure 4 names); a change to this answer must show here.
+    // Wave 357 sealed the earlier walk's note here (no earlier episode); the stored entry of this walk refuses it (wave 358).
     const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
-    expect(cp?.handover ?? '').toContain('unclaimed walk');
+    expect(cp).toBeDefined();
+    expect(cp!.handover ?? '').not.toContain('unclaimed walk');
   });
 
-  // Wave 358 (ticket renewal-checkpointed-entry-column), T1: the residual's two other shapes (review 5622 F1, call 4671),
-  // pinned at today's answer through the lane and the acts before the stored entry changes it.
+  // Wave 358 (ticket renewal-checkpointed-entry-column): the residual's two other shapes (review 5622 F1, call 4671), pinned at
+  // wave 357's answer first (T1) and closed by the stored entry (T3): the later walk with no note seals none.
   /** One soft walk into `checkpointed`, live. */
   const enterCheckpointed = async (f: Fx): Promise<void> => {
     f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
@@ -713,7 +713,7 @@ describe('the renewal act, live (Task 4)', () => {
     return cp!.handover ?? '';
   };
 
-  it('wave 358 T1, the residual pinned: an unclaimed walk after an older claimed one leaves the earlier episode older than its note, so a later walk with no note seals it', async () => {
+  it('wave 358, the residual closed: an unclaimed walk after an older claimed one leaves the earlier episode older than its note, and a later walk with no note seals none', async () => {
     const f = await atRest();
     const g = f.gen();
     // Walk A claims a renew call, which is refused: an episode is written, and the generation goes back to active.
@@ -735,10 +735,10 @@ describe('the renewal act, live (Task 4)', () => {
     await enterCheckpointed(f);
     await deadlineRenews(f);
     expect(f.host.renews).toHaveLength(2);
-    expect(sealed(f, g.id)).toContain('unclaimed after a claimed walk');
+    expect(sealed(f, g.id)).not.toContain('unclaimed after a claimed walk');
   });
 
-  it('wave 358 T1, the residual pinned: repeated unclaimed walks leave no episode, so walk 3 seals walk 1\'s note', async () => {
+  it('wave 358, the residual closed: repeated unclaimed walks leave no episode, and walk 3 seals none of walk 1\'s note', async () => {
     const f = await atRest();
     const g = f.gen();
     // Walk 1 writes its note and claims nothing; walk 2 writes none and claims nothing.
@@ -752,7 +752,39 @@ describe('the renewal act, live (Task 4)', () => {
     await enterCheckpointed(f);
     await deadlineRenews(f);
     expect(f.host.renews).toHaveLength(1);
+    expect(sealed(f, g.id)).not.toContain('walk one');
+  });
+
+  it('wave 358, the fallback: a walk whose entry into checkpointed was not stored (before migration 169) is sealed in wave 357\'s episode form', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    // The same walks as above; walk 3 entered checkpointed before the column existed, so its entry reads NULL.
+    await enterCheckpointed(f);
+    writeNote(f, 'walk one');
+    await disarmUnclaimed(f);
+    await enterCheckpointed(f);
+    f.s.db.prepare('UPDATE continuity_generations SET checkpointedAt = NULL WHERE id = ?').run(g.id);
+    expect(f.s.checkpointedEntryOf(g.id)).toEqual({ ok: true, at: null });
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(1);
+    // No earlier episode: the episode form seals the earlier walk's note, as wave 357 did, and never a narrower window.
     expect(sealed(f, g.id)).toContain('walk one');
+  });
+
+  it('wave 358, the fallback keeps wave 357\'s property: a note of an in-flight walk with no stored entry is sealed after an earlier claimed episode', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    await enterCheckpointed(f);
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
+    await deadlineRenews(f);
+    expect(f.gen().state).toBe('active');
+    holdOffOut(f);
+    await enterCheckpointed(f);
+    f.s.db.prepare('UPDATE continuity_generations SET checkpointedAt = NULL WHERE id = ?').run(g.id);
+    writeNote(f, 'in-flight walk');
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(2);
+    expect(sealed(f, g.id)).toContain('in-flight walk');
   });
 
   it('wave 357, fix H: the gather reads the drain of a checkpointed generation', async () => {

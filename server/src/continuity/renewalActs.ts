@@ -36,6 +36,7 @@ import type { ActTarget, PlannedAct } from './generationsLane.js';
 import {
   FIRST_PROMPT_OF_ROLE, RENEWAL_HANDOVER_SUBJECT, RENEWAL_ITEM_SOON_LABEL, RENEWAL_MAIL_OF_ROLE, SPOT_PROBE_SUBJECT, actsOfStep, answerActs, handoverInRenewal,
   itemAboutOf, itemStandsWords, itemsToSettle, renewAnswerEvent, renewalItemPrefix, renewalItemStanding, type ItemAbout, type RenewalAct,
+  type SealWindow,
 } from './renewalFeed.js';
 import type { SessionHost } from './sessionHost.js';
 import type { AttemptAction, DesignationRead, SettleFact } from '../../../shared/overlord-designation.js';
@@ -46,7 +47,7 @@ export const degradedItemTitle = (sessionId: string, n: number, why: string, abo
 
 /** The store members the acts reach, declared by this consumer. */
 export type RenewalActsCoord = Pick<CoordStore, 'liveGenerations' | 'stepGeneration' | 'setHoldOff' | 'claimRenewCall'
-  | 'answerRenewCall' | 'putCheckpoint' | 'liveNotes' | 'handoverOf' | 'renewEpisodeBefore' | 'rulingRowsOf' | 'itemsTitledFrom' | 'raiseItem'
+  | 'answerRenewCall' | 'putCheckpoint' | 'liveNotes' | 'handoverOf' | 'checkpointedEntryOf' | 'renewEpisodeBefore' | 'rulingRowsOf' | 'itemsTitledFrom' | 'raiseItem'
   | 'moveItem' | 'bindingRunsOf' | 'run'>;
 
 export interface RenewalActsDeps {
@@ -270,10 +271,9 @@ function seal(deps: RenewalActsDeps, t: ActTarget): boolean {
   const notes = deps.coord.liveNotes(t.sessionId); // notes are keyed by session id (review 2349 F2)
   const handover = deps.coord.handoverOf(t.genId);
   const rulings = t.role === 'coordinator' ? deps.coord.rulingRowsOf(t.sessionId, CHECKPOINT_RULINGS_MAX) : { ok: true as const, rulings: [] };
-  // The walk's own start is not kept past `checkpointed`, so the window opens at the newest earlier renewal (F2).
-  const earlier = deps.coord.renewEpisodeBefore(t.genId, t.episode);
-  if (!notes.ok || !handover.ok || !rulings.ok || !earlier.ok) return false;
-  const h = handover.handover !== null && handoverInRenewal(handover.handover.at, earlier.episode) ? handover.handover : null;
+  const window = sealWindow(deps, t);
+  if (!notes.ok || !handover.ok || !rulings.ok || !window.ok) return false;
+  const h = handover.handover !== null && handoverInRenewal(handover.handover.at, window.window) ? handover.handover : null;
   const cp = assembleCheckpoint({
     role: t.role, trigger: t.cls ?? 'hard',
     notes: notes.notes.map((n) => ({ id: n.id, at: n.at, kind: n.kind, key: n.key, waitsOn: n.waitsOn, next: n.next })),
@@ -281,6 +281,16 @@ function seal(deps: RenewalActsDeps, t: ActTarget): boolean {
     rulings: rulings.rulings,
   });
   return deps.coord.putCheckpoint({ ...cp, generationId: t.genId, at: deps.now() }).ok;
+}
+
+/** The seal's window (wave 358): the walk's stored entry into `checkpointed`. A generation that entered it before migration 169
+ *  stored none (`at: null`), and only then is the episode read, so an in-flight walk is judged as wave 357 judged it. */
+function sealWindow(deps: RenewalActsDeps, t: ActTarget): { ok: true; window: SealWindow } | { ok: false; detail: string } {
+  const entry = deps.coord.checkpointedEntryOf(t.genId);
+  if (!entry.ok) return entry;
+  if (entry.at !== null) return { ok: true, window: { kind: 'entry', at: entry.at } };
+  const earlier = deps.coord.renewEpisodeBefore(t.genId, t.episode);
+  return earlier.ok ? { ok: true, window: { kind: 'episode', earlier: earlier.episode } } : earlier;
 }
 
 function mailOnce(deps: RenewalActsDeps, t: ActTarget, subject: string, body: string, r: Counts, say: (l: string) => void): void {
