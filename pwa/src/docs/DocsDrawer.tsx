@@ -11,7 +11,7 @@
 //
 // Ring L4 delivery: a component that composes the Sheet, the adapter and the screen; the words are `docsDrawerWords.ts`'s, the list of
 // addresses is `docsDrawerHistory.ts`'s, and the sizing is `docsDrawer.css`'s.
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Sheet, SHEET_REST_SHARE } from '@overlord/ui';
 import { DocsScreen } from '../screens/DocsScreen';
 import { keyboardInsetNow, useKeyboardInset } from '../lib/keyboard';
@@ -113,9 +113,9 @@ function Opening(p: {
   // The element focused when this opening mounted: the give-back's second choice. Read in the mount's effect, not its render:
   // a command run from a sheet (the session menu's Docs item) closes that sheet in the same commit, and the sheet gives the
   // focus back to its own opener in its effect's cleanup, which runs before this effect, so the element read here is the
-  // one that stays (the menu's button), never the menu item that is about to leave. The palette is the other way round: it
-  // runs the command first and closes in a later commit, so the element read here is its own input, which then leaves, and
-  // the close falls back to the session's region (`fallbackFocus`, spec 6.3).
+  // one that stays (the menu's button), never the menu item that is about to leave. The palette runs the command and closes in
+  // the same handler, one batched commit, but its layer leaves later and its own give-back waits on a timeout, so the element
+  // read here is its own input, which then leaves, and the close falls back to the session's region (`fallbackFocus`, spec 6.3).
   const mountedFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const a = document.activeElement;
@@ -148,7 +148,9 @@ function Opening(p: {
   const [arrival, setArrival] = useState(0);
 
   const address = dh.address.path + dh.address.search;
-  // The screen's `programmePageOf` answer, with the address it was given for: the bar reads it only while that address shows.
+  // The screen's `programmePageOf` answer, with the address it was given for: the dialog's name reads it only while that address
+  // shows. The bar is the caller's (`bar: 'caller'`), so `drawerTitle` names the dialog for assistive technology alone; line one
+  // draws the folder as written, the last crumb (review 5055 F1, A2).
   const [programmePage, setProgrammePage] = useState<{ readonly at: string; readonly answer: ProgrammePage | null } | null>(null);
   const compact = useMediaQuery(DOCS_COMPACT_QUERY);
   // THE DRAWER'S BAR (native Docs reader wave 93, D-9286): Previous, Expand or Collapse and Close, which the head draws in its
@@ -158,16 +160,44 @@ function Opening(p: {
   // drawer. While there is history left, a Previous pressed with the focus on it keeps the focus (review 4866 F5): below 600 px
   // the head is drawn again for the page it steps to, so the arrival it pressed for is kept, and the Previous drawn for that
   // arrival takes the focus as it mounts (`DrawerBarLead`).
-  const [previousFocusAt, setPreviousFocusAt] = useState<number | null>(null);
+  // THE ASK LAPSES (wave 122, D-9506): at the first follow to another address, and at the first focusin on the page that lands
+  // anywhere but Previous or the panel (the panel is where the focus rests while the head is drawn anew). Otherwise a later
+  // Previous drawn for the same step takes the focus again: below 600 px after a link followed, and after a resize down across
+  // 600 px (measured). A click into the reader frame gives the page no focusin, and a click on ordinary text of the panel focuses
+  // the panel, so neither lapses it; a click on a heading or note the drawer makes focusable by script (tabIndex -1) focuses
+  // that element and lapses it, and a Tab away and back lapses it for good. Those gaps are
+  // `close-fu-drawer-previous-focus-ask-gaps`. From 600 px up Previous is not drawn again for the page, and a follow moves no
+  // focus: one that reaches the page before it hears the frame took the focus leaves it on Previous, as on main (measured).
+  // `at` is the address the step showed, read in the first render of its arrival, where the step and the count land together.
+  const [previousFocusAt, setPreviousFocusAt] = useState<{ readonly arrival: number; readonly at: string | null } | null>(null);
+  let focusAsk = previousFocusAt;
+  if (focusAsk !== null && focusAsk.arrival === arrival && focusAsk.at === null) {
+    focusAsk = { arrival, at: address };
+    setPreviousFocusAt(focusAsk);
+  } else if (focusAsk !== null && (focusAsk.arrival !== arrival || focusAsk.at !== address)) {
+    focusAsk = null;
+    setPreviousFocusAt(null);
+  }
+  const asking = focusAsk !== null;
+  useEffect(() => {
+    if (!asking) return undefined;
+    const landed = (e: FocusEvent): void => {
+      const t = e.target;
+      if (t instanceof Element && (t.closest('.docs-drawer-previous') !== null || t.matches('[data-sheet-stops]'))) return;
+      setPreviousFocusAt(null);
+    };
+    document.addEventListener('focusin', landed);
+    return () => { document.removeEventListener('focusin', landed); };
+  }, [asking]);
   const restShown = restAllowed ? stop : 'expanded';
   const bar: DrawerBar = {
     previous: dh.canGoBack ? () => {
       const held = document.activeElement instanceof HTMLElement && document.activeElement.closest('.docs-drawer-previous') !== null;
       dh.goBack();
       setArrival(arrival + 1);
-      setPreviousFocusAt(held ? arrival + 1 : null);
+      setPreviousFocusAt(held ? { arrival: arrival + 1, at: null } : null);
     } : null,
-    previousFocus: previousFocusAt === arrival,
+    previousFocus: asking,
     stop: restAllowed ? { at: restShown, toggle: () => { setStop(restShown === 'rest' ? 'expanded' : 'rest'); } } : null,
     close: p.onClose,
     compact,
@@ -195,8 +225,7 @@ function Opening(p: {
             bar: 'caller',
           }}
         >
-          {/* The rest stop's share of the window, the Sheet's own, so an open Page details is held to the body it can show (docsDrawer.css). */}
-          <div className="docs-drawer" data-docs-drawer="" ref={watchDrawerPin} style={{ '--docs-drawer-rest-share': String(SHEET_REST_SHARE) } as CSSProperties}>
+          <div className="docs-drawer" data-docs-drawer="" ref={watchDrawerPin}>
             <DrawerBarContext value={bar}>
               {drawerBarHome(address) === 'drawer' && (
                 // An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`).
