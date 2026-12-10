@@ -19,13 +19,14 @@ A run is refused at `runs open` when the plan does not allow it:
 
 - `plan-missing`: the programme has no epic and was created after the plan model landed, so it needs a plan. Declare it
   with `plan put` below, with `home`, then open the run again.
-- `wave-epic-mismatch`: the `ticket` you named is not in a live epic that lists no waves (such a ticket opens at any wave),
+- `wave-epic-mismatch`: the `ticket` you named is a ticket of the plan that is not in a live epic that lists no waves (such a ticket opens at any wave),
   and either no live epic lists this wave or the ticket belongs to another epic than the one that lists it; or you named
   no `ticket`, no live epic lists this wave, and every live epic lists waves. Revise the plan (`plan put`, or
   `plan ticket-move`) so the wave and the ticket share an epic.
   Both cases need a live epic: with none, the run is refused `plan-missing` when the programme needs a plan, else
   `ticket-unavailable` when it names a ticket, else it opens with no ticket; and at a wave a live epic lists, a named ticket
-  that is unavailable (below) answers `ticket-unavailable` first.
+  that is unavailable (below) answers `ticket-unavailable` first. A ticket the plan does not hold, by key or Linear
+  identifier, answers `ticket-unavailable` before any epic is chosen, at any wave.
 - `ticket-required`: you named no `ticket`, and either the plan has phases and the epic that lists this wave still has
   an open ticket with no run attached that is not an auto ticket, or no live epic lists this wave and a live epic lists no
   waves. Open again naming that ticket (in the second case, a ticket of the epic that lists no waves), so the run's work is
@@ -206,7 +207,8 @@ or `"backlog":[{"slug":"<new slug>","title":"<title>","epics":[...]}]` for a new
 Linear before that. Issues the apply skipped because they changed reach you again as one follow-up map; one you have since
 taken through inbound is held, and stays off it: while that follow-up map is still awaited, listing it is
 `map-incomplete`, and once the tick has shed it as the only skipped issue, no map is awaited and a map is refused
-`plan-bad-body`. Refusals:
+`plan-bad-body`. A finished issue an earlier map recorded on a project that leaves Done to its own automation stays open in
+Linear, and ccrc keeps it off every later map: listing it is `map-incomplete`. Refusals:
 `not-linear-owner` (only the team's owner proposes), `map-incomplete` (an open issue missing; one listed twice, also
 once by its id and once by its identifier; an identifier that is not one of the open issues this map may place, because it
 is closed, in another team or workspace, already held by ccrc's plan, or not on a follow-up's list; or an identifier more
@@ -357,6 +359,16 @@ refused `ticket-required` while the epic it opens into has an open ticket with n
 `ticket-unavailable`, and so is a key that is not in this programme's plan: name another ticket. A plan with no phases takes a run with no ticket, except where no live epic
 lists the run's wave: with a live epic that lists no waves that is also `ticket-required` (phased or not), and naming a
 ticket of an epic that lists no waves answers it; where every live epic lists waves it is `wave-epic-mismatch`, above.
+
+**A run on an existing Linear issue names that issue.** A run that names no ticket gets a new one (`run-<run id>`), which
+files a new Linear issue. For a run that works an issue that already exists, take the issue into the plan first (`plan
+triage` with `hand`, or `plan take`, below), then open with `"ticket":"<identifier>"`, such as `"ticket":"AAA-12"` in any
+letter case: the run attaches to the ticket bound to that issue, and nothing new is filed. A plan key that equals the
+text is read first.
+
+**A project on a ticket route.** When a project's own automation moves its Linear issues on merge and release, the
+operator turns off "Mark the Linear issue Done when its ticket is done" on its Project linking row. Then a ticket that is
+done sends its issue no state, and ccrc never puts a state back that the project set.
 
 **Record a slip as a carry.** A ticket the programme moves to a later phase is carried, so the card says it slipped. A
 carry needs the ticket to be the earlier phase's own work, which it is when that phase holds the ticket, or its whole epic.
