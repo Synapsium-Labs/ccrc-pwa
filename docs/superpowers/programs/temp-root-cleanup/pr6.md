@@ -17,16 +17,16 @@ The plan is not edited; the coordinator folds these lines into its ledger.
 
 ## Departures (numbers for the coordinator to issue)
 
-- **D-TBD-temp-cleanup-unminted** — The spec says a missing `.tmpinc` on a new row refuses (`tmproot-unminted`), and that
+- **D-9548** — The spec says a missing `.tmpinc` on a new row refuses (`tmproot-unminted`), and that
   a row with none is a row made before the change. ccd cannot tell the two apart by absence, so a mint that fails
   writes `unminted`, which no reader takes for an inc: `_child_tmpdir` refuses it, the collector reads it as
   unmeasured. Absence keeps meaning "made before incarnations", and such a row keeps today's flat root, `mkdir -p`
   included, for life (§5.5). Only a `ws-add` whose `.tmpinc` write itself failed (warned) lands there now.
-- **D-TBD-temp-cleanup-sun-seam** — The 108-byte check (§5.6) falls back for every fixture HOME, which is longer than a
+- **D-9549** — The 108-byte check (§5.6) falls back for every fixture HOME, which is longer than a
   box's. `_child_tmpdir` takes `CCD_CHILD_TMPDIR_SUN_MAX` when it is a whole number of 1 to 5 digits, and
   `makeCcdHarness` sets it to 4096; `ccd-tmproot-mint.test.ts` pins the shipped 108 with the seam unset and the boundary
   byte with it set. A flat root is never moved for the limit.
-- **D-TBD-temp-cleanup-server-paths** — Two server readers composed `~/.cc-tmp/<id>` from the row id:
+- **D-9550** — Two server readers composed `~/.cc-tmp/<id>` from the row id:
   `server/src/coord/approvalguard.ts#rootsForChild` (the approval classifier's child TMPDIR root) and
   `server/src/childReclaimSweep.ts#childReclaimLeafKept` (the kept-leaf item's path). The server-first change (its own
   pull request, off main, the operator's ruling of 2026-12-10) teaches both: the registry reads `.tmpinc`, and the
