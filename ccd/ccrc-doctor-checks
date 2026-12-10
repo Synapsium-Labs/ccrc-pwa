@@ -2488,12 +2488,13 @@ _check_cert() {
   # like every other external tool this file cannot do without. A cert that IS
   # being served but cannot be dated is a WARN, not a FAIL — nothing measured
   # says it is bad, and the remedy is the by-hand form of this same probe.
-  local end_s now_s days
+  local end_s now_s days sni="$shost"
   if ! command -v date >/dev/null 2>&1 \
      || ! end_s="$(_plat_date_to_epoch "${enddate#notAfter=}")" \
      || ! now_s="$(date +%s 2>/dev/null)"; then
+    [ "$shost" = "$host" ] || sni="<the host CCRC_ORIGIN names>"   # a withheld host is never spliced into a command (review 5703 F5)
     _dr_warn cert "a certificate is served for $shost but its expiry (\"${enddate#notAfter=}\") could not be turned into a date on this box" \
-      "check it by hand: openssl s_client -connect $addr:443 -servername $shost </dev/null | openssl x509 -noout -enddate"
+      "check it by hand: openssl s_client -connect $addr:443 -servername $sni </dev/null | openssl x509 -noout -enddate"
     return 2
   fi
   days=$(( (end_s - now_s) / 86400 ))
@@ -2530,7 +2531,9 @@ _check_cert() {
 # without `_art_words` the shape's words stand.
 _dr_host_shown() { local r=0; _art_hidden "$1" || r=$?; if [ "$r" -eq 1 ]; then printf '%s' "$1"; else printf 'a host of %s %s' "${2:-CCRC_DDNS_DOMAIN}" "$(_art_words "$1" 2>/dev/null || printf '%s' "${_ART_HIDDEN-}")"; fi; }
 # `$1=$2` for a shown value, the printer's phrase alone (it names the key) for a withheld one: every print of a console, artifact
-# or bind host in one run is decided by the one test above, so no run withholds a host in one line and prints it in another.
+# or bind host is decided by the one test above, on the value its check read. The two bind-host prints read CCRC_HOST through
+# different readers (_check_exposure the plain one, _check_update-exposure the unit's), so a hand-edited value they read apart,
+# such as `10.0.0.5 x` or one ending in a tab, can print in one line and be withheld in the other (review 5703 F7).
 _dr_kv_shown() { local r=0; _art_hidden "$2" || r=$?; if [ "$r" -eq 1 ]; then printf '%s=%s' "$1" "$2"; else _dr_host_shown "$2" "$1"; fi; }
 # The remedy for a console port the port test refuses, the artifacts check's and the caddyfile check's (one owner).
 _dr_port_fix() { printf 'write CCRC_PORT in %s as digits only (1 to 65535, no leading zero), or remove the line for 7788' "$BOX_ENV_FILE"; }
@@ -6355,8 +6358,10 @@ _check_fleet() {
   if [ "$mode" != remote ]; then
     # Absent and unrecognised collapse HERE and only here, because an operator
     # does the same thing about both: look at what is answering.
+    local dial="$saddr"   # a withheld host is never spliced into a command (review 5703 F5)
+    [ "$saddr" = "$addr" ] || dial="<the address in $( [ -n "${CCRC_ADDR:-}" ] && printf CCRC_ADDR || printf 'CCRC_HOST and CCRC_PORT' )>"
     _dr_warn fleet "the server at ${saddr} did not say which mode it is in, so this check cannot tell whether there are two boxes to compare" \
-      "check the build running there — 'curl -s http://$saddr/api/fleet/health' should answer with a mode of local or remote"
+      "check the build running there — 'curl -s http://$dial/api/fleet/health' should answer with a mode of local or remote"
     return 2
   fi
 

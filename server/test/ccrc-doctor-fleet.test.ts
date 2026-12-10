@@ -4,6 +4,7 @@
 // this one file, which ran about 386 s on a CI runner and past the trace job's 1560 s budget under `strace -f`.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { writeFileSync, readFileSync, mkdirSync, rmSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
@@ -323,6 +324,23 @@ describe('ccrc doctor: fleet', () => {
     const r = runDoctor(home);
     expect(lineFor(r.stdout, 'fleet')).toMatch(/^WARN fleet: .*mode/);
     expect(r.code).toBe(0);
+  });
+
+  it('a withheld server host is never spliced into the no-mode remedy\'s command: the remedy names the variable', () => {
+    // Review 5703 F5: the remedy was a curl line with the printer's phrase where the host stands, a command that cannot run.
+    const label = `sk-${randomBytes(4).toString('hex')}`;
+    const home = healthy('ccrc-doctor-fleet-nomode-shaped-');
+    writeCcrcEnv(home, `CCRC_HOST=${label}.invalid\nCCRC_PORT=7788\n`);
+    stubHealth(home, { connected: true, build: 'agreed', roster: 'agreed' });
+    const r = runDoctor(home);
+    expect(lineFor(r.stdout, 'fleet'), r.stdout).toMatch(/^WARN fleet: .*not shown.*mode/);
+    const lines = r.stdout.split('\n');
+    const fix = lines[lines.findIndex((l) => l.startsWith('WARN fleet: ')) + 1] ?? '';
+    expect(fix).toMatch(/^ {2}remedy: /);
+    expect(fix).toContain('/api/fleet/health');
+    expect(fix).toContain('CCRC_HOST');
+    expect(fix).not.toMatch(/http:\/\/a host of|not shown/);
+    expect(r.stdout).not.toContain(label.slice(3));
   });
 
   it('SKIPS in local mode — one box cannot disagree with itself', () => {
@@ -1486,6 +1504,23 @@ describe('ccrc doctor: cert', () => {
     expect(lines[i]).toMatch(/\d+ days/);
     expect(lines[i + 1]).toMatch(/^ {2}remedy: \S/);
     expect(r.code).toBe(0);                       // a warning does not fail the run
+  });
+
+  it('a withheld origin host is never spliced into the by-hand openssl remedy: the remedy names CCRC_ORIGIN', () => {
+    // Review 5703 F5: a cert served but not datable WARNs with the by-hand form of the probe; for a host the printer withholds,
+    // that form had the printer's phrase as its -servername, a command that cannot run.
+    const label = `sk-${randomBytes(4).toString('hex')}`;
+    const home = healthy('ccrc-doctor-cert-undatable-shaped-');
+    writeExposureEnv(home, { origin: `https://${label}.duckdns.org`, rpid: `${label}.duckdns.org`, domain: label });
+    writeFileSync(join(home, 'fixture-cert-enddate'), 'not a date\n');
+    const r = runDoctor(home);
+    const lines = r.stdout.split('\n');
+    const i = lines.findIndex((l) => l.startsWith('WARN cert: '));
+    expect(lines[i], r.stdout).toContain('could not be turned into a date');
+    expect(lines[i + 1]).toMatch(/^ {2}remedy: check it by hand: openssl s_client/);
+    expect(lines[i + 1]).toContain('CCRC_ORIGIN');
+    expect(lines[i + 1]).not.toMatch(/-servername a host of|not shown/);
+    expect(r.stdout).not.toContain(label.slice(3));
   });
 
   it('FAILs pointing at the caddy check when nothing answers the handshake', () => {
