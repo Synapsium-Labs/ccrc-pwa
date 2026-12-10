@@ -14,8 +14,10 @@ import {
 import type { LandingIntentHold } from '../../../shared/landingIntents.js';
 import { tx } from './tx.js'; // D-5896: the primitive, not the db adapter
 import type { GoalsVersion, GoalsView, ItemAct, ItemActor, WrittenSource } from '../../../shared/ledgers.js';
+import type { DocsProgrammeFactsAnswer } from '../../../shared/docs.js';
 import { ABANDON_REFUSED_PREFIX, ABANDON_REQUESTED_PREFIX } from '../../../shared/ledgers.js';
 import * as ledgers from './ledgersStore.js';
+import { quizBaselineRead, type QuizBaselineRead } from '../continuity/quizStore.js';
 import * as calls from './coordCallsStore.js';
 import { answerActsIn } from './overlordActsStore.js';
 import * as advisor from './advisorStore.js';
@@ -23,6 +25,10 @@ import type { CoordinatorAdvisorSetting } from '../../../shared/coordinatorAdvis
 import type { CallRow, NewCall } from './coordCalls.js';
 import * as planStore from './planStore.js';
 import * as lifecycle from './programmeLifecycleStore.js';
+import { identityPathUuid } from './incarnationRebindPolicy.js';
+import * as rebind from './incarnationRebindStore.js';
+import type { RegistryReading, SessionRebind } from './incarnationRebindStore.js';
+export type { RegistryReading, SessionRebind } from './incarnationRebindStore.js';
 import * as acts from './programmeLifecycleActs.js';
 import { endRecorded, isEnded, lifecycleOf } from '../../../shared/programmeLifecycle.js';
 import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
@@ -49,6 +55,8 @@ import * as builds from './claudeBuildsStore.js';
 import * as deliveries from './claudeBuildDeliveriesStore.js';
 import * as framesStore from './claudeBuildFramesStore.js';
 import * as limitSamples from './limitSamplesStore.js';
+import * as namePool from './namePoolStore.js';
+import * as runTip from './runTipStore.js';
 import type { LimitSample } from '../poolRunway.js';
 import type { BuildCaptureResult, BuildCaptureTry, ClaudeBuildRecord } from '../../../shared/claudeBuildTrust.js';
 import type { DeliveryRow } from '../../../shared/deliveryLane.js';
@@ -62,17 +70,21 @@ import type { CaseDue } from './practiceCases.js';
 import {
   advanceCursor, advanceObserved, answerRenewCall, appendNote, cardReadOfStart, checkpointBefore, claimRenewCall, clearShadowWalk,
   generationsCursor, handoverBefore, handoverOf, insertCardRead, insertSnapshot, insertStart, liveGenerations, liveNotes, mintGeneration, noteById,
-  putCheckpoint, putHandover, renewCallsOf, rulingRowsOf, setGenerationDue, recordSoftRenewal, setHoldOff, softRenewalsOf, startById, startsOf, startsSince, stepGeneration, insertStartLoads, startLoadsOfNewestStart,
+  putCheckpoint, putHandover, renewCallsOf, renewEpisodeBefore, rulingRowsOf, setGenerationDue, recordSoftRenewal, setHoldOff, softRenewalsOf, startById, startsOf, startsSince, stepGeneration, insertStartLoads, startLoadsOfNewestStart,
   type CardReadInsert, type CardReadRead, type CursorAdvance, type CursorRead, type DueWrite, type SnapshotInsert,
   type GenExpect, type GenerationsRead, type MintInput, type MintResult, type StartInsert, type StartInsertResult, type StartRead, type StartsRead,
   type HandoverRead, type NoteByIdRead, type NoteInsert, type NotesRead, type StartLoadsInsertResult, type NewestStartLoadsRead, type StartLoadsReport,
-  type CheckpointInsert, type CheckpointRead, type RenewCallKey, type RenewCallsRead, type RulingsRead, type StepResult,
+  type CheckpointInsert, type CheckpointRead, type RenewCallKey, type RenewCallsRead, type RenewEpisodeRead, type RulingsRead, type StepResult,
 } from '../continuity/continuityStore.js';
 import * as timers from '../continuity/continuityStore.js';
 import * as probes from '../continuity/continuityStore.js';
 import * as holds from '../continuity/accountHolds.js';
 import { modelSwitchesSinceStart, readerEventsSinceStart, type HookStoreRead, type ModelSwitchRow, type ReaderEvent } from '../continuity/hookReportStore.js';
 import * as designation from './overlordDesignationStore.js';
+import * as consent from './overlordConsentStore.js';
+import * as autostart from './overlordAutoStartStore.js';
+import type { AutoStartRowSeen, ConsentRead } from './overlordConsent.js';
+import type { RecordedActor } from '../auth/callerIdentity.js';
 import * as ladder from './overlordLadderStore.js';
 import * as readiness from './overlordReadinessStore.js';
 import { txWithAuthorityReceipt } from './overlordAuthorityJournal.js';
@@ -95,7 +107,8 @@ import type { Invitation } from './peerBound.js';
 import type { KeyedMail } from './mailKey.js';
 import { urgentSenderVerdict, type UrgentFacts, type UrgentRole, type UrgentRunIds, type UrgentVerdict } from './urgentMail.js';
 import type { ChildMark } from '../../../shared/api.js';
-import type { CapMode } from '../../../shared/runCap.js';
+import { isCapAdaptiveMove, isCapSignal, type CapMode, type CapSignal } from '../../../shared/runCap.js';
+import type { AdaptiveCapRead, AdaptiveState } from './adaptiveCap.js';
 import type { ClosePrFacts } from '../prstate.js';
 import { liftReviewCapByCoordinator, raiseReviewCapAsk, reviewCapGate, reviewCapStatesOf, type CoordLiftResult, type ReviewCapState } from './reviewCapStore.js';
 import { lifecycleLaneRowsSince, type LifecycleLaneRow } from './lifecycleLaneRows.js';
@@ -103,7 +116,7 @@ import type { CollectNewClassStopRead } from '../collectNewClassStop.js';
 import { heldDeliveryIdsOf, renderEnvelope } from './envelope.js';
 import { decideClaim, heldWithin, lapseWindowStart, ownLapsesUnder, rechainTargets, type ClaimRow, type LivenessVerdict } from './claims.js';
 import { OVERLORD_IDENTITY } from '../roleOf.js';
-import type { OverlordRefusal } from '../../../shared/refusal.js';
+import { LEDGER_ROUTE_REFUSALS, type OverlordRefusal } from '../../../shared/refusal.js';
 import { runsPage as runsPageQuery, type RunsPage } from './runsPage.js';
 import { runFind as runFindQuery, runsReviewing, type RunFindParsed } from './runFind.js';
 import { readProgrammes as readProgrammesQuery } from './programmesRead.js';
@@ -207,7 +220,11 @@ import { incarnationOfMark, type RunLastMovesRead } from './runWire.js';
 import { reviveDec, reviveMeas, reviveObs, type JournalRow } from './journalparse.js';
 import { BRIEF_NOTICE_DETAIL, BRIEF_RETRY_DETAIL, WAVE_BRIEF_SUBJECT, briefTakenStartDetail, type BriefTakenHow, type UnlandedBrief } from './briefwatch.js';
 import { MAIL_REPLAY_CEILING_ERROR } from './delivery.js';
-import { DEFAULT_CHARACTER, isCharacter, type Character } from '../../../shared/face.js';
+import {
+  DEFAULT_CHARACTER, isCharacter, parseCharacterName, type Character, type FaceNames, type ParsedCharacterName,
+} from '../../../shared/face.js';
+import type { FaceChange } from '../face/faceBody.js';
+import type { PoolAskRow, PoolServedRow } from '../face/namePool.js';
 import { LIFECYCLE_PARK_ERRORS, REVIVABLE_PARK_ERRORS, REVIVE_SKIPPED_SENDERS, REVIVE_SKIPPED_SUBJECT_HEADS } from './mailRevive.js';
 import {
   DEAD_COORDINATOR_BREAKER_HELD_HEAD, DEAD_COORDINATOR_JOURNAL_ACTS, deadCoordinatorBreakerHeldDetail,
@@ -270,6 +287,7 @@ import {
   type WorkItemState, type LastReviewReport, type RunRefuseCode,
 } from '../../../shared/api.js'; import { programmeNameFromSlug, PEER_MAIL_WINDOW_MS } from '../../../shared/api.js'; import { isNodeRole } from '../../../shared/node-role.js';
 import { type ApprovalParkWord, isApprovalParkWord } from '../../../shared/approval-park.js';
+import { readStoredClass, type StoredClass } from '../../../shared/overlord.js';
 
 /** One entry in `$REG/<id>.prhistory` (appended by ccd/ccd's `_pr_py`). Re-declared as a TYPE
  *  here rather than parsed twice: `coord/prhistory.ts` owns the reader.
@@ -856,6 +874,10 @@ export interface ReclaimMoveOpts {
   readonly onMoved?: (moved: { readonly holding: readonly string[] }) => void;
   /** Programme lifecycle W3 (spec §13): the hand-over door's, so a conflict's party may be given a programme whose runs it holds. */
   readonly party?: boolean;
+  /** The operator's hand-over door alone (D-9495, B2): handed to the SAME session id, the
+   *  binding takes `toUuid`, the heir's measured registry uuid, when it differs from the bound one (a renewed coordinator).
+   *  Absent, the identity path keeps the binding's own uuid (W1 review S3; `incarnationRebindPolicy.ts#identityPathUuid`). */
+  readonly rebindIncarnation?: boolean;
 }
 
 /** The three terminal members, ONCE (spec §3.2). The SQL literal in
@@ -954,7 +976,14 @@ export interface AskRow {
   releaseReason: AskReleaseReason | null;
   /** The row's revision (Overlord W2): raised by each write that changes what an answer acts on, 0 at insert. */
   revision: number;
+  /** The class the parent released it with (the ask list, collaboration spec §4.3): O1 to O8, `unclassed` in shadow, `unknown`
+   *  for a word this build cannot read, NULL for an ask its parent never released or one from before the column. Its proof is
+   *  O7's `notInferable` or O8's `reservedBy`. One writer: `declineAsk`. */
+  releaseClass: StoredClass | 'unknown' | null;
+  releaseClassProof: string | null;
 }
+/** The class `declineAsk` writes with the parent's release, as `askClass.ts#classToStore` answers it. */
+export interface AskReleaseClass { readonly cls: StoredClass; readonly proof: string | null }
 
 /** `takeAskForAnswer`'s two refusals are DIFFERENT conditions a caller acts on
  *  differently (D-2170/D-2171): `not-held` means THE ROW IS NO LONGER
@@ -1631,6 +1660,10 @@ export const MAIL_CHILD_RECLAIMED_ERROR = 'child workspace reclaimed';
  *  abandonment, so it joins `DELIBERATE_CANCEL_ERRORS_SQL`; the park keeps its own reason beside it. No apostrophe. */
 export const MAIL_RECIPIENT_BACK_CLOSED_ERROR = 'recipient came back, mail not re-sent';
 
+/** D-9423: a newer turn report on the run rejects a still-`queued` older one (`supersedeTurnReports`). A decision, not
+ *  abandonment, so it joins `DELIBERATE_CANCEL_ERRORS_SQL`. No apostrophe. */
+export const MAIL_TURN_REPORT_SUPERSEDED_ERROR = 'turn report superseded';
+
 /** The five parks that are DECISIONS rather than abandonment — a run closing
  *  (`closeRun`), a chair changing hands (`reclaimProgram`), an occupant
  *  changing (`bindSession`), a child workspace reclaimed
@@ -1643,7 +1676,7 @@ export const MAIL_RECIPIENT_BACK_CLOSED_ERROR = 'recipient came back, mail not r
  *  must never be added, because those are exactly the rows that predicate
  *  exists to keep visible. */
 const DELIBERATE_CANCEL_ERRORS_SQL =
-  `('${MAIL_RUN_CLOSED_ERROR}','${MAIL_RECLAIM_CANCELLED_ERROR}','${MAIL_REBIND_SUPERSEDED_ERROR}','${MAIL_CHILD_RECLAIMED_ERROR}','${MAIL_RECIPIENT_BACK_CLOSED_ERROR}')`;
+  `('${MAIL_RUN_CLOSED_ERROR}','${MAIL_RECLAIM_CANCELLED_ERROR}','${MAIL_REBIND_SUPERSEDED_ERROR}','${MAIL_CHILD_RECLAIMED_ERROR}','${MAIL_RECIPIENT_BACK_CLOSED_ERROR}','${MAIL_TURN_REPORT_SUPERSEDED_ERROR}')`;
 
 /** D-5914 (spec 2026-10-20 §3.2, #125): THE ONE "this park has an heir" fragment. A delivery some later delivery
  *  names as its parent (`revivedFrom`, migration 40) is not abandoned: its heir carries the attention now, and counts
@@ -2539,9 +2572,13 @@ export class CoordStore {
   ): ReclaimProgramResult {
     const run = { program, claimedBy: from };
     // Re-naming the programme's current coordinator never changes its incarnation (D-1136's identity path, W1 review S3): a
-    // new incarnation under a reused id that names itself the heir is handed nothing; the binding keeps its own uuid.
+    // new incarnation under a reused id that names itself the heir is handed nothing; the binding keeps its own uuid. The one
+    // exception is the operator's hand-over door (`rebindIncarnation`, D-9495): the operator
+    // names the session, so its current conversation, measured by the ladder, takes the binding.
     const current = lifecycle.programmeRowOf(this.db, program);
-    const toUuid = to !== null && current !== null && current.coordinator === to ? current.coordinatorUuid : opts.toUuid ?? null;
+    const toUuid = to !== null && current !== null && current.coordinator === to
+      ? identityPathUuid(current.coordinatorUuid, opts.toUuid ?? null, opts.rebindIncarnation === true)
+      : opts.toUuid ?? null;
     {
       // Programme lifecycle W1 (R11 rule 4, D-8993): an heir that owns another live real programme, or claims an open run
       // in a programme other than this one that it does not own, is refused before anything is written. Its unfiled
@@ -4069,6 +4106,31 @@ export class CoordStore {
       [runId, ...held]) };
   }
 
+  /** D-9423: every still-`queued` turn report on `runId` but `keepMailId`, rejected `MAIL_TURN_REPORT_SUPERSEDED_ERROR`.
+   *  Keyed on the run, not the worker; a `delivered` report is never touched (`state = 'queued'`). */
+  supersedeTurnReports(runId: number, keepMailId: number): DeliveryBulkWrite {
+    return { changed: this.writeDeliveries(
+      "state = 'rejected', rejectCode = 'undeliverable', lastError = ?", [MAIL_TURN_REPORT_SUPERSEDED_ERROR], 'outstanding',
+      "state = 'queued' AND mailId IN (SELECT id FROM mail WHERE runId = ? AND fromId = 'operator' AND subject = 'turn-report' AND id <> ?)",
+      [runId, keepMailId]) };
+  }
+
+  /** How many of the run's turn reports still wait `queued`: what the next send supersedes. */
+  queuedTurnReports(runId: number): number {
+    return Number((this.db.prepare("SELECT COUNT(*) AS n FROM mail m JOIN mail_deliveries d ON d.mailId = m.id WHERE m.runId = ? AND m.fromId = 'operator' " +
+      "AND m.subject = 'turn-report' AND d.state = 'queued'").get(runId) as { n: number }).n);
+  }
+
+  /** The run's turn reports superseded since the newest one that reached the coordinator or parked for another reason. */
+  turnReportsSupersededSince(runId: number): number {
+    const mine = "m.runId = ? AND m.fromId = 'operator' AND m.subject = 'turn-report'";
+    return Number((this.db.prepare(
+      `SELECT COUNT(*) AS n FROM mail m JOIN mail_deliveries d ON d.mailId = m.id WHERE ${mine} AND d.lastError = ? AND d.state = 'rejected' ` +
+      `AND m.id > COALESCE((SELECT MAX(m.id) FROM mail m JOIN mail_deliveries d ON d.mailId = m.id WHERE ${mine} AND d.state <> 'queued' ` +
+      "AND COALESCE(d.lastError, '') <> ?), 0)",
+    ).get(runId, MAIL_TURN_REPORT_SUPERSEDED_ERROR, runId, MAIL_TURN_REPORT_SUPERSEDED_ERROR) as { n: number }).n);
+  }
+
   /** The ids of this run's outstanding deliveries that the fixed-line table holds until acked (`heldDeliveryIdsOf`). */
   private heldDeliveryIdsOfRun(runId: number): number[] {
     const rows = this.db.prepare(
@@ -4635,8 +4697,14 @@ export class CoordStore {
   flowPinnedBy(id: number): number { return flows.flowPinnedBy(this.db, id); }
   readProgrammeFlowPin(slug: string): flows.FlowPin | null { return flows.readProgrammeFlowPin(this.db, slug); }
   recordFlowOutcome(r: Omit<flows.FlowOutcomeRow, 'id'>): number { return flows.recordFlowOutcome(this.db, r); }
-  lastFlowOutcome(program: string, flowId: number): flows.FlowsRead<flows.FlowOutcomeRow | null> { return flows.lastFlowOutcome(this.db, program, flowId); }
+  lastFlowOutcome(program: string, flowId: number): flows.FlowsRead<flows.FlowLastOutcome | null> { return flows.lastFlowOutcome(this.db, program, flowId); }
   flowProgrammes(flowId: number): flows.FlowsRead<flows.FlowProgrammeFacts[]> { return flows.flowProgrammes(this.db, flowId, TERMINAL_RUN_STATES_SQL); }
+  // Kit wave 15 (plan `2026-12-03-kit-flows-engine-live.md` B2): the outcome and its entry in one transaction, the mail
+  // through `insertSystemMailTx` with this store as its port (review 4868 N2); the one programme's run facts the entry reads;
+  // the shadow sends the `flows-engine` row's floor counts.
+  recordFlowEntry(row: flows.FlowEntryRow, entry: flows.FlowEntryWriteInput): flows.FlowEntryWrite { return flows.recordFlowEntry(this.db, this, row, entry); }
+  flowEntryFacts(slug: string): flows.FlowsRead<flows.FlowEntryFacts | null> { return flows.flowEntryFacts(this.db, slug, TERMINAL_RUN_STATES_SQL); }
+  flowShadowSends(): flows.FlowsRead<number> { return flows.countShadowSends(this.db); }
   answerMarksOf(kind: answerMarks.AnswerMarkKind, ids: readonly number[]): answerMarks.AnswerMarksRead { return answerMarks.answerMarksOf(this.db, kind, ids); }
   askMarkTargets(now: number, liveAsk: portfolio.LiveAskRead): answerMarks.AskMarkTargetsRead { return answerMarks.askMarkTargets(this.db, now, liveAsk); }
   askMarkRead(id: number, now: number, liveAsk: portfolio.LiveAskRead): answerMarks.AskMarkRead { return answerMarks.askMarkRead(this.db, id, now, liveAsk); }
@@ -4797,9 +4865,13 @@ export class CoordStore {
       };
       const runAt = t('SELECT MAX(at) AS t FROM run_events WHERE runId = ? OR runId IN (SELECT id FROM runs WHERE sessionId = ?)',
         mintingRunId, sessionId);
+      // One MAX per column, each with its `> 0`: that term is what lets the read use migration 164's partial indexes, which
+      // no other statement can (`child-reclaim-stale.test.ts` pins the plans). A time at or below zero is no real time.
       const mails = [
-        t('SELECT MAX(at) AS t FROM mail WHERE fromId = ? OR toId = ?', sessionId, sessionId),
-        t('SELECT MAX(deliveredAt) AS d, MAX(ackedAt) AS a FROM mail_deliveries WHERE toId = ?', sessionId),
+        t('SELECT MAX(at) AS t FROM mail WHERE fromId = ? AND at > 0', sessionId),
+        t('SELECT MAX(at) AS t FROM mail WHERE toId = ? AND at > 0', sessionId),
+        t('SELECT MAX(deliveredAt) AS t FROM mail_deliveries WHERE toId = ? AND deliveredAt > 0', sessionId),
+        t('SELECT MAX(ackedAt) AS t FROM mail_deliveries WHERE toId = ? AND ackedAt > 0', sessionId),
       ].filter((x): x is number => x !== null);
       return { ok: true, runAt, mailAt: mails.length === 0 ? null : Math.max(...mails) };
     } catch (err) {
@@ -5880,6 +5952,48 @@ export class CoordStore {
   stopDone(sessionId: string): designation.StopDoneResult { return designation.stopDone(this.db, sessionId); }
   setModelClass(j: designation.AuthorityAppender, i: Parameters<typeof designation.setModelClass>[2]): designation.SettingResult { return designation.setModelClass(this.db, j, i); }
   setAccountSet(j: designation.AuthorityAppender, i: Parameters<typeof designation.setAccountSet>[2]): designation.SettingResult { return designation.setAccountSet(this.db, j, i); }
+  /** Overlord §3.2.1, C83 to C85 (auto-start PR 1; `overlordConsentStore.ts`, `overlordAutoStartStore.ts`): the start consent's
+   *  read and its one writer module, the start lane's boot record, and the lane's arm under the consent actor. */
+  consentRead(): ConsentRead { return consent.consentRead(this.db); }
+  /** PR 2: the start lane's row, and one pass's record of it (one transaction; refuses over a consent that changed since the pass read it). */
+  autoStartRow(): AutoStartRowSeen { return consent.autoStartRowRead(this.db); }
+  /** PR 3 (D-9340, D-9341, D-9344): one pass's record, its second decision, its act's intent and the lane's one item, in one
+   *  transaction; a restart's answer and the item after the act (review 4992 F1); and Try again consumed only under the consent key
+   *  the pass read. `reach` is the watcher's item reach: the item a stop raises pushes once (review 4992 F3). */
+  recordActIntent(i: autostart.RecordActIntentInput, reach?: outbox.ItemReachOf): autostart.RecordActIntentResult {
+    return tx(this.db, () => autostart.recordActIntentInTx(this.db, i, this.laneItemPorts(reach)));
+  }
+  recordRestartOutcome(i: autostart.RecordRestartOutcomeInput, reach?: outbox.ItemReachOf): autostart.RecordRestartOutcomeResult {
+    return tx(this.db, () => autostart.recordRestartOutcomeInTx(this.db, i, this.laneItemPorts(reach)));
+  }
+  consumeTryAgainUnderKey(i: { readonly consentSeen: string; readonly at: number }): ReturnType<typeof autostart.consumeTryAgainUnderKeyInTx> {
+    return tx(this.db, () => autostart.consumeTryAgainUnderKeyInTx(this.db, i));
+  }
+  /** The lane's item writes, inside the lane's own transaction (`ledgersStore.ts#raiseItemCheckedInTx`, `#settleItemCheckedInTx`);
+   *  a raise writes its reach in the same transaction when one is given. */
+  private laneItemPorts(reach?: outbox.ItemReachOf): autostart.LaneItemPorts {
+    return {
+      raise: (input, at) => ledgers.raiseItemCheckedInTx(this.db, input, at, 'ccrc',
+        reach && ((id) => { outbox.reachInTx(this.db, 'item', id, reach({ title: input.title, neededBy: input.neededBy })(id), at); })),
+      settle: (id, note, at) => { ledgers.settleItemCheckedInTx(this.db, id, note, at); },
+    };
+  }
+  /** An `off` lifts the start lane's stops in the consent write's own transaction (auto-start PR 3, Task 7; D-9343). */
+  setConsent(j: designation.AuthorityAppender, i: Parameters<typeof consent.setConsent>[2]): consent.ConsentSetResult {
+    return consent.setConsent(this.db, j, i, (db, at) => { autostart.liftStopsInTx(db, this.laneItemPorts(), at); });
+  }
+  /** Retire's own lift, in a transaction of its own, when Retire wrote no consent row (the consent already off; D-9343). */
+  liftStops(at: number): { readonly lifted: boolean; readonly repaired: boolean } { return tx(this.db, () => autostart.liftStopsInTx(this.db, this.laneItemPorts(), at)); }
+  requestTryAgain(i: Parameters<typeof consent.requestTryAgain>[1]): consent.TryAgainResult { return consent.requestTryAgain(this.db, i); }
+  recordLaneBoot(thisEpoch: number | 'unwritten', at: number): string[] { return autostart.recordLaneBoot(this.db, thisEpoch, at); }
+  armLaneUnderConsent(i: { lane: LaneArmLane; actor: RecordedActor; at: number }): autostart.ArmUnderConsentResult {
+    return tx(this.db, () => autostart.armLaneUnderConsentInTx(this.db, {
+      read: (lane) => this.laneArmSetting(lane),
+      write: (lane, choice, at) => { this.setLaneArm(lane, choice, at); },
+      baseline: () => { const b = quizBaselineRead(this.db); return b.ok ? { ok: true, exists: b.exists } : { ok: false, detail: b.detail }; },
+      recorded: () => this.flowShadowSends(),
+    }, i));
+  }
   /** Overlord §7.5, H25 (`overlordLadderStore.ts`): the ladder's reads and writers; the three door writers open their own `tx()`
    *  through the journal's `txWithAuthorityReceipt`, so a throw after a durable append fences the guard (review 3646 F4). */
   ladderRows(): ladder.LadderRowsRead { return ladder.ladderRows(this.db); }
@@ -5920,7 +6034,37 @@ export class CoordStore {
   /** Overlord §3.3.11, H12: the generations, written only by the generations lane through `continuityStore.ts`. */
   liveGenerations(): GenerationsRead { return liveGenerations(this.db); }
   mintGeneration(i: MintInput, e: GenExpect | null, live: boolean, c: CursorAdvance | null = null): MintResult { return mintGeneration(this.db, i, e, live, c); }
-  stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null): StepResult { return stepGeneration(this.db, id, e, next, live, now, card); }
+  /** One step of a generation's walk (`continuityStore.ts#stepGeneration`). `registryOf`, given by the generations lane, is the
+   *  registry's reading of a session at this pass: with it, a live step that proves the generation's conversation (`probing` to
+   *  `active`, or the late proof out of `degraded`) carries the session's programme binding to that conversation in the step's own transaction
+   *  (D-9495, proof `proven-generation`), and `rebound` says what it decided and wrote. */
+  stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null,
+    registryOf?: (sessionId: string) => RegistryReading): StepResult & { readonly rebound?: SessionRebind } {
+    let rebound: SessionRebind | undefined;
+    const onProven = registryOf === undefined ? null : (): void => {
+      rebound = rebind.goLiveRebindInTx(this.db, id, registryOf, now, (n) => `went live (generation ${n} read its card and passed its probes)`);
+    };
+    const r = stepGeneration(this.db, id, e, next, live, now, card, onProven);
+    return r.changed && rebound !== undefined ? { ...r, rebound } : r;
+  }
+
+  /** The go-live rebind again, for a generation that is `active` (review A5): a pass whose registry read was unmeasured, or
+   *  whose rebind was refused, at the step that made it active left its programme on an earlier conversation; each later pass
+   *  asks again, in its own transaction. In shadow, where no walk goes live, it is the only ask (the proof is the
+   *  conversation's own card read, not the walk mode). Idempotent: a binding already on the registry's conversation reads `none`, and
+   *  every move is a compare-and-set on the uuid the policy read. A throw rolls the pass back and answers `null` (logged). */
+  retryGoLiveRebind(id: number, registryOf: (sessionId: string) => RegistryReading, now: number): SessionRebind | null {
+    try {
+      return tx(this.db, () => rebind.goLiveRebindInTx(this.db, id, registryOf, now, (n) => `is live (generation ${n}, asked on a later pass)`));
+    } catch (e) {
+      console.warn(`ccrc-server: continuity: generation ${id}'s go-live rebind was rolled back: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  }
+
+  /** The sessions among `sessions` that hold a live programme binding (D-9495): the generations lane reads the registry row's
+   *  current incarnation for these only, which the go-live rebind's stranding reads (`RegistryReading`). */
+  boundSessionsOf(sessions: readonly string[]): string[] { return sessions.filter((s) => lifecycle.liveBindingsOfSession(this.db, s).length > 0); }
   clearShadowWalk(id: number, e: GenExpect, now: number): { changed: boolean } { return clearShadowWalk(this.db, id, e, now); }
   setGenerationDue(id: number, e: GenExpect, due: DueWrite, blind: readonly RenewalTrigger[], c: CursorAdvance | null = null): { changed: boolean } { return setGenerationDue(this.db, id, e, due, blind, c); }
   advanceObserved(id: number, e: GenExpect, o: Observed): { changed: boolean } { return advanceObserved(this.db, id, e, o); }
@@ -5951,7 +6095,7 @@ export class CoordStore {
   appendNote(n: NoteInsert): { ok: true; id: number } | { ok: false; kind: 'superseded' | 'write-failed' } { return appendNote(this.db, n); }
   liveNotes(identity: string): NotesRead { return liveNotes(this.db, identity); }
   noteById(id: number): NoteByIdRead { return noteById(this.db, id); }
-  putHandover(h: { generationId: number; note: HandoverNote; dropped: number; at: number }): { ok: true; fresh: boolean; dropped: number } | { ok: false } { return putHandover(this.db, h); }
+  putHandover(h: { generationId: number; note: HandoverNote; dropped: number; at: number; since: number }): { ok: true; fresh: boolean; dropped: number } | { ok: false } { return putHandover(this.db, h); }
   handoverBefore(identity: string, liveGenerationId: number): HandoverRead { return handoverBefore(this.db, identity, liveGenerationId); }
   handoverOf(generationId: number): HandoverRead { return handoverOf(this.db, generationId); }
   softRenewalsOf(identity: string, term: number): ReturnType<typeof softRenewalsOf> { return softRenewalsOf(this.db, identity, term); }
@@ -5971,6 +6115,7 @@ export class CoordStore {
   claimRenewCall(k: RenewCallKey, at: number): ReturnType<typeof claimRenewCall> { return claimRenewCall(this.db, k, at); }
   answerRenewCall(k: RenewCallKey, answer: string): ReturnType<typeof answerRenewCall> { return answerRenewCall(this.db, k, answer); }
   renewCallsOf(generationId: number, episode: number): RenewCallsRead { return renewCallsOf(this.db, generationId, episode); }
+  renewEpisodeBefore(generationId: number, episode: number): RenewEpisodeRead { return renewEpisodeBefore(this.db, generationId, episode); }
   rulingRowsOf(sessionId: string, limit: number): RulingsRead { return rulingRowsOf(this.db, sessionId, limit); }
   /** Overlord §3.3.5 C41 (the probes piece, `continuityStore.ts`): the lane's round writer, the probe door's answer writer, the
    *  card and note GETs' read stamp, and the reads. */
@@ -6678,6 +6823,58 @@ export class CoordStore {
     return rows.map((r) => ({ runId: r.runId, program: r.program, claimedBy: r.claimedBy, since: r.since, lastRefusedAt: r.lastRefusedAt, sendBack: r.state !== 'planned' }));
   }
 
+  /** The adaptive cap's demand (collaboration spec 2026-12-01 §5.2): whether any run still waits on the cap, stamped and
+   *  parked in an idle state, woken or not (a woken coordinator that has not dispatched yet still waits). Wider than
+   *  `admissionWaiters`, which leaves out a run already woken. Read by `adaptiveCapLane.ts` alone. */
+  admissionDemand(): boolean {
+    return this.db.prepare(
+      `SELECT 1 AS one FROM runs WHERE admissionWaitSince IS NOT NULL AND state IN ${IDLE_RUN_STATES_SQL} LIMIT 1`,
+    ).get() !== undefined;
+  }
+
+  // ── the adaptive cap's row (collaboration spec 2026-12-01 §5.3) ───────────
+
+  /** `adaptive_cap_state`, read: the one row, `absent` (the cap has never moved: it is at the ceiling), or `unreadable`
+   *  with a detail, never a throw. A row holding a value its writer never writes (a count below 1, a move or signal word
+   *  this build does not know) is `unreadable`, and its reader (`adaptiveCap.ts#adaptiveInForce`) answers the ceiling. */
+  adaptiveCapRead(): AdaptiveCapRead {
+    try {
+      const r = this.db.prepare(
+        'SELECT effective, ceiling, movedAt, move, signals, lastLowerAt, lastRaiseAt FROM adaptive_cap_state WHERE id = 1',
+      ).get() as Record<string, unknown> | undefined;
+      if (r === undefined) return { kind: 'absent' };
+      const int = (v: unknown, min: number): number | null => {
+        const n = typeof v === 'number' || typeof v === 'bigint' ? Number(v) : NaN;
+        return Number.isSafeInteger(n) && n >= min ? n : null;
+      };
+      const stamp = (v: unknown): number | null | undefined => (v === null ? null : int(v, 0) ?? undefined);
+      const effective = int(r['effective'], 1), ceiling = int(r['ceiling'], 1), movedAt = int(r['movedAt'], 0);
+      const lastLowerAt = stamp(r['lastLowerAt']), lastRaiseAt = stamp(r['lastRaiseAt']);
+      const move = r['move'], text = r['signals'];
+      const words: unknown[] | null = typeof text === 'string' ? (text === '' ? [] : text.split(',')) : null;
+      if (effective === null || ceiling === null || movedAt === null || lastLowerAt === undefined || lastRaiseAt === undefined
+        || !isCapAdaptiveMove(move) || words === null || !words.every(isCapSignal)) {
+        return { kind: 'unreadable', detail: 'adaptive_cap_state holds a value its writer never writes' };
+      }
+      return { kind: 'row', row: { effective, ceiling, movedAt, move, signals: words as CapSignal[], lastLowerAt, lastRaiseAt } };
+    } catch (err) {
+      return { kind: 'unreadable', detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** THE ONE WRITER of `adaptive_cap_state`: an upsert of the one row, in one statement. Its one caller is the adaptive
+   *  cap lane (`adaptiveCapLane.ts`), whenever a step changed the row (a move, a hold that brought the ceiling up to date,
+   *  or a hold that re-stamped a row stamped in the future to now); `adaptive-cap-store` pins the one SQL writer and
+   *  `adaptive-cap-lane` the one caller. */
+  setAdaptiveCap(row: AdaptiveState): void {
+    this.db.prepare(
+      'INSERT INTO adaptive_cap_state (id, effective, ceiling, movedAt, move, signals, lastLowerAt, lastRaiseAt) '
+      + 'VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET effective = excluded.effective, '
+      + 'ceiling = excluded.ceiling, movedAt = excluded.movedAt, move = excluded.move, signals = excluded.signals, '
+      + 'lastLowerAt = excluded.lastLowerAt, lastRaiseAt = excluded.lastRaiseAt',
+    ).run(row.effective, row.ceiling, row.movedAt, row.move, row.signals.join(','), row.lastLowerAt, row.lastRaiseAt);
+  }
+
   // ── the automatic roll's setting (D-7453) ─────────────────────────────────
 
   /** The "Roll idle sessions" row as read: a row, no row, or a read that failed, never one `null`. Nothing is decided
@@ -6758,6 +6955,85 @@ export class CoordStore {
       'ON CONFLICT(id) DO UPDATE SET character = excluded.character, updatedAt = excluded.updatedAt').run(c, at);
   }
 
+  // ── the character's name (delegated rulings design 2026-12-02 section 4.4; plan `2026-12-03-dr-naming.md` Task 2) ──
+
+  /** The saved names and the one-time card's end. `names` holds one key per named character: a row whose character
+   *  `isCharacter` refuses (a newer build's) or whose name `parseCharacterName` no longer accepts reads as never named.
+   *  `nameCardEnded` is true once the card's Save or "Not now" was recorded, whatever happened to the name since. */
+  faceNames(): { names: FaceNames; nameCardEnded: boolean } {
+    const names: FaceNames = {};
+    const rows = this.db.prepare('SELECT character, name FROM face_names').all() as { character: unknown; name: unknown }[];
+    for (const r of rows) {
+      const parsed = parseCharacterName(r.name);
+      if (isCharacter(r.character) && parsed.kind === 'name') names[r.character] = parsed.value;
+    }
+    const s = this.db.prepare('SELECT nameCardEndedAt FROM face_settings WHERE id = 1').get() as
+      { nameCardEndedAt: unknown } | undefined;
+    return { names, nameCardEnded: s !== undefined && s.nameCardEndedAt !== null };
+  }
+
+  /** The one writer of `face_names`; it validates nothing: the face door's decider has parsed the value. A `clear` deletes
+   *  the row, so a cleared name reads as never named. Called inside `writeFace`'s transaction. */
+  setFaceName(c: Character, parsed: ParsedCharacterName & { kind: 'name' | 'clear' }, actor: string, at: number): void {
+    if (parsed.kind === 'clear') {
+      this.db.prepare('DELETE FROM face_names WHERE character = ?').run(c);
+      return;
+    }
+    this.db.prepare('INSERT INTO face_names (character, name, updatedAt, actor) VALUES (?, ?, ?, ?) ' +
+      'ON CONFLICT(character) DO UPDATE SET name = excluded.name, updatedAt = excluded.updatedAt, actor = excluded.actor')
+      .run(c, parsed.value, at, actor);
+  }
+
+  /** The one writer of `face_settings.nameCardEndedAt`: the first stamp stands (`COALESCE`), so the card never returns. A
+   *  lost row is put back with the default's seed word and `updatedAt` 0, which reads as never chosen. */
+  endNameCard(at: number): void {
+    this.db.prepare("INSERT INTO face_settings (id, character, updatedAt, nameCardEndedAt) VALUES (1, 'orb', 0, ?) " +
+      'ON CONFLICT(id) DO UPDATE SET nameCardEndedAt = COALESCE(face_settings.nameCardEndedAt, excluded.nameCardEndedAt)').run(at);
+  }
+
+  /** One `POST /api/face`, decided by `face/faceBody.ts#decideFacePost`, written in one transaction: the character, the
+   *  name, the card's end and a pool name's used mark (the name pool, delegated rulings PR 13), each only when the decision
+   *  carries it. A `poolUsed` row the pool does not hold unused, for that character under `poolGeneration` (the private-name
+   *  list's generation in force; `'unreadable'`, the default, while the list cannot be read, so no mark lands), rolls the whole
+   *  body back and answers `unknown-pool-name`. */
+  writeFace(change: FaceChange, actor: string, at: number, poolGeneration: number | 'unreadable' = 'unreadable'):
+    { ok: true } | { ok: false; error: 'unknown-pool-name' } {
+    const unknownPoolName = new Error('unknown-pool-name');
+    try {
+      tx(this.db, () => {
+        if (change.poolUsed !== undefined) {
+          const { id, character } = change.poolUsed;
+          if (poolGeneration === 'unreadable'
+            || !namePool.writeNamePoolInTx(this.db, { op: 'mark-used', id, character, generation: poolGeneration, at }).ok) {
+            throw unknownPoolName;
+          }
+        }
+        if (change.character !== undefined) this.setFaceCharacter(change.character, at);
+        if (change.name !== undefined) this.setFaceName(change.name.character, change.name.parsed, actor, at);
+        if (change.nameCard === 'ended') this.endNameCard(at);
+      });
+    } catch (err) {
+      if (err === unknownPoolName) return { ok: false, error: 'unknown-pool-name' };
+      throw err;
+    }
+    return { ok: true };
+  }
+
+  // ── the name pool (delegated rulings PR 13; `coord/namePoolStore.ts`, whose functions own the SQL) ──
+
+  /** The pool's one writer, one transaction per op. */
+  writeNamePool(op: namePool.NamePoolOp): namePool.NamePoolWrite { return namePool.writeNamePool(this.db, op); }
+  /** One ask by its id, or null. */
+  namePoolAsk(askId: number): PoolAskRow | null { return namePool.namePoolAsk(this.db, askId); }
+  /** Every open ask, oldest first. */
+  namePoolOpenAsks(): { askId: number; character: Character; askedAt: number }[] { return namePool.namePoolOpenAsks(this.db); }
+  /** When the character's newest batch was answered, or null. */
+  namePoolLastAnswer(c: Character): number | null { return namePool.namePoolLastAnswer(this.db, c); }
+  /** Every name the character's pool has held, used or not. */
+  namePoolHeld(c: Character): { joined: string; folded: string }[] { return namePool.namePoolHeld(this.db, c); }
+  /** The character's unused rows, with the generation each was checked under. */
+  namePoolUnused(c: Character): PoolServedRow[] { return namePool.namePoolUnused(this.db, c); }
+
   // ── the trusted set of Claude Code builds (D-8289) ─────────────────────────
 
   /** Every `claude_builds` row, newest build first (`coord/claudeBuildsStore.ts`). Throws when the table cannot be read. */
@@ -6766,6 +7042,9 @@ export class CoordStore {
   insertLimitSamples(rows: readonly LimitSample[], sampledAt: number): number { return limitSamples.insertLimitSamples(this.db, rows, sampledAt); }
   pruneLimitSamples(beforeS: number): number { return limitSamples.pruneLimitSamples(this.db, beforeS); }
   limitSamplesSince(accounts: readonly string[], sinceS: number): LimitSample[] { return limitSamples.limitSamplesSince(this.db, accounts, sinceS); }
+  /** The produced clock's tip row (`coord/runTipStore.ts`, collaboration 6.1 A): notes the tip a sweep measured and answers
+   *  when it was first seen. Throws when the table cannot be written. */
+  noteRunTip(runId: number, tip: string, now: number): { changed: boolean; seenAt: number } { return runTip.noteRunTip(this.db, runId, tip, now); }
   /** One `queued` row per build that has none; answers the builds recorded. */
   noteClaudeBuildsSeen(seen: readonly string[], now: number): string[] { return builds.noteClaudeBuildsSeen(this.db, seen, now); }
   /** The queue tried a `queued` build: a job went out, or why none could. */
@@ -6904,8 +7183,10 @@ export class CoordStore {
     }
   }
 
-  /** A row's one choice writer, called only by `POST /api/coord/lane-arm`: an upsert of the lane's row, in one statement,
-   *  then the read back. The route has validated `lane` and `choice`. The import columns are left as they are. */
+  /** A row's one choice writer: an upsert of the lane's row, in one statement, then the read back. Its callers are
+   *  `POST /api/coord/lane-arm`, the replay quiz's Live door, and the start lane's arm under the consent
+   *  (`armLaneUnderConsent`, through `overlordAutoStartStore.ts#armLaneUnderConsentInTx`); each has validated `lane` and
+   *  `choice`. The import columns are left as they are. */
   setLaneArm(lane: LaneArmLane, choice: LaneArmChoice, at: number): LaneArmRead {
     this.db.prepare(
       'INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES (?, ?, ?) '
@@ -9990,13 +10271,14 @@ export class CoordStore {
   private static readonly ASK_COLS =
     'CAST(id AS TEXT) AS idText, at, childId, parentId, CAST(runId AS TEXT) AS runIdText, ' +
     'askKey, askAt, dialogId, question, options, ' +
-    'state, answeredBy, answer, answeredAt, releasedAt, releaseReason, revision';
+    'state, answeredBy, answer, answeredAt, releasedAt, releaseReason, revision, releaseClass, releaseClassProof';
 
   private hydrateAsk(r: {
     idText: string; at: number; childId: string; parentId: string; runIdText: string | null;
     askKey: string; askAt: number; dialogId: string; question: string; options: string;
     state: string; answeredBy: string | null; answer: string | null;
     answeredAt: number | null; releasedAt: number | null; releaseReason: string | null; revision: number;
+    releaseClass: string | null; releaseClassProof: string | null;
   }): { ok: true; ask: AskRow } | { ok: false; detail: string } {
     const id = persistedInt(r.idText, 'ask id');
     if (!id.ok) return id;
@@ -10025,6 +10307,8 @@ export class CoordStore {
         // hold minted it), a word this build does not know reads `unknown`.
         releaseReason: r.releaseReason === null ? null
           : isAskReleaseReason(r.releaseReason) ? r.releaseReason : 'unknown',
+        // The ask list: the class through its one reader, so a newer build's word reads `unknown`, never NULL.
+        releaseClass: readStoredClass(r.releaseClass),
       },
     };
   }
@@ -10332,12 +10616,15 @@ export class CoordStore {
    *  so the row is terminal and its later answer is refused `declined`, where
    *  a lapsed row stays answerable until a principal acts. Same "did THIS call
    *  move it" return as `releaseAsk`, and the same `releasedAt` column: the
-   *  instant the operator's push was released. */
-  declineAsk(id: number, now: number): boolean;
-  declineAsk(id: number, now: number, bound: outbox.BoundWrite): outbox.BoundRowRef | false;
-  declineAsk(id: number, now: number, bound?: outbox.BoundWrite): boolean | outbox.BoundRowRef {
-    const cas = this.db.prepare("UPDATE asks SET state = 'declined', releasedAt = ?, revision = revision + 1 WHERE id = ? AND state = 'held'");
-    const move = (): boolean => Number(cas.run(now, id).changes) > 0;
+   *  instant the operator's push was released. The class the parent released it with (collaboration spec 2026-12-01 §4.3, the
+   *  ask list Task 3) rides the same CAS: this is the one writer of `asks.releaseClass` and its proof, so a decline that loses
+   *  the CAS writes no class, and the lapse (`releaseAsk`) never writes one. Left out, both stay NULL, as on a row from before
+   *  the columns. */
+  declineAsk(id: number, now: number, bound?: undefined, cls?: AskReleaseClass): boolean;
+  declineAsk(id: number, now: number, bound: outbox.BoundWrite, cls?: AskReleaseClass): outbox.BoundRowRef | false;
+  declineAsk(id: number, now: number, bound?: outbox.BoundWrite, cls?: AskReleaseClass): boolean | outbox.BoundRowRef {
+    const cas = this.db.prepare("UPDATE asks SET state = 'declined', releasedAt = ?, releaseClass = ?, releaseClassProof = ?, revision = revision + 1 WHERE id = ? AND state = 'held'");
+    const move = (): boolean => Number(cas.run(now, cls?.cls ?? null, cls?.proof ?? null, id).changes) > 0;
     return bound === undefined ? move() : tx(this.db, () => move() && outbox.reachInTx(this.db, 'ask', id, bound, now));
   }
 
@@ -12102,10 +12389,36 @@ export class CoordStore {
   itemById(id: number): ItemRow | null { return ledgers.itemById(this.db, id); }
   /** The items still waiting and those cleared inside the 7-day window; `program === null` means every programme. */
   itemsFor(program: string | null, now: number): { open: ItemRow[]; cleared: ItemRow[] } { return ledgers.itemsFor(this.db, program, now); }
+  /** A raiser's items on a programme by title prefix, in any state and held or not (`ledgersStore.ts#itemsTitledFrom`). */
+  itemsTitledFrom(program: string, raisedBy: string, prefix: string): ReturnType<typeof ledgers.itemsTitledFrom> { return ledgers.itemsTitledFrom(this.db, program, raisedBy, prefix); }
   /** One move of one item, atomic with its event; the decider is `nextItemState`. */
   moveItem(id: number, act: ItemAct, actor: ItemActor, fields: { answer?: string | null; note?: string | null }, now: number, ctx: { programmeHasOpenRun: boolean }): ItemMoveResult { return ledgers.moveItem(this.db, id, act, actor, fields, now, ctx); }
   /** The operator's tick and its mail in ONE transaction (the pattern of `correctWithMail`): a throw from `queue` rolls the move back, and `queue` must open no transaction (`tx` does not nest). */
-  tickWithMail<T>(id: number, answer: string | null, now: number, queue: (item: ItemRow) => T) { return ledgers.tickWithMail(this.db, id, answer, now, queue); }
+  /** The operator's tick with its mail (`ledgersStore.ts#tickWithMail`). `renewal`, given by the tick door after it read the
+   *  registry for a degraded renewal's item: when the ticked item IS the server-minted item of a degraded renewal
+   *  (`isDegradedRenewalItem` over its raise origin, re-read in this transaction), the renewed session's programme binding moves
+   *  to the conversation the registry read (proof `operator`), in the tick's transaction, its event naming the item and the
+   *  operator who ticked (`actor`, review A6). Only the item's own programme moves (A2), only while the registry row is the
+   *  incarnation of the generation the item is about (A3: its `n`, read back from the server's title), and only from a
+   *  conversation of that same row (R1). An item whose programme is an unfiled placeholder bound to the session refuses (F2). Any refusal, by the
+   *  policy or by the writer, refuses the whole tick (`tickRebindVerdict`, A4): nothing is written and the item stays open. */
+  tickWithMail<T>(id: number, answer: string | null, now: number, queue: (item: ItemRow) => T,
+    renewal?: rebind.TickRenewal) {
+    let rebound: SessionRebind | undefined;
+    let r: ReturnType<typeof ledgers.tickWithMail<T>>;
+    try {
+      r = ledgers.tickWithMail(this.db, id, answer, now, (item) => {
+        if (renewal !== undefined) rebound = rebind.tickRenewalRebindInTx(this.db, item, renewal, now) ?? undefined;
+        return queue(item);
+      });
+    } catch (e) {
+      if (e instanceof rebind.TickRebindRefused) return { ok: false as const, why: e.verdict.code, rebound: e.rebound, verdict: e.verdict };
+      throw e;
+    }
+    return r.ok && rebound !== undefined ? { ...r, rebound } : r;
+  }
+  /** The actor of an item's `raise` event, its origin (`ledgersStore.ts#raiseOriginOf`). */
+  raiseOriginOf(id: number): ReturnType<typeof ledgers.raiseOriginOf> { return ledgers.raiseOriginOf(this.db, id); }
   /** A raise and its mail in ONE transaction; `queue` gets the new id and inserts the system mail (it opens no transaction). Returns the id. */
   raiseItemWithMail<T>(input: RaiseItemInput, now: number, actor: 'coordinator' | 'ccrc', queue: (id: number) => T, bound?: outbox.BoundOf): number {
     return ledgers.raiseItemWithMail(this.db, input, now, actor, queue, bound && ((itemId) => { outbox.reachInTx(this.db, 'item', itemId, bound(itemId), now); })).id;
@@ -12122,6 +12435,10 @@ export class CoordStore {
   openCloseRefusedItems(): ItemRow[] { return ledgers.openCloseRefusedItems(this.db); }
   /** D-8293: the release-review items that still wait, held or not (`ledgersStore.ts`). */
   openReleaseReviewItems(): ItemRow[] { return ledgers.openReleaseReviewItems(this.db); }
+  /** Overlord wave 311: the switch items that still wait, held or not (`ledgersStore.ts`), for the raise's one-open-per-row check. */
+  openLaneArmItems(): ItemRow[] { return ledgers.openLaneArmItems(this.db); }
+  /** Overlord wave 311: the replay quiz's confirmed baseline, the read the Shadow lanes door and a switch item's act both decide on. */
+  quizBaseline(): QuizBaselineRead { return quizBaselineRead(this.db); }
   /** D-8293: whether a release-review item was ever raised for this review run. */
   releaseReviewItemRaised(reviewRunId: number): boolean { return ledgers.releaseReviewItemRaised(this.db, reviewRunId); }
   /** D-8293: whether the operator released this review run's report (`ledgersStore.ts`, the one read of the fact). */
@@ -12144,6 +12461,8 @@ export class CoordStore {
   ratifyGoalsVersion(program: string, version: GoalsVersion, now: number, actor: string): ledgers.RatifyResult { return ledgers.ratifyGoalsVersion(this.db, program, version, now, actor); }
   markModificationsMerged(program: string, pr: number, mergedAt: number): number { return ledgers.markModificationsMerged(this.db, program, pr, mergedAt); }
   goalsFor(program: string): GoalsView { return ledgers.goalsFor(this.db, program); }
+  /** The Docs reader's programme facts for one slug (`ledgers.programmeDocFacts`): no row is `unrecorded`, a throw `unreadable`. */
+  programmeDocFacts(slug: string): DocsProgrammeFactsAnswer { return ledgers.programmeDocFacts(this.db, slug); }
   /** The newest tick mail of an item by its subject, whoever it went to, or null (the duplicate guard's and the stale label's one reader, plan PL4). */
   newestTickMail(subject: string): { state: MailDeliveryState; toId: string } | null { return ledgers.newestTickMail(this.db, subject); }
   pinnedProgrammes(): string[] { return ledgers.pinnedProgrammes(this.db); }

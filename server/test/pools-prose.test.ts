@@ -103,10 +103,11 @@ import { fileURLToPath } from 'node:url';
 // it here (`readme-holds.test.ts` records the same rule).
 import { ccdSource } from './ccdWsHelpers.js';
 import { readmeSizeClaim } from './readmeSizeClaim.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
-const readme = (): string => read('README.md');
+const readme = (): string => read(MANUAL_PATH);
 const ccd = (): string => ccdSource();
 
 /** A passage sliced by its own markers. Both anchors must exist and the slice
@@ -369,7 +370,7 @@ describe('README: manual placement is not a blanket override (spec §11 row 52)'
     // with a message telling its author to name what it does not override.
     // Same shape as the four the ruling deleted, so it goes the same way.
     unchanged('README, the disabled-marker section', flat(placementSection()),
-      'Manual placement (`ccd start`, `ccd swap`, `ccd prefer`) overrides the **disabled** gate — '
+      'Manual placement (`ovd start`, `ovd swap`, `ovd prefer`) overrides the **disabled** gate — '
       + 'naming a wrapper by hand is an operator override by construction — but it is not a blanket '
       + 'override of every placement rule, because all three verbs refuse a target whose pool '
       + 'disagrees with the project\'s unless you pass `--cross-pool`',
@@ -529,7 +530,7 @@ describe('README: where the project tag lives (spec §4, §5.4.1)', () => {
       expect(s, `the section does not name \`${verb}\` among the verbs that leave the tag alone`)
         .toContain(verb);
     }
-    expect(s).toContain('ccrc uninstall');
+    expect(s).toContain('overlord uninstall');
     expect(s, 'the section does not say the tag is outside the backup set').toMatch(/not backed up/i);
     // Grounded in the VERB the claim is about. Was a whole-file negative over an
     // ~11,800-line multi-verb CLI, so a comment above `cmd_doctor` naming
@@ -537,7 +538,7 @@ describe('README: where the project tag lives (spec §4, §5.4.1)', () => {
     // rollout step 3 promises a doctor `pools` check, so that collision is
     // scheduled rather than hypothetical.
     expect(uninstallSurface(),
-      'ccrc uninstall now names pools/ — the README claim that it leaves the tag standing is false')
+      'overlord uninstall now names pools/ — the README claim that it leaves the tag standing is false')
       .not.toMatch(/pools/);
   });
 });

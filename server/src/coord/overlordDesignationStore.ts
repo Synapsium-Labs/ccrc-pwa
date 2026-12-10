@@ -33,7 +33,10 @@ import {
 import type { PoolSet } from '../../../shared/poolset.js';
 import { readActorColumns, type ActorWire } from '../../../shared/overlord-identity.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
-import { isAccountGateOperator } from '../auth/attributionIdentity.js';
+import { CONSENT_ACTOR_COLUMNS, consentRefOf, isAccountGateOperator, isConsentActor } from '../auth/attributionIdentity.js';
+import { consentRead } from './overlordConsentStore.js';
+import { goLiveConsentVerdict } from './overlordAutoStart.js';
+import { consentStartValuesOf } from './overlordConsent.js';
 
 /** What a writer needs of the journal: the one synchronous append (declared here by its consumer, so a test passes a fake). */
 export type AuthorityAppender = Pick<OverlordAuthorityJournal, 'appendInTx'>;
@@ -49,6 +52,38 @@ export interface ActorRefused { readonly ok: false; readonly reason: 'actor' }
  *  `account-gate` and strength `operator`: neither a forged object, a session actor nor a console-only actor may write. */
 const actorRefused = (a: unknown): boolean => !isAccountGateOperator(a);
 const ACTOR_REFUSED: ActorRefused = { ok: false, reason: 'actor' };
+
+const sortedOnce = (p: readonly string[]): string[] => [...new Set(p)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+const samePools = (a: PoolSet, b: PoolSet): boolean =>
+  a.untagged === b.untagged && JSON.stringify(sortedOnce(a.pools)) === JSON.stringify(sortedOnce(b.pools));
+
+/** The start consent's actor (Overlord spec §3.2.1, C83; plan auto-start PR 1 Task 10), which designate and rebind alone accept
+ *  beside the operator's. It stands only while the consent reads `on` under the very record it was minted from, read again
+ *  HERE, in the writer's own transaction (D-9293): an actor minted before an `off`, a Retire, a held mark or a new confirm is
+ *  void. A designate under it carries exactly the values C83 names (review 4831 F1, the coordinator's ruling): the confirmed
+ *  record's class and set on a row never designated (no row, or one no designate ever made live: `designatedTerm` 0), and
+ *  otherwise the row's own class and set, which the operator set. No third value is admitted, so the consent never widens past
+ *  what the operator chose. `row` is the row read in the same transaction.
+ *  Every other writer keeps `actorRefused`, which refuses it (it is a `server` actor, never the account gate's). */
+function consentActorStands(db: DatabaseSync, a: unknown,
+  designate?: { values: { model: OverlordModelClass; accountPools: PoolSet }; row: DesignationView | null }): boolean {
+  return consentActorAdmitted(db, a, designate) !== null;
+}
+
+/** What `consentActorStands` admits, as the values a designate under the consent actor WRITES (review 4869 A6, auto-start PR 4):
+ *  null when the actor does not stand or the caller's class and set are not the admitted ones; with no `designate` the actor only
+ *  stands, so it answers the caller's own (none). The admitted source's values, in the source's own order, never the caller's
+ *  list as given, so a reordered or repeated list cannot rewrite the stored order. The source is `consentStartValuesOf`'s (F9). */
+function consentActorAdmitted(db: DatabaseSync, a: unknown,
+  designate?: { values: { model: OverlordModelClass; accountPools: PoolSet }; row: DesignationView | null }): { model: OverlordModelClass; accountPools: PoolSet } | null {
+  if (!isConsentActor(a)) return null;
+  const read = consentRead(db);
+  if (read.word !== 'on' || read.values.opKey !== consentRefOf(a)) return null;
+  if (designate === undefined) return { model: read.values.model, accountPools: read.values.accountPools };
+  const { values, row } = designate;
+  const admitted = consentStartValuesOf(row, read.values);
+  return values.model === admitted.model && samePools(values.accountPools, admitted.accountPools) ? admitted : null;
+}
 /** The actor's four values, in the column order every writer spells: subject, kind, issuer, strength. */
 const actorCols = (a: ActorWire): [string, string, string, string] => [a.subject, a.kind, a.issuer, a.strength];
 
@@ -193,19 +228,23 @@ export type DesignateResult = { ok: true; changed: true } | { ok: false; reason:
 // and its head row stay committed with no designation row, because `tx` commits on a normal return. That is reachable only when the
 // guard is already damaged (`journal-append` or `diverged`, each calling `writerFailed`); a throw would be worse, the record being a file.
 export function designatePending(db: DatabaseSync, journal: AuthorityAppender, i: DesignateInput): DesignateResult {
-  if (actorRefused(i.actor)) return ACTOR_REFUSED;
+  if (actorRefused(i.actor) && !isConsentActor(i.actor)) return ACTOR_REFUSED;
   return txWithAuthorityStamp(db, journal, (add): DesignateResult => {
+    if (isConsentActor(i.actor) && !consentActorStands(db, i.actor)) return ACTOR_REFUSED;
     const h = held(db);
     if ('ok' in h) return h;
     const row = h.row;
+    // Under the consent actor the admitted source's class and set are written, never the caller's list as given (review 4869 A6).
+    const written = isConsentActor(i.actor) ? consentActorAdmitted(db, i.actor, { values: i, row }) : { model: i.model, accountPools: i.accountPools };
+    if (written === null) return ACTOR_REFUSED;
     if (row !== null && (row.bound !== null || row.pending !== null)) return { ok: false, reason: 'exists' };
     const lines = [designationLine(i.sessionId, 'pending', i.actor, i.at)];
     checkLines(lines);
     const set = add({ kind: 'authority-account-set', opKey: `${i.opKey}-set`,
-      from: row === null ? NARROWEST_SET : row.accountPools, to: i.accountPools });
+      from: row === null ? NARROWEST_SET : row.accountPools, to: written.accountPools });
     if (!set.ok) return set;
     const model = add({ kind: 'authority-model-class', opKey: `${i.opKey}-model`,
-      from: row === null ? NARROWEST_MODEL : row.model, to: i.model });
+      from: row === null ? NARROWEST_MODEL : row.model, to: written.model });
     if (!model.ok) return model;
     db.prepare(
       'INSERT INTO overlord_designation (id, pendingId, pendingKind, pendingSince, pendingDeadlineAt, pendingActor, pendingActorKind, '
@@ -216,7 +255,7 @@ export function designatePending(db: DatabaseSync, journal: AuthorityAppender, i
       + 'pendingActorKind = excluded.pendingActorKind, pendingActorIssuer = excluded.pendingActorIssuer, pendingActorStrength = excluded.pendingActorStrength, '
       + 'model = excluded.model, accountPools = excluded.accountPools, actor = excluded.actor, actorKind = excluded.actorKind, '
       + 'actorIssuer = excluded.actorIssuer, actorStrength = excluded.actorStrength, updatedAt = excluded.updatedAt',
-    ).run(i.sessionId, i.at, i.deadlineAt, ...actorCols(i.actor), i.model, JSON.stringify({ pools: i.accountPools.pools, untagged: i.accountPools.untagged }),
+    ).run(i.sessionId, i.at, i.deadlineAt, ...actorCols(i.actor), written.model, JSON.stringify({ pools: written.accountPools.pools, untagged: written.accountPools.untagged }),
       ...actorCols(i.actor), i.at);
     stampLines(db, lines);
     return { ok: true, changed: true };
@@ -252,8 +291,9 @@ export type RebindResult =
  *  two racing rebinds are safe (question 9). The class and the set are the row's (`rebind-keeps-the-class-and-set`), and it
  *  appends nothing: the rebind record is `goLive`'s (X2). */
 export function rebindPending(db: DatabaseSync, i: RebindInput): RebindResult {
-  if (actorRefused(i.actor)) return ACTOR_REFUSED;
+  if (actorRefused(i.actor) && !isConsentActor(i.actor)) return ACTOR_REFUSED;
   return tx(db, (): RebindResult => {
+    if (isConsentActor(i.actor) && !consentActorStands(db, i.actor)) return ACTOR_REFUSED;
     const h = held(db);
     if ('ok' in h) return h;
     if (h.row === null || h.row.bound === null) return { ok: false, reason: 'not-found' };
@@ -271,7 +311,8 @@ export function rebindPending(db: DatabaseSync, i: RebindInput): RebindResult {
 // ── goLive ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type GoLiveResult =
-  | { ok: true; changed: true; term: number; previous: string | null } | { ok: true; changed: false } | AuthorityRefused | RowUnreadable;
+  | { ok: true; changed: true; term: number; previous: string | null } | { ok: true; changed: false }
+  | { ok: true; changed: true; failed: 'consent-off' } | AuthorityRefused | RowUnreadable;
 
 /** Moves the queued deliveries of `overlord` mail from the old body to the new one, inside `goLive`'s transaction (the store's
  *  private member, through its one delivery writer; question 7). Declared here by its consumer, so this module never reaches it. */
@@ -284,7 +325,10 @@ export type OverlordMailRepoint = (to: string, from: string) => { changed: numbe
  *  `rebind` (plan Task 6): `authority-rebind` naming the old body, `designatedTerm` kept (§3.3.12), the old id onto `pastIds`
  *  and `stopsOwed`, its live generation ended before the new body's is re-stamped, its queued `overlord` mail repointed, and two
  *  lines, the old body `retired` then the new one `live`; `previous` names it for the caller's drain. A refused append, or a step
- *  that throws, rolls the whole move back and the attempt stays pending (question 10). */
+ *  that throws, rolls the whole move back and the attempt stays pending (question 10).
+ *  First, the consent re-check (auto-start PR 3, Task 6; D-9342): an attempt the start lane began goes live only while the start
+ *  consent reads `on` (`goLiveConsentVerdict`). Otherwise it ends `consent-off` through `failPending`'s own step, its stop owed,
+ *  in this transaction, before any append: no `authority-designate` or `authority-rebind` record and no term. */
 export function goLive(db: DatabaseSync, journal: AuthorityAppender, sessionId: string, generation: string, at: number,
   repoint?: OverlordMailRepoint): GoLiveResult {
   return txWithAuthorityStamp(db, journal, (add): GoLiveResult => {
@@ -292,6 +336,10 @@ export function goLive(db: DatabaseSync, journal: AuthorityAppender, sessionId: 
     if ('ok' in h) return h;
     const p = h.row?.pending ?? null;
     if (h.row === null || p === null || p.sessionId !== sessionId) return { ok: true, changed: false };
+    if (goLiveConsentVerdict(p.actorDetail, CONSENT_ACTOR_COLUMNS, consentRead(db).word) === 'fail') {
+      failPendingInTx(db, h.row, p, 'consent-off', at, true);
+      return { ok: true, changed: true, failed: 'consent-off' };
+    }
     const term = h.row.term + 1;
     if (p.kind === 'rebind') return goLiveRebind(db, add, h.row, p.actorDetail, sessionId, generation, term, at, repoint);
     const lines = [designationLine(sessionId, 'live', p.actorDetail, at)]; // the attempt's actor, which the binding copies
@@ -354,14 +402,22 @@ export function failPending(db: DatabaseSync, sessionId: string, outcome: Attemp
     if ('ok' in h) return h;
     const p = h.row?.pending ?? null;
     if (h.row === null || p === null || p.sessionId !== sessionId) return { ok: true, changed: false };
-    const owed = owesStop ? withId(h.row.stopsOwed, sessionId) : h.row.stopsOwed;
-    db.prepare(`UPDATE overlord_designation SET ${CLEAR_PENDING}, attemptId = ?, attemptOutcome = ?, attemptAt = ?, stopsOwed = ?, updatedAt = ? WHERE id = 1`)
-      .run(sessionId, outcome, at, JSON.stringify(owed), at);
-    endOverlordGeneration(db, sessionId, at); // the failed attempt's body never went live: its generation ends here (N3)
+    failPendingInTx(db, h.row, p, outcome, at, owesStop);
     const w = hold === undefined ? undefined : holdAccount(db, { lane: hold.lane, startId: hold.startId, at });
-    stampLines(db, [designationLine(sessionId, 'failed', p.actorDetail, at)]); // no append: the attempt's actor, as its row recorded it
     return w === undefined ? { ok: true, changed: true } : { ok: true, changed: true, held: w };
   });
+}
+
+/** The one step that ends a pending attempt, inside the caller's transaction: `failPending`'s, and go-live's consent re-check's
+ *  (auto-start PR 3, Task 6). Clears the slot, writes the outcome, owes the stop when asked, ends the body's generation and stamps
+ *  its `failed` line with the attempt's own actor. Appends nothing. */
+function failPendingInTx(db: DatabaseSync, row: DesignationView, p: NonNullable<DesignationView['pending']>, outcome: AttemptOutcome, at: number,
+  owesStop: boolean): void {
+  const owed = owesStop ? withId(row.stopsOwed, p.sessionId) : row.stopsOwed;
+  db.prepare(`UPDATE overlord_designation SET ${CLEAR_PENDING}, attemptId = ?, attemptOutcome = ?, attemptAt = ?, stopsOwed = ?, updatedAt = ? WHERE id = 1`)
+    .run(p.sessionId, outcome, at, JSON.stringify(owed), at);
+  endOverlordGeneration(db, p.sessionId, at); // the failed attempt's body never went live: its generation ends here (N3)
+  stampLines(db, [designationLine(p.sessionId, 'failed', p.actorDetail, at)]); // no append: the attempt's actor, as its row recorded it
 }
 
 // ── retire ────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -30,6 +30,9 @@ function pick(name: string): string {
 }
 const OWNER = pick('CCRC_RELEASE_OWNER');
 const REPO_NAME = pick('CCRC_RELEASE_REPO');
+// Overlord wave 308: the repository's other name, the one the updater passes
+// the verifier beside the release source (the same owner: a rename within it).
+const ALSO_REPO = pick('CCRC_RELEASE_ALSO_REPO');
 const ISSUER = 'https://token.actions.githubusercontent.com';
 // Coupling to note when a case here reds for a reason that isn't the
 // verifier: the fixture bundle's SAN is frozen at download time (it names
@@ -293,9 +296,136 @@ describe('verify-provenance.mjs: release.yml\'s identity (the hand-cut tag)', ()
   });
 });
 
+// Overlord wave 308, the rename made safe. A release workflow signs under the
+// repository's name as it is when the job runs, so the releases cut after a
+// rename carry the new name and every earlier one the old. The updater passes
+// both (`--also-owner`/`--also-repo`), and the set is the same two exact URIs
+// for each name. No real bundle signed under the new name can exist before the
+// rename, so the sigstore arm is measured through its symmetry on the real
+// release-main bundle (signed under the release source's name): a bundle is
+// admitted when its signing name sits in EITHER slot, and in neither it is
+// refused. The gh arm, under its stub, is asked about the new name directly.
+describe('verify-provenance.mjs: the repository\'s second name (sigstore, real bundle)', () => {
+  const withAlso = (repo: string, alsoRepo: string, over: Record<string, string> = {}): string[] =>
+    [...mainArgs({ repo, ...over }), '--also-owner', OWNER, '--also-repo', alsoRepo];
+  const mainSan = (repo: string): string => `https://github.com/${OWNER}/${repo}/.github/workflows/release-main.yml@refs/heads/main`;
+
+  it('the updater\'s other name is a plain name, and not the release source itself', () => {
+    expect(ALSO_REPO).toMatch(/^[A-Za-z0-9_.-]+$/);
+    expect(ALSO_REPO).not.toBe(REPO_NAME);
+  });
+
+  it('today: the release source first, the new name second; a bundle signed under the source verifies and the line names that identity', () => {
+    const r = verify(withAlso(REPO_NAME, ALSO_REPO));
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toBe(`verified ccrc-${mainMeta.tag}.tar.gz sha256:${mainMeta.sha256} as ${mainSan(REPO_NAME)} (sigstore)`);
+  });
+
+  it('after the flip: the new name first, the old one second; a bundle signed under the old name still verifies, by the second name', () => {
+    const r = verify(withAlso(ALSO_REPO, REPO_NAME));
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toBe(`verified ccrc-${mainMeta.tag}.tar.gz sha256:${mainMeta.sha256} as ${mainSan(REPO_NAME)} (sigstore)`);
+  });
+
+  it('control: the new name alone refuses the same bundle, so the second name is what admits it', () => {
+    const r = verify(mainArgs({ repo: ALSO_REPO }));
+    expect(r.code).toBe(1);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toMatch(new RegExp(`^verify-provenance: no bundle verified against the trusted root for either release workflow of ${OWNER}/${ALSO_REPO} \\(last reason: `));
+  });
+
+  it('a third repository of the same owner refuses in either slot: each identity is an exact URI, never a pattern over the owner', () => {
+    // The real bundle is signed under the release source's name; neither name
+    // here is that one, so only an identity wider than an exact URI (an owner
+    // wildcard, a RegExp, which the library would accept) could admit it.
+    for (const [repo, alsoRepo] of [[ALSO_REPO, 'another-repo'], ['another-repo', ALSO_REPO]] as const) {
+      const r = verify(withAlso(repo, alsoRepo));
+      expect(r.code, `${repo} + ${alsoRepo}: ${r.stdout}`).toBe(1);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toMatch(new RegExp(`^verify-provenance: no bundle verified against the trusted root for either release workflow of ${OWNER}/${repo} or ${OWNER}/${alsoRepo} \\(last reason: `));
+    }
+  });
+
+  it('each identity is matched whole and literally: a name whose dot stands where the signer has another character refuses', () => {
+    // @sigstore/verify reads a STRING identity as an unanchored regular
+    // expression (`signerIdentity.match(policyIdentity)`), so a bare URI
+    // there matched as a substring, every dot matching any character: a
+    // signer on a branch `main2`, or a repository whose name differs where
+    // this one has a dot, passed. The verifier now passes each URI anchored
+    // and escaped. Measured on the real bundle: the release source's name
+    // with every `-` written as `.` (a legal repository name) is another
+    // repository and must refuse.
+    expect(REPO_NAME, 'non-vacuity: the source name has a dash to swap').toMatch(/-/);
+    const dotted = REPO_NAME.replaceAll('-', '.');
+    for (const args of [mainArgs({ repo: dotted }), withAlso(ALSO_REPO, dotted)]) {
+      const r = verify(args);
+      expect(r.code, r.stdout).toBe(1);
+      expect(r.stdout).toBe('');
+    }
+  });
+
+  // Review 4790 F4: the dot case above pins the ESCAPING half of the match
+  // only; dropping the anchors left every case green. A real bundle whose
+  // identity extends the release workflow's (a `main2` branch, a prefix) cannot
+  // be signed for a fixture, so this reads `exactly` out of the verifier's own
+  // source, in the D-3145 style below, and runs it: the function that ships,
+  // not a copy. The sigstore call is pinned to pass every identity through it.
+  it('the identity pattern is anchored at both ends: a longer ref, a suffix and a prefix refuse, the exact URI matches', () => {
+    const src = readFileSync(VERIFIER, 'utf8');
+    const lines = src.split('\n');
+    const start = lines.findIndex((l) => l === 'function exactly(uri) {');
+    expect(start, 'exactly one `exactly` definition').toBeGreaterThan(-1);
+    expect(lines.filter((l) => l.startsWith('function exactly(')), 'defined once').toHaveLength(1);
+    const end = lines.findIndex((l, i) => i > start && l === '}');
+    const body = lines.slice(start + 1, end).join('\n');
+    const exactly = new Function('uri', body) as (uri: string) => RegExp;
+    const san = `https://github.com/${OWNER}/${ALSO_REPO}/.github/workflows/release-main.yml@refs/heads/main`;
+    const re = exactly(san);
+    expect(re).toBeInstanceOf(RegExp);
+    expect(re.test(san), 'the exact identity').toBe(true);
+    expect(re.test(`${san}2`), 'a branch main2').toBe(false);
+    expect(re.test(`${san}/x`), 'a suffix').toBe(false);
+    expect(re.test(`x${san}`), 'a prefix').toBe(false);
+    expect(re.test(`https://evil.example/?${san}`), 'a prefixed URI').toBe(false);
+    expect(re.test(san.replace('release-main.yml', 'release-main0yml')), 'a dot matched as any character').toBe(false);
+    // Review 4803 F6: an `m` flag would anchor at each line, so a probe
+    // spanning two lines refuses only while the anchors bind the whole string.
+    expect(re.test(`x\n${san}`), 'a line before').toBe(false);
+    expect(re.test(`${san}\nx`), 'a line after').toBe(false);
+    // The sigstore arm asks the library with this pattern and nothing else.
+    const calls = lines.filter((l) => l.includes('subjectAlternativeName:'));
+    expect(calls, 'one sigstore policy').toHaveLength(1);
+    expect(calls[0]).toMatch(/subjectAlternativeName:\s*exactly\(san\)/);
+  });
+
+  it('another workflow refuses whichever name is second: a deployment workflow\'s real bundle under its own repository', () => {
+    const r = verify(['--bundle', join(FIX, 'third-workflow.sigstore.jsonl'), '--blob-sha256', thirdMeta.sha256, '--tag', 'v9.9.9',
+      '--owner', thirdMeta.owner, '--repo', thirdMeta.repo, '--also-owner', OWNER, '--also-repo', ALSO_REPO]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(new RegExp(`for either release workflow of ${thirdMeta.owner}/${thirdMeta.repo} or ${OWNER}/${ALSO_REPO} `));
+  });
+
+  it('the same name twice is one name, and the refusal names it once', () => {
+    const r = verify(withAlso(ALSO_REPO, ALSO_REPO));
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(new RegExp(`for either release workflow of ${OWNER}/${ALSO_REPO} \\(last reason: `));
+  });
+
+  it('half a second name, or a malformed one, is a usage error (exit 2), never a name borrowed from the first', () => {
+    expect(verify([...mainArgs(), '--also-owner', OWNER]).code).toBe(2);
+    expect(verify([...mainArgs(), '--also-repo', ALSO_REPO]).code).toBe(2);
+    expect(verify([...mainArgs(), '--also-owner', OWNER, '--also-repo', '../x']).code).toBe(2);
+    expect(verify([...mainArgs(), '--also-owner', 'a/b', '--also-repo', ALSO_REPO]).code).toBe(2);
+    expect(verify(['-h']).stderr).toMatch(/\[--also-owner <owner> --also-repo <repo>\]/);
+  });
+});
+
 describe('verify-provenance.mjs: the gh backend under a recording stub', () => {
   /** Models gh's identity check: exit 0 only when --cert-identity is one of
    *  the two ccrc URIs for the tag (the fixture's allowlist), records argv.
+   *  A `--cert-identity-regex` (which the verifier never sends) is modelled
+   *  as gh applies it, a pattern over the allowlist, so a wildcard identity
+   *  is admitted here exactly as it would be in the field (wave 308).
    *  On the allowed path it prints `$HOME/gh-verified.json` to stdout —
    *  `writeVerified` below is how a case supplies that fixture — modeling
    *  `--format json`'s output (D-3133): the verifier must read the SUBJECT
@@ -306,9 +436,10 @@ describe('verify-provenance.mjs: the gh backend under a recording stub', () => {
     writeFileSync(join(bin, 'gh'), [
       '#!/bin/sh',
       'printf \'%s\\n\' "$*" >> "$HOME/gh-argv"',
-      'id=""; while [ $# -gt 0 ]; do case "$1" in --cert-identity) id="$2"; shift 2 ;; *) shift ;; esac; done',
+      'id=""; re=""; while [ $# -gt 0 ]; do case "$1" in --cert-identity) id="$2"; shift 2 ;; --cert-identity-regex) re="$2"; shift 2 ;; *) shift ;; esac; done',
       `[ ${exit} -eq 0 ] || exit ${exit}`,
-      'grep -qxF -- "$id" "$HOME/gh-allow" && { cat "$HOME/gh-verified.json"; exit 0; }',
+      '[ -n "$re" ] && grep -qE -- "$re" "$HOME/gh-allow" && { cat "$HOME/gh-verified.json"; exit 0; }',
+      '[ -n "$id" ] && grep -qxF -- "$id" "$HOME/gh-allow" && { cat "$HOME/gh-verified.json"; exit 0; }',
       'echo "fixture gh: identity not in the allowlist: $id" >&2; exit 1',
     ].join('\n') + '\n', { mode: 0o755 });
     return bin;
@@ -369,6 +500,59 @@ describe('verify-provenance.mjs: the gh backend under a recording stub', () => {
     expect(third.code).toBe(1);
   });
 
+  // Wave 308: both names, four exact identities, each asked under its own
+  // repository.
+  const idsOf = (repo: string, tag: string): string[] => [
+    `https://github.com/${OWNER}/${repo}/.github/workflows/release-main.yml@refs/heads/main`,
+    `https://github.com/${OWNER}/${repo}/.github/workflows/release.yml@refs/tags/${tag}`,
+  ];
+  const bothArgs = (home: string, tag = mainMeta.tag): string[] => ['--backend', 'gh', '--bundle', join(FIX, 'release-main.sigstore.json'),
+    '--blob', blobFile(home), '--tag', tag, '--owner', OWNER, '--repo', REPO_NAME, '--also-owner', OWNER, '--also-repo', ALSO_REPO];
+  const argvOf = (home: string): Array<{ repo: string; id: string }> => readFileSync(join(home, 'gh-argv'), 'utf8').split('\n')
+    .filter((l) => l !== '').map((l) => ({ repo: / --repo (\S+) /.exec(l)![1]!, id: / --cert-identity (\S+) /.exec(l)![1]! }));
+
+  it('a release signed under the new name verifies: the identities are tried in order, each under its own --repo, and the line names the new one', () => {
+    for (const [i, newId] of idsOf(ALSO_REPO, mainMeta.tag).entries()) {
+      const home = mkTmp('ccrc-verify-gh-new-');
+      const bin = plantGh(home, [newId]);
+      writeVerified(home, [{ name: `ccrc-${mainMeta.tag}.tar.gz`, sha256: BLOB_SHA256 }]);
+      const r = verify(bothArgs(home), { HOME: home }, bin);
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.stdout.trim()).toBe(`verified ccrc-${mainMeta.tag}.tar.gz sha256:${BLOB_SHA256} as ${newId} (gh)`);
+      const want = [...idsOf(REPO_NAME, mainMeta.tag).map((id) => ({ repo: `${OWNER}/${REPO_NAME}`, id })),
+        ...idsOf(ALSO_REPO, mainMeta.tag).map((id) => ({ repo: `${OWNER}/${ALSO_REPO}`, id }))].slice(0, 3 + i);
+      expect(argvOf(home)).toEqual(want);
+    }
+  });
+
+  it('a release signed under the old name still verifies with both names given, asked under the old name first', () => {
+    const home = mkTmp('ccrc-verify-gh-old-');
+    const bin = plantGh(home, [idsOf(REPO_NAME, mainMeta.tag)[0]!]);
+    writeVerified(home, [{ name: `ccrc-${mainMeta.tag}.tar.gz`, sha256: BLOB_SHA256 }]);
+    const r = verify(bothArgs(home), { HOME: home }, bin);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`as ${idsOf(REPO_NAME, mainMeta.tag)[0]} (gh)`);
+    expect(argvOf(home)).toEqual([{ repo: `${OWNER}/${REPO_NAME}`, id: idsOf(REPO_NAME, mainMeta.tag)[0] }]);
+  });
+
+  it('a third repository of the same owner, another workflow of either name, or another branch is refused; only the four exact identities are ever sent', () => {
+    const home = mkTmp('ccrc-verify-gh-third-');
+    const bin = plantGh(home, [
+      ...idsOf('another-repo', mainMeta.tag),
+      `https://github.com/${OWNER}/${ALSO_REPO}/.github/workflows/release-nightly.yml@refs/heads/main`,
+      `https://github.com/${OWNER}/${REPO_NAME}/.github/workflows/deploy.yml@refs/heads/main`,
+      `https://github.com/${OWNER}/${ALSO_REPO}/.github/workflows/release-main.yml@refs/heads/dev`,
+      `https://github.com/${OWNER}/${REPO_NAME}/.github/workflows/release.yml@refs/tags/v9.9.9`,
+    ]);
+    writeVerified(home, [{ name: `ccrc-${mainMeta.tag}.tar.gz`, sha256: BLOB_SHA256 }]);
+    const r = verify(bothArgs(home), { HOME: home }, bin);
+    expect(r.code, r.stdout).toBe(1);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toMatch(new RegExp(`^verify-provenance: gh attestation verify refused for either release workflow of ${OWNER}/${REPO_NAME} or ${OWNER}/${ALSO_REPO} `));
+    expect(argvOf(home).map((a) => a.id)).toEqual([...idsOf(REPO_NAME, mainMeta.tag), ...idsOf(ALSO_REPO, mainMeta.tag)]);
+    expect(readFileSync(join(home, 'gh-argv'), 'utf8')).not.toMatch(/--cert-identity-regex/);
+  });
+
   it('gh refusing both identities refuses; the subject NAME is still checked here (D-3123)', () => {
     const home = mkTmp('ccrc-verify-gh3-');
     const bin = plantGh(home, ids(mainMeta.tag), 1);
@@ -406,6 +590,110 @@ describe('verify-provenance.mjs: the gh backend under a recording stub', () => {
     const r = verify(['--backend', 'gh', '--bundle', join(FIX, 'release-main.sigstore.json'), '--blob', blobFile(home), '--tag', mainMeta.tag, '--owner', OWNER, '--repo', REPO_NAME], { HOME: home }, bin);
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(/but the blob's is [0-9a-f]{64} - not the bytes the workflow built/);
+  });
+
+  // The install bundles (effortless-install W4): one attestation statement
+  // names the three platform bundles and install.sh, so `--subject` picks the
+  // one name the blob must be. The gh stub prints the statement as gh
+  // verified it, which is how a multi-subject statement reaches the verifier
+  // without a real signed one.
+  describe('--subject names which subject of a multi-subject statement the blob is', () => {
+    const TAG = mainMeta.tag;
+    const BUNDLES = ['darwin-arm64', 'linux-amd64', 'linux-arm64'].map((p) => `ccrc-${TAG}-${p}.tar.gz`);
+    const multi = (home: string, blobAs: string): void => writeVerified(home, [
+      ...BUNDLES.map((name, i) => ({ name, sha256: name === blobAs ? BLOB_SHA256 : String(i + 1).repeat(64) })),
+      { name: 'install.sh', sha256: blobAs === 'install.sh' ? BLOB_SHA256 : '9'.repeat(64) },
+    ]);
+    const call = (home: string, bin: string, extra: string[]): Result =>
+      verify(['--backend', 'gh', '--bundle', join(FIX, 'release-main.sigstore.json'), '--blob', blobFile(home), '--tag', TAG, '--owner', OWNER, '--repo', REPO_NAME, ...extra], { HOME: home }, bin);
+
+    it('a bundle name passes against the four-subject statement when its digest is the blob\'s', () => {
+      const home = mkTmp('ccrc-verify-subj1-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, BUNDLES[1]!);
+      const r = call(home, bin, ['--subject', BUNDLES[1]!]);
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.stdout).toContain(`verified ${BUNDLES[1]} sha256:${BLOB_SHA256} as `);
+    });
+
+    it('install.sh passes the same way', () => {
+      const home = mkTmp('ccrc-verify-subj2-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, 'install.sh');
+      const r = call(home, bin, ['--subject', 'install.sh']);
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.stdout).toContain(`verified install.sh sha256:${BLOB_SHA256} as `);
+    });
+
+    // install.sh's name carries no tag, so the statement that names it must bind it: an older release's genuine
+    // install.sh and its attestation, offered under a newer tag, would otherwise pass (a rollback).
+    it('install.sh refuses in a statement that names no bundle of this tag (install.sh carries no tag of its own)', () => {
+      const home = mkTmp('ccrc-verify-subj6-');
+      const bin = plantGh(home, ids(TAG));
+      writeVerified(home, [{ name: 'install.sh', sha256: BLOB_SHA256 }]);
+      const r = call(home, bin, ['--subject', 'install.sh']);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain(`names install.sh but no bundle of ${TAG}`);
+    });
+
+    it('install.sh refuses in a statement whose bundles belong to another tag (an older release offered under this tag)', () => {
+      const home = mkTmp('ccrc-verify-subj7-');
+      const bin = plantGh(home, ids(TAG));
+      writeVerified(home, [
+        ...BUNDLES.map((name, i) => ({ name, sha256: String(i + 1).repeat(64) })),
+        { name: 'ccrc-v0.0.1-linux-amd64.tar.gz', sha256: '8'.repeat(64) },
+        { name: 'install.sh', sha256: BLOB_SHA256 },
+      ]);
+      const r = call(home, bin, ['--subject', 'install.sh']);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain('ccrc-v0.0.1-linux-amd64.tar.gz');
+    });
+
+    it('the digest is bound to the named subject, not to any subject in the statement', () => {
+      const home = mkTmp('ccrc-verify-subj3-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, BUNDLES[0]!); // the blob's digest belongs to the darwin bundle
+      const r = call(home, bin, ['--subject', BUNDLES[2]!]);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(/but the blob's is [0-9a-f]{64} - not the bytes the workflow built/);
+    });
+
+    it.each([
+      ['a bundle name under another tag', 'ccrc-v9.9.9-linux-amd64.tar.gz'],
+      ['an unknown platform suffix', `ccrc-${TAG}-linux-riscv64.tar.gz`],
+      ['a bundle\'s attestation file name', `ccrc-${TAG}-linux-amd64.tar.gz.sigstore.json`],
+      ['a path', '../install.sh'],
+      ['another file', 'SHA256SUMS'],
+      ['an empty name', ''],
+    ])('%s is a usage refusal — nothing is verified', (_n, subject) => {
+      const home = mkTmp('ccrc-verify-subj4-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, BUNDLES[1]!);
+      const r = call(home, bin, ['--subject', subject]);
+      expect(r.code).toBe(2);
+      expect(existsSync(join(home, 'gh-argv')), 'gh was never asked').toBe(false);
+    });
+
+    it('--subject needs a value', () => {
+      expect(verify([...mainArgs(), '--subject']).code).toBe(2);
+    });
+
+    it('without --subject the subject is still ccrc-<tag>.tar.gz: a statement naming only the bundles refuses', () => {
+      const home = mkTmp('ccrc-verify-subj5-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, BUNDLES[1]!);
+      const r = call(home, bin, []);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain(`not ccrc-${TAG}.tar.gz`);
+    });
+
+    it('the platform-free tarball is still an accepted --subject, and the sigstore backend takes the flag too', () => {
+      const r = verify([...mainArgs(), '--subject', `ccrc-${TAG}.tar.gz`]);
+      expect(r.code, r.stderr).toBe(0);
+      const other = verify([...mainArgs(), '--subject', BUNDLES[0]!]);
+      expect(other.code).toBe(1);
+      expect(other.stderr).toContain(`not ${BUNDLES[0]}`);
+    });
   });
 
   it('unparseable --format json output is refused (D-3133)', () => {

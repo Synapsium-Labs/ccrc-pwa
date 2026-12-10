@@ -21,6 +21,8 @@ const RULE_REASONS: Readonly<Record<string, string>> = {
   'pattern-invalid': 'The pattern is invalid.',
   'template-scheme': 'The URL template must use HTTPS.',
   'template-host': 'The URL template needs a fixed host; placeholders belong after the host.',
+  'template-href': 'The URL template holds something a link cannot: white space, a backslash, a user name before the host, or a hidden character.',
+  'template-percent': 'A placeholder in the URL template follows a percent sign, so what an item puts there would be read as an escape, and some links could not be drawn.',
   'too-many': 'There are too many rules.',
   'settings-masked': 'Remove credential-like text or masked placeholders before saving.',
   'default-branch-name': 'Enter a valid bare branch name.',

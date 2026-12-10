@@ -13,6 +13,7 @@ import path, { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
 import { REPO, scrubbedEnv } from './historyHelpers.js';
+import { MANUAL_PATH } from './manualText.js';
 import { EXIT, REASONS, sha256Hex } from '../../ccd/history/lib.mjs';
 import * as replay from '../../deploy/history-replay.mjs';
 import { DriverRefusal, admitAccount, readRoster } from '../../deploy/history-replay.mjs';
@@ -13316,7 +13317,7 @@ function w6cParagraph(text: string, lead: string): string | null {
 const w6cLeadCount = (text: string, lead: string): number => text.split('\n').filter((l) => l.startsWith(lead)).length;
 
 w6cDescribe('W2-6 Task 4: README states the report-only counters once, in their own paragraph (W2-D86, W2-D87, W2-D88; U13, V1, V4)', () => {
-  const readme = w6cFs.readFileSync(w6cPath.join(W6C_REPO, 'README.md'), 'utf8');
+  const readme = w6cFs.readFileSync(w6cPath.join(W6C_REPO, MANUAL_PATH), 'utf8');
 
   w6cIt('CONTROL: the reader takes one paragraph to its blank line, answers null without the lead, and counts line starts only', () => {
     w6cExpect(w6cParagraph(`a\n\n${W6C_T4_LEAD} one\ntwo\n\n**Next.** three`, W6C_T4_LEAD)).toBe(`${W6C_T4_LEAD} one two`);
@@ -22954,7 +22955,7 @@ const W5B26_ORDER = ['probe', 'step0a', 'pilot-source', 'open', 'verify', 'power
 /** The Session history section, the driver paragraph's offset in it, and the paragraph with whitespace (line breaks
  *  included) collapsed to single spaces. Each expectation reds with its own message. */
 function w5b26Readme(): { section: string; at: number; paragraph: string } {
-  const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
+  const readme = readFileSync(join(REPO, MANUAL_PATH), 'utf8');
   const from = readme.indexOf('### Session history: lossless recall');
   expect(from, 'README has no Session history section').toBeGreaterThan(-1);
   const to = readme.indexOf('\n---\n', from);

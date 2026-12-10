@@ -1,8 +1,14 @@
 // Overlord W1, authority journal plan Task 4 (PR A): boot coherence of the Overlord authority journal (Table 7.6a) and its heal
 // rule (`server/src/coord/overlordAuthorityCoherence.ts`, L1). Every row of the table with a fixture; totality and monotonicity
 // over a generated domain (a fixed seed, 1,000 cases).
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { openCoordDb } from '../src/coord/db.js';
+import { OverlordAuthorityJournal, overlordAuthorityFileAt } from '../src/coord/overlordAuthorityJournal.js';
+import { OverlordAuthorityGuard } from '../src/coord/overlordAuthorityGuard.js';
+import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 import { buildChainedRecord, chainNext, type ChainedJournalRecord, type ChainedPosition, type ChainedTail } from '../src/chainedJournal.js';
 import { OVERLORD_AUTHORITY_FORMAT, type OverlordAuthorityEntry } from '../src/coord/overlordAuthority.js';
 import {
@@ -145,5 +151,33 @@ describe('authorityCoherence over a generated domain (seed 7, 1,000 cases)', () 
         if (authorityCoherence(f, r).kind === 'coherent') expect(fresh(f, r), JSON.stringify({ f: f.kind, r })).toBe(true);
       }
     }
+  });
+});
+
+// Auto-start PR 1, Task 4: `overlord_consent` is an authority table (a row with no journal head reads `missing`), and
+// `overlord_autostart` is not (its row alone leaves the journal coherent). A real journal over a fixture dir and a migrated db.
+describe('the start consent\'s two tables against a real journal (auto-start Task 4)', () => {
+  afterAll(() => removeTmpFixtures());
+  const open = () => {
+    const dir = path.join(mkTmp('ccrc-coherence-'), '.ccrc');
+    mkdirSync(dir, { recursive: true });
+    const db = openCoordDb(path.join(dir, 'coord.db'));
+    const guard = new OverlordAuthorityGuard({ healTornTail: () => ({ kind: 'no-tail' }), measure: () => ({ kind: 'coherent' }) });
+    const journal = new OverlordAuthorityJournal(overlordAuthorityFileAt(dir), { clock: { wall: () => 1_800_000_000_000 } } as never, guard);
+    return { db, journal };
+  };
+  it('a consent row with no journal record behind it reads rolled-back: missing', () => {
+    const { db, journal } = open();
+    expect(journal.measure(db)).toEqual({ kind: 'coherent' });
+    db.prepare("INSERT INTO overlord_consent (id, state, opKey, model, accountPools, lanes, tryAgainAt, actor, actorKind, actorIssuer, actorStrength, updatedAt) "
+      + "VALUES (1, 'on', 'op-x', 'opus', '{}', '[]', NULL, 'a', 'k', 'i', 's', 1)").run();
+    expect(journal.measure(db)).toEqual({ kind: 'rolled-back', cause: 'missing' });
+    db.close();
+  });
+  it('an autostart row alone leaves the journal coherent', () => {
+    const { db, journal } = open();
+    db.prepare("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 3, NULL, '[]', 1)").run();
+    expect(journal.measure(db)).toEqual({ kind: 'coherent' });
+    db.close();
   });
 });

@@ -127,7 +127,7 @@ describe('M3.1: canonical page URLs round-trip', () => {
     ['/docs//', 'bad-project'],
     ['/docs/a b', 'bad-project'],
     ['/docs/' + 'p'.repeat(101), 'bad-project'],
-    ['/docs/demo/programs', 'bad-section'],
+    ['/docs/demo/notes', 'bad-section'],
     ['/docs/demo/Specs', 'bad-section'],
     ['/docs/demo//a.md', 'bad-section'],
     ['/docs/demo/specs/a//b.md', 'bad-path'],
@@ -144,8 +144,8 @@ describe('M3.1: canonical page URLs round-trip', () => {
     ['/docs/demo/specs/a%2Fb/%zz.md', 'bad-escape', 'every segment decodes before any is checked for a slash'],
     ['/docs/@x/%zz', 'bad-escape', 'decoding comes before the reserved-node check'],
     ['/docs/@x%2Fy', 'encoded-slash', 'an encoded slash comes before the reserved-node check'],
-    ['/docs/-x/programs', 'bad-project', 'the project comes before the section'],
-    ['/docs/demo/programs/a//b', 'bad-section', 'the section comes before the path'],
+    ['/docs/-x/notes', 'bad-project', 'the project comes before the section'],
+    ['/docs/demo/notes/a//b', 'bad-section', 'the section comes before the path'],
     ['/docs/demo/specs/a//b?commit=x', 'bad-path', 'the path comes before the query'],
   ] as const)('check order: %s gives %s (%s)', (url, word, reason) => {
     expect(why(url), reason).toBe(word);

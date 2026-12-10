@@ -36,10 +36,13 @@ const SECTION_LABEL = Object.fromEntries(
 const QUIET_BUCKETS: ReadonlySet<SessionBucket> = new Set<SessionBucket>(['dead', 'archived']);
 
 export function BucketBar(
-  { sessions, acks, ackAll }: {
+  { sessions, acks, ackAll, lead }: {
     sessions: readonly FleetSession[];
     acks: Acks;
     ackAll: (sessions: readonly FleetSession[], at: number) => void;
+    /** A control drawn first on the chips' line: the class chooser at a desk (desktop polish wave 227, spec 2026-12-01
+     *  §3.1 R2-A), so the column's top is two lines, not five. Absent, the bar is the chips alone. */
+    lead?: ReactNode;
   },
 ): ReactNode {
 
@@ -77,6 +80,7 @@ export function BucketBar(
               the landmark rotor, whose whole job is to move a screen-reader
               user to the region they named, into seven dead ends. */}
           <div className="bucket-bar">
+            {lead}
             {BUCKET_ORDER.map((bucket) => {
               const inBucket = sessions.filter((s) => s.bucket === bucket);
               if (inBucket.length === 0) return null;

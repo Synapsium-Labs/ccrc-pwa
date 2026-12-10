@@ -13,7 +13,8 @@
 //   2-3. `appendConfirmInTx`: a torn tail the heal refused, after records that reach the head row, is set aside first; then the
 //      Confirm record is appended (ruling F5: before any table writes) and the head row moves to it;
 //   4. each table writes its stricter value through its inner, unjournalled writer (X3): the designation's
-//      (`applyDesignationRestoreInTx`) and the ladder's (`applyRestoreInTx`, with the record's sequence);
+//      (`applyDesignationRestoreInTx`), the ladder's (`applyRestoreInTx`, with the record's sequence) and the start consent's
+//      (`applyConsentRestoreInTx`, always `off`, under the Confirm's key; auto-start PR 1);
 //   5. after the commit, `guard.confirmed()`, then the witness exchange offers the new tuple at once. The `restore-detected` latch
 //      stands (F4): nothing here clears a latch.
 // A throw after the append rolls the tables and the head row back and leaves the record trailing: the guard is told `trailing`,
@@ -31,6 +32,7 @@ import {
 import { applyDesignationRestoreInTx, designationRead } from './overlordDesignationStore.js';
 import { restoreRowsSide } from './overlordRestoreRows.js';
 import { applyRestoreInTx } from './overlordLadderStore.js';
+import { applyConsentRestoreInTx } from './overlordConsentStore.js';
 import { liveGenerations } from '../continuity/continuityStore.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
 
@@ -107,6 +109,9 @@ export class OverlordRestoreState {
           pastIdsJoin: s.pastIdsJoin, term: s.term, model: s.modelClass, accountPools: s.accountSet,
         }, actor, at);
         applyRestoreInTx(db, { operatorRung: s.operatorRung, latches: s.latches }, a.record.sequence, at);
+        // The start consent (auto-start PR 1, D-9291, D-9295): its stricter value is `off` in every case, written under this
+        // Confirm's key through the consent's own writer module, so a restore never brings back a consent the operator withdrew.
+        if (s.consent.state === 'off') applyConsentRestoreInTx(db, actor, opKey, at);
         return {
           ok: true, changed: true, sequence: a.record.sequence, term: s.term, epochAtConfirm: plan.entry.epochAtConfirm,
           restoreGeneration: plan.entry.restoreGeneration, newChain: plan.entry.newChain, binding: s.binding.kind, owed,

@@ -1095,11 +1095,13 @@ describe('ccrc passwd', () => {
     // Pinned in the source, because the alternative — sampling /proc during a
     // ~100ms window — is a race by construction.
     const src = readFileSync(CCRC_SRC, 'utf8');
-    expect(src).toMatch(/printf '%s' "\$p1" \| node "\$helper" "\$target"/);
-    expect(src).not.toMatch(/node "\$helper" "\$target" "\$p1"/);
+    // The hasher runs on the resolved Node (effortless install wave 5), so each
+    // pin reads either spelling of the head.
+    expect(src).toMatch(/printf '%s' "\$p1" \| "\$CCRC_NODE" "\$helper" "\$target"/);
+    expect(src).not.toMatch(/(?:node|"\$CCRC_NODE") "\$helper" "\$target" "\$p1"/);
     // …and a here-string is not the substitute: bash implements one with a
     // temp file on disk.
-    expect(src).not.toMatch(/node "\$helper" .*<<</);
+    expect(src).not.toMatch(/(?:node|"\$CCRC_NODE") "\$helper" .*<<</);
   });
 
   it('names ~/.ccrc/auth.scrypt exactly once, and both users go through it', () => {

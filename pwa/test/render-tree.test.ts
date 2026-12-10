@@ -3,7 +3,7 @@
 // render with the library itself (highlight off, as the job does) and read the answer in 0-based source lines, [from, to).
 import { render } from '@synapsium-labs/pinax-lib/render';
 import { describe, expect, it } from 'vitest';
-import { parseRendered, renderedBlocks, type MdBlock } from '../src/lib/renderTree';
+import { parseRendered, renderedBlocks, renderedHeadings, type MdBlock } from '../src/lib/renderTree';
 
 const blocksOf = (md: string): readonly MdBlock[] => {
   const r = render(md, { highlight: false });
@@ -191,9 +191,56 @@ describe('a footnote definition\'s block starts at its label line (ticket x2-fu-
     });
   }
 
-  it('render tree footnote: a nested definition first: the library draws no block for the outer one, so there is nothing to move', () => {
-    // Measured: the outer item holds only its back link, and `para` is an ordinary top-level paragraph (line 6, 1-based).
-    expect(span('See[^1].\n\n[^1]:\n    [^2]: x\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [5, 6, 'other'], [7, 8, 'other']]);
+  it('render tree footnote: a nested definition first: the paragraph the library draws out of the definition starts at its label line (wave 117)', () => {
+    // Measured: the outer item holds only its back link, and `para` is drawn as a top-level paragraph whose mark starts on its
+    // indented line (line 6, 1-based), while the lines after it are still read as the definition's. Until wave 117 this case pinned
+    // that start ([5, 6]) as "nothing to move"; a part that started there read `para`, and a comment opened after it, as code
+    // (ticket `x2-fu-footnote-nested-definition-leak`). The block now starts at the definition's label line.
+    expect(span('See[^1].\n\n[^1]:\n    [^2]: x\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+  });
+
+  it('render tree footnote: a block drawn out of a definition whose label line is inside the block before it joins that block (wave 117)', () => {
+    // Measured: with `[^2]` named too, the nested definition draws `x` (line 4, 1-based), whose block starts at `[^1]:`'s label line
+    // (its own line is indented four columns, no label), so the scan from `para` reaches that block's end with no label line: the
+    // detached paragraph joins it, and no block starts on its indented line.
+    expect(span('See[^1][^2].\n\n[^1]:\n    [^2]: x\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+    // Measured: with text on the outer label line, the library draws nothing for the outer definition (its item holds only its back
+    // link, `a` included), so the scan from `para` finds the label line itself.
+    expect(span('See[^1].\n\n[^1]: a\n    [^2]: x\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+  });
+
+  it('render tree footnote: detached blocks of every kind start at the label line; indented code and a source with no footnote are untouched (wave 117)', () => {
+    // A list, a quote and a heading drawn out of a definition, each on an indented line: the block after `See` starts at the label
+    // line (its end is the library's own, a list's taking the blank line after it).
+    for (const body of ['    - a', '    > q', '    ## h']) {
+      const starts = blocksOf(`See[^1].\n\n[^1]:\n    [^2]: x\n\n${body}\n\nafter\n`).map((b) => b.from);
+      expect(starts, JSON.stringify(body)).toEqual([0, 2, 7]);
+    }
+    // CRLF and a tab give the same lines.
+    expect(span('See[^1].\r\n\r\n[^1]:\r\n    [^2]: x\r\n\r\n    para\r\n\r\nafter\r\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+    expect(span('See[^1].\n\n[^1]:\n\t[^2]: x\n\n\tpara\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+    // Indented code at the top level starts on its indented line, as before: it is code in any part.
+    expect(span('See[^1].\n\n[^1]: note\n\nx\n\n    code\n')).toEqual([[0, 1, 'other'], [2, 3, 'other'], [4, 5, 'other'], [6, 7, 'code']]);
+    expect(span('para\n\n    code\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 3, 'code'], [4, 5, 'other']]);
+  });
+
+  it('render tree footnote: a detached list or quote moved to its label line carries no items, so no part starts between them (wave 117, review 5524 F3)', () => {
+    // Measured: the library draws these three items (lines 6 to 8, 1-based) and quote paragraphs on their indented lines. Kept as
+    // items, the cutter cut between them and a part began on a later item's indented line, which reads it and the comment after it
+    // as code. Moved to the label line, the block is one: a part keeps it whole when it holds an opener, at the cost of size.
+    expect(blocksOf('See[^1].\n\n[^1]:\n    [^2]: x\n\n    - aaa\n    - bbb\n    - ccc\n    <!-- SECRET -->\n\nafter\n').map(flat))
+      .toEqual([[0, 1, 'other'], [2, 8, 'list'], [10, 11, 'other']]);
+    expect(blocksOf('See[^1].\n\n[^1]:\n    [^2]: x\n\n    > aaa\n    >\n    > bbb\n    >\n    > ccc\n    <!-- SECRET -->\n\nafter\n').map(flat))
+      .toEqual([[0, 1, 'other'], [2, 10, 'quote'], [12, 13, 'other']]);
+    // CONTROL: a list that is not detached keeps its items.
+    expect(blocksOf('para\n\n- aaa\n- bbb\n- ccc\n').map(flat)).toEqual([[0, 1, 'other'], [2, 5, 'list', [[2, 3, 'other'], [3, 4, 'other'], [4, 5, 'other']]]]);
+  });
+
+  it('render tree footnote: a detached block whose scan meets a line it may not cross joins the block before it, by the floor (wave 117, review 5524 F10)', () => {
+    // Measured: the lazy line (line 5, 1-based) is not indented, so the scan from `para` (line 7) stops there with no label line. The
+    // floor (the end of `See`'s block) says a block lies before it, so `para` joins that block; with no floor it kept its indented
+    // line, where a part reads it, and the comment after it, as code.
+    expect(span('See[^1].\n\n[^1]: a\n    [^2]: x\nlazy\n\n    para\n    <!-- SECRET -->\n\nafter\n')).toEqual([[0, 7, 'other'], [9, 10, 'other']]);
   });
 
   it('render tree footnote: a first line that draws a block is unchanged', () => {
@@ -241,13 +288,32 @@ describe('a footnote definition\'s block starts at its label line (ticket x2-fu-
     expect(span('See[^1][^2].\n\n[^1]: <!-- c -->\n[^2]: x\n')).toEqual([[0, 1, 'other'], [3, 4, 'other']]);
   });
 
-  it('render tree footnote: a label-like line inside a comment the scan cannot see closed before it keeps the first drawn line', () => {
+  it('render tree footnote: a label-like line inside a comment the scan cannot see closed before it joins the block before it (wave 124)', () => {
     // The comment carries no mark, so the floor does not cover it; a label-like line inside it is not this definition's label
-    // (review of wave 70, measured: the start landed on `[^2]: -->`, inside the comment [^1] opened).
-    expect(span('See[^1].\n\n[^1]: <!--\n[^2]: -->\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [4, 5, 'other'], [6, 7, 'other']]);
-    expect(span('See[^1].\n\n[^1]: <!--\n[^2]: y\n    hidden -->\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [5, 6, 'other'], [7, 8, 'other']]);
+    // (review of wave 70, measured: the start landed on `[^2]: -->`, inside the comment [^1] opened). Until wave 124 the doubt kept
+    // the first drawn line, `    para`, as the block's start ([4, 5] and [5, 6] here), and a part that started there read it, and a
+    // comment after it, as code (review 5524 F4: 73 of 120 part sizes showed it). In doubt the block now joins the block before it.
+    expect(span('See[^1].\n\n[^1]: <!--\n[^2]: -->\n    para\n\nafter\n')).toEqual([[0, 5, 'other'], [6, 7, 'other']]);
+    expect(span('See[^1].\n\n[^1]: <!--\n[^2]: y\n    hidden -->\n    para\n\nafter\n')).toEqual([[0, 6, 'other'], [7, 8, 'other']]);
     // A comment closed before the label is no doubt: the start moves.
     expect(span('See[^1].\n\n<!-- c -->\n[^1]:\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [3, 5, 'other'], [6, 7, 'other']]);
+  });
+
+  it('render tree footnote: a quote holding a nested definition\'s detached block, and detached indented code, start no part on an indented line (wave 124)', () => {
+    // Review 5524 F4, the second shape: the library draws `para` out of the nested definition inside the quote, its mark on
+    // `>     para`, and kept as the quote's item a part started there and read it, and the comment after it, as code. The quote now
+    // carries no items, so it is one unit.
+    const quote = blocksOf('> See[^1]\n>\n> [^1]:\n>     [^2]: x\n>\n>     para\n>     <!-- SECRET -->\n').map(flat);
+    expect(quote.every((b) => b.length === 3), `no quote item is left: ${JSON.stringify(quote)}`).toBe(true);
+    // CONTROL: a quote with no footnote keeps its items.
+    expect(blocksOf('> aaa\n>\n> bbb\n').map(flat)).toEqual([[0, 3, 'quote', [[0, 1, 'other'], [2, 3, 'other']]]]);
+    // Review 5545 F5: indented code after a detached paragraph is code inside the definition's content, indented eight columns. Its
+    // block started on its own line, and a part that started there read the indented comment after it as code. It now joins the
+    // block before it, which starts at the label line.
+    expect(span('See[^1].\n\n[^1]:\n    [^2]: x\n\n    PARAW para\n\n        CODEW line\n    <!-- SECRET -->\n')).toEqual([[0, 1, 'other'], [2, 8, 'other']]);
+    // The cost, pinned: top-level indented code whose own content is indented four columns, in a source with footnotes, joins the
+    // block before it too. Code indented four columns is untouched (the case above with `    code`).
+    expect(span('See[^1].\n\n[^1]: note\n\nx\n\n        code\n')).toEqual([[0, 1, 'other'], [2, 3, 'other'], [4, 7, 'other']]);
   });
 
   it('render tree footnote: a definition inside a list item or a quote keeps its span', () => {
@@ -268,5 +334,32 @@ describe('a footnote definition\'s block starts at its label line (ticket x2-fu-
   it('render tree footnote: an item with no marked descendant yields no block', () => {
     const root = parseRendered(`${FN_HTML}<p>x</p>${FN_END}`);
     expect(renderedBlocks(root, '[^1]:\n    x\n')).toEqual([]);
+  });
+});
+
+describe('renderedHeadings (SC4.1)', () => {
+  const list = (html: string, src: string): unknown => renderedHeadings(parseRendered(html), src);
+
+  it('keeps a marked heading, with no id as null, and reads the level from the tag', () => {
+    expect(list('<h2 id="x" data-line="1-1">X</h2><h3 data-line="3-3">Y</h3>', '## X\n\n### Y\n')).toEqual([
+      { id: 'x', level: 2, line: 1, lineEnd: 1, label: 'X' },
+      { id: null, level: 3, line: 3, lineEnd: 3, label: 'Y' },
+    ]);
+  });
+
+  it('skips a heading with a missing or malformed mark', () => {
+    expect(list('<h2 id="a" data-line="3-2">A</h2><h2 id="b">B</h2><h2 id="c" data-line="x">C</h2><h2 id="d" data-line="0-1">D</h2>', '## A\n## B\n## C\n## D\n')).toEqual([]);
+  });
+
+  it('walks every depth, in document order', () => {
+    expect(list('<div><section><h2 id="a" data-line="1-1">A</h2></section></div><h1 id="b" data-line="3-3">B</h1>', '## A\n\n# B\n')).toEqual([
+      { id: 'a', level: 2, line: 1, lineEnd: 1, label: 'A' },
+      { id: 'b', level: 1, line: 3, lineEnd: 3, label: 'B' },
+    ]);
+  });
+
+  it('drops a heading whose lines the shared check refuses', () => {
+    expect(list('<h2 id="a" data-line="1-1">A</h2>', '### A\n')).toEqual([]);
+    expect(list('<h2 id="a" data-line="5-5">A</h2>', '## A\n')).toEqual([]);
   });
 });

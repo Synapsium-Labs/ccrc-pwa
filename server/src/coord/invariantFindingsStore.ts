@@ -40,6 +40,9 @@ export function invariantItemOf(f: Finding): RaiseItemInput {
     why: `The invariant monitor measured ${f.invariant} violated for ${f.subject}: ${f.message}. The ladder's invariant-violation latch caps the Overlord at advise until you clear it.`,
     how: ['Read the finding and what it names.', 'Repair the cause, then clear the invariant-violation latch on the ladder.'],
     options: null, neededBy: 'blocking', soonLabel: null, secretSlot: null,
+    // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class; what broke the invariant is a
+    // fact only the operator can find on the box.
+    operatorClass: 'O5',
   };
 }
 

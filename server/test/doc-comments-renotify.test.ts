@@ -15,7 +15,7 @@ import { gateActorOf } from '../src/accounts/audit.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { registerDocCommentsRoutes } from '../src/coord/docCommentsRoutes.js';
 import {
-  acceptComment, notifyFactsOf, notifyInTx, programmeFactsOf, textDigestOf, type DocCommentAccept,
+  acceptComment, eraseDueInTx, markReadInTx, notifyFactsOf, notifyInTx, programmeFactsOf, textDigestOf, type DocCommentAccept,
 } from '../src/coord/docCommentsStore.js';
 import { CoordStore } from '../src/coord/store.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -142,6 +142,41 @@ describe('Notify refuses, with nothing queued', () => {
     expect(mails(r)).toHaveLength(1);
   });
 
+  it('an erased comment is not-queued, whether never read, read by the coordinator after the erase, or erased after a hand-over: '
+    + 'no mail, and sentTo, mailId and notifiedAt stay (D-9284, review 4781 F1)', async () => {
+    // Erased the way it is reachable: the programme ended, ninety days passed and the erase ran, then it was reopened.
+    const erase = (r: Rig) => {
+      r.coord.db.prepare("UPDATE programs SET state = 'done', planEndAt = ? WHERE slug = 'programme-a'").run(NOW);
+      expect(eraseDueInTx(r.coord.db, NOW + 91 * 86_400_000)).toEqual({ ok: true, erased: 1 });
+      r.coord.db.exec("UPDATE programs SET state = 'active', planEndAt = NULL WHERE slug = 'programme-a'");
+    };
+    const refusedWithNothingMoved = async (r: Rig & { id: number }) => {
+      const before = { mails: mails(r), sent: sent(r, r.id) };
+      const res = await notify(r, r.id);
+      expect(res.statusCode).toBe(REFUSAL_STATUS['not-queued']);
+      expect(res.json()).toMatchObject({ ok: false, error: 'not-queued' });
+      expect(mails(r)).toEqual(before.mails);
+      expect(sent(r, r.id)).toEqual(before.sent);
+    };
+    const neverRead = await rig();
+    erase(neverRead);
+    handOver(neverRead);
+    await refusedWithNothingMoved(neverRead);
+
+    const readAfter = await rig();
+    erase(readAfter);
+    markReadInTx(readAfter.coord.db, readAfter.id, 'lane-a-one', NOW + 92 * 86_400_000);
+    expect((readAfter.coord.db.prepare('SELECT readAt FROM doc_comments WHERE id = ?').get(readAfter.id) as { readAt: number | null }).readAt,
+      'a read of an erased comment stamps nothing').toBeNull();
+    handOver(readAfter);
+    await refusedWithNothingMoved(readAfter);
+
+    const afterHandOver = await rig();
+    handOver(afterHandOver);
+    erase(afterHandOver);
+    await refusedWithNothingMoved(afterHandOver);
+  });
+
   it('a comment Read after the door\'s own check is refused not-queued inside the transaction, with nothing queued (review 4591 F11c)',
     async () => {
       // The door asks `queuedVerdict` first, then reads the registry; the comment is Read during that reading, so only the
@@ -156,6 +191,28 @@ describe('Notify refuses, with nothing queued', () => {
       expect(res.json()).toMatchObject({ ok: false, error: 'not-queued' });
       expect(mails(r)).toHaveLength(1);
       expect(sent(r, r.id)).toMatchObject({ sentTo: 'lane-a-one' });
+    });
+
+  it('a comment erased after the door\'s own check is refused not-queued inside the transaction, with nothing queued (review 4805 F1)',
+    async () => {
+      // The door asks `queuedVerdict` first, then reads the registry; the comment is erased during that reading (the programme
+      // ended, ninety days passed, the erase ran, the programme was reopened), so only the transaction's own re-read
+      // (`notifyInTx`'s `renotifyVerdict`) can refuse it. The programme was handed over first, so the door would notify otherwise.
+      const r = await rig();
+      handOver(r);
+      r.world.duringReading = () => {
+        r.coord.db.prepare("UPDATE programs SET state = 'done', planEndAt = ? WHERE slug = 'programme-a'").run(NOW);
+        expect(eraseDueInTx(r.coord.db, NOW + 91 * 86_400_000)).toEqual({ ok: true, erased: 1 });
+        r.coord.db.exec("UPDATE programs SET state = 'active', planEndAt = NULL WHERE slug = 'programme-a'");
+      };
+      const before = { mails: mails(r), sent: sent(r, r.id) };
+      const res = await notify(r, r.id);
+      expect(res.statusCode).toBe(REFUSAL_STATUS['not-queued']);
+      expect(res.json()).toMatchObject({ ok: false, error: 'not-queued' });
+      expect(mails(r)).toEqual(before.mails);
+      expect(mails(r)).toHaveLength(1);
+      expect(sent(r, r.id)).toEqual(before.sent);
+      expect(sent(r, r.id)).toEqual({ sentTo: 'lane-a-one', sentToUuid: 'u-1', mailId: before.mails[0]!.id, notifiedAt: NOW });
     });
 
   it('every recipient refusal of the destination read applies', async () => {

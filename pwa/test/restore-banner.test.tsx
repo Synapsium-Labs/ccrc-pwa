@@ -5,6 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RESTORE_WORDS, RestoreBanner, readAuthority, restoreLine } from '../src/overlord/RestoreBanner';
 import { ApiError, api } from '../src/lib/api';
+import { useStepUp, type StepUpDeps } from '../src/accounts/useStepUp';
+
+/** The banner takes its host's one step-up handle (auto-start PR 4, F3), so these cases mount it under a host that keeps one. */
+function Host({ stepUpDeps }: { readonly stepUpDeps: StepUpDeps }) {
+  return <RestoreBanner stepUp={useStepUp(Infinity, stepUpDeps)} />;
+}
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -31,26 +37,26 @@ describe('readAuthority, the one reader of the guard\'s state', () => {
 describe('the restore banner', () => {
   it('shows the refusal and Confirm the restore while the guard reads rolled-back', async () => {
     vi.spyOn(api, 'overlordRestore').mockResolvedValue(ROLLED);
-    render(<RestoreBanner stepUpDeps={{ client: stepUpClient() }} />);
+    render(<Host stepUpDeps={{ client: stepUpClient() }} />);
     expect(await screen.findByText(restoreLine({ kind: 'rolled-back', cause: 'witness-epoch' }))).toBeTruthy();
     expect(screen.getByRole('button', { name: RESTORE_WORDS.confirm })).toBeTruthy();
   });
 
   it('hides when the guard reads coherent, and when the read fails', async () => {
     const read = vi.spyOn(api, 'overlordRestore').mockResolvedValue(COHERENT);
-    const { container } = render(<RestoreBanner stepUpDeps={{ client: stepUpClient() }} />);
+    const { container } = render(<Host stepUpDeps={{ client: stepUpClient() }} />);
     await waitFor(() => expect(read).toHaveBeenCalled());
     expect(container.querySelector('[data-restore-banner]')).toBeNull();
     cleanup();
     vi.spyOn(api, 'overlordRestore').mockRejectedValue(new ApiError(503, { ok: false, error: 'unavailable' }));
-    const second = render(<RestoreBanner stepUpDeps={{ client: stepUpClient() }} />);
+    const second = render(<Host stepUpDeps={{ client: stepUpClient() }} />);
     await waitFor(() => expect(api.overlordRestore).toHaveBeenCalled());
     expect(second.container.querySelector('[data-restore-banner]')).toBeNull();
   });
 
   it('an unmeasured guard shows its line and no button: Confirm would refuse', async () => {
     vi.spyOn(api, 'overlordRestore').mockResolvedValue(UNMEASURED);
-    render(<RestoreBanner stepUpDeps={{ client: stepUpClient() }} />);
+    render(<Host stepUpDeps={{ client: stepUpClient() }} />);
     expect(await screen.findByText(restoreLine({ kind: 'unmeasured', why: 'journal' }))).toBeTruthy();
     expect(screen.queryByRole('button', { name: RESTORE_WORDS.confirm })).toBeNull();
   });
@@ -59,7 +65,7 @@ describe('the restore banner', () => {
     vi.spyOn(api, 'overlordRestore').mockResolvedValue(ROLLED);
     const confirm = vi.spyOn(api, 'confirmRestore').mockRejectedValue(new ApiError(403, { ok: false, error: 'step-up-required' }));
     const client = stepUpClient();
-    render(<RestoreBanner stepUpDeps={{ client }} />);
+    render(<Host stepUpDeps={{ client }} />);
     fireEvent.click(await screen.findByRole('button', { name: RESTORE_WORDS.confirm }));
     await waitFor(() => expect(client.stepUpStart).toHaveBeenCalled());
     expect(confirm).toHaveBeenCalledTimes(1);
@@ -68,7 +74,7 @@ describe('the restore banner', () => {
   it('a confirmed restore reads the guard again and hides', async () => {
     const read = vi.spyOn(api, 'overlordRestore').mockResolvedValueOnce(ROLLED).mockResolvedValue(COHERENT);
     vi.spyOn(api, 'confirmRestore').mockResolvedValue({ ok: true, changed: true });
-    const { container } = render(<RestoreBanner stepUpDeps={{ client: stepUpClient() }} />);
+    const { container } = render(<Host stepUpDeps={{ client: stepUpClient() }} />);
     fireEvent.click(await screen.findByRole('button', { name: RESTORE_WORDS.confirm }));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(container.querySelector('[data-restore-banner]')).toBeNull());
@@ -77,7 +83,7 @@ describe('the restore banner', () => {
   it('a refusal says its word', async () => {
     vi.spyOn(api, 'overlordRestore').mockResolvedValue(ROLLED);
     vi.spyOn(api, 'confirmRestore').mockRejectedValue(new ApiError(503, { ok: false, error: 'journal-unreadable', detail: 'the authority journal could not be read' }));
-    render(<RestoreBanner stepUpDeps={{ client: stepUpClient() }} />);
+    render(<Host stepUpDeps={{ client: stepUpClient() }} />);
     fireEvent.click(await screen.findByRole('button', { name: RESTORE_WORDS.confirm }));
     expect(await screen.findByText(`${RESTORE_WORDS.refused}: journal-unreadable`)).toBeTruthy();
   });

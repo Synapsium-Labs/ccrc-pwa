@@ -10,6 +10,7 @@ import { ccrcContainedEnv } from './ccrcContainment.js';
 import { assertNoRealTool } from './containedTools.js';
 import { itLinux, itDarwin } from './platformFixtures.js';
 import { installFixtureTree, installVersionedTree, keepDigest } from './installTreeFixture.js';
+import { NO_DIST, PN_OLD_VERSION, PN_PIN_VERSION, npmRan, plantPrivateNode, writeDotNode } from './privateNodeFixture.js';
 import { here, REPO, realPath, BASH, treeRoot, ccrcIn, placed, healthyDoctorBox, freshBox, ccrcEnv, runInstall, itInstalls, SHA256_TOOL, pathWithout, read, strays, gitInit, type Result } from './ccrc-installFixture.js';
 
 removeTmpFixturesEachTest();
@@ -48,12 +49,17 @@ describe('ccrc install: the order is stated in one place', () => {
     // still reds this line.
     expect(body![1]!.split('\n').map((l) => l.trim()).filter((l) => /^_inst_[a-z_]+$/.test(l)),
       'cmd_install calls a step outside CCRC_INST_SPINE').toEqual(['_inst_doctor_tail', '_inst_doctor_tail']);
-    expect(body![1]).toMatch(/^\s*for inst_fn in "\$\{CCRC_INST_SPINE\[@\]\}"; do _inst_step "\$inst_fn"; done$/m);
+    // #4395: the one hook in the loop, `_inst_cleanup_arms` after the banner, is not a step: it never dies, and a kill in it
+    // leaves the marker naming `_inst_banner`, before the tree, which is where it is.
+    expect(body![1]).toMatch(/^\s*for inst_fn in "\$\{CCRC_INST_SPINE\[@\]\}"; do _inst_step "\$inst_fn";(?: \[ "\$inst_fn" != _inst_banner \] \|\| _inst_cleanup_arms "\$cleanup";)? done$/m);
     expect(steps).toEqual([
       '_inst_banner',
       '_inst_roster',
       '_inst_accounts_sh',
       '_inst_env',
+      // Effortless install wave 2: ccrc-owned, derived from the machine, beside the seed-once files. It writes on a
+      // first install, rewrites a file that exists and writes nothing on a box that was never sized.
+      '_inst_sizing',
       // Stage 4, Task 5. In the seed-once cluster (it writes a user-owned
       // file, or keeps it) and BEFORE `_inst_units`: on a fleet box the agent
       // unit's REQUIRED EnvironmentFile must exist by the time the unit lands
@@ -735,6 +741,58 @@ describe('ccrc install: the versioned tree (W6 Task 2)', () => {
       `rc=0; _ver_kept '${name}' '${role}' || rc=$?; printf 'rc=%s why=%s\\n' "$rc" "$VER_WHY"`);
     return r.stdout.split('\n').find((l) => l.startsWith('rc=')) ?? `no answer: ${r.stderr}`;
   };
+
+  // Effortless install wave 6. A placed bundle version (bundle.json at its root, node_modules inside server/ and agent/) is
+  // kept on the next run: bundle.json is in the digest, node_modules never is (`_ver_digest_r1` skips it at every depth). A
+  // green characterization on main (`_ver_kept` is unchanged by the wave), pinned so a later change to the digest cannot
+  // make every bundle box re-fetch its modules.
+  itInstalls(1, it, 120_000)('a placed bundle version is kept on the next run: no npm, its modules untouched; a changed bundle.json reads as written through', () => {
+    const home = mkTmp('ccrc-install-ver-bundle-kept-');
+    const kept = installVersionedTree(home, 'v9.9.0', { digest: false, stamp: { sha: '9'.repeat(40), version: 'v9.9.0' } });
+    writeFileSync(join(kept, 'bundle.json'), '{"platform":"linux-amd64","abi":{"nodeMajor":22,"napi":10}}\n');
+    keepDigest(kept, home);
+    for (const pkg of ['server', 'agent']) {
+      mkdirSync(join(kept, pkg, 'node_modules', 'pkg'), { recursive: true });
+      writeFileSync(join(kept, pkg, 'node_modules', 'pkg', 'index.js'), '// a bundled module\n');
+    }
+    healthyDoctorBox(home);
+    expect(keptAnswer(home, 'v9.9.0'), 'node_modules entered the digest').toBe('rc=0 why=');
+    const r = runInstall(home, ['install'], {}, { from: join(home, 'ccrc', 'ccd', 'ccrc') });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(r.stdout).toMatch(/^install: tree: v9\.9\.0 is kept \(its install record is present and its digest re-measures equal\) — no npm ci$/m);
+    expect(existsSync(join(home, 'npm-argv')), 'npm ci ran in a kept bundle version').toBe(false);
+    expect(read(join(kept, 'server', 'node_modules', 'pkg', 'index.js'))).toBe('// a bundled module\n');
+    expect(read(join(kept, 'bundle.json'))).toContain('"nodeMajor":22');
+    writeFileSync(join(kept, 'bundle.json'), '{"platform":"linux-amd64","abi":{"nodeMajor":24,"napi":10}}\n');
+    expect(keptAnswer(home, 'v9.9.0'), 'bundle.json is not in the digest').toMatch(/^rc=3 /);
+  });
+
+  // Carry 11 (wave 5's review): a kept tree whose fleet role lacks agent/node_modules runs its npm ci on the kept tree's OWN
+  // Node (its `.node`), not on the Node this run started with.
+  itInstalls(1, it, 120_000)('a kept tree that needs the agent\'s modules runs its npm ci on its own private Node', () => {
+    // RED on main: that npm ci runs on whatever the run started with (the fixture's npm), never the tree's `.node`.
+    // ~/ccrc points at v9.9.0 (which runs the pin's Node), so the resolver starts the run on that one; the run is the kept
+    // v9.9.1's own ccrc, whose `.node` names another.
+    const home = mkTmp('ccrc-install-ver-kept-own-node-');
+    const running = installVersionedTree(home, 'v9.9.0', { stamp: { sha: '9'.repeat(40), version: 'v9.9.0' } });
+    writeDotNode(running, PN_PIN_VERSION);
+    const kept = installVersionedTree(home, 'v9.9.1', { link: false, digest: false, stamp: { sha: 'c'.repeat(40), version: 'v9.9.1' } });
+    writeDotNode(kept, PN_OLD_VERSION);
+    keepDigest(kept, home);
+    plantPrivateNode(home, PN_OLD_VERSION);
+    plantPrivateNode(home, PN_PIN_VERSION);
+    mkdirSync(join(kept, 'server', 'node_modules'), { recursive: true });
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'agent.env'), 'CCRC_SERVER_URL=http://127.0.0.1:7788\nCCRC_AGENT_TOKEN=fixture-not-a-real-token\n');
+    healthyDoctorBox(home);
+    expect(keptAnswer(home, 'v9.9.1', 'fleet'), 'the control: the tree must read kept').toBe('rc=0 why=');
+    const r = runInstall(home, ['install', '--role', 'fleet'], { ...NO_DIST }, { from: join(kept, 'ccd', 'ccrc') });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const ran = npmRan(home);
+    expect(ran.length, 'the npm ci never ran on the private Node').toBeGreaterThan(0);
+    expect(ran.every((c) => c.node === PN_OLD_VERSION), JSON.stringify(ran)).toBe(true);
+    expect(ran.some((c) => c.cwd === join(kept, 'agent'))).toBe(true);
+  });
 
   itInstalls(1)('a run that PLACES the tree (how=copy) records a fresh digest: `1:<64 hex>`, mode 644, equal to a re-measure of the version through the shipped recipe — and the version reads kept', () => {
     const home = freshBox('ccrc-install-ver-digest-recorded-');

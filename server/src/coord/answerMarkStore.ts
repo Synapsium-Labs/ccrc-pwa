@@ -14,7 +14,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import { isAnswerMarkName, type AnswerMarkKind, type AnswerMarkName, type AnswerMarkWrite, type AskMarkHow, type AskMarkRow } from '../../../shared/answerMarks.js';
 import { ASK_OPERATOR_PRINCIPAL, isAskReleaseReason, isAskState, isPositiveDecimalSafeInteger } from '../../../shared/api.js';
 import { CLEARED_WINDOW_MS } from '../../../shared/ledgers.js';
+import { readStoredClass } from '../../../shared/overlord.js';
 import { askLiveOf, askMarkable, type Markable } from './answerMarks.js';
+import { askClassOf } from './askClass.js';
 import type { LiveAskRead } from './ports.js';
 import { tx } from './tx.js';
 export type { AnswerMarkKind, AnswerMarkWrite };
@@ -83,7 +85,7 @@ export type AskMarkTargetsRead = { ok: true; rows: AskMarkTarget[] } | { ok: fal
 interface AskTargetRaw {
   idText: string; runIdText: string | null; childId: string; askKey: string; question: string | null; state: string;
   answeredBy: string | null; answeredAt: number | null; releasedAt: number | null; reachedOperatorAt: number | null;
-  releaseReason: string | null; program: string | null; newest: number;
+  releaseReason: string | null; program: string | null; newest: number; releaseClass: string | null; releaseClassProof: string | null;
 }
 
 /** The one statement both ask reads use, before its `WHERE` (review 2217 F4 to F6): each child's newest row once
@@ -93,7 +95,8 @@ const ASK_TARGET_SQL =
   'WITH newest AS (SELECT MAX(id) AS id FROM asks GROUP BY childId) ' +
   'SELECT CAST(a.id AS TEXT) AS idText, CAST(a.runId AS TEXT) AS runIdText, a.childId, a.askKey, ' +
   'CASE WHEN instr(a.question, char(10)) > 0 THEN substr(a.question, 1, instr(a.question, char(10)) - 1) ELSE a.question END AS question, ' +
-  'a.state, a.answeredBy, a.answeredAt, a.releasedAt, a.reachedOperatorAt, a.releaseReason, r.program, (n.id IS NOT NULL) AS newest ' +
+  'a.state, a.answeredBy, a.answeredAt, a.releasedAt, a.reachedOperatorAt, a.releaseReason, r.program, (n.id IS NOT NULL) AS newest, ' +
+  'a.releaseClass, a.releaseClassProof ' +
   'FROM asks a LEFT JOIN runs r ON r.id = a.runId LEFT JOIN newest n ON n.id = a.id WHERE ';
 
 /** `store.ts#persistedInt`'s test through the same L0 predicate: an id or run that is not a positive safe integer is unreadable,
@@ -111,12 +114,17 @@ function askTargetOf(r: AskTargetRaw, now: number, liveAsk: LiveAskRead): { ok: 
   const live = open && r.newest === 1 ? askLiveOf(liveAsk(r.childId), r.askKey) : false;
   const how: AskMarkHow = state === 'answered' && r.answeredBy === ASK_OPERATOR_PRINCIPAL ? 'answered'
     : state === 'declined' ? 'declined' : r.releaseReason === null ? 'lapsed' : 'released-at-mint';
+  // The ask list (collaboration spec §4.3): the class it shows, decided by `askClassOf` from the stored word and `how`.
+  const askClass = askClassOf({ how, releaseClass: readStoredClass(r.releaseClass) });
   return {
     ok: true, may: askMarkable({ ...r, state }, live, now),
     target: {
       id: Number(r.idText), childId: r.childId, program: r.program, question: r.question ?? '', how,
       reason: how === 'released-at-mint' ? (isAskReleaseReason(r.releaseReason) ? r.releaseReason : 'unknown') : null,
       at: (state === 'answered' ? r.answeredAt : r.releasedAt) ?? 0, live,
+      ...(askClass === null ? {} : { askClass }),
+      // Its O7 or O8 proof (D-9314), shown under the label as an item's is; only beside a label, never alone.
+      ...(askClass === null || r.releaseClassProof === null ? {} : { askClassProof: r.releaseClassProof }),
     },
   };
 }

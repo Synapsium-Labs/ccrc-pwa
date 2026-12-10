@@ -49,6 +49,15 @@ const DRIFT: KitDriftAnswer = {
       launch: { state: 'unmeasured' } }),
   ],
 };
+/** Kit W4: the credential gateway's record, in shadow, with three long refusal words to stress the line's wrap. */
+const gwRow = (outcome: string, kind: 'fleet' | 'hand' = 'hand') => ({
+  at: 6, launch: { kind, id: kind === 'hand' ? 'hand-0123456789ab' : 's-same' }, service: 'linear', tool: 'linear_issue', lane: 'shadow' as const, outcome,
+});
+const GATEWAY: NonNullable<KitStoreAnswer['gateway']> = {
+  counts: { live: {}, shadow: { pass: 1, 'launch-credential-unmeasured': 2, 'kit-lacks-service': 2, 'hand-write-refused': 1 } }, since: Date.now() - 3_600_000,
+  last: [gwRow('hand-write-refused'), gwRow('kit-lacks-service'), gwRow('pass', 'fleet'), gwRow('kit-lacks-service'),
+    gwRow('launch-credential-unmeasured'), gwRow('launch-credential-unmeasured')],
+};
 const storeOf = (workerPackages: readonly string[]): KitStoreAnswer => ({
   ok: true, seeded: true, seededAt: 5, packages: PACKAGES,
   sources: [{ name: 'market-a', kind: 'github', location: 'org-a/market-a', trusted: true }, { name: 'market-b', kind: 'git', location: 'org-b/market-b', trusted: false }],
@@ -57,6 +66,7 @@ const storeOf = (workerPackages: readonly string[]): KitStoreAnswer => ({
     { scope: 'role', key: 'reviewer', packages: ['pkg-a@market-a'] },
     { scope: 'project', key: 'project-a', packages: ['pkg-a@market-a', LONG] },
   ],
+  gateway: GATEWAY,
 });
 
 let dist: string | undefined;
@@ -101,9 +111,19 @@ interface KitCase {
   readonly apply?: { readonly status: number; readonly body: unknown };
   /** What `GET /api/kit/drift` answers; absent: the fixture's three rows. */
   readonly drift?: { readonly status: number; readonly body: unknown };
+  /** What `GET /api/kit/services` answers; absent: one signed-out service (Kit W5). */
+  readonly services?: { readonly status: number; readonly body: unknown };
+  /** What `GET /api/coord/lane-arm` answers; absent: the OAuth services' row in Shadow (Kit W5). */
+  readonly lanes?: unknown;
   /** The selectors that say the screen has drawn. */
   readonly ready?: readonly string[];
 }
+
+/** The services read the Kit page makes since Kit W5: one service, signed out, its homes measured. */
+const SERVICES = { v: 1, services: [{ service: 'svc-a', host: 'host-a.example.org', adapter: 'svc-a', state: 'signed-out', signedInAt: null,
+  expiresAt: null, tools: null, dropped: 0, homes: { n: 1, m: 2, unmeasured: 0 } }] };
+/** The Shadow lanes read the Services part makes once on open: the OAuth services' row in Shadow. */
+const LANES = { lanes: [{ lane: 'kit-gateway-oauth', stored: 'shadow', live: false, detail: null, updatedAt: 0, imported: null, marker: null }] };
 
 async function openKit(width: number, kase: KitCase = {}) {
   const worker = ['pkg-a@market-a', 'pkg-b@market-a'];
@@ -120,6 +140,8 @@ async function openKit(width: number, kase: KitCase = {}) {
   // The step-up the screen shows after a `step-up-required` refusal reads its options here: no passkey enrolled, so the passphrase arm.
   await opened.ctx.route('**/api/auth/step-up/start', (route) => route.fulfill(json({ allowCredentialIdsB64url: [] })));
   await opened.ctx.route('**/api/kit/drift',(route) => route.fulfill(kase.drift === undefined ? json(DRIFT) : json(kase.drift.body, kase.drift.status)));
+  await opened.ctx.route('**/api/kit/services', (route) => route.fulfill(kase.services === undefined ? json(SERVICES) : json(kase.services.body, kase.services.status)));
+  await opened.ctx.route('**/api/coord/lane-arm', (route) => route.fulfill(json(kase.lanes === undefined ? LANES : kase.lanes)));
   await opened.ctx.route('**/api/kit/seed', (route) => {
     if (route.request().method() === 'POST') return route.fulfill(json(kase.apply?.body ?? { ok: true, seeded: true }, kase.apply?.status ?? 200));
     return route.fulfill(json(kase.seed ?? { ok: true, seeded: true }));
@@ -172,6 +194,10 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
         .toEqual([['s-differs', 'kit-warning']]);
       expect(await page.locator('[data-kit-drift-row="s-differs"] [data-kit-ccrc-package]').textContent())
         .toBe('ccrc\'s own skills are not told apart: their package could not be read on the fleet box.');
+      // Kit W4: the credential gateway's record line, drawn once, inside the place (its three refusal words are long).
+      const gatewayLine = page.locator('[data-kit-gateway]');
+      expect(await gatewayLine.count()).toBe(1);
+      expect(await gatewayLine.textContent()).toMatch(/^Gateway \(shadow\): 6 calls since [^,]+, 1 would pass; last refusals: kit-lacks-service ×2, launch-credential-unmeasured ×2, hand-write-refused ×1$/);
       expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
       expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
       // M1: a chip's button never wraps its label: nowrap, and every chip button is as tall as the shortest (one line).
@@ -300,6 +326,35 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
       expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
       const shots = process.env['CCRC_SHOTS'];
       if (shots !== undefined && shots !== '') await page.screenshot({ path: `${shots}/kit-screen-${width}-refused.png`, fullPage: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('a refused services read says so in words, and the page draws the rest and throws nothing (Kit W5 landing fix)', async () => {
+    const { ctx, page, errors } = await openKit(width, {
+      services: { status: 403, body: { ok: false, error: 'auth-off' } }, ready: ['[data-kit-unread="services"]', '[data-kit-layer="role:worker"]'],
+    });
+    try {
+      const note = (await page.textContent('[data-kit-unread="services"]'))!;
+      expect(note).toContain('service sign-ins');
+      expect(note).not.toContain('auth-off');
+      expect(await page.$$('[data-kit-service]'), 'no service row is drawn').toHaveLength(0);
+      expect(await page.$$('[data-kit-package]'), 'the packages are still drawn').toHaveLength(3);
+      expect(await page.$$('[data-kit-drift-row]'), 'the drift rows are still drawn').toHaveLength(5);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('a lane answer with no list of lanes (the shape the page threw on) draws the services and throws nothing (Kit W5 landing fix)', async () => {
+    const { ctx, page, errors } = await openKit(width, { lanes: {}, ready: ['[data-kit-service]', '[data-kit-layer="role:worker"]'] });
+    try {
+      expect(await page.$$('[data-kit-service]'), 'the one service is drawn').toHaveLength(1);
+      expect(await page.$$('[data-kit-service-homes]'), 'the fallback line stays: only a Live lane hides it').toHaveLength(1);
+      expect(await page.$$('[data-kit-package]'), 'the packages are still drawn').toHaveLength(3);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();

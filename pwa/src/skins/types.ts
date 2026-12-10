@@ -34,8 +34,6 @@ export interface SkinSet {
   readonly SessionChrome: Part;
   /** One transcript row's shell (S13b, S14), reached through `useSkinSet()`. */
   readonly TranscriptRow: Part;
-  /** The inspector, inside the frame's `<aside aria-label="Inspector">` (S8, S12). */
-  readonly Inspector: Part;
   /** The status bar, inside the frame's `<footer>` (S9). */
   readonly StatusBar: Part;
   /** A phone's bottom navigation, inside a `<nav>` (S11). */

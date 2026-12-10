@@ -11,16 +11,14 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  min-block-size: 0;
   min-inline-size: 0;
   /* §5.4: nothing done inside the drawer scrolls the session behind it. */
   overscroll-behavior: contain;
 }
-.docs-drawer > .docs-screen:has(.docs-reader) {
+.docs-drawer > .docs-screen {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
-  min-block-size: 0;
 }
 .docs-drawer .docs-screen:has(.docs-reader) > *,
 .docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > * { flex: none; }
@@ -28,11 +26,81 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  min-block-size: 0;
+  min-block-size: auto;
   gap: var(--sp-2);
 }
 .docs-drawer .docs-leaf:has(.docs-reader) > .doc-formatting { flex: none; }
-.docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > .docs-leaf > .docs-in-parts { flex: 1 1 auto; min-block-size: 0; }
-.docs-drawer .docs-reader { position: relative; flex: 1 1 0; inline-size: 100%; min-block-size: 20rem; overscroll-behavior: contain; }
-/* Previous (plan Task 3.3): the body's first row, under the Sheet's bar and above the Docs head; it keeps its height. */
-.docs-drawer > .docs-drawer-previous { display: flex; flex: none; padding-block-end: var(--sp-2); }
+.docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > .docs-leaf > .docs-in-parts { flex: 1 1 auto; min-block-size: auto; }
+.docs-drawer .docs-reader {
+  position: relative; flex: 1 1 0; inline-size: 100%; overscroll-behavior: contain;
+  /* Keep the ordinary floor when it fits. On a very short body keep a usable frame rather than shrink below 8rem. */
+  min-block-size: clamp(8rem, var(--docs-drawer-reader-room), 20rem);
+}
+/* The drawer's bar (native Docs reader wave 93, D-9286): the Sheet draws none (`bar: 'caller'`), so the head's first row is line
+   one, directly under the handle; the screen's own top padding goes, and its sides and its gaps stay. Previous is the row's first
+   control and Expand or Collapse and Close its last (`drawerBar.tsx`): the tail takes the row's free space before it, unless the
+   page's actions already took it (they are pushed to the end by docs.css's own row rules). */
+.docs-drawer > .docs-screen { padding-block-start: 0; }
+.docs-drawer .docs-drawer-tail { display: flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
+.docs-drawer .docs-actions + .docs-drawer-tail { margin-inline-start: 0; }
+/* Give line one the whole screen column as its sticky containing block. The head keeps its DOM and loses only its box:
+   lower rows are in flow, so native Tab and fragment scrolling can reveal them using the body's measured scroll padding.
+   The flex chain's automatic minimums carry the reader's floor up to the screen, even when the Sheet body has to scroll. */
+.sheet-body:has(> .docs-drawer) {
+  --docs-drawer-pin-height: 0px;
+  --docs-drawer-reader-room: 20rem;
+  scroll-padding-block-start: var(--docs-drawer-pin-height);
+}
+.docs-drawer > .docs-screen { --docs-drawer-screen-gap: var(--sp-3); row-gap: var(--docs-drawer-screen-gap); }
+.docs-drawer > .docs-screen:has(> .docs-compact) { --docs-drawer-screen-gap: var(--sp-1); }
+.docs-drawer > .docs-screen > .docs-head { display: contents; --docs-drawer-head-gap: var(--sp-2); }
+.docs-drawer > .docs-screen > .docs-head > * { flex: none; min-inline-size: 0; }
+.docs-drawer > .docs-screen > .docs-full { --docs-drawer-head-gap: var(--sp-1); }
+/* Within the head keep its denser row spacing; elsewhere keep the screen's own gap. Hidden details take no space. */
+.docs-drawer > .docs-screen > .docs-head > :not([hidden]) ~ :not([hidden]) {
+  margin-block-start: calc(var(--docs-drawer-head-gap) - var(--docs-drawer-screen-gap));
+}
+.docs-drawer > .docs-drawer-bar,
+.docs-drawer > .docs-screen > .docs-head > :first-child {
+  flex: none; position: sticky; inset-block-start: 0; z-index: 2; background: var(--bg-sheet);
+}
+/* An open Page details is held to the body the rest stop shows, at both stops: the Sheet provides that height once, keyboard inset
+   included (`--sheet-rest-body`, its caller's-bar arm; native Docs reader wave 122). The property is declared on the panel with no
+   value of its own (`initial`), as `--docs-crumbs-n` is in docs.css: the panel's inline style always outranks it with the height
+   the Sheet computes, and the token is still one a stylesheet defines (css-vars.test.ts). */
+[data-sheet-stops]:has(.docs-drawer) { --sheet-rest-body: initial; }
+.docs-drawer > .docs-screen > .docs-head > .docs-more-panel:not([hidden]) {
+  max-block-size: var(--sheet-rest-body); overflow-y: auto; overscroll-behavior: contain;
+}
+.docs-drawer .docs-drawer-heading { min-inline-size: 0; }
+/* Line two under the phone's row (D-9287): at the dense line's height while its parts fit on one line, as the desk's is (docs.css's
+   `.docs-full > .docs-truth`). Truth before compactness (review 4866 F2, the coordinator's ruling): when they do not fit (a draft, a
+   version page, a stale or failed chip, an asked ref that disagrees) the line wraps to a further line, as the desk line does, so no
+   part is clipped and none is reached by panning sideways. A part that is a sentence (the chip, the ref's relation, how it was
+   served) wraps between its words when it is wider than the line (a failed fetch's chip is 740 px, measured); the commit and copy
+   stay whole; only the served ref gives way, to an ellipsis, never below a readable width, and its title holds the whole name. The
+   line keeps `pre` for the separators between its parts, which are its own text. What line two leaves out is in Page details. */
+.docs-drawer .docs-compact > .docs-truth[data-line-two] {
+  display: flex; flex-wrap: wrap; align-items: center; min-height: var(--docs-line-h); white-space: pre;
+}
+.docs-drawer .docs-compact > .docs-truth[data-line-two] > * { flex: none; }
+.docs-drawer .docs-compact > .docs-truth[data-line-two] > :not(.docs-truth-ref, .docs-truth-commit, .docs-copy, :has(> svg)) {
+  flex: 0 1 auto; min-width: 0; white-space: normal;
+}
+/* The ref's basis is its readable floor, and it grows to its whole name where the line has room: a wrapping line breaks by its
+   parts' bases, so a basis of the whole name would push the plain committed state onto a second line it did not need. */
+.docs-drawer .docs-compact > .docs-truth[data-line-two] > .docs-truth-ref {
+  flex: 1 1 min(12ch, 100%); max-width: max-content; min-width: min(12ch, 100%);
+  overflow: hidden; text-overflow: ellipsis; white-space: pre;
+}
+.docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-fresh,
+.docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-copy { min-height: var(--docs-line-h); }
+.docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-copy { margin-inline-start: 1ch; }
+/* Below 600 px copy is its icon (D-9288), and so is a fresh read's refresh (review 4866, F2's ruling): each a whole tap, the icon
+   centred. */
+.docs-drawer :is(.docs-copy, .docs-fresh):has(> svg) { min-width: var(--tap-min); padding-inline: 0; }
+/* The phone's give-way (D-9288): the icons that left the row, at the top of Page details in the row's order, each a whole tap as it
+   was on the row. */
+.docs-drawer .docs-moved-icons > .docs-action { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap-min); min-height: var(--tap-min); }
+/* An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`). */
+.docs-drawer > .docs-drawer-bar { display: flex; flex: none; align-items: center; gap: var(--sp-1); padding-inline: var(--sp-2); }

@@ -12,6 +12,7 @@ import { LinearSection } from '../LinearSection';
 import { DocsFoldersSection } from './DocsFoldersSection';
 import { DocsSettingsSection } from './DocsSettingsSection';
 import { GitHubCard } from './GitHubCard';
+import { PagesThatRememberSection } from './PagesThatRememberSection';
 import { ProjectLinkingCard } from './ProjectLinkingCard';
 import { useProjectList } from './useProjectList';
 
@@ -27,6 +28,8 @@ export function IntegrationsSection({ linear }: { linear: LinearWorkspacesPoll }
       {/* The folders outside the projects that Docs may read (X2 P2.4, spec 4.1 "Settings"): its own card, its own reads. */}
       <DocsFoldersSection />
       <DocsSettingsSection list={list.read} />
+      {/* Pages that remember (docs interactive pages M2b.5, design §6.5): "a card after the two Docs cards". Its own list read. */}
+      <PagesThatRememberSection />
     </>
   );
 }

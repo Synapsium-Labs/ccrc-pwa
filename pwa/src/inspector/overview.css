@@ -35,14 +35,25 @@
   overscroll-behavior: contain;
 }
 
-/* The column: full height beside the chat, header included, and it scrolls itself. Its edge is the inspector rail's
-   (`refined.css`), the bar's own edge token. */
+/* THE PANEL (wave H, spec §2.7): at a desk the card is a panel, rounded, with a subtle edge, inset from the pane's edges
+   by the spacing scale, on the column and on the float alike; on a phone the sheet is the panel. */
+
+/* The column: full height beside the chat, header included, and it scrolls itself. The panel is inset INSIDE the column's
+   320 px track (its width less the inset on both sides, and the inset as margins), so the track, and the chat's box
+   beside it, are the same width as before the panel. It is a containing block (review 4681's split vote, measured): a
+   row's visually hidden text is absolutely positioned, and without one here its box stood below a long card and the pane
+   round it scrolled 485 px past its height at 1440. The float is absolute, so it is one already. The phone sheet is not:
+   it scrolls in its body, which is not positioned, and its panel is fixed; the rows it draws that carry such text, the
+   Worktrees section's, are positioned themselves (`.sess-worktree`, below), so none of it stands outside its row. */
 .overview--column {
-  width: 320px;
-  height: 100%;
+  position: relative;
+  width: calc(320px - 2 * var(--sp-3));
+  height: calc(100% - 2 * var(--sp-3));
+  margin: var(--sp-3);
   min-height: 0;
   overflow-y: auto;
-  border-left: 1px solid var(--edge-subtle);
+  border: 1px solid var(--edge-subtle);
+  border-radius: var(--r-lg);
 }
 
 /* Folded for this visit: a narrow rail holding the unfold door. */
@@ -69,14 +80,14 @@
    reflows. */
 .overview--float {
   position: absolute;
-  top: var(--session-head-h);
-  right: 0;
+  top: calc(var(--session-head-h) + var(--sp-3));
+  right: var(--sp-3);
   z-index: var(--z-header);
   width: 320px;
-  max-height: calc(100% - var(--session-head-h) - var(--composer-h, 0px));
+  max-height: calc(100% - var(--session-head-h) - var(--composer-h, 0px) - 2 * var(--sp-3));
   overflow-y: auto;
   border: 1px solid var(--edge-subtle);
-  border-right: 0;
+  border-radius: var(--r-lg);
   box-shadow: var(--elev-pop);
 }
 
@@ -123,8 +134,101 @@
 
 /* The card's own pieces the inspector sheet left unstyled (review 4450's note): the count beside a heading, the fold's
    door, the Overview doors and the Session section's chips. */
+/* THE COUNT, in a small pill (wave H, spec §2.7): its ink declared beside its own ground, so the auditor measures the pair
+   in every theme wherever the card stands. */
 .overview .insp-count {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-full);
+  color: var(--ink-secondary);
+  background: var(--bg-surface);
   font-variant-numeric: tabular-nums;
+  text-align: center;
+  line-height: 1.5;
+}
+
+/* THE MARKS beside a heading's count (review 4681 F1: Mail's `MailMarks`, parked or blocked, and held N, which the folded
+   heading must still show): words in small pills, each ink declared beside its own ground, as the count's. The blocked and
+   parked fate in the attention ink; the held description in the secondary ink, a step stronger than the chat strip's
+   tertiary, since here it stands in a pill on its own ground. These rules colour classes the ui package emits, a reach-in
+   the task note names as the departure `card-marks-reach-in`. */
+.overview .insp-fold-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.overview .insp-fold-marks:empty {
+  display: none;
+}
+.overview .insp-fold-marks .mail-strip-blocked-mark,
+.overview .insp-fold-marks .mail-strip-held-mark {
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-full);
+  font: var(--weight-medium) var(--fs-2xs) / 1.5 var(--family-mono);
+  white-space: nowrap;
+}
+.overview .insp-fold-marks .mail-strip-blocked-mark {
+  text-transform: uppercase;
+  letter-spacing: var(--ls-caps-sm);
+  color: var(--status-attention-text);
+  background: var(--bg-surface);
+}
+.overview .insp-fold-marks .mail-strip-held-mark {
+  color: var(--ink-secondary);
+  background: var(--bg-surface);
+}
+
+/* THE HEADING'S FOLD (wave H, task H2; `InspectorSection`'s `fold`): one button the width of the heading, holding the
+   name, the count pill and the chevron. It takes the heading's ink and ground (no pair of its own) and the tap floor. */
+.overview .insp-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.overview .insp-fold-chevron {
+  display: inline-grid;
+  place-items: center;
+}
+/* THE CHEVRON'S VISIBILITY, by pointer (spec §2.7): with a mouse it shows while the pointer is over the heading or the
+   heading has keyboard focus; on a touch screen (no hover, or a coarse pointer) it always shows. Hidden by visibility,
+   never by display, so a heading never moves when it appears. `overview-card.test.tsx` pins these rules as written. */
+.overview .insp-fold .insp-fold-chevron {
+  visibility: hidden;
+}
+.overview .insp-fold:focus-visible .insp-fold-chevron {
+  visibility: visible;
+}
+/* A hover only where the pointer can hover (`hover-states.test.ts`). */
+@media (hover: hover) {
+  .overview .insp-fold:hover .insp-fold-chevron {
+    visibility: visible;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .overview .insp-fold .insp-fold-chevron {
+    visibility: visible;
+  }
+}
+/* The body under a heading: the section's own gap between its rows. */
+.overview .insp-body {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+/* Folded: the heading line only (the body is empty and takes no room, not even the section's gap). */
+.overview .insp-body[hidden] {
+  display: none;
 }
 /* THE CARD'S SECTION LABELS (desktop polish wave 219, the console visual polish's session pilot): quiet labels in sentence
    case, as written, in the skin's metadata size and the secondary ink, left-aligned; the inspector rail's eyebrows
@@ -143,19 +247,420 @@
   color: var(--ink-secondary);
   background: var(--bg-sheet);
 }
-/* One dividing line, after the doors section (the Overview section's doors, `data-section="overview"`): it parts what you
-   can open from what is true about the session. The doors section draws none of its own, so a card that opens on it has
-   no line above its first section, and no other section draws one. */
-.overview .insp-section[data-section='overview'] + .insp-section {
+/* A HAIRLINE BETWEEN EVERY SECTION (wave H, spec §2.7; it replaces wave 219's one line after the doors): each section
+   after the first draws one above itself, so the card's first section has none above it. */
+.overview .insp-section + .insp-section {
   border-top: 1px solid var(--edge-subtle);
 }
-.overview .insp-more {
+.overview .insp-more,
+.overview .insp-goals-all {
   justify-self: start;
 }
-.overview .insp-doors,
+/* Programme goals (wave 233): the title takes only the remaining space; the bar and percentage stay aligned.
+   The hidden name on an unlinked row is positioned within that row, not relative to the sheet. */
+.overview .insp-goals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.overview .insp-goal {
+  position: relative;
+  display: block;
+  padding-block: var(--sp-1);
+  font-size: var(--fs-meta);
+  color: var(--ink-primary);
+  background: var(--bg-page);
+}
+.overview--sheet .insp-goal {
+  color: var(--ink-primary);
+  background: var(--bg-sheet);
+}
+.overview .insp-goal-link,
+.overview .insp-goal-face {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sp-10) 8ch;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.overview .insp-goal-link {
+  text-decoration: none;
+  border-radius: var(--r-sm);
+}
+.overview .insp-goal-link:focus-visible { outline-offset: -2px; }
+.overview .insp-goal-link:focus-visible,
+.overview .insp-goal-link:focus-visible .insp-goal-pct {
+  color: var(--ink-primary);
+  background: var(--bg-hover);
+}
+@media (hover: hover) {
+  .overview .insp-goal-link:hover,
+  .overview .insp-goal-link:hover .insp-goal-pct {
+    color: var(--ink-primary);
+    background: var(--bg-hover);
+  }
+  .overview .insp-goal-link:hover .insp-goal-title { text-decoration: underline; }
+}
+@media (pointer: coarse) {
+  .overview .insp-goal-link {
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+  }
+}
+.overview .insp-goal-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.overview .insp-goal-bar {
+  display: block;
+  height: var(--sp-2);
+  overflow: hidden;
+  border: 1px solid var(--edge-subtle);
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+}
+.overview .insp-goal-fill {
+  display: block;
+  height: 100%;
+  background: var(--status-done);
+}
+.overview .insp-goal-pct {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.overview .insp-goals-note {
+  margin: 0;
+  font-size: var(--fs-meta);
+}
+.overview .insp-goal-pct,
+.overview .insp-goals-note {
+  color: var(--ink-secondary);
+  background: var(--bg-page);
+}
+.overview--sheet .insp-goal-pct,
+.overview--sheet .insp-goals-note {
+  color: var(--ink-secondary);
+  background: var(--bg-sheet);
+}
+
+/* The Session section (wave 231): the chips' row, the lane's meter under it, then the details, one under the other. */
 .overview .insp-session-facts {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.overview .insp-session-chips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
   align-items: center;
+  min-width: 0;
+}
+/* The chips' pending mark never breaks across two lines as two half-pills (it says the ask's words since wave 231). */
+.overview .insp-session-chips .route-queued {
+  white-space: nowrap;
+}
+
+/* THE WORKTREES SECTION (wave 231, spec §2.8): one row per worktree, like a list row: its icon, its short name cut with an
+   ellipsis (the full path is the row's `title` and accessible name), and its controls at the row's end, drawn small. Under
+   a coarse pointer each control keeps the tap floor, so a thumb reaches it; the row grows to hold it. A refusal sentence
+   the controls leave wraps under the row's words, the whole row's width. */
+.overview .sess-worktrees {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+/* A row is positioned: its visually hidden words and its controls' empty live regions are out of flow, and their containing
+   block is the row, wherever the card is drawn (review fix round 1, A1). */
+.overview .sess-worktree {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-1) 0;
+  font-size: var(--fs-meta);
+  color: var(--ink-secondary);
+  background: var(--bg-page);
+}
+/* The inks are declared beside each ground the card stands on, as its section labels' are: the page's at a desk (column and
+   float), the sheet's on a phone; the icon and the name are measured on their row. */
+.overview--sheet .sess-worktree {
+  color: var(--ink-secondary);
+  background: var(--bg-sheet);
+}
+.overview .sess-worktree .sess-worktree-icon {
+  flex: none;
+  color: var(--ink-tertiary);
+}
+/* The short name takes the line's free room and is cut, but never below eight characters: where the controls leave it less,
+   they drop under it, still at the row's end (measured in a real Chrome: in the 320 px column the three controls of a raw
+   worktree squeezed the name to 2 px). */
+/* The name is a button (review fix round 1, F1): a tap, a click, Enter or Space opens the row's details below it, and the same
+   control closes them. It draws as the name did: no box of its own, its text at the line's start, taking the line's free room
+   and cut there, so the row's warnings after it stay on its line (measured in a real Chrome: a name that takes only its own
+   width pushes them under it). */
+.overview .sess-worktree .sess-worktree-name {
+  flex: 1 1 0;
+  min-width: min(8ch, 100%);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: start;
+  cursor: pointer;
+  color: var(--ink-primary);
+}
+.overview .sess-worktree .sess-worktree-name:focus-visible { outline-offset: -2px; }
+/* The warnings a touch screen cannot hover for, small, after the name: `inferred`, and until when the worktree is kept. A long
+   one ("kept, until a date that could not be read") shrinks and wraps inside the row under heavy text zoom in a narrow sheet,
+   never past it sideways (review 4902 F10, wave 232). */
+.overview .sess-worktree .sess-worktree-mark {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-2xs);
+  color: var(--ink-secondary);
+}
+/* The opened details: their own line below the row, one word group a line, wrapped where a path must break. They follow
+   the name in the markup, so they are read straight after it (review 4902 F4, wave 232), and `order` draws them last. */
+.overview .sess-worktree .sess-worktree-details:not([hidden]) {
+  order: 1;
+  display: grid;
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-secondary);
+}
+.overview .sess-worktree .proj-work-controls {
+  flex: none;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.overview .sess-worktree .proj-work-controls button {
+  min-height: 0;
+  padding: var(--sp-1) var(--sp-2);
+}
+/* The controls' live regions are mounted empty for as long as the row has controls, so a refusal or a note said with its
+   text is announced (review fix round 1, F2). Empty, each collapses out of flow with no size, so it takes no gap in the row,
+   and stays in the accessibility tree: the repo's idiom for an always-mounted live region (`.caps-note:empty`, fleet.css,
+   D-1222), deliberately never `display: none`. With something to say, `:empty` stops applying and it is back in flow. */
+.overview .sess-worktree .proj-work-controls [role='alert']:empty,
+.overview .sess-worktree .proj-work-controls [role='status']:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+.overview .sess-worktrees-presence {
+  margin: 0;
+  font-size: var(--fs-meta);
+  color: var(--ink-tertiary);
+  background: var(--bg-page);
+}
+.overview--sheet .sess-worktrees-presence {
+  color: var(--ink-tertiary);
+  background: var(--bg-sheet);
+}
+/* On a touch screen every control of a row takes the tap floor, the name's button included (F1): the row is that tall
+   already wherever it has controls, so the name's hit area grows and the row does not. */
+@media (pointer: coarse) {
+  .overview .sess-worktree .proj-work-controls button,
+  .overview .sess-worktree .sess-worktree-name {
+    min-height: var(--tap-min);
+  }
+}
+
+/* THE ROWS (wave H, task H3, spec §2.7). The Overview section's doors are a vertical list of rows, each an icon and its
+   label, the height of a list row and no underline; a row that opens something takes a rounded highlight under the
+   pointer and on keyboard focus, which reaches a little past the text on each side so the icons line up with the
+   headings. The highlight's ink is declared beside its ground. */
+.overview .insp-doors {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.overview .insp-doors .insp-link {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: calc(100% + 2 * var(--sp-2));
+  margin-inline: calc(-1 * var(--sp-2));
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-md);
+  text-decoration: none;
+  text-align: start;
+}
+.overview .insp-doors .insp-link:focus-visible,
+.overview .helpers-strip .helper-open:focus-visible {
+  color: var(--ink-primary);
+  background: var(--bg-hover);
+}
+@media (hover: hover) {
+  .overview .insp-doors .insp-link:not(:disabled):hover,
+  .overview .helpers-strip .helper-open:hover {
+    color: var(--ink-primary);
+    background: var(--bg-hover);
+  }
+}
+.overview .helpers-strip .helper-open {
+  border-radius: var(--r-md);
+}
+/* ARCHIVE'S DANGER TONE (desktop polish wave 232, spec §2.8): the ⋯ menu's danger ink, on the row and under the pointer and
+   the keyboard's highlight, each declared beside its ground (the page's at a desk, the sheet's on a phone). */
+.overview .insp-doors .insp-link--danger {
+  color: var(--status-dead-text);
+  background: var(--bg-page);
+}
+.overview--sheet .insp-doors .insp-link--danger {
+  color: var(--status-dead-text);
+  background: var(--bg-sheet);
+}
+.overview .insp-doors .insp-link--danger:focus-visible {
+  color: var(--status-dead-text);
+  background: var(--bg-hover);
+}
+@media (hover: hover) {
+  .overview .insp-doors .insp-link--danger:not(:disabled):hover {
+    color: var(--status-dead-text);
+    background: var(--bg-hover);
+  }
+}
+/* THE BROWSER TOOLS SWITCH (desktop polish wave 232, spec §2.8): one row, the height of a door row, its icon and name, then
+   its state's word and the switch (`.acct-switch`, 44 px by hit area at every width) at the row's end; the name is the
+   switch's `<label>`, so a tap on it reaches the switch. The note under it is small and wraps. Inks beside their grounds. */
+.overview .insp-switch-row {
+  display: grid;
+  min-width: 0;
+}
+.overview .insp-switch-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  min-height: var(--tap-min);
+}
+.overview .insp-switch-line .insp-row-label {
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+.overview .insp-switch-word,
+.overview .insp-switch-note {
+  color: var(--ink-secondary);
+  background: var(--bg-page);
+}
+.overview--sheet .insp-switch-word,
+.overview--sheet .insp-switch-note {
+  color: var(--ink-secondary);
+  background: var(--bg-sheet);
+}
+.overview .insp-switch-word {
+  flex: none;
+  font-size: var(--fs-meta);
+}
+.overview .insp-switch-note {
+  min-width: 0;
+  padding-bottom: var(--sp-1);
+  font-size: var(--fs-2xs);
+  overflow-wrap: anywhere;
+}
+.overview .insp-row-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A list row is one line, cut with an ellipsis; its full text is in the row's `title` (hover) and in the DOM (a screen
+   reader hears it all): Tasks' subject (its description visually hidden), Mail's sender, kind and subject (a row's own
+   status line, when it has one, stays under it), Helpers' label (its facts line visually hidden). */
+.overview .insp-task-text {
+  overflow-wrap: normal;
+}
+.overview .insp-task-subject {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.overview .mail-strip--rows .mail-strip-row {
+  flex-wrap: wrap;
+  padding: var(--sp-1) 0;
+}
+/* The sender is cut with an ellipsis too, and an artifact path breaks anywhere (review 4694 F1): a long sender id or one
+   unbroken path segment would otherwise run past the card, and the column or the float would scroll sideways. The full
+   sender is in the row's `title`. The chat strip keeps its own rules. The sender is capped at HALF the row less the icon
+   (`Icon`'s 16 px, written as the spacing scale's `--sp-4` because this sheet writes no pixel width but the card's) and
+   the row's gap, so a long one is cut beside its icon, and the kind and the start of the subject keep the other half of
+   line 1: the row stays one line for any sender (spec §2.7; wave 223, review 4699 L3-1: measured wrapping at 39
+   characters at 1440; wave 224, review 4729 N6: a sender at the whole-row cap still pushed the kind and the subject to a
+   second line). A short sender is narrower than the cap and unchanged. `overview-card`'s long card, in the column and
+   the float, reds if a row stops being one line; `mail-strip`'s text pin holds the cap on a pull request.
+   It is cut from the MIDDLE (wave 225, review 4746 F5, the coordinator's ruling): `MailStrip` draws the card's sender as
+   its head and its end (the last hyphen-separated segment, `CardSender`), the head takes the ellipsis and the end stays
+   whole, so ids sharing a lane and project prefix read differently. `overview-card` reds if a pair stops doing so. The end
+   is that segment with its hyphen when it is at most 12 characters, else the id's last 12 characters (an id with no
+   hyphen after its first character, or a longer last segment, is cut there instead).
+   The two parts are drawn INLINE (wave 226, review 4768 F1, the coordinator's ruling): the sender a block that clips, the
+   head an inline block that takes the ellipsis, the end an inline block (inline, so measurable) that keeps its width. Two
+   flex items are blocks, and the browser wrote a line break inside the id in the sender's rendered text, a copy and a
+   selection. Inline, nothing shrinks the head by the end's width, so `CardSender` measures the end and publishes it as
+   `--mail-strip-from-end` (0 here, before a measure and for a sender of one part), and the head is capped at the sender
+   less it. `overview-card` reds if a split sender's rendered text or selection stops being the whole id. */
+.overview .mail-strip--rows .mail-strip-from {
+  --mail-strip-from-end: 0px;
+  display: block;
+  min-width: 0;
+  max-width: calc((100% - var(--sp-4) - var(--sp-2)) / 2);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.overview .mail-strip--rows .mail-strip-from-head {
+  display: inline-block;
+  vertical-align: top;
+  max-width: calc(100% - var(--mail-strip-from-end));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.overview .mail-strip--rows .mail-strip-from-end {
+  display: inline-block;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.overview .mail-strip--rows .mail-strip-kind {
+  flex: none;
+}
+.overview .mail-strip--rows .mail-strip-artifacts {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.overview .mail-strip--rows .mail-strip-subject {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.overview .mail-strip--rows .mail-strip-row > :is(.mail-strip-abandoned, .mail-strip-blocked, .mail-strip-held, .mail-strip-artifacts) {
+  flex-basis: 100%;
+}
+.overview .helpers-strip .helper-open {
+  overflow: hidden;
+}
+.overview .helpers-strip .helper-what {
+  display: block;
+  overflow: hidden;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

@@ -66,6 +66,11 @@ say(`One long line:\n\n${fence([`wide-${'x'.repeat(295)}`])}`);
 for (let i = 1; i <= 5; i += 1) prose(`Prose after wide ${i}`);
 say(`Sixty lines:\n\n${fence(Array.from({ length: 60 }, (_, i) => `tall-line-${String(i + 1).padStart(2, '0')} omega`))}`);
 for (let i = 1; i <= 5; i += 1) prose(`Prose after tall ${i}`);
+// The short well's call shares its stretch with a call before it, so it is drawn as a card with its own row; the tall
+// well's call below is alone in its stretch, so its stretch's row opens straight into its input and result (desktop
+// polish wave 228). `openCard` is told which, so both paths stay covered.
+EVENTS.push({ kind: 'tool_use', uuid: 'u0', ts: TS, toolId: 't0', name: 'Bash', input: JSON.stringify({ command: 'npm run lint' }) });
+EVENTS.push({ kind: 'tool_result', ts: TS, toolId: 't0', text: 'lint ok', isError: false });
 EVENTS.push({ kind: 'tool_use', uuid: 'u1', ts: TS, toolId: 't1', name: 'Bash', input: JSON.stringify({ command: 'npm run check' }) });
 EVENTS.push({ kind: 'tool_result', ts: TS, toolId: 't1', text: 'result-line-1 ok\nresult-line-2 ok', isError: false });
 for (let i = 1; i <= 8; i += 1) prose(`Prose after the card ${i}`);
@@ -178,24 +183,35 @@ export async function reveal(page: Page, kind: Kind): Promise<void> {
   if (centred < 3) throw new Error(`the ${kind} target could not be centred in the transcript (harness failure)`);
 }
 
-/** Open the Bash card whose summary holds `command`: its stretch's tool-activity row first (both skins, desktop polish
- *  wave 168), then in Refined the run's group, then the card's own row. Every closed activity row and group in reach is
- *  opened until the card is mounted. */
-export async function openCard(page: Page, command: string): Promise<void> {
+/** How a Bash call's well is reached once its stretch is open: `card`, a call that shares its stretch, drawn as a card
+ *  whose own row opens its body; `in-place`, a call alone in its stretch, whose stretch row opens straight into its
+ *  input and result with no card row (desktop polish wave 228). */
+export type CallPath = 'card' | 'in-place';
+
+/** Open the Bash call whose input holds `command`: its stretch's tool-activity row first (both skins, desktop polish
+ *  wave 168), then, on the card path, the card's own row. Every closed activity row in reach is opened until the call
+ *  is mounted, and the path it was drawn by must be `path`, so a fixture that stops covering a path is red. */
+export async function openCard(page: Page, command: string, path: CallPath): Promise<void> {
   const card = page.locator('.toolcard', { has: page.locator('.tool-sum', { hasText: command }) });
-  const groups = page.locator('.tool-activity-row[aria-expanded="false"], .ref-tool-group-row[aria-expanded="false"]');
-  for (let i = 0; i < 80 && (await card.count()) === 0; i += 1) {
-    if ((await groups.count()) > 0) {
-      await groups.first().scrollIntoViewIfNeeded();
-      await groups.first().click();
+  const inPlace = page.locator('.toolcard--in-place', { hasText: command });
+  const closed = page.locator('.tool-activity-row[aria-expanded="false"], .ref-tool-group-row[aria-expanded="false"]');
+  const mounted = async (): Promise<boolean> => (await card.count()) + (await inPlace.count()) > 0;
+  for (let i = 0; i < 80 && !(await mounted()); i += 1) {
+    if ((await closed.count()) > 0) {
+      await closed.first().scrollIntoViewIfNeeded();
+      await closed.first().click();
     } else {
       await page.evaluate(() => { const sc = document.querySelector<HTMLElement>('.chat-scroller')!; sc.scrollTop = Math.max(0, sc.scrollTop - 400); });
     }
     await page.waitForTimeout(150);
   }
-  const row = card.locator('.tool-row').first();
-  await row.scrollIntoViewIfNeeded();
-  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  const drawn: CallPath | null = (await card.count()) > 0 ? 'card' : (await inPlace.count()) > 0 ? 'in-place' : null;
+  expect(drawn, `the call running ${command} is drawn by the ${path} path`).toBe(path);
+  if (path === 'card') {
+    const row = card.locator('.tool-row').first();
+    await row.scrollIntoViewIfNeeded();
+    if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  }
   await page.waitForTimeout(500);   // the body opens over 0.24 s
 }
 
@@ -248,8 +264,8 @@ export async function inView(rig: Rig, view: AppView, kind: Kind, body: (page: P
     await page.goto(`${rig.server.origin}/s/${SESSION.id}`);
     await page.waitForSelector('.chat-item', { timeout: 20_000 });
     await page.waitForTimeout(500);
-    if (kind === 'well') await openCard(page, 'npm run check');
-    if (kind === 'tallwell') await openCard(page, 'npm run tall-check');
+    if (kind === 'well') await openCard(page, 'npm run check', 'card');
+    if (kind === 'tallwell') await openCard(page, 'npm run tall-check', 'in-place');
     await reveal(page, kind);
     await body(page);
     expect(errors).toEqual([]);

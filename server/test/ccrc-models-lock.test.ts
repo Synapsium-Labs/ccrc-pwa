@@ -716,14 +716,16 @@ describe('no writing models-op call runs outside the lane lock (D21)', () => {
 
   it('no line runs deploy/models-op.mjs itself but the three the wrappers are built on', () => {
     const DEFS = [
-      '_models_node() { node "$CCRC_HERE/../deploy/models-op.mjs" "$@"; }',
-      '_plat_timeout "$MODELS_NODE_BOUND_S" node "$CCRC_HERE/../deploy/models-op.mjs" "$@"',
+      // The Node is the resolved one (effortless install wave 5's census): `"$CCRC_NODE"`, never a bare `node`.
+      '_models_node() { "$CCRC_NODE" "$CCRC_HERE/../deploy/models-op.mjs" "$@"; }',
+      '_plat_timeout "$MODELS_NODE_BOUND_S" "$CCRC_NODE" "$CCRC_HERE/../deploy/models-op.mjs" "$@"',
       // The same writer under the advance step's strict deadline (the automatic context of `_models_node_locked`).
-      '_plat_timeout_strict "$MODELS_NODE_BOUND_S" node "$CCRC_HERE/../deploy/models-op.mjs" "$@"',
+      '_plat_timeout_strict "$MODELS_NODE_BOUND_S" "$CCRC_NODE" "$CCRC_HERE/../deploy/models-op.mjs" "$@"',
     ];
-    // An invocation: `node` with the program as its next word, or the program followed by an argument (a variable,
-    // an op word and its first flag, or a line continuation). A sentence that names the file is neither.
-    const RUNS = /\bnode\s+["']?[^"'\s]*models-op\.mjs|models-op\.mjs["']?\s+(?:["']?\$|[a-z][a-z-]*\s+--|\\\s*$)/;
+    // An invocation: a Node (`node` or `"$CCRC_NODE"`) with the program as its next word, or the program followed by an
+    // argument (a variable, an op word and its first flag, or a line continuation). A sentence that names the file is
+    // neither.
+    const RUNS = /(?:\bnode|"\$CCRC_NODE")\s+["']?[^"'\s]*models-op\.mjs|models-op\.mjs["']?\s+(?:["']?\$|[a-z][a-z-]*\s+--|\\\s*$)/;
     const seen: string[] = [];
     const offenders: string[] = [];
     for (const f of ['ccrc', 'ccrc-doctor-checks']) {

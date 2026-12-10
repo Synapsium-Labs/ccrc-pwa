@@ -31,6 +31,9 @@ const REMEDY_1 = '— restore the link whose target opens with // to its origina
 /** Remedy 2: another row names no plain absolute workdir, or one that resolves to `//` (the `unplaced` clause). */
 const REMEDY_2 = '— stop and restart each (ccd start <id> stores a plain absolute workdir), restore a link whose target opens'
   + ' with // to its original target, or stop that session and purge its row; never replace a link to clear this';
+/** The same remedy as the source spells it (rebrand phase 3 C1.1): ccd names itself by the box's proved name, `$CN_CCD`
+ *  from `_ccd_names`, which a fixture box with no second name renders as `ccd`, as REMEDY_2 reads. */
+const REMEDY_2_SRC = REMEDY_2.replace('(ccd start', '($CN_CCD start');
 const UNPLACED = 'name no plain absolute workdir, or one that resolves to a path opening with //, so ccd cannot place them'
   + ' against this child';
 const DOTDOT_CLAUSE = 'a \'..\' in it could not be walked the way that session\'s own cd walked it (it follows a directory that'
@@ -146,7 +149,7 @@ describe('the source: no remedy invites re-pointing, and the fail-shut order sta
     const code = codeLines(fn).join('\n');
     expect(code).not.toContain('re-point');
     expect(occurrences(code, REMEDY_1), 'remedy 1').toBe(1);
-    expect(occurrences(code, REMEDY_2), 'remedy 2').toBe(1);
+    expect(occurrences(code, REMEDY_2_SRC), 'remedy 2').toBe(1);
     expect(occurrences(code, 'never replace a link to clear this'), 'both remedies, and no third').toBe(2);
     expect(occurrences(code, DOTDOT_CLAUSE), 'the `..` detail').toBe(1);
     expect(code, 'the old `..` sentence').not.toContain(OLD_DOTDOT);

@@ -340,15 +340,17 @@ describe('the app bar (W2 Task S4b)', () => {
   }
 
   // The case above runs an empty fleet, whose sidebar head draws nothing, so it cannot see a door in that head
-  // (C12 item 4). With a row the head draws its count line, and the doors stay the bar's, before the first frame
-  // (the door would be plain "Mail") and after it.
+  // (C12 item 4). With a row the column draws its count line, and the doors stay the bar's, before the first frame
+  // (the door would be plain "Mail") and after it. Changed claim (desktop polish wave 227): at a desk the count opens the
+  // runs line, so the column's top is two lines, and no head is drawn above it.
   for (const seen of [false, true]) {
-    it(`at the desk the sidebar's head draws its count line and none of the bar's doors (frame seen: ${seen})`, () => {
+    it(`at the desk the sidebar draws its count line, on the runs line, and none of the bar's doors (frame seen: ${seen})`, () => {
       atWidth(1280);
       act(() => useFleetStore.setState({ sessions: [fleetSession({ id: 'ask', bucket: 'attention' })], fleetFrameSeen: seen }));
       render(<App />);
       const fleet = screen.getByRole('region', { name: 'Fleet' });
-      expect(fleet.querySelector('.fleet-head .fleet-count'), 'the head is drawn').not.toBeNull();
+      expect(fleet.querySelector('.fleet-runs-line > .fleet-count'), 'the count is drawn, on the runs line').not.toBeNull();
+      expect(fleet.querySelector('.fleet-head'), 'no head above it').toBeNull();
       expect(within(fleet).queryByRole('button', { name: /^Mail\b/ })).toBeNull();
       expect(within(fleet).queryByRole('button', { name: /^Settings/ })).toBeNull();
     });
@@ -357,8 +359,8 @@ describe('the app bar (W2 Task S4b)', () => {
 
 describe("Refined's frame (refined.css)", () => {
   const css = readFileSync(path.join(import.meta.dirname, '..', 'src', 'skins', 'refined', 'refined.css'), 'utf8');
-  /** The bodies of every `@media` block whose query is exactly `query`, joined (S8's inspector rail has its own
-   *  1600 block beside the frame's). */
+  /** The bodies of every `@media` block whose query is exactly `query`, joined (a query can open more than one block;
+   *  S8's inspector rail had its own 1600 block until wave F of the session overview card). */
   const block = (query: string): string => {
     const bodies: string[] = [];
     for (let at = css.indexOf(`@media ${query} {`); at >= 0; at = css.indexOf(`@media ${query} {`, at + 1)) {

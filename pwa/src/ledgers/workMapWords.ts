@@ -124,7 +124,8 @@ export function carriedTargetsOf(phase: Pick<WorkPhaseView, 'key' | 'carriedOut'
   return [...new Set(to)].sort((a, b) => a - b);
 }
 
-const joinWords = (names: readonly (string | number)[]): string =>
+/** "1, 2 and 3": a list in words, spelt once for the phase line, the whole-epic line and the epic's carried-from line. */
+export const joinWords = (names: readonly (string | number)[]): string =>
   names.length <= 1 ? String(names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 /** A phase's line: "5 of 8 done · 1 closed · 1 left open · 1 carried to phase 3", each part left out when it is zero, and once
@@ -145,16 +146,6 @@ export function phaseLine(p: WorkPhaseView, carriedTo: readonly number[]): strin
 /** The folded done line: "5 done"; the no-plan fallback folds its failed runs the same way. */
 export const foldLabel = (n: number, group: 'done' | 'failed' = 'done'): string => `${n} ${group}`;
 
-/** An epic chip's figures: "5 of 9 · ◇ 1 of 2" (a diamond for its checkpoints, left out when it has none), and "dropped" for a
- *  dropped epic the strip still holds while a done ticket of it counts (F3). */
-export function epicChip(e: WorkEpicView): string {
-  return [
-    `${e.done} of ${e.total}`,
-    ...(e.checkpointsTotal > 0 ? [`◇ ${e.checkpointsMet} of ${e.checkpointsTotal}`] : []),
-    ...(e.dropped ? ['dropped'] : []),
-  ].join(' · ');
-}
-
 /** What a carried row says. "carried" is the status column of a ticket carried OUT of this phase (not a `WorkStatus`, F22);
  *  `to` and `from` are its facts in the earlier and the later phase. A `from` whose phase was dropped since has no number (a
  *  recorded carry from a dropped source stands, review 2375 F10) and says so by its key (review 2382 L3-F8). */
@@ -171,11 +162,6 @@ export function wholeEpicLine(epics: readonly WorkEpicView[]): string | null {
   if (epics.length === 0) return null;
   return `takes on all of ${joinWords(epics.map((e) => (e.checkpointsTotal > 0 ? `${e.title} (◇ ${e.checkpointsMet} of ${e.checkpointsTotal})` : e.title)))}`;
 }
-
-/** "Done when · 1 of 3 proved": the folded last line of the card. */
-export const doneWhenLine = (entries: WorkMapView['doneWhen']): string => `Done when · ${entries.filter((e) => e.proved).length} of ${entries.length} proved`;
-export const PROVED_WORD = 'proved';
-export const NOT_PROVED_WORD = 'not proved';
 
 /** "Before the plan · 61 work runs": work runs with no ticket on a planned programme, one folded line, in no "N of M" (D12). */
 export const beforePlanLine = (n: number): string => `Before the plan · ${plural(n, 'work run', 'work runs')}`;
@@ -198,7 +184,7 @@ const couldNotRead = (why: string): string => `The work could not be read: ${why
 export const unreadableNote = (why: WorkUnreadable): string => couldNotRead(wordIn(UNREADABLE_WHY, why));
 /** The page's failed read, in the refusal's own word ("The work could not be read: not-found"). */
 export const readFailedNote = (word: string): string => couldNotRead(word);
-/** The card's section name, and the strip's. */
+/** The Work map's heading over the tree, after the goals panel's (review 4952 C7). */
 export const WORK_TITLE = 'Work';
 export const NOT_IN_PHASE_WORD = 'Not in a phase';
 
@@ -224,10 +210,5 @@ export const untitledWords = (i: Pick<WorkItemView, 'wave' | 'runId' | 'key'>): 
 export const CHECKPOINT_KIND_WORD: Readonly<Record<CheckpointKind, string>> = {
   acceptance: 'acceptance', 'operator-act': 'operator act', measured: 'measured',
 };
-/** A checkpoint's facts: its kind, "open" or "met <date>", and what evidences it (a pull request, an item, a path). */
-export function checkpointFacts(cp: { kind: CheckpointKind; state: string; metAt: number | null; evidence: CheckpointEvidence | null }): string {
-  const evidence = cp.evidence === null ? null : 'pr' in cp.evidence ? `PR #${cp.evidence.pr}` : 'itemId' in cp.evidence ? itemLinkWord(cp.evidence.itemId) : cp.evidence.path;
-  const state = cp.state === 'met' ? (cp.metAt === null ? 'met' : `met ${releaseDate(cp.metAt)}`) : cp.state;
-  return [wordIn(CHECKPOINT_KIND_WORD, cp.kind), state, ...(evidence === null ? [] : [evidence])].join(' · ');
-}
-export const checkpointsLabel = (epicTitle: string): string => `Checkpoints of ${epicTitle}`;
+/** What evidences a met checkpoint, in words: its pull request, its item or its path (the Work map's evidence disclosure). */
+export const evidenceWord = (ev: CheckpointEvidence): string => ('pr' in ev ? `PR #${ev.pr}` : 'itemId' in ev ? itemLinkWord(ev.itemId) : ev.path);

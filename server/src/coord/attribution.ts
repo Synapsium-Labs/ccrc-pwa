@@ -2,6 +2,9 @@ import type { CcrcConfig } from '../config.js';
 import type { FleetIO } from '../io.js';
 import { measuredIdentity, readSessionRecord } from '../registry.js';
 import type { AttributionRead } from './openRun.js';
+import type { IncarnationRead, RegistryUuidRead } from './incarnationRebindPolicy.js';
+import { childReclaimGenerationRead } from './childReclaim.js';
+import { isRegistryId } from '../../../shared/api.js';
 
 /**
  * The box-token lanes' sender check: is `{whoId, whoUuid}` a session the registry knows, with its current uuid?
@@ -83,4 +86,54 @@ export async function attributionVerdict(
       detail: `${uuidField} does not match the registry — stale sender; re-read your own .uuid` };
   }
   return { ok: true };
+}
+
+/**
+ * The registry's reading of one session's conversation uuid, NOW (D-9495): the rebind's one
+ * registry read, the same row read as `attributionVerdict`'s (`readSessionRecord`, then `measuredIdentity`), kept as three
+ * words. A row that is listed but cannot be measured, an unlistable registry and an id the registry refuses are
+ * `unmeasured`; no row is `absent`; an empty uuid is `unmeasured`, never a uuid to bind.
+ */
+export async function registryUuidOf(io: FleetIO, cfg: CcrcConfig, id: string): Promise<RegistryUuidRead> {
+  const read = await readSessionRecord(io, cfg, id);
+  switch (read.kind) {
+    case 'absent': return { kind: 'absent' };
+    case 'unlistable': return { kind: 'unmeasured', detail: 'the registry directory could not be listed' };
+    case 'unmeasurable': return { kind: 'unmeasured', detail: `registry row for ${id} is listed but unreadable` };
+    case 'bad-id': return { kind: 'unmeasured', detail: `${id} is not a registry id` };
+    case 'found': break;
+  }
+  const identity = measuredIdentity(read.record);
+  if (identity === null || identity.uuid === '') return { kind: 'unmeasured', detail: `registry row for ${id}: its uuid could not be measured` };
+  return { kind: 'measured', uuid: identity.uuid };
+}
+
+/**
+ * The registry row's incarnation, NOW (D-9495, review A3): `$REG/<id>.generation`, through its one reader
+ * (`childReclaim.ts#childReclaimGenerationRead`), as three words. The tick of a degraded renewal's item compares it with the
+ * incarnation of the generation the item is about, so an item ticked after the id was reused binds nothing. An id the
+ * registry refuses is `unmeasured`, answered before any read.
+ */
+export async function registryIncarnationOf(io: FleetIO, cfg: CcrcConfig, id: string): Promise<IncarnationRead> {
+  if (!isRegistryId(id)) return { kind: 'unmeasured', detail: `${id} is not a registry id` };
+  const read = await childReclaimGenerationRead(io, cfg.registryDir, id);
+  if (read.kind === 'value') return { kind: 'measured', incarnation: read.v };
+  return read.kind === 'absent' ? { kind: 'absent' } : { kind: 'unmeasured', detail: `${id}'s registry incarnation could not be read` };
+}
+
+/**
+ * The registry row's conversation uuid and its incarnation as ONE reading (D-9495, review F3). They live in two files (`$REG/<id>`
+ * and `$REG/<id>.generation`), so the uuid is read between two reads of the incarnation: when those two differ, the row was
+ * recreated during the reading, and the incarnation answers `unmeasured`, so one row's incarnation is never paired with
+ * another's uuid. (A row recreated twice to the same incarnation between the reads is not seen; an incarnation is a fresh uuid.)
+ */
+export async function registryRowOf(io: FleetIO, cfg: CcrcConfig, id: string):
+  Promise<{ readonly registry: RegistryUuidRead; readonly registryIncarnation: IncarnationRead }> {
+  const before = await registryIncarnationOf(io, cfg, id);
+  const registry = await registryUuidOf(io, cfg, id);
+  const after = await registryIncarnationOf(io, cfg, id);
+  const same = before.kind === after.kind
+    && (before.kind !== 'measured' || (after.kind === 'measured' && before.incarnation === after.incarnation));
+  return { registry, registryIncarnation: same ? before
+    : { kind: 'unmeasured', detail: `${id}'s registry row changed while it was read (its incarnation moved), so its uuid is not that row's` } };
 }

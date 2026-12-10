@@ -1,7 +1,10 @@
 # Overlord
 
-Overlord was called ccrc until 2026-12; its commands (`ccrc`, `ccd`, `ccrc-api`), paths (`~/.ccrc`) and `CCRC_*`
-names keep their spelling until the rebrand renames them (spec `2026-11-29-overlord-rebrand-design.md`).
+Overlord was called ccrc until 2026-12. Its commands are `overlord`, `ovd` and `overlord-api`. The old names keep
+working: `ccrc`, `ccd` and `ccrc-api` run wherever they are installed, and where `overlord`, `ovd` or `overlord-api` is
+placed beside one, the two names run the same installed file. So a prohibition below names both names, and a command for
+a box that may predate the new names, or roll back below them, keeps the old one. Paths (`~/.ccrc`) and `CCRC_*` names
+keep their spelling until the rebrand renames them (spec `2026-11-29-overlord-rebrand-design.md`).
 
 The operating console for SDD (spec-driven development) at **fleet scale**: a mobile-first PWA that views and
 drives a fleet of Claude Code sessions (`--remote-control` or not — per box, `~/.ccrc/remote-control`;
@@ -10,8 +13,8 @@ and **follows a session across account/wrapper swaps**
 (the thing claude.ai's own app can't do). Weigh every feature by the loop it serves:
 spec → plan → subagent execution with per-PR review lenses + whole-branch pass → coordinated multi-wave programs.
 
-**`README.md` is the canonical system overview. This file is only the non-obvious operational rules
-— read the README for anything below in depth.** Deep design lives in `docs/superpowers/specs/` (esp.
+**The manual, `docs/manual/README.md`, is the canonical system overview (the root `README.md` is the front page).
+This file is only the non-obvious operational rules — read the manual for anything below in depth.** Deep design lives in `docs/superpowers/specs/` (esp.
 `2026-08-10-architecture-ddd-clean-solid.md`, `2026-08-07-build7-fleet-coordination-design.md`).
 
 ## Architecture: DDD, Clean Architecture, SOLID — all work follows them
@@ -76,7 +79,7 @@ Two physical boxes; the live server runs `CCRC_FLEET=remote` as standing config.
 real values: `deploy/reference-fleet.md` (gitignored).
 - **BOX 1 — the server box (`<server-host>`):** `you@<server-host>`, HTTP :7788 bound to loopback. Runs the
   Fastify server (`server/`), serves the PWA at `/`, owns `~/.ccrc/coord.db` and `~/.ccrc/state-cache.json`.
-  **HTTPS is Caddy + DuckDNS (stage 3b), publicly reachable** — `ccrc expose [duckdns|byo|ip]` regenerates
+  **HTTPS is Caddy + DuckDNS (stage 3b), publicly reachable** — `overlord expose [duckdns|byo|ip]` regenerates
   `~/.ccrc/Caddyfile` (REGENERATE class; nothing in this tree reads it back, Caddy does), installs the
   `ccrc-ddns` service/timer for the duckdns arm, and writes `$CCRC_EXPOSURE_FILE` (0600) as the server unit's
   **second** `EnvironmentFile`; Caddy's automatic HTTPS gets the cert (spec D1, HTTP-01) and the operator runs
@@ -91,9 +94,9 @@ real values: `deploy/reference-fleet.md` (gitignored).
   runtime** — it drives the fleet only through whitelisted agent frames. `local` mode (default, dev) shells out
   to ccd/tmux on the server's own box and never touches the agent.
 - **Tailscale is NOT part of the machinery.** No shipped code invokes the `tailscale` binary. The hits in
-  `server/src`, `ccd/`, `deploy/` are comments and message strings naming `tailscale serve` as one *example* of a
-  TLS-terminating proxy ("`tailscale serve` and Caddy alike"), the `ts.net`/`tailscale.net` entries in `webauthn.ts`'s
-  `PUBLIC_SUFFIX_TRAPS` (a refusal list), and one systemd ORDERING line — `After=… tailscaled.service` in
+  `server/src`, `shared/`, `ccd/`, `deploy/` are comments and message strings naming `tailscale serve` as one *example* of a
+  TLS-terminating proxy ("`tailscale serve` and Caddy alike"), the `ts.net`/`tailscale.net` entries in `shared/suffixTraps.ts`'s
+  `PUBLIC_SUFFIX_TRAPS` (a refusal list, which `webauthn.ts` and the research fetcher's refused suffixes read), and one systemd ORDERING line — `After=… tailscaled.service` in
   `ccd/claude-session@.service`, which nothing `Wants=` or `Requires=`, so the unit starts without it. No doctor check
   requires it. Never add a tailnet dependency,
   and never read a live `tailscale serve` mapping on a box as the product's path — those are operator plumbing
@@ -102,7 +105,7 @@ real values: `deploy/reference-fleet.md` (gitignored).
   docserver that is not in this repo and not behind Overlord's auth.
 
 ## SAFETY — sacred, never violate
-- **NEVER run destructive `ccd` verbs against the live host:** `ws-rm`, `ws-reap`, `ws-gc --prune`,
+- **NEVER run destructive `ccd` or `ovd` verbs against the live host:** `ws-rm`, `ws-reap`, `ws-gc --prune`,
   `ws-archive`/`ws-restore`. `ws-rm`, `ws-reap`, `ws-gc --prune` delete workspaces/branches/clips;
   `ws-archive`/`ws-restore` delete nothing but cost the tmux pane — scrollback and any in-flight turn
   (`cmd_ws_archive`'s header in `ccd/ccd`). All five forbidden; `ws-reap` is **human-only by contract**.
@@ -117,15 +120,15 @@ real values: `deploy/reference-fleet.md` (gitignored).
   **`ws-orphan` is forbidden to every session too** (D-6629): it is the SERVER's act on an ORPHANED worktree only (a linked
   worktree no registry row names, under the ccd worktree root or a `.claude`/`.superpowers` worktrees directory), behind a
   token re-proved on the box, never `--force` — never a session's verb, and never run against the live host from a shell or a test.
-  **`scratch-rescue` is forbidden to every session too** (D-6632): the temp sweep's act, which only adds attic refs for a session's scratch repository (`ccd scratch-rescue --session <id> <path>`), behind the installed direct entry — never a session's verb, and never run against the live host from a shell or a test.
-  **`ws-shed-deps` is forbidden to every session too** (D-7278): it is the SERVER's act on a SLEEPING worker's or coordinator's git-ignored, untracked dependency directories only (`ccd ws-shed-deps --session <id> --class child|coordinator`, composed by the deps-shed arm of the run-done row, shadow until `$REG/deps-shed-live`), behind the installed direct entry, with every rung re-proved on the box — never a session's verb, and never run against the live host from a shell or a test.
-  **`ws-lease-mark` is forbidden to every session too**: it is the SERVER's act on a delegation lease's carrier only (`ccd ws-lease-mark --lease <id> …`), composed after the server has journalled the generation it writes, behind `lease-mark-v1` and the installed direct entry — never a session's verb, and never run against the live host from a shell or a test.
-  **`delegation-adopt` is forbidden to every session too** (D-8112): it is the SERVER's act on the delegation lane's adoption switch only (`ccd delegation-adopt --state on|off`, the one writer of `$REG/delegation-adopt`), composed by `POST /api/coord/delegation-adopt`, the operator's session-gated door, behind the installed direct entry, past its refusal rule (D-8113), which refuses `on` without a signed-in operator — never a session's verb, coordinators and workers included, and never run against the live host from a shell or a test. The child hook and the child deny file stop a child; for a top-level session it is a convention, as it is for `ws-lease-mark`.
-  **`keep-awake` is forbidden to every session too** (Overlord W1 ccd arms): it is the SERVER's act on one session's two sleep markers (`ccd keep-awake --session <id> --state on|off`, the one writer of `$REG/<id>.no-hibernate` and `$REG/<id>.no-roll` in the tree), composed by the designation's doors, behind the installed direct entry. It removes only markers holding its own stamp, and it stops no session — never a session's verb, and never run against the live host from a shell or a test. The child hook and the child deny file stop a child; for a top-level session it is a convention, as it is for `ws-lease-mark`.
-  **`docs-folder` is forbidden to every session too** (X2 P2, spec 2026-11-18 §7): it is the SERVER's act on the Docs reader's outside-folder registry only (`ccd docs-folder --list`, `--add <label> --path <abs>` and `--remove <label>`, the one writer of `$REG/docs-folders/<label>`), composed by the docs plugin's folder doors (Add behind the account gate's step-up, so it refuses while sign-in is dark; Remove works dark), behind `docs-folders-v1` and the installed direct entry, in every form, `--list` included — never a session's verb, and never run against the live host from a shell or a test. `docs-folder-read`, the folder read, stays an ordinary verb. The child hook and the child deny file stop a child; for a top-level session it is a convention, as it is for `ws-lease-mark`.
-  **`limit-watchdog` and `limit-wait` are no session's verbs either** (D-8123): `ccd limit-watchdog` is the fleet limit watchdog's one pass, run once a minute by `ccd-limit-watchdog.timer` (its own timer, never a supervisor tick), and `ccd limit-wait <id>` records the operator's "Wait until reset" choice behind the session-gated route beside the swap route. Neither is run by hand against the live host from a shell or a test, and neither ever sends a key: the rescue ends the session and resumes it on another account, and the rate-limit menu ("What do you want to do?") is never typed into, because an Enter or a digit there can pick "Switch to usage credits" (`ccd-limit-no-keys.test.ts` cuts the function bodies out of `ccd/ccd` and refuses a key sender in any of them).
+  **`scratch-rescue` is forbidden to every session too** (D-6632): the temp sweep's act, which only adds attic refs for a session's scratch repository (`ccd scratch-rescue --session <id> <path>`, forbidden as `ovd scratch-rescue` too), behind the installed direct entry — never a session's verb, and never run against the live host from a shell or a test.
+  **`ws-shed-deps` is forbidden to every session too** (D-7278): it is the SERVER's act on a SLEEPING worker's or coordinator's git-ignored, untracked dependency directories only (`ccd ws-shed-deps --session <id> --class child|coordinator`, forbidden as `ovd ws-shed-deps` too, composed by the deps-shed arm of the run-done row, shadow until `$REG/deps-shed-live`), behind the installed direct entry, with every rung re-proved on the box — never a session's verb, and never run against the live host from a shell or a test.
+  **`ws-lease-mark` is forbidden to every session too**: it is the SERVER's act on a delegation lease's carrier only (`ccd ws-lease-mark --lease <id> …`, forbidden as `ovd ws-lease-mark` too), composed after the server has journalled the generation it writes, behind `lease-mark-v1` and the installed direct entry — never a session's verb, and never run against the live host from a shell or a test.
+  **`delegation-adopt` is forbidden to every session too** (D-8112): it is the SERVER's act on the delegation lane's adoption switch only (`ccd delegation-adopt --state on|off`, forbidden as `ovd delegation-adopt` too, the one writer of `$REG/delegation-adopt`), composed by `POST /api/coord/delegation-adopt`, the operator's session-gated door, behind the installed direct entry, past its refusal rule (D-8113), which refuses `on` without a signed-in operator — never a session's verb, coordinators and workers included, and never run against the live host from a shell or a test. The child hook and the child deny file stop a child; for a top-level session it is a convention, as it is for `ws-lease-mark`.
+  **`keep-awake` is forbidden to every session too** (Overlord W1 ccd arms): it is the SERVER's act on one session's two sleep markers (`ccd keep-awake --session <id> --state on|off`, forbidden as `ovd keep-awake` too, the one writer of `$REG/<id>.no-hibernate` and `$REG/<id>.no-roll` in the tree), composed by the designation's doors and the start lane, behind the installed direct entry. It removes only markers holding its own stamp, and it stops no session — never a session's verb, and never run against the live host from a shell or a test. The child hook and the child deny file stop a child; for a top-level session it is a convention, as it is for `ws-lease-mark`.
+  **`docs-folder` is forbidden to every session too** (X2 P2, spec 2026-11-18 §7): it is the SERVER's act on the Docs reader's outside-folder registry only (`ccd docs-folder --list`, `--add <label> --path <abs>` and `--remove <label>`, forbidden as `ovd docs-folder` too, the one writer of `$REG/docs-folders/<label>`), composed by the docs plugin's folder doors (Add behind the account gate's step-up, so it refuses while sign-in is dark; Remove works dark), behind `docs-folders-v1` and the installed direct entry, in every form, `--list` included — never a session's verb, and never run against the live host from a shell or a test. `docs-folder-read`, the folder read, stays an ordinary verb. The child hook and the child deny file stop a child; for a top-level session it is a convention, as it is for `ws-lease-mark`.
+  **`limit-watchdog` and `limit-wait` are no session's verbs either** (D-8123), under either name (`ovd limit-watchdog`, `ovd limit-wait`): `ccd limit-watchdog` is the fleet limit watchdog's one pass, run once a minute by `ccd-limit-watchdog.timer` (its own timer, never a supervisor tick), and `ccd limit-wait <id>` records the operator's "Wait until reset" choice behind the session-gated route beside the swap route. Neither is run by hand against the live host from a shell or a test, and neither ever sends a key: the rescue ends the session and resumes it on another account, and the rate-limit menu ("What do you want to do?") is never typed into, because an Enter or a digit there can pick "Switch to usage credits" (`ccd-limit-no-keys.test.ts` cuts the function bodies out of `ccd/ccd` and refuses a key sender in any of them).
 - **Rolling, installing and selecting a Claude Code build are never a session's** (D-5696, spec 2026-10-18 §7.6):
-  `ccd roll`, every `ccd claude …` verb (the operator's switches) and any write into `~/.local/share/claude/versions/`
+  `ccd roll` and `ovd roll`, every `ccd claude …` or `ovd claude …` verb (the operator's switches) and any write into `~/.local/share/claude/versions/`
   or onto the launcher (`~/.local/bin/claude`) are forbidden on a session's prompt (`FORBIDDEN_CCD_VERBS` and
   `FORBIDDEN_PATTERNS`, `server/src/coord/approvalguard.ts`). `claude install` and `claude update` (under the roster's
   upstream id too) are child deny rules (`childDenyRules`, `shared/api.ts`). A `ccd`-spawned top-level session runs
@@ -147,14 +150,15 @@ real values: `deploy/reference-fleet.md` (gitignored).
   in the launcher's name, below the build directory's first level or in a parent directory; `find`'s file-writing
   actions; `|&` before `xargs`; a path from a command substitution or a `for` loop, and a variable name of 65 or more
   characters; an ACL change (`setfacl`) of a trusted file; a FIFO for the deny file; and a copy of the build a reader
-  makes and runs under another name. The `ccd claude …` switch verbs are the operator's, by hand; rolls and installs are Overlord's own
-  automatic acts. Account switching and the auto-swap are not touched: `ccd swap` is never blocked.
+  makes and runs under another name. The `ovd claude …` switch verbs (`ccd claude …` too) are the operator's, by hand; rolls and installs are Overlord's own
+  automatic acts. Account switching and the auto-swap are not touched: `ccd swap` and `ovd swap` are never blocked.
 - **Account management is never a session's** (D-6202; accounts spec 2026-10-18 §3.1): no fleet session — top-level,
   coordinator or child — runs the mutating `ccrc account` subs (`add`, `auth-start`, `auth-code`, `auth-cancel`, `set`,
   `check`, `enable`, `disable`, `credential`, `remove`, `seed`), `openrouter-management` with any sub (`ceiling`
-  included), `ccd-account-auth` or `ccd account-pane`; reads `~/.cc-secrets/`, `~/.ccrc/auth-scratch/`,
+  included), `ccd-account-auth`, `ccd account-pane` or `ccrc setup` (the terminal finish, which signs Claude and GitHub in;
+  effortless install wave 9); reads `~/.cc-secrets/`, `~/.ccrc/auth-scratch/`,
   `~/.ccrc/codex/*/runtime.env`, `~/.ccrc/agent.env`, the Linear slot store `~/.ccrc/linear/`, the legacy
-  `~/.ccrc/linear.key` (D-7675) or the operator's secret slots `~/.ccrc/operator-secrets/` (D-7714), or the Overlord's private store and every copy of it (`~/.ccrc/operator-model.db*`, `~/.ccrc/privacy-journal.log`, `~/.ccrc/privacy-journal.torn/`, `~/ccrc-backups/*/operator-model.db*`, `~/.ccrc/coordination-restore.stage/*/operator-model.db*`, `~/.ccrc/coordination-restore.foreign/*/operator-model.db*`); writes under `~/.cc-sessions/.auth/` or `~/.cc-sessions/.accounts/`, or under the ccrc package `~/.cc-sessions/kit/`, to a session's kit route file `~/.cc-sessions/*.kit` or pin `~/.cc-sessions/*.kitpin` (Kit W2: the pin decides a live launch), or under the package store `~/.ccrc/kit/` (a live launch passes its packages to Claude Code as plugin directories, whose hooks run code), and any copy, move, extraction or `find` deletion that names `~/.cc-sessions` or `~/.ccrc/kit` itself as its destination, which reaches the same files, and a recursive copy, a move or an `rsync` into `~/.ccrc` itself or a recursive removal of it (an `rm` or a writing `find`), each also after a `cd` into it with `.` (Kit W3 PR B); or prints the
+  `~/.ccrc/linear.key` (D-7675) or the operator's secret slots `~/.ccrc/operator-secrets/` (D-7714), or the Overlord's private store and every copy of it (`~/.ccrc/operator-model.db*`, `~/.ccrc/privacy-journal.log`, `~/.ccrc/privacy-journal.torn/`, `~/ccrc-backups/*/operator-model.db*`, `~/.ccrc/coordination-restore.stage/*/operator-model.db*`, `~/.ccrc/coordination-restore.foreign/*/operator-model.db*`), or a launch's credential value `~/.cc-sessions/kit/cred/` (Kit W4: only `ccrc-mcp` reads it, through `ccrc-api`); writes under `~/.cc-sessions/.auth/` or `~/.cc-sessions/.accounts/`, or under the ccrc package `~/.cc-sessions/kit/`, to a session's kit route file `~/.cc-sessions/*.kit` or pin `~/.cc-sessions/*.kitpin` (Kit W2: the pin decides a live launch) or launch credential record `~/.cc-sessions/*.launchcred` (Kit W4: the digest the gateway checks a call against), or under the package store `~/.ccrc/kit/` (a live launch passes its packages to Claude Code as plugin directories, whose hooks run code), and any copy, move, extraction or `find` deletion that names `~/.cc-sessions` or `~/.ccrc/kit` itself as its destination, which reaches the same files, and a recursive copy, a move or an `rsync` into `~/.ccrc` itself or a recursive removal of it (an `rm` or a writing `find`), each also after a `cd` into it with `.` (Kit W3 PR B); or prints the
   whole environment (bare `env`, `printenv`). They are the operator's, from
   the PWA's Accounts screen or their own shell. `~/.cc-sessions/.door/` is the Overlord's door process directory (its
   tool-server config holds the launch nonce): no session reads or writes it. `~/.ccrc/authority-witness.json` is the agent's held authority witness tuple: no session edits it (a read stays open). `ACCOUNT_DENY_RULES` (`shared/api.ts`) is passed to every session's
@@ -163,13 +167,24 @@ real values: `deploy/reference-fleet.md` (gitignored).
   accident guard: `bash -c` with an assembled string, another interpreter or a script file runs past it, and so, for the kit
   store, do a name spelled with an ANSI-C escape (an octal or hex escape inside `$'…'`), a glob or brace in the ccrc home's
   own name (`~/.cc[r]c`), `ln` or `install` into `~/.ccrc`, a non-recursive copy of a file named `kit` into it, and, after a
-  `cd` into it, a `tar -x` with no `-C` or an `unzip` with no `-d`. The same three
+  `cd` into it, an `xargs` that runs its writer through a shell (`xargs sh -c …`), a `-C.` or `-d.` glued to the dot, and an
+  option word after a redirection that follows the destination; for the credential value, after a `cd` into `~/.cc-sessions`
+  or its `kit` a `grep -r` or `rg` with no path or of a relative directory and a `find`, a `find` of `~/.cc-sessions` with
+  a reading `-exec` or piped into `xargs cat` (a `find` of its `kit` with a reading `-exec` is refused by the kit package's
+  write arm, not by a credential row; piped into `xargs cat` it is open; a `find` naming `kit/cred` itself is refused, as any
+  word naming that path is), `egrep -r`, `fgrep -r`, `ack` and `ag`, a glob or
+  brace in the grep root, a recursive `grep` of an ancestor above the registry (`~`, `/`), an archive or copy of the whole
+  registry, and a `..` climb; and a hand run (`ccrc run` or `overlord run`) is the person's own session, where the session hook finds no
+  fleet session and refuses nothing and no account deny file is passed, so its credential is guarded by its file mode alone.
+  The same three
   layers refuse a write of the roster `~/.ccrc/accounts.json` or its mirror `~/.ccrc/accounts.sh` and a direct run of
   `deploy/account-op.mjs` (matched by the script's name, in any path; reads of all three stay open), because they carry the
   billing and continuity facts that relax a serviceability gate; it is an accident guard there too. **Switching
   accounts and the auto-swap are never refused** (the operator's ruling of 2026-10-19): `ccd swap-self`, `ccd prefer`,
   `ccd swap` in every form, `POST /api/sessions/:id/swap`, `ccrc account roster`, `printenv <NAME>` and the reads
-  around a move stay open (`server/test/fixtures/account-deny/must-allow.json`).
+  around a move stay open (`server/test/fixtures/account-deny/must-allow.json`). Every verb in this bullet that has a new name holds
+  under it too: the mutating `overlord account` subs, `ovd account-pane` and `overlord setup` are refused alike, and `ovd swap-self`,
+  `ovd prefer`, `ovd swap` and `overlord account roster` stay open.
 - **NEVER touch tmux, `~/.cc-sessions`, `~/.cc-limits`, or `claude-session@*.service` directly.** Each unit is a
   long-lived `ccd supervise`; killing/overwriting one out of band breaks the live fleet. ONE scoped exception
   (operator ruling 2026-08-21, R1): `ccrc update`'s step-4 supervisor sweep (`_upd_sweep`) and deploy.sh's
@@ -180,7 +195,7 @@ real values: `deploy/reference-fleet.md` (gitignored).
   preflight, no actor added. So does — UNATTENDED — a `server`/`both` Linux box's `ccrc-update-watchdog.timer`,
   whose `ccrc rollback --from watchdog` sweeps that box's supervisors with no human in the loop, by either route
   (design 2026-09-20 §11: R1 inherited, never re-argued). The gate-failure restore (`--from restore`) never sweeps.
-- **In tests, use FIXTURE HOMEs only — never run `ccd` against the live `$HOME`.** `HOME` is the single isolation
+- **In tests, use FIXTURE HOMEs only — never run `ccd` or `ovd` against the live `$HOME`.** `HOME` is the single isolation
   boundary the whole ccd suite relies on. Harness: `makeCcdHarness(prefix)` (`server/test/ccdWsHelpers.ts`);
   cleanup in `tmpHelpers.ts`, inside one per-run `$TMPDIR/ccrc-testrun-*` parent that teardown or a signal removes at once and a later run under
   the same TMPDIR removes, once quiet, after a SIGKILL (`server/test/run-tmp.globalsetup.mjs`, #316; the agent suite wires the same module). Second boundary: `ghContainedEnv()` plants
@@ -196,18 +211,24 @@ real values: `deploy/reference-fleet.md` (gitignored).
   exec whitelist guards ONLY the PWA→server→agent path; the HTTP chokepoint (caps + pause files) is a **contract
   the coordinator skill honors, not an OS wall**. Don't assume server-side checks stop a session acting directly.
 - **`ccrc history`'s writing verbs are the OPERATOR's, never a session's** (spec 2026-10-05 §8.4): every writing
-  form of `ccrc history` (`WRITING_FORMS`, `ccd/history/lib.mjs` — read it, this is not the list), including
+  form of `ccrc history` or `overlord history` (`WRITING_FORMS`, `ccd/history/lib.mjs` — read it, this is not the list), including
   `… --apply`, `import --session --file --apply` and `doctor --repair/--adopt/--restore/--rebuild/--migrate/--backup`,
   and their direct form `~/.local/bin/ccd-history-sweep --op …`. Each refuses inside a session
   (`CLAUDECODE` set), and the irreversible ones also refuse without a TTY or inside a `cc-*` pane: **speed bumps, not
   walls** (`env -u CLAUDECODE` defeats the first). Never run one from a session to turn a test or a doctor line
   green: `~/.ccrc/history` holds verbatim session text, secrets sessions printed included, and once Claude Code's
   retention passes it is that text's only copy.
-- **Turning the console's sign-in on or off with `ccrc auth on|off` is the OPERATOR's, never a session's** (desktop
+- **Turning the console's sign-in on or off with `ccrc auth on|off` or `overlord auth on|off` is the OPERATOR's, never a session's** (desktop
   polish wave 181): it rewrites the server box's `ccrc.env` and restarts `ccrc.service`, from the operator's own
   terminal. It refuses inside a Claude Code session (`CLAUDECODE` set), without a terminal and inside a `cc-*` pane
   (`_ccrc_operator_only`, `ccd/ccrc`): **speed bumps, not walls** (`env -u CLAUDECODE` defeats the first). Never run
   it from a session, and never against the live host from a test.
+- **Adopting the machine's sizing with `ccrc sizing apply` or `overlord sizing apply` is the OPERATOR's, never a
+  session's** (effortless install wave 3, spec 2026-12-05 §2.6): it writes `~/.ccrc/sized.env` from the machine,
+  re-renders the session slice's drop-in and the graph unit, and reloads systemd, so the box's memory limits move. It
+  refuses inside a Claude Code session, without a terminal and inside a `cc-*` pane (`_ccrc_operator_only`): speed
+  bumps, not walls. The classifier's forbidden row, the child deny file and its bash twin name it under both names.
+  Bare `ccrc sizing`, which only reads, stays open to every session.
 
 ## Build / test / deploy
 **No root `package.json`, no root runner.** FIVE packages, each `"type":"module"`, run cd'd in:
@@ -330,7 +351,8 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   ones named in the summary and left to the queue: the full run RECORDS which tests list a root (a setup file wraps fs's
   listers, `.github/ci/tree-scanners.mjs`, published as the `tree-scanners` artifact beside `testtimes`), unioned with
   the static `scansSourceTree`, which stands alone when no artifact is readable), and every `session-hook*` suite when `ccd/ccd`,
-  `ccd/session-hook.sh` or `shared/api.ts` changed (`.github/ci/fast-plan.mjs`, the `fast-plan` job), packed by measured duration behind the
+  `ccd/session-hook.sh` or `shared/api.ts` changed, and every server test that imports a package's `manualText` helper
+  when the manual (`docs/manual/README.md`) changed, since a test reads it as text and no import relates it (`manualReaders`) (`.github/ci/fast-plan.mjs`, the `fast-plan` job), packed by measured duration behind the
   required summary `test (server)`; and the agent and pwa TESTS only when the change can reach them
   (`.github/ci/reach.mjs`: a package skips only when every changed file is under a directory it never reads, so `agent`
   skips for `pwa/` and `ui/` only, `pwa` for `agent/`, `server/`, `ccd/` and `deploy/` only). The browser suite,
@@ -351,7 +373,9 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   of them infrastructure: `reach.mjs` `docsOnly`; a root `.md` is not one; D-7868, the operator's direction of
   2026-11-03) runs only what can see it: in the queue, the server tests a pull request runs for it (the fast plan, from
   the queue's base), no node floor or agent tests, and the pwa suite whole; on a pull request without `full-ci`, no
-  agent tests, pwa typecheck, pwa build or Storybook. Every skip is by step, so the required checks still report. **A docs-only
+  agent tests, pwa typecheck, pwa build or Storybook. The one exception is the manual, `docs/manual/README.md`: an agent
+  test reads it (`reach.mjs` `READS.agent`), so a docs-only change to it runs the agent tests, on a pull request and, by
+  `queueScope`, whole in the queue. Every skip is by step, so the required checks still report. **A docs-only
   follow-up push** (D-8396, the operator's approval of 2026-11-12) runs none of the heavy pull-request jobs: when every
   file changed since the PR's newest head with a passing `ci.yml` run (an ancestor of this head) is `docs/**` or a root
   `*.md` (`.github/ci/docs-followup.mjs` `FOLLOWUP_DOCS_PATTERNS`, the one list; wider than `docsOnly` because the head
@@ -405,12 +429,12 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   **health gate** fails (its unit not up or not staying up, or — on a `server`/`both` box — `/health` not answering
   the staged `version`, within `CCRC_UPDATE_HEALTH_S`) restores the previous build itself and exits **4** —
   `~/.ccrc/update.json`, every run's phase report, names the restore arm — and `rollout` STOPS on 4. One update per
-  box at a time (`~/.ccrc/update.lock`); `ccrc rollback` is the typed way back. None of `ccrc update`, `rollback` or `rollout` is a session's: the classifier's forbidden row, the hook's child deny and the child
+  box at a time (`~/.ccrc/update.lock`); `ccrc rollback` is the typed way back. None of `ccrc update`, `rollback` or `rollout` is a session's, under either name (`overlord update`, `overlord rollback`, `overlord rollout`): the classifier's forbidden row, the hook's child deny and the child
   deny file name all three heads, and `--below-cap` (the capability floor's override) refuses inside a Claude Code session
   (`CLAUDECODE` set) — both accident guards, which `env -u`, a script file or another interpreter runs past. A box's tree is the symlink
   `~/ccrc -> ~/ccrc-versions/<tag>` (a real `~/ccrc` is migrated once and kept as `~/ccrc.migrating` until a gate
   passes), so a rollback to a kept version — and the gate-failure restore's arm 1 — is a flip with no download, and
-  `ccrc versions` lists and prunes the kept trees. A `server`/`both` Linux box's `ccrc-update-watchdog.timer`
+  `overlord versions` lists and prunes the kept trees. A `server`/`both` Linux box's `ccrc-update-watchdog.timer`
   re-measures a self-update that died with its updater and rolls back ONLY a box that fails its health probe —
   a converged or healthy box has its stale report closed or left for the next tick, never reverted. Any single box is `ccrc update`; a converged box (stamp, staged sha and `~/.ccrc/installed` agreeing) is
   left alone — `--force` reinstalls there too. **The first move onto the release lane is by hand, once per box (D-3106):**
@@ -420,7 +444,7 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   `rollout`. **What is
   running where:** `ccrc version` (with its `install:` line — which also says `unsigned` when the tree was placed
   without a verified bundle), `ccrc update --check`, `/health`'s `version`, the PWA's
-  `BuildLine`, and doctor's `skills` check (every home vs the shipped tree; `ccrc doctor --fix` cures it, D-3113).
+  `BuildLine`, and doctor's `skills` check (every home vs the shipped tree; `overlord doctor --fix` cures it, D-3113).
   The control plane's per-node inventory — every node's measured stamp, install state, provenance, caps and
   resolved desired tag, re-measured every minute — is read at `GET /api/updates` (session-gated), and
   `/api/fleet/health`'s `build` word is decided from it (the `builds` pair was retired in wave 33). The PWA's one tap (`POST /api/updates/apply` or
@@ -552,7 +576,7 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   interface over `CoordStore` is explicitly rejected). It is a server-side RE-MEASUREMENT of ccd's flat files
   (registry, hold, `.prhistory`), which stay ground truth; a lost coord.db re-measures those from them, but
   what it adds on top — the landing line, mail, claims, asks, central pool edges, update intents, the stall-watch
-  settings choice, the collector switch — is gone without the snapshot every `ccrc update` (and `ccrc backup`) takes into
+  settings choice, the collector switch — is gone without the snapshot every `ccrc update` (and `overlord backup`) takes into
   `~/ccrc-backups/<ts>/` (`pool-edges.log` is never replayed). The landing line has an authority-recovery exception:
   `~/.ccrc/landing.log` restores no-run creation evidence, order edges, `fixesMain` and setter attribution before
   service starts. Since landing order wave 5j it also restores the operator's pause of a project's line and the operator's
@@ -586,15 +610,15 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   `ws-add --base` (a child workspace's start point) is a workspace-lifecycle flag too and not covered by it: the
   server composes it, behind `ws-add-base-v1`, but nothing refuses a top-level session that runs it itself.
   `keep-awake` acts on one session's sleep markers, not on coordination state, so the rule does not cover it either.
-- **A dispatched child never runs `ccd ws-add`, in any form** (D-8978). This is a child-only rule, not a SAFETY verb:
+- **A dispatched child never runs `ccd ws-add` or `ovd ws-add`, in any form** (D-8978). This is a child-only rule, not a SAFETY verb:
   the operator, a top-level session and the server's dispatch (an agent exec through `CcdArgv`, which no hook sees)
   still run it. A workspace a worker makes itself belongs to no run, so the console lists it under "Not in a
   programme" and its coordinator never sees it; a child that needs another tree asks its coordinator. The child deny
   file (`childDenyRules`, `shared/api.ts`) and the hook's `CCD_WSADD_RE` refuse it, as an accident guard (D-8979),
   and they cannot tell a fixture `HOME` from the live one, so a child's `HOME=<fixture> ./ccd/ccd ws-add` is refused
   too: a worker exercises `ws-add` through the test harness (`makeCcdHarness`), whose calls no hook sees.
-- **No session runs `ccd kit-run` or `ccrc run`** (Kit W3 PR B): the person's hand run with the plain role's kit, from
-  their own terminal. Both refuse inside a Claude Code session (`CLAUDECODE` set), `ccrc run` also without a terminal
+- **No session runs `ccd kit-run` or `ccrc run`, nor `ovd kit-run` or `overlord run`** (Kit W3 PR B): the person's hand run with the plain role's kit, from
+  their own terminal. Each refuses inside a Claude Code session (`CLAUDECODE` set), `ccrc run` and `overlord run` also without a terminal
   and inside a `cc-*` pane (`_ccrc_operator_only`): speed bumps, not walls. A dispatched child is also refused `ccd
   kit-run` by its deny file (`CHILD_SCOPE_DENY_CCD_VERBS`, `shared/api.ts`) and the hook's `CCD_KITRUN_RE`, with the
   same cannot-tell-a-fixture-`HOME` limit as `ws-add`; the tests stub the launcher (`ccd-kit-run.test.ts`).
@@ -627,7 +651,7 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   for the census, attribution- then ownership-checked the same way, and in the EXEMPT table) and the remaining-work door
   `POST /api/coord/programmes/:slug/remaining` (Overlord W2; its handler is in `server/src/coord/programmeRemainingRoute.ts`,
   a lane source of its own, checked the same way and in the EXEMPT table) and the flow outcome door
-  `POST /api/coord/programmes/:slug/flow-outcome` (Flows wave 3b, shadow only; an attested gate's evidence since 4a; its handler is in `server/src/flows/outcomeRoute.ts`,
+  `POST /api/coord/programmes/:slug/flow-outcome` (Flows wave 3b; an attested gate's evidence since 4a; since Kit wave 15 it mails an instruction or skill step's prompt once, through the system-mail writer, while the `flows-engine` Shadow lanes row is Live, and writes no run; its handler is in `server/src/flows/outcomeRoute.ts`,
   a lane source of its own, checked the same way and in the EXEMPT table) and the coordinator's request doors
   `POST /api/requests/:id/ack`, `POST /api/requests/:id/decline`, `POST /api/requests/:id/blocked` and
   `POST /api/requests/:id/failed` (Overlord W2; their handlers are in `server/src/coord/requestRoutes.ts`, a lane source of
@@ -649,7 +673,14 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   ceiling counts every attributed served line; its handler is in `server/src/coord/overlordSequenceRoutes.ts`, a lane source of its own for the
   census). So does the Overlord's board, `GET /api/overlord/board` (Overlord W1 PR B2: one composed read of the fleet, ids, counts and
   marked one-liners, its row not fenced, so its read ceiling counts every attributed served line; its handler is in
-  `server/src/coord/overlordBoardRoutes.ts`, a lane source of its own for the census). The dual-credential reads, including `GET /api/feed`,
+  `server/src/coord/overlordBoardRoutes.ts`, a lane source of its own for the census). So do the Overlord's reader doors,
+  `POST /api/overlord/docs`, `GET /api/overlord/items/:id`, `GET /api/overlord/programmes/:slug/story`, `GET /api/overlord/landing`
+  and `GET /api/overlord/feed` (Overlord W2r PR 1, C94: views over readers the console already reads, committed documents only,
+  their rows not fenced, so each door's read ceiling counts every attributed served line; their handlers are in
+  `server/src/coord/overlordReaderRoutes.ts`, a lane source of its own for the census). So do the name pool's two doors,
+  `GET /api/overlord/name-pool/:askId` and `POST /api/overlord/name-pool` (delegated rulings PR 13: the read of one open ask, its
+  character, theme line and every name the pool has held, and the batch of names that answers it with counts only; both rows
+  fenced; their handlers are in `server/src/coord/overlordNamePoolRoutes.ts`, a lane source of its own for the census). The dual-credential reads, including `GET /api/feed`,
   the programme goals read `GET /api/programmes/:slug/goals` (D-8126: a coordinator reads the pin, its definition of done and
   the open items cookieless through `ccrc-api`, the console with a session), the landing line's read `GET /api/landing`
   (landing order wave 5j, D-9048: a coordinator reads it cookieless through `ccrc-api landing show`, the console with a session),
@@ -709,7 +740,10 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   Abandon run and Keep the run on an end-request item: body-less, the act running the abandon arm inside the coordination hold as
   the operator and closing its item, the decline mailing the asker; on a programme end proposal, programme lifecycle W2, the act
   confirms the end behind the step-up and the decline keeps the programme open, working while sign-in is dark and recording
-  `flag-off`, and the dismiss refuses it; a refused close's act that also ends the programme takes the step-up), `POST /api/calls/:id/seen` (D-8126: the operator's Seen on a big call a coordinator made in their name), `PUT /api/items/:id/secret` (plan PL6), and
+  `flag-off`, and the dismiss refuses it; a refused close's act that also ends the programme takes the step-up; on a switch item, overlord wave 311, the act sets
+  the Shadow lanes row the item names through that door's own decision and answers its refusals alike, behind the account
+  gate with no step-up, so it refuses while sign-in is dark; the decline ("Not now") closes it and sets nothing, working while
+  sign-in is dark as the Keep does, and a tick never closes it), `POST /api/calls/:id/seen` (D-8126: the operator's Seen on a big call a coordinator made in their name), `PUT /api/items/:id/secret` (plan PL6), and
   `GET /api/programmes/:slug/secrets` and `DELETE /api/programmes/:slug/secrets/:slot` (the PL6 follow-up), `GET /api/portfolio`
   and `POST /api/portfolio/rank` (Overlord W1: the operator's portfolio read and the rank door, which works while sign-in is dark
   and records `flag-off` then; Overlord W2 overlaps B: the read also answers the standing programme pairs and their firing rate),
@@ -752,21 +786,23 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   takes the step-up. Confirm the restore (authority journal C), `GET /api/overlord/restore` (the guard's state) and
   `POST /api/overlord/restore/confirm` (behind the step-up), consults no box token either and is session-gated when armed, and
   refuses `auth-off` dark. `POST /api/overlord/witness` (the console's authority witness exchange) consults no box token and
-  is session-gated when armed with no step-up; it refuses `auth-off` dark. The operator's reads of the chat, `GET /api/overlord/chat` (the thread) and `GET /api/overlord/chat/earlier` (an
+  is session-gated when armed with no step-up; it refuses `auth-off` dark. `POST /api/overlord/auto-start` (the start
+  consent, §3.2.1 of the Overlord design: on behind the step-up, off and Try again with none) consults no box token either,
+  is session-gated when armed, and refuses `auth-off` while sign-in is dark. The operator's reads of the chat, `GET /api/overlord/chat` (the thread) and `GET /api/overlord/chat/earlier` (an
   earlier generation's page; Overlord W1 chat), behind the account gate, consult no box token either and are session-gated when armed;
   each refuses `auth-off` dark, before any read. These doors all register from `server/src/coord/overlordRoutes.ts`
   and the census keeps their names in a hand-kept `OVERLORD_OPERATOR_DOORS`, checked against that file in both directions. The operator's decision-model doors (Overlord W2, decision model B), `GET /api/decision-model`, `POST /api/decision-model/rows/:id/arm`, `POST /api/decision-model/rows/:id/off`, `POST /api/decision-model/rows/:id/ceiling`, and `PUT` and `DELETE /api/decision-model/key`, consult no box token either and are session-gated when armed: the five writes refuse `auth-off` while sign-in is dark and ask the account gate's step-up for a widening only (arming and setting a key always; switching an armed gate off and raising a ceiling; never a narrowing, so an emergency off is one tap), and the read never answers any part of the key; they register from `server/src/coord/decisionModelRoutes.ts`, which the census reads as a lane source of its own and checks against a hand-kept `DECISION_MODEL_DOORS` in both directions. The operator's label card doors (Overlord W2, the label queue), `GET /api/labels` and `POST /api/labels/:id`, consult no box token either and are session-gated when armed: both ask the account gate with no step-up, so both refuse `auth-off` while sign-in is dark, and a label records the gate's actor; they register from `server/src/coord/labelCardRoutes.ts`, which the census reads as a lane source of its own and checks against a hand-kept `LABEL_DOORS` in both directions. The Overlord's Seen door, `POST /api/acts/:id/seen` (Overlord W2 act reads: the operator's Seen on an act, behind the account gate with no step-up, so it refuses while sign-in is dark), consults no box token either and is session-gated when armed; it registers from `server/src/coord/overlordActRoutes.ts`, beside the act read, which the census reads as a lane source of its own and checks against a hand-kept `ACT_DOORS` in both directions. The Models sheet's write door, `POST /api/models/:lane` (Revert of a class only, behind a fresh read that the fleet box ends a revert's hold by itself; the answer re-read, never inferred), consults no box token either and is session-gated when armed, its audit line naming the device; it registers from `server/src/laneModelsRoutes.ts` (the read beside it, `GET /api/models/:lane`, is in `server.ts`), which the census reads as a lane source of its own and checks against a hand-kept `MODELS_DOORS` in both directions. The approval census's read, `GET /api/approvals/census` (approvals PR 1: counts by path, state, class, thread, deny currency, programme and authority, M38 and the redacted rows, never an input), consults no box token either and is session-gated when armed; it registers from `server/src/coord/approvalCensusRoutes.ts`, which the census reads as a lane source of its own and checks against a hand-kept `APPROVAL_CENSUS_DOORS` in both directions. The door of the one-time pass over the delegation broker's unmeasured records (session helpers S2, D-8874), `GET /api/coord/delegation-backfill` (the dry run, which writes nothing) and `POST /api/coord/delegation-backfill` (the pass, which carries the dry run's count and refuses `count-changed` on any other, or its undo), consults no box token either and is session-gated when armed: the pass refuses `sign-in-unarmed` while sign-in is dark or the caller holds no session; it registers from `server/src/coord/delegationBackfillRoutes.ts`, which the census reads as a lane source of its own and checks against a hand-kept `DELEGATION_BACKFILL_DOORS` in both directions. The replay quiz's
 rule door (Overlord W1a quiz record), `POST /api/continuity/quiz-runs/:id/rule` (the operator's Confirm or Discard of a recorded
 run on the Shadow lanes card, behind the account gate's step-up, so it refuses while sign-in is dark), consults no box token
 either and is session-gated when armed; its record door, `POST /api/continuity/quiz-runs`, is a box-token lane whose caller is
-the operator's own shell on the fleet box (`ccrc quiz-record`, through `ccrc-api`), and it records a run as pending only. The
+the operator's own shell on the fleet box (`overlord quiz-record`, through `ccrc-api`), and it records a run as pending only. The
 weekly unattended run (`ccd-quiz-weekly.timer`, `deploy/history-quiz-unattended.mjs`) adds three box-token lanes beside it:
 `POST /api/continuity/quiz-runs/:id/confirm` (`ccrc quiz-record --confirm`: the server confirms the recorded run, through the one
 ruler, when the single-use key its unattended record was answered and the sha its report printed both match, and refuses, leaving
 it pending, otherwise), `POST /api/continuity/quiz-status` (each tick's word and trace, which the Shadow lanes card shows and which
 mails the coordinator once per week and stop word) and `POST /api/continuity/quiz-baseline/live` (the programme coordinator's Live
 on a W1a lane once a confirmed baseline exists, attributed and ownership-checked). The record, confirm and status rows of
-`ccrc-api` are the timer's, never a session's: the session hook's quiz arm refuses them, and `ccrc quiz-record` (its script too),
+`ccrc-api` (or `overlord-api`) are the timer's, never a session's: the session hook's quiz arm refuses them, and `ccrc quiz-record` or `overlord quiz-record` (its script too),
 on every session, an accident guard as the account arm is (a script file, `bash -c` with an assembled string or another
 interpreter runs past it); `quiz live` stays open. The operator's
 `POST /api/continuity/quiz-runs/:id/withdraw` (a wrong baseline undone, behind the account gate without a step-up, so it refuses
@@ -779,20 +815,37 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   Kit's reads, `GET /api/kit`, `GET /api/kit/drift` and `GET /api/kit/seed`, are session-gated when armed. Its writes,
   `POST /api/kit/seed`, `PUT /api/kit/layers/:scope/:key` and `PUT /api/kit/sources/:name`, ask the account gate,
   with step-up for applying the seed or widening a layer or source trust. None consults the box token. The hand run's kit
-  read, `GET /api/kit/route` (Kit W3 PR B), is the one kit door that does: its one caller is `ccrc run`, the operator's own
+  read, `GET /api/kit/route` (Kit W3 PR B), is the one kit door that does: its one caller is `overlord run`, the operator's own
   shell on the fleet box through `ccrc-api`, so it checks the box token in its own `onRequest` and sits in `auth/gate.ts`'s
   EXEMPT table; it writes nothing. All seven register from `server/src/kit/routes.ts`, which the census checks against
   `KIT_DOOR_KEYS` in both directions, outside the coordination-write counts.
+  The console sign-in doors for remote OAuth MCP services (Kit W5), `GET /api/kit/services`,
+  `POST /api/kit/services/:service/sign-in`, `GET /api/kit/oauth/callback`, `POST /api/kit/services/:service/sign-in/code`,
+  `POST /api/kit/services/:service/check` and `POST /api/kit/services/:service/sign-out`, are session-gated when armed and
+  consult no box token. Each asks the account gate, the sign-in with a step-up and the others without one, so every door
+  refuses `auth-off` while sign-in is dark; the callback's flow must be the same console session's, and it answers a 303 to
+  the Kit page with a word, never its query, a refusal of its account gate included (`signin=auth-off`). None is EXEMPT. They register from `server/src/kit/oauthRoutes.ts`, which the
+  census checks against a hand-kept `KIT_OAUTH_DOORS` in both directions, outside the coordination-write counts.
+  The credential gateway's two doors (Kit W4), `POST /api/gateway/tools` and `POST /api/gateway/call`, are box-token
+  machine lanes: a launch's MCP gateway calls them through `ccrc-api` with the box token and its launch credential, each
+  checks the token in its own `onRequest` before any body is read, and both sit in `auth/gate.ts`'s EXEMPT table. A
+  call is decided by one verdict (attribution, the credential against the digest ccd recorded, the kit, a hand launch's
+  writes refused `hand-write-refused`, the lane, a budget) and a live pass answers through the Linear proxy's own entry,
+  which keeps the key, the policy point and the journal; the `kit-gateway` Shadow lanes row keeps it recording only.
+  They register from `server/src/kit/gatewayRoutes.ts`, which the census reads as a lane source of its own and counts
+  among the box-token lanes.
   The Flows doors (flows design 2026-11-19 §8), the operator's flow definitions, `GET /api/flows`, `GET /api/flows/:id`,
   `GET /api/flows/:id/versions/:version`, `POST /api/flows`, `PUT /api/flows/:id/draft`, `POST /api/flows/:id/publish`
   and `DELETE /api/flows/:id`, wave 2's `PUT /api/flows/default` (the flow new programmes pin), and wave 3a's
   `GET /api/flows/:id/programmes` (the programmes on a flow and where each one is, derived from their runs on the read and
   masked by the one answer hook), are session-gated when
-  armed and consult no box token: a session never writes a flow. They ask no account gate yet, so the five writes also work
-  while sign-in is dark. All nine register from
+  armed and consult no box token: a session never writes a flow. The four reads ask no account gate, but each of the five
+  writes asks it first (Kit wave 15), so every write refuses `auth-off` while sign-in is dark and `unauthenticated` without
+  a session. Publish and setting the default to a flow take the step-up, Publish by the Kit ledger's carried constraint and the
+  default by D-9305; a new flow, a draft, a delete and clearing the default take none. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
-  Comments on a document section (native Docs reader SC1 to SC3, spec 2026-11-30 §7, §8, §10) have two sets of doors.
+  Comments on a document section (native Docs reader SC1 to SC3, spec 2026-11-30 §6 to §10) have two sets of doors.
   The coordinator's three, `GET /api/programmes/:slug/doc-comments`, `POST /api/doc-comments/:id/read` and
   `POST /api/doc-comments/:id/answer`, are box-token lanes: each checks the box token first, then the caller's `byId` and
   `byUuid` against the registry, then `claimsProgramme` on the comment's programme, and a comment that is missing, another
@@ -807,6 +860,17 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   `DOC_COMMENT_READER_DOORS`, checked against that file in both directions, and they join neither `SESSION_ONLY` nor the
   lane totals. A comment's words reach a coordinator only inside the fenced envelope of the read door, and never a log line,
   a feed row, a notice or a push.
+  Pages that remember (Docs interactive pages, M1, spec 2026-12-04 §6.2) have eight doors, `GET /api/docs-page-memory`,
+  `GET /api/docs-page-memory/folder`, `PUT /api/docs-page-memory`, `PUT /api/docs-page-memory/folder`,
+  `GET /api/docs-page-memory/revision`, `GET /api/docs-page-memory/folder/revision`, `GET /api/docs-page-memory/list` and
+  `POST /api/docs-page-memory/clear`. They are session-gated by the dark-allowed form the rank door uses and consult no
+  box token: while sign-in is dark the five project doors answer, and a save records `flag-off`, and the three folder twins refuse
+  `auth-off`. They register inside the docs plugin's scope, so the docs request and response policies apply to all eight,
+  dark included: a navigation, a request from another site and a request without the docs marker are refused
+  `foreign-request`. They register from `server/src/coord/pageMemoryRoutes.ts`, whose names the census keeps in a
+  hand-kept `PAGE_MEMORY_DOORS`, checked against that file in both directions; the docs-route case admits that file for
+  that path prefix only; and they join neither `SESSION_ONLY` nor the lane totals. A page's values never reach a log
+  line, a feed row, a notice or a push.
   Don't assume — read the guards.
 - **The dispatch cap counts ACTIVE runs** (`ACTIVE_RUN_STATES` in `shared/api.ts`: `dispatched`, `working`,
   `unknown`) — a run at `awaiting-review`/`merging`/`closing`/`planned` holds no slot, and `advance -> working`
@@ -856,7 +920,7 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   hand only. `coordinator-paused` does: Build 4's whitelisted `ccd coord-pause --state on|off`, driven by
   `POST /api/coord/pause`, both raises and lowers it, so it is reachable from a phone — `routes.ts` calls the
   boundary what it now is, "convention with a speed bump".
-- **The worker has a skill too** (`ccd/worker-skill/SKILL.md`, `ccrc-worker`, twenty clauses pinned by
+- **The worker has a skill too** (`ccd/worker-skill/SKILL.md`, `ccrc-worker`, twenty-one clauses pinned by
   `server/test/worker-skill.test.ts`; it ships no `references/` and points at the coordinator's).
   `WORKER_KICKOFF_PREFIX` (`server/src/coord/dispatch.ts`) prefixes EVERY brief mail with the sentence that
   invokes it, so a wave brief carries WAVE SPECIFICS — plan path, task range, interfaces, deviations — never the
@@ -868,7 +932,7 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   tip in its OWN worktree and mails one report; the coordinator rules. `REVIEWER_KICKOFF_PREFIX` prefixes its
   brief exactly as the worker's does. A skill reaches a home through `ccrc update`'s install spine (`_inst_skills`,
   every rostered home) — never assume a server-only deploy carried it; doctor's `skills` check measures every home
-  against the shipped tree, and `ccrc doctor --fix` cures it from the same tree.
+  against the shipped tree, and `overlord doctor --fix` cures it from the same tree.
 - **So does the Overlord** (`ccd/overlord-skill/SKILL.md`, `ccrc-overlord`, twenty-two clauses pinned by
   `server/test/overlord-skill.test.ts`). It goes in no home: it is staged at `~/.cc-sessions/overlord-skill`, only the
   `overlord` launch profile loads it, and it acts only while the server advertises `overlord-v1`.

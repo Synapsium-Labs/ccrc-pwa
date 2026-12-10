@@ -147,6 +147,10 @@ async function rig(opts: { serial?: 'real' | 'off'; lanes?: 'live' | 'unset'; li
   const coord = new CoordStore(db);
   // The lanes a start needs are live unless a case says otherwise (overlord-v1's guard, call 1887).
   if (opts.lanes !== 'unset') for (const lane of DESIGNATE_LANES) coord.setLaneArm(lane, 'live', 1);
+  // The start consent stands off, so Retire's consent step (auto-start PR 1) writes nothing and these cases read the designation's
+  // own answer; Retire over every consent state is `overlord-consent-retire.test.ts`'s.
+  db.prepare("INSERT INTO overlord_consent (id, state, opKey, model, accountPools, lanes, actor, actorKind, actorIssuer, actorStrength, updatedAt) "
+    + "VALUES (1, 'off', 'op-seed', 'opus', '{\"pools\":[],\"untagged\":false}', '[]', 'device:device-a', 'operator', 'account-gate', 'operator', 1)").run();
   const gate = fakeGate(); const body = new FakeBody(); const journal = fakeJournal(); const host = new FakeHost();
   const time = fakeTime();
   const facts = { ccdWords: [...DESIGNATE_CCD_WORDS] as string[] | null, builds: 'agreed' as 'agreed' | 'skewed' | 'unknown', authority: { kind: 'coherent' } as AuthorityState };
@@ -802,6 +806,9 @@ describe('a foreign keep-awake marker', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.why).toContain('no-hibernate, overlord-x.no-roll');
     expect(rows[0]!.title).toContain(res.json().sessionId);
+    // The ask list (overlord wave 320, D-9315): an item with no action names its class; removing someone else's marker is O6.
+    expect((r.db.prepare('SELECT operatorClass FROM operator_items').all() as { operatorClass: string | null }[]).map((x) => x.operatorClass))
+      .toEqual(['O6']);
     expect(r.body.count('stop')).toBe(0);
   });
 
@@ -815,11 +822,13 @@ describe('a foreign keep-awake marker', () => {
 // ── the read ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('GET /api/overlord/designation', () => {
-  it('with no row answers { ok: true, designation: null }', async () => {
+  it('with no row answers { ok: true, designation: null } and the consent beside it (auto-start PR 4, D-9424)', async () => {
     const r = await rig();
     const res = await get(r);
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ok: true, designation: null });
+    const body = res.json() as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(['consent', 'designation', 'ok']);
+    expect(body).toMatchObject({ ok: true, designation: null });
   });
 
   it('answers the view, the list and the counted accounts under the row\'s set and class, and unknown-pool warnings', async () => {
@@ -931,19 +940,23 @@ describe('the lane guard on Start (overlord-v1, call 1887)', () => {
   it('CENSUS: the store\'s lane reader is called by the lane helper alone, which the start facts and Restart call, and no one else', () => {
     const ROUTES = path.resolve(import.meta.dirname, '../src/coord/overlordRoutes.ts');
     const named = (n: string) => (c: { name: string | null }): boolean => c.name !== null && (c.name === n || c.name.endsWith(`.${n}`));
+    // The lane helper and the start facts moved to `overlordStartSteps.ts` (auto-start PR 2, Task 2); the census reads both files.
+    const STEPS = path.resolve(import.meta.dirname, '../src/coord/overlordStartSteps.ts');
     const all = callsIn(symbolOf(ROUTES, 'registerOverlordRoutes'));
-    const lines = (s: string, n: string) => callsIn(symbolOf(ROUTES, s)).filter(named(n)).map((c) => c.line);
-    // The reader: once, inside `laneViewOf`.
-    expect(all.filter(named('laneArmSetting')).map((c) => c.line)).toEqual(lines('registerOverlordRoutes.laneViewOf', 'laneArmSetting'));
-    expect(all.filter(named('laneArmSetting'))).toHaveLength(1);
+    const lines = (s: string, n: string) => callsIn(symbolOf(STEPS, s)).filter(named(n)).map((c) => c.line);
+    // The reader: once, inside `laneViewOf`, and in no other function of either file.
+    expect(all.filter(named('laneArmSetting'))).toHaveLength(0);
+    for (const s of ['startFactsOf', 'createBody', 'raiseForeignMarker', 'logUnreadLanes', 'drainOwedStops', 'readAccountFacts']) {
+      expect(callsIn(symbolOf(STEPS, s)).filter(named('laneArmSetting')), s).toHaveLength(0);
+    }
+    expect(lines('laneViewOf', 'laneArmSetting')).toHaveLength(1);
     // The helper: the exact set of callers (call 1941), the start facts once and Restart's handler (an arrow inside its
     // `app.post` registration, read by that call's span) once.
     const restartRoute = all.filter((c) => c.callee === 'app.post' && (c.args[0]?.text ?? '').replace(/['"`]/g, '') === '/api/overlord/restart');
     expect(restartRoute).toHaveLength(1);
     const inRestart = all.filter(named('laneViewOf')).filter((c) => c.start > restartRoute[0]!.start && c.end <= restartRoute[0]!.end);
-    expect(all.filter(named('laneViewOf')).map((c) => c.line).sort((a, b) => a - b))
-      .toEqual([...lines('registerOverlordRoutes.startFactsOf', 'laneViewOf'), ...inRestart.map((c) => c.line)].sort((a, b) => a - b));
-    expect([lines('registerOverlordRoutes.startFactsOf', 'laneViewOf').length, inRestart.length]).toEqual([1, 1]);
+    expect(all.filter(named('laneViewOf'))).toHaveLength(1);
+    expect([lines('startFactsOf', 'laneViewOf').length, inRestart.length]).toEqual([1, 1]);
     // The start facts: Start and Rebind, once each.
     const askers = ['registerOverlordRoutes.designate', 'registerOverlordRoutes.rebind']
       .map((s) => callsIn(symbolOf(ROUTES, s)).filter(named('startFactsOf')).length);

@@ -15,17 +15,20 @@
 // the L1 deciders (`homePlace.ts`). A late answer of an earlier call never overwrites a later one (`seq`).
 import { useMemo } from 'react';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
+import type { ConsentAnswer } from '../../../shared/overlord-consent';
 import type { DesignationView } from '../../../shared/overlord-designation';
 import type { LadderWire } from '../../../shared/overlord-ladder';
 import type { ReadinessWire } from '../../../shared/overlord-readiness';
 import { api, ApiError, ApiTimeout } from '../lib/api';
 import { onPageVisible } from '../lib/pageClock';
 import {
-  capReadOf, designationStateOf, homePlace, homeSettled, overlordShown, rungReadOf,
-  type DesignationState, type HomeAnswer, type RungRead,
+  capReadOf, consentHomeOf, designationStateOf, homePlace, homeSettled, overlordShown, rungReadOf,
+  type ConsentHome, type DesignationState, type HomeAnswer, type RungRead,
 } from '../overlord/homePlace';
+import { refusalWordOf } from '../overlord/placeWords';
 import { nextReadState, readFailed, type ReadOutcome } from '../overlord/readOutcome';
 import type { ReadState } from '../overlord/readState';
+import type { ConsentRefusal } from '../overlord/startLine';
 
 /** How often a visible page re-reads the designation and the ladder. */
 export const OVERLORD_POLL_MS = 60_000;
@@ -34,7 +37,7 @@ type Absent = { readonly absent: true };
 /** The three calls, injectable for tests; the default is `lib/api.ts`'s. */
 export interface OverlordReads {
   caps(): Promise<{ readonly caps?: readonly string[] }>;
-  designation(): Promise<{ readonly designation: DesignationView | null } | Absent>;
+  designation(): Promise<{ readonly designation: DesignationView | null; readonly consent?: ConsentAnswer } | Absent>;
   ladder(): Promise<LadderWire | Absent>;
   readiness(): Promise<ReadinessWire | Absent>;
 }
@@ -47,6 +50,12 @@ export interface OverlordStoreDeps {
 export interface OverlordState {
   readonly caps: ReadState<readonly string[]>;
   readonly designation: ReadState<DesignationView | null>;
+  /** The start consent from the designation read's answer (auto-start PR 4). Undefined is "not served": an older server, an
+   *  `absent` 404, or no answer yet. A failed read keeps the last value, as `designation` keeps its own. */
+  readonly consent: ConsentAnswer | undefined;
+  /** Why the newest designation read served no consent, where the start line can speak to it: `auth-off` while the account
+   *  gate refuses the read (sign-in dark), else null (`ConsentRefusal`, D-9441). Apart from `consent`, never folded into it. */
+  readonly consentRefused: ConsentRefusal;
   readonly ladder: ReadState<LadderWire>;
   /** The readiness word (home B): its 503 `unavailable` is unmeasured, an older server's 404 `absent`. */
   readonly readiness: ReadState<ReadinessWire>;
@@ -95,24 +104,36 @@ export function createOverlordStore(deps: OverlordStoreDeps = {}): OverlordStore
     /** One call, its outcome folded into its state; a later call's answer wins over an earlier one's. */
     async function read<K extends 'caps' | 'designation' | 'ladder' | 'readiness'>(
       key: K, call: () => Promise<ReadOutcome<OverlordState[K] extends ReadState<infer T> ? T : never>>,
+      alongside?: () => Partial<OverlordState>,
     ): Promise<void> {
       const mine = ++seq[key];
       const outcome = await call().catch((err: unknown) => ({ kind: 'failed', error: failureWords(err) }) as const);
       if (mine !== seq[key]) return;
       // A stale read keeps its last answer, so `ladderSeq` moves only with an answer.
       const answeredSeq = key === 'ladder' && outcome.kind === 'value' ? { ladderSeq: mine } : {};
-      set({ [key]: nextReadState(get()[key] as ReadState<never>, outcome as ReadOutcome<never>, now()), ...answeredSeq } as Partial<OverlordState>);
+      // What rides on the same answer (the designation's consent) is set only once the answer is the newest one.
+      set({ [key]: nextReadState(get()[key] as ReadState<never>, outcome as ReadOutcome<never>, now()), ...answeredSeq, ...alongside?.() } as Partial<OverlordState>);
     }
     const shown = (): boolean => overlordShown(capReadOf(get().caps));
 
     const refresh = async (): Promise<void> => {
       if (!shown()) return;
+      // The consent rides on the designation's answer: an answer without it (an older server) or an `absent` 404 is "not served"
+      // (undefined); a failed or unreadable answer sets nothing, so the last value stands.
+      // A refusal `auth-off` (the account gate, sign-in dark) is kept apart, so the start line can draw the readiness read's own
+      // wait on sign-in (D-9441); any other outcome clears it.
+      let withConsent: Partial<OverlordState> = { consentRefused: null };
       await Promise.all([
         read('designation', async () => {
-          const body = await reads.designation();
-          if (isAbsent(body)) return { kind: 'absent' };
-          return 'designation' in body ? { kind: 'value', value: body.designation } : UNREADABLE;
-        }),
+          const body = await reads.designation().catch((err: unknown) => {
+            if (err instanceof ApiError && refusalWordOf(err.body) === 'auth-off') withConsent = { consentRefused: 'auth-off' };
+            throw err;
+          });
+          if (isAbsent(body)) { withConsent = { consent: undefined, consentRefused: null }; return { kind: 'absent' }; }
+          if (!('designation' in body)) return UNREADABLE;
+          withConsent = { consent: body.consent, consentRefused: null };
+          return { kind: 'value', value: body.designation };
+        }, () => withConsent),
         read('ladder', async () => {
           const body = await reads.ladder();
           if (isAbsent(body)) return { kind: 'absent' };
@@ -134,6 +155,8 @@ export function createOverlordStore(deps: OverlordStoreDeps = {}): OverlordStore
     return {
       caps: { state: 'loading' },
       designation: { state: 'loading' },
+      consent: undefined,
+      consentRefused: null,
       ladder: { state: 'loading' },
       readiness: { state: 'loading' },
       ladderSeq: 0,
@@ -197,18 +220,34 @@ export function useRungRead(): RungRead {
   return useMemo(() => rungReadOf(read), [read]);
 }
 
-/** Where the console's home is, from the three reads through `homePlace` alone. */
+/** The start consent as the designation read last answered it; undefined is "not served" (`ConsentAnswer`). */
+export function useConsent(): ConsentAnswer | undefined {
+  return useOverlordStore((s) => s.consent);
+}
+
+/** Why the newest designation read served no consent, where the start line can speak to it (`ConsentRefusal`, D-9441). */
+export function useConsentRefused(): ConsentRefusal {
+  return useOverlordStore((s) => s.consentRefused);
+}
+
+/** The consent as the home and the places read it (`consentHomeOf`). */
+export function useConsentHome(): ConsentHome {
+  return useOverlordStore((s) => consentHomeOf(s.consent));
+}
+
+/** Where the console's home is, from the reads through `homePlace` alone. */
 export function useHome(): HomeAnswer {
   const caps = useOverlordStore((s) => s.caps);
   const designation = useOverlordStore((s) => s.designation);
   const ladder = useOverlordStore((s) => s.ladder);
+  const consent = useConsentHome();
   return useMemo(
-    () => homePlace(capReadOf(caps), designationStateOf(designation), rungReadOf(ladder)),
-    [caps, designation, ladder],
+    () => homePlace(capReadOf(caps), designationStateOf(designation), rungReadOf(ladder), consent),
+    [caps, designation, ladder, consent],
   );
 }
 
 /** Whether no read the home depends on is still loading (`homeSettled`). */
 export function useHomeSettled(): boolean {
-  return useOverlordStore((s) => homeSettled(s.caps, s.designation, s.ladder));
+  return useOverlordStore((s) => homeSettled(s.caps, s.designation, s.ladder, consentHomeOf(s.consent)));
 }

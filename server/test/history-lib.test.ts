@@ -12,6 +12,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
+import { MANUAL_PATH } from './manualText.js';
 import { f2Cases } from './fixtures/history/f2Cases.js';
 import {
   EXIT, REASONS, REFUSALS, WRITING_FORMS, STORE_DB_REL, HISTORY_ROOT_REL, STORE_DB_FILE, STORE_FILES, SWITCHES,
@@ -7534,7 +7535,7 @@ describe('the substring belt (W1-B2 Task 7A; spec §8.3 layer 4, §6.2; O59 lib 
       if (i % 7 === 0) text += `${historyCrypto.randomBytes(20).toString('hex')} `;
       if (i % 11 === 0) text += `${historyCrypto.randomBytes(24).toString('base64')} `;
     }
-    const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
+    const readme = readFileSync(join(REPO, MANUAL_PATH), 'utf8');
     for (const t of [text, readme]) {
       expect(libRedact.redactField(t, beltIdx(vals)) === libRedact.redactField(t, pairIdx(vals))).toBe(true);
       expect(libRedact.entryIndexText(t, beltIdx(vals)) === libRedact.entryIndexText(t, pairIdx(vals))).toBe(true);

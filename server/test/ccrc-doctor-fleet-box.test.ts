@@ -737,7 +737,7 @@ describe('ccrc doctor: pools', () => {
     expect(i, `no pools-stale line:\n${lines.join('\n')}`).toBeGreaterThan(-1);
     // The remedy is the verb, and the verb's `--clear` arm is existence-free
     // precisely so this remedy always works.
-    expect(lines[i + 1]).toContain('ccd project-pool --project quiet-basin --clear');
+    expect(lines[i + 1]).toContain('ovd project-pool --project quiet-basin --clear');   // the proved name: the fixture's `ovd` is ours
   });
 
   it('does NOT call a registry-only project stale', () => {
@@ -1172,7 +1172,7 @@ describe('ccrc doctor: pools', () => {
     const lines = runDoctor(home).stdout.split('\n');
     const i = lines.findIndex((l) => l.startsWith('WARN pools: ') && l.includes('pools-stale'));
     expect(i, `no pools-stale line:\n${lines.join('\n')}`).toBeGreaterThan(-1);
-    expect(lines[i + 1]).toContain('ccd project-pool --project quiet-basin --clear');
+    expect(lines[i + 1]).toContain('ovd project-pool --project quiet-basin --clear');
     expect(lines[i + 1]).not.toContain('curl');
     expect(lines[i + 1]).toMatch(/\b1 name/);
   });

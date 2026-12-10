@@ -5,7 +5,7 @@
 // added at the source is a compile error at the words; these tests run the real producers over a table of inputs typed the
 // same way, so a reason that table forgets is a compile error here too. Placeholders only.
 import { describe, expect, it } from 'vitest';
-import { DOC_IMAGE_REFUSED_SENTENCE, MOCKUP_REFUSAL_SENTENCE, mockupVerdictSentence } from '../src/docs/docsText';
+import { DOC_IMAGE_REFUSED_SENTENCE, MOCKUP_REFUSAL_SENTENCE, MOCKUP_TEXT, mockupVerdictSentence } from '../src/docs/docsText';
 import {
   MOCKUP_MAX_ATTRIBUTES, MOCKUP_MAX_DEPTH, MOCKUP_MAX_OPEN_FORMATTING, MOCKUP_MAX_TAGS,
 } from '../src/docs/mockup/policy';
@@ -68,5 +68,11 @@ describe('the planner\'s refusal reasons each read as a closed sentence, never t
   it('every reason has its own sentence', () => {
     const sentences = (Object.keys(REFERENCE_FOR) as MockupRefusedWhy[]).map((w) => mockupVerdictSentence({ v: 'refused', why: w }, false));
     expect(new Set(sentences).size).toBe(sentences.length);
+  });
+});
+
+describe('scripts can send (wave TW; interactive pages design T18)', () => {
+  it('the sentence under a frame whose scripts run is the ruled one, word for word', () => {
+    expect(MOCKUP_TEXT.scriptsCanSend).toBe('Its scripts can send what this page shows to a host they name.');
   });
 });

@@ -201,6 +201,18 @@ describe('POST /api/doc-comments: Figure 1, in order', () => {
     }
   });
 
+  it('a pin in the programmes section answers 400 section-no-comments before a pinned read (spec 2026-12-03 N16)', async () => {
+    const r = await rig();
+    const ledger = { ...committed, section: 'programs', path: 'programme-a.md' };
+    expect(await send(r, body({ pin: ledger }))).toEqual({ status: 400, body: { ok: false, error: 'section-no-comments' } });
+    expect(await send(r, body({ pin: { ...ledger, path: 'programme-a/note.html' } })))
+      .toEqual({ status: 400, body: { ok: false, error: 'section-no-comments' } });
+    // A malformed body stays bad-request, whatever its section.
+    expect((await send(r, body({ pin: ledger, text: 5 }))).body).toEqual({ ok: false, error: 'bad-request' });
+    expect(r.pinsRead).toEqual([]);
+    expect(stored(r)).toEqual({ rows: 0, mails: 0 });
+  });
+
   it('a dot segment in a pin answers 400 bad-request before a pinned read', async () => {
     const r = await rig();
     expect(await send(r, body({ pin: { ...committed, path: `notes/./${SPEC}` } })))

@@ -140,7 +140,12 @@ cx_upstream="${CCRC_UPSTREAM:-}"
 cx_upbin="$HOME/.local/bin/$cx_upstream"
 { [ -n "$cx_upstream" ] && [ -f "$cx_upbin" ] && [ -x "$cx_upbin" ]; } || _cx_refuse no-upstream "the roster's upstream Claude Code binary is not an executable file at $cx_upbin. Install Claude Code there, or correct the upstream account in ~/.ccrc/accounts.json and run 'ccrc install', then relaunch. Nothing was started."
 # The header's NODE IS CHECKED HERE says why, and why this PATH.
-command -v node >/dev/null 2>&1 || _cx_refuse no-node "node is not on this session's PATH ($PATH), and 'ccrc codex start' needs it: it runs models-op.mjs, lane.json's one writer. A session pane's PATH is its tmux server's, inherited from whatever started that server — for a supervised session the service manager, never a login shell. Put node's directory on that PATH, or install node into a directory it already lists, then relaunch. Nothing was started."
+# The box's Node (effortless install wave 5): the private Node the current tree names, else PATH's, by the one resolver
+# (`_pn_resolve`, ccd/lib/private-node.sh); a box placed before that library probes PATH's, as before.
+_pn_lib="${BASH_SOURCE[0]%/*}/lib/private-node.sh"; [ -f "$_pn_lib" ] || _pn_lib="$HOME/.local/libexec/ccrc/lib/private-node.sh"
+# shellcheck disable=SC1090  # the library is found at run time: beside this file, else the installed copy
+{ . "$_pn_lib" && _pn_resolve; } 2>/dev/null || : "${CCRC_NODE:=node}"
+command -v "$CCRC_NODE" >/dev/null 2>&1 || _cx_refuse no-node "node is not on this session's PATH ($PATH), and 'ccrc codex start' needs it: it runs models-op.mjs, lane.json's one writer. A session pane's PATH is its tmux server's, inherited from whatever started that server — for a supervised session the service manager, never a login shell. Put node's directory on that PATH, or install node into a directory it already lists, then relaunch. Nothing was started."
 
 # ── 3. the lane's tiers: adopted or started by ccrc, never by this file ────
 # ccrc's own refusal already names its remedy, so a failure adds no line

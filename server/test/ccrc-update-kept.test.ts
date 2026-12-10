@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, lstatSync, chmodSync, readdirSync, appendFileSync, renameSync, rmSync, symlinkSync, readlinkSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { scaled } from './timeScale.js';
+import { platformDeadline, scaled } from './timeScale.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
 import { assertNoRealTool } from './containedTools.js';
 import { itLinux } from './platformFixtures.js';
@@ -405,7 +405,9 @@ describe('ccrc update: restore arm 1 — a flip back to the kept previous versio
     expect(lastReport(home)['phase']).toBe('reverted');
     expect(String(lastReport(home)['detail'])).toMatch(/^arm2: restored v1\.0\.0; gate: /);
     expect(linkOf(home)).toBe(join(home, 'ccrc-versions', 'v1.0.0'));
-  }, scaled(60_000));
+    // A Darwin deadline (D-8398), measured: this case ran to its end in 63.6 s on the Mac (macos.yml run 47581060500),
+    // past its 60, and 42.8 s on Linux; it is two gates and a full arm-2 re-install, slow there and never a hang.
+  }, platformDeadline(60_000));
 
   it('arm 1 refuses BEFORE any flip, naming why, and falls to arm 2: no previous, an untagged or malformed one, a box not versioned, one already on a previous tag that is not kept complete (on one that is, arm 1 restores in place — the FULL case above), a previous with no kept or an incomplete kept version (the arm, sourced)', () => {
     const prev = (h: string, body: string): void => writeFileSync(join(h, '.ccrc', 'previous'), body);

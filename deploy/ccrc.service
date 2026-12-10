@@ -16,7 +16,9 @@ EnvironmentFile=-%h/.ccrc/ccrc.env
 # CCRC_RP_ID, …) override hand-set placeholders — and `-`-optional so a box
 # that never ran the verb still boots.
 EnvironmentFile=-%h/.ccrc/exposure.env
-ExecStart=/usr/bin/env node %h/ccrc/server/dist/server/src/index.js
+# The shim runs the private Node the current tree names (~/ccrc/.node), else `env node`, today's resolution, so a flip of
+# ~/ccrc changes the Node with the tree (effortless install wave 5; ccd/ccrc-node).
+ExecStart=%h/.local/libexec/ccrc/ccrc-node %h/ccrc/server/dist/server/src/index.js
 Restart=always
 RestartSec=3
 # No core dumps (accounts spec §13.2, G22; D-5513): this process holds secrets in

@@ -3,7 +3,7 @@
 Thanks for looking. A few things about this codebase are unusual enough that knowing them
 before you start will save you an afternoon.
 
-Read `README.md` for what Overlord is, `CLAUDE.md` for the operational rules that are not
+Read the manual, `docs/manual/README.md`, for what Overlord is and how it works, `CLAUDE.md` for the operational rules that are not
 obvious from the code, and `docs/superpowers/specs/` for why a subsystem has the shape it
 has — before changing it.
 
@@ -44,7 +44,7 @@ socket prints `ccrc-test: per-run temp dir refused (<code>)` and falls back to l
 
 Node floor is `>=22.16.0`, identical across all three engines, and pinned by a test. Below
 22.13 the server fails to boot (it imports `node:sqlite` unconditionally); below 22.16 that
-`node:sqlite` has no FTS5, which ccrc history needs. If that test goes red, raise the floor; never lower it.
+`node:sqlite` has no FTS5, which history search needs. If that test goes red, raise the floor; never lower it.
 
 ## How changes are expected to look
 

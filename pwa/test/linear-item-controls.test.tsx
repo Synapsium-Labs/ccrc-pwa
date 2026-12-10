@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LINEAR_PROJECTS_SETTINGS_PATH, type ItemAction } from '../../shared/ledgers';
 import { matchRoute } from '../src/lib/routes';
-import { linearOf } from '../src/ledgers/ItemActs';
+import { linearOf } from '../src/ledgers/linearItemPolicy';
 import type { MapCounts, MapEntry } from '../../shared/plan';
 import { MAP_CLASSES } from '../../shared/plan';
 import { api } from '../src/lib/api';
@@ -20,7 +20,7 @@ import { NOW, itemView } from './ledgersFixture';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const act = (action: ItemAction, over: Record<string, unknown> = {}) => itemView({ id: 41, action, ...over });
-const controls = (action: ItemAction, over: { enabled?: boolean; onActed?: () => void; state?: 'open' | 'closed' } = {}) => {
+const controls = (action: ItemAction, over: { enabled?: boolean; onActed?: () => void; state?: 'open' | 'closed' | 'done' } = {}) => {
   const { enabled, onActed, state } = over;
   return render(<LinearItemControls item={act(action, state === undefined ? {} : { state })} handWords={ITEM_DOOR_WORDS['hand-to-coordinator']} {...(enabled === undefined ? {} : { enabled })}
                                     {...(onActed === undefined ? {} : { onActed })} />);
@@ -60,6 +60,59 @@ describe('the hierarchy items\' controls', () => {
     expect(call).not.toHaveBeenCalled();
     click('Put the team back');
     await waitFor(() => expect(call).toHaveBeenCalledWith(41, { act: 'put-back' }));
+  });
+
+  it('a settled report with an applied migration shows Put back and not Done', async () => {
+    const call = sent();
+    render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' })} handWords="x" migrationState="applied" />);
+    expect(screen.queryByText(LINEAR_ITEM_TEXT.done)).toBeNull();
+    click('Put back');
+    click('Put the team back');
+    await waitFor(() => expect(call).toHaveBeenCalledWith(41, { act: 'put-back' }));
+  });
+
+  it('a settled report with a failed migration shows Put back and not Done, and sends put-back (D-9518)', async () => {
+    const call = sent();
+    render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' })} handWords="x" migrationState="failed" />);
+    expect(screen.queryByText(LINEAR_ITEM_TEXT.done)).toBeNull();
+    click('Put back');
+    click('Put the team back');
+    await waitFor(() => expect(call).toHaveBeenCalledWith(41, { act: 'put-back' }));
+  });
+
+  it('a settled report draws nothing unless its migration reads applied or failed (D-9492, D-9518)', () => {
+    for (const migrationState of [undefined, null, 'put-back', 'proposed'] as const) {
+      const { container, unmount } = render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' })} handWords="x"
+                                                                {...(migrationState === undefined ? {} : { migrationState })} />);
+      expect(container.innerHTML).toBe('');
+      unmount();
+    }
+  });
+
+  it('an open report keeps Put back and Done whatever the migration state', () => {
+    for (const migrationState of [undefined, 'failed', 'put-back'] as const) {
+      const { unmount } = render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 })} handWords="x"
+                                                     {...(migrationState === undefined ? {} : { migrationState })} />);
+      expect(screen.getByRole('button', { name: 'Put back' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: LINEAR_ITEM_TEXT.done })).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('linearOf admits a settled report only while its migration is applied or failed, on the item page, and a settled map shows nothing', () => {
+    const report = act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' });
+    expect(linearOf(report, 'item', 'applied')).toEqual({ verb: 'linear-report', migrationId: 3 });
+    expect(linearOf(report, 'item')).toBeNull();
+    expect(linearOf(report, 'item', null)).toBeNull();
+    expect(linearOf(report, 'item', 'put-back')).toBeNull();
+    expect(linearOf(report, 'item', 'failed')).toEqual({ verb: 'linear-report', migrationId: 3 });
+    expect(linearOf(report, 'item', 'proposed')).toBeNull();
+    expect(linearOf(act({ verb: 'linear-report', migrationId: 3 }), 'item', 'failed')).toEqual({ verb: 'linear-report', migrationId: 3 });
+    expect(linearOf(report, 'row', 'applied')).toBeNull();
+    expect(linearOf(act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' }), 'item', 'applied')).toBeNull();
+    expect(linearOf(act({ verb: 'linear-drift', teamKey: 'AAA' } as never, { state: 'done' }), 'item', 'applied')).toBeNull();
+    const { container } = render(<LinearItemControls item={act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' })} handWords="x" migrationState="applied" />);
+    expect(container.innerHTML).toBe('');
   });
 
   it('Done sends {act:"done"}', async () => {
