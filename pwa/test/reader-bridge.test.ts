@@ -502,7 +502,10 @@ describe('the Mermaid gate (A15/M8.20, the W8a plan\'s refinement (c))', () => {
     expect(bad.options().adapters.assets.mermaid).toBeUndefined();
   });
 
-  it('a Mermaid import that never settles mounts without scan once the watchdog passes, and a late chunk changes nothing', async () => {
+  it('a Mermaid import that never settles mounts without scan once the page\'s asset wait passes, and a late chunk changes nothing', async () => {
+    // The page's asset wait for 100 bytes: the parse budget alone, 2 s, never the frame's boot allowance (D-9512; review 5626, F2).
+    // Pinned by value, so a wait that takes the allowance, or follows the frame's watchdog, is red.
+    const ASSET_WAIT_MS = 2_000;
     vi.useFakeTimers();
     try {
       const scan = { mermaid: mermaidCounts(2, 100, 200) };
@@ -513,7 +516,7 @@ describe('the Mermaid gate (A15/M8.20, the W8a plan\'s refinement (c))', () => {
       expect(r.mermaid).toHaveBeenCalledTimes(1);
       expect(r.mount).not.toHaveBeenCalled();
 
-      await vi.advanceTimersByTimeAsync(readerWatchdogMs(100) - 1);
+      await vi.advanceTimersByTimeAsync(ASSET_WAIT_MS - 1);
       expect(r.mount).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(r.mount).toHaveBeenCalledTimes(1);
@@ -1615,9 +1618,13 @@ describe('the reader lab profile (reader lab plan, Task 7)', () => {
   });
 
   it('readerMountPlan is the one decision, and only lab-draw maps to drawing on open', () => {
-    expect(readerMountPlan('lab-draw', 100, 'frame-bar', 'holds'))
-      .toEqual({ draw: 'auto', watchdogMs: READER_LAB_DRAW_WATCHDOG_MS, store: false, chrome: 'frame-bar', history: false, appearance: false });
-    expect(readerMountPlan(undefined, 100, 'frame-bar', 'does-not-hold'))
-      .toEqual({ draw: 'on-request', watchdogMs: readerWatchdogMs(100), store: true, chrome: 'frame-bar', history: true, appearance: true });
+    expect(readerMountPlan('lab-draw', 100, 'frame-bar', 'holds')).toEqual({
+      draw: 'auto', watchdogMs: READER_LAB_DRAW_WATCHDOG_MS, assetWaitMs: READER_LAB_DRAW_WATCHDOG_MS, store: false, chrome: 'frame-bar',
+      history: false, appearance: false,
+    });
+    expect(readerMountPlan(undefined, 100, 'frame-bar', 'does-not-hold')).toEqual({
+      draw: 'on-request', watchdogMs: readerWatchdogMs(100), assetWaitMs: 2000, store: true, chrome: 'frame-bar', history: true,
+      appearance: true,
+    });
   });
 });

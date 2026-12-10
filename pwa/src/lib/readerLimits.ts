@@ -9,7 +9,8 @@
 // `PRINT_FIGURE_SIDE_MAX_PX`, `PRINT_FIGURES_MAX` and `PRINT_FIGURES_TOTAL_MAX_BYTES`.
 // `READER_IMAGE_BUDGET_BYTES` equals the shared Markdown library's own image budget and section 4.3's 5 MiB; Task 10
 // may lower it by measurement. Nothing else restates these values. The tracker job's two clocks, `TRACKER_MATCH_BUDGET_MS`
-// and `TRACKER_ACK_DEADLINE_MS` (X2 P5.2), are declared here for the same reason.
+// and `TRACKER_ACK_DEADLINE_MS` (X2 P5.2), are declared here for the same reason, and so is the frame's boot allowance,
+// `READER_BOOT_ALLOWANCE_MS` (D-9512), the fixed part of the reader's start watchdog.
 
 /** The most UTF-8 bytes of rendered html the reader accepts for one page (4 MiB). The render job passes it as the
  *  library's `maxHtmlBytes`; a page past it is `not-rendered` `output-over-limit`. */
@@ -47,6 +48,14 @@ export const READER_DOC_KEY_MAX_UNITS = 1024;
  *  The sheet's size is bounded by the text's own, which the library caps at `READER_COPY_WRITE_MAX_BYTES`, so a hostile
  *  page cannot make the named markers (about 30 characters each) outgrow it. */
 export const READER_COPY_SHEET_MARKERS_MAX = 64;
+
+/** The frame's boot allowance (D-9512): the fixed part of the Docs reader's start watchdog, which is this plus the Docs parse
+ *  budget (`readerWatchdogMs`). It covers the frame's own start, its document's load and boot before the render, which the
+ *  byte-scaled budget never counted and which costs a small document most of its margin. Measured on 2026-12-09 with it in
+ *  place, a small document from the iframe's insertion to `ready`: at most 496 ms in 20 opens alone, at most 1 175 ms in 40
+ *  beside eight busy loops. Twice that, rounded up to a whole second, is under 3 s, so this is the floor of the 3 to 5 s
+ *  the coordinator's ruling allows (call 4570). */
+export const READER_BOOT_ALLOWANCE_MS = 3000;
 
 /** The reader lab's watchdog for its own timed mounts (the reader lab plan, refinement (k)): Mermaid drawn on open is
  *  inside it, so a slow phone's draw is timed rather than cut off. Never the Docs reader's: `readerMountPlan` gives it to
