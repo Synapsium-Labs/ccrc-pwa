@@ -2488,13 +2488,13 @@ _check_cert() {
   # like every other external tool this file cannot do without. A cert that IS
   # being served but cannot be dated is a WARN, not a FAIL — nothing measured
   # says it is bad, and the remedy is the by-hand form of this same probe.
-  local end_s now_s days sni="$shost"
+  local end_s now_s days by_sni="$shost"
   if ! command -v date >/dev/null 2>&1 \
      || ! end_s="$(_plat_date_to_epoch "${enddate#notAfter=}")" \
      || ! now_s="$(date +%s 2>/dev/null)"; then
-    [ "$shost" = "$host" ] || sni="<the host CCRC_ORIGIN names>"   # a withheld host is never spliced into a command (review 5703 F5)
+    [ "$shost" = "$host" ] || by_sni="<the host CCRC_ORIGIN names>"   # a withheld host is never spliced into a command (review 5703 F5)
     _dr_warn cert "a certificate is served for $shost but its expiry (\"${enddate#notAfter=}\") could not be turned into a date on this box" \
-      "check it by hand: openssl s_client -connect $addr:443 -servername $sni </dev/null | openssl x509 -noout -enddate"
+      "check it by hand: openssl s_client -connect $addr:443 -servername $by_sni </dev/null | openssl x509 -noout -enddate"
     return 2
   fi
   days=$(( (end_s - now_s) / 86400 ))
