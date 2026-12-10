@@ -268,11 +268,21 @@ describe('a valid field places its row, and only adds (path-identity spec §4.5 
 
   // A STOPPED ROW'S LOST ENTRY (rule (d), its pane gone): the field records where a pane entered, and that pane is no
   // more, so the row is placed by its current spelling. One such row once held every child's reclaim on a fleet.
-  const movedIn = (): Child => {
+  const movedIn = (clone = false): Child => {
     const c = makeChild(h);
     const a = aliasRow(c.wt);
     a.pointAt('outside');
     a.writeRow();
+    if (clone) {   // the entered directory is a clean clone holding one ignored file: rung 9 alone would pass it
+      fs.rmSync(a.outsideServer, { recursive: true, force: true });
+      const origin = mk('origin');
+      h.git(origin, 'init', '-q');
+      fs.writeFileSync(path.join(origin, '.gitignore'), 'scratch.txt\n');
+      h.git(origin, 'add', '.gitignore');
+      h.git(origin, 'commit', '-q', '-m', 'ignore');
+      h.git(h.home, 'clone', '-q', origin, a.outsideServer);
+      fs.writeFileSync(path.join(a.outsideServer, 'scratch.txt'), 'kept nowhere else\n');
+    }
     writeField(h, ALT, field(identOf(a.outsideServer), fs.realpathSync(a.outsideServer), a.raw));
     fs.renameSync(a.outsideServer, path.join(c.wt, 'moved-in'));
     fs.mkdirSync(a.outsideServer);
@@ -285,6 +295,14 @@ describe('a valid field places its row, and only adds (path-identity spec §4.5 
     const owned = h.sh(`${CHILD_STUBS} _ws_reclaim_owned ${CHILD_ID} "${c.wt}" "${c.main}"; printf '%s:%s' "$?" "$_WS_OWNED_WHY"`);
     expect(owned, 'the tail’s ownership check, the same rung').toBe('0:');
     expect(fs.readFileSync(path.join(REG(), `${ALT}.workdirid`), 'utf8'), 'nothing was written').toBe(body);
+  }, 90_000);
+
+  it('I3b, its pane gone, the entered directory a clone moved into the child: the moved check refuses it — containment-unproven', () => {
+    movedIn(true);
+    const r = evalOf(h);
+    expect(r.verdict, r.detail).toBe('containment-unproven');
+    expect(r.detail).toContain(`is the directory registry row ${ALT} entered`);
+    expect(r.token).toBe('');
   }, 90_000);
 
   it('I3b, tmux cannot say the row\u2019s pane is gone (no server, or refused): still held — unmeasured, never reclaimable', () => {

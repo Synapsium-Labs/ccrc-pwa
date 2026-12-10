@@ -35536,7 +35536,9 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   # same proof is asked at every seam that reaches this helper: the audit's
   # evaluation, the verb's locked recomputation, and `_ws_reclaim_owned` on the
   # fresh and the resumed tail. Liveness is no input here: a modelled pane, up
-  # or gone or unaskable, never makes a projection evidence. The CHILD's own
+  # or gone or unaskable, never makes a projection evidence. (Rule (d) below
+  # asks tmux, and only to release a lost ENTRY of a row whose spelling resolved
+  # `complete`.) The CHILD's own
   # `mine` is not held to it: its vanished worktree is R19's arm, decided by
   # the eval's vanished fork (`_ws_reclaim_absent`), which the eval asks right
   # AFTER this helper (review 214, F8), and a row literally at or below it
@@ -35568,7 +35570,8 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   # lines, reset on every call), and, for a row either arm places whose entry
   # field is valid, the identity of the directory it entered is kept in
   # _WS_RECORDED_IDS (`id<TAB>identity` lines, reset beside it; path-identity
-  # spec §4.5, step 4); the ladder after its nested scan, and
+  # spec §4.5, step 4), as is that of a standing row rule (d) places because
+  # its pane is gone; the ladder after its nested scan, and
   # `_ws_reclaim_owned`, ask `_ws_reclaim_moved_check` of both.
   #
   # NOR AT, INSIDE OR THROUGH A LEAF THE TAIL REMOVES WITH IT (spec §5.5,
@@ -35623,7 +35626,9 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   #       host recorded (#4394), with the recorded
   #       path standing where the row's workdir resolves now, places the row by
   #       that path (the release's own comment says what it needs); and save a
-  #       row whose pane tmux measures gone, placed by its current spelling.
+  #       row whose pane tmux measures gone (`_session_probe`, asked once per such
+  #       row per call), placed by its current spelling, its recorded identity
+  #       kept for `_ws_reclaim_moved_check`. A tmux that does not answer holds.
   # A BIRTH TIME THE WALK COULD NOT READ IS NEVER "NONE KEPT". `-` (a file
   # system that keeps none) compares device and inode alone (`_ws_ident_eq`);
   # a birth time that could not be read leaves rule (a) or (d) unasked, and
@@ -36028,8 +36033,11 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
             # writes `pending` and then enters the current `.workdir`, which every arm above has placed; and a process
             # that outlived the pane is the tail's working-directory probe's (`_ws_cwd_users`), asked before every
             # forced removal. `live` and `unknown` still hold. Liveness never makes a PROJECTION evidence (above): this
-            # releases only a lost entry, never a spelling the row cannot be placed by.
+            # releases only a lost entry, never a spelling the row cannot be placed by. Unlike a box move, which proves
+            # the entered directory is nowhere here, a gone pane proves only that its process left, so the identity
+            # joins _WS_RECORDED_IDS, as a gone row's does: a checkout in the child that IS that directory still holds.
             if (( efstand == 0 )); then _session_probe "${efo[eff]}"; [[ "$PROBE_VERDICT" != gone ]] || efstand=4; fi
+            (( efstand != 4 )) || _WS_RECORDED_IDS+="${efo[eff]}"$'\t'"$efr1"$'\n'
             (( efstand != 0 )) || { unrec+="${unrec:+, }${efo[eff]}"; _ws_held_by_put entry-moved "${efo[eff]}"; }
           fi
         fi
@@ -36367,7 +36375,7 @@ _ws_reclaim_moved_check() {   # nested -> rc 0 when no checkout in nested (resol
       pg="$_WS_RESOLVED"
       while IFS=$'\t' read -r o g; do
         [[ -n "$o" && "$pg" == "$g" ]] || continue
-        _WS_MOVED_WHY="the checkout at $p uses the git directory git records for registry row $o, whose workdir is gone — that row's tree was moved inside this child, so ccd cannot prove the tree is this child's own"
+        _WS_MOVED_WHY="the checkout at $p uses the git directory git records for registry row $o, whose workdir is gone or whose pane is gone — that row's tree was moved inside this child, so ccd cannot prove the tree is this child's own"
         return 1
       done <<< "$_WS_RECORDED_GDIRS"
     fi
@@ -36379,7 +36387,7 @@ _ws_reclaim_moved_check() {   # nested -> rc 0 when no checkout in nested (resol
       _ws_ident_eq "$r" "$_WS_IDENT"; erc=$?
       case "$erc" in
         1) : ;;   # another directory: no match
-        0) _WS_MOVED_WHY="the checkout at $p is the directory registry row $o entered, whose workdir is gone — that row's tree was moved inside this child, so ccd cannot prove the tree is this child's own"
+        0) _WS_MOVED_WHY="the checkout at $p is the directory registry row $o entered, whose workdir is gone or whose pane is gone — that row's tree was moved inside this child, so ccd cannot prove the tree is this child's own"
            return 1 ;;
         *) [[ -n "$uwhy" ]] || uwhy="the identity registry row $o recorded for the directory it entered could not be compared with the checkout at $p (the identity rule answered $erc), so whether that checkout is the row's moved tree was never asked" ;;
       esac
