@@ -18533,7 +18533,12 @@ _inst_sizing() {
     echo "install: sizing: not sized — this box was never sized, so none was written; it keeps the built-in limits ('$NAME_CCRC sizing' shows what sizing would set, and '$NAME_CCRC sizing apply' adopts it)"
     return 0
   fi
-  if _sizing_write; then echo "install: sizing: $why $dest from this machine"; return 0; fi
+  if _sizing_write; then
+    echo "install: sizing: $why $dest from this machine"
+    # The keys the rewrite moved (sizing-4 F1), one line each with its from and to; none when nothing moved.
+    [ "$why" != rewritten ] || [ -z "$SIZING_MOVED" ] || sed 's/^/install: sizing: /' <<< "$SIZING_MOVED"
+    return 0
+  fi
   echo "install: sizing: could not write $dest ($SIZING_WHY) — this box keeps the limits it had; once the cause is fixed, run '$NAME_CCRC sizing apply'" >&2
   INST_DEGRADED+=(sizing)
   return 0
@@ -18543,11 +18548,12 @@ _inst_sizing() {
 # apply` (`ccd/ccrc-sizing`). rc 0 only when the op exited 0 AND the path now holds a new file: the op writes a temp file and
 # renames it over the path, so its device and inode always move, and an exit 0 that wrote nothing is not taken as a write
 # (review 5179 M1). rc 1 sets SIZING_WHY, the cause in words; the op's exit 3 is a machine it could not measure.
+# SIZING_MOVED holds the op's stdout, its moved-key lines, which `_inst_sizing` prints and `sizing apply` words itself.
 _sizing_write() {
   local dest="$CCRC_SIZED_FILE" before="" rc=0
   before="$(_plat_devino "$dest" 2>/dev/null)" || before=""
   mkdir -p "$HOME/.ccrc" 2>/dev/null || :
-  "${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest" || rc=$?
+  SIZING_MOVED="$("${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest")" || rc=$?
   SIZING_WHY=""
   if [ "$rc" -eq 0 ] && [ -f "$dest" ] && [ "$(_plat_devino "$dest" 2>/dev/null)" != "$before" ]; then return 0; fi
   case "$rc" in 0) SIZING_WHY="the op exited 0 and wrote nothing";; 3) SIZING_WHY="exit 3: the machine could not be measured";; *) SIZING_WHY="exit $rc";; esac
@@ -19717,6 +19723,54 @@ _slice_installed() {   # <dest> <MemoryMax|MemorySwapMax>
   v="$(LC_ALL=C awk -v d="$2=" 'index($0, d) == 1 { n++; v = substr($0, length(d) + 1) } END { if (n == 1) print v; exit (n == 1) ? 0 : 1 }' "$1" 2>/dev/null)" && _slice_limit_ok "$2" "$v" && printf '%s\n' "$v"
 }
 
+# ── A LOWER SIZED MemoryMax MOVES ONLY WHEN THE SLICE'S USE FITS UNDER IT (sizing-4 F1, D-9531) ──
+# An opted-in box's update re-derives sized.env, and its slice line can fall (109G to 88G on the large box, since the
+# test runs take their share); the reload applies the lower memory.max to the live slice, and a slice holding more is
+# reclaimed and its panes OOM-killed. So `_slice_step_down` keeps the installed value, through the keep path, unless the
+# slice's use plus a margin (the larger of 1G and a tenth of the new cap) fits under the new cap. Only a sized.env value
+# is guarded: a pin is the operator's own choice. MemorySwapMax is not guarded (a quarter of the slice, so it falls too).
+# _slice_bytes <value> — SLICE_BYTES, the bytes a value `_slice_limit_ok` takes means; a percentage of MemTotal, as systemd
+# takes physical memory; rc 1 when /proc/meminfo does not say.
+_slice_bytes() {
+  local kb sh
+  if [[ "$1" =~ ^([0-9]+)%$ ]]; then
+    sh="${BASH_REMATCH[1]}"; kb="$(LC_ALL=C awk '$1 == "MemTotal:" { print $2; exit }' /proc/meminfo 2>/dev/null)"
+    [[ "$kb" =~ ^[0-9]+$ ]] || return 1; SLICE_BYTES=$(( kb * 1024 * sh / 100 )); return 0
+  fi
+  [[ "$1" =~ ^([0-9]+)([KMGTPE]?)$ ]] || return 1
+  case "${BASH_REMATCH[2]}" in '') sh=0 ;; K) sh=10 ;; M) sh=20 ;; G) sh=30 ;; T) sh=40 ;; P) sh=50 ;; *) sh=60 ;; esac
+  SLICE_BYTES=$(( BASH_REMATCH[1] << sh ))
+}
+# _slice_use — the session slice's memory in use, one of three answers, never folded: rc 0 with SLICE_USE the bytes, rc 0
+# with SLICE_USE `idle` (the slice is inactive: it counts as 0), or rc 1 with SLICE_USE_WHY, why it is unmeasured.
+_slice_use() {
+  local out st="" cur=""
+  SLICE_USE=""; SLICE_USE_WHY=""
+  out="$(_plat_timeout 10 systemctl --user show 'app-claude\x2dsession.slice' -p ActiveState -p MemoryCurrent 2>/dev/null)" \
+    || { SLICE_USE_WHY="systemctl --user show app-claude\\x2dsession.slice did not answer"; return 1; }
+  st="$(sed -n 's/^ActiveState=//p' <<< "$out")"; cur="$(sed -n 's/^MemoryCurrent=//p' <<< "$out")"
+  case "$st" in
+    inactive) SLICE_USE=idle; return 0 ;;
+    '') SLICE_USE_WHY="systemctl did not say whether the slice is active"; return 1 ;;
+  esac
+  [[ "$cur" =~ ^[0-9]+$ ]] || { SLICE_USE_WHY="systemctl answered MemoryCurrent='$cur' while the slice is $st"; return 1; }
+  SLICE_USE="$cur"
+}
+# _slice_step_down <dest> — after `_slice_limit` set SLICE_LIMIT from sized.env: keep <dest>'s installed MemoryMax in
+# its place when the new one is lower and the slice's use does not fit under it, WARNing with the key, from, to and why.
+_slice_step_down() {   # @anchor slice-step-down
+  local was nb why="" m
+  was="$(_slice_installed "$1" MemoryMax)" && _slice_bytes "$was" && [ "$SLICE_BYTES" -gt 0 ] || return 0
+  m="$SLICE_BYTES"; _slice_bytes "$SLICE_LIMIT" || return 0; nb="$SLICE_BYTES"; [ "$nb" -lt "$m" ] || return 0
+  m=$(( nb / 10 > 1 << 30 ? nb / 10 : 1 << 30 ))
+  if ! _slice_use; then why="the slice's memory use could not be read ($SLICE_USE_WHY)"
+  elif [ "$SLICE_USE" != idle ] && [ $(( SLICE_USE + m )) -gt "$nb" ]; then
+    why="the slice uses $(( SLICE_USE >> 20 ))M, and that plus a margin of $(( m >> 20 ))M (the larger of 1G and a tenth of the new cap) is above $SLICE_LIMIT"
+  else return 0; fi
+  echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update moves it once the use fits" >&2
+  SLICE_LIMIT="$was"
+}
+
 # _slice_limit <knob rc> <KEY> <directive> <default> <dest> — run straight after `_ccrc_knob <KEY> <default>` (the literal
 # call the settings census reads the default from), with that call's exit status: sets SLICE_LIMIT to the value the box
 # sets, else — when the value cannot be read or used — to the value installed at <dest> (`_slice_installed`), else
@@ -19737,7 +19791,8 @@ _slice_limit() {   # <knob rc> <KEY> <directive> <default> <dest>
 _inst_slice_limits() {   # <template> <dest>
   local src="$1" dest="$2" out="$2.tmp.r$$" mm sm
   [ -f "$src" ] || _ccrc_die "the shipped tree has no $src — is this a complete ccrc tree? (re-run after: bash install.sh)"
-  _ccrc_knob CCRC_SESSION_SLICE_MEMORY_MAX 24G; _slice_limit $? CCRC_SESSION_SLICE_MEMORY_MAX MemoryMax 24G "$dest"; mm="$SLICE_LIMIT"
+  _ccrc_knob CCRC_SESSION_SLICE_MEMORY_MAX 24G; _slice_limit $? CCRC_SESSION_SLICE_MEMORY_MAX MemoryMax 24G "$dest"
+  [ "$KNOB_FROM" != sized ] || _slice_step_down "$dest"; mm="$SLICE_LIMIT"
   _ccrc_knob CCRC_SESSION_SLICE_SWAP_MAX 6G; _slice_limit $? CCRC_SESSION_SLICE_SWAP_MAX MemorySwapMax 6G "$dest"; sm="$SLICE_LIMIT"
   if ! LC_ALL=C awk -v mm="$mm" -v sm="$sm" '
       /^MemoryMax=/ { print "MemoryMax=" mm; a++; next }

@@ -21,7 +21,7 @@ import {
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path, { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 // The first non-`node:` import, and it imports only `node:*` itself — which is what keeps this file vitest-free
 // (wave 9 R9-F8). It may never import `ccrcContainment.ts`, which reaches vitest through `ccdWsHelpers.ts`.
 import { CONTAINED_TOOLS, plantPoison } from './containedTools.js';
@@ -492,4 +492,32 @@ export function installVersionedTree(
 export function rsyncRecorder(realRsync: string): string {
   return `#!/bin/sh\ncase "$1" in --server) exec ${realRsync} "$@" ;; esac\n`
     + `printf '%s\\n' "$*" >> "$HOME/rsync-argv"\nexec ${realRsync} "$@"\n`;
+}
+
+/** A `node` that measures the large box (125 GiB, 16 cores, 8 GiB of swap) for `deploy/sizing-op.mjs` alone, so a case sees
+ *  the two test-slice keys derived and the session slice at 88G on a runner too small to derive them (sizing-4). Every
+ *  other call goes to the `node` on PATH, which the update fixture fronts for its verifier seam. The op reads `totalmem`,
+ *  `cpus`, `availableParallelism` and /proc/meminfo; the preload replaces them and re-syncs the ESM exports. Throws when
+ *  the faked machine does not derive the test cap, so no case relies on a fake that did not take. */
+export function fakeMachineNode(home: string): string {
+  const preload = join(home, 'fake-machine.mjs');
+  writeFileSync(preload, [
+    "import os from 'node:os';",
+    "import fs from 'node:fs';",
+    "import { syncBuiltinESMExports } from 'node:module';",
+    'os.totalmem = () => 125 * 2 ** 30;',
+    'os.cpus = () => Array.from({ length: 16 }, () => ({}));',
+    'os.availableParallelism = () => 16;',
+    'const real = fs.readFileSync;',
+    "fs.readFileSync = (p, ...a) => (p === '/proc/meminfo' ? 'SwapTotal:       8388608 kB\\n' : real(p, ...a));",
+    'syncBuiltinESMExports();',
+    '',
+  ].join('\n'));
+  const node = join(home, 'fake-node');
+  writeFileSync(node, `#!/usr/bin/env bash\ncase "\${1:-}" in */deploy/sizing-op.mjs) exec '${process.execPath}' --import '${pathToFileURL(preload).href}' "$@" ;; esac\nexec node "$@"\n`, { mode: 0o755 });
+  const r = spawnSync(node, [join(REPO, 'deploy', 'sizing-op.mjs'), 'derive', '--json'], { encoding: 'utf8' });
+  if (!/"CCRC_TEST_SLICE_MEMORY_MAX":\{"value":"21G"/.test(r.stdout)) {
+    throw new Error(`the faked machine does not derive the test cap: ${r.stderr}`);
+  }
+  return node;
 }

@@ -4,7 +4,8 @@
 //   sizing-op.mjs derive [--json]   no flag: exactly `sizedEnvText(...)` on stdout, which bash reads line-wise;
 //                                   --json: `JSON.stringify(sizing)`, one line.
 //   sizing-op.mjs write <path>      `sizedEnvText(...)` to `<path>.tmp.<pid>.<hex>` beside the target (exclusive create,
-//                                   mode 0644, fsync), then a rename; the temp file is removed on any failure.
+//                                   mode 0644, fsync), then a rename; the temp file is removed on any failure. Then
+//                                   one `KEY: from <old> to <new>` line per key that moved (`sizedEnvMoves`) on stdout.
 //
 // Exit codes follow ccd/ccrc's table: 0 ok, 2 a usage error, 3 the machine could not be measured (a one-line
 // reason on stderr, and `write` writes nothing). The decision is `shared/sizing.mjs`'s; this file only measures
@@ -14,7 +15,7 @@ import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, realpathSync,
 import { availableParallelism, cpus, totalmem } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { deriveSizing, sizedEnvText } from '../shared/sizing.mjs';
+import { deriveSizing, sizedEnvMoves, sizedEnvText } from '../shared/sizing.mjs';
 
 const USAGE = 'usage: sizing-op.mjs derive [--json] | sizing-op.mjs write <path>';
 
@@ -58,6 +59,9 @@ function main(argv) {
     const s = deriveSizing(measure());
     if (s.kind !== 'measured') return fail(3, 'sizing-op: the machine could not be measured (memory, cores or swap unreadable)');
     // An exclusive create of an unpredictable name beside the target, flushed to disk, then the rename.
+    // What was there before, for the moved-key lines; absent reads as no file, and any other failure skips the lines.
+    let before = null;
+    try { before = readFileSync(target, 'utf8'); } catch (e) { before = e?.code === 'ENOENT' ? null : undefined; }
     const tmp = join(dirname(target), `${basename(target)}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`);
     let fd = -1;
     try {
@@ -80,6 +84,7 @@ function main(argv) {
       try { unlinkSync(tmp); } catch { /* nothing was created, or it is already gone */ }
       return fail(1, `sizing-op: could not write ${target}: ${e instanceof Error ? e.message : String(e)}`);
     }
+    if (before !== undefined) for (const line of sizedEnvMoves(before, s)) process.stdout.write(`${line}\n`);
     return 0;
   }
   return fail(2, USAGE);

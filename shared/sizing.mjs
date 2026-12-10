@@ -209,3 +209,19 @@ export function sizedEnvText(s) {
   }
   return `${lines.join('\n')}\n`;
 }
+
+/** What a rewrite moved (sizing-4 F1): one `KEY: from <old> to <new>` line per sized key whose `KEY=` line in `oldText`
+ *  (the sized.env body before the rewrite, or null) differs from `s`'s value, in SIZED_KEYS order; a key with no line,
+ *  on either side, reads `none`. Empty when nothing moved. `deploy/sizing-op.mjs write` prints them. */
+export function sizedEnvMoves(oldText, s) {
+  const was = new Map();
+  for (const line of (oldText ?? '').split('\n')) {
+    const eq = line.indexOf('=');
+    if (eq > 0 && !line.startsWith('#')) was.set(line.slice(0, eq), line.slice(eq + 1));
+  }
+  return SIZED_KEYS.flatMap((k) => {
+    const from = was.get(k) ?? 'none';
+    const to = s.values[k].value ?? 'none';
+    return from === to ? [] : [`${k}: from ${from} to ${to}`];
+  });
+}
