@@ -479,6 +479,11 @@ describe('install.sh --release: fetch, verify, hand off to the staged ccrc', () 
       writeFileSync(join(home, '.local', 'bin', 'ccrc'),
         '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HOME/ccrc-finish"\nexit 0\n', { mode: 0o755 });
     }
+    // Claude Code is installed already (an absent one is fetched from its vendor's installer, which these cases do not serve).
+    if (!existsSync(join(home, '.local', 'bin', 'claude'))) {
+      mkdirSync(join(home, '.local', 'bin'), { recursive: true });
+      writeFileSync(join(home, '.local', 'bin', 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    }
     const env = {
       CCRC_RELEASE_BASE_URL: `local://${home}/releases`,
       CCRC_BOOTSTRAP_OS_RELEASE: BOOTSTRAP_OS_RELEASE,

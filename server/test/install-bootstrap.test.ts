@@ -68,6 +68,16 @@ interface MachineOpts {
   unameS?: string;
   noBrew?: boolean;
   noClt?: boolean;
+  /** the `sudo` on PATH: `password` (default: `-n` fails, `-v` succeeds, a command is recorded and run), `passwordless`
+   *  (`-n` succeeds too) or `none` (no sudo on PATH) */
+  sudo?: 'passwordless' | 'password' | 'none';
+  /** an `id` that answers `-u` with 0 */
+  root?: boolean;
+  /** an executable `~/.local/bin/claude` is already there */
+  claude?: boolean;
+  /** the package recorders also plant a present-tool stub for each package they are asked to install, so a later run
+   *  of the script finds the tool (util-linux is flock, diffutils is diff) */
+  installPlants?: boolean;
 }
 
 interface Machine {
@@ -82,6 +92,33 @@ const stub = (bin: string, name: string, body: string): void => {
 };
 const recorder = (bin: string, name: string): void => stub(bin, name,
   `printf '%s\\n' "$*" >> "$CCRC_TEST_REC/${name}-argv"\nexit 0`);
+
+/** A package manager's recorder: its argv to `<name>-argv`, `<name> <verb>` to `events` (the order across recorders and
+ *  installers), and, when asked to (CCRC_TEST_PLANT), a present-tool stub for each package an `install` names. */
+const packageBody = (name: string): string => [
+  `printf '%s\\n' "$*" >> "$CCRC_TEST_REC/${name}-argv"`,
+  `printf '%s %s\\n' ${name} "$1" >> "$CCRC_TEST_REC/events"`,
+  'case " $* " in *" install "*) ;; *) exit 0 ;; esac',
+  '[ -n "${CCRC_TEST_PLANT:-}" ] || exit 0',
+  'for a in "$@"; do',
+  '  case "$a" in -*|install|http*|*\\(*) continue ;; util-linux) a=flock ;; diffutils) a=diff ;; python3-venv) continue ;; esac',
+  '  cp "$CCRC_TEST_TOOL" "$CCRC_TEST_BIN/$a"',
+  'done',
+  'exit 0',
+].join('\n');
+/** The fixture `sudo` (see `MachineOpts.sudo`); a case plants a different one between two runs with this. */
+const sudoStub = (bin: string, mode: 'passwordless' | 'password'): void => stub(bin, 'sudo', [
+  'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/sudo-calls"',
+  `case "$1" in -n) exit ${mode === 'passwordless' ? 0 : 1} ;; -v) exit 0 ;; esac`,
+  'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/sudo-argv"',
+  'while :; do case "$1" in *=*) export "$1"; shift ;; *) break ;; esac; done',
+  'exec "$@"',
+].join('\n'));
+/** Homebrew's `brew`: it answers `--prefix` and `shellenv` itself and records anything else like a package manager. */
+const brewBody = (prefix: string): string => [
+  `case "$1" in --prefix) echo ${q(prefix)}; exit 0 ;; shellenv) echo 'export PATH="${prefix}/bin:$PATH"'; exit 0 ;; esac`,
+  packageBody('brew'),
+].join('\n');
 
 /** One fixture machine: a HOME with a few files, a PATH of stubs, a fixture root, a release tree, a copy of install.sh
  *  in a directory with no `server/` (so it is release mode as a file too). */
@@ -115,8 +152,11 @@ function machine(o: MachineOpts = {}): Machine {
   // The finish: `ccrc setup` and `ccrc doctor` run from the placed `~/.local/bin/ccrc`, a recorder here. It appends
   // `<args>` to `order` (the payload's install appends its own line there) and the Node it saw to `node-seen`.
   mkdirSync(join(home, '.local', 'bin'), { recursive: true });
+  // A `setup` that is asked to (CCRC_TEST_READ_STDIN) counts the lines it can read from its stdin into `setup-stdin`.
   stub(join(home, '.local', 'bin'), 'ccrc', [
+    'if [ "$1" = setup ] && [ -n "${CCRC_TEST_READ_STDIN:-}" ]; then n=0; while read -r x; do n=$((n + 1)); done; printf \'%s\\n\' "$n" > "$CCRC_TEST_REC/setup-stdin"; fi',
     'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/order"',
+    'printf \'%s %s\\n\' "$1" "${CCRC_TEST_BASH:-plain}" >> "$CCRC_TEST_REC/interp"',
     'printf \'%s %s %s\\n\' "$1" "${CCRC_NODE:-unset}" "${CCRC_NODE_PATH_PREFIX:-unset}" >> "$CCRC_TEST_REC/node-seen"',
     'case "$1" in setup) exit "${CCRC_TEST_SETUP_RC:-0}" ;; doctor) exit "${CCRC_TEST_DOCTOR_RC:-0}" ;; esac',
     'exit 0',
@@ -159,16 +199,40 @@ function machine(o: MachineOpts = {}): Machine {
     if (!o.noClt) mkdirSync(join(root, 'Library', 'Developer', 'CommandLineTools'), { recursive: true });
     if (!o.noBrew) {
       mkdirSync(join(root, 'opt', 'homebrew', 'bin'), { recursive: true });
-      writeFileSync(join(root, 'opt', 'homebrew', 'bin', 'brew'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      stub(join(root, 'opt', 'homebrew', 'bin'), 'brew', brewBody(join(root, 'opt', 'homebrew')));
     }
   }
 
-  // package managers and sudo: recorders
-  if (pm === 'apt') recorder(bin, 'apt-get');
-  if (pm === 'dnf') recorder(bin, 'dnf');
+  // package managers: recorders (the ones that plant what they "install" do it only when asked)
+  const toolSrc = join(base, 'tool-present');
+  writeFileSync(toolSrc, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const pkgRecorder = (name: string): void => stub(bin, name, packageBody(name));
+  if (pm === 'apt') pkgRecorder('apt-get');
+  if (pm === 'dnf') pkgRecorder('dnf');
   if (pm === 'pacman') recorder(bin, 'pacman');
-  if (pm === 'brew' && !o.noBrew) recorder(bin, 'brew');
-  recorder(bin, 'sudo');
+  if (pm === 'brew' && !o.noBrew) stub(bin, 'brew', brewBody(join(root, 'opt', 'homebrew')));
+  // sudo: every call is logged to `sudo-calls` (the probes too); a command is recorded to `sudo-argv` and run, after
+  // the `NAME=value` words `sudo` accepts before it are exported. `-n` is the passwordless probe, `-v` the grant.
+  const sudoMode = o.sudo ?? 'password';
+  if (sudoMode !== 'none') sudoStub(bin, sudoMode);
+  if (o.root === true) stub(bin, 'id', 'case "$1" in -u) echo 0 ;; -un) echo user-a ;; *) exit 1 ;; esac');
+  if (o.claude === true) stub(join(home, '.local', 'bin'), 'claude', 'exit 0');
+  // the two vendor installers, served like any other URL: each records that it ran and places what it installs
+  const claudeSrc = join(base, 'claude-src');
+  writeFileSync(claudeSrc, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  writeFileSync(join(base, 'claude-installer.sh'), [
+    'printf \'%s\\n\' ran >> "$CCRC_TEST_REC/claude-installer-ran"',
+    'mkdir -p "$HOME/.local/bin"',
+    `cp ${q(claudeSrc)} "$HOME/.local/bin/claude"`,
+  ].join('\n') + '\n');
+  const brewSrc = join(base, 'brew-src');
+  writeFileSync(brewSrc, `${brewBody(join(root, 'opt', 'homebrew'))}\n`.replace(/^/, '#!/bin/sh\n'), { mode: 0o755 });
+  writeFileSync(join(base, 'brew-installer.sh'), [
+    'printf \'%s\\n\' "NONINTERACTIVE=${NONINTERACTIVE:-unset}" >> "$CCRC_TEST_REC/brew-installer-ran"',
+    'printf \'%s\\n\' brew-installer >> "$CCRC_TEST_REC/events"',
+    'mkdir -p "$CCRC_BOOTSTRAP_ROOT/opt/homebrew/bin"',
+    `cp ${q(brewSrc)} "$CCRC_BOOTSTRAP_ROOT/opt/homebrew/bin/brew"`,
+  ].join('\n') + '\n');
 
   // present tools
   for (const t of ALL_TOOLS) {
@@ -191,6 +255,10 @@ function machine(o: MachineOpts = {}): Machine {
       HOME: home, PATH: bin, TMPDIR: tmp, USER: 'user-a',
       CCRC_BOOTSTRAP_OS_RELEASE: osRelease, CCRC_BOOTSTRAP_ROOT: root, CCRC_TEST_REC: rec,
       CCRC_RELEASE_BASE_URL: `local://${releases}`,
+      CCRC_CLAUDE_INSTALLER_URL: `local://${join(base, 'claude-installer.sh')}`,
+      CCRC_BREW_INSTALLER_URL: `local://${join(base, 'brew-installer.sh')}`,
+      CCRC_TEST_BIN: bin, CCRC_TEST_TOOL: toolSrc,
+      ...(o.installPlants === true ? { CCRC_TEST_PLANT: '1' } : {}),
     },
   };
 }
@@ -253,6 +321,8 @@ function fixtureRelease(m: Machine, opts: ReleaseOpts = {}): void {
       '#!/bin/sh',
       'printf \'%s\\n\' "$0" "$@" > "$CCRC_TEST_REC/ccrc-argv"',
       'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/order"',
+      'printf \'%s\\n\' "$PATH" > "$CCRC_TEST_REC/install-path"',
+      'printf \'%s %s\\n\' "$1" "${CCRC_TEST_BASH:-plain}" >> "$CCRC_TEST_REC/interp"',
       'printf \'%s %s %s\\n\' "$1" "${CCRC_NODE:-unset}" "${CCRC_NODE_PATH_PREFIX:-unset}" >> "$CCRC_TEST_REC/node-seen"',
       'read -r a < "${0%/*}/../ASSET"; printf \'%s\\n\' "$a" > "$CCRC_TEST_REC/asset"',
       'exit "${CCRC_TEST_INSTALL_RC:-0}"',
@@ -654,18 +724,21 @@ describe('install.sh bootstrap: refusals and a missing package', () => {
     expect(recorderRan(m)).toEqual([]);
   });
 
-  it('--yes with jq missing (no wave 8): exit 5, the administrator line, nothing installed, nothing fetched', () => {
+  it('--yes with jq missing and no passwordless sudo: exit 5 with the administrator line, no package command ran; the Node, Claude Code, the asset and the profile are in place, ccrc install did not run', () => {
     const m = machine({ missing: ['jq'] });
     fixtureRelease(m);
-    const before = trees(m);
     const r = runFile(m, ['--yes']);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
     expect(r.stderr).toContain('install.sh: waiting for an administrator to install the packages — run this, then run the install command again:');
     expect(r.stderr.split('\n')).toContain('  sudo apt-get update && sudo apt-get install -y jq');
     expect(recorderRan(m)).toEqual([]);
-    expect(existsSync(join(m.rec, 'curl-argv'))).toBe(false);
+    expect(existsSync(nodeBin(m))).toBe(true);
+    expect(recLines(m, 'claude-installer-ran')).toEqual(['ran']);
+    expect(existsSync(join(m.home, '.local', 'bin', 'claude'))).toBe(true);
+    expect(recLines(m, 'curl-argv').some((u) => u.endsWith(`/${bundleName('linux-amd64')}`))).toBe(true);
+    expect(readFileSync(join(m.home, '.profile'), 'utf8')).toContain('# added by the Overlord installer');
     expect(existsSync(join(m.rec, 'ccrc-argv'))).toBe(false);
-    expect(trees(m)).toEqual(before);
+    expect(order(m)).toEqual([]);
   });
 
   const adminLines = (stderr: string): string[] => stderr.split('\n').filter((l) => l.startsWith('  '));
@@ -680,7 +753,6 @@ describe('install.sh bootstrap: refusals and a missing package', () => {
       '  sudo dnf install -y jq gh',
     ]);
     expect(recorderRan(m)).toEqual([]);
-    expect(existsSync(join(m.rec, 'curl-argv'))).toBe(false);
   });
 
   it('--yes on Fedora 41 with gh missing: exit 5 prints the dnf line alone', () => {
@@ -1010,6 +1082,322 @@ describe('install.sh bootstrap: the asset, the private Node, the install and the
       const r = runFile(m, ['--yes']);
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
       expect(stagingLeft(m)).toEqual([]);
+    });
+  });
+});
+
+describe('install.sh bootstrap: the privilege half (one grant, packages, linger, Homebrew, Claude Code, the profile)', () => {
+  const sudoCalls = (m: Machine): string[] => recLines(m, 'sudo-calls');
+  const sudoArgv = (m: Machine): string[] => recLines(m, 'sudo-argv');
+  const FULL = ['install --private-node', 'setup --yes', 'doctor'];
+  const profileOf = (m: Machine, name = '.profile'): string => readFileSync(join(m.home, name), 'utf8');
+  const BLOCK = '# added by the Overlord installer\nexport PATH="$HOME/.local/bin:$PATH"\n';
+
+  describe('the grant', () => {
+    it('on a terminal with a password sudo: sudo -v once, the packages and linger through it, then install, setup, doctor', async () => {
+      const m = machine({ missing: ['jq'], linger: 'no', sudo: 'password' });
+      fixtureRelease(m);
+      const r = await runPty(m, 'y');
+      expect(r.code, `output: ${r.stdout}`).toBe(0);
+      expect(sudoCalls(m).filter((l) => l === '-v'), `sudo calls: ${sudoCalls(m).join(' | ')}`).toHaveLength(1);
+      expect(r.stdout).toContain('install.sh: the packages and linger need an administrator — sudo asks for your password once');
+      expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y jq']);
+      expect(sudoArgv(m)).toContain('loginctl enable-linger user-a');
+      expect(sudoArgv(m)).toContain('DEBIAN_FRONTEND=noninteractive apt-get install -y jq');
+      expect(order(m)).toEqual(['install --private-node', 'setup', 'doctor']);
+    }, 45_000);
+
+    for (const sudo of ['passwordless', 'password', 'none'] as const) {
+      it(`nothing missing and linger on (sudo ${sudo}): no sudo call of any kind, not even a probe`, () => {
+        const m = machine({ sudo });
+        fixtureRelease(m);
+        const r = runFile(m, ['--yes']);
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+        expect(existsSync(join(m.rec, 'sudo-calls'))).toBe(false);
+        expect(existsSync(join(m.rec, 'sudo-argv'))).toBe(false);
+        expect(order(m)).toEqual(FULL);
+      });
+    }
+
+    it('--yes with a passwordless sudo: flock is installed through it (no -v), and the run finishes', () => {
+      const m = machine({ missing: ['flock'], sudo: 'passwordless' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y util-linux']);
+      expect(sudoArgv(m)).toContain('DEBIAN_FRONTEND=noninteractive apt-get install -y util-linux');
+      expect(sudoArgv(m)).toContain('apt-get update');
+      expect(sudoCalls(m)).not.toContain('-v');
+      expect(order(m)).toEqual(FULL);
+    });
+
+    it('root: the package commands run without sudo, and no sudo call is made', () => {
+      const m = machine({ missing: ['jq'], root: true });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y jq']);
+      expect(existsSync(join(m.rec, 'sudo-calls'))).toBe(false);
+      expect(order(m)).toEqual(FULL);
+    });
+
+    it('dnf with the repository steps: each step and the install line run through sudo, in order', () => {
+      const m = machine({ os: 'rocky-9', missing: ['gh'], sudo: 'passwordless' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(recLines(m, 'dnf-argv')).toEqual([
+        'install -y dnf-command(config-manager)', `config-manager --add-repo ${GH_REPO}`, 'install -y gh',
+      ]);
+    });
+
+    it('a failed package command: exit 1 naming it, and nothing after the package step ran', () => {
+      const m = machine({ missing: ['jq'], sudo: 'passwordless' });
+      fixtureRelease(m);
+      stub(m.bin, 'apt-get', 'exit 100');
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+      expect(r.stderr).toContain('install.sh: apt-get failed (exit 100) — nothing after the package step ran');
+      expect(existsSync(join(m.rec, 'curl-argv'))).toBe(false);
+      expect(order(m)).toEqual([]);
+    });
+
+    it('a linger command that fails prints one line and the install goes on', () => {
+      const m = machine({ linger: 'no', sudo: 'passwordless' });
+      fixtureRelease(m);
+      stub(m.bin, 'loginctl', 'if [ "$1" = enable-linger ]; then exit 1; fi\necho Linger=no');
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(`${r.stdout}${r.stderr}`).toMatch(/enable-linger user-a failed/);
+      expect(order(m)).toEqual(FULL);
+    });
+  });
+
+  describe('no sudo', () => {
+    it('--yes with a password sudo only: nothing runs but the probe; exit 5 with the commands', () => {
+      const m = machine({ missing: ['jq'], sudo: 'password' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+      expect(sudoCalls(m)).toEqual(['-n true']);
+      expect(existsSync(join(m.rec, 'apt-get-argv'))).toBe(false);
+    });
+
+    it('the stop lists the linger command too when linger is off', () => {
+      const m = machine({ missing: ['jq'], linger: 'no', sudo: 'none' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+      expect(r.stderr.split('\n')).toContain('  sudo loginctl enable-linger user-a');
+    });
+
+    it('a package missing, then a re-run with sudo available finishes without fetching the Node or Claude Code again', () => {
+      const m = machine({ missing: ['jq'], sudo: 'none', installPlants: true });
+      fixtureRelease(m);
+      const first = runFile(m, ['--yes']);
+      expect(first.code, `stdout: ${first.stdout}\nstderr: ${first.stderr}`).toBe(5);
+      sudoStub(m.bin, 'passwordless');
+      const second = runFile(m, ['--yes']);
+      expect(second.code, `stdout: ${second.stdout}\nstderr: ${second.stderr}`).toBe(0);
+      expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y jq']);
+      expect(order(m)).toEqual(FULL);
+      expect(recLines(m, 'curl-argv').filter((u) => u.includes('/nodedist/')), 'the Node was downloaded twice').toHaveLength(1);
+      expect(recLines(m, 'claude-installer-ran')).toEqual(['ran']);
+      expect(profileOf(m)).toBe(BLOCK);
+    });
+
+    it('nothing missing, linger off: install, setup and doctor run, the linger line is printed, exit 0', () => {
+      const m = machine({ linger: 'no', sudo: 'none' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout).toContain('install.sh: linger is off, so your sessions stop when you log out until an administrator runs: sudo loginctl enable-linger user-a');
+      expect(order(m)).toEqual(FULL);
+    });
+
+    it('a missing curl with no sudo: the administrator stop, not a curl complaint', () => {
+      const m = machine({ missing: ['curl'], sudo: 'none' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+      expect(r.stderr.split('\n')).toContain('  sudo apt-get update && sudo apt-get install -y curl');
+    });
+  });
+
+  describe('Homebrew', () => {
+    it('the install and the setup run under the prefix\'s bash, with the prefix first on PATH', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', missing: ['bash'] });
+      fixtureRelease(m);
+      const prefixBin = join(m.root, 'opt', 'homebrew', 'bin');
+      stub(prefixBin, 'bash', `if [ "$1" = --version ]; then echo "GNU bash, version 5.2.26(1)-release"; exit 0; fi\nexport CCRC_TEST_BASH=brew\nexec ${q(BASH)} "$@"`);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(recLines(m, 'interp')).toEqual(['install brew', 'setup brew', 'doctor brew']);
+      expect(recLines(m, 'install-path')[0]!.startsWith(`${prefixBin}:`)).toBe(true);
+    });
+
+    it('absent: its installer runs with NONINTERACTIVE=1 before brew install, and brew never runs under sudo', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, missing: ['tmux'], sudo: 'passwordless' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(recLines(m, 'brew-installer-ran')).toEqual(['NONINTERACTIVE=1']);
+      expect(recLines(m, 'events').filter((l) => l === 'brew-installer' || l === 'brew install')).toEqual(['brew-installer', 'brew install']);
+      expect(recLines(m, 'brew-argv')).toEqual(['install tmux']);
+      expect(sudoArgv(m).filter((l) => l.includes('brew'))).toEqual([]);
+      expect(order(m)).toEqual(FULL);
+    });
+
+    it('absent with no sudo: exit 5 prints the Homebrew installer line, and nothing ran', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, sudo: 'none' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+      expect(r.stderr).toContain('raw.githubusercontent.com/Homebrew/install/HEAD/install.sh');
+      expect(existsSync(join(m.rec, 'brew-installer-ran'))).toBe(false);
+    });
+  });
+
+  describe('Claude Code', () => {
+    it('absent: its installer is fetched and run once, and says so', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(recLines(m, 'claude-installer-ran')).toEqual(['ran']);
+      expect(existsSync(join(m.home, '.local', 'bin', 'claude'))).toBe(true);
+    });
+
+    it('present: left alone, one line, nothing fetched for it', () => {
+      const m = machine({ claude: true });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout).toContain('install.sh: Claude Code is already installed — leaving it alone');
+      expect(existsSync(join(m.rec, 'claude-installer-ran'))).toBe(false);
+      expect(recLines(m, 'curl-argv').some((u) => u.includes('claude-installer'))).toBe(false);
+    });
+
+    it('an installer that cannot be fetched: exit 1 naming it, ccrc install does not run', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes'], { CCRC_CLAUDE_INSTALLER_URL: `local://${join(m.base, 'no-such-installer.sh')}` });
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+      expect(r.stderr).toMatch(/^install\.sh: download failed: .*\(the Claude Code installer\)$/m);
+      expect(order(m)).toEqual([]);
+    });
+
+    it('an installer that fails: exit 1 naming it, ccrc install does not run', () => {
+      const m = machine();
+      fixtureRelease(m);
+      writeFileSync(join(m.base, 'claude-installer.sh'), 'exit 3\n');
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+      expect(r.stderr).toMatch(/install\.sh: .*Claude Code.*failed/);
+      expect(order(m)).toEqual([]);
+    });
+  });
+
+  describe('the profile line', () => {
+    it('Linux bash: ~/.profile gets the block once, a second run changes nothing, and a login bash finds ccrc', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const first = runFile(m, ['--yes'], { SHELL: '/bin/bash' });
+      expect(first.code, `stdout: ${first.stdout}\nstderr: ${first.stderr}`).toBe(0);
+      expect(first.stdout).toContain("install.sh: added Overlord's PATH to ~/.profile (a new terminal reads it)");
+      expect(profileOf(m)).toBe(BLOCK);
+      expect(existsSync(join(m.home, 'projects'))).toBe(true);
+      const second = runFile(m, ['--yes'], { SHELL: '/bin/bash' });
+      expect(second.code, `stdout: ${second.stdout}\nstderr: ${second.stderr}`).toBe(0);
+      expect(profileOf(m)).toBe(BLOCK);
+      expect(second.stdout).not.toMatch(/Overlord's PATH/);
+      const login = spawnSync(BASH, ['-lc', 'command -v ccrc'], { env: { HOME: m.home, SHELL: '/bin/bash', PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
+      expect(login.stdout.trim()).toBe(join(m.home, '.local', 'bin', 'ccrc'));
+    });
+
+    it('no SHELL at all reads as bash', () => {
+      const m = machine();
+      fixtureRelease(m);
+      expect(runFile(m, ['--yes']).code).toBe(0);
+      expect(profileOf(m)).toBe(BLOCK);
+    });
+
+    it('an existing ~/.bash_profile takes the block, ~/.profile is not made', () => {
+      const m = machine();
+      fixtureRelease(m);
+      writeFileSync(join(m.home, '.bash_profile'), '# mine\n');
+      expect(runFile(m, ['--yes'], { SHELL: '/bin/bash' }).code).toBe(0);
+      expect(profileOf(m, '.bash_profile')).toBe(`# mine\n${BLOCK}`);
+      expect(existsSync(join(m.home, '.profile'))).toBe(false);
+    });
+
+    it('an existing ~/.bash_login (and no ~/.bash_profile) takes the block', () => {
+      const m = machine();
+      fixtureRelease(m);
+      writeFileSync(join(m.home, '.bash_login'), '# mine');
+      expect(runFile(m, ['--yes'], { SHELL: '/bin/bash' }).code).toBe(0);
+      expect(profileOf(m, '.bash_login')).toBe(`# mine\n${BLOCK}`);
+    });
+
+    it('zsh: ~/.zprofile', () => {
+      const m = machine();
+      fixtureRelease(m);
+      expect(runFile(m, ['--yes'], { SHELL: '/bin/zsh' }).code).toBe(0);
+      expect(profileOf(m, '.zprofile')).toBe(BLOCK);
+      expect(existsSync(join(m.home, '.profile'))).toBe(false);
+    });
+
+    it('another shell: ~/.profile', () => {
+      const m = machine();
+      fixtureRelease(m);
+      expect(runFile(m, ['--yes'], { SHELL: '/usr/bin/fish' }).code).toBe(0);
+      expect(profileOf(m)).toBe(BLOCK);
+    });
+
+    it('darwin: ~/.bash_profile, the Homebrew shellenv line first', () => {
+      const m = machine({ os: 'macos', arch: 'arm64' });
+      fixtureRelease(m);
+      expect(runFile(m, ['--yes'], { SHELL: '/bin/bash' }).code).toBe(0);
+      expect(profileOf(m, '.bash_profile')).toBe(
+        `# added by the Overlord installer\neval "$(${join(m.root, 'opt', 'homebrew')}/bin/brew shellenv)"\nexport PATH="$HOME/.local/bin:$PATH"\n`);
+    });
+
+    it('a marker already there: only the missing lines are appended, never a duplicate', () => {
+      const m = machine({ os: 'macos', arch: 'arm64' });
+      fixtureRelease(m);
+      writeFileSync(join(m.home, '.bash_profile'), BLOCK);
+      expect(runFile(m, ['--yes'], { SHELL: '/bin/bash' }).code).toBe(0);
+      expect(profileOf(m, '.bash_profile')).toBe(`${BLOCK}eval "$(${join(m.root, 'opt', 'homebrew')}/bin/brew shellenv)"\n`);
+    });
+
+    it('no profile is touched before consent', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const before = trees(m);
+      expect(runFile(m).code).toBe(2);
+      expect(trees(m)).toEqual(before);
+    });
+  });
+
+  describe('carried from the fetch half', () => {
+    it('the "verified" line does not claim a hand-off the private Node fetch has not reached', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      const lines = r.stdout.split('\n');
+      const handing = lines.findIndex((l) => l.includes("handing off to the staged 'ccrc install'"));
+      const node = lines.findIndex((l) => l.includes('the private Node') && l.includes('is in place'));
+      expect(node).toBeGreaterThan(-1);
+      expect(handing, 'the hand-off line').toBeGreaterThan(node);
+      expect(lines.filter((l) => l.startsWith('install.sh: verified ')).join('\n')).not.toContain('handing off');
+    });
+
+    it('with no terminal the setup\'s stdin is /dev/null, not the rest of a piped script', () => {
+      const m = machine();
+      fixtureRelease(m);
+      const r = runShell(m, `${q(REAL.cat)} ${q(m.script)} | bash -s -- --yes`, { CCRC_TEST_READ_STDIN: '1' });
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(recLines(m, 'setup-stdin')).toEqual(['0']);
     });
   });
 });
