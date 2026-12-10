@@ -2218,8 +2218,9 @@ export type ProgrammeKeyDocs =
  *   its `where` word as sent, and its address in the default view (the view the card asks in, where `where` and `onDefault` say
  *   the same), built by `docsPageUrl` from `programmeEntryOpensAt`'s answer.
  * - The answer's `count` and `keyFrom` beside them, and See all: the programme's folder page at the default view.
- * - A failure body comes back whole as the `ok: false` arm; with `keyFrom` `none` or `unmeasured` the keys are empty and the
- *   word says why. The card draws its own empty or failed state from either.
+ * - A failure body comes back whole as the `ok: false` arm. An ok answer's keys can be empty whatever `keyFrom` says: with `none`
+ *   or `unmeasured` always, and with `heading` when the ledger's key heading names no document the list keeps (wave 126, review
+ *   5051 F2). The card draws its empty state from empty keys, and its failed state from the failure arm.
  */
 export function programmeKeyDocs(answer: DocsProgrammeResponse | DocsFailureBody): ProgrammeKeyDocs {
   if (!answer.ok) return { ok: false, failure: answer };
