@@ -314,6 +314,8 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
       doc: live.current.docsHost.here(), scope: p.bodyKey,
       // The places the reader chose (a pushed jump, the Back or Forward to one) are the screen's explicit place for this doc.
       onExplicit: (fragment) => live.current.explicit?.(fragment, live.current.docsHost.here()),
+      // The place the frame opens at, the visit's first explicit place: a Back onto the doc's own entry reports it (wave 126).
+      opening: live.current.props.pendingFragment,
     });
     let mount: ReaderMount | null = null;
     let landed = false;
