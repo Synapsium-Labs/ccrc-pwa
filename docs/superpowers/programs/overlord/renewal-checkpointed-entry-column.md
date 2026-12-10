@@ -75,14 +75,17 @@ Each was applied to the source alone, the named test file run, and the file rest
 | T2c | every entering step writes the entry, whatever the state | `continuity-generations-store`: the walk case |
 | T2d | a step that does not enter `checkpointed` clears the entry (no `COALESCE`) | `continuity-generations-store`: the walk case |
 | T2e | only a live walk writes it | `continuity-generations-store`: the shadow case |
-| T2f | a value that is not an integer read as no entry | `continuity-generations-store`: the failed-reads case |
+| T2f | a text value read as no entry | `continuity-generations-store`: the failed-reads case (`'soon'`) |
+| T2f' | a REAL taken as the entry time (the integer check dropped; fix round 1, review 5665 A2) | `continuity-generations-store`: the failed-reads case (`1.5`) |
 | T2g | a missing row read as no entry | `continuity-generations-store`: the failed-reads case |
 | T2h | a second writer (the hold-off's UPDATE sets the column) | `single-definition/writers-map`: the column's one-writer case |
 | T3a | the stored entry ignored, the episode form always | `continuity-renewal-acts`: the three residual cases and the shadow-written note's case |
 | T3b | no stored entry read as "any note" | `continuity-renewal-acts`: the fallback's window case (walk B) |
 | T3c | no stored entry read as "no note" | `continuity-renewal-acts`: both fallback cases |
-| T3d | the entry window takes any note | `continuity-renewal-acts`: the three residual cases |
-| T3e | the entry window opens 1 s after the entry | survives `continuity-renewal-acts` (its notes come 5 s in); killed by `sim/mutation-floors` through F25's boundary case |
+| T3d | the entry window takes any note | `continuity-renewal-acts`, six cases: the three residual cases, the shadow-written note's case, wave 357's fix F and G case, and the stored entry's edge case (fix round 1's re-measure; the reviewer measured the first five) |
+| T3e | the entry window opens 1 s after the entry, in the decider | survives `continuity-renewal-acts`' walk cases (their notes come 5 s in); killed by `sim/mutation-floors` through F25's boundary case, and, since fix round 1, by the stored entry's edge case |
+| T3f | the acts' wiring opens the window 1 s late (`entry.at + 1000` at `renewalActs.ts#sealWindow`; review 5665 A1, which measured it surviving) | `continuity-renewal-acts`: the stored entry's edge case (the note at the entry) |
+| T3g | the acts' wiring opens the window 1 ms early (`entry.at - 1`) | `continuity-renewal-acts`: the stored entry's edge case (the note 1 ms before) |
 | F25 | a note at the stored entry itself refused | `sim/mutation-floors` (`renewalFeed`), the decider set's window case |
 | F26 | the entry form takes any note | `sim/mutation-floors` (`renewalFeed`), the decider set's window case |
 | F10, F11, F24 | wave 357's episode-form mutants, re-pointed at the episode line | `sim/mutation-floors` (`renewalFeed`), as before |
@@ -117,3 +120,14 @@ Each was applied to the source alone, the named test file run, and the file rest
   stored entry, after the generation's newest earlier renew episode.
 - Migration slot 170 is this pull request's, as measured against `origin/main` 4d9e8f888e at fix round 1's merge. Other
   open pull requests add a migration too; whoever lands second renumbers.
+
+## 6. Fix round 1 (review 5665)
+
+| Finding | What changed |
+|---|---|
+| F1 | `origin/main` moved to 4d9e8f888e, where #4683 holds migration 169, and the branch conflicted in `schema.ts` and the four count and rewind files. The coordinator named the conflict, so the branch merged `origin/main` once (a merge, no rebase). The entry is now 170, and everything listed under "The migration slot" moved with it. In the rewind chains, this entry is undone first, then main's 169. |
+| A1 | A new acts case, "the stored entry's edge": in one generation a note is planted at exactly the stored entry and is sealed; in another, a note 1 ms before the entry is not. The wiring mutants at `renewalActs.ts#sealWindow` (T3f, T3g) now go red there, and so does the decider's T3e. |
+| A2 | `checkpointedEntryOf` takes only a safe integer, as its comment and section 1 say; a stored REAL such as 1.5 is a failed read. The failed-reads case plants `1.5` beside `'soon'` (T2f'). The red was seen first: the case answered `{ok: true, at: 1.5}`. |
+| A3 | T3d's row names all six cases it turns red. |
+| A4 | The NULL fallback case's comment now describes its two walks. |
+| A5 | No change (an existing citation re-punctuated in `coord-db`'s comment). |
