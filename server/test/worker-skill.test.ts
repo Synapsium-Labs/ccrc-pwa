@@ -20,6 +20,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { FAILURE_KINDS, MAIL_MAX_ATTEMPTS, SUITE_WORDS, WAVE_DONE_SUBJECT, type PrPhase } from '../../shared/api.js';
 import { WORKER_KICKOFF_PREFIX } from '../src/coord/dispatch.js';
 import { SUBAGENT_CLASSES } from '../../shared/models.mjs';
@@ -289,7 +290,7 @@ describe('the worker skill: its contract', () => {
     // listed by line number, so a fourth mention is covered the day it lands and
     // a moved paragraph does not silently stop being checked.
     const marker = 'ccd/worker-skill/SKILL.md';
-    for (const rel of ['README.md', 'CLAUDE.md']) {
+    for (const rel of [MANUAL_PATH, 'CLAUDE.md']) {
       const text = readFileSync(path.join(root, rel), 'utf8');
       let hits = 0;
       for (let i = text.indexOf(marker); i >= 0; i = text.indexOf(marker, i + 1)) {

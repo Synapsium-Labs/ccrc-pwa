@@ -17,6 +17,7 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { MANUAL_PATH } from './manualText.js';
 
 const ROOT = path.resolve(__dirname, '../..');
 /** This file names every spelling it counts; it is never its own consumer. */
@@ -40,7 +41,9 @@ const trackedText = (): Map<string, string> => {
 
 // ── censusReaders ─────────────────────────────────────────────────────────
 // A reader is a file outside docs/ (plans and specs describe the census; they
-// do not read it) that NAMES `graph-sweep.json`. Its row count is every
+// do not read it) that NAMES `graph-sweep.json`. The manual is the one docs/
+// file kept in: it was the root README, a listed name-only consumer, before it
+// moved (spec 2026-12-09-readme-rewrite-design.md §2.1). Its row count is every
 // spelling of the census's per-tree array: `.trees` (a jq path or a JS
 // member), `trees[` (a jq iterator or an index) and `trees:` (the writer's jq
 // object key and the fixtures' literal passes).
@@ -52,7 +55,7 @@ interface ReaderRow { file: string; names: number; trees: number }
 const censusReaders = (files: Map<string, string>): ReaderRow[] => {
   const rows: ReaderRow[] = [];
   for (const [file, text] of files) {
-    if (file.startsWith('docs/')) continue;
+    if (file.startsWith('docs/') && file !== MANUAL_PATH) continue;
     const names = count(text, NAMES_CENSUS);
     if (names === 0) continue;
     rows.push({ file, names, trees: count(text, TREES_READ) });
@@ -73,7 +76,7 @@ const TREES_CEILING: Record<string, number> = {
   'server/test/session-hook.test.ts': 1,
 };
 /** Files that name the census and read no per-tree row: documentation of the
- *  path (README), GR1's hook pins (their census fixture is written by the
+ *  path (the manual), GR1's hook pins (their census fixture is written by the
  *  sweep's own writer), GR5's linked-tree rows (their census rows are the
  *  repository rows), the vocabulary scan that names it, the lifecycle
  *  row that declares it, and the lifecycle test that pins that row's root. A new consumer of the census is added to one of the two
@@ -82,7 +85,7 @@ const NAMES_ONLY = [
   'ccd/ccd-graph-sweep',                            // the writer (GR4: repos[] only)
   'ccd/ccrc-doctor-checks',                         // _check_graphify reads .passes[-1].repos[] (GR7, D-7353)
   'ccd/session-hook.sh',                            // the card's census line reads repos[] alone (GR7)
-  'README.md',
+  MANUAL_PATH,
   'server/test/ccrc-doctor-graphify.test.ts',       // GR7's rows are repos[] fixtures (D-7353)
   'server/test/ccrc-doctorFixture.ts',              // healthy()'s census is a repos[] pass (GR7)
   'server/test/graph-migrate.test.ts',              // GR6's rows read repos[] (D-7352)

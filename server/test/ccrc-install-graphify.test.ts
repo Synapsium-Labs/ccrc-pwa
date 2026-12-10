@@ -42,6 +42,7 @@ import { installFixtureTree, rsyncRecorder } from './installTreeFixture.js';
 import { countInstallerRun, itInstalls } from './ccrc-installFixture.js';
 import { itLinux } from './platformFixtures.js';
 import { scaled } from './timeScale.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -804,7 +805,7 @@ describe('README: the graphify step enumeration is DERIVED, not remembered (D-12
   // the same class of staleness in the paragraph immediately below it. A prose
   // count that nothing checks is a comment, so this checks it.
   const ccrc = readFileSync(path.resolve(here, '../../ccd/ccrc'), 'utf8');
-  const readme = readFileSync(path.resolve(here, '../../README.md'), 'utf8');
+  const readme = readFileSync(path.resolve(here, '../..', MANUAL_PATH), 'utf8');
   const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
   const steps = (): string[] => {
@@ -1028,7 +1029,7 @@ describe("R5's decline deferred to a reading nobody was told to take — it was 
   // SLICED, not whole-file. Both files name `graphQueries` and the plans
   // directory elsewhere, so a whole-file assertion would stay green with the
   // revisit criterion deleted — the hole D-1355 measured twice already.
-  const readme = readFileSync(path.resolve(REPO, 'README.md'), 'utf8');
+  const readme = readFileSync(path.resolve(REPO, MANUAL_PATH), 'utf8');
   const spec = readFileSync(path.resolve(
     REPO, 'docs/superpowers/specs/2026-09-02-graphify-read-side-ccrc-level-design.md'), 'utf8');
   const hook = readFileSync(path.resolve(REPO, 'ccd/session-hook.sh'), 'utf8');
@@ -1039,7 +1040,7 @@ describe("R5's decline deferred to a reading nobody was told to take — it was 
    *  matches the heading it was meant to stop at. */
   const R5: { label: string; text: string; start: RegExp; end: RegExp }[] = [
     {
-      label: 'README.md', text: readme,
+      label: MANUAL_PATH, text: readme,
       start: /The `PreToolUse` speed bump/, end: /\n\*\*The sweep\.\*\*/,
     },
     {
@@ -1171,7 +1172,7 @@ describe("README R1's freshness vocabulary is HARVESTED from the hook, not remem
   // overview could describe a card that does not exist in the one direction
   // this branch had already fixed twice elsewhere.
   const hook = readFileSync(path.resolve(REPO, 'ccd/session-hook.sh'), 'utf8');
-  const readme = readFileSync(path.resolve(REPO, 'README.md'), 'utf8');
+  const readme = readFileSync(path.resolve(REPO, MANUAL_PATH), 'utf8');
 
   /** Every freshness word the card can carry, harvested from the hook's own
    *  assignments and normalised over the count (`$behind commits behind HEAD`
@@ -1327,14 +1328,14 @@ describe("the retirement's evidence sentence names the window its numbers came f
   // whichever pair you swap, in whichever file you swap it.
   const spec = readFileSync(path.resolve(
     REPO, 'docs/superpowers/specs/2026-09-02-graphify-read-side-ccrc-level-design.md'), 'utf8');
-  const readme = readFileSync(path.resolve(REPO, 'README.md'), 'utf8');
+  const readme = readFileSync(path.resolve(REPO, MANUAL_PATH), 'utf8');
   const ccrcSrc = readFileSync(path.resolve(REPO, 'ccd/ccrc'), 'utf8');
 
   /** Every file that restates the retirement's evidence. `comment: true` means
    *  its copy lives in `#` comments, whose leaders would otherwise land
    *  mid-sentence the moment whitespace collapses. */
   const CORPORA: { label: string; text: string; comment: boolean }[] = [
-    { label: 'README.md', text: readme, comment: false },
+    { label: MANUAL_PATH, text: readme, comment: false },
     { label: 'ccd/ccrc', text: ccrcSrc, comment: true },
   ];
   const flatten = (c: { text: string; comment: boolean }): string =>

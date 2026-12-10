@@ -19,6 +19,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
@@ -27,7 +28,7 @@ const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8')
  *  separated paragraph — so a match anywhere else in a 2200-line README cannot
  *  satisfy an assertion about this table. */
 function mirrorRows(): string[][] {
-  const readme = read('README.md');
+  const readme = read(MANUAL_PATH);
   const start = readme.indexOf('#### What the parser and the mirror each check');
   expect(start, 'the mirror table\'s heading must be findable').toBeGreaterThan(-1);
   const end = readme.indexOf('\n\n**', start);
@@ -84,7 +85,7 @@ describe('README: the roster mirror table', () => {
   it('the section still names the file, the owner and the failure mode', () => {
     // The three facts the surrounding section is FOR. A table added on top of a
     // section that lost them would be a table nobody has the context to read.
-    const readme = read('README.md');
+    const readme = read(MANUAL_PATH);
     const start = readme.indexOf('### The roster is runtime data');
     const section = readme.slice(start, readme.indexOf('\n### ', start + 1));
     expect(section).toContain('~/.ccrc/accounts.json');

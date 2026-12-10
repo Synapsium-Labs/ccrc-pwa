@@ -366,7 +366,11 @@ describe('the reach list follows what the tests read across trees', () => {
           const segs = [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map((x) => x[1] ?? x[2]);
           if (segs.some((g) => g === 'pwa' || g === 'ui' || g === 'docs' || /^(?:pwa|ui|docs)\//.test(g))) offenders.push(`${path.relative(ROOT, file)}: ${m[0].slice(0, 80)}`);
         }
-        for (const m of text.matchAll(/['"`](?:(?:pwa|ui)\/(?:src|test|browser|public)\b|docs\/)[^'"`\n]*['"`]/g)) offenders.push(`${path.relative(ROOT, file)}: ${m[0]}`);
+        for (const m of text.matchAll(/['"`](?:(?:pwa|ui)\/(?:src|test|browser|public)\b|docs\/)[^'"`\n]*['"`]/g)) {
+          // A path READS lists for the agent (the manual) runs the agent tests when it changes: not an offender.
+          if (!skipsTests('agent', [m[0].slice(1, -1)])) continue;
+          offenders.push(`${path.relative(ROOT, file)}: ${m[0]}`);
+        }
       }
     }
     expect(offenders).toEqual([]);

@@ -68,6 +68,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ccrcSettingsNames } from './ccrcSettingsLine.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(path.join(REPO, rel), 'utf8');
@@ -105,7 +106,7 @@ const TESTBOX_EXAMPLE = read('deploy/testbox/ccrc.env.example');
 const TESTBOX_BOX_KEYS: ReadonlySet<string> = new Set(
   [...(/^_tb_box_table\(\) \{[\s\S]*?\n\}$/m.exec(TESTBOX_CODE)?.[0] ?? '').matchAll(/\b_ccrc_knob (CCRC_[A-Z0-9_]+)/g)].map((m) => m[1]!),
 );
-const README = read('README.md');
+const README = read(MANUAL_PATH);
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
 

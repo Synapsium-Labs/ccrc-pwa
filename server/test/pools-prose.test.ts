@@ -103,10 +103,11 @@ import { fileURLToPath } from 'node:url';
 // it here (`readme-holds.test.ts` records the same rule).
 import { ccdSource } from './ccdWsHelpers.js';
 import { readmeSizeClaim } from './readmeSizeClaim.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
-const readme = (): string => read('README.md');
+const readme = (): string => read(MANUAL_PATH);
 const ccd = (): string => ccdSource();
 
 /** A passage sliced by its own markers. Both anchors must exist and the slice

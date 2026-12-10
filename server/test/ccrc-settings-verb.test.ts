@@ -23,6 +23,7 @@ import { ccrcSettingsNames } from './ccrcSettingsLine.js';
 import { BOX_SETTINGS_SHOWN, BOX_SETTING_REFUSAL_WORDS, BOX_SETTING_SPECS } from '../../shared/api.js';
 import { NODE_FILE_CAP_BYTES } from '../src/update/inventory.js';
 import { CLAUDE_HEADROOM_GATE_BYTES } from '../../shared/claudeVersion.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CCRC = path.resolve(here, '..', '..', 'ccd', 'ccrc');
@@ -1174,7 +1175,7 @@ describe('ccrc settings: the verb reads by literal calls, and its table of host 
     const gib = CLAUDE_HEADROOM_GATE_BYTES / 2 ** 30;
     expect(Number.isInteger(gib), 'the gate is a whole number of GiB').toBe(true);
     expect(bodyOf('_set_reads')).toContain(`_ccrc_knob CCRC_WAKE_HEADROOM_MIN_GIB ${gib} file;`);
-    const readme = readFileSync(join(path.dirname(CCRC), '..', 'README.md'), 'utf8');
+    const readme = readFileSync(join(path.dirname(CCRC), '..', MANUAL_PATH), 'utf8');
     expect(readme).toContain(`| \`CCRC_WAKE_HEADROOM_MIN_GIB\` | server | Whole GiB, default ${gib} (spec decision 6)`);
     const example = readFileSync(join(path.dirname(CCRC), '..', 'deploy', 'ccrc.env.example'), 'utf8');
     expect(example).toContain(`MemAvailable). Default ${gib},\n# spec decision 6's figure`);

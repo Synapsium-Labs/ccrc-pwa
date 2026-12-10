@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { COVERAGE, DISPLAY_INEXACT_NOTE, EXIT, EXPAND_LABEL, EXPLORE_CUT, GREP_LIMIT_MAX, OUTPUT_CAP, REASONS, REFUSALS, REGEX_BUDGET_MS, SEARCH_REACH, SPOOL_NODE_KINDS, WRITING_FORMS, historyPaths } from '../../ccd/history/lib.mjs';
 import { PRELOADS, holdLock, makeHistoryBox, runCli, seedFamily, skipOnDarwin, withPane } from './historyHelpers.js';
 import * as rowFx from './historyFixtures.js';
@@ -270,7 +271,7 @@ describe('C16, spawned: a --json refusal names a REASONS word of its own exit, a
 });
 
 describe("README states grep's reach, the inexact-window note and the refused spool node, each once (W1-B2 task 33)", () => {
-  const readme = readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\s+/g, ' ');
+  const readme = readFileSync(path.join(root, MANUAL_PATH), 'utf8').replace(/\s+/g, ' ');
 
   it("states grep's reach exactly once, in lib's SEARCH_REACH words, so a changed window reds until README follows", () => {
     expect(readme.split(SEARCH_REACH).length - 1).toBe(1);

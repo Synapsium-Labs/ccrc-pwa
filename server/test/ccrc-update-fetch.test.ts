@@ -14,6 +14,7 @@ import { itLinux, itDarwin } from './platformFixtures.js';
 import { installVersionedTree } from './installTreeFixture.js';
 import { assertSpineFrontContained } from './codexLaneFixture.js';
 import { spawnSyncGroup } from './spawnGroup.js';
+import { MANUAL_PATH } from './manualText.js';
 import { NO_DIST, PN_PIN_VERSION, plantPrivateNode } from './privateNodeFixture.js';
 import {
   type Result,
@@ -2208,7 +2209,7 @@ describe('ccrc update: source pins', () => {
   it('the bash floor is the SAME major.minor in install.sh, ccd/ccrc and the README', () => {
     const inst = readFileSync(join(REPO, 'install.sh'), 'utf8');
     const ccrc = readFileSync(join(REPO, 'ccd', 'ccrc'), 'utf8');
-    const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
+    const readme = readFileSync(join(REPO, MANUAL_PATH), 'utf8');
 
     // install.sh: [ maj -lt X ] || { [ maj -eq X ] && [ min -lt Y ] }
     const i = /\[ "\$bmaj" -lt (\d+) \] \|\| \{ \[ "\$bmaj" -eq (\d+) \] && \[ "\$bmin" -lt (\d+) \]; \}/.exec(inst);

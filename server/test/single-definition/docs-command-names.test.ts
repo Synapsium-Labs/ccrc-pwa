@@ -31,6 +31,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ccdSource } from '../ccdWsHelpers.js';
 import { ccrcRoot } from './helpers.js';
+import { MANUAL_PATH } from '../manualText.js';
 
 /** The verbs of `ccd/ccrc`'s top-level dispatch, read from its `case "$VERB" in … esac`. */
 const VERBS: ReadonlySet<string> = (() => {
@@ -51,7 +52,9 @@ const CCD_VERBS: ReadonlySet<string> = (() => {
   ]);
 })();
 
-const DOC_FILES = ['README.md', 'CLAUDE.md', 'agent/CLAUDE.md', 'SECURITY.md', 'CONTRIBUTING.md'] as const;
+// The root README.md is the front page and the manual holds the README's old text (spec 2026-12-09-readme-rewrite-design.md
+// §2.1): both are read, so neither the front page nor the manual can carry an old command unseen.
+const DOC_FILES = ['README.md', MANUAL_PATH, 'CLAUDE.md', 'agent/CLAUDE.md', 'SECURITY.md', 'CONTRIBUTING.md'] as const;
 
 /** The one sentence that the old names keep working, in the console's words (its `OLD_COMMAND_NAMES`); a doc writes each
  *  name in backticks. A hit inside it is not a hit. */
@@ -146,8 +149,8 @@ const SYSTEM = 'names what the system runs by itself: the installer\'s hand-off,
 const SESSION = 'a session runs it by this name because its skill or the session hook says so';
 const QUOTE = 'quotes words the product prints today, and those words still name the old command';
 /** README's keeps: a head per command a line keeps, and a literal where the command does not open its span. */
-const readme = (head: string, count: number, why: string): DocKeep => ({ file: 'README.md', head, count, why });
-const readmeLiteral = (literal: string, count: number, why: string): DocKeep => ({ file: 'README.md', literal, count, why });
+const readme = (head: string, count: number, why: string): DocKeep => ({ file: MANUAL_PATH, head, count, why });
+const readmeLiteral = (literal: string, count: number, why: string): DocKeep => ({ file: MANUAL_PATH, literal, count, why });
 const DOC_KEEPS: readonly DocKeep[] = [
   { file: 'CLAUDE.md', head: 'ccrc update', count: 3, why: BOX },
   { file: 'CLAUDE.md', head: 'ccrc rollback', count: 2, why: BOX },
@@ -301,7 +304,7 @@ describe('the docs name the new commands; an old name stands only where a box ma
 
   it('every doc that names a new command says once that the old names keep working', () => {
     const naming = DOC_SOURCES.filter((d) => DOC_HITS.some((h) => h.file === d.file && !h.old));
-    expect(naming.map((d) => d.file)).toEqual(expect.arrayContaining(['README.md', 'CLAUDE.md', 'SECURITY.md']));
+    expect(naming.map((d) => d.file)).toEqual(expect.arrayContaining([MANUAL_PATH, 'CLAUDE.md', 'SECURITY.md']));
     for (const d of naming) {
       const n = docBlocks(d.file, d.md).filter((b) => plain(b.text).includes(OLD_NAMES_SENTENCE)).length;
       expect(n, `${d.file} says the old names keep working, in these words, once`).toBe(1);
@@ -341,21 +344,21 @@ describe('the docs name the new commands; an old name stands only where a box ma
   });
 
   it('README names the commands a person types by their new names, and a moved line put back is red', () => {
-    const readmeHits = DOC_HITS.filter((h) => h.file === 'README.md');
+    const readmeHits = DOC_HITS.filter((h) => h.file === MANUAL_PATH);
     // What a person types at the box is named the new way, and the moved commands are there under it.
     for (const c of ['overlord install', 'overlord doctor', 'overlord expose', 'overlord passwd', 'overlord account', 'overlord models',
       'overlord uninstall', 'ovd start', 'ovd swap', 'ovd prefer']) {
       expect(readmeHits.some((h) => !h.old && h.name === c), `README names ${c}`).toBe(true);
     }
     // A command with no keep put back is red; one with a keep put back is red by that keep's count.
-    expect(docRed(docHitsOf('README.md', 'Run `ccrc expose duckdns` now.')).map((h) => h.name)).toEqual(['ccrc expose']);
-    const doctor = DOC_KEEPS.find((k) => k.file === 'README.md' && k.head === 'ccrc doctor')!;
-    const putBack = docHitsOf('README.md', 'Then:\n\n```bash\nccrc doctor      # one PASS/WARN/FAIL/SKIP line per check\n```\n');
+    expect(docRed(docHitsOf(MANUAL_PATH, 'Run `ccrc expose duckdns` now.')).map((h) => h.name)).toEqual(['ccrc expose']);
+    const doctor = DOC_KEEPS.find((k) => k.file === MANUAL_PATH && k.head === 'ccrc doctor')!;
+    const putBack = docHitsOf(MANUAL_PATH, 'Then:\n\n```bash\nccrc doctor      # one PASS/WARN/FAIL/SKIP line per check\n```\n');
     expect(putBack.map((h) => docKeeps(doctor, h))).toEqual([true]);
-    expect(docMiscounted([...DOC_HITS, ...putBack])).toEqual([`README.md: "ccrc doctor" excuses ${doctor.count + 1}, counted ${doctor.count}`]);
+    expect(docMiscounted([...DOC_HITS, ...putBack])).toEqual([`${MANUAL_PATH}: "ccrc doctor" excuses ${doctor.count + 1}, counted ${doctor.count}`]);
     // README's keeps excuse README only, and never a new name.
     expect(docRed(docHitsOf('SECURITY.md', 'Run `ccrc doctor` now.'))).toHaveLength(1);
-    expect(docHitsOf('README.md', 'Run `overlord doctor` now.').map((h) => docKeeps(doctor, h))).toEqual([false]);
+    expect(docHitsOf(MANUAL_PATH, 'Run `overlord doctor` now.').map((h) => docKeeps(doctor, h))).toEqual([false]);
   });
 
   it('CLAUDE.md names a prohibited command by both names, and its SAFETY section always does', () => {
@@ -402,10 +405,17 @@ function firstHeading(md: string): { readonly line: number; readonly text: strin
   return null;
 }
 
-/** Each line of one file that names the full name or its abbreviation, as `<file> line <n>`; in README.md its first heading,
- *  which `README_TITLE` pins on its own, is not counted. */
+/** The files whose first heading is not counted: README.md's, which `README_TITLE` pins on its own, and the manual's.
+ *  The manual is the README's old text moved unchanged (spec 2026-12-09-readme-rewrite-design.md §2.1), so it still opens
+ *  with the README's old title. CARRY to the README rewrite's PR 2, which retitles the manual: it drops `MANUAL_PATH`
+ *  here. The move changes link targets only, so the manual's heading is not edited in the move's PR. Every other line
+ *  of the manual is read. */
+const TITLE_EXEMPT: ReadonlySet<string> = new Set(['README.md', MANUAL_PATH]);
+
+/** Each line of one file that names the full name or its abbreviation, as `<file> line <n>`; a `TITLE_EXEMPT` file's
+ *  first heading is not counted. */
 function fullNameHits(file: string, text: string): string[] {
-  const title = file === 'README.md' ? firstHeading(text)?.line : undefined;
+  const title = TITLE_EXEMPT.has(file) ? firstHeading(text)?.line : undefined;
   return text.split('\n').flatMap((l, i) =>
     i + 1 !== title && (FULL_NAME.test(l) || ABBREVIATION.test(l)) ? [`${file} line ${i + 1}`] : []);
 }
@@ -432,6 +442,8 @@ describe('the full product name is the README\'s title and nothing else (the ope
     // A fenced heading is not the title, and a word that only contains the letters is not a hit.
     expect(firstHeading('```\n# Overlord ADE\n```\n# Overlord\n')).toEqual({ line: 4, text: '# Overlord' });
     expect(fullNameHits('README.md', '# Overlord\n\nMADE, FADED and ADEPT.\n')).toEqual([]);
+    // The manual's exemption is its first heading only (a carry to the rewrite's PR 2): a later line of it is a hit.
+    expect(fullNameHits(MANUAL_PATH, `${README_TITLE}\n\nOverlord ADE runs a fleet.\n`)).toEqual([`${MANUAL_PATH} line 3`]);
   });
 
   it('no shipped file and no other doc a person reads names the full name or its abbreviation', () => {
@@ -439,6 +451,7 @@ describe('the full product name is the README\'s title and nothing else (the ope
     expect(SHIPPED_FILES.length, 'git ls-files listed the shipped roots').toBeGreaterThan(1000);
     expect(SHIPPED_FILES.some((f) => f.file === 'pwa/index.html' && f.text.includes('<title>Overlord</title>'))).toBe(true);
     const others = DOC_SOURCES.filter((d) => d.file !== 'README.md').map((d) => ({ file: d.file, text: d.md }));
+    expect(others.map((d) => d.file), 'the manual is read beside the other docs').toContain(MANUAL_PATH);
     expect([...SHIPPED_FILES, ...others].flatMap((f) => fullNameHits(f.file, f.text))).toEqual([]);
     // The app's title or a manifest name carrying the full name is red, and so is a first heading of another doc.
     expect(fullNameHits('pwa/index.html', '    <title>Overlord ADE</title>')).toEqual(['pwa/index.html line 1']);

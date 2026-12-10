@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel: string): string =>
@@ -23,7 +24,7 @@ const read = (rel: string): string =>
 const worker = read('ccd/worker-skill/SKILL.md');
 const hook = read('ccd/session-hook.sh');
 const runCare = read('ccd/coordinator-skill/references/wave-lifecycle-run-care.md');
-const readme = read('README.md');
+const readme = read(MANUAL_PATH);
 
 // Boolean checks with a short message, never `toContain` on the file: on a
 // miss vitest diffs the whole text, and a flattened README of several hundred
@@ -36,7 +37,7 @@ const files: ReadonlyArray<readonly [string, string]> = [
   ['ccd/worker-skill/SKILL.md', worker],
   ['ccd/session-hook.sh', hook],
   ['ccd/coordinator-skill/references/wave-lifecycle-run-care.md', runCare],
-  ['README.md', readme],
+  [MANUAL_PATH, readme],
 ];
 
 describe('the conflict-sync mail: one spelling in four files (landing-order wave 1c)', () => {
@@ -58,9 +59,9 @@ describe('the conflict-sync mail: one spelling in four files (landing-order wave
   it('bounds the fourth trigger to the named commit in every file that states it', () => {
     has('ccd/worker-skill/SKILL.md', worker, 'one absorption of exactly the named commit per mail');
     has('ccd/session-hook.sh', hook, 'absorb exactly that commit, once per mail');
-    has('README.md', readme, 'one absorption of exactly the named commit per mail');
+    has(MANUAL_PATH, readme, 'one absorption of exactly the named commit per mail');
     // The README's bound on the first two triggers (review 3751 F2).
-    has('README.md', readme, 'The first two license at most one absorption per PR.');
+    has(MANUAL_PATH, readme, 'The first two license at most one absorption per PR.');
     expect(/One mail per measured conflict/.test(runCare), 'run care lacks: One mail per measured conflict').toBe(true);
     // The reference's own bound, not only its lead-in (review 3727 F2).
     has('wave-lifecycle-run-care.md', runCare, 'absorbs exactly that commit, once, with `git merge`');
@@ -77,7 +78,7 @@ describe('the conflict-sync mail: one spelling in four files (landing-order wave
     has('ccd/session-hook.sh', hook, "before this round's wave-done only");
     // "of that round" had no antecedent (review 3751 F6): the round is the one
     // the worker is in.
-    has('README.md', readme, 'before the wave-done of the round the worker is in');
+    has(MANUAL_PATH, readme, 'before the wave-done of the round the worker is in');
     // The run-care lead-in states the same limit (review 3751 F2).
     has('wave-lifecycle-run-care.md', runCare, "Never after this round's wave-done");
     // The sender's procedure states the same ruling, by the run's state
@@ -92,7 +93,7 @@ describe('the conflict-sync mail: one spelling in four files (landing-order wave
     // Without the probe the mail reads as an instruction; with it, as a licence.
     has('ccd/worker-skill/SKILL.md', worker, 'and your own probe of that commit, `git merge-tree --write-tree --name-only --no-messages HEAD <base>`, exits 1 with a tree id on its first line');
     has('ccd/session-hook.sh', hook, 'and your own probe of that commit agrees');
-    has('README.md', readme, "and the worker's own probe of that commit agrees");
+    has(MANUAL_PATH, readme, "and the worker's own probe of that commit agrees");
   });
 
   it('gives the mail the same two body entries where its form is stated', () => {

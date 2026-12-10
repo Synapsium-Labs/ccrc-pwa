@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT } from './scan/symbols.js';
+import { MANUAL_PATH } from './manualText.js';
 import { PRIVACY_JOURNAL_BASENAME, PRIVACY_JOURNAL_TORN_DIR } from '../src/operatorModel/privacyJournal.js';
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ');
@@ -64,7 +65,7 @@ describe('the privacy journal is left in place by every backup and restore', () 
   });
 
   it('README\'s restore section says the store goes back with coord.db, and the journal stays', () => {
-    const readme = flat(read('README.md'));
+    const readme = flat(read(MANUAL_PATH));
     expect(readme).toContain('operator-model.db');
     expect(readme).toContain('no backup copies `~/.ccrc/privacy-journal.log`');
   });
