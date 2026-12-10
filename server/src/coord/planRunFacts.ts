@@ -19,8 +19,13 @@ export function planFactsOf(plan: PlanStorePort, coord: CoordStore, slug: string
     tickets: (epicId) => stored.epics.find((e) => e.id === epicId)?.tickets ?? [],
     epics: stored.epics,
     ticket: (key) => {
+      // D-9538: a run names an existing ticket by its plan key, or by the identifier of the Linear issue bound to it, in any
+      // letter case (`AAA-12`). The key wins: an identifier is read only when no ticket has that key.
+      const ref = key.toUpperCase();
+      const bound = stored.epics.some((e) => e.tickets.some((x) => x.key === key)) ? undefined
+        : plan.bindingsOf(slug).find((b) => b.localKind === 'ticket' && b.identifier !== null && b.identifier.toUpperCase() === ref);
       for (const e of stored.epics) {
-        const t = e.tickets.find((x) => x.key === key);
+        const t = e.tickets.find((x) => (bound === undefined ? x.key === key : x.id === bound.localId));
         if (t === undefined) continue;
         let runId = t.runId;
         if (runId !== null) {

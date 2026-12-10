@@ -188,7 +188,7 @@ const SINGLE: Row[] = [
     f: facts({ ...WORK, wave: 9, ticket: 'k1' }, { plan: planOf({ epics: [{ id: 6, waves: [], state: 'planned' }] }, { k1: T({ epicId: 6, state: 'started', runId: 3 }) }) }),
     refusal: { refused: 'ticket-unavailable' } },
   { name: 'a ticket that does not exist (an Upkeep ticket is never found)', gate: 'planGate', f: facts({ ...WORK, ticket: 'nope' }, { plan: planOf() }),
-    refusal: { refused: 'ticket-unavailable' } },
+    refusal: { refused: 'ticket-unavailable', detail: expect.stringContaining('plan take') } },
   { name: 'a ticket already started by another run', gate: 'planGate', f: facts({ ...WORK, ticket: 'k1' }, { plan: planOf({}, { k1: T({ state: 'started', runId: 3 }) }) }),
     refusal: { refused: 'ticket-unavailable' } },
   { name: 'a ticket already done', gate: 'planGate', f: facts({ ...WORK, ticket: 'k1' }, { plan: planOf({}, { k1: T({ state: 'done' }) }) }),

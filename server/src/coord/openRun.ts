@@ -446,7 +446,12 @@ const GATES = [
       return undefined;
     }
     const t = named;
-    if (t === null || t.state === 'done' || t.state === 'dropped' || ticketIsHeld(t)) {
+    // D-9538: a ticket the plan does not hold is never filed here: the run is refused, and the detail says how an existing issue
+    // joins the plan.
+    if (t === null) {
+      return { refused: 'ticket-unavailable', detail: 'no ticket of this plan has that key or Linear identifier: take an existing issue into the plan first (plan triage hand, or plan take), then name it' };
+    }
+    if (t.state === 'done' || t.state === 'dropped' || ticketIsHeld(t)) {
       return { refused: 'ticket-unavailable' };
     }
     if (t.epicId !== epicId) return { refused: 'wave-epic-mismatch' };

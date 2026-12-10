@@ -133,6 +133,26 @@ describe('runs attach to tickets (D-8181)', () => {
     expect(refused(await open(w, { ...OPEN, wave: 2, ticket: 'nope' }))).toEqual([409, 'ticket-unavailable']);
   });
 
+  it("D-9538: a run that names its ticket's Linear identifier, in any case, attaches to that ticket and files no new one", async () => {
+    const w = await world();
+    await declare(w, { home: 'project-a', epics: [epic('e1', [1], { tickets: [{ key: 't1', kind: 'work', title: 'An existing bug' }] })] });
+    const t1 = ticketsOf(w).find((t) => t.key === 't1')!;
+    w.coord.db.prepare("INSERT INTO linear_bindings (localKind, localId, workspaceId, teamKey, linearId, identifier, state) VALUES ('ticket', ?, 'ws-a', 'AAA', 'lin-12', 'AAA-12', 'bound')").run(t1.id);
+    const res = await open(w, { ...OPEN, ticket: 'aaa-12' });
+    expect(res.statusCode, res.body).toBe(200);
+    const id = (res.json() as { id: number }).id;
+    expect(ticketsOf(w).map((t) => [t.key, t.runId])).toEqual([['t1', id]]);
+  });
+
+  it('D-9538: an identifier no ticket of this plan holds is ticket-unavailable, and nothing is filed', async () => {
+    const w = await world();
+    await declare(w, { home: 'project-a', epics: [epic('e1', [1], { tickets: [{ key: 't1', kind: 'work', title: 'T' }] })] });
+    const res = await open(w, { ...OPEN, ticket: 'AAA-99' });
+    expect(refused(res)).toEqual([409, 'ticket-unavailable']);
+    expect((res.json() as { detail?: string }).detail).toMatch(/plan take/);
+    expect(ticketsOf(w).map((t) => t.key)).toEqual(['t1']);
+  });
+
   it('the reserved linear-sync programme is reserved-programme', async () => {
     const w = await world();
     expect(refused(await open(w, { ...OPEN, program: 'linear-sync' }))).toEqual([409, 'reserved-programme']);
