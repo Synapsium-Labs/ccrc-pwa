@@ -720,7 +720,10 @@ export type StepResult = { changed: true } | { changed: false; why?: 'stamp-refu
  *  `degraded` clears it and ends the walk. A step never ends a generation: only a mint does, so `ended` is refused.
  *  `card`, when given (a `card-read` step), records the card hash and snapshot the generation read, in the same write.
  *  `onProven`, when given, runs inside the step's transaction after a live step `provesConversation` (L1); a throw from it
- *  rolls the step back, so it answers its refusals as values. */
+ *  rolls the step back, so it answers its refusals as values.
+ *  A step that enters `checkpointed`, in either walk, writes `checkpointedAt` (`now`) in the same UPDATE as the state, its one
+ *  writer (wave 358, migration 169): any other step keeps it, so a retry in `clearing` keeps the walk's entry, and the next
+ *  walk's entry overwrites it. The seal reads it as its window's start (`checkpointedEntryOf`). */
 export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, next: GenView, live: boolean, now: number,
   card: { readonly hash: string; readonly snapshotId: string } | null = null, onProven: (() => void) | null = null): StepResult {
   if (next.state === 'ended' || !GENERATION_STATES.includes(next.state)) return { changed: false };
@@ -732,7 +735,7 @@ export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, 
   const deadlineCol = mode === 'live' ? 'deadlineAt' : 'shadowDeadlineAt';
   const deadlineSet = entering ? `, ${deadlineCol} = ?` : '';
   const args: (number | string | null)[] = [next.state, walk, next.cls, next.proven ? 1 : 0, next.renudged ? 1 : 0, next.probeRounds,
-    next.hostEnded ? 1 : 0, next.tries];
+    next.hostEnded ? 1 : 0, next.tries, entering && next.state === 'checkpointed' ? now : null];
   if (entering) args.push(now, deadlineFor(next.state, now));
   if (card !== null) args.push(card.hash, card.snapshotId);
   const cardSet = card === null ? '' : ', cardHash = ?, snapshotId = ?';
@@ -741,7 +744,7 @@ export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, 
   try {
     return tx(db, (): StepResult => {
       const w = changedOf(stmt(db, `UPDATE continuity_generations SET ${stateCol} = ?, walk = ?, walkClass = ?, proven = ?, renudged = ?, `
-        + `probeRounds = ?, hostEnded = ?, attempts = ?${entering ? ', enteredAt = ?' : ''}${deadlineSet}${cardSet} WHERE ${CAS}`)
+        + `probeRounds = ?, hostEnded = ?, attempts = ?, checkpointedAt = COALESCE(?, checkpointedAt)${entering ? ', enteredAt = ?' : ''}${deadlineSet}${cardSet} WHERE ${CAS}`)
         .run(...args, ...casArgs(id, expect)));
       if (w.changed && mode === 'live' && entering) stampGeneration(db, id, next.state, now);
       // A live step that proves the generation's conversation runs `onProven` LAST, in this transaction (the caller's rebind of
@@ -1516,6 +1519,25 @@ export function renewEpisodeBefore(db: DatabaseSync, generationId: number, episo
     return ep === null ? { ok: false, detail: `continuity_renew_calls episode ${String(row.episode)} does not read` } : { ok: true, episode: ep };
   } catch (e) {
     return { ok: false, detail: `continuity_renew_calls read failed: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** The wall time the generation last stepped into `checkpointed` (`continuity_generations.checkpointedAt`, migration 169;
+ *  `stepGeneration` its one writer), the start of the seal's window (wave 358). `at: null` is a generation that has not entered
+ *  `checkpointed` since the column was added: the seal then keeps the episode form (`renewEpisodeBefore`). A generation with no
+ *  row, a value that is not an integer and a failed statement are a failed read, never null. */
+export type CheckpointedEntryRead = { ok: true; at: number | null } | { ok: false; detail: string };
+export function checkpointedEntryOf(db: DatabaseSync, generationId: number): CheckpointedEntryRead {
+  try {
+    const row = stmt(db, 'SELECT checkpointedAt FROM continuity_generations WHERE id = ?').get(generationId) as { checkpointedAt?: unknown } | undefined;
+    if (row === undefined) return { ok: false, detail: `continuity_generations has no row ${generationId}` };
+    if (row.checkpointedAt === null) return { ok: true, at: null };
+    const at = intOrNull(row.checkpointedAt);
+    return at === null
+      ? { ok: false, detail: `continuity_generations row ${generationId}'s checkpointedAt ${String(row.checkpointedAt)} does not read` }
+      : { ok: true, at };
+  } catch (e) {
+    return { ok: false, detail: `continuity_generations read failed: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 

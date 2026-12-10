@@ -74,7 +74,9 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     const file = path.join(dir, 'coord.db');
     copyFileSync(template, file);
     const first = openCoordDb(file);
-    // Undo newest first, so the reopen replays 156 through 168. Undo 168's rollout tables and starter column.
+    // Undo newest first, so the reopen replays 156 through 169. Undo 169's stored checkpointed entry (overlord wave 358).
+    first.exec('ALTER TABLE continuity_generations DROP COLUMN checkpointedAt;');
+    // Undo 168's rollout tables and starter column.
     first.exec('DROP TABLE linear_rollout_shares; DROP TABLE linear_rollout; ALTER TABLE linear_migrations DROP COLUMN startedBy;');
     // Undo 167 (the produced clock's tip table, collaboration 6.1 A); its `stall-produced` row is an INSERT OR IGNORE.
     first.exec('DROP TABLE run_tip_seen');

@@ -5561,6 +5561,25 @@ export const MIGRATIONS: readonly string[] = [
     word TEXT NOT NULL, attempts INTEGER NOT NULL, retryAt INTEGER, at INTEGER NOT NULL, PRIMARY KEY (workspaceId, teamKey));
   ALTER TABLE linear_migrations ADD COLUMN startedBy TEXT;
   `,
+
+  // ── 169: user_version 168 -> 169 ──────────────────────────────────────────
+  // The renewal seal's window (Overlord wave 358, ticket renewal-checkpointed-entry-column; the residual of wave 357's fix
+  // round 1, departure 4, calls 4627 and 4671): `continuity_generations.checkpointedAt`, the wall time the generation last
+  // stepped into `checkpointed`. `enteredAt` moves on to `clearing` before the seal reads it, so this column keeps the walk's
+  // own entry. ONE writer, `continuityStore.ts#stepGeneration`, in the step's own UPDATE: a step that enters `checkpointed`
+  // sets it, any other step keeps it, so a retry in `clearing` keeps the walk's entry and a later walk's entry overwrites it.
+  // NULL is a generation that has not entered `checkpointed` since this entry (or never): the seal then keeps wave 357's
+  // episode form (`renewalFeed.ts#handoverInRenewal`). ONE NULLABLE COLUMN, no default: an older build opening a file at this
+  // entry's version takes `db.ts` rule 3 and boots; its statements name their columns and never this one, so its steps leave
+  // the column as it stands, and a newer build's seal then reads an older entry, which only makes the window wider than the
+  // walk, never narrower than a note the walk wrote. The slot is POSITIONAL: it follows the rollout's entry at 168 (#3952);
+  // whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must
+  // print 168 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE continuity_generations ADD COLUMN checkpointedAt INTEGER;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a
