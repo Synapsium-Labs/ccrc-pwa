@@ -24,7 +24,10 @@ import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { BASH32_FORBIDDEN, bash32Violations } from './bash32Helpers.js';
-import { PN_PIN_VERSION } from './privateNodeFixture.js';
+import { PN_PIN_VERSION, writeDotNode } from './privateNodeFixture.js';
+import {
+  REPO as DOCTOR_REPO, SIZING_OP_CLOSURE, containedPath, doctorEnv, ghStub, healthy, linkReal, unstub,
+} from './ccrc-doctorFixture.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -1495,6 +1498,148 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(recLines(m, 'setup-stdin')).toEqual(['0']);
     });
   });
+});
+
+/** `install.sh --yes` as a file, for a run that may be ended by a signal: the exit is `{ code, signal }` (a SIGKILLed run
+ *  has no status). `install.sh` runs detached, so `kill -KILL 0` from a stub reaches exactly this run's own group. */
+function runFileSignal(m: Machine, extraEnv: NodeJS.ProcessEnv = {}): Result & { signal: string | null } {
+  const r = spawnDetached(['-c', `bash ${q(m.script)} --yes`], { ...m.env, ...extraEnv });
+  return { code: r.status ?? -1, signal: r.signal, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+
+describe('install.sh bootstrap: a re-run after an interrupt', () => {
+  const nodeUrls = (m: Machine): string[] => recLines(m, 'curl-argv').filter((u) => u.includes('/nodedist/'));
+  const BLOCK = '# added by the Overlord installer\nexport PATH="$HOME/.local/bin:$PATH"\n';
+
+  it('rerun after interrupt converges', () => {
+    const m = machine({ missing: ['jq'], sudo: 'passwordless', installPlants: true });
+    fixtureRelease(m);
+    // The two interrupts. Each kills THIS run's whole process group with SIGKILL, once (a marker file gates it).
+    // apt-get: records and plants jq like every package recorder, then kills the run.
+    const aptReal = join(m.bin, 'apt-get-real');
+    writeFileSync(aptReal, readFileSync(join(m.bin, 'apt-get'), 'utf8'), { mode: 0o755 });
+    stub(m.bin, 'apt-get', [
+      '"$CCRC_TEST_BIN/apt-get-real" "$@"',
+      'case " $* " in *" install "*)',
+      '  if [ ! -e "$CCRC_TEST_REC/killed-after-packages" ]; then : > "$CCRC_TEST_REC/killed-after-packages"; kill -KILL 0; fi ;;',
+      'esac',
+      'exit 0',
+    ].join('\n'));
+    // curl: on the first request for the Node tarball, writes part of it where `-o` points, then kills the run.
+    const curlBody = readFileSync(join(m.bin, 'curl'), 'utf8');
+    const afterLog = 'printf \'%s\\n\' "$url" >> "$CCRC_TEST_REC/curl-argv"\n';
+    expect(curlBody).toContain(afterLog);
+    writeFileSync(join(m.bin, 'curl'), curlBody.replace(afterLog, `${afterLog}${[
+      'case "$url" in */nodedist/*.tar.gz)',
+      '  if [ ! -e "$CCRC_TEST_REC/killed-in-node-download" ]; then',
+      '    : > "$CCRC_TEST_REC/killed-in-node-download"; head -c 100 "${url#local://}" > "$dest"; kill -KILL 0',
+      '  fi ;;',
+      'esac',
+    ].join('\n')}\n`), { mode: 0o755 });
+
+    // Run 1: killed right after the package step. The staging of a SIGKILLed run (here and in run 2) is left in TMPDIR:
+    // SIGKILL skips the EXIT trap, so nothing is asserted about those two directories.
+    const one = runFileSignal(m);
+    expect(one.signal, `stdout: ${one.stdout}\nstderr: ${one.stderr}`).toBe('SIGKILL');
+    expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y jq']);
+    expect(existsSync(join(m.bin, 'jq')), 'the package step got as far as planting jq').toBe(true);
+    expect(order(m)).toEqual([]);
+    expect(existsSync(join(m.home, '.ccrc', 'node'))).toBe(false);
+
+    // Run 2: jq is there; killed in the middle of the Node download, which leaves a partial with a dead pid.
+    const two = runFileSignal(m);
+    expect(two.signal, `stdout: ${two.stdout}\nstderr: ${two.stderr}`).toBe('SIGKILL');
+    expect(recLines(m, 'apt-get-argv'), 'run 2 ran no package command').toEqual(['update', 'install -y jq']);
+    const nodeRoot = join(m.home, '.ccrc', 'node');
+    const partials = (): string[] => (existsSync(nodeRoot) ? readdirSync(nodeRoot).filter((n) => n.includes('.partial.')) : []);
+    expect(partials(), 'the killed download left a partial').toHaveLength(1);
+    expect(partials()[0]).toMatch(new RegExp(`^${PN_PIN_VERSION.replace(/\./g, '\\.')}\\.partial\\.\\d+\\.\\d+$`));
+    expect(nodeUrls(m)).toHaveLength(1);
+    expect(order(m)).toEqual([]);
+    expect(existsSync(nodeBin(m))).toBe(false);
+
+    // Run 3: the re-run finishes.
+    const stagingBefore = readdirSync(m.tmp);
+    const three = runFileSignal(m);
+    expect(three.code, `stdout: ${three.stdout}\nstderr: ${three.stderr}`).toBe(0);
+    expect(three.signal).toBeNull();
+    expect(order(m), 'install, the finish verb and doctor, once each, in order').toEqual(['install --private-node', 'setup --yes', 'doctor']);
+    expect(recLines(m, 'apt-get-argv'), 'no package command ran again').toEqual(['update', 'install -y jq']);
+    expect(nodeUrls(m), 'cut off once, downloaded once more').toHaveLength(2);
+    expect(partials(), 'the stale partial was cleaned up and this run left none').toEqual([]);
+    const node = spawnSync(nodeBin(m), ['--version'], { encoding: 'utf8' });
+    expect(node.stdout.trim()).toBe(`v${PN_PIN_VERSION}`);
+    expect(readFileSync(join(m.home, '.profile'), 'utf8')).toBe(BLOCK);
+    expect(readFileSync(join(m.home, '.profile'), 'utf8').split('\n').filter((l) => l === '# added by the Overlord installer')).toHaveLength(1);
+    // this run's own staging is gone (its EXIT trap ran); the two killed runs' are the only ones left
+    expect(readdirSync(m.tmp).filter((n) => !stagingBefore.includes(n)), 'run 3 left no staging behind').toEqual([]);
+    expect(recLines(m, 'claude-installer-ran')).toEqual(['ran']);
+
+    // Run 4: the finished box. The Node is not fetched again, Claude Code's installer does not run, the profile is untouched.
+    const profile = readFileSync(join(m.home, '.profile'));
+    const four = runFileSignal(m);
+    expect(four.code, `stdout: ${four.stdout}\nstderr: ${four.stderr}`).toBe(0);
+    expect(nodeUrls(m)).toHaveLength(2);
+    expect(recLines(m, 'claude-installer-ran')).toEqual(['ran']);
+    expect(readFileSync(join(m.home, '.profile')).equals(profile)).toBe(true);
+    expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y jq']);
+  }, 60_000);
+
+  // Every other case keeps the doctor a recorder. This one runs the REAL `ccrc doctor` as the bootstrap's final step, on a
+  // box the bootstrap just finished: `healthy()` (the doctor suites' shared fixture) with the pieces the bootstrap itself
+  // makes taken out or planted the way its install would have left them.
+  it('the final doctor is the real one: a finished box shows two WARN lines (gh not signed in, linger off) and no FAIL', () => {
+    const home = healthy('install-bootstrap-real-doctor-');
+    const m = machine({ sudo: 'none', linger: 'absent' });   // its own HOME is replaced by `home` below
+    m.home = home;
+    fixtureRelease(m);                                        // pins PN_PIN_VERSION; the bootstrap fetches that Node itself
+    // The box: no Node on PATH, `gh` not signed in, linger off. ONE `loginctl` (the doctor fixture's, `show-user` answered
+    // from `$HOME/fixture-linger`, ignoring `-p Linger`) serves the survey's call and the doctor's.
+    unstub(home, 'node');
+    writeFileSync(join(home, 'fixture-linger'), 'no\n');
+    ghStub(home, ['You are not logged into any GitHub hosts. To log in, run: gh auth login'], 1);
+    // What `ccrc install` leaves that the doctor measures (the staged install here is a recorder): the tree names the private
+    // Node and carries the pin the node check compares majors with, and a fresh box has its sized layer, written by the real
+    // writer (`deploy/sizing-op.mjs write`, which `_inst_sizing` runs) from this machine.
+    mkdirSync(join(home, 'ccrc', 'deploy'), { recursive: true });
+    copyFileSync(join(DOCTOR_REPO, 'deploy', 'node-pin.conf'), join(home, 'ccrc', 'deploy', 'node-pin.conf'));
+    writeDotNode(join(home, 'ccrc'), PN_PIN_VERSION);
+    for (const t of ['sed', 'grep']) linkReal(home, t);       // the private-Node library reads the pin through them
+    expect(SIZING_OP_CLOSURE).toContain('deploy/sizing-op.mjs');
+    const sized = spawnSync(process.execPath, [join(home, 'ccrc', 'deploy', 'sizing-op.mjs'), 'write', join(home, '.ccrc', 'sized.env')], { encoding: 'utf8' });
+    expect(sized.status, sized.stderr).toBe(0);
+
+    // `~/.local/bin/ccrc`: records `install`'s sibling verbs and runs the REAL doctor for `doctor`, on the doctor fixture's own
+    // contained PATH (so it measures the box the suites measure, not the bootstrap's stub directory).
+    const doctorPath = containedPath(home);
+    writeFileSync(join(home, '.local', 'bin', 'ccrc'), [
+      '#!/bin/sh',
+      'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/order"',
+      'case "$1" in',
+      `  doctor) PATH=${q(doctorPath)}; export PATH; exec ${q(BASH)} "$HOME/ccrc/ccd/ccrc" doctor ;;`,
+      'esac',
+      'exit 0',
+    ].join('\n') + '\n', { mode: 0o755 });
+
+    // …and the second name the real install places beside an installed `ccrc` (`ln -sn ccrc overlord`): without it the
+    // doctor's `second-names` check would WARN that the name is owed, which is the recorder's gap, not the box's.
+    symlinkSync('ccrc', join(home, '.local', 'bin', 'overlord'));
+
+    // ONE PATH for both sides: the bootstrap's stubs first, then the doctor fixture's. Where both stub a command, the
+    // bootstrap's wins on the bootstrap's own calls (`curl` serves `local://` URLs, `jq`/`gh`/`git` etc. only have to be
+    // present for the survey); that changes neither side's answer, because the doctor itself runs on the contained PATH set
+    // above, in which its own stubs (`stubCurl`, the real `jq`, the `gh` that is signed out) are the only ones.
+    const env: NodeJS.ProcessEnv = { ...m.env, ...doctorEnv(home), HOME: home, PATH: `${m.bin}:${doctorPath}`, TMPDIR: m.tmp, USER: 'user-a' };
+    const r = spawnDetached(['-c', `bash ${q(m.script)} --yes`], env);
+    const out = r.stdout ?? '';
+    expect(r.status, `stdout: ${out}\nstderr: ${r.stderr}`).toBe(0);
+    expect(recLines(m, 'order'), 'the finish verb, then the real doctor').toEqual(['install --private-node', 'setup --yes', 'doctor']);
+    expect(out, 'the doctor ended with its own summary').toMatch(/^summary: \d+ checks \(\d+ skipped\), \d+ verdicts — \d+ passed, 2 warned, 0 failed$/m);
+    const verdicts = out.split('\n').filter((l) => /^(WARN|FAIL) /.test(l));
+    expect(verdicts.map((l) => l.replace(/:.*$/, ''))).toEqual(['WARN gh_auth', 'WARN linger']);
+    expect(out.split('\n').filter((l) => /^FAIL /.test(l))).toEqual([]);
+    expect(out.split('\n').filter((l) => /node.*not on PATH|not on PATH.*node|node.*not found/i.test(l))).toEqual([]);
+  }, 120_000);
 });
 
 describe('install.sh is held to the bash 3.2 subset', () => {
