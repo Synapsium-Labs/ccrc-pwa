@@ -129,7 +129,13 @@ the hook's three modes (`class` / `deny` / `account`, `-` is nothing refused) an
   merge-queue runs (48446956484, 48447321547), and killed at vitest's 5 s default in #4668's fast run (48447578577, 5147 ms);
   it also left #4522 from the queue on 2026-12-09 (call 4700). 20 s is four times the slowest green reading and lies above one
   `settled()` wait's own 15 s. Green locally through the slice.
-- **T1.** (waits for run 5566 to release `server/test/ccrc-install-tree.test.ts`)
+- **T1.** In #4522's queue ejection (ci run 48407731518, server 4/12, 2026-12-09) the case was killed at the 20 s default
+  at 20,192 ms, while the file's other single-install cases ran 10 to 13 s in that shard. It now opens through
+  `itInstalls(1, it, PERSONAL_TMUX_CONF_MS)`: the install count is asserted, and its bound is 45 s
+  (`ccrc-installFixture.ts`), at least twice the measured floor, the family's convention. `itInstalls(1)` alone would give
+  30 s, 1.5 times it. The wrapper pin in `ccrc-install-tree.test.ts` lists the case with its minimum, so a return to a bare
+  `it` or a dropped minimum reds, and a size pin holds the constant at twice 20,192 ms or more. On the test box the case ran
+  12.6 s. The file was free only after #4668 merged, so `origin/main` was merged in first (the coordinator's mail 59110).
 
 ## Review, growth and guards
 

@@ -35,66 +35,67 @@ does (A to F, K, L), the census and the notes say what is true (G to J), the siz
 
 **Files:** create this plan and `docs/superpowers/programs/effortless-install/bundles-3.md`.
 
-- [ ] The task note opens with what this ticket fixes (A to L, F1 to F7, T1 and T2, from the ledger bullet); commit both.
+- [x] The task note opens with what this ticket fixes (A to L, F1 to F7, T1 and T2, from the ledger bullet); commit both.
 
 ## Task 2: the engine job's values file (A to F, K, L, I)
 
 **Files:** `ccd/lib/ccrc-graphify-engine.sh`, `server/test/ccrc-install-graphify.test.ts`,
 `server/test/settings-defaults-census.test.ts`.
 
-- [ ] **A, red first.** `_ge_job_env` returns non-zero when a `printf` fails (a write to `/dev/full`); a case sources the
+- [x] **A, red first.** `_ge_job_env` returns non-zero when a `printf` fails (a write to `/dev/full`); a case sources the
   library and asserts the status, red against today's loop (which ends on `continue`, status 0). `_ge_start`'s values-file step
   removes the file when it fails: a case with `_ge_job_env` stubbed to fail asserts rc 1, no values file, no marker and no
   `systemd-run` call, red against today's `|| return 1`.
-- [ ] **B.** The noclobber comment says what bash does: the redirection refuses a regular file standing at the path (the line
+- [x] **B.** The noclobber comment says what bash does: the redirection refuses a regular file standing at the path (the line
   above removed one, so a file there now was made by someone else) and creates a new one exclusively, so the umask's 0600
   applies; it does not refuse a FIFO or a device.
-- [ ] **C.** The comment says why `_ge_start` does not set `~/.ccrc`'s mode (who owns it, what the file's own 0600 keeps), or the
+- [x] **C.** The comment says why `_ge_start` does not set `~/.ccrc`'s mode (who owns it, what the file's own 0600 keeps), or the
   code sets it: decided by what owns the directory's mode today.
-- [ ] **D.** Tracing is suspended around the write (`set +x` inside the subshell), so `bash -x` of an install never prints a
+- [x] **D.** Tracing is suspended around the write (`set +x` inside the subshell), so `bash -x` of an install never prints a
   value; a case runs the start under `bash -x` with a proxy value and asserts the value is not on stderr, red without the
   `set +x`.
-- [ ] **E.** A case measures a non-UTF-8 value: `_ge_job_env` writes its bytes unchanged. The residual is stated in the comment
+- [x] **E.** A case measures a non-UTF-8 value: `_ge_job_env` writes its bytes unchanged. The residual is stated in the comment
   and the note: systemd refuses an EnvironmentFile line whose value is not UTF-8 (`check_utf8ness_and_warn` in
   `src/basic/env-file.c`, v249), so the unit does not start, the file stays until the next start removes it, and the next
   install reads the job as gone and starts it again.
-- [ ] **F.** The 0600 case asserts the mode at the moment the file is created, before any value is written (a `grep` stub on
+- [x] **F.** The 0600 case asserts the mode at the moment the file is created, before any value is written (a `grep` stub on
   `PATH` that `_ge_job_env`'s `compgen -e | grep` runs inside the redirection, recording the file's mode and size the first
   time it sees it), not only when `systemd-run` reads it.
-- [ ] **K, red first or by a mutant.** A case where the marker cannot be written (`<marker>.tmp` is a directory): rc 1, no
+- [x] **K, red first or by a mutant.** A case where the marker cannot be written (`<marker>.tmp` is a directory): rc 1, no
   values file, no marker, no `systemd-run` call; a mutant that drops the `rm -f -- "$envf"` on that path reds it.
-- [ ] **L, red first or by a mutant.** A case with `COLUMNS=10` exported and a live process whose argv names
+- [x] **L, red first or by a mutant.** A case with `COLUMNS=10` exported and a live process whose argv names
   `graphify-engine-build.sh` at a long path: `_ge_job_alive` reads it alive; a mutant that drops `-ww` reds it.
-- [ ] **I.** The census row for `graphify-venv.env` says what absence means (no job is starting; a started job removed it) and
+- [x] **I.** The census row for `graphify-venv.env` says what absence means (no job is starting; a started job removed it) and
   every writer and remover, not the default "its reader starts empty".
-- [ ] **J (code).** The comment's "systemd 239 and later" reads 241, with why (backslashes inside quotes are literal from 241;
+- [x] **J (code).** The comment's "systemd 239 and later" reads 241, with why (backslashes inside quotes are literal from 241;
   a transient unit takes `EnvironmentFile=` from 228).
-- [ ] The library's growth stays under the limit for this diff (its D-9473 waiver is on `main`, so it waives nothing here).
-- [ ] Commit.
+- [x] The library's growth stays under the limit for this diff (its D-9473 waiver is on `main`, so it waives nothing here).
+- [x] Commit.
 
 ## Task 3: the wave 6 notes (G, H, J)
 
 **Files:** `docs/superpowers/programs/effortless-install/bundles-2.md`,
 `docs/superpowers/plans/2026-12-05-effortless-install-w06-bundle-picker.md`.
 
-- [ ] **G.** `bundles-2.md`'s Left over gains a line: a rollback below wave 6's fix round 2 leaves `~/.ccrc/graphify-venv.env`
+- [x] **G.** `bundles-2.md`'s Left over gains a line: a rollback below wave 6's fix round 2 leaves `~/.ccrc/graphify-venv.env`
   where a start left it (its remover is the later build's code).
-- [ ] **H.** D-9473's amendment says why `_ge_start` does not call `_svc_run_supervised` (CLAUDE.md's "legitimately
+- [x] **H.** D-9473's amendment says why `_ge_start` does not call `_svc_run_supervised` (CLAUDE.md's "legitimately
   different" rule): a one-shot job with no restart policy, an environment inherited by the nohup arm rather than `env -i`, and a
   values file whose lines need quoting, which that function's two-parser file cannot carry.
-- [ ] **J.** "systemd 239" reads 241 in both notes, with the same reason as the code.
-- [ ] Commit, with the `Ledger-Edit:` trailer on the head commit at the end.
+- [x] **J.** "systemd 239" reads 241 in both notes, with the same reason as the code.
+- [x] Commit, with the `Ledger-Edit:` trailer on the head commit at the end.
 
 ## Task 4: T2 then T1, the two budgets
 
 **Files:** `pwa/test/instrument-shell.test.tsx`, then `server/test/ccrc-install-tree.test.ts` (once run 5566 releases it).
 
-- [ ] **T2.** Read the pwa shard 1/3 job log of ci.yml run 48447578577 (#4668's fast run) for the case's time, and the queue
+- [x] **T2.** Read the pwa shard 1/3 job log of ci.yml run 48447578577 (#4668's fast run) for the case's time, and the queue
   ejection's (call 4700); raise "every route says where you are" to a budget above the loaded measurement, with the
   measurement in the commit.
-- [ ] **T1.** The case that keeps a personal `~/.tmux.conf` aside: read the queue ejection's log (call 4694) for its time and
-  raise its 20 s budget the same way, through the file's own budget formula if it has one.
-- [ ] Commit each.
+- [x] **T1.** The case that keeps a personal `~/.tmux.conf` aside: read the queue ejection's log (call 4694) for its time and
+  raise its 20 s budget the same way, through the file's own budget formula if it has one. Done after #4668 merged and its
+  claim freed, with `origin/main` merged in first (the coordinator's mail 59110).
+- [x] Commit each.
 
 ## Task 5: review 5633's wording points (F1 to F7)
 
@@ -102,34 +103,35 @@ does (A to F, K, L), the census and the notes say what is true (G to J), the siz
 `server/src/coord/approvalguard.ts` (its twin comment), `docs/superpowers/programs/effortless-install/guards-fix-1.md`,
 `docs/superpowers/programs/effortless-install/guards-fix-2.md`, `docs/superpowers/plans/2026-12-09-effortless-install-guards-fix-2.md`.
 
-- [ ] Measure first, at this branch and at `4a35fe6f48` (`guards-fix-1`'s merge base), in the hook's three modes and with
+- [x] Measure first, at this branch and at `4a35fe6f48` (`guards-fix-1`'s merge base), in the hook's three modes and with
   the classifier: `source -p PATH -- <the sizing script> apply`, the sourced sizing script with its verb in positional
   parameters, and five nested `{` groups against five nested `(` groups around the setup verb.
 - The session hook's copy of F1 and F2 is carried, not done here: its file was held by another run for this whole run (the
   coordinator's ruling, call 4737); the task note's Left over gives the exact text it must mirror.
-- [ ] **F1.** The wrapper trade names the `source -p PATH --` form before the sizing script (what the merge base did with it),
+- [x] **F1.** The wrapper trade names the `source -p PATH --` form before the sizing script (what the merge base did with it),
   and the positional-parameter class moves out of the setup sentence into the sizing one; alike in the hook, the classifier
   and `guards-fix-1.md`.
-- [ ] **F2.** "Five groups" says `{` (with what five `(` groups answer); "the merge base" names `4a35fe6f48`; "since a final
+- [x] **F2.** "Five groups" says `{` (with what five `(` groups answer); "the merge base" names `4a35fe6f48`; "since a final
   review" names `guards-fix-2`'s whole-branch review; `guards-fix-1.md`'s "Closed in fix round 1" bullet gains the `--` clause.
-- [ ] **F3.** Re-measure the hook's per-call CPU cost on the kit-find case's commands, this branch against `4a35fe6f48`
+- [x] **F3.** Re-measure the hook's per-call CPU cost on the kit-find case's commands, this branch against `4a35fe6f48`
   (median of 7 interleaved runs, one caller), and word the 17.6 ms as a dated measurement beside review 5633's 8 to 12 ms and
   this one, in `guards-fix-1.md` and `guards-fix-2.md`.
-- [ ] **F4.** `guards-fix-2.md`'s M section names the commit it measured at.
-- [ ] **F5.** `guards-fix-2.md` corrects the two overstatements of #4657's body (the PR is merged and not edited).
-- [ ] **F6.** `guards-fix-2.md` mentions its first red fast run.
-- [ ] **F7.** The `guards-fix-2` plan's `timeout 1m` example is fixed, and its checkboxes are ticked where the work was done.
-- [ ] Commit, with the `Ledger-Edit:` trailer on the head commit at the end.
+- [x] **F4.** `guards-fix-2.md`'s M section names the commit it measured at.
+- [x] **F5.** `guards-fix-2.md` corrects the two overstatements of #4657's body (the PR is merged and not edited).
+- [x] **F6.** `guards-fix-2.md` mentions its first red fast run.
+- [x] **F7.** The `guards-fix-2` plan's `timeout 1m` example is fixed, and its checkboxes are ticked where the work was done.
+- [x] Commit, with the `Ledger-Edit:` trailer on the head commit at the end.
 
 ## Task 6: the task note, the guards, one push
 
-- [ ] Complete the task note (what was measured, the mutants, the growth delta, what is left over).
-- [ ] `git fetch origin main`; from `server/`: `ccrc test -- env GROWTH_CHECK=1 ./node_modules/.bin/vitest run --maxWorkers=2
+- [x] Complete the task note (what was measured, the mutants, the growth delta, what is left over).
+- [x] `git fetch origin main`; from `server/`: `ccrc test -- env GROWTH_CHECK=1 ./node_modules/.bin/vitest run --maxWorkers=2
   test/deviation-refs.test.ts test/anchors.test.ts test/citations.test.ts test/growth-check.test.ts
   test/typecheck-tests.test.ts`; `node .github/ci/ledger-guard.mjs`; and every suite the items reach
   (`ccrc-install-graphify`, `settings-defaults-census`, `approvalguard`, the session-hook deny family, `instrument-shell`,
   `ccrc-install-tree`).
-- [ ] One push, a draft PR, the fast run on that head, the wave-done with that run's suite word.
+- [ ] One push, a draft PR, the fast run on that head, the wave-done with that run's suite word (after the push, so not
+  ticked in the pushed plan).
 
 ## Deviations found
 
