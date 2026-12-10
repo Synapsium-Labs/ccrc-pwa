@@ -246,4 +246,5 @@ updates. The fleet box deploys first, then the server box.
 - **D-9256** — The generated-names change and the spec both read "an id's temp leftovers". One ccd reader owns the answer, and both consumers call it.
 - **D-9257** — The worker, coordinator and reviewer skills' container sentence (spec §4.5) is a pinned-clause change.
 - **D-9258** — `_ws_leaf_checkout_one` refuses every absent relative spelling, citing a moved-in tree. Only a spelling that climbs out with `..` can be one (spec §4.1, class D).
+- **D-9543** — Plan PR 8 ends a kept slot's daily wait "at once when the slot's listing changes". As built the wait ends when ccd journals anything newer for the id, or when its record leaves the population. A change inside the slot (root removing files) is not observable without a ccd change, because the resume token binds the record, not the slot's contents. Deferred: ccd would print the slot leaf's entry count on a `moved` resume, and the lane would compare it.
 - **D-9259** — The operator's ruling of 2026-12-02: the widening ships live, with an automatic stop, and no shadow-only phase (spec §7).
