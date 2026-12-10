@@ -127,7 +127,8 @@ describe('docs: what the caps read measured', () => {
     const src = readFileSync(CHECKS_SRC, 'utf8');
     const list = /^CCRC_DOCTOR_DOCS_CAPS='([^']*)'$/m.exec(src)?.[1].split(' ');
     expect(list).toEqual([...DOCS_WORDS]);
-    for (const w of DOCS_WORDS) expect(src).toContain(`${w}) printf '%s' '${DOCS_LACKS[w]}' ;;`);
+    const body = /^_dr_docs_lacks\(\) \{\n([\s\S]*?)\n\}$/m.exec(src)?.[1] ?? '';
+    for (const w of DOCS_WORDS) expect(body, `_dr_docs_lacks has a row for ${w}`).toMatch(new RegExp(`^\\s*${w}\\) .*'${DOCS_LACKS[w]}'`, 'm'));
   });
 
   // An unmeasured read is a WARN that says nothing was measured, never "does not list" (doctor-caps-one-reader).
