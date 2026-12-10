@@ -61,16 +61,21 @@ _ge_building() {
 
 # _ge_job_env: prints one `NAME='value'` line per SET variable of the network environment pip needs (proxy, index, CA), in
 # systemd's EnvironmentFile= syntax. The one list; never the whole environment. The unit reads the lines from a 0600 file
-# (`-p EnvironmentFile=`, systemd 239 and later), so no value (a proxy password) sits in any process's argv, and no
-# `--setenv=NAME` is needed, which systemd before 250 refuses. Single quotes keep every byte (`%`, `#`, `"`, `\`, a space);
-# a `'` closes the quote and rides in double quotes ('"'"'), which systemd joins as a shell would. The detached nohup arm
-# inherits the caller's environment already, so only the transient unit needs this.
+# (`-p EnvironmentFile=`: a transient unit takes it since systemd 228, and a backslash inside quotes reads literally since 241,
+# so every byte reads back from 241 on; the install's floor, Ubuntu 22.04, ships 249), so no value (a proxy password) sits in
+# any process's argv, and no `--setenv=NAME` is needed, which systemd before 250 refuses. Single quotes keep every byte (`%`,
+# `#`, `"`, `\`, a space); a `'` closes the quote and rides in double quotes ('"'"'), which systemd joins as a shell would. The
+# detached nohup arm inherits the caller's environment already, so only the transient unit needs this.
+# RESIDUAL: a value that is not valid UTF-8 is written unchanged, and systemd refuses an EnvironmentFile holding one
+# (`check_utf8ness_and_warn`, src/basic/env-file.c, v249): the unit does not start, the job never runs, the values file stays
+# until the next start removes it, and the next install reads the job as gone and starts again. A box whose proxy or CA
+# variable holds non-UTF-8 bytes never builds the engine through the unit.
 _ge_job_env() {
   local n v sq="'" q="'\"'\"'"
   for n in http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY REQUESTS_CA_BUNDLE SSL_CERT_FILE \
     SSL_CERT_DIR CURL_CA_BUNDLE $(compgen -e | grep '^PIP_'); do  # rc 0 whether or not a name is set
     [ -n "${!n+x}" ] || continue
-    v="${!n}"; printf "%s='%s'\n" "$n" "${v//$sq/$q}"
+    v="${!n}"; printf "%s='%s'\n" "$n" "${v//$sq/$q}" || return 1
   done
 }
 
@@ -81,9 +86,16 @@ _ge_start() {
   unit="ccrc-graphify-engine-$(date -u +%Y%m%dT%H%M%SZ)"
   rm -f -- "$HOME/.ccrc/graphify.pin" "$envf"   # a values file a dead start left goes too
   if [ "${CCD_OS:-}" != darwin ] && _svc_have_user_manager; then
-    # The values file is created 0600 (umask, and noclobber so it is a new file), named in the marker so the job removes it
-    # once systemd has read it, and removed here when the unit does not start.
-    ( umask 077; set -C; _ge_job_env > "$envf" ) || return 1
+    # The values file is created 0600, named in the marker so the job removes it once systemd has read it, and removed here
+    # when the unit or its marker does not start. With `set -C` the `>` refuses a regular file standing at the path (the
+    # line above removed one, so a file there now was made by someone else, and the start fails rather than write into it),
+    # and a missing file is created exclusively, so the umask's 0600 is its mode from creation; noclobber does not refuse a
+    # FIFO or a device standing there. `set +x` first: a trace (`bash -x` of an install) never shows a value.
+    # RESIDUAL: `~/.ccrc` follows the caller's umask. No one install step owns its mode (many make it with a plain `mkdir
+    # -p`), so setting it here would be a second writer of that fact; the file's own 0600 keeps its bytes from other users.
+    # Under a umask that leaves `~/.ccrc` group- or world-writable another user could replace the file before systemd reads
+    # it, the same exposure every file in that directory has.
+    ( set +x; umask 077; set -C; _ge_job_env > "$envf" ) || { rm -f -- "$envf"; return 1; }
     printf 'unit=%s\nlog=%s\nenv=%s\n' "$unit" "$log" "$envf" > "$marker.tmp" && mv -f -- "$marker.tmp" "$marker" \
       || { rm -f -- "$envf"; return 1; }
     systemctl --user reset-failed "$unit" >/dev/null 2>&1
