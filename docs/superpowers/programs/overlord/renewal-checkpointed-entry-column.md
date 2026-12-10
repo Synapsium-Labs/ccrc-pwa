@@ -44,7 +44,8 @@ never drops a note of the walk.
 
 ## 2. Departures
 
-None. No deviation number was defined; D-9535 to D-9538 are unused.
+None. No deviation number was defined, and none of the wave's issued block was used (its numbers are not written here:
+a written number above the ledger's high-water would raise the project's floor for good).
 
 Two choices the brief left open, stated so the ledger has them:
 
