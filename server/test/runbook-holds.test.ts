@@ -334,7 +334,9 @@ describe("step 11 quotes what the exposure doctor checks actually print", () => 
     });
     const line = `PASS cert: 127.0.0.1:443 serves a certificate for ${EXAMPLE_HOST}, valid another 90 days`;
     expect(out).toBe(`${line}\n`);
-    expect(step11Section()).toMatch(new RegExp(`^${line.replace(/[.]/g, '\\.').replace(/90 days$/, '\\d+ days')}$`, 'm'));
+    // Every metacharacter escaped, not only the dots, then the day count freed.
+    const escaped = line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    expect(step11Section()).toMatch(new RegExp(`^${escaped.replace(/90 days$/, '\\d+ days')}$`, 'm'));
   });
 
   it("the name PASS line is the REAL _check_name's answer when the record points at this box", () => {
