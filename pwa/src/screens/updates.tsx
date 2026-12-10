@@ -61,8 +61,8 @@ export function clockTime(ms: number): string {
 
 /** The amber line's clock (D-3306): bare on the viewer's own local day, dated off it, because
  *  lastOkAt freezes at the last success while a failure may recur for days — "since 14:02" alone would read as
- *  today's 14:02 and shrink the outage. The dated shape is the one lib/clock.ts's resetClock and HistoryTab
- *  already print ("14:02 · 22 Sep"); resetClock itself is not reused because it reads epoch SECONDS and has no
+ *  today's 14:02 and shrink the outage. The dated shape is the one lib/clock.ts's resetClock already prints
+ *  ("14:02 · 22 Sep"); resetClock itself is not reused because it reads epoch SECONDS and has no
  *  '—' arm for an instant Date cannot place. */
 export function dayClock(ms: number, now: number): string {
   if (!isPlaceableInstant(ms)) return '—';

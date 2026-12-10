@@ -20,6 +20,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { FAILURE_KINDS, MAIL_MAX_ATTEMPTS, SUITE_WORDS, WAVE_DONE_SUBJECT, type PrPhase } from '../../shared/api.js';
 import { WORKER_KICKOFF_PREFIX } from '../src/coord/dispatch.js';
 import { SUBAGENT_CLASSES } from '../../shared/models.mjs';
@@ -39,7 +40,7 @@ const skill = readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
  *  first. */
 const frontmatter = skill.slice(4, skill.indexOf('\n---', 4));
 
-// The twenty clauses, verbatim. Every entry is DOUBLE-quoted on purpose: clause 3
+// The twenty-one clauses, verbatim. Every entry is DOUBLE-quoted on purpose: clause 3
 // quotes `toId:'coordinator'` — the one genuinely single-quoted literal left,
 // since clause 1 stopped quoting `'#S'` — and clause 9 carries the apostrophe in
 // `done-claim's` (its eight enum words are BACKTICKED, not single-quoted).
@@ -91,6 +92,7 @@ const CONTRACT = [
   "Never launch a workflow. A worker is the fan-out unit: work that wants a wider fan-out is more workers, which the coordinator dispatches, and your wave's review is a separate review run, never a workflow of yours. A mechanical edit, such as a D-number substitution, a PR body edit or a re-pin, is done in your own main thread.",
   // Push once per round, operator ruling 2026-11-12 (D-8397): ASCII only, no double quote.
   "Commit as often as useful, but push once per round: when the wave's build or a review fix round is complete, push its code, tests and notes together (plan, ledger and deviation lines in the same push), then measure the wave-done fingerprint. Every push re-runs the PR's checks, so a push per commit buys CI runs and nothing else. Push before that only to hand work to another session, or before a stop that could lose the work (D-8397).",
+  "Keep your work state with ccrc-api work-state set: the goal at the start of a wave, the phase with its reason whenever it changes, and each approach you set aside with why; keep your next step in a thread note keyed to your run (ccrc-api note add), because after a compaction these come back to you and the summary may not.",
 ];
 
 /** The absorb clause, by its own index — the one clause licensed to name
@@ -146,6 +148,16 @@ describe('the worker skill: clause 20, push once per round (operator ruling 2026
   it('the fix-round bullet points the round at clause 20', () => {
     const bullet = skill.slice(skill.indexOf('- **A `fix-round` mail arrives**'), skill.indexOf('A `fix-round` mail whose first line reads'));
     expect(bullet).toContain('clause 20');
+  });
+});
+
+// D-9484 (review 5147 F5): the note under the contract that says why clause 5 is not a style preference, as the work state's
+// round 1 shortened it ("a session gone quiet" became "a quiet session", "neither parent nor" became "no parent or") to fit clause 21 under the
+// size ratchet. The ratchet bounds only the file's size, so the note's words are pinned here.
+const CLAUSE_5_NOTE = '**Clause 5 is not a style preference:** prose in your pane reads as a\nquiet session, and reaches no parent or operator.';
+describe('the worker skill: the note on clause 5 (D-9484)', () => {
+  it('is pinned verbatim, once', () => {
+    expect(skill.split(CLAUSE_5_NOTE).length - 1).toBe(1);
   });
 });
 
@@ -210,7 +222,7 @@ describe('the worker skill: its contract', () => {
     }
   });
 
-  it('carries all twenty clauses verbatim', () => {
+  it('carries all twenty-one clauses verbatim', () => {
     for (const clause of CONTRACT) {
       expect(skill, `missing contract clause: ${clause.slice(0, 48)}…`).toContain(clause);
     }
@@ -247,7 +259,7 @@ describe('the worker skill: its contract', () => {
    *  aimed here at the single count this repo spells out in prose five times. */
   const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
     'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen',
-    'eighteen', 'nineteen', 'twenty'];
+    'eighteen', 'nineteen', 'twenty', 'twenty-one'];
   const COUNT_WORD = WORDS[CONTRACT.length];
 
   it('numbers exactly as many clauses as the CONTRACT pins, 1..N with no gaps', () => {
@@ -266,7 +278,7 @@ describe('the worker skill: its contract', () => {
     // SKILL.md states it twice in its own words ("These thirteen clauses", "these
     // thirteen lines"). HARVESTED, never matched literally, so a revert to
     // "twelve" fails with the wrong word named rather than with a missing string.
-    const stated = [...skill.matchAll(/\b([a-z]+) (?:clauses|lines)\b/g)]
+    const stated = [...skill.matchAll(/\b([a-z]+(?:-[a-z]+)?) (?:clauses|lines)\b/g)]
       .map((m) => m[1]!).filter((w) => WORDS.includes(w));
     expect(stated.length, 'SKILL.md no longer states its own clause count in prose')
       .toBeGreaterThanOrEqual(2);
@@ -278,11 +290,11 @@ describe('the worker skill: its contract', () => {
     // listed by line number, so a fourth mention is covered the day it lands and
     // a moved paragraph does not silently stop being checked.
     const marker = 'ccd/worker-skill/SKILL.md';
-    for (const rel of ['README.md', 'CLAUDE.md']) {
+    for (const rel of [MANUAL_PATH, 'CLAUDE.md']) {
       const text = readFileSync(path.join(root, rel), 'utf8');
       let hits = 0;
       for (let i = text.indexOf(marker); i >= 0; i = text.indexOf(marker, i + 1)) {
-        const m = /\b([a-z]+) clauses\b/.exec(text.slice(i, i + 160));
+        const m = /\b([a-z]+(?:-[a-z]+)?) clauses\b/.exec(text.slice(i, i + 160));
         expect(m, `${rel} names ${marker} without stating how many clauses it has`).not.toBeNull();
         expect(m![1], `${rel} says ${m![1]} clauses where the CONTRACT pins ${CONTRACT.length}`)
           .toBe(COUNT_WORD);

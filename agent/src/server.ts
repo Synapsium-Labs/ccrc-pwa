@@ -39,7 +39,7 @@ import type {
 } from '../../shared/agent-protocol.js';
 import {
   ACCOUNT_OP, TESTBOX_ADMIN_OP, CCRC_DIR_NAME, NODE_FILE_BASENAMES, NODE_FILES, parseCcdCaps, parseObservedEpochDoc, POOL_EPOCH_FILE_NAME, TOKEN_SYNC_OP, DISK_OP, PRESSURE_OP, BACKUP_OP, READDIR_MTIMES_OP,
-  WITNESS_OP, type WitnessReq,
+  WITNESS_OP, type WitnessReq, type BoxNames,
   TESTBOX_OP, TESTBOX_TOOLS_SYNC_OP, TESTBOX_CAPTURE_OP, type TestboxReq, type TestboxToolsSyncReq, type TestboxCaptureReq,
   TOKEN_SYNC_SPAWN_TIMEOUT_MS, UPDATE_OP, UPDATE_SPAWN_DRAIN_MS, UPDATE_SPAWN_TIMEOUT_MS, decideKilledSpawn, firstStderrLine,
   inFlightBusyDetail, isClaimCode, isReadFromRange, isUpdateLockHeldLine, lockHeldBusyDetail, tokenSyncSpawnArgv, updateLauncherPath,
@@ -49,6 +49,7 @@ import {
 import { inFlightReport, isReleaseTag, isRequestKind, type InFlightReport } from '../../shared/api.js';
 import { measureDisk, type DiskSeams } from './disk.js';
 import { measurePressure, measureSessions, type PressureSeams } from './pressure.js';
+import { measureTestQueue } from './testQueue.js';
 import { measureBackup, type BackupSeams } from './backup.js';
 import { captureTestbox, measureTestbox, realTestboxSeams, syncTestboxTools, type TestboxCaptureSeams, type TestboxOpSeams } from './testboxOp.js';
 import { isClaudeVersion } from '../../shared/claudeVersion.js';
@@ -123,6 +124,7 @@ export interface AgentOpts {
   backupSeams?: Partial<BackupSeams>; // default: this process's environment — tests inject CCRC_BACKUP_STATE_DIR (D-7858)
   testboxSeams?: Partial<TestboxOpSeams & TestboxCaptureSeams>; // default realTestboxSeams() — tests inject the agent's PATH and the clock (D-7411)
   historySeams?: Partial<HistoryOpSeams>; // default realHistoryOpSeams() — tests inject the worker resolver, the deadline and the platform (Overlord W1)
+  boxNames?: () => BoxNames | 'unmeasured'; // default readBoxNames (this box's host name and interface addresses) — tests inject an answer; the ready frame's `boxNames` (Overlord W2r PR 4)
   hostRoots?: Partial<HostRoots>; // default the real /proc, /etc and platform — tests inject synthetic trees; the host report's ONLY id reads (Overlord W1, the isolation word)
 }
 
@@ -239,6 +241,9 @@ type ReadyFrame = Omit<AgentReady, 'ccdVerbs' | 'observedEpoch' | 'ops' | 'host'
   /** Required for the same reason (Overlord W1, the isolation word): this build always measures its host, and an id it
    *  cannot read is sent as `'unmeasured'`, never omitted. */
   host: HostReport;
+  /** Required for the same reason (Overlord W2r PR 4): this build always reads its box's names, and a read that fails is sent
+   *  as `'unmeasured'`, never omitted. */
+  boxNames: BoxNames | 'unmeasured';
 };
 
 type OutMsg = ResOk | ResErr | TailData | TailReset | PtyData | PtyExit | Pong | ReadyFrame;
@@ -764,13 +769,18 @@ async function handleReq(ws: WebSocket, req: AgentReq, ctx: ConnCtx, verbCache: 
       // answers WITHOUT the PSI too. A box with no PSI (the two files unreadable or unparsed) still has memory and
       // cores, so it answers the size alone (`PressureOpSizeOnly`): a reply with no PSI is no reading to every server
       // (`readHostPsi`), never calm, exactly as the error this arm answered before was.
+      // D-9334: the test slots' queue beside them, on BOTH forms (additive: an older agent omits it, which the server
+      // reads as `agent-older`). `null` when the slot directory cannot be read, and a throw is `null` too: the PSI and the
+      // size never wait on it, and it never fails the op.
       const sessions = measureSessions(ctx.pressureSeams);
+      let testQueue: ReturnType<typeof measureTestQueue>;
+      try { testQueue = measureTestQueue(ctx.cfg.home); } catch { testQueue = null; }
       let psi: PressureOpReply;
       try { psi = measurePressure(ctx.pressureSeams); } catch {
-        send(ws, ok(req.id, { machine: sessions.machine } satisfies PressureOpSizeOnly));
+        send(ws, ok(req.id, { machine: sessions.machine, testQueue } satisfies PressureOpSizeOnly));
         return;
       }
-      send(ws, ok(req.id, { ...psi, ...sessions }));
+      send(ws, ok(req.id, { ...psi, ...sessions, testQueue }));
       return;
     }
     case 'backup': {
@@ -1543,6 +1553,9 @@ function handleConnection(
         // `host` (Overlord W1, the isolation word, §7.4): this process's uid and its host ids digested under the bearer this
         // connection just proved, measured on every ready; the raw ids never leave this process.
         host: hostReportOf(readHostIds(opts.hostRoots), process.getuid?.(), opts.token),
+        // `boxNames` (Overlord W2r PR 4): this box's host name and interface addresses, read on every ready, for the research
+        // fetcher's fleet names and own addresses. A seam that throws is `'unmeasured'`, never an empty list.
+        boxNames: boxNamesOrUnmeasured(opts.boxNames),
       };
       // `overlord-history` (Overlord W1, Task 4) goes last, and only where this agent can serve the history store
       // (historyOp.ts#servable: the worker's entry found, not macOS), so a server never counts an agent that cannot.
@@ -1646,6 +1659,18 @@ function handleConnection(
   });
 }
 
+/** This box's host name and the address of every interface it has (Overlord W2r PR 4: the research fetcher refuses both). The
+ *  platform's list gives an IPv6 address without its zone. Throws when the platform cannot list them. */
+export function readBoxNames(): BoxNames {
+  const addresses = Object.values(os.networkInterfaces()).flatMap((list) => (list ?? []).map((i) => i.address));
+  return { host: os.hostname(), addresses: [...new Set(addresses)] };
+}
+
+/** The ready frame's `boxNames`: the seam's answer, or `'unmeasured'` when it throws. */
+export function boxNamesOrUnmeasured(read: () => BoxNames | 'unmeasured'): BoxNames | 'unmeasured' {
+  try { return read(); } catch { return 'unmeasured'; }
+}
+
 export async function startAgent(rawOpts: AgentOpts): Promise<RunningAgent> {
   const host = rawOpts.host ?? '127.0.0.1';
   if (host === '0.0.0.0' || host === '::') {
@@ -1674,6 +1699,7 @@ export async function startAgent(rawOpts: AgentOpts): Promise<RunningAgent> {
     testboxSeams: rawOpts.testboxSeams ?? {},
     historySeams: rawOpts.historySeams ?? {},
     hostRoots: rawOpts.hostRoots ?? {},
+    boxNames: rawOpts.boxNames ?? readBoxNames,
   };
   const helloTimeoutMs = rawOpts.helloTimeoutMs ?? DEFAULT_HELLO_TIMEOUT_MS;
   const verbCache: VerbCache = {

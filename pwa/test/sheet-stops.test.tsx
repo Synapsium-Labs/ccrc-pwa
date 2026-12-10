@@ -428,6 +428,61 @@ describe('the bar: the title, Expand or Collapse, Close', () => {
   });
 });
 
+// The caller's bar (native Docs reader wave 93, D-9286): the session drawer draws Expand or Collapse and Close in its own first
+// row, so the arm draws no visible bar, keeps the title as the dialog's name, and drops the padding around the handle. A stops
+// Sheet without the option is the one above, unchanged: the panel's and the handle's class strings and the bar are pinned here.
+describe('bar: \'caller\'', () => {
+  const PANEL_DEFAULT = 'rounded-t-xl bg-sheet shadow-sheet px-card pt-2 pb-[var(--safe-bottom)]';
+  it('without the option, and with bar: \'sheet\', the arm draws its bar, the panel\'s top padding and the handle\'s margin', async () => {
+    for (const over of [{}, { bar: 'sheet' as const }]) {
+      await renderStops(over);
+      expect(panel().className).toContain(PANEL_DEFAULT);
+      expect(handle().className.split(' ')).toContain('mb-1');
+      expect(document.querySelector('.sheet-stops-bar')).not.toBeNull();
+      expect(screen.getByText('a-doc.md').className).toContain('sheet-title');
+      expect(screen.getByRole('button', { name: LABELS.expand })).toBeTruthy();
+      expect(screen.getByRole('button', { name: LABELS.close })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it('draws no bar and no control of its own: no Expand, Collapse or Close, at either stop', async () => {
+    for (const stop of ['rest', 'expanded'] as const) {
+      await renderStops({ bar: 'caller', stop });
+      expect(document.querySelector('.sheet-stops-bar')).toBeNull();
+      for (const name of Object.values(LABELS)) expect(screen.queryByRole('button', { name }), name).toBeNull();
+      expect(panel().querySelectorAll('button')).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it('keeps the title as the dialog\'s name, visually hidden', async () => {
+    await renderStops({ bar: 'caller' }, 'a-doc.md');
+    const title = screen.getByText('a-doc.md');
+    expect(panel().getAttribute('aria-labelledby')).toBe(title.id);
+    expect(screen.getByRole('dialog', { name: 'a-doc.md' })).toBe(panel());
+    expect(title.className.split(' ')).toContain('sr-only');
+  });
+
+  it('drops the panel\'s top padding and the handle\'s margin, and keeps the handle\'s 44 px hit area and its third', async () => {
+    await renderStops({ bar: 'caller' });
+    const classes = panel().className.split(' ');
+    expect(classes).not.toContain('pt-2');
+    expect(classes).toContain('px-card');
+    const h = handle().className.split(' ');
+    expect(h).not.toContain('mb-1');
+    expect(h).toContain('h-tap!');
+    expect(h).toContain('w-1/3!');
+  });
+
+  it('the handle still reads the stops: a tap moves the stop, and the body comes after it', async () => {
+    const v = await renderStops({ bar: 'caller', stop: 'rest' });
+    fireEvent.click(handle());
+    expect(v.onStop).toHaveBeenCalledExactlyOnceWith('expanded');
+    expect(handle().compareDocumentPosition(screen.getByText('body')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe('the panel is sized by height, never by transform', () => {
   it('rest is 66 % of the visible height, rounded, in px; no transform', async () => {
     setInnerHeight(801);
@@ -464,6 +519,25 @@ describe('the panel is sized by height, never by transform', () => {
     v.rerender({ stop: 'rest', keyboardInset: 0 });
     expect(panel().style.bottom).toBe('0px');
     expect(panel().style.height).toBe(`${Math.round(0.66 * 800)}px`);
+  });
+
+  // Native Docs reader wave 122: the arm provides its rest body's height once, so the Docs drawer's open Page details reads it
+  // instead of deriving the rest stop again in its stylesheet.
+  it('with the caller\'s bar the panel provides its body\'s height at rest, at both stops, keyboard inset included', async () => {
+    setInnerHeight(800);
+    const v = await renderStops({ bar: 'caller', stop: 'rest' });
+    const restBody = (px: number): string => `calc(${px}px - var(--tap-min) - var(--safe-bottom, 0px))`;
+    expect(panel().style.getPropertyValue('--sheet-rest-body')).toBe(restBody(Math.round(0.66 * 800)));
+    v.rerender({ stop: 'expanded' });
+    expect(panel().style.getPropertyValue('--sheet-rest-body'), 'expanded, still the rest stop\'s').toBe(restBody(Math.round(0.66 * 800)));
+    v.rerender({ stop: 'rest', keyboardInset: 300 });
+    expect(panel().style.getPropertyValue('--sheet-rest-body')).toBe(restBody(Math.round(0.66 * 500)));
+  });
+
+  it('under its own bar the panel provides no rest body height (the bar\'s height is its words\')', async () => {
+    setInnerHeight(800);
+    await renderStops({ stop: 'rest' });
+    expect(panel().style.getPropertyValue('--sheet-rest-body')).toBe('');
   });
 
   it('follows the window\'s resize while open', async () => {

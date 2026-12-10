@@ -15,6 +15,7 @@ import { ccrcContainedEnv } from './ccrcContainment.js';
 import { assertNoRealTool, takeExpectedPoison } from './containedTools.js';
 import { itLinux, itDarwin, platformContrast } from './platformFixtures.js';
 import { installVersionedTree } from './installTreeFixture.js';
+import { installBudgetMs } from './ccrc-installFixture.js';
 import { assertSpineFrontContained } from './codexLaneFixture.js';
 import { IN_FLIGHT_UPDATE_PHASES, UPDATE_PHASES } from '../../shared/api.js';
 // Fix round 1 item 3 / review 155 C31: W2's OWN reader (never a hand copy),
@@ -85,6 +86,15 @@ import {
   fileText,
   onKeptV1,
 } from './ccrc-updateFixture.js';
+
+/** The bound of a case that runs a whole update spine (a real install), taken from the install family's one formula
+ *  (`installBudgetMs`, ccrc-installFixture.ts, #3408), never the 20 s suite default those cases sat on. Measured
+ *  (effortless install wave 5, coordinator call 3821), median of three runs on the fleet box through the test slice:
+ *  13.6 to 13.9 s for the four cases that carry it. Hosted Linux runners ran them at 20.4 to 21.9 s and timed them out at
+ *  20 s (four runs across three PRs on 2026-12-06). One install runs about 7 to 10 s; the arm-2 case installs twice. The
+ *  two-install bound (45 s on Linux; on macOS the platform factor makes it 135 s, above Darwin's 90 s default) is at
+ *  least twice the slowest hosted figure. */
+const UPDATE_SPINE_CASE_MS = installBudgetMs(2);
 
 describe('ccrc update: the floor, on every path (design §9, decision 8)', () => {
   const plantFloor = (home: string, v: string): void => {
@@ -3150,7 +3160,7 @@ describe('ccrc update: the automatic restore (arms 2 and 3)', () => {
     expect(String(last['detail'])).toMatch(/^arm2: restored v1\.0\.0; gate: /);
     expect(r.stdout).not.toMatch(/REVERTED \(arm 3\)/);
     expect(readFileSync(join(home, '.ccrc', 'previous'), 'utf8').split('\n')[0]).toBe('v1.0.0');
-  });
+  }, UPDATE_SPINE_CASE_MS);
 
   // Fix round 1 item 16 / review 155 C25: the backup directory has ONE-
   // SECOND resolution and `mkdir -p` used to accept one that already
@@ -4604,21 +4614,27 @@ describe('ccrc update: the projection (role-aware reader, --channel)', () => {
     expect(localUrls(home)[0]).toBe(`local://${home}/releases/download/v2.1.0/SHA256SUMS`);
   });
 
-  // THE SECOND-NAMES REMEDY ON A MANAGED CONVERGED BOX (rebrand phase 3 PR B, review 4649 F1). Doctor's `second-names`
-  // check and `ccd/ccrc-second-names` print `--to <the version this box runs> --downgrade --force` for a refused or owed
-  // name. On a managed box at rest (`desired none`, the case below) a bare or force-only update dies at target
-  // resolution before it reads `--force`; the printed form names its target, so it resolves from `--to`, fetches that
-  // release and runs its staged install, the spine that places the names. `--downgrade` is inert here (the box is at its
-  // floor) and lets the same form through on a box below its floor after a restored update.
-  itLinux('the second-names remedy form (--to the running version, --downgrade, --force) resolves a target on a managed converged box; --force alone does not', () => {
+  // THE SECOND-NAMES REMEDY ON A MANAGED (`desired none`), CONVERGED BOX (rebrand phase 3 PR B, review 4649 F1; the
+  // placement wording carries, review 4656 F2). Doctor's `second-names` check and `ccd/ccrc-second-names` print
+  // `--to <the version this box runs> --downgrade --force` for a refused or owed name. On a managed box at rest a bare or
+  // force-only update dies at target resolution before it reads `--force`; the printed form names its target, so it
+  // resolves from `--to`. The staged tree carries the box's own sha (`selfConvergedTree`), so the box is converged:
+  // without `--force` the same `--to` stops at "nothing to do", and `--force` is what runs the staged install, the spine
+  // that places the names. `--downgrade` is inert here (no floor is planted) and lets the same form through on a box
+  // below its floor (after a rollback, a hand downgrade or a restored update).
+  itLinux('the second-names remedy form (--to the running version, --downgrade, --force) reinstalls a managed (`desired none`), converged box; --force alone resolves nothing, and --to without --force does nothing', () => {
     const home = managedFleetBox('ccrc-update-intent-none-remedy-');
-    writeFileSync(join(home, '.ccrc', 'installed'), 'oldsha0000000000000000000000000000000000\n');   // plantOldBox's stamp sha: converged
+    writeFileSync(join(home, '.ccrc', 'installed'), 'oldsha0000000000000000000000000000000000\n');   // plantOldBox's stamp sha
     plantIntent(home, intentDoc({ desired: 'none', desiredStable: 'none' }));
-    packRelease(home, stubTree(home, { version: 'v1.0.0' }), { tag: 'v1.0.0', latest: false });
+    packRelease(home, selfConvergedTree(home, 'v1.0.0', 'oldsha0000000000000000000000000000000000'), { tag: 'v1.0.0', latest: false });
     const forceOnly = runUpdate(home, ['--force']);
     expect(forceOnly.code).toBe(1);
     expect(forceOnly.stderr).toMatch(/^ccrc: update: the control plane resolves no target for this box \(desired none\) — .*; name one with --to <tag>$/m);
     expect(localUrls(home)).toEqual([]);
+    const control = runUpdate(home, ['--to', 'v1.0.0', '--downgrade']);
+    expect(control.code, `stderr: ${control.stderr}\nstdout: ${control.stdout}`).toBe(0);
+    expect(control.stdout).toMatch(/^update: this box already runs v1\.0\.0 \(\S+\) and that install completed — nothing to do \(pass --force to reinstall\)$/m);
+    expect(existsSync(join(home, 'staged-ccrc-argv')), 'without --force the staged install does not run').toBe(false);
     const r = runUpdate(home, ['--to', 'v1.0.0', '--downgrade', '--force']);
     expect(r.stderr).not.toMatch(/resolves no target/);
     expect(localUrls(home)[0]).toBe(`local://${home}/releases/download/v1.0.0/SHA256SUMS`);
@@ -6111,7 +6127,7 @@ describe('ccrc update: the migration keeps the old tree until the gate (W6 Task 
     expect(removed, 'the old tree went before the gate, or never').toBeGreaterThan(gate);
     expect(existsSync(migrating(home))).toBe(false);
     expect(existsSync(join(home, '.ccrc', 'migrating-to'))).toBe(false);
-  });
+  }, UPDATE_SPINE_CASE_MS);
 
   it('a FAILED gate never removes ~/ccrc.migrating: the run exits 4, and the pre-versioned tree and its marker are still there, byte for byte', () => {
     const home = fullBox('ccrc-update-migrate-gate-fail-');
@@ -6123,7 +6139,7 @@ describe('ccrc update: the migration keeps the old tree until the gate (W6 Task 
     expect(treeDigest(migrating(home))).toEqual(before);
     expect(readFileSync(join(home, '.ccrc', 'migrating-to'), 'utf8')).toBe('v2.0.0\n');
     expect(r.stdout.split('\n')).not.toContain(REMOVED);
-  });
+  }, UPDATE_SPINE_CASE_MS);
 
   it('--no-gate measured nothing, so ~/ccrc.migrating is kept and the run says why', () => {
     const home = fullBox('ccrc-update-migrate-nogate-');
@@ -6134,7 +6150,7 @@ describe('ccrc update: the migration keeps the old tree until the gate (W6 Task 
     expect(skipped, r.stdout).toBeGreaterThan(-1);
     expect(kept).toBeGreaterThan(skipped);
     expect(lstatSync(migrating(home)).isDirectory()).toBe(true);
-  });
+  }, UPDATE_SPINE_CASE_MS);
 
   it('a crash pair is completed FIRST by ccrc update — before its backup, its install and its gate — and its old tree goes only after the gate passes (§18 "a crashed migration is completed first")', () => {
     const home = freshUpdateBox('ccrc-update-migrate-resume-');
@@ -6263,6 +6279,36 @@ describe('ccrc update: the migration keeps the old tree until the gate (W6 Task 
       '--user --collect --quiet /bin/sh -c PATH="$HOME/.local/bin:$PATH" exec "$HOME/.local/bin/ccrc" "$@" '
       + 'ccrc-detach update --to v2.0.0 --from cli',
     ]);
+  });
+});
+
+// The bounds pin (effortless install wave 6, item 12a; the style of the wrapper pin in ccrc-install-tree.test.ts). The four
+// cases that run a whole update spine take `UPDATE_SPINE_CASE_MS` as their timeout, and that is the install family's
+// two-install bound. A text check: it goes red when one loses its bound, or when the constant is not that bound.
+describe('the update cases that run a real spine are bounded by the install family\'s formula', () => {
+  const STEMS = [
+    'FULL flavour: the arm-2 child is a REAL `ccrc update`',
+    'a pre-W6 box migrates inside the staged spine',
+    'a FAILED gate never removes ~/ccrc.migrating',
+    '--no-gate measured nothing, so ~/ccrc.migrating is kept',
+  ];
+  const src = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  // Each case from its opener to the next two-space opener or the end of its describe.
+  const caseText = (stem: string): string => {
+    const at = src.search(new RegExp(`^ {2}it\\((['"\`])${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm'));
+    expect(at, `the case '${stem}' is not in this file`).toBeGreaterThan(-1);
+    const rest = src.slice(at + 1);
+    const next = rest.search(/^ {2}(?:it|itLinux|itDarwin)\(|^\}\);/m);
+    return rest.slice(0, next === -1 ? undefined : next);
+  };
+  it('the constant is installBudgetMs(2), and nothing else', () => {
+    expect(src).toMatch(/^const UPDATE_SPINE_CASE_MS = installBudgetMs\(2\);$/m);
+  });
+  it.each(STEMS)('%s takes UPDATE_SPINE_CASE_MS as its timeout', (stem) => {
+    expect(caseText(stem), `'${stem}' lost its bound`).toMatch(/^ {2}\}, UPDATE_SPINE_CASE_MS\);$/m);
+  });
+  it('exactly four cases carry it', () => {
+    expect(src.match(/^ {2}\}, UPDATE_SPINE_CASE_MS\);$/gm)?.length).toBe(STEMS.length);
   });
 });
 

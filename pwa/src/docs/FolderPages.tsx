@@ -9,7 +9,7 @@
 // folder "reuses those leaf checks and the fingerprinted read"), and `DocsLeaf` shows it through `DocMarkdown` under a link
 // context. This does the same: Markdown through `DocMarkdown`, SVG as the same `data:` image, text and range reads through
 // `DocsLeaf`'s own `RangeSource`. The link context names the folder as its project (`~<label>`), so the one link decision
-// (`docLinkTarget`) writes `/docs/~<label>/<section>/<path>` for a relative link into the six sections and, with no GitHub
+// (`docLinkTarget`) writes `/docs/~<label>/<section>/<path>` for a relative link into the docs sections and, with no GitHub
 // origin in the empty stand-in tree, makes every link that would leave them inert, exactly as a draft's. The body sits under
 // a null asset context, so a relative image is refused as outside a page and never read. The rich reader (`ReaderFrame`) is
 // not used: it reads a project's pin and history, which a folder has none of.
@@ -128,7 +128,7 @@ function FolderListingPage(p: {
 }
 
 /** The tree a folder leaf's link context carries: a folder has no repository, so the honest tree is an empty one: no GitHub
- *  origin (so `docLinkTarget`'s `repo` arm, a link out of the six sections, makes the link inert, as a draft's would), no
+ *  origin (so `docLinkTarget`'s `repo` arm, a link out of the docs sections, makes the link inert, as a draft's would), no
  *  entries (so an image path names no listed file) and no drafts. Every field is a placeholder no reader of a folder leaf
  *  looks at; `DocImage`'s `entryAt` reads `entries`, which is why it is a real array and not a cast. */
 const EMPTY_FOLDER_TREE: DocsTreeOk = {

@@ -215,7 +215,14 @@ export type KeyReading =
     readonly kind: 'run';
     /** The run's row, with whether it is among the caller's open claimed runs, as the binding's own reader answers
      *  (`bindingsOf(caller).claimant()`, ARCH-62: no run/session equality is decided here), or `absent`, or `unmeasured`. */
-    readonly run: { readonly state: RunState; readonly claimedByCaller: boolean | 'unmeasured' } | 'absent' | 'unmeasured';
+    readonly run: {
+      readonly state: RunState;
+      readonly claimedByCaller: boolean | 'unmeasured';
+      /** Whether the caller works the run, or reviews it (a review run's worker is its reviewer), as the binding's own reader
+       *  answers by the caller's incarnation. A memoized thunk: read at most once per reader, and only by a fact that needs it
+       *  (`noteKeyFact`, for a `thread` note on a run the caller does not claim). */
+      readonly workedByCaller: () => boolean | 'unmeasured';
+    } | 'absent' | 'unmeasured';
   }
   | {
     readonly kind: 'message';
@@ -230,8 +237,9 @@ const OPEN_ITEMS: ReadonlySet<ItemState> = new Set(OPEN_ITEM_STATES);
 const TERMINAL_RUNS: ReadonlySet<RunState> = new Set(TERMINAL_RUN_STATES);
 
 /** A key's fact for `caller`: a programme it coordinates (claims an open run of); an open item it raised or whose
- *  programme it coordinates; a run it claims that is not terminal; a message that exists, for the designated session. */
-export function noteKeyFact(r: KeyReading, caller: string): KeyFact {
+ *  programme it coordinates; a run it claims that is not terminal, or, for a `thread` note only, a run it works (D-9397: a
+ *  `caution` note never widens); a message that exists, for the designated session. */
+export function noteKeyFact(r: KeyReading, caller: string, kind: NoteInput['kind']): KeyFact {
   switch (r.kind) {
     case 'programme':
       return r.claims === 'unmeasured' ? 'unmeasured' : r.claims ? 'live' : 'not-yours';
@@ -244,6 +252,13 @@ export function noteKeyFact(r: KeyReading, caller: string): KeyFact {
     case 'run':
       if (r.run === 'unmeasured') return 'unmeasured';
       if (r.run === 'absent' || TERMINAL_RUNS.has(r.run.state)) return 'gone';
+      // The worker arm (D-9397): only a `thread` note, and only for a run the caller does not claim, so a claimed run never
+      // reads the worker binding. A worker read that fails is `unmeasured`, never `live`.
+      if (kind === 'thread' && r.run.claimedByCaller !== true) {
+        const worked = r.run.workedByCaller();
+        if (worked === true) return 'live';
+        if (worked === 'unmeasured') return 'unmeasured';
+      }
       return r.run.claimedByCaller === 'unmeasured' ? 'unmeasured' : r.run.claimedByCaller ? 'live' : 'not-yours';
     case 'message':
       if (r.message === 'unmeasured' || r.callerDesignation === 'unmeasured') return 'unmeasured';

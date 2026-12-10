@@ -39,15 +39,10 @@
    font as `Door`'s glyph does, so the word sits on the same line as its siblings'. */
 .docs-door-glyph { font-family: var(--font-ui); font-size: var(--text-xs); line-height: 1; }
 
-/* — the session links (section 4.8): overflow only. The tap floor stays the shared class's (`.btn-ghost`, `.menu-item`),
-   so neither rule below sets a min-height. A branch is not bounded by anything the sheet controls (up to
-   DOCS_REF_MAX_CHARS, no spaces). The session menu's hint is `flex: none` in chat.css, which would collapse the word
-   "Docs" beside a long branch: here it shrinks and ends in an ellipsis instead. The actions sheet's row carries its
-   label as bare text in a flex box, which has no break opportunity inside a branch: it may break anywhere. — */
-.docs-menu-item .menu-hint {
-  flex: 0 1 auto; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+/* — the session link (section 4.8): overflow only. The tap floor stays the shared class's (`.btn-ghost`), so the rule
+   below sets no min-height. A branch is not bounded by anything the sheet controls (up to DOCS_REF_MAX_CHARS, no
+   spaces). The actions sheet's row carries its label as bare text in a flex box, which has no break opportunity inside
+   a branch: it may break anywhere. (The session menu's Docs item and its hint rule went with the menu, wave 232.) — */
 .docs-session-row { min-width: 0; overflow-wrap: anywhere; }
 
 /* — the screen — */
@@ -139,7 +134,7 @@
   color: inherit; text-decoration: underline; text-underline-offset: 2px;
   overflow-wrap: anywhere;
 }
-.docs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.docs-actions, .docs-details-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .docs-leaf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 
 /* — the full head as one row and one dense line (desk-nav Part B, D-8101). `DocsHead` draws back, the crumbs and the
@@ -259,6 +254,15 @@
    (fix round 1, F3; registered in design/audit.mjs's OPACITY_REGISTRY beside the compact bar's). */
 .docs-full .docs-action:has(> .docs-action-words) { text-decoration: none; }
 .docs-full .docs-action:disabled { opacity: 0.35; }
+/* Page details on the desk row (SC5.2): the row's last icon, sized as its other icon actions are (a 16 px icon between the
+   row's own 4 px padding, 24 px wide under a mouse; a whole tap under a coarse pointer), never the compact row's 44 px, so the
+   stage widths under a mouse move by that icon alone. The panel it opens is stacked, and its list of actions is
+   `.docs-details-actions`, not `.docs-actions`, so none of the row's rules for `.docs-actions` (pushed to the end, one line of
+   icons) lay it out. */
+.docs-full .docs-more { min-width: 0; padding: 0 var(--sp-1); }
+@media (pointer: coarse) {
+  .docs-full .docs-more { min-width: var(--tap-min); }
+}
 .docs-full > .docs-head-bar[data-words='off'] .docs-action-words { display: none; }
 @container docs-head (width < 530px) {
   .docs-action-words { display: none; }
@@ -297,6 +301,14 @@
   font: var(--weight-regular) var(--text-xs) / var(--leading-normal) var(--font-mono);
   color: var(--ink-tertiary); overflow-wrap: anywhere;
 }
+/* A section comment's text box (SC4.2): three floors tall, because a comment is a paragraph; it grows by its own handle. */
+.docs-comment-text {
+  width: 100%; box-sizing: border-box; min-width: 0; min-height: calc(var(--tap-min) * 3); padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--edge-strong); border-radius: var(--r-md);
+  background: var(--bg-surface); color: var(--ink-primary);
+  font: var(--weight-regular) var(--text-input) / 1.4 var(--font-ui); resize: vertical;
+}
+.docs-comment-text::placeholder { color: var(--ink-tertiary); opacity: 1; }
 
 /* — the rows: index, project, section and directory listings — */
 .docs-filter {
@@ -361,6 +373,9 @@
   background: var(--status-attention-tint); color: var(--status-attention-text);
   font: var(--weight-medium) var(--text-2xs) / var(--leading-normal) var(--font-mono);
 }
+/* the programme list's marks (`DocLinkRow`'s `marks`): "on {branch}" can be one unbroken word, so it wraps inside the row
+   rather than widening it past a 390 px screen, as the row's other long-text classes do */
+.docs-list-mark { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .docs-nodocs > summary { display: flex; align-items: center; min-height: var(--tap-min); cursor: pointer; }
 
 /* — the banners and the failure view: each paints its own ground — */
@@ -427,6 +442,15 @@
 /* — the document: `.doc-body.msg-assist` keeps chat's measured Markdown rules (chat.css); these add the page's own — */
 .doc-body { min-width: 0; max-width: var(--measure-prose); }
 .doc-body :target { scroll-margin-top: var(--sp-4); }
+/* — the arrival mark (wave 97): the place a fragment names, marked for `FRAGMENT_MARK_MS` (fragmentMark.ts, 1900 ms, the same span
+   as the animation) by `DocsLeaf.tsx`'s one actor, which sets the fixed attribute and takes it off. A ground and an ink only, so
+   nothing moves and the layout does not shift; the ink is named so the contrast gate measures this pair in every palette. The tint
+   fades out over the span; under reduced motion it shows and goes with no fade (the block at the end). A screen rule, so print
+   never draws it. — */
+@media screen {
+  .doc-body [data-arrival-mark] { color: var(--ink-primary); background-color: var(--accent-tint); animation: docs-arrival-mark 1.9s ease-in forwards; }
+}
+@keyframes docs-arrival-mark { 0%, 50% { background-color: var(--accent-tint); } 100% { background-color: transparent; } }
 .doc-body .doc-img-link .msg-img { display: block; }
 .doc-link-inert { color: var(--ink-secondary); text-decoration: underline dotted; cursor: help; }
 
@@ -805,4 +829,6 @@
 @media (prefers-reduced-motion: reduce) {
   .docs-door, .docs-back, .docs-row, .docs-fresh, .docs-copy, .docs-leaf-action, .doc-img-load, .doc-img-action, .doc-plain-action, .doc-gate-btn { transition: none; }
   .docs-reading-top, .docs-reading-bottom { transition: none; }
+  /* The arrival mark (wave 97): the tint stands, with no fade, until its deadline takes it off. */
+  .doc-body [data-arrival-mark] { animation: none; }
 }

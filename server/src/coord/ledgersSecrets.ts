@@ -15,7 +15,9 @@
 // shape): the server's own keys, written by `writeServerSecret`, read by `readServerSecretValue`, removed by
 // `removeServerSecret`. The ONLY callers of `readServerSecretValue` are the private-name list's reader
 // (`operatorModel/nameListRead.ts`, slot `private-names-key`) and the decision model's key reader (decision model B,
-// `decisionModelHttp.ts#readDecisionModelKey`, slot `decision-model-key`, read at each call by the adapter). The other reads of a VALUE in this file are the masker's re-key
+// `decisionModelHttp.ts#readDecisionModelKey`, slot `decision-model-key`, read at each call by the adapter) and the console
+// sign-in's store (Kit W5, `kit/oauthStore.ts`, slots `kit-<service>-access`, `-refresh` and `-client-secret`, each bound to the
+// service's MCP origin and read only after its record names that origin). The other reads of a VALUE in this file are the masker's re-key
 // (`operatorSecretRows`, every slot of both kinds), which fingerprints each value under the current box token and keeps
 // nothing, and a failed write's read-back (`slotHolds`), which compares and drops. A stored slot outlives its item (the operator's ruling on programme item 9); the operator's
 // Remove door is the one way a slot leaves (`removeOperatorSecret`), and the stored-secrets read (`readStoredSecrets`) answers

@@ -35,8 +35,44 @@ _clip_env() {
 # time the operator does run it by hand to find out why the hotkey died, the
 # message has to be the true one. "No ccclip.env" printed at a file that exists
 # and has all three keys sends them to write a file they already wrote.
+#
+# THE MAC-SIDE TEMPLATE (effortless install wave 6, defaults-1: nothing depends on a file a person has to create by hand).
+# No installer runs on the Mac, so ccclip writes its own file the first time it finds none: `deploy/ccclip.env.example`
+# with every value line commented (ccd-ccclip.test.ts holds the two equal), mode 0600, never over a file
+# that is there. It still refuses, because it carries no default box: the template only saves typing the file. A file
+# that sets nothing yet (every line commented) is told apart from one with a typo in a key.
+_clip_template() {
+  cat <<'EOF'
+# ccclip — the Mac-side clipboard hotkey. Copy to ~/.ccrc/ccclip.env ON THE MAC
+# (not on a fleet box) and fill in your own three values.
+#
+# ccclip carries no default box, deliberately: the three literals that used to
+# live in the script were one operator's fleet, and a shipped tool that
+# remembers somebody else's machine is a tool that quietly tries to reach it.
+#
+# Read the way every ~/.ccrc file is read — grepped, never sourced, last
+# assignment wins, comments ignored. Surrounding quotes are stripped and
+# leading indentation is tolerated, so all of these mean the same thing:
+#     BOX=you@host
+#     BOX="you@host"
+#       BOX=you@host
+
+# The box ccclip ships the image to — anything ssh accepts.
+# BOX=you@198.51.100.7
+
+# The ssh key for that box, on THIS machine. A path with spaces is fine.
+# SSH_KEY=/Users/you/.ssh/id_ed25519
+
+# Where `ccd` lives ON THE BOX. `ccclip` runs `<CCD> clip <path>` there.
+# CCD=/home/you/.local/bin/ccd
+EOF
+}
 if [ ! -r "$CCCLIP_ENV" ]; then
   echo "ccclip: no ~/.ccrc/ccclip.env — set BOX=, SSH_KEY=, CCD= there; ccclip carries no default box" >&2
+  if [ ! -e "$CCCLIP_ENV" ] && [ ! -L "$CCCLIP_ENV" ] && mkdir -p "${CCCLIP_ENV%/*}" 2>/dev/null \
+     && (umask 077; _clip_template > "$CCCLIP_ENV.tmp.$$") 2>/dev/null && mv -f "$CCCLIP_ENV.tmp.$$" "$CCCLIP_ENV" 2>/dev/null; then
+    echo "ccclip: wrote a commented template at ~/.ccrc/ccclip.env — remove the '# ' before BOX=, SSH_KEY= and CCD= and give each your value" >&2
+  else rm -f "$CCCLIP_ENV.tmp.$$" 2>/dev/null; fi
   exit 1
 fi
 BOX="$(_clip_env BOX)"
@@ -48,7 +84,11 @@ _missing=""
 [ -n "$CCD" ]     || _missing="$_missing CCD"
 if [ -n "$_missing" ]; then
   echo "ccclip: ~/.ccrc/ccclip.env is missing a value for:$_missing" >&2
-  echo "ccclip: the file exists — check for a typo in the key name, or an empty value" >&2
+  if grep -qvE '^[[:space:]]*(#|$)' "$CCCLIP_ENV" 2>/dev/null; then
+    echo "ccclip: the file exists — check for a typo in the key name, or an empty value" >&2
+  else
+    echo "ccclip: the file sets nothing yet (every line is a comment) — remove the '# ' before BOX=, SSH_KEY= and CCD= and give each your value" >&2
+  fi
   exit 1
 fi
 

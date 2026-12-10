@@ -54,6 +54,14 @@ export const REQUEST_SRC = read('server/src/coord/requestRoutes.ts');
 /** A further lane source (Flows wave 3b): a coordinator's flow outcome, `POST /api/coord/programmes/:slug/flow-outcome`, a
  *  box-token machine lane registered from `registerCoordRoutes`, written in the Flows module's own file. */
 export const FLOW_OUTCOME_SRC = read('server/src/flows/outcomeRoute.ts');
+/** A further lane source (Kit W4): the credential gateway's two doors, `POST /api/gateway/tools` and `POST /api/gateway/call`,
+ *  box-token lanes (each registration passes its own `checkMailToken` verdict to `onRequest`), registered from `server.ts` and
+ *  written in the Kit module's own file beside its session-gated `kit/routes.ts`. */
+export const GATEWAY_SRC = read('server/src/kit/gatewayRoutes.ts');
+/** A further file that registers routes (Kit W5, Task 6): the console sign-in doors for remote OAuth MCP services, six doors
+ *  behind the account gate, registered from `server.ts`. Read as a lane source of its own so that "none consults the box token"
+ *  is a measured zero over the file that holds them, and the census can hold `KIT_OAUTH_DOORS` to it in both directions. */
+export const KIT_OAUTH_SRC = read('server/src/kit/oauthRoutes.ts');
 /** The TWELFTH file that registers routes and the ninth lane source (D-8181): the plan verbs' seven. `plan show` is a session-or-token
  *  read and the six writes are box-token lanes, every one consulting `checkMailToken` in its own registration. */
 export const PLAN_SRC = read('server/src/coord/planRoutes.ts');

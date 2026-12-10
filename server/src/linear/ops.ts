@@ -726,6 +726,9 @@ const endsWithProvenance = (text: string): boolean => {
   const t = text.replace(/\s+$/u, '');
   return t === LINEAR_PROVENANCE_LINE || t.endsWith(`\n${LINEAR_PROVENANCE_LINE}`);
 };
+/** D-9221 (the rollout's share, P10): whether an issue's description carries the fleet footer (the provenance line a fleet write
+ *  appends), the one reader of that mark; an issue Linear's own journal names as a fleet write is the caller's second source. */
+export const isFleetMarked = (description: string): boolean => endsWithProvenance(description);
 /** `text` with the provenance line appended after a blank line, unless it already ends with it. */
 export function withLinearProvenance(text: string): string {
   if (endsWithProvenance(text)) return text;

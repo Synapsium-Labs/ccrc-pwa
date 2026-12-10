@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { ccdSource } from './ccdWsHelpers.js';
+import { MANUAL_PATH } from './manualText.js';
 import { commandNames } from '../../shared/api.js';
 import { BASH, CCRC_SRC, CHECKS_SRC, REPO, doctorEnv, healthy, installDoctorHooks, lineFor, realPath, runDoctor, shq, stub } from './ccrc-doctorFixture.js';
 
@@ -516,7 +517,7 @@ describe('ccrc doctor: playwright', () => {
 
 describe('the box-move note', () => {
   it('tells the operator to try the bare commands under a session PATH', () => {
-    const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
+    const readme = readFileSync(join(REPO, MANUAL_PATH), 'utf8');
     const start = readme.indexOf('**After a box move.**');
     expect(start).toBeGreaterThan(-1);
     const note = readme.slice(start, readme.indexOf('**The temp-root collector', start));

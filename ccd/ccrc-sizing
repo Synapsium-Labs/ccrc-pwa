@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# ccrc-sizing — `ccrc sizing` and `overlord sizing` (effortless install wave 3, spec §2.6): what sizing would set on this
+# box, and `sizing apply`, the operator's opt-in that adopts it.
+#
+#   ccrc sizing [--json]   One row per applicable key: the key, the value now, where it comes from, the derived value and
+#                          the term that derived it. Read-only, so any session may run it. Exit 0, or 2 on a usage error.
+#   ccrc sizing apply      The operator's (`_ccrc_operator_only`), so it refuses inside a Claude Code session, without a
+#                          terminal and inside a `cc-*` pane. It writes ~/.ccrc/sized.env through `_sizing_write` (ccd/ccrc,
+#                          the one writer, which `_inst_sizing` shares), prints each key whose value moved (from, to and
+#                          why), then re-renders through the install's own renderers: the session slice's drop-in
+#                          (`_inst_slice_limits`) and the graph sweep's unit (`_inst_graph_service`), each only where the
+#                          install placed it, and reloads systemd once (Linux). It restarts nothing: the slice takes its
+#                          limits at the reload, pane scopes take theirs at the cap-scopes timer's next pass for scopes it
+#                          has not capped yet, the test runs at their next run, and the counts at their next read. On a
+#                          server box (`CCRC_ROLE=server` in ccrc.env), which reads none of the sized settings, it writes
+#                          nothing.
+#
+# WHAT "NOW" MEANS. The value each key reads from the file layers alone (ccrc.env, then sized.env, then the built-in
+# default), read by doctor's own reader (`_dr_sizing_reads`, ccd/ccrc-doctor-checks), so this verb and doctor's `sizing`
+# check read the box one way. The derived values are `deploy/sizing-op.mjs derive --json`, the decider's own answer;
+# nothing here recomputes one. A key the decider leaves unwritten (below its built-in, `shared/sizing.mjs`) shows `-`:
+# the built-in applies there whether or not the box is sized. A key pinned in ccrc.env keeps its value after `apply`,
+# because ccrc.env is read before sized.env.
+#
+# WHERE IT LIVES. `ccd/ccrc` is growth-listed, so the verb is one dispatch line there to this file, as `ccrc setup` is.
+# This file sources ccd/ccrc (sourced, it runs no verb) and ccd/ccrc-doctor-checks (only definitions).
+set -uo pipefail
+SZ_HERE="${BASH_SOURCE[0]}"
+[[ "$SZ_HERE" == */* ]] || SZ_HERE="./$SZ_HERE"
+SZ_HERE="$(cd "${SZ_HERE%/*}" && pwd)"
+# shellcheck source=ccrc
+. "$SZ_HERE/ccrc" || { echo "ccrc sizing: cannot load $SZ_HERE/ccrc" >&2; exit 1; }
+# shellcheck source=ccrc-doctor-checks
+. "$SZ_HERE/ccrc-doctor-checks" || { echo "ccrc sizing: cannot load $SZ_HERE/ccrc-doctor-checks" >&2; exit 1; }
+PROG="ccrc sizing"
+
+_sz_usage() { echo "usage: $NAME_CCRC sizing [--json] | $NAME_CCRC sizing apply"; }
+
+# -> SZ_ROLE: the role ccrc.env records (`both` when it records none, the install's default).
+_sz_role() {
+  SZ_ROLE=""
+  [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ] && SZ_ROLE="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
+  SZ_ROLE="${SZ_ROLE:-both}"
+}
+
+# Both views read the decider's answer through jq (review 5206 M-j): without it nothing can be shown, so say so by name.
+_sz_need_jq() {
+  command -v jq >/dev/null 2>&1 && return 0
+  echo "sizing: jq is not installed on this box, and '$NAME_CCRC sizing' reads the decider's answer through it; install jq and run it again" >&2
+  return 1
+}
+
+# <from word> <value> -> the value as either view shows it (review 5206 M-d): one helper, so --json and the text view
+# redact alike. A value read from ccrc.env is the operator's own text, so it passes the redactor; a sized or built-in one is ours.
+_sz_value() {
+  case "$1" in file|empty) _upd_redact "$2" ;; *) printf '%s' "$2" ;; esac
+}
+
+# The source word a row shows, from `_ccrc_knob`'s KNOB_FROM as `_dr_sizing_reads` recorded it.
+_sz_from() {
+  case "$1" in file|empty) echo ccrc.env ;; sized) echo sized.env ;; refused) echo unreadable ;; *) echo "$1" ;; esac
+}
+
+# -> SZ_D (one `KEY<TAB>value<TAB>term` line per key, value `-` when the decider leaves the key unwritten: never empty,
+# because `read` with a tab IFS folds two tabs into one and would take the term as the value) and SZ_WHY (empty when the
+# derive answered). The op's own exit words, as doctor's check words them.
+_sz_derive() {
+  local json rc=0
+  SZ_D=""; SZ_WHY=""; SZ_MACHINE=""
+  json="$("${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" derive --json </dev/null 2>/dev/null)" || rc=$?
+  case "$rc" in
+    0) ;;
+    127) SZ_WHY="node was not found" ;;
+    3) SZ_WHY="the machine's memory, cores or swap could not be read" ;;
+    *) SZ_WHY="sizing-op exited $rc" ;;
+  esac
+  [ -z "$SZ_WHY" ] || return 1
+  SZ_D="$(printf '%s' "$json" | jq -r '.values | to_entries[] | [.key, (.value.value // "-"), .value.term] | @tsv' 2>/dev/null)" \
+    && [ -n "$SZ_D" ] || { SZ_WHY="sizing-op answered in a shape this verb does not read"; SZ_D=""; return 1; }
+  # The figures the op measured, rounded as `shared/sizing.mjs`'s `wholeGiB` rounds them (its `# machine` line).
+  SZ_MACHINE="$(printf '%s' "$json" | jq -r '.machine | def g: ((. / 1048576 | floor) / 1024 | round);
+    "mem=\(.memTotalBytes | g)GiB cores=\(.cores) swap=\(.swapTotalBytes | g)GiB os=\(.os)"' 2>/dev/null)" || SZ_MACHINE=""
+}
+
+# <KEY> -> SZ_DV and SZ_DT from SZ_D; rc 1 when the derive has no row for it.
+_sz_derived() {
+  local k v t
+  while IFS=$'\t' read -r k v t; do
+    [ "$k" = "$1" ] || continue
+    SZ_DV="$v"; SZ_DT="$t"; return 0
+  done <<< "$SZ_D"
+  SZ_DV="?"; SZ_DT="${SZ_WHY:-not derived}"; return 1
+}
+
+cmd_sizing_show() {
+  local json="$1" i k shown state
+  _sz_need_jq || return 1
+  _sz_role
+  _dr_sizing_reads
+  _sz_derive || :
+  if [ -e "$CCRC_SIZED_FILE" ] || [ -L "$CCRC_SIZED_FILE" ]; then state=sized; else state=not-sized; fi
+  if [ "$json" = 1 ]; then
+    for ((i = 0; i < ${#DRS_KEYS[@]}; i++)); do
+      k="${DRS_KEYS[$i]}"; _sz_derived "$k" || :
+      printf '%s\t%s\t%s\t%s\t%s\n' "$k" "$(_sz_value "${DRS_FROMS[$i]}" "${DRS_VALS[$i]}")" "$(_sz_from "${DRS_FROMS[$i]}")" "$SZ_DV" "$SZ_DT"
+    done | jq -R -s -c --arg role "$SZ_ROLE" --arg state "$state" --arg why "$SZ_WHY" --arg machine "$SZ_MACHINE" '
+      {role: $role, state: $state, unmeasured: (if $why == "" then null else $why end),
+       machine: (if $machine == "" then null else $machine end),
+       rows: [split("\n")[] | select(. != "") | split("\t")
+              | {key: .[0], value: .[1], from: .[2], derived: (if .[3] == "-" or .[3] == "?" then null else .[3] end), term: .[4]}]}'
+    return 0
+  fi
+  if [ "$state" = sized ]; then
+    echo "sizing: sized: ${CCRC_SIZED_FILE/#"$HOME"/\~} holds the derived values, and every install and update re-derives it"
+  else
+    echo "sizing: not sized: this box uses the built-in limits; '$NAME_CCRC sizing apply' adopts the derived values"
+  fi
+  [ "$SZ_ROLE" != server ] || echo "sizing: this is a server box (CCRC_ROLE=server), which reads none of these settings"
+  [ -z "$SZ_WHY" ] || echo "sizing: what sizing would set could not be measured: $SZ_WHY"
+  # In a container the op reads the host's memory and cores (os.totalmem, os.cpus), so the line says what it measured.
+  [ -z "$SZ_MACHINE" ] || echo "sizing: measured $SZ_MACHINE (inside a container these are the host's figures: pin a value in ccrc.env there)"
+  printf '%-30s %-8s %-11s %-8s %s\n' KEY NOW FROM DERIVED WHY
+  for ((i = 0; i < ${#DRS_KEYS[@]}; i++)); do
+    k="${DRS_KEYS[$i]}"; _sz_derived "$k" || :
+    shown="$(_sz_value "${DRS_FROMS[$i]}" "${DRS_VALS[$i]}")"
+    printf '%-30s %-8s %-11s %-8s %s\n' "$k" "${shown:--}" "$(_sz_from "${DRS_FROMS[$i]}")" "$SZ_DV" "$SZ_DT"
+  done
+}
+
+# shellcheck disable=SC2034  # SZ_RENDERED is read only by the exit command this function hands to `_exit_add` (eval'd)
+cmd_sizing_apply() {
+  # The units come from the INSTALLED tree, as install renders them (review 5206 M-h), never the tree this script runs from.
+  local i k moved=0 text term unit tree="$BOX_TREE_DIR" ev lrc=0
+  local -a keys=() vals=() froms=()
+  _ccrc_operator_only "sizing apply"
+  _sz_role
+  if [ "$SZ_ROLE" = server ]; then
+    echo "sizing: this is a server box (CCRC_ROLE=server), which reads none of the sized settings; nothing was written"
+    return 0
+  fi
+  # One writer of the units at a time, as `auth on` holds it (review 5206 M-i): an update renders the same drop-in.
+  _ver_lock_try || lrc=$?
+  case "$lrc" in
+    0) _exit_add '_upd_unlock' ;;
+    1) _ccrc_die "sizing apply: an update or rollback holds ~/.ccrc/update.lock, and it renders these same units; wait for it to finish, then re-run. Nothing was changed." ;;
+    2) _ccrc_die "sizing apply: ~/.ccrc/update.lock cannot be taken (flock is not on PATH), so a running update could not be ruled out; put flock on PATH and re-run. Nothing was changed." ;;
+    *) _ccrc_die "sizing apply: ~/.ccrc/update.lock could not be taken or measured, so a running update could not be ruled out. Nothing was changed." ;;
+  esac
+  _dr_sizing_reads
+  keys=("${DRS_KEYS[@]}"); vals=("${DRS_VALS[@]}"); froms=("${DRS_FROMS[@]}")
+  _sizing_write || _ccrc_die "could not write $CCRC_SIZED_FILE ($SIZING_WHY) — this box keeps the limits it had"
+  # From here a stop leaves sized.env written and the units as they were: say so, whatever stops it (a render's die, the reload).
+  SZ_RENDERED=0
+  _exit_add '[ "$SZ_RENDERED" = 1 ] || echo "sizing: ~/.ccrc/sized.env was written, but this run stopped before every unit was rendered and read by systemd, so the units may still carry the old limits; fix the cause above and run '"'$NAME_CCRC sizing apply'"' again" >&2'
+  echo "sizing: wrote ${CCRC_SIZED_FILE/#"$HOME"/\~} from this machine"
+  text="$(<"$CCRC_SIZED_FILE")"
+  _dr_sizing_reads
+  for ((i = 0; i < ${#keys[@]}; i++)); do
+    k="${keys[$i]}"
+    # The renderers read the environment before the files (review 5206 M-g): a value exported in this shell is what they render.
+    ev=""; case "$k" in CCRC_SESSION_SLICE_MEMORY_MAX|CCRC_SESSION_SLICE_SWAP_MAX|CCRC_GRAPH_BUDGET) ev="${!k:-}" ;; esac
+    if [ -n "$ev" ]; then
+      echo "sizing: $k: from $ev (environment) to $ev (environment): this shell exports it, so the re-render below uses it; the files now read ${DRS_VALS[$i]:-?}, which takes effect once it is unset"
+      moved=$((moved + 1)); continue
+    fi
+    [ "${vals[$i]}" != "${DRS_VALS[$i]}" ] || [ "${froms[$i]}" != "${DRS_FROMS[$i]}" ] || continue
+    term="built-in default"
+    [ "${DRS_FROMS[$i]}" != sized ] || { _dr_sizing_line "$k" "$text" || :; term="${DRS_TERM:-derived from this machine}"; }
+    echo "sizing: $k: from ${vals[$i]:-?} ($(_sz_from "${froms[$i]}")) to ${DRS_VALS[$i]:-?} ($(_sz_from "${DRS_FROMS[$i]}")): $term"
+    moved=$((moved + 1))
+  done
+  [ "$moved" -gt 0 ] || echo "sizing: no value moved"
+  [ "$CCD_OS" != darwin ] || { SZ_RENDERED=1; echo "sizing: nothing to reload on macOS: the counts take their new values at their next read"; return 0; }
+  unit="$BOX_UNIT_DIR/app-claude\\x2dsession.slice.d/limits.conf"
+  if [ -f "$unit" ]; then
+    _inst_slice_limits "$tree/deploy/systemd/app-claude-session.slice.d/limits.conf" "$unit"
+    echo "sizing: re-rendered the session slice's drop-in"
+  fi
+  unit="$BOX_UNIT_DIR/ccd-graph-sweep.service"
+  if [ -f "$unit" ]; then
+    _inst_graph_service "$tree/deploy/systemd/ccd-graph-sweep.service" "$unit"
+    echo "sizing: re-rendered the graph sweep's unit"
+  fi
+  systemctl --user daemon-reload \
+    || _ccrc_die "systemctl --user daemon-reload failed, so systemd has not read the re-rendered units; run it again when the user manager answers"
+  SZ_RENDERED=1
+  echo "sizing: nothing was restarted: the session slice took its limits at the reload; pane scopes take theirs at the cap timer's next pass, for scopes it has not capped yet; the test runs at their next run; the counts at their next read"
+}
+
+_ccrc_ask_names
+case "${1:-}" in
+  apply) shift; [ $# -eq 0 ] || { echo "$PROG: apply takes no argument: $1" >&2; _sz_usage >&2; exit 2; }; cmd_sizing_apply ;;
+  --json) shift; [ $# -eq 0 ] || { echo "$PROG: unknown argument: $1" >&2; _sz_usage >&2; exit 2; }; cmd_sizing_show 1 ;;
+  -h|--help) _sz_usage ;;
+  "") cmd_sizing_show 0 ;;
+  *) echo "$PROG: unknown argument: $1" >&2; _sz_usage >&2; exit 2 ;;
+esac

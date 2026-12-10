@@ -9,6 +9,18 @@
 // built from owner/repo/tag. Nothing wider: an identity of `<owner>/<repo>`
 // alone would accept an attestation minted by any workflow on any branch.
 //
+// THE REPOSITORY'S SECOND NAME (overlord wave 308, the rename made safe):
+// `--also-owner` and `--also-repo`, given together, name one more repository,
+// and the set becomes the same two URIs for each name, four in all, each
+// still an exact string, never a pattern. A repository rename changes the
+// identity a release workflow signs under (its `job_workflow_ref` names the
+// repository as it is called when the job runs), so a box whose verifier knew
+// one name would refuse every release cut after the rename. The updater
+// passes both names, the release source and its other name, so a box keeps
+// updating across the rename, and after the flip it still verifies an older
+// release signed under the old name. The verified line names the identity
+// that matched, so it says which name signed.
+//
 // RUN FROM THE INSTALLED TREE (decision 12): `ccrc update` resolves this
 // file beside its own ccrc (`$CCRC_HERE/../deploy/`), never out of the
 // tarball it is verifying. Its dependencies are the server package's
@@ -28,6 +40,9 @@
 //              the file itself, so this arm takes --blob only; it checks the
 //              subject NAME and digest against the statements gh itself
 //              returned as verified, never against the bundle file's own.
+//
+// --subject <name> (optional): which subject of the statement the blob is
+// (see SUBJECT below). Without it the subject is `ccrc-<tag>.tar.gz`, as ever.
 //
 // --blob-sha256 exists for callers that already hold the digest (the test
 // fixtures are bundles + digests, not 3 MB tarballs); `ccrc update` always
@@ -71,7 +86,7 @@ const TAG = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const NAME = /^[A-Za-z0-9_.-]+$/;
 
 function usage(code) {
-  process.stderr.write('usage: node verify-provenance.mjs --bundle <file> (--blob <file> | --blob-sha256 <hex>) --tag vX.Y.Z --owner <owner> --repo <repo> [--backend sigstore|gh] [--trusted-root <file>]\n');
+  process.stderr.write('usage: node verify-provenance.mjs --bundle <file> (--blob <file> | --blob-sha256 <hex>) --tag vX.Y.Z --owner <owner> --repo <repo> [--also-owner <owner> --also-repo <repo>] [--backend sigstore|gh] [--trusted-root <file>] [--subject ccrc-<tag>[-<platform>].tar.gz|install.sh]\n');
   process.exit(code);
 }
 // D-6842: `why` can carry bytes a release host chose (node's JSON.parse error
@@ -101,8 +116,11 @@ for (let i = 0; i < argv.length; i += 1) {
     case '--tag': opt.tag = take(); break;
     case '--owner': opt.owner = take(); break;
     case '--repo': opt.repo = take(); break;
+    case '--also-owner': opt.alsoOwner = take(); break;
+    case '--also-repo': opt.alsoRepo = take(); break;
     case '--backend': opt.backend = take(); break;
     case '--trusted-root': opt.root = take(); break;
+    case '--subject': opt.subject = take(); break;
     case '-h': case '--help': usage(0); break;
     default: usage(2);
   }
@@ -112,18 +130,51 @@ if ((opt.blob ? 1 : 0) + (opt.digest ? 1 : 0) !== 1) usage(2);
 if (!TAG.test(opt.tag)) usage(2);
 if (opt.digest !== undefined && !/^[0-9a-f]{64}$/.test(opt.digest)) usage(2);
 if (!NAME.test(opt.owner) || !NAME.test(opt.repo)) usage(2);
+// The second name is a pair or nothing: half of one is a usage error, never
+// a name read from the first.
+if ((opt.alsoOwner === undefined) !== (opt.alsoRepo === undefined)) usage(2);
+if (opt.alsoOwner !== undefined && (!NAME.test(opt.alsoOwner) || !NAME.test(opt.alsoRepo))) usage(2);
 const backend = opt.backend ?? DEFAULT_BACKEND;
 if (backend !== 'sigstore' && backend !== 'gh') usage(2);
 if (backend === 'gh' && !opt.blob) usage(2);
 
 const rootPath = opt.root ?? process.env.CCRC_SIGSTORE_TRUSTED_ROOT ?? DEFAULT_ROOT;
-const expectSubject = `ccrc-${opt.tag}.tar.gz`;
-// EXACTLY these two. release-main.yml signs at refs/heads/main on every
-// auto-patch; release.yml signs at the tag it was pushed with.
-const identities = [
-  `https://github.com/${opt.owner}/${opt.repo}/.github/workflows/release-main.yml@refs/heads/main`,
-  `https://github.com/${opt.owner}/${opt.repo}/.github/workflows/release.yml@refs/tags/${opt.tag}`,
-];
+// The subject the blob must be. Default: the platform-free tarball, which is
+// what every updater asks for. `--subject` names one subject of a
+// multi-subject statement (the install bundles' attestation names the three
+// platform bundles and install.sh in one statement); it is an exact name for
+// THIS tag, never a pattern the caller supplies: another tag's bundle, an
+// unknown platform or any other name is a usage refusal before anything is
+// verified (the same tag binding as the default, design 2026-09-20 §5
+// refusal 3; the bundles themselves are design 2026-12-05 §2.3).
+const BUNDLE_PLATFORMS = ['linux-amd64', 'linux-arm64', 'darwin-arm64'];
+const SUBJECT = new RegExp(`^(ccrc-${opt.tag.replace(/[^A-Za-z0-9_-]/g, (c) => `\\${c}`)}(-(${BUNDLE_PLATFORMS.join('|')}))?\\.tar\\.gz|install\\.sh)$`);
+if (opt.subject !== undefined && !SUBJECT.test(opt.subject)) usage(2);
+const expectSubject = opt.subject ?? `ccrc-${opt.tag}.tar.gz`;
+// The repository names, the first one first: the release source, then its
+// other name when one is given and differs.
+const repos = [`${opt.owner}/${opt.repo}`];
+if (opt.alsoOwner !== undefined && `${opt.alsoOwner}/${opt.alsoRepo}` !== repos[0]) repos.push(`${opt.alsoOwner}/${opt.alsoRepo}`);
+const reposNamed = repos.join(' or ');
+// EXACTLY these two per name. release-main.yml signs at refs/heads/main on
+// every auto-patch; release.yml signs at the tag it was pushed with. Each is
+// one exact URI, never a pattern.
+const identities = repos.flatMap((repo) => [
+  { repo, san: `https://github.com/${repo}/.github/workflows/release-main.yml@refs/heads/main` },
+  { repo, san: `https://github.com/${repo}/.github/workflows/release.yml@refs/tags/${opt.tag}` },
+]);
+
+/** The one exact URI as the sigstore library must be given it (overlord wave
+ *  308). @sigstore/verify reads a STRING identity as a regular expression and
+ *  tests it unanchored (`signerIdentity.match(policyIdentity)`), so a bare URI
+ *  matched as a substring with every dot matching any character: a signer on
+ *  a branch named `main2`, or a repository whose name differs where this one
+ *  has a dot, passed. Every character outside letters, digits and `_-` is
+ *  escaped and the whole is anchored, so the only signer that matches is the
+ *  one this URI spells. The gh arm's `--cert-identity` is already exact. */
+function exactly(uri) {
+  return new RegExp(`^${uri.replace(/[^A-Za-z0-9_-]/g, (c) => `\\${c}`)}$`);
+}
 
 /** One JSON object (a release asset) or JSON lines (what `gh attestation
  *  download` writes). Every bundle in the file is tried. */
@@ -157,6 +208,16 @@ function subjectFailure(st, digest) {
   }
   if (digest !== null && !named.some((s) => s.digest && s.digest.sha256 === digest)) {
     return `the attestation names ${expectSubject} with sha256 ${named[0].digest?.sha256 ?? '?'}, but the blob's is ${digest} - not the bytes the workflow built`;
+  }
+  // install.sh's own name carries no tag, so the statement binds it: one install bundles statement names this tag's
+  // platform bundles beside it, and no `ccrc-` subject of any other tag. Without this an older release's genuine
+  // install.sh and its attestation, offered under a newer tag, would pass (a rollback).
+  if (expectSubject === 'install.sh') {
+    const ours = new Set(BUNDLE_PLATFORMS.map((p) => `ccrc-${opt.tag}-${p}.tar.gz`));
+    const names = st.subject.map((s) => (s && typeof s.name === 'string' ? s.name : '?'));
+    if (!names.some((n) => ours.has(n))) return `the attestation names install.sh but no bundle of ${opt.tag} - an install.sh attested under another tag`;
+    const foreign = names.find((n) => n.startsWith('ccrc-') && !ours.has(n));
+    if (foreign !== undefined) return `the attestation names install.sh beside ${foreign}, which is not a bundle of ${opt.tag} - an install.sh attested under another tag`;
   }
   return null;
 }
@@ -241,9 +302,9 @@ try {
         // applies; the intent was "do not require a TSA timestamp", not
         // "skip the chain/validity checks".
         const v = new Verifier(toTrustMaterial(root), { ctlogThreshold: 1, tlogThreshold: 1 });
-        for (const san of identities) {
+        for (const { san } of identities) {
           try {
-            v.verify(entity, { subjectAlternativeName: san, extensions: { issuer: ISSUER } });
+            v.verify(entity, { subjectAlternativeName: exactly(san), extensions: { issuer: ISSUER } });
             verified = { json, san };
             break;
           } catch (e) { last = e; }
@@ -253,7 +314,7 @@ try {
       if (verified) break;
     }
     if (!verified) {
-      refuse(`no bundle verified against the trusted root for either release workflow of ${opt.owner}/${opt.repo} (last reason: ${last?.message ?? 'none'})`);
+      refuse(`no bundle verified against the trusted root for either release workflow of ${reposNamed} (last reason: ${last?.message ?? 'none'})`);
     }
     subjectCheck(statementOf(verified.json), digest);
     process.stdout.write(`verified ${expectSubject} sha256:${digest} as ${verified.san} (sigstore)\n`);
@@ -270,8 +331,11 @@ try {
   let acceptedSan = null;
   let acceptedStatements = null;
   let lastErr = '';
-  for (const san of identities) {
-    const r = spawnSync('gh', ['attestation', 'verify', opt.blob, '--bundle', opt.bundle, '--repo', `${opt.owner}/${opt.repo}`,
+  // `--repo` is the identity's own repository: gh checks it against the
+  // certificate's source repository, so a release signed under one name is
+  // asked about under that name, never under the other.
+  for (const { repo, san } of identities) {
+    const r = spawnSync('gh', ['attestation', 'verify', opt.blob, '--bundle', opt.bundle, '--repo', repo,
       '--cert-identity', san, '--cert-oidc-issuer', ISSUER, '--custom-trusted-root', rootPath, '--deny-self-hosted-runners', '--format', 'json'],
     { encoding: 'utf8' });
     if (r.error) refuse(`gh could not be run (${r.error.message}) - the gh backend needs gh >= 2.49 on PATH`);
@@ -279,7 +343,7 @@ try {
     lastErr = `${r.stderr ?? ''}${r.stdout ?? ''}`.trim().split('\n').pop() ?? '';
   }
   if (acceptedSan === null) {
-    refuse(`gh attestation verify refused for either release workflow of ${opt.owner}/${opt.repo} (last: ${lastErr})`);
+    refuse(`gh attestation verify refused for either release workflow of ${reposNamed} (last: ${lastErr})`);
   }
   const failures = acceptedStatements.map((st) => subjectFailure(st, digest));
   if (!failures.includes(null)) {

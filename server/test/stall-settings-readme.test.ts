@@ -1,14 +1,14 @@
 /**
  * STALL WATCH SETTINGS, the README's Settings paragraph (design 2026-10-05, §18 W2). The paragraph that tours
- * `/settings` gains a Stall watch section, and these rows pin what that sentence states to the values the build ships:
- * the section's title, its route, the Follow choice and the six level labels in the ladder's order, the quiet time's
- * built-in value, bounds and step, and the counts' window. A renamed level, a moved bound or a new window reds here
- * instead of leaving the README telling an old story. The labels come from L0 and the numbers from L1. The only text
- * this file copies is its anchor words: the Notifications lead (`SECOND`) and the Stall watch lead (`STALL_LEAD`) are
- * quoted from the README's own sentences, and neither carries an ordinal, because an ordinal is a count no build value
- * backs and the paragraph's sections change with the screen.
+ * `/settings` names the Stall watch card in Settings' Automation section, and these rows pin what those sentences state
+ * to the values the build ships: the card's title, its route, the Follow choice and the six level labels in the
+ * ladder's order, the quiet time's built-in value, bounds and step, and the counts' window. A renamed level, a moved
+ * bound or a new window reds here instead of leaving the README telling an old story. The labels come from L0 and the
+ * numbers from L1. The only text this file copies is its anchor words: the Notifications lead (`SECOND`) and the Stall
+ * watch lead (`STALL_LEAD`) are quoted from the README's own sentences, and neither carries an ordinal, because an
+ * ordinal is a count no build value backs and the paragraph's sections change with the screen.
  *
- * Two rows are worth a word. The label row reads the Stall watch sentences only, and names the section's two
+ * Two rows are worth a word. The label row reads the Stall watch sentences only, and names the card's two
  * controls and the confirm button by their shipped labels (Level, Quiet time before a worker check, Set). The device
  * row alone scans the WHOLE Settings paragraph, so the Notifications sentence's "push bell" cannot go back to naming a
  * device.
@@ -17,13 +17,14 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { STALL_CONFIRM_TEXT, STALL_FOLLOW_LABEL, STALL_LEVELS, STALL_LEVEL_TEXT, STALL_SECTION_TEXT } from '../../shared/api.js';
 import { STALL_NOTICE_WINDOW_MS, STALL_QUIET_MAX_MS, STALL_QUIET_MIN_MS, STALL_QUIET_STEP_MS } from '../src/coord/stallsettings.js';
 import { STALL_QUIET_MS } from '../src/coord/stall.js';
 import { stallDurationText } from '../../shared/stall-watch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const README = readFileSync(path.resolve(here, '..', '..', 'README.md'), 'utf8');
+const README = readFileSync(path.resolve(here, '..', '..', MANUAL_PATH), 'utf8');
 
 /** The Settings paragraph, its wrapped lines joined with single spaces, from its bold lead to the blank line. */
 function settingsParagraph(): string {
@@ -34,15 +35,15 @@ function settingsParagraph(): string {
 }
 
 const SECOND = 'Settings then has a further section, **Notifications**';
-const STALL_LEAD = `Settings then has a further section, **${STALL_SECTION_TEXT.title}**`;
+const STALL_LEAD = `Settings' **Automation** section carries a **${STALL_SECTION_TEXT.title}** card`;
 
-/** The Stall watch section's sentences: from its lead to the paragraph's next topic, the fleet screen's `BuildLine`. */
+/** The Stall watch card's sentences: from its lead to the paragraph's next topic, the fleet screen's `BuildLine`. */
 function stallSentences(): string {
   const p = settingsParagraph();
   const start = p.indexOf(STALL_LEAD);
-  expect(start, 'the Settings paragraph names no Stall watch section').toBeGreaterThan(-1);
+  expect(start, 'the Settings paragraph names no Stall watch card').toBeGreaterThan(-1);
   const end = p.indexOf('In remote mode', start);
-  expect(end, 'the Stall watch section runs to the end of the paragraph').toBeGreaterThan(start);
+  expect(end, 'the Stall watch card runs to the end of the paragraph').toBeGreaterThan(start);
   return p.slice(start, end);
 }
 
@@ -53,15 +54,15 @@ const deviceWord = (): RegExp => { expect(PWA_DEVICE_WORD, 'the PWA scan spells 
 /** A duration the way the section writes one: L0's one formatter (`shared/stall-watch.ts`). */
 const duration = stallDurationText;
 
-describe("README's Settings paragraph names the Stall watch section (design 2026-10-05, §18 W2)", () => {
-  it('names the Stall watch section, once, after the Notifications section', () => {
+describe("README's Settings paragraph names the Stall watch card (design 2026-10-05, §18 W2)", () => {
+  it('names the Stall watch card, once, after the Notifications section', () => {
     const p = settingsParagraph();
     expect(p.indexOf(SECOND)).toBeGreaterThan(-1);
     expect(p.indexOf(STALL_LEAD)).toBeGreaterThan(p.indexOf(SECOND));
     expect(README.replace(/\s+/g, ' ').split(STALL_LEAD).length - 1).toBe(1);
   });
 
-  it('names the route the section reads and writes', () => {
+  it('names the route the card reads and writes', () => {
     expect(stallSentences()).toContain('`/api/coord/stall-watch`');
   });
 
@@ -79,14 +80,14 @@ describe("README's Settings paragraph names the Stall watch section (design 2026
     expect(s).toContain(`last ${duration(STALL_NOTICE_WINDOW_MS)}`);
   });
 
-  it("names the section's two controls and the confirm button by their shipped labels", () => {
+  it("names the card's two controls and the confirm button by their shipped labels", () => {
     const s = stallSentences();
     expect(s, 'the level control label').toContain(`**${STALL_SECTION_TEXT.level}**`);
     expect(s, 'the quiet time control label').toContain(`**${STALL_SECTION_TEXT.quiet}**`);
     expect(s, 'the confirm sheet button label').toContain(`**${STALL_CONFIRM_TEXT.confirm}**`);
   });
 
-  it('the Settings paragraph names no device, as the section itself names none (§2, 2026-10-05)', () => {
+  it('the Settings paragraph names no device, as the card itself names none (§2, 2026-10-05)', () => {
     expect(deviceWord().test('shown on a phone'), 'CONTROL: the derived list sees a device').toBe(true);
     expect(settingsParagraph()).not.toMatch(deviceWord());
   });

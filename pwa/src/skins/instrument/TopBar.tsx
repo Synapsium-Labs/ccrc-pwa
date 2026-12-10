@@ -48,7 +48,7 @@ import { PlaceDoor } from '../DoorLink';
 import { useLocation } from '../../lib/router';
 import { ROUTES, topRouteOf } from '../../lib/routes';
 import { useMediaQuery } from '../../lib/useMediaQuery';
-import { useDesignationState, useHome, useOverlordShown } from '../../stores/overlord';
+import { useConsentHome, useDesignationState, useHome, useOverlordShown } from '../../stores/overlord';
 
 export type DeskDoor =
   /** A door to the top route `id`. */
@@ -113,7 +113,7 @@ export function TopBar(): ReactNode {
   const current = topRouteOf(path)?.id ?? null;
   const badges = useNavBadges();
   const words = useMediaQuery(DOOR_WORDS_QUERY);
-  const doors = deskDoorsFor(deskPlacesFor(useOverlordShown(), useDesignationState(), useHome()));
+  const doors = deskDoorsFor(deskPlacesFor(useOverlordShown(), useDesignationState(), useHome(), useConsentHome()));
   // The wordmark is current only where no other door is: on the Fleet while no Fleet door is drawn.
   const homeCurrent = current === FLEET_PLACE && !doors.some((d) => d.id === FLEET_PLACE);
   return (

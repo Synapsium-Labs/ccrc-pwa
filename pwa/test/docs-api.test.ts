@@ -435,3 +435,39 @@ describe('api.docs.range: the range loader beside DocsLoaders (X2 P1.3)', () => 
     expect(docsApi.file('demo', opened)).not.toContain('stat');
   });
 });
+
+// W96 build 2 (Task 2.7): the programme read's client call, beside `where` and `history`, through the same `read` helper.
+describe('api.docs.programme (W96)', () => {
+  const PROGRAMME_OK = { ok: true, programme: { project: 'demo', slug: 'slug-a', groups: [] }, cacheAgeMs: null };
+
+  it('GETs docsApi.programme with the marker header, with no ref and with one', async () => {
+    const { api, spy } = apiOver(async () => jsonResponse(200, PROGRAMME_OK));
+    await api.docs.programme('demo', 'slug-a', null);
+    await api.docs.programme('demo', 'slug-a', { kind: 'bare', name: 'ws/a' });
+    const [url0, init0] = callOf(spy, 0);
+    const [url1, init1] = callOf(spy, 1);
+    expect(url0).toBe(docsApi.programme('demo', 'slug-a', null));
+    expect(url0).toBe('/api/docs/demo/programme?slug=slug-a');
+    expect(url1).toBe(docsApi.programme('demo', 'slug-a', { kind: 'bare', name: 'ws/a' }));
+    expect(url1).toBe('/api/docs/demo/programme?slug=slug-a&ref=ws%2Fa');
+    for (const init of [init0, init1]) {
+      expect(init.method).toBeUndefined();
+      expect(new Headers(init.headers).get(DOCS_REQUEST_HEADER)).toBe(DOCS_REQUEST_HEADER_VALUE);
+    }
+  });
+
+  it('an ok answer resolves {s:ok, value}; an answer without programme is unexpected-response', async () => {
+    expect(await apiOver(async () => jsonResponse(200, PROGRAMME_OK)).api.docs.programme('demo', 'slug-a', null))
+      .toEqual({ s: 'ok', value: PROGRAMME_OK });
+    expect(await apiOver(async () => jsonResponse(200, { ok: true })).api.docs.programme('demo', 'slug-a', null))
+      .toEqual({ s: 'unexpected-response', status: 200, contentType: 'application/json; charset=utf-8' });
+  });
+
+  it('a programme failure body resolves {s:failed}, and a 404 not-found with no failure is the no-docs-route slot', async () => {
+    const body = { ok: false, failure: 'no-ledger', why: 'none' };
+    expect(await apiOver(async () => jsonResponse(404, body)).api.docs.programme('demo', 'slug-a', null))
+      .toEqual({ s: 'failed', body });
+    expect(await apiOver(async () => jsonResponse(404, { ok: false, error: 'not-found' })).api.docs.programme('demo', 'slug-a', null))
+      .toEqual({ s: 'no-docs-route' });
+  });
+});

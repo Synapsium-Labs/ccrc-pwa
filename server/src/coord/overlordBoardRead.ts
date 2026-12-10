@@ -46,7 +46,7 @@ export const BOARD_PROGRAMMES_SINCE_MS = 24 * 3_600_000;
 export type BoardStore = Pick<CoordStore, 'readProgrammes' | 'goalsFor' | 'itemsFor' | 'stallObservationsSince' | 'capsUsage' | 'pendingTimers'
   // The settings rows' own readers (board B3).
   | 'stallSettings' | 'collectLaneRow' | 'rollSettings' | 'dispatchAbandonSetting' | 'runCloseSetting' | 'plainAutoMemorySettings'
-  | 'coordinatorAdvisorSettings' | 'ladderRungRead'>;
+  | 'coordinatorAdvisorSettings' | 'ladderRungRead' | 'consentRead'>;
 
 export interface BoardGatherPorts {
   /** The coordination store; undefined on a server that opened none (every store input reads `no-store`). */
@@ -103,6 +103,7 @@ const settingReadsOf = (s: BoardStore) => ({
   plainMemory: memo(() => s.plainAutoMemorySettings()),
   advisor: memo(() => s.coordinatorAdvisorSettings()),
   rung: memo(() => s.ladderRungRead()),
+  consent: memo(() => s.consentRead()),
 });
 type SettingReads = ReturnType<typeof settingReadsOf>;
 
@@ -173,6 +174,14 @@ const SETTING_ROWS: { readonly [K in SettingSwitchName]: (r: SettingReads) => Bo
     if (x.kind === 'unmeasured') return fail('read-failed');
     if (x.current.kind === 'default') return setting('absent', LADDER_DEFAULT_RUNG);
     return setting('row', x.current.kind === 'rung' ? x.current.rung : 'unknown');
+  },
+  // The start consent (auto-start PR 1): the store's own read (`consentRead`), never SQL here. No row, and a row held by the lane's
+  // mark, are both unconfirmed; an unmeasured read is read-failed.
+  'overlord-auto-start': (r) => {
+    const x = r.consent();
+    if (x.word === 'unmeasured') return fail('read-failed');
+    if (x.word === 'unconfirmed') return setting(x.why === 'never' ? 'absent' : 'row', 'unconfirmed');
+    return setting('row', x.word);
   },
 };
 /** The settings rows' names `SETTING_ROWS` answers, for the census that holds them equal to the table's. */

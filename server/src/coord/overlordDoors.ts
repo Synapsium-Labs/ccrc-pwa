@@ -35,7 +35,8 @@ export interface OverlordDoorRow extends DoorBase {
   /** The ladder's door class: `card-probe-note` skips steps 3, 4, 6, 8, 9 and 10 (§11.2; slug handover-is-a-note-door). */
   readonly ladderClass: DoorClass;
   /** Step 10's cell (an act kind of the catalogue, `shared/overlord.ts`), or null: the door performs no act kind, so step 10
-   *  is skipped for it and only for it (the timer doors, §11.2: "a timer is no act kind"; slug timer-doors-name-no-act-kind). */
+   *  is skipped for it and only for it (the timer doors, §11.2: "a timer is no act kind"; slug timer-doors-name-no-act-kind; and
+   *  the name pool door, design 2026-12-02 section 6.1: a batch of names is no act on the fleet). */
   readonly act: OverlordActKind | null;
   /** What step 1 does when the designation cannot be read: `refuse` every caller (gates B's answer), or decide `by-profile`:
    *  a caller whose launch profile is measured and not the Overlord's, or absent, is another session (the timer doors, so a
@@ -57,6 +58,9 @@ const HISTORY = 'server/src/coord/overlordHistoryRoutes.ts';
 const SEQUENCE = 'server/src/coord/overlordSequenceRoutes.ts';
 const BOARD = 'server/src/coord/overlordBoardRoutes.ts';
 const ACTS = 'server/src/coord/overlordActRoutes.ts';
+const READERS = 'server/src/coord/overlordReaderRoutes.ts';
+const NAME_POOL = 'server/src/coord/overlordNamePoolRoutes.ts';
+const RESEARCH = 'server/src/coord/overlordResearchRoutes.ts';
 
 const operator = (method: HttpMethod, path: string, file: string, verbClass: VerbClass): OperatorDoorRow =>
   ({ group: 'operator', method, path, file, verbClass });
@@ -68,6 +72,11 @@ const continuity = (method: HttpMethod, path: string, verbClass: VerbClass, writ
 const timer = (method: HttpMethod, path: string, verbClass: VerbClass, write: boolean): OverlordDoorRow =>
   ({ group: 'overlord', method, path, file: CONTINUITY, verbClass, write, word: 'timers-v1', others: 'hook', ladderClass: 'other', act: null,
     unmeasuredDesignation: 'by-profile' });
+/** A reader door (W2r PR 1, C94): a view, not fenced, others refused, step 10's cell `read`, behind its own server word
+ *  (`overlord-readers-v1`, so a newer client refuses locally against an older server). */
+const reader = (method: HttpMethod, path: string): OverlordDoorRow =>
+  ({ group: 'overlord', method, path, file: READERS, verbClass: 'view', write: false, word: 'overlord-readers-v1', others: 'refuse',
+    ladderClass: 'other', act: 'read', unmeasuredDesignation: 'refuse' });
 
 export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   designate: operator('POST', '/api/overlord/designate', OVERLORD, 'admin'),
@@ -98,6 +107,8 @@ export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   // Confirm the restore (authority journal C): the guard's state for the banner, and the door behind the step-up.
   'restore-read': operator('GET', '/api/overlord/restore', OVERLORD, 'view'),
   'restore-confirm': operator('POST', '/api/overlord/restore/confirm', OVERLORD, 'admin'),
+  // The start consent (auto-start PR 1, §3.2.1): the account gate, with the step-up for `on`; Off and Try again with none.
+  'auto-start': operator('POST', '/api/overlord/auto-start', OVERLORD, 'admin'),
   'portfolio-rank': operator('POST', '/api/portfolio/rank', LEDGERS, 'admin'),
   'goals-ratify': operator('POST', '/api/programmes/:slug/goals/ratify', LEDGERS, 'admin'),
   'private-names-read': operator('GET', '/api/overlord/private-names', 'server/src/operatorModel/nameListRoutes.ts', 'view'),
@@ -153,6 +164,32 @@ export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   board: {
     group: 'overlord', method: 'GET', path: '/api/overlord/board', file: BOARD, verbClass: 'view', write: false,
     word: 'overlord-v1', others: 'refuse', ladderClass: 'other', act: 'read', unmeasuredDesignation: 'refuse',
+  },
+  // The reader doors (W2r PR 1, C94; plan 2026-12-03-overlord-reader-doors.md): five views over readers the console already reads,
+  // each the board's row in every column but its server word, NOT fenced (`write: false`, slug history-and-board-reads-attributed-not-proven), so a reader
+  // reads each through the read tool and each ceiling counts every attributed served read. Others are refused.
+  docs: reader('POST', '/api/overlord/docs'),
+  item: reader('GET', '/api/overlord/items/:id'),
+  'programme-story': reader('GET', '/api/overlord/programmes/:slug/story'),
+  landing: reader('GET', '/api/overlord/landing'),
+  feed: reader('GET', '/api/overlord/feed'),
+  // The name pool's two doors (delegated rulings PR 13; design 2026-12-02 section 6.1): the read of one open ask, a view, and the
+  // batch that answers it. Both are fenced (`write: true`, the read as `inbox` is: a forger of the attribution reads no word and
+  // spends no ceiling), and others are refused. The read's cell is `read`; the batch performs no act kind (`act: null`): a name
+  // is never an act on the fleet, so step 10 is skipped for it as for the timer doors.
+  'name-pool-read': {
+    group: 'overlord', method: 'GET', path: '/api/overlord/name-pool/:askId', file: NAME_POOL, verbClass: 'view', write: true,
+    word: 'overlord-v1', others: 'refuse', ladderClass: 'other', act: 'read', unmeasuredDesignation: 'refuse',
+  },
+  'name-pool': {
+    group: 'overlord', method: 'POST', path: '/api/overlord/name-pool', file: NAME_POOL, verbClass: 'operate', write: true,
+    word: 'overlord-v1', others: 'refuse', ladderClass: 'other', act: null, unmeasuredDesignation: 'refuse',
+  },
+  // The research ask door (Overlord W2r PR 3; spec §3.9 C93, C95): fenced, others refused, and no act kind (`act: null`): in this
+  // build a question is only recorded, in shadow, and nothing leaves, so it is no act on the fleet.
+  research: {
+    group: 'overlord', method: 'POST', path: '/api/overlord/research', file: RESEARCH, verbClass: 'operate', write: true,
+    word: 'overlord-v1', others: 'refuse', ladderClass: 'other', act: null, unmeasuredDesignation: 'refuse',
   },
   // The timer doors (Overlord W1, the Overlord's timers): the set and the cancel are writes (the fence, the witness and the
   // counter, which `DOOR_TOOLS`' fenced rows present); the list is a read.

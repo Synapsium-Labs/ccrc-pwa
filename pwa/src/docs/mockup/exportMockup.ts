@@ -263,9 +263,21 @@ function missingWhy(verdict: MockupRefVerdict | undefined): ExportMissing {
   switch (verdict?.v) {
     case 'failed': return verdict.failure === TIMED_OUT ? 'timed-out' : 'failed';
     case 'external': return 'external';
+    // LIB.2: no arm for `listed` or `listed-failed`. A `listed` reference is always a script or a module, which `omit` never
+    // lists, so it never reaches here; the saved file keeps the address as written (`mockup-export.test.ts`, "listed is
+    // external in the export"). A `listed-failed` row reaches here only as a stylesheet `link` naming a listed file that
+    // failed (closeout wave 115, fix round 2): the frame showed the page without that link, so it answers `refused` below. An
+    // image naming such a file stays `external` and takes that arm, as on main.
     case 'inline':
     case 'skipped': return 'over-size';
-    default: return 'refused';
+    default: {
+      // Closeout wave 115 (LIB-1 review 1, the never-check its notes ask for): the kinds that may reach this arm, named in full. `listed` is
+      // in the union though it never arrives, and `listed-failed` arrives only as the stylesheet link above; a verdict kind added
+      // to `MockupRefVerdict` is a type error here until it is placed, never a quiet `refused`.
+      const rest: 'kept' | 'refused' | 'missing' | 'unsupported' | 'listed' | 'listed-failed' | undefined = verdict?.v;
+      void rest;
+      return 'refused';
+    }
   }
 }
 

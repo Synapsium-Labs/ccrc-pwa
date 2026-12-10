@@ -6,6 +6,13 @@
 /** Every GET's limit unless it passes its own. */
 export const READ_TIMEOUT_MS = 20_000;
 
+/** The first-run read's own, short limit (effortless install wave 6, review 5312 F2). The answer is a few words, and
+ *  until it settles the empty Fleet screen holds loading cards with no New project door, so a hung read must not keep
+ *  that for the full `READ_TIMEOUT_MS`. Past it the read rejects `ApiTimeout`, which the first-run hook takes as failed,
+ *  and the plain block draws. Five seconds: no other GET has a short limit to copy, and a healthy local read, which
+ *  walks the projects root, answers well inside one. */
+export const SETUP_READ_MS = 5_000;
+
 /** A request that outran its time limit: the server may be slow, not refusing. Never an `ApiError` (there was no
  *  answer to carry a status), and never folded into a generic failure, so a screen can say "the server is slow". */
 export class ApiTimeout extends Error {

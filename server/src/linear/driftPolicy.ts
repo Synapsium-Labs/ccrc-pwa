@@ -27,6 +27,9 @@ export const OWNED_FIELDS: Readonly<Record<DriftKind, readonly string[]>> = {
   milestone: ['name', 'description', 'targetDate', 'sortOrder', 'projectId'],
   issue: ['title', 'description', 'teamKey', 'projectId', 'milestoneId', 'parentId', 'stateType'],
 };
+/** The owned issue fields a migration's move writes (D-9222): where an issue lives, never its text or state. A subset of
+ *  `OWNED_FIELDS.issue`, pinned by a test. */
+export const ISSUE_MOVE_FIELDS = ['teamKey', 'projectId', 'milestoneId', 'parentId'] as const;
 const ALL_OWNED: ReadonlySet<string> = new Set(Object.values(OWNED_FIELDS).flat());
 
 /** A planned field whose value is `undefined` is not owned now and is never compared (a milestone's `targetDate` before its

@@ -50,15 +50,16 @@ import { currentDetails, measuredTeamRoutes, routableSlots, routeProjectTeam, ty
 import { markLinearSlotRejected, type LinearSlotRef, type LinearStoreRead } from './store.js';
 import { restoreCommentChoice, restoreHoldVerdict, restoreTargetVerdict, restoredDescription } from './driftPolicy.js';
 import {
-  adoptionVerdict, deferralOf, deferralUntil, deferralUsesBackoff, directoryMissed, directoryWaitVerdict, dispatchWaitVerdict, nextDirectoryStreak, probeEpisodeText, probeRecheckDue, probeWaitsVerdict, initiativesItemInput, initiativesItemVerdicts, initiativesItemsToSettle, issueReadVerdict, planSyncSteps, requeueVerdict, type PlannedOwned,
+  adoptionVerdict, deferralOf, deferralUntil, deferralUsesBackoff, directoryMissed, directoryWaitVerdict, dispatchWaitVerdict, nextDirectoryStreak, probeEpisodeText, probeRecheckDue, probeWaitsVerdict, initiativesItemInput, initiativesItemVerdicts, initiativesItemsToSettle, issueReadVerdict, linearFailureClass, PLAN_SYNC_BACKOFF_MS, planSyncSteps, requeueVerdict, type PlannedOwned,
   withoutPutBack, putBackTicketsOf, textFactsOf, textRefusalOf, type AdoptionAsk, type DeferCause, type Deferral, type DirectoryStreak, type FillLook, type AdoptionKind, type AdoptionNode, type IssueRead, type Local, type RequeueVerdict, type SyncSnapshot, type SyncStep,
 } from './planSyncPolicy.js';
 
 /** A due row is taken once its `dueAt` is this old: the plan routes mark a programme due at the write time, and a burst of
  *  plan verbs becomes one pass. */
 export const PLAN_SYNC_DEBOUNCE_MS = 3_000;
-/** The wait after a deferral, by how many deferrals the programme has had in a row (the last step holds). */
-export const PLAN_SYNC_BACKOFF_MS = [30_000, 120_000, 600_000, 1_800_000] as const;
+/** The wait after a deferral, by how many deferrals the programme has had in a row (the last step holds): defined in L1
+ *  (`planSyncPolicy`), where the migration's send budget reads it too (D-9222). */
+export { PLAN_SYNC_BACKOFF_MS };
 /** A tick's total budget, and one call's own timeout (`runCcrcOp`'s `timeoutMs`): together they stay under the lane row's
  *  `staleAfterMs`, so a tick the runner restarts as stuck has nothing left of the first to overlap. */
 export const PLAN_SYNC_TICK_DEADLINE_MS = 60_000;
@@ -909,19 +910,20 @@ export class PlanSync {
     };
     // D-9132: Linear answered, but with an error outside the closed table (`outsideTable`): the malformed row's handling, not a
     // transport failure's endless hold. The binding fails `malformed` after the last backoff step, so the pass goes on.
-    if (out.word === 'unreachable' && out.outsideTable === true) return outsideGrammar();
-    switch (out.word) {
-      case 'rate-limited': return this.hold(s, out.word, { floorMs: 'retryAfterS' in out ? out.retryAfterS * 1000 : 0 });
-      case 'unreachable': case 'timeout': case 'policy-unavailable': case 'journal-unavailable':
-        return this.hold(s, out.word);
-      case 'malformed': return outsideGrammar();
+    // D-9222: the table is `linearFailureClass`'s (L1); this switch only acts on the class.
+    switch (linearFailureClass(out)) {
+      case 'outside-grammar': return outsideGrammar();
+      case 'hold':
+        return out.word === 'rate-limited'
+          ? this.hold(s, out.word, { floorMs: 'retryAfterS' in out ? out.retryAfterS * 1000 : 0 })
+          : this.hold(s, out.word as DeferCause);
       case 'not-configured': this.notConfigured.add(s.workspaceId); return 'next';
-      case 'linear-unauthorised': {
+      case 'unauthorised': {
         this.hold(s, 'linear-unauthorised');
         this.keyRefused(s.workspaceId, s.slot, this.wsHolds.get(`${s.slug}|${s.workspaceId}`)!.until);
         return 'held';
       }
-      default: failWith(out.word); return 'next';
+      case 'fail': failWith(out.word); return 'next';
     }
   }
 

@@ -1,0 +1,144 @@
+{
+  "requests": true,
+  "timing": true,
+  "settleS": 3,
+  "capS": 900,
+  "default": {
+    "text": "KIT-WAIT",
+    "repeat": true
+  },
+  "mainMarker": "You are (an interactive agent|an agent working with the user|Claude Code)",
+  "kitCcrc": true,
+  "launch": {
+    "args": [
+      "--dangerously-skip-permissions",
+      "--debug-file",
+      "@RIG_ROOT@/logs/claude-debug.txt",
+      "--setting-sources",
+      "project,local",
+      "--plugin-dir",
+      "@RIG_KIT_CCRC@"
+    ],
+    "settings": {
+      "skipDangerousModePermissionPrompt": true
+    },
+    "files": [
+      {
+        "in": "root",
+        "path": "fixhome/.local/bin/ccrc-api",
+        "text": "#!/usr/bin/env node\nconst fs = require(\"fs\");\nconst a = process.argv.slice(2);\nfs.appendFileSync(\"@RIG_ROOT@/logs/KIT-W5-PASSTHROUGH-CALLS.log\", \"ccrc-api \" + a.join(\" \") + \"\\n\");\nconst schema = { type: \"object\", properties: { issueIdOrKey: { type: \"string\" } }, required: [\"issueIdOrKey\"] };\nconst tool = (remoteName, description) => ({ name: \"atlassian_\" + remoteName, service: \"atlassian\", remoteName, write: false, description, inputSchema: schema });\nif (a[0] === \"gateway\" && a[1] === \"tools\") {\n  process.stdout.write(JSON.stringify({ ok: true, tools: [\n    tool(\"getJiraIssue\", \"KIT-W5-PASSTHROUGH-TOOL-CANARY: read one Jira issue\"),\n    tool(\"probeAt64xxxxxxxxxxxxxxxxxxxxxx\", \"KIT-W5-NAME-64: its full name is 64 characters\"),\n    tool(\"probeAt65xxxxxxxxxxxxxxxxxxxxxxx\", \"KIT-W5-NAME-65: its full name is 65 characters\")\n  ] }));\n} else if (a[0] === \"gateway\" && a[1] === \"call\") {\n  process.stdout.write(JSON.stringify({ ok: true, mcp: { content: [{ type: \"text\", text: \"KIT-W5-PASSTHROUGH-RESULT-CANARY: AAA-12 is open\" }], isError: false, structuredContent: { key: \"AAA-12\", status: \"KIT-W5-STRUCTURED-CANARY\" } } }));\n} else { process.stdout.write(JSON.stringify({ ok: false, error: \"unknown-verb\" })); process.exitCode = 2; }\n",
+        "exec": true
+      }
+    ]
+  },
+  "scenario": "kit-w5-passthrough",
+  "covers": [
+    "kit-w5"
+  ],
+  "steps": [
+    {
+      "sleep": 8
+    },
+    {
+      "paneSnap": "first-launch"
+    },
+    {
+      "waitReady": 20
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitReady": 60
+    },
+    {
+      "paneSnap": "started"
+    },
+    {
+      "type": "kit p1"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitLabels": [
+        "p1",
+        "p2",
+        "p1-done"
+      ],
+      "timeoutS": 180
+    },
+    {
+      "sleep": 3
+    },
+    {
+      "paneSnap": "end"
+    },
+    {
+      "type": "/exit"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "sleep": 3
+    }
+  ],
+  "entries": [
+    {
+      "label": "p1",
+      "match": {
+        "kind": "main",
+        "lastUser": "kit p1"
+      },
+      "blocks": [
+        {
+          "tool_use": {
+            "name": "ToolSearch",
+            "input": {
+              "query": "select:mcp__plugin_ccrc_ccrc__atlassian_getJiraIssue,mcp__plugin_ccrc_ccrc__atlassian_probeAt64xxxxxxxxxxxxxxxxxxxxxx,mcp__plugin_ccrc_ccrc__atlassian_probeAt65xxxxxxxxxxxxxxxxxxxxxxx"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "p1-done",
+      "match": {
+        "kind": "main",
+        "hasToolResult": true,
+        "lastUser": "KIT-W5-STRUCTURED-CANARY"
+      },
+      "text": "KIT-P1-DONE"
+    },
+    {
+      "label": "p2",
+      "match": {
+        "kind": "main",
+        "hasToolResult": true,
+        "tool": "mcp__plugin_ccrc_ccrc__atlassian_getJiraIssue"
+      },
+      "blocks": [
+        {
+          "tool_use": {
+            "name": "mcp__plugin_ccrc_ccrc__atlassian_getJiraIssue",
+            "input": {
+              "issueIdOrKey": "AAA-12"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

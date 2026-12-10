@@ -72,10 +72,15 @@ const go = (page: Page, to: string): Promise<void> => page.evaluate((path) => {
   history.pushState(null, '', path);
   dispatchEvent(new PopStateEvent('popstate'));
 }, to);
-const emptyState = (page: Page): Promise<{ state: string | null; text: string } | null> => page.evaluate(() => {
-  const el = document.querySelector('main [data-state], [data-state]');
-  return el === null ? null : { state: el.getAttribute('data-state'), text: el.textContent ?? '' };
-});
+async function expectInboxState(page: Page, state: string, text: string): Promise<void> {
+  // The sidebar's controls also expose data-state; only Mail's EmptyState is evidence of this read.
+  const emptyState = page.locator('[data-page-scaffold]')
+    .filter({ has: page.getByRole('heading', { name: 'Mail', exact: true }) })
+    .locator('[data-empty-state][data-state]');
+  await expect.poll(() => emptyState.evaluateAll((elements) => elements.map((el) => ({
+    state: el.getAttribute('data-state'), text: el.textContent,
+  }))), { timeout: 30_000 }).toEqual([{ state, text }]);
+}
 const count = (sent: readonly string[], want: string): number => sent.filter((s) => s === want).length;
 
 describe('the single readers change nothing on screen (C7n, D-7192, D-7209)', () => {
@@ -95,13 +100,11 @@ describe('the single readers change nothing on screen (C7n, D-7192, D-7209)', ()
         let before = sent.length;
         opened.holdApi();
         await go(page, '/mail');
-        await page.waitForFunction(() => location.pathname === '/mail' && document.querySelector('[data-state]') !== null, null, { timeout: 30_000 });
-        expect(await emptyState(page)).toEqual({ state: 'loading', text: 'Loading…' });
+        await expectInboxState(page, 'loading', 'Loading…');
         await expect.poll(() => count(sent.slice(before), '/api/feed?limit=100'), { timeout: 5_000 }).toBe(1);
         opened.releaseApi();
         // Answered empty: "Nothing yet.".
-        await page.waitForFunction(() => document.querySelector('[data-state="ok"]') !== null, null, { timeout: 30_000 });
-        expect(await emptyState(page)).toEqual({ state: 'ok', text: 'Nothing yet.' });
+        await expectInboxState(page, 'ok', 'Nothing yet.');
         await page.waitForTimeout(500);
         expect([count(sent.slice(before), '/api/feed?limit=100'), count(sent.slice(before), '/api/runs?closed=1')], 'one feed and one runs read on open').toEqual([1, 1]);
 
@@ -125,7 +128,7 @@ describe('the single readers change nothing on screen (C7n, D-7192, D-7209)', ()
         // The Inbox re-opened: one more feed read and one more runs read.
         before = sent.length;
         await go(page, '/mail');
-        await page.waitForFunction(() => location.pathname === '/mail' && document.querySelector('[data-state="ok"]') !== null, null, { timeout: 30_000 });
+        await expectInboxState(page, 'ok', 'Nothing yet.');
         await page.waitForTimeout(500);
         expect([count(sent.slice(before), '/api/feed?limit=100'), count(sent.slice(before), '/api/runs?closed=1')], 'a re-open reads again').toEqual([1, 1]);
 
@@ -149,8 +152,7 @@ describe('the single readers change nothing on screen (C7n, D-7192, D-7209)', ()
       try {
         await page.route('**/api/feed**', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
         await page.goto(server!.origin + '/mail');
-        await page.waitForFunction(() => document.querySelector('[data-state="error"]') !== null, null, { timeout: 30_000 });
-        expect(await emptyState(page)).toEqual({ state: 'error', text: MAIL_ERROR });
+        await expectInboxState(page, 'error', MAIL_ERROR);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

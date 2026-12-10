@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makeCcdHarness, ccdSource, CCD, ghContainedEnv, harnessBin, type CcdHarness } from './ccdWsHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
+import { plantHomebrewFlock } from './flockShim.js';
 
 const REPO = path.resolve(__dirname, '../..');
 const ID = 'lane-a-project-a';
@@ -355,6 +356,19 @@ describe('the manifest writer: the generation read', () => {
     const p = parse();
     expect(p.head['gen']).toBe('-');
     expect(p.head['verdict'], 'the manifest still writes').toBe('listed');
+  });
+  // macOS legs H (wave 342): the same read under Homebrew's `flock`, which refuses `-w 0` as a usage error (EX_USAGE).
+  // Spelled `-w 0`, the zero wait never took the free lock there, so every Mac manifest said gen=- (Mac run 47510370319).
+  it('under a flock that refuses a wait of 0 (Homebrew\'s), the free lock is still taken and gen= is the generation; held, gen=-', () => {
+    seed();
+    fs.writeFileSync(reg(`${ID}.generation`), GEN);
+    const shim = `PATH="${plantHomebrewFlock(path.join(h.home, 'brewflock'))}:$PATH";`;
+    write('swap', shim);
+    expect(parse().head['gen'], 'the free lock is taken with a try, not a refused wait').toBe(GEN);
+    const out = write('swap', `${shim} exec 9>>"$REG/.${ID}.compactions.lock"; flock -n 9 || echo HOLD-FAILED;`);
+    expect(out).not.toContain('HOLD-FAILED');
+    expect(out).toContain('[rc=0]');
+    expect(parse().head['gen']).toBe('-');
   });
 });
 

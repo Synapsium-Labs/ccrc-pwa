@@ -61,4 +61,10 @@ export interface CallerIdentity {
   /** The server's own lane as an actor (kind `server`, issuer `server`, strength `attributed`): never a caller. A brake
    *  takes it; a widening refuses it, since only the account gate's operator widens. */
   server(lane: string): RecordedActor;
+  /** The start lane's actor under the operator's standing consent (spec §3.2.1, C86; auto-start PR 1, Task 8): a `server`
+   *  actor the adapter marks as the consent's and ties to the confirmed record's `opKey`, answered only while the consent reads
+   *  `on` and the authority guard reads `coherent`; `null` otherwise, and `null` when the adapter is given no consent read. It
+   *  is accepted by exactly the three widenings the amended I11 names (designate, rebind, and a ticked, unspent lane), each of
+   *  which reads the consent again in its own transaction; every other writer refuses it. */
+  consent(): RecordedActor | null;
 }

@@ -158,7 +158,7 @@ describe('the mail prompt: the shared head at the start of the turn, and nothing
 
   it('still starts a turn: the tool fold reads a prompt as the start of the current turn', () => {
     const events = [user('Go.'), ...call('Read', 'a'), user(renderMailNudge(SELF)), ...call('Read', 'b')];
-    const rows = foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), { runs: 'none', wait: NONE, busy: true })
+    const rows = foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), {wait: NONE, busy: true })
       .filter((r): r is ToolActivityItem => r.kind === 'tool-activity');
     expect(rows.map((r) => r.past)).toEqual([true, false]);
   });
@@ -418,7 +418,7 @@ describe('an older page\'s question is not the question waiting now (desktop pol
 // ---- 3. with the tool stretches -------------------------------------------------------------------------------------
 describe('a fetched card belongs with its fetch: one stretch, and the row counts the messages', () => {
   const stretchOf = (events: ChatEvent[]) =>
-    foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), { runs: 'none', wait: NONE, busy: false });
+    foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), {wait: NONE, busy: false });
 
   it('a card between calls of one stretch does not split it in two', () => {
     const events = [user('Go.'), ...call('Bash', 'mail inbox'), ...fetchMail(), ...call('Bash', 'mail ack 17')];
@@ -470,7 +470,7 @@ describe('a fetched card belongs with its fetch: one stretch, and the row counts
 
   it('the list prices what the row draws, from the one function (`underRow`)', () => {
     const items = foldToolActivity(foldMailRows(buildChatItems([user('Go.'), ...fetchMail({ kind: 'question', subject: 'a', body: 'one\ntwo' }),
-      ...fetchMail({ subject: 'b' }), ...fetchMail({ kind: 'question', subject: 'c', body: 'x' })], []), SELF), { runs: 'none', wait: NONE, busy: false });
+      ...fetchMail({ subject: 'b' }), ...fetchMail({ kind: 'question', subject: 'c', body: 'x' })], []), SELF), {wait: NONE, busy: false });
     const row = items.find((r): r is ToolActivityItem => r.kind === 'tool-activity')!;
     const [a, b, c] = row.mail;
     // No choice: the default card alone.
@@ -494,7 +494,7 @@ describe('a fetched card belongs with its fetch: one stretch, and the row counts
 
   it('the hidden questions: the asking cards not drawn under the row, counted in the words', () => {
     const items = foldToolActivity(foldMailRows(buildChatItems([user('Go.'), ...fetchMail({ kind: 'question', subject: 'a' }),
-      ...fetchMail({ kind: 'question', subject: 'b' }), ...fetchMail({ kind: 'question', subject: 'c' })], []), SELF), { runs: 'none', wait: NONE, busy: false });
+      ...fetchMail({ kind: 'question', subject: 'b' }), ...fetchMail({ kind: 'question', subject: 'c' })], []), SELF), {wait: NONE, busy: false });
     const row = items.find((r): r is ToolActivityItem => r.kind === 'tool-activity')!;
     expect(hiddenAsks(row.mail, NO_CHOICE)).toBe(2);
     expect(activityWords(row)).toMatchObject({ messages: '3 messages', asks: '2 questions' });
@@ -548,7 +548,7 @@ describe('rendered pins the review found missing (desktop polish wave 179, B5)',
     // The virtual list unmounts a row scrolled out of reach and draws it again; the marks live in the list's memo.
     const memo = expansionMemo();
     const stretch = (events: ChatEvent[]) => foldToolActivity(foldMailRows(buildChatItems(events, []), SELF),
-      { runs: 'none', wait: NONE, busy: false }).find((i): i is ToolActivityItem => i.kind === 'tool-activity')!;
+      {wait: NONE, busy: false }).find((i): i is ToolActivityItem => i.kind === 'tool-activity')!;
     const draw = (item: ToolActivityItem, expansion: ExpansionMemo) => (
       <TranscriptRowContext.Provider value={{
         item, expansion, answer: {},
@@ -623,7 +623,7 @@ describe('runs: prompts with nothing a person would read between them are one li
   it('a run starts a turn as a single prompt does: the stretch before it is past', () => {
     const NUDGE2 = renderMailNudge(SELF);
     const events = [user('Go.'), ...call('Read', 'a'), user(NUDGE2), user(NUDGE2), ...call('Read', 'b')];
-    const folded = foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), { runs: 'none', wait: NONE, busy: true });
+    const folded = foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), {wait: NONE, busy: true });
     expect(kinds(folded).filter((k) => k !== 'divider')).toEqual(['message', 'tool-activity', 'mail-prompts', 'tool-activity']);
     expect(folded.filter((r): r is ToolActivityItem => r.kind === 'tool-activity').map((r) => r.past)).toEqual([true, false]);
   });
@@ -785,7 +785,7 @@ describe('the row barrier: a build over the same events is the same row', () => 
   it('a run of prompts, and a stretch holding a card, compared by their lists', () => {
     const NUDGE = renderMailNudge(SELF);
     const events = [user(NUDGE), user(NUDGE), user('Go.'), ...call('Bash', 'mail inbox'), ...fetchMail({ kind: 'question' })];
-    const build = () => foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), { runs: 'none', wait: NONE, busy: false });
+    const build = () => foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), {wait: NONE, busy: false });
     const [a, b] = [build(), build()];
     const run = a.findIndex((i) => i.kind === 'mail-prompts');
     const row = a.findIndex((i) => i.kind === 'tool-activity');
@@ -793,13 +793,13 @@ describe('the row barrier: a build over the same events is the same row', () => 
     expect(sameTranscriptItem(a[row]!, b[row]!)).toBe(true);
     // A newer card in the stretch is a new row: its list of cards differs (this alone pins nothing about a card's own
     // fields; the case below does).
-    const later = foldToolActivity(foldMailRows(buildChatItems([...events, ...fetchMail()], []), SELF), { runs: 'none', wait: NONE, busy: false });
+    const later = foldToolActivity(foldMailRows(buildChatItems([...events, ...fetchMail()], []), SELF), {wait: NONE, busy: false });
     expect(sameTranscriptItem(a[row]!, later[row]!)).toBe(false);
   });
 
   const stretchWithQuestion = () => {
     const events = [user('Go.'), ...call('Bash', 'mail inbox'), ...fetchMail({ kind: 'question' })];
-    const built = foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), { runs: 'none', wait: NONE, busy: false });
+    const built = foldToolActivity(foldMailRows(buildChatItems(events, []), SELF), {wait: NONE, busy: false });
     const row = built.find((i): i is ToolActivityItem => i.kind === 'tool-activity')!;
     const card = row.mail[0]!;
     const withCard = (c: typeof card): ToolActivityItem => ({ ...row, mail: [c] });

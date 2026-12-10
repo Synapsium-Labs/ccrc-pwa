@@ -5,10 +5,11 @@
 //   with all three open, right after the Cancel's click returns (the confirm still animating out, which the row's state
 //   control holds), and once the confirm has gone: only the sheet directly under the confirm is announced as it closes,
 //   and Session actions and the page stay hidden behind it (C38's rule, review 2287).
-// - Review 2310 F2 and review 2323 F1, no stack, in the app: the session screen's menu sheet, whose Move to another
-//   account row closes it and opens the swap sheet in one commit (`SessionFlows`; the swap sheet is rendered BEFORE the
-//   menu sheet in the tree). The page's containers the menu's Radix hid are announced as soon as the swap sheet starts to
-//   close, as on main, and the focus Radix gives back to More is not inside a hidden container. Two transcripts: one
+// - Review 2310 F2 and review 2323 F1, in the app: the session screen's Move to another account, which opened the swap
+//   sheet from the ⋯ menu's sheet until desktop polish wave 232 and opens it from the overview card's Move row since (on a
+//   phone the card is a sheet the swap sheet opens over; at a desk it is drawn beside the chat). At a desk the page's
+//   containers are announced as soon as the swap sheet starts to close; on a phone they stay hidden behind the card's sheet.
+//   Either way the focus goes back to the Move row and is not inside a hidden container. Two transcripts: one
 //   whose code block holds a live region (`markdown.tsx`'s Copy label: the aria-hidden package keeps the path to it
 //   visible and marks its siblings, so an element the page hid itself is planted beside the code block), and one with
 //   none (the whole app root is marked; the element is planted at the body's level).
@@ -198,7 +199,11 @@ describe('Session actions, Swap account, its confirm, Cancel (Task C40, review 2
   }
 });
 
-describe('the session menu\'s Move to another account (Task C40, review 2310 F2, review 2323 F1 and F3)', () => {
+// The ⋯ menu's Move to another account until desktop polish wave 232; the overview card's Move row since. On a phone the card is
+// itself a sheet (opened by its handle), so the swap sheet opens over it, the shape the menu had; at a desk the card is drawn
+// beside the chat and the swap sheet is the only one. Either way the focus goes back to the Move row when the swap sheet closes
+// (`openerReturn.ts`), where it went back to More before.
+describe('the overview card\'s Move to another account (Task C40, review 2310 F2, review 2323 F1 and F3; wave 232)', () => {
   for (const view of VIEWS) {
     for (const live of [true, false]) {
       const shape = live ? 'a chat with a live region' : 'a chat with no live region';
@@ -211,10 +216,10 @@ describe('the session menu\'s Move to another account (Task C40, review 2310 F2,
           });
           await page.goto(`${server!.origin}/s/${SESSION.id}`);
           await page.waitForSelector(live ? '.chat-item .code-block [aria-live]' : '.chat-item .msg-assist', { timeout: 30_000 });
-          await page.getByRole('button', { name: 'More' }).waitFor();
-          // Measured (Task C40): with the live-region transcript the menu marks no element the page hid itself, so one is
+          await page.locator('.chat-head .keycap--term').waitFor();
+          // Measured (Task C40): with the live-region transcript the menu marked no element the page hid itself, so one is
           // planted where the shape needs it: beside the path to the live region (a direct child of the answer holding the
-          // code block), or, with no live region, at the body's level, beside the app root the menu marks.
+          // code block), or, with no live region, at the body's level, beside the app root a sheet marks.
           await page.evaluate((withLive) => {
             const planted = document.createElement('span');
             planted.setAttribute('aria-hidden', 'true');
@@ -226,38 +231,53 @@ describe('the session menu\'s Move to another account (Task C40, review 2310 F2,
           const remembered = await rememberOwn(page);
           expect(remembered, 'CONTROL: the page hides some elements itself (icons, decoration)').toBeGreaterThan(0);
 
-          await page.getByRole('button', { name: 'More' }).click();
-          await expect.poll(async () => (await read(page)).dialogs.length, { timeout: 10_000 }).toBe(1);
-          await page.waitForTimeout(300);
-          // The shape review 2310 F2 needs: an element the page hid itself that the menu's Radix has marked, so the
-          // aria-hidden package takes it as the page's and will never put it back once anything lifts it.
-          const marked = await page.evaluate(() => (window as unknown as { __c40Own: Element[] }).__c40Own
-            .filter((el) => el.isConnected && el.hasAttribute('data-aria-hidden')).length);
-          expect(marked, 'CONTROL: the menu marked an element the page hid itself').toBeGreaterThan(0);
+          // The card's door: the handle on a phone (it opens the card's sheet, a dialog), the header's Overview door at a desk
+          // (it opens the float or the column in place, no dialog). Read by the card's own open marker, never by the row's
+          // visibility, which a card still mounting would read as closed.
+          const move = page.locator('[data-section="overview"] [data-command="session-swap"] >> visible=true');
+          const cardDoor = page.locator('.chat-head [data-command="toggle-overview"], .chat .overview-handle');
+          await cardDoor.first().waitFor({ state: 'attached', timeout: 20_000 });
+          if (await page.locator('#overview[data-open="true"]').count() === 0) {
+            const phone = await page.locator('.chat .overview-handle').locator('visible=true').count() > 0;
+            await cardDoor.locator('visible=true').first().click();
+            if (phone) await expect.poll(async () => (await read(page)).dialogs.length, { timeout: 10_000 }).toBe(1);
+            await page.waitForTimeout(300);
+          }
+          await move.first().waitFor({ timeout: 20_000 });
+          // At a desk the card opens in place, with no dialog, so what it draws hidden (its icons, the Browser tools switch's
+          // track and word) is the page's own as well: remembered again with the card open, before any sheet opens.
+          if ((await read(page)).dialogs.length === 0) await rememberOwn(page);
+          // On a phone the card's sheet stands under the swap sheet: the shape review 2310 F2 needs is an element the page hid
+          // itself that the card's Radix has marked, so the aria-hidden package takes it as the page's and will never put it
+          // back once anything lifts it.
+          const under = (await read(page)).dialogs.filter((d) => d.state === 'open').length;
+          if (under > 0) {
+            const marked = await page.evaluate(() => (window as unknown as { __c40Own: Element[] }).__c40Own
+              .filter((el) => el.isConnected && el.hasAttribute('data-aria-hidden')).length);
+            expect(marked, 'CONTROL: the card\'s sheet marked an element the page hid itself').toBeGreaterThan(0);
+          }
 
-          await page.getByRole('button', { name: 'Move to another account' }).click();
-          // Review 2334 F4: the shape is an overlap, the menu still animating out as the swap sheet opens.
-          expect((await read(page)).dialogs.map((d) => d.state).sort(), 'CONTROL: the menu is closing as the swap sheet opens')
-            .toEqual(['closed', 'open']);
+          await move.first().click();
           await page.locator('.sheet-body .acct-suggested').waitFor();
-          await expect.poll(async () => (await read(page)).dialogs.length, { timeout: 10_000 }).toBe(1);
+          await expect.poll(async () => (await read(page)).dialogs.filter((d) => d.state === 'open').length, { timeout: 10_000 })
+            .toBe(under + 1);
           await page.waitForTimeout(300);
           const swapOpen = await read(page);
           expect(swapOpen.page, 'CONTROL: the page is hidden while the swap sheet is open').toBe(true);
-          expect(swapOpen.lostOwn, 'an element the page hid itself was lifted as the menu handed to the swap sheet').toEqual([]);
+          expect(swapOpen.lostOwn, 'an element the page hid itself was lifted as the swap sheet opened').toEqual([]);
 
           await page.keyboard.press('Escape');
           const closing = await read(page);
-          expect(closing.dialogs.map((d) => d.state), 'CONTROL: the swap sheet is animating out').toEqual(['closed']);
-          expect(closing.active, 'CONTROL: Radix gave the focus back to More as the swap sheet started to close').toBe('More');
-          expect(closing.pageMarks, 'the page\'s containers are still aria-hidden while the swap sheet closes').toEqual([]);
+          expect(closing.dialogs.filter((d) => d.state === 'closed').length, 'CONTROL: the swap sheet is animating out').toBe(1);
+          // With the card's sheet under it, the page stays hidden behind that sheet; at a desk it is announced again.
+          if (under === 0) expect(closing.pageMarks, 'the page\'s containers are still aria-hidden while the swap sheet closes').toEqual([]);
           expect(closing.focusHidden, 'the focus is inside an aria-hidden container while the swap sheet closes').toBe(false);
           expect(closing.lostOwn, 'the closing swap sheet lifted an element the page hid itself').toEqual([]);
-          await expect.poll(async () => (await read(page)).dialogs.length, { timeout: 10_000 }).toBe(0);
+          await expect.poll(async () => (await read(page)).dialogs.length, { timeout: 10_000 }).toBe(under);
           await page.waitForTimeout(100);
           const after = await read(page);
-          expect(after.pageMarks, 'the page stayed hidden after the swap sheet left').toEqual([]);
-          expect(after.active, 'CONTROL: the focus is still on More after the swap sheet left').toBe('More');
+          if (under === 0) expect(after.pageMarks, 'the page stayed hidden after the swap sheet left').toEqual([]);
+          expect(after.active, 'the focus is back on the Move row after the swap sheet left').toBe('Move to another account');
           expect(after.focusHidden, 'the focus is inside an aria-hidden container after the swap sheet left').toBe(false);
           expect(after.lostOwn, 'an element the page hid itself was left announced for good').toEqual([]);
           expect(errors).toEqual([]);

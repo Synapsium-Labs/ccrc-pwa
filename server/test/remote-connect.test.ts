@@ -9,7 +9,7 @@ import type { RunningAgent } from '../../agent/src/server.js';
 import { connectFleet, FleetClient, readReadyOps, type ConnectedFleet } from '../src/remote/client.js';
 import { LinkNotSentError } from '../src/remote/errors.js';
 import { MAX_CAP_WORDS } from '../../shared/api.js';
-import { AGENT_BOOT_ID, AGENT_MACHINE_ID, TEST_PEER_SEAMS, TOKEN, bootAgent, connectToAgent, makeFixture, type RemoteFixture } from './remoteHelpers.js';
+import { AGENT_BOOT_ID, AGENT_BOX_NAMES, AGENT_MACHINE_ID, TEST_PEER_SEAMS, TOKEN, bootAgent, connectToAgent, makeFixture, type RemoteFixture } from './remoteHelpers.js';
 import { hostDigest } from '../../shared/host-identity.mjs';
 
 describe('connectFleet — connection lifecycle', () => {
@@ -59,6 +59,8 @@ describe('connectFleet — connection lifecycle', () => {
       () => expect(fleet!.state).toEqual({
         connected: true, downSince: null, ccdVerbs: [], rosterFp: null, build: null, observedEpoch: null,
         authorityWitness: { kind: 'nothing' },
+        // Overlord W2r PR 4: the fixture's box names, through their one reader.
+        boxNames: { kind: 'names', names: AGENT_BOX_NAMES },
         agentOps: ['update', 'token-sync', 'account', 'disk', 'pressure', 'testbox', 'testbox-tools-sync', 'testbox-admin', 'backup', 'readdir-mtimes', 'models', 'testbox-capture', 'witness', 'overlord-history'],
         // Overlord W1, the isolation word: the report of the booted agent's synthetic ids under the bearer, and the peer
         // measured over the test seams (loopback is local; the tables are unreadable there, so the uid is unmeasured).
@@ -766,6 +768,48 @@ describe('FleetClient.onReady — authorityWitness has ONE reader and keeps its 
     extra = {};
     fleet.client.ws?.close();
     await vi.waitFor(() => expect(fleet!.state.authorityWitness).toEqual({ kind: 'absent' }), { timeout: 3000 });
+  });
+});
+
+describe('FleetClient.onReady — boxNames has ONE reader and keeps its answers apart (Overlord W2r PR 4)', () => {
+  let server: { port: number; close(): Promise<void> } | undefined;
+  let fleet: ConnectedFleet | undefined;
+  afterEach(async () => {
+    await fleet?.close();
+    fleet = undefined;
+    if (server) await server.close();
+    server = undefined;
+  });
+  const NAMES = { host: 'box-west', addresses: [[192, 0, 2, 9].join('.'), ['2001', 'db8', '', '9'].join(':')] };
+  const readOf = async (extra: Record<string, unknown>): Promise<unknown> => {
+    server = await fakeReadyAgent(extra);
+    fleet = connectFleet({ url: `ws://127.0.0.1:${server.port}`, token: TOKEN, heartbeatMs: 60_000 });
+    await vi.waitFor(() => expect(fleet!.state.connected).toBe(true), { timeout: 3000 });
+    const got = fleet.state.boxNames;
+    await fleet.close(); fleet = undefined;
+    await server.close(); server = undefined;
+    return got;
+  };
+  it('names are stored as names', async () => { expect(await readOf({ boxNames: NAMES })).toEqual({ kind: 'names', names: NAMES }); });
+  it('an absent field is absent (an older agent), never an empty list', async () => { expect(await readOf({})).toEqual({ kind: 'absent' }); });
+  it('the string unmeasured is unmeasured', async () => { expect(await readOf({ boxNames: 'unmeasured' })).toEqual({ kind: 'unmeasured' }); });
+  it('off the grammar is malformed, never a partial list', async () => {
+    for (const boxNames of [null, 'garbage', [], { host: '', addresses: [] }, { host: 'box-west' }, { host: 'box-west', addresses: ['not an address'] },
+      { host: 'box-west', addresses: [1] }, { ...NAMES, extra: 1 }, { host: 'x'.repeat(254), addresses: [] },
+      { host: 'box-west', addresses: Array.from({ length: 257 }, () => NAMES.addresses[0]) }]) {
+      expect(await readOf({ boxNames }), JSON.stringify(boxNames).slice(0, 60)).toEqual({ kind: 'malformed' });
+    }
+  });
+  it('the next ready without the field resets it to absent', async () => {
+    let extra: Record<string, unknown> = { boxNames: NAMES };
+    server = await fakeReadyAgent(() => extra);
+    fleet = connectFleet({
+      url: `ws://127.0.0.1:${server.port}`, token: TOKEN, heartbeatMs: 60_000, reconnectMinMs: 30, reconnectMaxMs: 100,
+    });
+    await vi.waitFor(() => expect(fleet!.state.boxNames).toEqual({ kind: 'names', names: NAMES }), { timeout: 3000 });
+    extra = {};
+    fleet.client.ws?.close();
+    await vi.waitFor(() => expect(fleet!.state.boxNames).toEqual({ kind: 'absent' }), { timeout: 3000 });
   });
 });
 

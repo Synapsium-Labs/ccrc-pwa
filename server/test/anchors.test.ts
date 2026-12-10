@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { anchorProblems, anchorDefs, anchorCites } from './anchors.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** The two files whose text holds the grammar's own samples. */
@@ -105,7 +106,7 @@ describe('anchor census over the tree', () => {
     for (const f of listed) {
       try { files.set(f, readFileSync(path.join(ROOT, f), 'utf8')); } catch { /* deleted, not yet staged */ }
     }
-    expect(files.has('README.md')).toBe(true);
+    expect(files.has(MANUAL_PATH)).toBe(true);
     expect(anchorProblems(files)).toEqual([]);
   });
 });

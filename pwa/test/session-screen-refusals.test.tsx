@@ -71,6 +71,16 @@ const renderScreen = (patch: Partial<FleetSession> = {}, status: 'idle' | 'dead'
   return { store, fleet };
 };
 
+/** Press one of the session's acts. The ⋯ menu is gone (desktop polish wave 232): each act is a control of the overview
+ *  card, a sheet below the desk, opened by its handle; pressed by selector, since an open sheet hides the rest of the page
+ *  from the role queries. */
+const press = (command: string): void => {
+  if (document.querySelector(`[role="dialog"] [data-command="${command}"]`) === null) {
+    fireEvent.click(document.querySelector<HTMLElement>('.chat .overview-handle')!);
+  }
+  fireEvent.click(document.querySelector<HTMLElement>(`[role="dialog"] [data-command="${command}"]`)!);
+};
+
 describe('Restart session — the one control a dead row offers', () => {
   it('says why it could not restart, as an alert, and re-arms the button', async () => {
     // `finally { setRestarting(false) }` is the half that matters: a refusal
@@ -119,8 +129,7 @@ describe('a routing write that fails', () => {
     // is what retires it.
     route.mockRejectedValue(new Error('ccd: route refused'));
     renderScreen();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(screen.getByRole('button', { name: /Change effort/ }));
+    press('session-effort');
     fireEvent.click(await screen.findByRole('button', { name: /High/ }));
     expect(await screen.findByText(/Couldn't apply that/)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('queued')).toBeNull());
@@ -134,8 +143,7 @@ describe('Restore, on a session already put away', () => {
     // SENTENCE, which is its own ("restore", not "restart").
     ensure.mockRejectedValue(new Error('registry row is gone'));
     renderScreen({ archivedAt: 1785300000, bucket: 'archived' });
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Restore/ }));
+    press('session-restore');
     expect(await screen.findByText(/Couldn't restore — registry row is gone/)).toBeInTheDocument();
   });
 });
@@ -295,10 +303,9 @@ describe('the screen\'s own wiring — each prop is the store\'s act, not a copy
 // does not clear its flag cannot be dismissed at all — the scrim fades, vaul
 // unmounts the content, and the next render puts it straight back up, which
 // is the one failure a reader cannot work around.
+// (The ⋯ menu that opened five of them is gone since desktop polish wave 232; the cases press the overview card's
+// controls that took its acts.)
 describe('the screen’s six sheets each close the flag that opened them', () => {
-  const openMenu = (): void => {
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  };
   /** vaul's dismissal is not always synchronous with the click, so the
    *  assertion waits for the content to actually go (the same jsdom/vaul
    *  timing note `abandon-sheet.test.tsx` carries). */
@@ -309,10 +316,9 @@ describe('the screen’s six sheets each close the flag that opened them', () =>
       .toBeLessThan(scrims.length));
   };
 
-  it('the model picker opens from the menu and closes on the scrim', async () => {
+  it('the model picker opens from the card\'s model chip and closes on the scrim', async () => {
     renderScreen();
-    openMenu();
-    fireEvent.click(await screen.findByText('Change model'));
+    press('session-model');
     expect(await screen.findByText('Choose a model')).toBeInTheDocument();
     await dismiss();
     await waitFor(() => expect(screen.queryByText('Choose a model')).toBeNull());
@@ -322,40 +328,37 @@ describe('the screen’s six sheets each close the flag that opened them', () =>
     // One `picker` state, two sheets — so a close that cleared only the model
     // arm would leave the effort sheet permanently up.
     renderScreen();
-    openMenu();
-    fireEvent.click(await screen.findByText('Change effort'));
+    press('session-effort');
     expect(await screen.findByText('Reasoning effort')).toBeInTheDocument();
     await dismiss();
     await waitFor(() => expect(screen.queryByText('Reasoning effort')).toBeNull());
   });
 
-  it('the swap sheet opens from the menu and closes', async () => {
+  it('the swap sheet opens from the card\'s Move row and closes', async () => {
     renderScreen();
-    openMenu();
-    fireEvent.click(await screen.findByText('Move to another account'));
+    press('session-swap');
     const swap = await screen.findByText(/another account/i, { selector: '.sheet-title, h2, p' });
     expect(swap).toBeInTheDocument();
     await dismiss();
   });
 
-  it('the archive sheet opens from the menu and closes', async () => {
+  it('the archive sheet opens from the card\'s Archive row and closes', async () => {
     renderScreen();
-    openMenu();
-    fireEvent.click(await screen.findByText('Archive'));
-    await waitFor(() => expect(screen.queryByText('Change model')).toBeNull());
+    press('session-archive');
+    expect(await screen.findByText(/It goes offline and folds into Archived/)).toBeInTheDocument();
     await dismiss();
+    await waitFor(() => expect(screen.queryByText(/It goes offline and folds into Archived/)).toBeNull());
   });
 
-  it('the history tab opens from the menu and closes', async () => {
+  it('the history tab opens from the card\'s History row and closes', async () => {
     // Its own body, because this sheet FETCHES on open and the suite's
     // blanket `{}` is a shape it refuses (see the case below).
     vi.stubGlobal('fetch', vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, events: [], gaps: [] }), { status: 200 })));
     renderScreen();
-    openMenu();
-    fireEvent.click(await screen.findByText('History'));
-    // Its own title, not a scrim count: the menu and the tab are two sheets
-    // on one stack, and the menu's dismissal races the tab's mount — so the
+    press('open-history');
+    // Its own title, not a scrim count: the card and the tab are two sheets
+    // on one stack, and the card's dismissal may race the tab's mount — so the
     // claim is that the TAB is up, and then that it is gone.
     expect(await screen.findByText('What happened here')).toBeInTheDocument();
     const scrims = screen.getAllByTestId('sheet-overlay');
@@ -363,7 +366,7 @@ describe('the screen’s six sheets each close the flag that opened them', () =>
     await waitFor(() => expect(screen.queryByText('What happened here')).toBeNull());
   });
 
-  it('the terminal drawer opens from its OWN keycap, not the menu, and closes', async () => {
+  it('the terminal drawer opens from its OWN keycap and closes', async () => {
     // `openTerminal` is passed twice — to the header's keycap and to
     // `DialogSheet`, which raises the terminal when a dialog needs the pane.
     // One function, two call sites, and neither had a case.
@@ -390,8 +393,7 @@ describe('the screen’s six sheets each close the flag that opened them', () =>
 it('a lifecycle body with no arrays is reported, not rendered as an empty journal', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
   renderScreen();
-  fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  fireEvent.click(await screen.findByText('History'));
+  press('open-history');
 
   expect(await screen.findByText(/shape this build cannot read/)).toBeInTheDocument();
   expect(screen.queryByText(/No journal rows for this session/),
