@@ -7,9 +7,9 @@
 Built for work that takes days, weeks or months, not minutes or hours.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](#license)
-[![Self-hosted](https://img.shields.io/badge/self--hosted-one%20box-8b5cf6.svg)](#quickstart)
+[![Self-hosted](https://img.shields.io/badge/self--hosted-8b5cf6.svg)](#quickstart)
 [![No telemetry](https://img.shields.io/badge/telemetry-none-64748b.svg)](docs/manual/README.md#privacy)
-[![PWA](https://img.shields.io/badge/PWA-installable-f59e0b.svg)](#quickstart)
+[![Installable app](https://img.shields.io/badge/installable%20app-f59e0b.svg)](#quickstart)
 
 </div>
 

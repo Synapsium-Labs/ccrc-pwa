@@ -406,7 +406,7 @@ function firstHeading(md: string): { readonly line: number; readonly text: strin
 }
 
 /** The files whose first heading is not counted: README.md's, which `README_TITLE` pins on its own. The manual was
- *  retitled (`# The Overlord manual`, spec 2026-12-09-readme-rewrite-design.md §2.1), so its heading is read like every
+ *  retitled (`# The Overlord manual`, spec 2026-12-09-readme-rewrite-design.md §2.2), so its heading is read like every
  *  other line of it and may not name the full name or the abbreviation. */
 const TITLE_EXEMPT: ReadonlySet<string> = new Set(['README.md']);
 
