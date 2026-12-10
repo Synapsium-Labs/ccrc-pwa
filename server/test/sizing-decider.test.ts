@@ -258,7 +258,8 @@ describe('the boundaries', () => {
       + 'below the built-in default of 400%, so the built-in default stays');
     const kept = measured(machine(8, 8, 0, 'linux')).values;
     expect(kept.CCRC_SESSION_SLICE_MEMORY_MAX.term).toBe('8 GiB less a 2 GiB reserve (an eighth of memory, at least 2 GiB); '
-      + 'too small to also leave the test runs their built-in 6 GiB, so nothing is taken for them');
+      + 'too small to also leave the test runs their built-in 6 GiB, so nothing is taken for them, '
+      + 'and the joint cap does not hold at this size');
     const tiny = measured(machine(2, 2, 1, 'linux')).values;
     expect(tiny.CCRC_TEST_SLICE_MEMORY_MAX.term).toBe(tiny.CCRC_SESSION_SLICE_MEMORY_MAX.term);
   });

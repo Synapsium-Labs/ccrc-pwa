@@ -111,7 +111,7 @@ export function deriveSizing(m) {
     const avail = mem - reserve;
     // The test slice sits beside the session slice, so the two caps are derived together: the test cap takes a fifth of
     // `avail` (its built-in 6 GiB when the formula gives less), and the session slice gives up what it takes.
-    // Where that would leave the slice under 3 GiB (5-10 GiB machines; ruled), the slice keeps `avail` and nothing is taken.
+    // Where that would leave the slice under 3 GiB (5-10 GiB machines; ruled, D-9529), the slice keeps `avail` and nothing is taken.
     const testFormula = Math.floor(avail / 5);
     const testSized = mem >= 3 && testFormula >= TEST_MEMORY_BUILT_IN_GIB;
     const testTake = testSized ? testFormula : TEST_MEMORY_BUILT_IN_GIB;
@@ -134,7 +134,7 @@ export function deriveSizing(m) {
     const sliceTerm = joint
       ? `${sliceBase}, less ${testTake} GiB for the test runs${testSized ? '' : ' (their built-in cap)'}`
       : `${sliceBase}; too small to also leave the test runs their built-in ${TEST_MEMORY_BUILT_IN_GIB} GiB, `
-        + 'so nothing is taken for them';
+        + 'so nothing is taken for them, and the joint cap does not hold at this size';
     memory = {
       CCRC_SESSION_SLICE_MEMORY_MAX: sliceOk ? sized(`${sliceMax}G`, sliceTerm) : sized(null, sliceWhy),
       CCRC_TEST_SLICE_MEMORY_MAX: testSized

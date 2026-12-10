@@ -425,7 +425,7 @@ describe('W24: every ccrc setting is read through _ccrc_knob, and every environm
     // The third is the reader's own read of the test box overlay (D-8166): `_ccrc_knob` calls itself with the overlay as the file,
     // for a key it was already handed by its literal name and that is one of the sixteen in TB_OVERLAY_KEYS.
     // The fourth is the same read of the sized file (effortless install wave 2): `_ccrc_knob` calls itself with `sized.env` as the file, for a key
-    // it was already handed by its literal name and that is one of the nine in SIZED_KEYS.
+    // it was already handed by its literal name and that is one of the eleven in SIZED_KEYS.
     expect(variable.sort()).toEqual(['_ccrc_knob $1 in _keep_knob', '_ccrc_knob $k in _check_box-settings', '_ccrc_knob $key in _ccrc_knob', '_ccrc_knob $key in _ccrc_knob']);
   });
 
