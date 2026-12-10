@@ -74,6 +74,10 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
   `x << name` as a heredoc opener, so an arithmetic shift by a variable (`$(( n << sh ))`) made the rest of the file count as
   heredoc body (+6110, which `growth-check` reported as `GROWTH_OVER`). The code uses `* 2 ** sh` instead, and
   `growth-check` with `GROWTH_CHECK=1` now passes.
+- **Two reds the scoped runs caught.** The first full scoped run had `ccrc-sizing`'s never-sized apply case red (the
+  install fixture's `systemctl` did not answer the slice's `show`; fixed by the fixture hunk above). The final batch had
+  `ccrc-install-tree`'s "the env file is named once" case red: the keep WARN spelled `~/.ccrc/ccrc.env`; it now names it
+  through `BOX_ENV_FILE`.
 - The suites the brief names, and the guards, are listed with their counts in the wave-done.
 
 ## For the ledger

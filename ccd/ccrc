@@ -19768,7 +19768,7 @@ _slice_step_down() {   # @anchor slice-step-down
     elif [ "$SLICE_USE" = idle ] || [ $(( SLICE_USE + m )) -le "$nb" ]; then return 0
     else why="the slice uses $(( SLICE_USE >> 20 ))M, and that plus a margin of $(( m >> 20 ))M (the larger of 1G and a tenth of the new cap) is above $SLICE_LIMIT"; fi
   else why="a percentage could not be resolved (/proc/meminfo did not say MemTotal), so the two were not compared"; fi
-  echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update or '$NAME_CCRC sizing apply' moves it once the use fits; to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in ~/.ccrc/ccrc.env" >&2
+  echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update or '$NAME_CCRC sizing apply' moves it once the use fits; to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in ${BOX_ENV_FILE/#"$HOME"/\~}" >&2
   SLICE_LIMIT="$was"; SLICE_KEPT="$was"
 }
 
