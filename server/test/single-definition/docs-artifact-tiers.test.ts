@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { ccrcRoot, rel, sources } from './helpers.js';
+import { BASH, ccrcRoot, codeLines, rel, sources } from './helpers.js';
 
 describe('single-definition: no shared policy between tiers', () => {
   const MOCKUP_IDENT = /\bMOCKUP_[A-Z0-9_]+/;
@@ -63,5 +63,46 @@ describe('single-definition: no shared policy between tiers', () => {
     expect(files.map(rel)).toContain('pwa/src/docs/mockup/policy.ts');
     const holders = files.filter((f) => ARTIFACTS_SPEC.test(readFileSync(f, 'utf8'))).map(rel);
     expect(holders).toEqual([]);
+  });
+});
+
+// Wave 128, point 5: an empty CCRC_EXPOSURE_FILE makes the readers take a file of that empty name, and a prefix assignment of
+// one would read the box with no exposure file at all. A box script sets the key aside only by naming the file with `/.`
+// after it, a path no file can have, so the readers take the exposure file as absent while every print still names it.
+describe('single-definition: no box script empties CCRC_EXPOSURE_FILE', () => {
+  /** An assignment in any form bash takes (bare, a command's prefix, after export, local, declare, readonly or env), with the
+   *  word that follows `=`; an `unset` of the key. */
+  const ASSIGN = /(?<![A-Za-z0-9_$])CCRC_EXPOSURE_FILE\+?=(\S*)/g;
+  const UNSET = /\bunset\b[^;&|#]*(?<![A-Za-z0-9_$])CCRC_EXPOSURE_FILE\b/;
+  const DEFINITION = '"$HOME/.ccrc/exposure.env"';
+  const SET_ASIDE = /^"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\/\."$/;
+
+  /** Each refused assignment in one file's code lines, as `file: line`. The definition is allowed in `ccd/ccrc` alone. */
+  const refused = (file: string, lines: readonly string[]): string[] => lines.flatMap((l) => {
+    const bad = [...l.matchAll(ASSIGN)].some(([, v]) => !SET_ASIDE.test(v ?? '') && !(file === 'ccd/ccrc' && v === DEFINITION));
+    return bad || UNSET.test(l) ? [`${file}: ${l.trim()}`] : [];
+  });
+  const assignments = (lines: readonly string[]): number => lines.reduce((n, l) => n + [...l.matchAll(ASSIGN)].length, 0);
+
+  it('CONTROL: an emptying or other assignment is refused, the set-aside spelling and the definition are not', () => {
+    for (const l of ['CCRC_EXPOSURE_FILE= _box_unit_env CCRC_PORT', 'CCRC_EXPOSURE_FILE=""', "local CCRC_EXPOSURE_FILE=''",
+      'export CCRC_EXPOSURE_FILE=', 'env CCRC_EXPOSURE_FILE= ccd x', 'CCRC_EXPOSURE_FILE="$f"', 'CCRC_EXPOSURE_FILE=/dev/null',
+      'unset CCRC_EXPOSURE_FILE', 'unset -v A CCRC_EXPOSURE_FILE', 'X=1 CCRC_EXPOSURE_FILE+=x f']) {
+      expect(refused('ccd/ccrc', [l]), l).toHaveLength(1);
+    }
+    for (const l of ['CCRC_EXPOSURE_FILE="$f/." _box_unit_env "$key"', 'CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_art_cport',
+      'CCRC_EXPOSURE_FILE="${f}/." g', 'echo "$CCRC_EXPOSURE_FILE"', '[ -e "$CCRC_EXPOSURE_FILE" ]', `CCRC_EXPOSURE_FILE=${DEFINITION}`]) {
+      expect(refused('ccd/ccrc', [l]), l).toEqual([]);
+    }
+    expect(refused('ccd/lib/ccrc-settings.sh', [`CCRC_EXPOSURE_FILE=${DEFINITION}`])).toHaveLength(1);
+  });
+
+  it('every assignment in the box scripts is the definition or the set-aside spelling', () => {
+    const files = BASH.map((f) => ({ name: rel(f), lines: codeLines(f) }));
+    // Liveness: the scan reads the definition and the set-aside uses it knows of, so it never passes on an empty corpus.
+    const holders = files.filter(({ lines }) => assignments(lines) > 0).map(({ name }) => name).sort();
+    expect(holders).toEqual(expect.arrayContaining(['ccd/ccrc', 'ccd/lib/ccrc-settings.sh']));
+    expect(files.reduce((n, { lines }) => n + assignments(lines), 0)).toBeGreaterThanOrEqual(4);
+    expect(files.flatMap(({ name, lines }) => refused(name, lines))).toEqual([]);
   });
 });
