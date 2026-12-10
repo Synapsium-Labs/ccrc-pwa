@@ -41498,8 +41498,8 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   # before incarnations. Read from the registry, not the tombstone: `.tmpinc` is set once and never rewritten while the
   # row stands, and the row is purged last (step 8), so a resume reads what the fresh arm read. Unreadable, it is ''.
   tn=$(_ws_tmproot_of "$id") || tn=''
-  tinc=-; [[ -z "$tn" ]] || { tinc=''; [[ "$tn" != *+* ]] || tinc="${tn##*+}"; }   # meas.tmpInc: the root's <inc>, none for a flat root, - when no root is named
   _ws_reclaim_tmproot_quiet "$HOME/.cc-tmp/${tn:-$id}" ${qwd:+"$qwd"} || :   # its answers are asked again at steps (3), (4) and (6)
+  tinc=-; [[ -z "$tn" ]] || { tinc=''; [[ "$tn" != *+* ]] || tinc="${tn##*+}"; }   # meas.tmpInc: the root's <inc>, none for a flat root, - when no root is named
   # THE TOMBSTONE IS THE ONE SOURCE for what this tail deletes, fresh and
   # resumed alike: the fresh arm wrote it a moment ago, the resumed arm finds
   # it. The PROJECT, the WORKDIR and the BRANCH come from it — never from the
