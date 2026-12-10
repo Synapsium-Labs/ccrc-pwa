@@ -325,6 +325,10 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
     let unwatchAuth: (() => void) | null = null;
     /** The anchor a same-page link last opened the frame at, held by the visit until the frame opened at it is ready. */
     let reopened: string | null = null;
+    /** The place a frame's `ready` spent (the opening's fragment, or the anchor a same-page link reopened it at). A frame can
+     *  report ready and then fail (wave 126): the fallback hands this place back to the visit, so the plain view opens there,
+     *  as it does for a fallback before ready. */
+    let spentAt: string | null = null;
     /** The frame this body handed reader mode's context, while it stands; the context clears it only if it is still this one. */
     let published: ReaderModeFrame | null = null;
 
@@ -433,6 +437,7 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
       // The rich view is gone: reader mode, if it is on, ends and gives its place back (X6.24).
       live.current.readerMode?.setFallback();
       dispatch({ e: 'fallback', reason });
+      if (spentAt !== null) live.current.link.onFragment(spentAt, live.current.docsHost.here());
     };
     /** G4 and G5: the plain view, decided before any mount. */
     const goPlain = (why: string, budgetMs?: number): void => {
@@ -858,9 +863,11 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
           // resolved included, keeps it for the plain view's scroll.
           if (!spent && handedFragment !== null) {
             spent = true;
+            spentAt = handedFragment;
             live.current.props.onFragmentConsumed();
           } else if (reopened !== null) {
             // The frame opened at a same-page link's anchor is up: the visit no longer holds the anchor for the plain view.
+            spentAt = reopened;
             reopened = null;
             live.current.props.onFragmentConsumed();
           }
