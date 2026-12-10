@@ -701,6 +701,7 @@ describe('layer 2c — exact argv, not just prefix compliance (mutation-sweep fi
     wsCollectCensus: ['ws-audit', '--collect-census'],
     wsCollectLooseAudit: ['ws-audit', '--loose-hex', '2d7266', '--collect'],
     wsCollectLoose: ['ws-collect', '--expect', 'a'.repeat(64), '--loose-hex', '2d7266', '--surface', 'agent', '--actor', 'collect sweep'],
+    wsCollectNewClassStop: ['ws-collect', '--expect', 'b'.repeat(64), '--newclass-stop'],
     wsAttic: ['ws-attic', '--session', 'demo-quiet-basin'],
     wsHold: ['ws-hold', '--session', 'demo-quiet-basin', '--reason', 'program:prog-j wave:1/4',
              '--surface', 'pwa', '--actor', 'device:iPhone'],
