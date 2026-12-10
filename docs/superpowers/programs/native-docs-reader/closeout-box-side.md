@@ -14,7 +14,7 @@ Each point was built as its own commits, red first, and reviewed. Code on `main`
 - **The Mac arm's line pattern** runs in the C locale (D-9557).
 - **Review 4266's residuals** are closed: the port remedy says to keep one CCRC_PORT line in ccrc.env, a value withheld only for a control character is named by that, and the refusal lines are pinned.
 - **Doctor's Docs warning** names only the gaps of the capabilities this box's ccd does not list.
-- **The `where` read's words** say "at most one more batch".
+- **The `where` read's words** say "at most one more batch" in the test; the script's own comment stays as it is (see Limits).
 
 ## The points
 
@@ -32,7 +32,7 @@ Each point was built as its own commits, red first, and reviewed. Code on `main`
 | 7d. A control character's words | Fixed. `_art_words` names a withheld value "(a value with a control character, not shown)" when it holds a control character and no `sk-`, `eyJ`, `%`, `\`, `"`, escape or newline; anything else keeps the shape's words. So a token split by an escape, which the server's mask still finds, reads as a shape. `_art_q`, `_art_shown` and doctor's `_dr_host_shown` use it; without it doctor keeps the shape's words. | `58c2611000`, `4f385c4ffe` | 2 |
 | 7e. The rest of review 4266 | Already true on `main`: F1 and A4 (`_exp_console_port` takes a port only when `_art_port` passes it, now through `_exp_cport_served`), A1 (`_art_hidden`'s control-character arm), A2 (the line read in `_exp_art_cport` silences its error before its input opens), A3 (`printf` in `_exp_console_port`). Its refuted items: L2-4 became point 3, L2-5 point 1, L1-5 point 7a, L3-2 point 7b; L2-2, L2-3, L3-1, L3-3 and L3-4 asked for nothing. Review 4285's A1, A2 and A3 were fixed in the second fix round of X5-FU2 (the plan's "A2." bullet and `x5-fu2.md`'s counts); its L2-1 residual is point 7d, its L3-3 residual point 7c. | | |
 | 8. The Docs warning | Fixed. `_dr_docs_lacks` gives each word of `CCRC_DOCTOR_DOCS_CAPS` its own gap (per-doc history, the vision and promise sections, large-file reads, outside folders, the programme documents), and `_check_docs` names only the missing ones, in list order: one, `a or b`, or `a, b or c`. The old tail never named the programme documents. | `93babdafe8`, `3c11eeb71f` | 11 of 21 |
-| 9. The `where` read's words | Fixed: the comment in `verb_where` and the test's comment say at most one more batch, only when a side or target lies past the cut, and the case title drops the claim about the extra batch it never counted (the count stays pinned by the case beside it). Words only. | `1e2b053b49` | none (words) |
+| 9. The `where` read's words | Fixed in the test: its comment says at most one more batch, only when a side or target lies past the cut, and the case title drops the claim about the extra batch it never counted (the count stays pinned by the case beside it). The same words in `verb_where`'s comment were taken back in the fix round, because that comment is text inside the script's embedded Python and the split pin reads a change there as a program change (see Limits). Words only. | `1e2b053b49`, and the fix round | none (words) |
 
 ## Point 4: the console port classes
 
@@ -69,6 +69,7 @@ Fixed by point 4 (Linux, decided, blanks around the value): `9999 `, ` 9999`, `'
 - **A Mac's own library** was not measured for the C-locale match (point 6).
 - **The caddyfile WARN clears** once CCRC_PORT is fixed and the server restarted, before the arm is re-run and the Caddyfile rewritten; the remedy says to re-run it.
 - **A value with `sk-` inside a word and a control character** (`desk-1` and a bell) gets the shape's words, which the server's mask would not find: the safe side, kept.
+- **`verb_where`'s comment in `ccd/ccd` still says "ONE more batch"**: the read is at most one more batch, only when a side or target lies past the cut. The comment sits in the script's embedded Python, so changing it alone moves the program text the split pin compares, and the pin refuses it, rightly. It stays as it is under the coordinator's ticket `close-fu-where-read-batch-comment`.
 - **The caddyfile WARN adds one reader call to every doctor run**, so the land-probe case that runs doctor eight times takes about one second longer. On the box this wave ran on, that case already passed its 20 s bound on neither `main` (22.6 s) nor this branch (23.7 s, run alone): a red on `main`, reported and left.
 
 ## Deviations
@@ -85,7 +86,7 @@ Each file below is left as written, as the worker rule asks.
 - `x5-fu2.md`, "Owed": "The Mac arm's line pattern runs in the caller's locale": it runs in the C locale (point 6); the Mac's own library is still unmeasured.
 - `x5-fu2.md`, "Choices made": "`_art_hidden` withholds any control character": it still does, and since point 7d the words say why.
 - `x5-fu2.md`, "Owed": the one-owner bend in `_exp_console_port`: every class it keeps the old answer for now has a doctor finding (point 4).
-- `closeout-documents-pass.md`, "Left for a code wave", item 1: done (point 9).
+- `closeout-documents-pass.md`, "Left for a code wave", item 1: done in the test (point 9); the script's comment stays, under `close-fu-where-read-batch-comment`.
 - `w95-programme-docs-build-1.md` and the plan `docs/superpowers/plans/2026-12-03-docs-programme-documents.md` (its note that the Docs warning's tail does not name the programme documents): it names them now, and only the missing gaps (point 8).
 - The leaf plan's D-9161 entry and its Results paragraph on the boot warning each carry a dated note for point 3.
 
