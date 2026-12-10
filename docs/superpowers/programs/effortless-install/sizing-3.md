@@ -27,7 +27,9 @@ Memory, on Linux, with `mem` in GiB:
 - The test cap is `floor(avail / 5)`, sized only when it is at least the built-in 6G (rule 2).
 - The session slice is `avail` less what the test runs take: the sized test cap, or the built-in 6G when the test key is
   unsized (rule 1). Its term names that share ("… less 21 GiB for the test runs").
-- Where that would leave the session slice under its 3 GiB floor (5 to 10 GiB machines), see D-9529 below.
+- Where that would leave the session slice under its 3 GiB floor (5 to 10 GiB machines), or under the largest slice
+  those machines keep (11 to 15 GiB machines), see D-9529 below: the session slice is
+  `max(avail − take, min(avail, plateau))`, with `plateau = 3 + 6 − 1 = 8` from the floor and the test cap's built-in.
 
 CPU: `(cores − max(1, ceil(cores / 8))) × 100%`, sized only when at least the built-in 400% (rules 7, 8). The CPU weight is
 never emitted (rule 10). macOS: both keys null, with the memory keys' words (rules 4, 9).
@@ -41,7 +43,7 @@ What that gives (the decider's table pins every row):
 | 64 GiB, 16 cores | 45G | 11G | 1400% |
 | 35 GiB (the first test cap) | 24G | 6G | built-in |
 | 16 GiB, 4 cores (a CI runner) | 8G | built-in | built-in |
-| 11 GiB | 3G | built-in | built-in |
+| 11 to 15 GiB (the plateau) | 8G | built-in | built-in |
 | 10 GiB | 8G | built-in | built-in |
 | 8 GiB, 8 cores | 6G | built-in | 700% |
 | 5 GiB | 3G | built-in | built-in |
@@ -52,11 +54,17 @@ On a 5 to 10 GiB machine the session slice cannot also leave the test runs their
 3 GiB floor. The wave asked once (a structured ask), and the coordinator ruled: there the test key is unsized and the
 session slice keeps today's derivation, not reduced for the test runs, so no machine is worse than today (rule 5, D8). The
 joint cap (rule 1) therefore holds only above that size, and the term says so ("…; too small to also leave the test runs
-their built-in 6 GiB, so nothing is taken for them, and the joint cap does not hold at this size"). The consequence is a
-step: a 10 GiB machine keeps 8G, an 11 GiB machine gets 3G (11 less a 2 GiB reserve less the built-in 6 GiB), and every
-machine of 11 to 15 GiB derives less than the 10 GiB one (3G to 7G) until 16 GiB is level again at 8G. A plateau instead
-(`avail − min(6, max(0, avail − 8))`, 8G from 10 to 16 GiB) would give up the joint cap up to 15 GiB, so it is the
-coordinator's to rule, not the builder's; the wave-done asks. Recorded in the plan's `## Deviations found`.
+their built-in 6 GiB, so nothing is taken for them, and the joint cap does not hold at this size").
+
+**Amended by call 4729 (the coordinator's ruling: the plateau).** A bigger machine never derives a smaller session slice
+than a smaller one. From 11 to 15 GiB the session slice is held at 8G, the largest slice the 5 to 10 GiB rule keeps (its
+3 GiB floor plus the test cap's built-in 6, less one), and its term says so ("…, held at 8 GiB, the largest slice a
+smaller machine keeps, so a larger machine never derives less; only N GiB is left for the test runs' built-in 6 GiB, so
+the joint cap does not hold at this size yet"). There the two caps together exceed the machine less its reserve by 5 GiB
+at 11 GiB down to 1 GiB at 15 GiB, less than the 6 GiB by which they exceed it today, so no box is worse than today (D8).
+From 16 GiB up the joint cap holds as written. The decider's table pins 11, 12, 15 and 16 GiB at 8G, and two properties
+over every size hold the rest: the session slice never decreases as memory grows (3 to 128 GiB), and where the joint cap
+does not hold the excess is never above today's. Recorded in the plan's `## Deviations found`.
 
 ## What the final review left open
 
@@ -96,6 +104,9 @@ process's own binary, because the update fixture fronts `node` with its provenan
 - Red first: the decider's table was 30 failed / 40 passed before the decider changed; the layer's list check was red
   until task 3; the doctor's sizing cases were 6 failed before task 4's two reads.
 - `shellcheck` on `ccd/ccrc-doctor-checks`: 34 findings before the wave and after it.
+- Fix round 1 (the plateau, call 4729): the decider's 74 cases, and the layer, `ccrc sizing`, settings census and
+  settings library scopes (120 cases), through `ccrc test`. On the code before the round the table's 11 GiB row and the
+  new never-decreasing property were red (an 11 GiB machine derived 3G under a 10 GiB machine's 8G).
 
 ## Left for later
 

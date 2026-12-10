@@ -106,7 +106,10 @@ The formulas are the builder's (spec §6), held to these rules. Each is a row in
   the session slice cannot also leave the test runs their built-in 6G without falling under its 3 GiB floor, so there
   the test key is unsized (rule 3) and the session slice keeps today's derivation, not reduced for the test runs: no
   machine is worse than today (rule 5, D8), and the joint cap does not hold at that size. Its term says so, and the
-  decider's table pins 5 GiB at 3G and 8 GiB at 6G. Above it rules 1 and 2 stand as written, so the session slice steps
-  from 8G at 10 GiB to 3G at 11 GiB and climbs back a gigabyte per gigabyte of memory: every machine of 11 to 15 GiB
-  derives a smaller session slice than a 10 GiB one (3G to 7G), and 16 GiB is level again at 8G. The coordinator's ruling
-  on the wave's one structured ask.
+  decider's table pins 5 GiB at 3G and 8 GiB at 6G. The coordinator's ruling on the wave's one structured ask. Amended by
+  call 4729 (the plateau): a bigger machine never derives a smaller session slice, so from 11 to 15 GiB the session slice
+  is held at 8G, the largest slice the small-machine rule keeps (its 3 GiB floor plus the test cap's built-in 6, less one),
+  and the joint cap does not hold there yet: the two caps exceed `mem − reserve` by 5 GiB down to 1 GiB, less than today's
+  6 GiB, so no box is worse than today (D8). From 16 GiB up rules 1 and 2 stand as written. The table pins 11, 12, 15 and
+  16 GiB at 8G, and two properties hold that the slice never decreases as memory grows and that the excess is never above
+  today's.

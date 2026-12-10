@@ -26,7 +26,7 @@ const valuesOf = (s: Measured): (string | null)[] => SIZED_KEYS.map((k) => s.val
 const ROWS: [string, number, number, number, 'linux' | 'darwin', (string | null)[]][] = [
   // A slice under 3 GiB stays unsized (and its swap with it); a pane key below its built-in stays unsized.
   ['4 GiB', 4, 2, 0, 'linux', [null, null, null, null, null, '1', null, null, '1', '1', '1']],
-  ['16 GiB', 16, 4, 4, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['16 GiB (first joint slice)', 16, 4, 4, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
   ['64 GiB', 64, 16, 8, 'linux', ['45G', '8G', null, null, '2G', '2', '11G', '1400%', '4', '4', '5']],
   ['128 GiB', 128, 32, 8, 'linux', ['90G', '8G', '8G', '12G', '2G', '4', '22G', '2800%', '8', '8', '10']],
   ['large box', 125, 16, 8, 'linux', ['88G', '8G', '8G', '12G', '2G', '2', '21G', '1400%', '4', '4', '5']],
@@ -42,10 +42,13 @@ const ROWS: [string, number, number, number, 'linux' | 'darwin', (string | null)
   ['15.6 GiB reported', 15.6, 8, 4, 'linux', ['8G', null, null, null, null, '1', null, '700%', '2', '2', '2']],
   ['31.3 GiB reported', 31.3, 16, 8, 'linux', ['21G', null, null, null, null, '1', null, '1400%', '4', '4', '5']],
   ['8 GiB, 8 cores', 8, 8, 0, 'linux', ['6G', null, null, null, null, '1', null, '700%', '2', '2', '2']],
-  // The test runs' 6 GiB built-in comes off the slice only where 3 GiB is left: 10 GiB leaves 8 - 6 = 2, so the slice
-  // keeps its 8G; 11 GiB leaves 9 - 6 = 3, so the joint rule applies and the slice steps down to 3G.
+  // D-9529 (amended by call 4729): 10 GiB leaves 8 - 6 = 2 under the 3 GiB floor, so the slice keeps its 8G and nothing
+  // is taken; from 11 to 15 GiB the slice is held at that 8G (the plateau), so a larger machine never derives less; from
+  // 16 GiB the test runs' 6 GiB comes off in full (14 - 6 = 8), and the joint cap holds.
   ['10 GiB (last kept slice)', 10, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
-  ['11 GiB (first joint slice)', 11, 4, 0, 'linux', ['3G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['11 GiB (plateau)', 11, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['12 GiB (plateau)', 12, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
+  ['15 GiB (last plateau)', 15, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
   ['32 GiB, 32 cores', 32, 32, 4, 'linux', ['22G', null, null, null, null, '2', null, '2800%', '8', '8', '10']],
   ['35 GiB (first test cap)', 35, 4, 64, 'linux', ['24G', '6G', null, null, null, '1', '6G', null, '1', '1', '1']],
 ];
@@ -180,9 +183,12 @@ describe('the boundaries', () => {
     }
   });
 
-  // Rule 1: the session slice and the test slice sit beside each other, so together they stay within what is left past
-  // the reserve; the session gives up exactly what the test cap takes (its 6 GiB built-in when the key is unsized).
-  it('the session slice and the test cap sum to the memory past the reserve (rule 1)', () => {
+  // Rule 1, with D-9529's bands (amended by call 4729): the session slice and the test slice sit beside each other, so
+  // where the slice can give up the test cap and stay at least the plateau (3 GiB floor + 6 GiB built-in - 1 = 8), the
+  // two sum to what is left past the reserve. Under that the test key is unsized: a slice of at most 8 GiB keeps `avail`
+  // (5-10 GiB), and a larger one is held at the plateau (11-15 GiB).
+  it('the session slice and the test cap sum to the memory past the reserve, by band (rule 1, D-9529)', () => {
+    const PLATEAU = 3 + 6 - 1;
     for (const [mem, swap] of SWEEP) {
       const s = measured(machine(mem, 8, swap, 'linux'));
       const whole = Math.round(mem);
@@ -190,14 +196,43 @@ describe('the boundaries', () => {
       const session = s.values.CCRC_SESSION_SLICE_MEMORY_MAX.value;
       const test = s.values.CCRC_TEST_SLICE_MEMORY_MAX.value;
       if (session === null) continue;
-      if (avail - 6 >= 3) {
-        const sum = toGiB(session) + toGiB(test ?? '6G');
+      const take = test === null ? 6 : toGiB(test);
+      if (avail - take >= PLATEAU) {
+        const sum = toGiB(session) + take;
         // Exact equality implies the bound (the sum stays within what is left past the reserve).
         expect(sum, `sum at ${mem} GiB`).toBe(avail);
       } else {
         expect(test, `test cap at ${mem} GiB`).toBeNull();
-        expect(toGiB(session), `kept slice at ${mem} GiB`).toBe(avail);
+        expect(toGiB(session), `kept or plateau slice at ${mem} GiB`).toBe(Math.min(avail, PLATEAU));
       }
+    }
+  });
+
+  // D-9529 as amended by call 4729: a bigger machine never derives a smaller session slice than a smaller one.
+  it('the session slice never decreases as memory grows, 3 to 128 GiB', () => {
+    let last = 0;
+    for (let mem = 3; mem <= 128; mem += 1) {
+      const v = measured(machine(mem, 8, 8, 'linux')).values.CCRC_SESSION_SLICE_MEMORY_MAX.value;
+      const n = v === null ? 0 : toGiB(v);
+      expect(n, `session slice at ${mem} GiB`).toBeGreaterThanOrEqual(last);
+      last = n;
+    }
+  });
+
+  // Where the joint cap does not hold, the two caps together exceed what is left past the reserve by no more than they
+  // did before sizing derived the test cap: the session slice was `avail` and the test runs had their effective cap.
+  it('where the joint cap does not hold, the excess is never above today\'s', () => {
+    for (const [mem, swap] of SWEEP) {
+      const s = measured(machine(mem, 8, swap, 'linux'));
+      const whole = Math.round(mem);
+      const avail = whole - Math.max(2, Math.ceil(whole / 8));
+      const session = s.values.CCRC_SESSION_SLICE_MEMORY_MAX.value;
+      if (session === null) continue;
+      const test = s.values.CCRC_TEST_SLICE_MEMORY_MAX.value;
+      const effectiveTest = test === null ? 6 : toGiB(test);
+      const excess = toGiB(session) + effectiveTest - avail;
+      const todaysExcess = avail + effectiveTest - avail;
+      expect(excess, `excess at ${mem} GiB`).toBeLessThanOrEqual(todaysExcess);
     }
   });
 
@@ -260,6 +295,10 @@ describe('the boundaries', () => {
     expect(kept.CCRC_SESSION_SLICE_MEMORY_MAX.term).toBe('8 GiB less a 2 GiB reserve (an eighth of memory, at least 2 GiB); '
       + 'too small to also leave the test runs their built-in 6 GiB, so nothing is taken for them, '
       + 'and the joint cap does not hold at this size');
+    const plateau = measured(machine(12, 4, 0, 'linux')).values;
+    expect(plateau.CCRC_SESSION_SLICE_MEMORY_MAX.term).toBe('12 GiB less a 2 GiB reserve (an eighth of memory, at least 2 GiB), '
+      + 'held at 8 GiB, the largest slice a smaller machine keeps, so a larger machine never derives less; '
+      + "only 2 GiB is left for the test runs' built-in 6 GiB, so the joint cap does not hold at this size yet");
     const tiny = measured(machine(2, 2, 1, 'linux')).values;
     expect(tiny.CCRC_TEST_SLICE_MEMORY_MAX.term).toBe(tiny.CCRC_SESSION_SLICE_MEMORY_MAX.term);
   });

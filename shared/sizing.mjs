@@ -10,10 +10,15 @@
 //   testMax   = floor(avail / 5)                       the test slice's memory cap; sized only when mem >= 3 and it is
 //                                                      at least the built-in 6G (`TEST_BUILT_INS`), else null
 //   take      = testMax when sized, else the built-in 6    what the test runs take from the session slice
-//   sliceMax  = avail - take when that leaves >= 3, else avail (the 5-10 GiB machines keep today's slice: ruled)
-//                                                      the session slice's memory ceiling; unsized (null) under 3 GiB,
+//   plateau   = 3 + 6 - 1 = 8                           the largest slice the small-machine rule keeps: the slice's
+//                                                      3 GiB floor plus the test runs' built-in 6, less one
+//   sliceMax  = max(avail - take, min(avail, plateau))  the session slice's memory ceiling; unsized (null) under 3 GiB,
 //                                                      one run's budget. The two caps are derived together, since the
-//                                                      test slice sits beside the session slice.
+//                                                      test slice sits beside the session slice. Three bands (D-9529):
+//                                                      up to 10 GiB the slice keeps `avail` and nothing is taken; from
+//                                                      11 to 15 GiB it is held at the plateau, so a larger machine never
+//                                                      derives a smaller slice, and the joint cap does not hold yet;
+//                                                      from 16 GiB up it is `avail - take`, and the joint cap holds.
 //   quota     = (cores - max(1, ceil(cores / 8))) * 100 %   the test slice's CPU quota; sized only on Linux and only
 //                                                      when at least the built-in 400%. Its CPU weight is never sized.
 //   sliceSwap = min(swap GiB, floor(sliceMax / 4))     unsized when the slice is, and when it gives under the
@@ -48,6 +53,11 @@ const SLICE_SWAP_BUILT_IN_GIB = 6;
 export const TEST_BUILT_INS = Object.freeze({ CCRC_TEST_SLICE_MEMORY_MAX: '6G', CCRC_TEST_SLICE_CPU_QUOTA: '400%' });
 const TEST_MEMORY_BUILT_IN_GIB = 6;
 const TEST_CPU_BUILT_IN_PERCENT = 400;
+/** The session slice's floor: one run's budget. Under it the slice is unsized. */
+const SLICE_FLOOR_GIB = 3;
+/** The largest slice the small-machine rule keeps (D-9529): a slice of `avail` that could not also leave the test runs
+ *  their built-in without falling under the floor. A larger machine's slice is never derived below it. */
+const SLICE_PLATEAU_GIB = SLICE_FLOOR_GIB + TEST_MEMORY_BUILT_IN_GIB - 1;
 
 /** Bytes as whole GiB: measured in MiB, rounded to the nearest GiB. */
 const wholeGiB = (bytes) => Math.round(Math.floor(bytes / MIB) / 1024);
@@ -111,17 +121,20 @@ export function deriveSizing(m) {
     const avail = mem - reserve;
     // The test slice sits beside the session slice, so the two caps are derived together: the test cap takes a fifth of
     // `avail` (its built-in 6 GiB when the formula gives less), and the session slice gives up what it takes.
-    // Where that would leave the slice under 3 GiB (5-10 GiB machines; ruled, D-9529), the slice keeps `avail` and nothing is taken.
+    // Where that would leave the slice under its floor (5-10 GiB machines; ruled, D-9529), the slice keeps `avail` and
+    // nothing is taken; above them it is never derived below the largest slice so kept (the plateau, 11-15 GiB machines,
+    // D-9529 as amended by call 4729), so a larger machine never derives a smaller slice.
     const testFormula = Math.floor(avail / 5);
     const testSized = mem >= 3 && testFormula >= TEST_MEMORY_BUILT_IN_GIB;
     const testTake = testSized ? testFormula : TEST_MEMORY_BUILT_IN_GIB;
-    const joint = avail - testTake >= 3;
-    const sliceMax = joint ? avail - testTake : avail;
+    const jointSlice = avail - testTake;
+    const sliceMax = Math.max(jointSlice, Math.min(avail, SLICE_PLATEAU_GIB));
+    const band = sliceMax === jointSlice ? 'joint' : sliceMax === avail ? 'kept' : 'plateau';
     const paneMax = Math.min(clamp(Math.floor(mem / 8), 2, 12), sliceMax);
     const paneHigh = Math.max(1, Math.floor((paneMax * 2) / 3));
     const paneSwapM = Math.min(2048, paneMax * 256);
     const small = `${mem} GiB is too small to derive a memory limit (machine under 3 GiB), so the built-in default stays`;
-    const sliceOk = mem >= 3 && sliceMax >= 3;
+    const sliceOk = mem >= 3 && sliceMax >= SLICE_FLOOR_GIB;
     const sliceWhy = mem < 3 ? small
       : `the formula gives ${sliceMax} GiB, under 3 GiB (one run's budget), so the built-in default stays`;
     const below = (formula, builtIn) => `the formula gives ${formula}, below the built-in default of ${builtIn}, `
@@ -131,10 +144,14 @@ export function deriveSizing(m) {
       : sized(null, mem < 3 ? small : below(text, PANE_BUILT_INS[key])));
     const sliceSwap = Math.min(swap, Math.floor(sliceMax / 4));
     const sliceBase = `${mem} GiB less a ${reserve} GiB reserve (an eighth of memory, at least 2 GiB)`;
-    const sliceTerm = joint
+    const sliceTerm = band === 'joint'
       ? `${sliceBase}, less ${testTake} GiB for the test runs${testSized ? '' : ' (their built-in cap)'}`
-      : `${sliceBase}; too small to also leave the test runs their built-in ${TEST_MEMORY_BUILT_IN_GIB} GiB, `
-        + 'so nothing is taken for them, and the joint cap does not hold at this size';
+      : band === 'kept'
+        ? `${sliceBase}; too small to also leave the test runs their built-in ${TEST_MEMORY_BUILT_IN_GIB} GiB, `
+          + 'so nothing is taken for them, and the joint cap does not hold at this size'
+        : `${sliceBase}, held at ${SLICE_PLATEAU_GIB} GiB, the largest slice a smaller machine keeps, so a larger machine `
+          + `never derives less; only ${avail - SLICE_PLATEAU_GIB} GiB is left for the test runs' built-in `
+          + `${TEST_MEMORY_BUILT_IN_GIB} GiB, so the joint cap does not hold at this size yet`;
     memory = {
       CCRC_SESSION_SLICE_MEMORY_MAX: sliceOk ? sized(`${sliceMax}G`, sliceTerm) : sized(null, sliceWhy),
       CCRC_TEST_SLICE_MEMORY_MAX: testSized
