@@ -771,19 +771,31 @@ describe('the renewal act, live (Task 4)', () => {
     expect(sealed(f, g.id)).toContain('walk one');
   });
 
-  it('wave 358, the fallback keeps wave 357\'s property: a note of an in-flight walk with no stored entry is sealed after an earlier claimed episode', async () => {
+  it('wave 358, the fallback keeps wave 357\'s window: an in-flight walk with no stored entry seals its own note, never one older than an earlier claimed episode', async () => {
     const f = await atRest();
     const g = f.gen();
     await enterCheckpointed(f);
+    writeNote(f, 'first walk');
     f.host.answers = [{ kind: 'refused', reason: 'turn' }];
     await deadlineRenews(f);
     expect(f.gen().state).toBe('active');
     holdOffOut(f);
-    await enterCheckpointed(f);
-    f.s.db.prepare('UPDATE continuity_generations SET checkpointedAt = NULL WHERE id = ?').run(g.id);
-    writeNote(f, 'in-flight walk');
+    // Walk B has no stored entry and writes no note: walk A's note is older than walk A's episode, so it is not sealed.
+    const unstored = async (): Promise<void> => {
+      await enterCheckpointed(f);
+      f.s.db.prepare('UPDATE continuity_generations SET checkpointedAt = NULL WHERE id = ?').run(g.id);
+    };
+    await unstored();
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
     await deadlineRenews(f);
     expect(f.host.renews).toHaveLength(2);
+    expect(sealed(f, g.id)).not.toContain('first walk');
+    holdOffOut(f);
+    // Walk C has no stored entry and writes its note: the note is newer than every earlier episode, so it is sealed.
+    await unstored();
+    writeNote(f, 'in-flight walk');
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(3);
     expect(sealed(f, g.id)).toContain('in-flight walk');
   });
 
