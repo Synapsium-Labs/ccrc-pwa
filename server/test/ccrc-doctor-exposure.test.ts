@@ -342,7 +342,7 @@ describe('ccrc doctor: caddyfile', () => {
     ['A, the reader does not decide (a space before =)', 'CCRC_PORT =9999\n', 'names CCRC_PORT in a shape this reader does not decide'],
     ['B, the port test refuses a value the server rejects', 'CCRC_PORT=abc\n', 'CCRC_PORT="abc" is not a plain port number'],
     ['C, the port test refuses a value the server reads', 'CCRC_PORT=07790\n', 'CCRC_PORT="07790" is not a plain port number'],
-    ['D, the plain blank-and-brace spelling', 'CCRC_PORT=7790 } x {\n', 'CCRC_PORT="7790 } x {" is not a plain port number'],
+    ['D, the plain blank-and-brace spelling', 'CCRC_PORT=7790 } x {\n', 'CCRC_PORT=(a value of 10 characters, not shown) is not a plain port number'],
   ])('WARNs for class %s, with no artifact keys', (_cls, line, says) => {
     const home = healthy('ccrc-doctor-caddyfile-port-');
     writeCcrcEnv(home, portEnv(line));
@@ -380,6 +380,28 @@ describe('ccrc doctor: caddyfile', () => {
     const r = runDoctor(home);
     expect(warnLine(r.stdout), r.stdout).toContain('CCRC_PORT=(a value with a credential\'s shape, not shown) is not a plain port number');
     expect(r.stdout).not.toContain(shaped.slice(3));
+  });
+
+  it('quotes a refused port by the server\'s rule for that key: a value longer than a port, with no known shape, by its length', () => {
+    // Review 5703 F1: every exposed box prints this line, so a long unshaped value (a credential no shape knows) is never
+    // printed, as the server's boot warning never prints it. The printer's C1 and direction rows are pinned on the function
+    // (the setup command's withheld cases): a non-ASCII byte in ccrc.env never reaches it here, since the reader stops at it.
+    const long = `${'a'.repeat(39)}b`;
+    const home = healthy('ccrc-doctor-caddyfile-portlong-');
+    writeCcrcEnv(home, portEnv(`CCRC_PORT=${long}\n`));
+    const r = runDoctor(home);
+    expect(warnLine(r.stdout), r.stdout).toContain('CCRC_PORT=(a value of 40 characters, not shown) is not a plain port number');
+    expect(r.stdout).not.toContain(long.slice(-9));
+  });
+
+  it('a C1 or direction byte in the port line stops at the reader, which names the line and never the value', () => {
+    for (const mark of ['\u0085', '‮']) {
+      const home = healthy('ccrc-doctor-caddyfile-portmark-');
+      writeCcrcEnv(home, portEnv(`CCRC_PORT=a${mark}b\n`));
+      const r = runDoctor(home);
+      expect(warnLine(r.stdout), r.stdout).toMatch(/line 3 has a non-ASCII byte in a NAME=value line/);
+      expect(r.stdout).not.toContain(mark);
+    }
   });
 
   it('does NOT fail when the copy is newer than its source — that is what a copy looks like', () => {

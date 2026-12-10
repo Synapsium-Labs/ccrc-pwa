@@ -7699,7 +7699,19 @@ _ART_MASK_NEVER='jwt codexTokenField'
 _art_masked() { local LC_ALL=C; [[ $1 =~ (^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{8,} ]]; }
 _art_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 <= 65535 )); }
 # The words for a console port `_art_port` refuses, `_art_config`'s and doctor's caddyfile check's (one owner).
-_art_port_why() { printf 'CCRC_PORT=%s is not a plain port number: write it as digits only (1 to 65535, no leading zero)' "$(_art_q "$1")"; }
+_art_port_why() { printf 'CCRC_PORT=%s is not a plain port number: write it as digits only (1 to 65535, no leading zero)' "$(_art_port_q "$1")"; }
+# A refused CCRC_PORT as the server's boot warning shows it (config.ts shownRejected with PORT_QUOTE_MAX, review 5703 F1): a
+# shaped value in the shape's words; one holding a C1 control or a direction mark (policy.ts rawInLog, which this printer
+# cannot escape) withheld; one over 8 characters (UTF-8 continuation bytes not counted) by its length, since a credential no
+# shape knows would print whole; else quoted.
+_art_port_q() {
+  local LC_ALL=C s=$1 t
+  _art_hidden "$s" && { _art_words "$s"; return 0; }
+  if [[ $s == *$'\xc2'[$'\x80'-$'\x9f']* || $s == *$'\xd8\x9c'* || $s == *$'\xe2\x80'[$'\x8e\x8f\xaa'-$'\xae']* \
+    || $s == *$'\xe2\x81'[$'\xa6'-$'\xa9']* ]]; then printf '%s' "(a value with a control or direction character, not shown)"; return 0; fi
+  t=${s//[$'\x80'-$'\xbf']/}
+  if (( ${#t} > 8 )); then printf '(a value of %d characters, not shown)' "${#t}"; else printf '"%s"' "$s"; fi
+}
 _art_numeric() { local l=${1##*.}; [[ $l =~ ^[0-9]+$ || $l =~ ^0[xX][0-9a-fA-F]*$ ]]; }
 # What a refusal prints in place of a value that may hold a credential (X5-FU item 3). Wider than `_art_masked` on purpose:
 # it covers values the grammar refused too, where an `eyJ` token, an `sk-` after a percent-escape or a backslash escape, or a

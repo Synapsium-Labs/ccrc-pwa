@@ -367,14 +367,13 @@ describe('ccrc doctor: fleet', () => {
 
   it('SKIPS an address that is not an address, and never echoes it back', () => {
     const home = healthy('ccrc-doctor-fleet-badaddr-');
-    writeCcrcEnv(home, 'CCRC_HOST=not a host\nCCRC_PORT=99999999\n');
+    writeCcrcEnv(home, 'CCRC_HOST=not a host\nCCRC_PORT=999999999\n');
     const r = runDoctor(home);
     expect(r.stdout).toMatch(/^SKIP fleet: /m);
-    // The caddyfile check alone quotes a refused CCRC_PORT, in the artifacts check's words (wave 128, point 4; a value with a
-    // credential's shape is withheld there); no other line echoes it.
-    const caddy = /^WARN caddyfile: CCRC_PORT="99999999" is not a plain port number/;
-    expect(r.stdout).toMatch(new RegExp(caddy.source, 'm'));
-    expect(r.stdout.split('\n').filter((l) => !caddy.test(l)).join('\n')).not.toContain('99999999');
+    // The caddyfile check names a refused CCRC_PORT too (wave 128, point 4), by the server's rule for that key (review 5703 F1):
+    // a value over 8 characters by its length only. So no line echoes this nine-digit value, the caddyfile's included.
+    expect(r.stdout).toMatch(/^WARN caddyfile: CCRC_PORT=\(a value of 9 characters, not shown\) is not a plain port number/m);
+    expect(r.stdout).not.toContain('999999999');
     expect(curlCalls(home)).toEqual([]);
   });
 

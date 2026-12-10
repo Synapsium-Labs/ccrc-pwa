@@ -1074,6 +1074,26 @@ describe('ccrc expose artifacts: a name the answer mask would alter (X5-FU item 
     for (const l of said) expect(l).not.toContain(tok.slice(3));
   });
 
+  it('withheld: a refused CCRC_PORT is quoted by the server\'s rule for that key, at most 8 characters, never a C1 or direction byte', () => {
+    // Review 5703 F1: the setup command's and doctor's one port printer quotes as config.ts's shownRejected does for this key
+    // (PORT_QUOTE_MAX): a longer value may be a credential no shape knows, so it is described by its length in characters,
+    // and a value holding a C1 control or a direction mark (policy.ts rawInLog) is withheld, since this printer cannot
+    // escape it. The 8-character row and the near misses beside the marks (U+00A0, U+2028, U+2065) are the controls.
+    const why = (shown: string): string =>
+      `CCRC_PORT=${shown} is not a plain port number: write it as digits only (1 to 65535, no leading zero)`;
+    const MARK_WORDS = '(a value with a control or direction character, not shown)';
+    const vals = ['abcdefgh', 'a'.repeat(9), 'a'.repeat(40), 'é'.repeat(8), 'é'.repeat(9), '7790 } x {',
+      'a\u0085b', 'a‮b', 'a‏b', 'a⁧b', 'a؜b', 'a b', 'a b', 'a⁥b'];
+    const said = bashSays(vals.map((_v, i) => `_art_port_why "\${${i + 1}}"`), vals);
+    expect(said).toEqual([
+      why('"abcdefgh"'), why('(a value of 9 characters, not shown)'), why('(a value of 40 characters, not shown)'),
+      why(`"${'é'.repeat(8)}"`), why('(a value of 9 characters, not shown)'), why('(a value of 10 characters, not shown)'),
+      why(MARK_WORDS), why(MARK_WORDS), why(MARK_WORDS), why(MARK_WORDS), why(MARK_WORDS),
+      why('"a b"'), why('"a b"'), why('"a⁥b"'),
+    ]);
+    expect(said.join('\n')).not.toMatch(/[\u0085‮‏⁧؜]/);
+  });
+
   it('expose: a name with sk- inside a word is refused in the server\'s own words, its value quoted', () => {
     const home = box('ccrc-art-mask-word-');
     seedFile(home, byoEnv('https://ccrc.example.test', 'example.test'));
