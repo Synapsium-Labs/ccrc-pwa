@@ -1,0 +1,92 @@
+# Effortless install, a follow-up under wave 12 (`sizing-4`): the session slice's step down on update
+
+Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
+`docs/superpowers/plans/2026-12-05-effortless-install.md`). Carries review 5651 of wave 12 (#4668), as ruled in calls
+4735, 4736 and 4743. This note records what was built, what was measured, and what the ledger should learn.
+
+## What was built
+
+- **F1, the guard** (`ccd/ccrc#@slice-step-down`). After `_slice_limit` sets the session slice's `MemoryMax` from
+  `sized.env`, `_slice_step_down` compares it in bytes (`_slice_bytes`) with the installed drop-in's (`_slice_installed`).
+  When it is lower, the slice's use is read once (`_slice_use`: `systemctl --user show app-claude\x2dsession.slice -p
+  ActiveState -p MemoryCurrent`, bounded at 10 s), and the drop-in keeps its installed value, with a WARN, unless the use
+  plus a margin (the larger of 1G and a tenth of the new cap) fits under the new cap. Three answers, never folded: bytes,
+  `idle` (an inactive slice, which counts as 0) and unmeasured, which keeps. A pin in `ccrc.env` or the environment is never
+  guarded, and a box with no `sized.env` takes no new path (D8, D12). `deploy.sh agent` and `sizing apply` render through the
+  same function, so both take the guard.
+- **F1, the moved keys.** `sizedEnvMoves` (`shared/sizing.mjs`) compares the sized.env before a rewrite with the new
+  derivation. `deploy/sizing-op.mjs write` prints one `KEY: from <old> to <new>` line per moved key, with `none` for an
+  absent one. `_sizing_write` captures them, and `_inst_sizing` prints them on a rewrite as `install: sizing: …`. Nothing is
+  printed when nothing moved. D-9531 says why the comparison lives in the decider file.
+- **F2.** D-9529, `sizing-3.md` and the env example's swap key say the session slice's swap is still a quarter of the slice,
+  so it moves with it. Two decider rows pin it: 64 GiB with 16 GiB of swap gives 11G (14G before wave 12), and 32 GiB with
+  16 GiB of swap gives no line, under the 6G built-in (7G before).
+- **F3.** D-9529 and `sizing-3.md`: "the excess is never above today's; an opted-in box of 11 to 16 GiB does lose 1 to 6
+  GiB of session slice on its next update; D8 covers boxes that have not opted in".
+- **F4.** The env example says the other direction of "pin both or neither" (a session slice pin near the machine's memory,
+  beside a derived test cap, sums past the machine less its reserve), and the slice key's paragraph points back to it. That
+  paragraph also says what the F1 guard does on an update.
+- **F5.** The property is titled "the session slice never exceeds avail". It asserts that directly, and holds the excess
+  against the literal built-in 6.
+- **m1.** The env example, `_test_knobs`' header and `ccd/ccrc-test`: the test slice keys are read from `ccrc.env`, else
+  `sized.env` for the sized keys, else the default, and a session's environment is ignored.
+- **m2.** The env example: from 16 to 34 GiB the test cap is the built-in 6G, not derived.
+- **m3.** Doctor's graph-sizing WARN names `overlord sizing` and both keys, so a pin keeps the two caps fitting the machine.
+- **m4.** `TEST_MEMORY_BUILT_IN_GIB` and `TEST_CPU_BUILT_IN_PERCENT` are read from `TEST_BUILT_INS`' strings, which the
+  existing case already holds equal to `ccd/ccrc`'s defaults. The `.d.mts` file needed no change for them, because neither is exported.
+- **m5, m6, m7.** `sizing-3.md`: `ccd/ccrc-sizing`'s change in ca795f5b93 (words only), the cores in the 35, 11 to 15, 10
+  and 5 GiB rows (the quota's "built-in" holds at those core counts only), and the fix round's red-first record, re-measured
+  (below).
+
+## Measurements
+
+- **Red first (F1):** `slice-limits-step-down.test.ts` was 13 failed / 9 passed of 22 before the guard. Red: use above the
+  cap, use within the margin, the 1G margin floor, the four unmeasured shapes, a lower value in another unit, an installed
+  percentage, the two `sizedEnvMoves` cases, `_inst_sizing` with a move, and the real update. Green before and after, as
+  today's behaviour: use below by more than the margin, use at exactly the cap less the margin, idle, a lower pin, no
+  `sized.env`, a higher or equal value, nothing installed, nothing moved, and `_inst_sizing` with no move.
+- **Mutants of the guard**, each run against the F1 cases and each killed: the margin without its 1G floor (the 1G case),
+  `above` turned into `at or above` (the exact-edge and 1G cases), the guard taking pins too (the pin case), and `inactive`
+  read as unmeasured (the idle case).
+- **m7, re-measured.** Fix round 1's decider tests (at 364cecd5be) were run against the decider before that round (at
+  ca795f5b93) in a scratch worktree: 6 failed / 68 passed of 74. Red: the 11, 12 and 15 GiB rows (3G, 4G, 7G), the band-sum
+  property (vitest stops at its first failure, 11 GiB; counted over its whole sweep, 25 size and swap pairs fail, 11 to 15
+  GiB with each of five swaps), the never-decreasing property, and the terms case (its 12 GiB plateau term). This matches
+  the review's count. `sizing-3.md` now records all six.
+- **Growth:** `ccd/ccrc` +39 net code lines against the merge-base (comments and blanks excluded, measured with the
+  guard's own `codeLines`), `ccd/ccrc-doctor-checks` +0. One trap for the record: the guard's bash stripper reads
+  `x << name` as a heredoc opener, so an arithmetic shift by a variable (`$(( n << sh ))`) made the rest of the file count as
+  heredoc body (+6110). The code uses `* 2 ** sh` instead. A run of `growth-check` on the test box measured against a
+  stale base too, so the local measurement is the one to read.
+- The suites the brief names, and the guards, are listed with their counts in the wave-done.
+
+## For the ledger
+
+- **D-9531** (`moved-keys-owner`): defined in the plan. The comparison is `sizedEnvMoves` in `shared/sizing.mjs`, beside
+  the format it reads. The op prints it, and `_inst_sizing` relays it. `sizing apply` keeps its own from-and-to lines,
+  which name each value's source.
+- The brief said the use is read "with the systemd calls `ccd/ccrc` already makes for the slice". `ccd/ccrc` made none for
+  the session slice. The new call takes the shape `ccd/ccrc-test` uses for `ccrctests.slice` (`systemctl --user show
+  <slice> -p …`), bounded by `_plat_timeout`.
+
+## Residuals
+
+- **The swap cap is not guarded.** `MemorySwapMax` falls with the slice (F2) and the reload applies it at once. A slice
+  using more swap than the new cap has its excess pushed back into memory, under a `MemoryMax` the guard may have kept.
+- **An unresolvable percentage keeps the installed value**, but no test pins that arm. It needs a `/proc/meminfo` without
+  `MemTotal`, and the code has no seam for that. Every other arm has a case that goes red without it.
+- **During a keep, the files and the drop-in differ.** `sized.env` and doctor's `sizing` rows show the new value (88G)
+  while the drop-in carries the kept one (109G), until a later update or `sizing apply` moves it. The WARN says which
+  value the slice keeps.
+- **m1's manual lines are not changed here:** `docs/manual/README.md` is held by another run. The words to change:
+  - about line 1403: "hold for the whole box, so they are read from `ccrc.env` alone (the reader's `file` mode)" becomes
+    "hold for the whole box, so they are read from `ccrc.env`, else `sized.env` for the sized keys, else the default (the
+    reader's `file` mode); a session's environment is ignored";
+  - about line 7827: "read from `~/.ccrc/ccrc.env` alone because the slice is the whole box's" becomes "read from
+    `~/.ccrc/ccrc.env`, else `~/.ccrc/sized.env` for the sized keys, else the default, because the slice is the whole
+    box's";
+  - about line 7835: `CCRC_TEST_HEAVY_SLOTS` "(default 2, also read from `~/.ccrc/ccrc.env` alone; …" becomes "(default
+    2, also read from `~/.ccrc/ccrc.env`, else `~/.ccrc/sized.env`; …". `CCRC_TEST_WIDE_FILES` on the line above is not
+    sized, so its "alone" is right.
+- **A slip:** the first edit to `shared/sizing.d.mts` was an append through a shell heredoc, not the Edit tool the brief
+  requires. It was reported, and every later edit went through Edit or Write.

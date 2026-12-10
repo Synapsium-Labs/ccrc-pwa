@@ -1,4 +1,4 @@
-// The session slice's step down on update (effortless install `sizing-4`, F1; D-9531).
+// The session slice's step down on update (effortless install `sizing-4`, F1), and the moved-key lines (D-9531).
 //
 // An opted-in box's update re-derives `~/.ccrc/sized.env`, and since wave 12 its session slice line can fall (109G to 88G on
 // a 125 GiB machine) because the test runs take their share. `_inst_slice_limits` renders that lower `MemoryMax`, and the

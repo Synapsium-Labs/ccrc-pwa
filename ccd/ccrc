@@ -19723,7 +19723,7 @@ _slice_installed() {   # <dest> <MemoryMax|MemorySwapMax>
   v="$(LC_ALL=C awk -v d="$2=" 'index($0, d) == 1 { n++; v = substr($0, length(d) + 1) } END { if (n == 1) print v; exit (n == 1) ? 0 : 1 }' "$1" 2>/dev/null)" && _slice_limit_ok "$2" "$v" && printf '%s\n' "$v"
 }
 
-# ── A LOWER SIZED MemoryMax MOVES ONLY WHEN THE SLICE'S USE FITS UNDER IT (sizing-4 F1, D-9531) ──
+# ── A LOWER SIZED MemoryMax MOVES ONLY WHEN THE SLICE'S USE FITS UNDER IT (effortless install sizing-4, F1) ──
 # An opted-in box's update re-derives sized.env, and its slice line can fall (109G to 88G on the large box, since the
 # test runs take their share); the reload applies the lower memory.max to the live slice, and a slice holding more is
 # reclaimed and its panes OOM-killed. So `_slice_step_down` keeps the installed value, through the keep path, unless the

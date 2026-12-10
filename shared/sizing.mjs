@@ -213,7 +213,8 @@ export function sizedEnvText(s) {
 
 /** What a rewrite moved (sizing-4 F1): one `KEY: from <old> to <new>` line per sized key whose `KEY=` line in `oldText`
  *  (the sized.env body before the rewrite, or null) differs from `s`'s value, in SIZED_KEYS order; a key with no line,
- *  on either side, reads `none`. Empty when nothing moved. `deploy/sizing-op.mjs write` prints them. */
+ *  on either side, reads `none`. Empty when nothing moved. `deploy/sizing-op.mjs write` prints them, and `_inst_sizing`
+ *  relays them on a rewrite: the one owner of the comparison, beside the format it reads (D-9531). */
 export function sizedEnvMoves(oldText, s) {
   const was = new Map();
   for (const line of (oldText ?? '').split('\n')) {
