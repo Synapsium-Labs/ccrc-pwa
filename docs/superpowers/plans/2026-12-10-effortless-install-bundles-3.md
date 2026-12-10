@@ -105,6 +105,8 @@ does (A to F, K, L), the census and the notes say what is true (G to J), the siz
 - [ ] Measure first, at this branch and at `4a35fe6f48` (`guards-fix-1`'s merge base), in the hook's three modes and with
   the classifier: `source -p PATH -- <the sizing script> apply`, the sourced sizing script with its verb in positional
   parameters, and five nested `{` groups against five nested `(` groups around the setup verb.
+- The session hook's copy of F1 and F2 is carried, not done here: its file was held by another run for this whole run (the
+  coordinator's ruling, call 4737); the task note's Left over gives the exact text it must mirror.
 - [ ] **F1.** The wrapper trade names the `source -p PATH --` form before the sizing script (what the merge base did with it),
   and the positional-parameter class moves out of the setup sentence into the sizing one; alike in the hook, the classifier
   and `guards-fix-1.md`.

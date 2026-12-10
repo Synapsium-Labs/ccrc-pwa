@@ -97,7 +97,8 @@ the hook's three modes (`class` / `deny` / `account`, `-` is nothing refused) an
 | `sudo >/dev/null <prog> sizing apply` | - / - / - | forbidden | - / - / - | escalate |
 | `sudo >/dev/null <the sizing script> apply` | - / - / - | forbidden | - / - / - | escalate |
 
-- **F1.** The wrapper trade, alike in the hook's comment, the classifier's twin and `guards-fix-1.md`: the setup sentence keeps
+- **F1.** The wrapper trade, alike in the classifier's twin comment and `guards-fix-1.md` (the session hook's copy is carried:
+  see Left over): the setup sentence keeps
   the glued redirection and the program-name globs as open at the merge base too, and the positional-parameter class moves to
   the sizing sentence (a sizing class, open at both commits); the sizing sentence names `source -p PATH --` and its dot twin,
   refused by the merge base's classifier and open now, so they are part of the classifier-only sizing trade.
@@ -132,8 +133,43 @@ the hook's three modes (`class` / `deny` / `account`, `-` is nothing refused) an
 
 ## Review, growth and guards
 
-(filled in before the push)
+- **Review.** The engine items were built by one implementer subagent on Sonnet, its diff read here before it was kept; the
+  hook and classifier answers and the hook's cost were measured by a second subagent, on scratch copies, editing nothing.
+- **Growth.** `ccd/lib/ccrc-graphify-engine.sh` gains two net code lines against `origin/main` (the rest is comment), so
+  D-9473's waiver (on `main`, so it waives nothing in this diff) is not needed; no other listed file gains a code line.
+- **Guards.** From `server/`, after `git fetch origin main`: `deviation-refs`, `anchors`, `citations`, `growth-check` (with
+  `GROWTH_CHECK=1`) and `typecheck-tests` green (the last locally, because the test box has no `pwa` dependencies);
+  `approvalguard` and `settings-defaults-census` green (1171 tests); `ccrc-install-graphify` 95 passed and 3 skipped;
+  `instrument-shell`'s case green.
+- **Slips, reported by the subagent:** one `sed -i` on the engine library to apply the L mutant (reverted with `git checkout`
+  of that file, its backup file removed), against the file-tools rule; and its census commit swept up this run's
+  uncommitted doc edits, which were split back into their own commits before anything was pushed.
+- **Deviations.** None found; D-9530 is unused.
 
 ## Left over
 
-(filled in before the push)
+- **Carried: the session hook's twin of F1 and F2** (the coordinator's ruling, call 4737). `ccd/session-hook.sh` was held by
+  another programme's run for the whole of this one, so its comment block above `SIZERUN` (the residual list) still reads as
+  before. The next run that holds the file mirrors, word for word, what commit `6b09ee7548` did to the classifier's twin
+  comment (`git show 6b09ee7548 -- server/src/coord/approvalguard.ts`), in the hook's `#` comment form, comment lines only:
+  - "since a final review, bash 5.3's" becomes "since guards-fix-2's whole-branch review, bash 5.3's";
+  - "was refused on every session by the merge base's match-anywhere setup row and is now allowed" becomes "was refused on
+    every session by the match-anywhere setup row of the merge base, `4a35fe6f48`, and is now allowed";
+  - in the setup sentence, "and five groups were refused on every session by that row and are open now, while the glued
+    redirection, the sourced script with positional parameters and the program-name globs were open there too; for the
+    sizing verb the merge base's hook had no row at all, and its classifier's match-anywhere row refused the same forms it
+    refused for setup (so the sizing trade is classifier-only)" becomes "and five nested `{` groups were refused on every
+    session by that row and are open now (five nested `(` groups are refused at both commits: a `(` cuts the piece), while
+    the glued redirection and the program-name globs were open there too. For the sizing verb the merge base's hook had no
+    row at all, and its classifier's match-anywhere row refused the same forms it refused for setup and also bash 5.3's
+    `source -p PATH -- <the sizing script> apply` and its dot twin, which are open now; the sourced sizing script with its
+    verb in positional parameters was open there too (so the sizing trade is classifier-only; measured in bundles-3,
+    2026-12-10)";
+  - in the lead's bounds, "and five nested groups stay open" becomes "and five nested `{` groups stay open (five nested `(`
+    groups are refused)".
+  The hook's copy says "only the classifier's match-anywhere row" where the classifier's says "only this classifier's"; keep
+  that difference.
+- The census row of the engine's marker, `graphify-venv.building`, also takes the class default absence text ("its reader
+  starts empty") where its comment says "absent: no build in flight". It was not in review 5596's list; left as it is.
+- E stays a residual: a proxy or CA variable holding bytes that are not UTF-8 keeps the engine from building through the
+  unit, and nothing tells the operator why but the unit's own journal.
