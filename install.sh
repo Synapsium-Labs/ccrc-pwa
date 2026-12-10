@@ -488,7 +488,16 @@ _bs_plan() {
     [ -n "$who" ] || who='$(id -un)'
     echo "install.sh: plan: enable linger for $who (sudo loginctl enable-linger $who)"
   fi
-  echo "install.sh: plan: fetch and verify the release ($ver), then hand off to ccrc install"
+  echo "install.sh: plan: fetch the private Node the release pins into ~/.ccrc/node"
+  if [ -x "$HOME/.local/bin/claude" ]; then
+    echo "install.sh: plan: leave alone: Claude Code (~/.local/bin/claude is already there)"
+  else
+    echo "install.sh: plan: install Claude Code with its official installer (~/.local/bin/claude is not there)"
+  fi
+  _bs_profile_file
+  echo "install.sh: plan: add Overlord's PATH to $PROFILE_SHOW (a new terminal reads it)"
+  if [ ! -d "$HOME/projects" ]; then echo "install.sh: plan: create ~/projects"; fi
+  echo "install.sh: plan: fetch and verify the release ($ver), then run ccrc install, ccrc setup and a final ccrc doctor"
   for t in git tmux jq rsync curl flock python3 diff gh; do
     if _bs_yes "$t"; then present="${present:+$present }$t"; fi
   done
@@ -589,6 +598,17 @@ _bs_grant() {
   fi
 }
 
+# The grant ends with the privileged block: the keep-alive is killed (its pid cleared, so the EXIT trap never kills a
+# recycled one) and `sudo -k` drops the cached credential. Claude Code's installer, the staged install and everything
+# after run with no live grant. Mode root has no grant to end.
+_bs_grant_end() {
+  if [ -n "$SUDO_KEEP" ]; then
+    kill "$SUDO_KEEP" 2>/dev/null || :
+    SUDO_KEEP=""
+  fi
+  if [ "$SUDO_MODE" = sudo ]; then sudo -k </dev/null >/dev/null 2>&1 || :; fi
+}
+
 # A package step failed: say which, and stop. Nothing after the package step has run.
 _bs_pkg_fail() {
   echo "install.sh: $1 failed (exit $2) — nothing after the package step ran" >&2
@@ -626,16 +646,10 @@ _bs_packages() {
       if [ -n "$BS_MISSING_PKGS" ]; then
         # shellcheck disable=SC2086  # $SUDO is a word or nothing; the package list is words
         _bs_pkg_run apt-get $SUDO apt-get update
-        # `sudo NAME=value cmd` is sudo's own form; root has no sudo, so its one command takes the variable as a prefix.
-        if [ -n "$SUDO" ]; then
-          echo "install.sh: running: $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y $BS_MISSING_PKGS"
-          # shellcheck disable=SC2086
-          $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y $BS_MISSING_PKGS </dev/null || _bs_pkg_fail apt-get "$?"
-        else
-          echo "install.sh: running: DEBIAN_FRONTEND=noninteractive apt-get install -y $BS_MISSING_PKGS"
-          # shellcheck disable=SC2086
-          DEBIAN_FRONTEND=noninteractive apt-get install -y $BS_MISSING_PKGS </dev/null || _bs_pkg_fail apt-get "$?"
-        fi
+        # `env NAME=value cmd`, not `sudo NAME=value cmd`: sudoers without SETENV refuses a variable on sudo's own line.
+        echo "install.sh: running: ${SUDO:+$SUDO }env DEBIAN_FRONTEND=noninteractive apt-get install -y $BS_MISSING_PKGS"
+        # shellcheck disable=SC2086
+        $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y $BS_MISSING_PKGS </dev/null || _bs_pkg_fail apt-get "$?"
       fi ;;
     dnf)
       if [ -n "$BS_MISSING_PKGS" ]; then
@@ -697,9 +711,8 @@ _bs_brew_env() {
 # that one, and ~/.profile never when one exists), else ~/.bash_profile on macOS and ~/.profile on Linux; any other
 # shell ~/.profile. The block's lines are matched as whole lines, so a run adds only what is not yet there and nothing
 # is ever duplicated. Compared with a `read` loop: a bare box may have no grep.
-_bs_profile() {
-  local base="${SHELL:-}" f="" marker="# added by the Overlord installer" bp="" l="" have_marker=false nonl=false
-  local want=() add=() one found rest
+_bs_profile_file() {
+  local base="${SHELL:-}" f="" rest
   base="${base##*/}"
   [ -n "$base" ] || base=bash
   case "$base" in
@@ -712,6 +725,17 @@ _bs_profile() {
       fi ;;
     *) f="$HOME/.profile" ;;
   esac
+  rest="${f#"$HOME"/}"
+  PROFILE_FILE="$f"
+  # shellcheck disable=SC2088  # the literal `~/` is the display form, never expanded
+  PROFILE_SHOW="~/$rest"
+}
+# The one chooser of the file: the plan names it before consent and step 7 writes it.
+_bs_profile() {
+  local f="" marker="# added by the Overlord installer" bp="" l="" have_marker=false nonl=false
+  local want=() add=() one found
+  _bs_profile_file
+  f="$PROFILE_FILE"
   if [ "$BS_OS" = darwin ]; then
     bp="$(_bs_brew_prefix)"
     if [ -x "$bp/bin/brew" ]; then want+=('eval "$('"$bp"'/bin/brew shellenv)"'); fi
@@ -737,8 +761,7 @@ _bs_profile() {
     if [ "$have_marker" = false ]; then echo "$marker"; fi
     printf '%s\n' "${add[@]}"
   } >> "$f"
-  rest="${f#"$HOME"/}"
-  echo "install.sh: added Overlord's PATH to ~/$rest (a new terminal reads it)"
+  echo "install.sh: added Overlord's PATH to $PROFILE_SHOW (a new terminal reads it)"
 }
 
 # `cmd_install`'s argument loop (ccd/ccrc), one layer up: an install that
@@ -837,6 +860,7 @@ if [ "$MODE" = release ]; then
   if [ "$NEED_PRIV" = true ]; then
     _bs_grant
     if [ "$SUDO_MODE" != none ]; then _bs_packages; fi
+    _bs_grant_end
   fi
   _bs_brew_env
 
@@ -956,6 +980,10 @@ if [ "$MODE" = release ]; then
     bash "$STAGING/claude-install.sh" </dev/null || RC=$?
     if [ "$RC" -ne 0 ]; then
       echo "install.sh: the Claude Code installer failed (exit $RC) — stopping before ccrc install" >&2
+      exit 1
+    fi
+    if [ ! -x "$HOME/.local/bin/claude" ]; then
+      echo "install.sh: the Claude Code installer placed no ~/.local/bin/claude — stopping before ccrc install" >&2
       exit 1
     fi
   else

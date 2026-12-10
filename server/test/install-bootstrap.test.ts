@@ -47,6 +47,8 @@ const REAL = {
   mktemp: realPath('mktemp'), mkdir: realPath('mkdir'), cp: realPath('cp'),
   // what the private Node's fetch (ccd/lib/private-node.sh) and the EXIT trap's cleanup run through PATH
   grep: realPath('grep'), sed: realPath('sed'), tr: realPath('tr'), rm: realPath('rm'), mv: realPath('mv'),
+  // `sudo env NAME=value cmd` is the form sudoers without SETENV accepts
+  env: realPath('env'),
 };
 const q = (s: string): string => JSON.stringify(s);
 
@@ -70,7 +72,7 @@ interface MachineOpts {
   noClt?: boolean;
   /** the `sudo` on PATH: `password` (default: `-n` fails, `-v` succeeds, a command is recorded and run), `passwordless`
    *  (`-n` succeeds too) or `none` (no sudo on PATH) */
-  sudo?: 'passwordless' | 'password' | 'none';
+  sudo?: 'passwordless' | 'password' | 'denied' | 'none';
   /** an `id` that answers `-u` with 0 */
   root?: boolean;
   /** an executable `~/.local/bin/claude` is already there */
@@ -107,9 +109,10 @@ const packageBody = (name: string): string => [
   'exit 0',
 ].join('\n');
 /** The fixture `sudo` (see `MachineOpts.sudo`); a case plants a different one between two runs with this. */
-const sudoStub = (bin: string, mode: 'passwordless' | 'password'): void => stub(bin, 'sudo', [
+const sudoStub = (bin: string, mode: 'passwordless' | 'password' | 'denied'): void => stub(bin, 'sudo', [
   'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/sudo-calls"',
-  `case "$1" in -n) exit ${mode === 'passwordless' ? 0 : 1} ;; -v) exit 0 ;; esac`,
+  'printf \'sudo %s\\n\' "$*" >> "$CCRC_TEST_REC/events"',
+  `case "$1" in -n) exit ${mode === 'passwordless' ? 0 : 1} ;; -v) exit ${mode === 'denied' ? 1 : 0} ;; -k) exit 0 ;; esac`,
   'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/sudo-argv"',
   'while :; do case "$1" in *=*) export "$1"; shift ;; *) break ;; esac; done',
   'exec "$@"',
@@ -146,7 +149,7 @@ function machine(o: MachineOpts = {}): Machine {
   symlinkSync(REAL.mktemp, join(bin, 'mktemp'));
   symlinkSync(REAL.mkdir, join(bin, 'mkdir'));
   symlinkSync(REAL.cp, join(bin, 'cp'));
-  for (const t of ['grep', 'sed', 'tr', 'rm', 'mv'] as const) symlinkSync(REAL[t], join(bin, t));
+  for (const t of ['grep', 'sed', 'tr', 'rm', 'mv', 'env'] as const) symlinkSync(REAL[t], join(bin, t));
   // macOS's digest tool, for a fixture whose `uname -s` says Darwin: it takes `-a 256` and digests with the real tool
   stub(bin, 'shasum', `[ "$1" = -a ] && shift 2\nexec ${q(REAL.sum)}${IS_DARWIN_HOST ? ' -a 256' : ''} "$@"`);
   // The finish: `ccrc setup` and `ccrc doctor` run from the placed `~/.local/bin/ccrc`, a recorder here. It appends
@@ -222,6 +225,7 @@ function machine(o: MachineOpts = {}): Machine {
   writeFileSync(claudeSrc, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   writeFileSync(join(base, 'claude-installer.sh'), [
     'printf \'%s\\n\' ran >> "$CCRC_TEST_REC/claude-installer-ran"',
+    'printf \'%s\\n\' claude-installer >> "$CCRC_TEST_REC/events"',
     'mkdir -p "$HOME/.local/bin"',
     `cp ${q(claudeSrc)} "$HOME/.local/bin/claude"`,
   ].join('\n') + '\n');
@@ -322,6 +326,7 @@ function fixtureRelease(m: Machine, opts: ReleaseOpts = {}): void {
       'printf \'%s\\n\' "$0" "$@" > "$CCRC_TEST_REC/ccrc-argv"',
       'printf \'%s\\n\' "$*" >> "$CCRC_TEST_REC/order"',
       'printf \'%s\\n\' "$PATH" > "$CCRC_TEST_REC/install-path"',
+      'printf \'%s\\n\' ccrc-install >> "$CCRC_TEST_REC/events"',
       'printf \'%s %s\\n\' "$1" "${CCRC_TEST_BASH:-plain}" >> "$CCRC_TEST_REC/interp"',
       'printf \'%s %s %s\\n\' "$1" "${CCRC_NODE:-unset}" "${CCRC_NODE_PATH_PREFIX:-unset}" >> "$CCRC_TEST_REC/node-seen"',
       'read -r a < "${0%/*}/../ASSET"; printf \'%s\\n\' "$a" > "$CCRC_TEST_REC/asset"',
@@ -461,7 +466,7 @@ describe('install.sh bootstrap: the pipe, closed stdin and the terminal', () => 
     const r = runPipe(m);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
     expect(r.stdout).toMatch(/^install\.sh: survey: /m);
-    expect(r.stdout).toMatch(/^install\.sh: plan: fetch and verify the release \(latest\), then hand off to ccrc install$/m);
+    expect(r.stdout).toMatch(/^install\.sh: plan: fetch and verify the release \(latest\), then run ccrc install, ccrc setup and a final ccrc doctor$/m);
     expect(r.stderr).toMatch(/^install\.sh: no terminal to ask on — run again with --yes to proceed without a terminal$/m);
     expect(trees(m)).toEqual(before);
     expect(recorderRan(m)).toEqual([]);
@@ -594,6 +599,51 @@ describe('install.sh bootstrap: the survey and the plan, per machine', () => {
       expect(recorderRan(m)).toEqual([]);
     });
   }
+
+  // Spec §2.4: nothing is installed that the plan did not list, and --yes consents to the printed plan, profile included.
+  describe('everything the run does is in the plan', () => {
+    const planOf = (m: Machine, extraEnv: NodeJS.ProcessEnv = {}): string[] => {
+      const r = runFile(m, [], extraEnv);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+      return r.stdout.split('\n').filter((l) => l.startsWith('install.sh: plan: '));
+    };
+    it('the private Node, Claude Code (absent), the profile file, ~/projects and the three verbs', () => {
+      const plan = planOf(machine(), { SHELL: '/bin/bash' });
+      expect(plan).toContain('install.sh: plan: fetch the private Node the release pins into ~/.ccrc/node');
+      expect(plan).toContain('install.sh: plan: install Claude Code with its official installer (~/.local/bin/claude is not there)');
+      expect(plan).toContain("install.sh: plan: add Overlord's PATH to ~/.profile (a new terminal reads it)");
+      expect(plan).toContain('install.sh: plan: create ~/projects');
+      expect(plan).toContain('install.sh: plan: fetch and verify the release (latest), then run ccrc install, ccrc setup and a final ccrc doctor');
+    });
+    it('Claude Code present is left alone, and an existing ~/projects is not planned', () => {
+      const m = machine({ claude: true });
+      mkdirSync(join(m.home, 'projects'));
+      const plan = planOf(m);
+      expect(plan).toContain('install.sh: plan: leave alone: Claude Code (~/.local/bin/claude is already there)');
+      expect(plan.some((l) => l.includes('official installer'))).toBe(false);
+      expect(plan.some((l) => l.includes('~/projects'))).toBe(false);
+    });
+    it('zsh names ~/.zprofile; an existing ~/.bash_profile is the bash file', () => {
+      expect(planOf(machine(), { SHELL: '/bin/zsh' })).toContain("install.sh: plan: add Overlord's PATH to ~/.zprofile (a new terminal reads it)");
+      const m = machine();
+      writeFileSync(join(m.home, '.bash_profile'), '# mine\n');
+      expect(planOf(m, { SHELL: '/bin/bash' })).toContain("install.sh: plan: add Overlord's PATH to ~/.bash_profile (a new terminal reads it)");
+    });
+    it('darwin names ~/.bash_profile for bash', () => {
+      expect(planOf(machine({ os: 'macos', arch: 'arm64' }), { SHELL: '/bin/bash' }))
+        .toContain("install.sh: plan: add Overlord's PATH to ~/.bash_profile (a new terminal reads it)");
+    });
+    it('the file the plan names is the file step 7 writes', () => {
+      for (const [shell, file] of [['/bin/zsh', '.zprofile'], ['/bin/bash', '.profile'], ['/usr/bin/fish', '.profile']] as const) {
+        const m = machine();
+        fixtureRelease(m);
+        const plan = runFile(m, [], { SHELL: shell }).stdout;
+        expect(plan).toContain(`plan: add Overlord's PATH to ~/${file} `);
+        expect(runFile(m, ['--yes'], { SHELL: shell }).code).toBe(0);
+        expect(existsSync(join(m.home, file))).toBe(true);
+      }
+    });
+  });
 
   it('macOS without the Command Line Tools and Homebrew: both are in the plan', () => {
     const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, noClt: true });
@@ -1103,8 +1153,19 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(r.stdout).toContain('install.sh: the packages and linger need an administrator — sudo asks for your password once');
       expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y jq']);
       expect(sudoArgv(m)).toContain('loginctl enable-linger user-a');
-      expect(sudoArgv(m)).toContain('DEBIAN_FRONTEND=noninteractive apt-get install -y jq');
+      expect(sudoArgv(m)).toContain('env DEBIAN_FRONTEND=noninteractive apt-get install -y jq');
       expect(order(m)).toEqual(['install --private-node', 'setup', 'doctor']);
+    }, 45_000);
+
+    it('on a terminal where sudo -v fails: one line, mode none, and with a package missing exit 5', async () => {
+      const m = machine({ missing: ['jq'], sudo: 'denied' });
+      fixtureRelease(m);
+      const r = await runPty(m, 'y');
+      expect(r.code, `output: ${r.stdout}`).toBe(5);
+      expect(r.stdout).toContain('install.sh: sudo gave no grant — going on without one');
+      expect(sudoCalls(m).filter((l) => l === '-v')).toHaveLength(1);
+      expect(existsSync(join(m.rec, 'apt-get-argv'))).toBe(false);
+      expect(order(m)).toEqual([]);
     }, 45_000);
 
     for (const sudo of ['passwordless', 'password', 'none'] as const) {
@@ -1125,10 +1186,33 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       const r = runFile(m, ['--yes']);
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
       expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y util-linux']);
-      expect(sudoArgv(m)).toContain('DEBIAN_FRONTEND=noninteractive apt-get install -y util-linux');
+      expect(sudoArgv(m)).toContain('env DEBIAN_FRONTEND=noninteractive apt-get install -y util-linux');
       expect(sudoArgv(m)).toContain('apt-get update');
       expect(sudoCalls(m)).not.toContain('-v');
       expect(order(m)).toEqual(FULL);
+    });
+
+    it('the grant ends before Claude Code\'s installer and the install: sudo -k after the last privileged command', () => {
+      const m = machine({ missing: ['jq'], linger: 'no', sudo: 'passwordless' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      const ev = recLines(m, 'events');
+      const k = ev.indexOf('sudo -k');
+      expect(k, `events: ${ev.join(' | ')}`).toBeGreaterThan(-1);
+      const privileged = ev.map((l, i) => (l.startsWith('sudo ') && l !== 'sudo -k' && l !== 'sudo -n true' ? i : -1)).filter((i) => i >= 0);
+      expect(privileged.length).toBeGreaterThan(0);
+      expect(Math.max(...privileged)).toBeLessThan(k);
+      expect(k).toBeLessThan(ev.indexOf('claude-installer'));
+      expect(ev.indexOf('claude-installer')).toBeLessThan(ev.indexOf('ccrc-install'));
+      expect(ev.filter((l) => l === 'sudo -k')).toHaveLength(1);
+    });
+
+    it('root and a run that needs no grant make no sudo -k either', () => {
+      const m = machine({ missing: ['jq'], root: true });
+      fixtureRelease(m);
+      expect(runFile(m, ['--yes']).code).toBe(0);
+      expect(existsSync(join(m.rec, 'sudo-calls'))).toBe(false);
     });
 
     it('root: the package commands run without sudo, and no sudo call is made', () => {
@@ -1136,6 +1220,7 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       fixtureRelease(m);
       const r = runFile(m, ['--yes']);
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stdout).toContain('install.sh: running: env DEBIAN_FRONTEND=noninteractive apt-get install -y jq');
       expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y jq']);
       expect(existsSync(join(m.rec, 'sudo-calls'))).toBe(false);
       expect(order(m)).toEqual(FULL);
@@ -1287,6 +1372,16 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(order(m)).toEqual([]);
     });
 
+    it('an installer that exits 0 and places nothing: exit 1 saying so, ccrc install does not run', () => {
+      const m = machine();
+      fixtureRelease(m);
+      writeFileSync(join(m.base, 'claude-installer.sh'), 'exit 0\n');
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+      expect(r.stderr).toContain('install.sh: the Claude Code installer placed no ~/.local/bin/claude — stopping before ccrc install');
+      expect(order(m)).toEqual([]);
+    });
+
     it('an installer that fails: exit 1 naming it, ccrc install does not run', () => {
       const m = machine();
       fixtureRelease(m);
@@ -1310,7 +1405,7 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       const second = runFile(m, ['--yes'], { SHELL: '/bin/bash' });
       expect(second.code, `stdout: ${second.stdout}\nstderr: ${second.stderr}`).toBe(0);
       expect(profileOf(m)).toBe(BLOCK);
-      expect(second.stdout).not.toMatch(/Overlord's PATH/);
+      expect(second.stdout).not.toMatch(/install\.sh: added Overlord's PATH/);
       const login = spawnSync(BASH, ['-lc', 'command -v ccrc'], { env: { HOME: m.home, SHELL: '/bin/bash', PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
       expect(login.stdout.trim()).toBe(join(m.home, '.local', 'bin', 'ccrc'));
     });
