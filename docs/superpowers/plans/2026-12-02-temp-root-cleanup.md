@@ -141,7 +141,16 @@ resolves physically inside the leaf. It refuses when the target is outside, as t
 - A token whose bound inode changed: refused.
 - The shipped cap value is pinned (update the D-6860 test).
 
-**Growth:** about +25.
+**As built (smaller than the plan above):** no `dev:ino` list is bound and no `find -inum` is run.
+- The audit reads a directory this uid owns and cannot search as opaque (`_WS_WALK_OPAQUE`, in the collector's idle
+  walk and its two checkout questions): its own entry and ctime count, nothing under it is walked, and no mode changes.
+  The token already binds those ctimes and the entry count, so a chmod or an entry made or removed in one mints another
+  token. One it can search but not list stays unmeasured: a write by name under it would stamp no ctime the walk sees.
+- `_ws_leaf_remove` unlocks (`u+rx`, pre-order, this uid's directories only) after its identity checks and before its
+  checkout question, for every caller. The collector reaches it at step 6, after every token compare, and the tail
+  after its kill and users probe. What the opaque read could not see is asked there, with full sight.
+
+**Growth:** about +25 (as built: +5).
 
 ## PR 4 — the collector's pressure floor (spec §4.2)
 
@@ -242,6 +251,7 @@ updates. The fleet box deploys first, then the server box.
 ## Deviations found
 
 - **D-9254** — `ccd/lib/disk-retention.sh#cmd_scratch_rescue` says it is "called ONLY by `ccd-tmp-sweep`", but nothing calls it. The sweep keeps an unpushed scratch repository as `git-work-unrescued` instead (disk-retention §2.1.1 planned the call). §4.1.1 calls its rescue (`_ws_nested_rescue`) from the removal helper, and class F, an outside-pointing `.git`, stays refused for now.
+- **D-9539** — Spec §4.1 binds each unreadable folder by `dev:ino` and restores its mode with `find -inum`. As built, only a folder this uid cannot *search* is opaque: nothing under it is reachable by path, so a writer there must hold a working directory or an open file, which the holder probe catches. A folder it can search but not list stays unmeasured, because a write by name under it changes no ctime the idle walk can see, so a root with recent work there was collectable. Residual: a folder whose owner lacks the search bit but whose group or others can write; negligible in single-uid temp roots.
 - **D-9255** — Disk-retention §2.1 says the live arm walks each witnessed child root "whose row is live". `ccd/ccd-tmp-sweep#_ts_add_root`'s child loop adds every witnessed root without checking the row. That is harmless, because the arm's candidates need a live uuid, but the prose and the code disagree.
 - **D-9256** — The generated-names change and the spec both read "an id's temp leftovers". One ccd reader owns the answer, and both consumers call it.
 - **D-9257** — The worker, coordinator and reviewer skills' container sentence (spec §4.5) is a pinned-clause change. The coordinator's contract ended 12 bytes under the restore budget (`skill-size-ratchet.test.ts`'s `CONTRACT_BUDGET_BYTES`, 16,750), too little for the 206-byte clause, so the operator raised the budget to 16,950 bytes on 2026-12-10 rather than shorten an existing clause.

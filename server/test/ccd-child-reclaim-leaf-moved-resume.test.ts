@@ -185,7 +185,10 @@ describe('a RESUMED tail asks it too, entering at artifacts', () => {
 });
 
 describe('a leaf the scan cannot measure is kept `unmeasured` while the act completes', () => {
-  it.skipIf(ROOT_USER)('a mode-000 directory in the temp root', () => {
+  // A mode-000 folder of this uid no longer keeps the root (temp-root cleanup spec §4.1, D-9539): it cannot be
+  // searched, so nothing under it is reachable by path, and the removal's unlock opens it. On Darwin the root is still
+  // kept `unmeasured`, for the in-use probe's own reason (ccd reads no process environment there).
+  it.skipIf(ROOT_USER)('a mode-000 directory in the temp root no longer keeps it (kept on Darwin for the probe alone)', () => {
     makeChild(h);
     h.sh(`_child_tmpdir ${CHILD_ID} >/dev/null`);
     const locked = path.join(tmpOf(CHILD_ID), 'locked');
@@ -197,16 +200,17 @@ describe('a leaf the scan cannot measure is kept `unmeasured` while the act comp
     expect(r.code, r.stdout + r.stderr).toBe(0);
     const doc = JSON.parse(r.stdout) as Doc;
     expect(doc['reclaimed']).toBe(CHILD_ID);
-    expect(doc['tmpRootKept']).toBe('unmeasured');
     const done = doneOf('reclaim', CHILD_ID);
-    expect(measOf(done)['tmpRootKept']).toBe('unmeasured');
     if (process.platform === 'darwin') {
+      expect(doc['tmpRootKept']).toBe('unmeasured');
+      expect(measOf(done)['tmpRootKept']).toBe('unmeasured');
       expect(String(done['detail'])).toContain('this box is Darwin, where ccd reads no process environment');
+      expect(fs.existsSync(locked), 'the temp root stands').toBe(true);
     } else {
-      expect(String(done['detail'])).toContain('could not read all of');
+      expect(doc['tmpRootKept'] ?? null, r.stdout).toBeNull();
+      expect(measOf(done)['tmpRootKept'] ?? null).toBeNull();
+      expect(fs.existsSync(tmpOf(CHILD_ID)), 'the temp root is gone, its mode-000 folder with it').toBe(false);
     }
-    expect(fs.existsSync(locked), 'the temp root stands').toBe(true);
-    expect((fs.statSync(locked).mode & 0o777).toString(8), 'the permission pass never ran').toBe('0');
   }, 120_000);
 
   it('a scan that outruns a lowered REAP_SCAN_SECONDS (a real `find` that hangs, killed by the bound)', () => {
