@@ -7,7 +7,8 @@
 //
 // Linux-only, for the script's own reason (it reads /proc; its timer never installs on the Darwin arm).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { spawnSyncGroup } from './spawnGroup.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -60,7 +61,7 @@ function ccdStub(): string {
 
 interface Run { code: number | null; out: string; err: string }
 function sweep(o: { plusS: number; env?: NodeJS.ProcessEnv; args?: string[] }): Run {
-  const r = spawnSync('bash', [SWEEP, ...(o.args ?? [])], {
+  const r = spawnSyncGroup('bash', [SWEEP, ...(o.args ?? [])], {
     encoding: 'utf8', timeout: 120_000,
     env: {
       ...h.env(), CCD_SRC: CCD, CCD_TMP_SWEEP_ROOT: root(), CCD_TMP_SWEEP_CLAUDE_RE: `/${TAG}$`,
