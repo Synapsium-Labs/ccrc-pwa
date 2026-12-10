@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CCD, ghContainedEnv, makeCcdHarness, WS_ADD_REAL_SPAWN, type CcdHarness } from './ccdWsHelpers.js';
+import { CCD, ccdSource, ghContainedEnv, makeCcdHarness, WS_ADD_REAL_SPAWN, type CcdHarness } from './ccdWsHelpers.js';
 
 let h: CcdHarness;
 beforeEach(() => { h = makeCcdHarness('ccrc-tmproot-mint-'); h.makeRepo('demo'); });
@@ -180,7 +180,7 @@ describe('`_child_tmpdir` composes the root from the row, the same on every spaw
 
 describe('`.tmpinc` has one writer', () => {
   it('cmd_ws_add is the one line that writes it, and nothing rewrites it', () => {
-    const src = fs.readFileSync(CCD, 'utf8').split('\n').filter((l) => !/^\s*#/.test(l));
+    const src = ccdSource().split('\n').filter((l) => !/^\s*#/.test(l));
     const writers = src.filter((l) => /tmpinc/.test(l) && /_reg_set|>\s*"?\$REG\/\$\{?id\}?\.tmpinc/.test(l));
     expect(writers).toHaveLength(1);
     expect(writers[0]).toContain('_reg_set "$id" tmpinc "$lc_inc"');
