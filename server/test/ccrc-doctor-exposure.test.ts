@@ -2,6 +2,7 @@
 // here unchanged, and the fixtures they share are in `ccrc-doctorFixture.ts`.
 import { describe, it, expect, afterEach } from 'vitest';
 import { spawnSync, execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { writeFileSync, readFileSync, mkdirSync, symlinkSync, rmSync, chmodSync, existsSync, utimesSync, appendFileSync, statSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
@@ -982,6 +983,17 @@ describe('ccrc doctor: update-exposure (design §12 — armed and reachable, eac
     const home = unexposed('ccrc-doctor-upx-hostname-',
       'CCRC_FLEET=local\nCCRC_HOST=ccrc-fixture.invalid\nCCRC_PORT=7788\n');
     expect(line(runDoctor(home).stdout)).toContain('CCRC_HOST=ccrc-fixture.invalid in ');
+  });
+
+  // Wave 128, point 2: one test decides every print of a run, so a bind host with a credential's shape is named by its key here
+  // too, in the name check's words, and appears in no line of the run.
+  it('a hostname bind with a credential\'s shape is named by its key only, in no line of the run', () => {
+    const label = `sk-${randomBytes(3).toString('hex')}`;
+    const home = unexposed('ccrc-doctor-upx-shaped-', `CCRC_FLEET=local\nCCRC_HOST=${label}.invalid\nCCRC_PORT=7788\n`);
+    const r = runDoctor(home);
+    expect(line(r.stdout)).toMatch(/^FAIL update-exposure: /);
+    expect(line(r.stdout)).toContain('a host of CCRC_HOST (a value with a credential\'s shape, not shown) in ');
+    expect(r.stdout).not.toContain(label.slice(3));
   });
 
   // Wave 181 (review 3934 A2): loopback is an address, 127.0.0.1 to 127.255.255.254, never any text that begins 127.
