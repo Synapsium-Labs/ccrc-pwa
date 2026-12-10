@@ -19758,17 +19758,21 @@ _slice_use() {
 }
 # _slice_step_down <dest> — after `_slice_limit` set SLICE_LIMIT from sized.env: keep <dest>'s installed MemoryMax in
 # its place when the new one is lower and the slice's use does not fit under it, WARNing with the key, from, to, why and
-# the way out; SLICE_KEPT then names the kept value (empty otherwise), for `sizing apply`'s closing words.
+# the way out; SLICE_KEPT then names the kept value (empty otherwise), for `sizing apply`'s closing words. An installed
+# drop-in that exists but cannot be read, or whose MemoryMax `_slice_installed` refuses (infinity, a lower-case unit, two
+# lines), keeps too (fix round 1, C1): its value cannot be re-rendered, so the drop-in is left as it stands, with a WARN,
+# SLICE_KEPT=stands, and rc 1, on which `_inst_slice_limits` renders nothing. No drop-in at all takes no new path.
 _slice_step_down() {   # @anchor slice-step-down
   local was nb m why="" env_at="${BOX_ENV_FILE/#"$HOME"/\~}"
-  was="$(_slice_installed "$1" MemoryMax)" && [ "$was" != "$SLICE_LIMIT" ] || return 0
+  if ! was="$(_slice_installed "$1" MemoryMax)"; then [ -e "$1" ] || return 0; SLICE_KEPT=stands; echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would set the session slice's MemoryMax to $SLICE_LIMIT, but the drop-in installed at $1 cannot be read or its MemoryMax is not a size this renderer takes, so the two were not compared — the drop-in is left as it stands; fix or remove it, or, to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in $env_at" >&2; return 1; fi
+  [ "$was" != "$SLICE_LIMIT" ] || return 0
   if _slice_bytes "$was" && m="$SLICE_BYTES" && _slice_bytes "$SLICE_LIMIT"; then
     nb="$SLICE_BYTES"; [ "$nb" -lt "$m" ] || return 0; m=$(( nb / 10 > 1 << 30 ? nb / 10 : 1 << 30 ))
     if ! _slice_use; then why="the slice's memory use could not be read ($SLICE_USE_WHY)"
     elif [ "$SLICE_USE" = idle ] || [ $(( SLICE_USE + m )) -le "$nb" ]; then return 0
     else why="the slice uses $(( SLICE_USE >> 20 ))M, and that plus a margin of $(( m >> 20 ))M (the larger of 1G and a tenth of the new cap) is above $SLICE_LIMIT"; fi
   else why="a percentage could not be resolved (/proc/meminfo did not say MemTotal), so the two were not compared"; fi
-  echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update or '$NAME_CCRC sizing apply' moves it once the use fits; to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in $env_at" >&2
+  echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update or '$NAME_CCRC sizing apply' moves it once that cause is gone; to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in $env_at" >&2
   SLICE_LIMIT="$was"; SLICE_KEPT="$was"
 }
 
@@ -19793,8 +19797,9 @@ _inst_slice_limits() {   # <template> <dest>
   local src="$1" dest="$2" out="$2.tmp.r$$" mm sm
   [ -f "$src" ] || _ccrc_die "the shipped tree has no $src — is this a complete ccrc tree? (re-run after: bash install.sh)"
   _ccrc_knob CCRC_SESSION_SLICE_MEMORY_MAX 24G; _slice_limit $? CCRC_SESSION_SLICE_MEMORY_MAX MemoryMax 24G "$dest"
+  # A drop-in the step-down leaves as it stands (rc 1, C1) is not rendered at all, its swap line included.
   # shellcheck disable=SC2034  # SLICE_KEPT is read by ccd/ccrc-sizing, whose apply words name a kept cap
-  SLICE_KEPT=""; [ "$KNOB_FROM" != sized ] || _slice_step_down "$dest"; mm="$SLICE_LIMIT"
+  SLICE_KEPT=""; [ "$KNOB_FROM" != sized ] || _slice_step_down "$dest" || return 0; mm="$SLICE_LIMIT"
   _ccrc_knob CCRC_SESSION_SLICE_SWAP_MAX 6G; _slice_limit $? CCRC_SESSION_SLICE_SWAP_MAX MemorySwapMax 6G "$dest"; sm="$SLICE_LIMIT"
   if ! LC_ALL=C awk -v mm="$mm" -v sm="$sm" '
       /^MemoryMax=/ { print "MemoryMax=" mm; a++; next }

@@ -175,8 +175,11 @@ cmd_sizing_apply() {
   SLICE_KEPT=""
   if [ -f "$unit" ]; then
     _inst_slice_limits "$tree/deploy/systemd/app-claude-session.slice.d/limits.conf" "$unit"
-    # sizing-4 F1 (call 4745): the drop-in may keep its MemoryMax, so the words never say the new cap took effect then.
-    if [ -n "$SLICE_KEPT" ]; then
+    # sizing-4 F1 (call 4745): the drop-in may keep its MemoryMax, so the words never say the new cap took effect then;
+    # fix round 1 (C1): a drop-in whose MemoryMax the renderer refuses is left as it stands, not re-rendered at all.
+    if [ "$SLICE_KEPT" = stands ]; then
+      echo "sizing: left the session slice's drop-in as it stands (the warning above says why); fix or remove it, or pin the key, then run '$NAME_CCRC sizing apply' again"
+    elif [ -n "$SLICE_KEPT" ]; then
       echo "sizing: re-rendered the session slice's drop-in, which keeps MemoryMax=$SLICE_KEPT (the warning above says why); a later update or '$NAME_CCRC sizing apply' moves it"
     else echo "sizing: re-rendered the session slice's drop-in"; fi
   fi
@@ -190,6 +193,7 @@ cmd_sizing_apply() {
   SZ_RENDERED=1
   local took="the session slice took its limits at the reload"
   [ -z "$SLICE_KEPT" ] || took="the session slice kept MemoryMax=$SLICE_KEPT at the reload and took its other limit"
+  [ "$SLICE_KEPT" != stands ] || took="the session slice kept the limits its drop-in had"
   echo "sizing: nothing was restarted: $took; pane scopes take theirs at the cap timer's next pass, for scopes it has not capped yet; the test runs at their next run; the counts at their next read"
 }
 
