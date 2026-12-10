@@ -99,7 +99,9 @@ export const NEXT_STEP_TAP_REFUSAL_TEXT: Readonly<Record<NextStepTapRefusal, str
   'no-owner': 'That request has ended or no programme owns it, so nothing was sent.',
   'no-coordinator': "That request's programme has no coordinator right now, so nothing was sent.",
 };
-export const RENEW_NOW_RECORDED_TEXT = 'Renew now recorded: the session renews once its turn ends.';
+/** The door's answer for a recorded press (wave 357, fix I: "once its turn ends" read as a claim that an idle session was
+ *  mid-turn). Renew now is a hard renewal, which skips `checkpointed`, so it asks no handover note. */
+export const RENEW_NOW_RECORDED_TEXT = 'Renew now recorded: the renewal starts once the session is drained.';
 /** The door's answer for a press while the `continuity` row is shadow (review 2312 F1, F5): recorded, and nothing renews. */
 export const RENEW_NOW_SHADOW_TEXT = 'Renew now recorded in shadow: no renewal happens while continuity is in shadow.';
 /** A failed Renew now in words: the door's own sentence, else the PWA's generic failure text. */

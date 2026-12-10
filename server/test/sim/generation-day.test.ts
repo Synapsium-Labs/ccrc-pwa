@@ -113,14 +113,15 @@ describe('the generation day\'s invariants go red on a hand-made sequence', () =
     expect(byName('G4').check(step(null, 30_000))).toBeNull();
   });
   it('CONTROL: G6 bounds each transient state at its deadline plus one lane period, and a landed renewal at the budget plus one period per state; a crash or a freeze waives both (review 1912, F10)', () => {
-    // Every state at its bound: checkpointed 60+30, clearing 90+30, carded 45+30, probing 165+30, 480 s in all.
+    // Every state at its bound: checkpointed 180+30 (wave 357, fix G; 60 before), clearing 90+30, carded 45+30, probing
+    // 165+30, 600 s in all.
     const run = (end: number, waive?: TRow): SequenceLine[] => timed([['gen', 'o#1', 'checkpointed', 'lane', 0],
       ...(waive === undefined ? [] : [waive]),
-      ['gen', 'o#1', 'clearing', 'lane', 90_000], ['start', 'o', 'applied', 'host', 210_000], ['gen', 'o#1', 'ended', 'lane', 210_000],
-      ['gen', 'o#2', 'carded', 'mint', 210_000], ['gen', 'o#2', 'probing', 'lane', 285_000], ['gen', 'o#2', 'active', 'lane', end]]);
-    expect(byName('G6').check(run(480_000))).toBeNull();
-    expect(byName('G6').check(run(480_001))?.invariant).toBe('G6');
-    expect(byName('G6').check(run(480_001, ['server', 'crash', 'down', 'sim', 1_000]))?.invariant).toBe('G6');   // o#2 entered after it
+      ['gen', 'o#1', 'clearing', 'lane', 210_000], ['start', 'o', 'applied', 'host', 330_000], ['gen', 'o#1', 'ended', 'lane', 330_000],
+      ['gen', 'o#2', 'carded', 'mint', 330_000], ['gen', 'o#2', 'probing', 'lane', 405_000], ['gen', 'o#2', 'active', 'lane', end]]);
+    expect(byName('G6').check(run(600_000))).toBeNull();
+    expect(byName('G6').check(run(600_001))?.invariant).toBe('G6');
+    expect(byName('G6').check(run(600_001, ['server', 'crash', 'down', 'sim', 1_000]))?.invariant).toBe('G6');   // o#2 entered after it
     const late = (waive?: TRow): SequenceLine[] => timed([['gen', 'o#1', 'draining', 'lane', 0], ...(waive === undefined ? [] : [waive]),
       ['gen', 'o#1', 'active', 'lane', 150_001]]);
     expect(byName('G6').check(late())?.invariant).toBe('G6');
@@ -129,6 +130,31 @@ describe('the generation day\'s invariants go red on a hand-made sequence', () =
     // A back() to active of the same generation is not a landed renewal.
     expect(byName('G6').check(timed([['gen', 'o#1', 'checkpointed', 'lane', 0], ['gen', 'o#1', 'clearing', 'lane', 60_000],
       ['gen', 'o#1', 'active', 'lane', 100_000]]))).toBeNull();
+  });
+  it('CONTROL: G6 widens a state\'s bound by the act-held span past its deadline, measured from the acts\' own lines, and no further than the longest hang (wave 357, calls 4573 and 4620)', () => {
+    // carded: 45 s and one lane period, 75 s; the host's longest hang is 40 s.
+    const carded = (end: number, ...acts: Array<[from: number, to: number]>): SequenceLine[] => timed([
+      ['gen', 'o#2', 'carded', 'mint', 0],
+      ...acts.flatMap(([from, to]): TRow[] => [['acts', 'server', 'start', 'lane', from], ['acts', 'server', 'end', 'lane', to]]),
+      ['gen', 'o#2', 'degraded', 'lane', end]].sort((a, b) => (a[4] as number) - (b[4] as number)) as TRow[]);
+    // The control the ruling keeps red: a beat skipped with no act running.
+    expect(byName('G6').check(carded(90_000))?.invariant).toBe('G6');
+    // An act that ended before the deadline holds nothing past it.
+    expect(byName('G6').check(carded(90_000, [10_000, 44_000]))?.invariant).toBe('G6');
+    // The seed-114 shape: acts from 30 s to 70 s hold the beat after the deadline; only their 25 s past the 45 s deadline
+    // counts (call 4620), so the state's bound is 75 s and 25 s.
+    expect(byName('G6').check(carded(90_000, [30_000, 70_000]))).toBeNull();
+    expect(byName('G6').check(carded(100_000, [30_000, 70_000]))).toBeNull();
+    expect(byName('G6').check(carded(100_001, [30_000, 70_000]))?.invariant).toBe('G6');
+    // Two spans past the deadline add their capped credits, as ruled: 25 s and 40 s widen 75 s to 140 s.
+    expect(byName('G6').check(carded(140_000, [30_000, 70_000], [71_000, 111_000]))).toBeNull();
+    expect(byName('G6').check(carded(140_001, [30_000, 70_000], [71_000, 111_000]))?.invariant).toBe('G6');
+    // The other control the ruling keeps red: a span longer than the longest hang widens the bound by that hang only.
+    expect(byName('G6').check(carded(115_000, [30_000, 130_000]))).toBeNull();
+    expect(byName('G6').check(carded(160_000, [30_000, 130_000]))?.invariant).toBe('G6');
+    // An act still running when the state ends counts up to that end; a crash drops it with everything else (waived).
+    expect(byName('G6').check(timed([['gen', 'o#2', 'carded', 'mint', 0], ['acts', 'server', 'start', 'lane', 30_000],
+      ['gen', 'o#2', 'degraded', 'lane', 90_000]]))).toBeNull();
   });
   it('CONTROL: G7 is red on a soft renewal from degraded, and on one inside the hold-off (review 1912, F9)', () => {
     const soft = (age: number, from = 'active'): Row => ['soft-renewal', 'o', `obs=1;age=${age};n=1;from=${from}`, 'lane'];
@@ -156,10 +182,11 @@ describe('the generation day\'s invariants go red on a hand-made sequence', () =
   it('CONTROL: G10 is red on a renewal that never ends, on an unproven generation back in active, and on a back to active that is never given a hold-off', () => {
     const began = (proven: number): Row => ['renewal', 'c#1', `began;proven=${proven};from=active`, 'lane'];
     const live: Row = ['arm', 'continuity', 'live', 'sim'];
-    // A renewal in clearing for longer than the budget plus one period per state, with the day running on.
+    // A renewal in clearing for longer than the budget plus one period per state (480 + 4 × 30 s since wave 357's checkpointed
+    // of 180; 360 + 120 before), with the day running on.
     expect(byName('G10').check(timed([[...live, 0] as TRow, ['gen', 'c#1', 'draining', 'lane', 0], [...began(1), 0] as TRow, ['gen', 'c#1', 'clearing', 'lane', 1_000],
-      ['sim', 'generation-day', 'end', 'sim', 1_000 + 480_001]]))?.invariant).toBe('G10');
-    expect(byName('G10').check(timed([[...live, 0] as TRow, [...began(1), 0], ['gen', 'c#1', 'clearing', 'lane', 1_000], ['sim', 'generation-day', 'end', 'sim', 1_000 + 480_000]]))).toBeNull();
+      ['sim', 'generation-day', 'end', 'sim', 1_000 + 600_001]]))?.invariant).toBe('G10');
+    expect(byName('G10').check(timed([[...live, 0] as TRow, [...began(1), 0], ['gen', 'c#1', 'clearing', 'lane', 1_000], ['sim', 'generation-day', 'end', 'sim', 1_000 + 600_000]]))).toBeNull();
     // A crash waives the time bound.
     expect(byName('G10').check(timed([[...live, 0] as TRow, [...began(1), 0], ['gen', 'c#1', 'clearing', 'lane', 1_000], ['server', 'crash', 'down', 'sim', 2_000],
       ['sim', 'generation-day', 'end', 'sim', 900_000]]))).toBeNull();

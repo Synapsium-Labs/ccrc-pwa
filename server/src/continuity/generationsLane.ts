@@ -102,7 +102,7 @@ import {
   START_SKIPS, firstMintOf, judgedForDue, planStartBatch, startVerdict, waveBoundaryOf, type HoldClock, type StartFacts, type StartSkip,
   type StartVerdict,
 } from './generationStart.js';
-import { renewalDue, type Reading, type RenewalInputs } from './renewalDue.js';
+import { renewalDue, renewalRowVerdict, type Reading, type RenewalInputs } from './renewalDue.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import type { GenAction, GenStep } from './generationMachine.js';
 import { softRenewalMay, type SoftInputs, type SoftReading } from './softRenewal.js';
@@ -525,6 +525,9 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
         for (const id of plan.heldForRead) heldNow.add(id);
         const advance = plan.advanceTo === null ? null : { lane: GENERATIONS_LANE, from: cursor.lastStartId, to: plan.advanceTo };
         let cursorDone = false;
+        // Each session's first prompt, for its newest start this batch minted only (wave 357, fix B): a later mint of the same
+        // session ends the generation an earlier one minted at once, so only the last is planned, after the batch.
+        const firstPrompts = new Map<string, PlannedAct>();
         for (const [i, { start: s, newest }] of plan.judged.entries()) {
           const last = i === plan.judged.length - 1;
           const liveGen = gens.rows.find((g) => g.identity === identityFor(s.sessionId)) ?? null;
@@ -542,7 +545,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
             // first-prompt-by-deliver), whoever started it. Wave 356: a start nobody renewed (a swap's resume) had only the
             // re-nudge at `carded`'s nudge point, a lane period before the deadline, and degraded with its read half done.
             if (live) {
-              planned.push({ target: { genId: w.id, identity: s.sessionId, sessionId: s.sessionId, role: verdict.role, n: w.n,
+              firstPrompts.set(s.sessionId, { target: { genId: w.id, identity: s.sessionId, sessionId: s.sessionId, role: verdict.role, n: w.n,
                 startId: s.id, cls: null, episode: now }, act: { kind: 'first-prompt' } });
             }
           } else if (w.kind === 'superseded') superseded += 1;
@@ -551,6 +554,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
           if (!again.ok) { fail('generations', again.detail, 'the batch stopped after a mint and the cursor stays'); stopped = true; break; }
           gens = again;
         }
+        planned.push(...firstPrompts.values());
         // The cursor moves past what was judged only when every start in it was judged; a mint that could not be written
         // leaves it, so the next pass judges the batch again (a start already minted answers superseded).
         if (!stopped && !cursorDone && advance !== null) coord.advanceCursor(advance);
@@ -711,6 +715,10 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   const lastReq = reqs !== null && reqs.ok ? reqs.rows.at(-1) : undefined;
   const reqAdvance = reqCursor.ok && lastReq !== undefined ? { lane: RENEW_REQUESTS_CURSOR, from: reqCursor.lastStartId, to: lastReq.id } : null;
   const readers = gens.rows.filter((g) => judgedForDue(g) && requested.has(g.sessionId));
+  // Wave 357, fix A's report: the judged generations whose start reads resumed while their model class cannot be read (a
+  // first generation has no predecessor's model), and how many of them stand past `resumed-long`'s threshold.
+  let resumedClassUnread = 0;
+  let resumedClassUnreadPast = 0;
   for (const g of gens.rows) {
     if (!judgedForDue(g)) continue;
     const wave: Reading<boolean> = g.role !== 'coordinator' ? { kind: 'unmeasured', why: 'not a coordinator' } : (() => {
@@ -718,8 +726,13 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       return runs.ok ? { kind: 'measured', value: waveBoundaryOf(runs.runs) } : { kind: 'unmeasured', why: runs.detail };
     })();
     const renewNow = renewNowStands(requested.has(g.sessionId), g.dueWhy, live);
-    const d = D.renewalDue(renewalInputsOf(g, input.readings.get(g.id), wave, now, probeFailed.get(g.id) ?? later('probes unread this pass'),
-      input.orgOf, renewNow));
+    const inputs = renewalInputsOf(g, input.readings.get(g.id), wave, now, probeFailed.get(g.id) ?? later('probes unread this pass'),
+      input.orgOf, renewNow);
+    if (inputs.startResumed.kind === 'measured' && inputs.startResumed.value && inputs.startOtherClass.kind === 'unmeasured') {
+      resumedClassUnread += 1;
+      if (renewalRowVerdict(inputs, 'resumed-long') === true) resumedClassUnreadPast += 1;
+    }
+    const d = D.renewalDue(inputs);
     if (d.due) due += 1;
     if (d.blind.length > 0) blind += 1;
     coord.setGenerationDue(g.id, genExpectOf(g), d.due
@@ -727,6 +740,10 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       g === readers.at(-1) ? reqAdvance : null);
   }
   if (reqAdvance !== null && readers.length === 0) coord.advanceCursor(reqAdvance);
+  if (resumedClassUnread > 0) {
+    deps.log(`ccrc-server: generations: resumed-long: ${resumedClassUnread} judged generation(s) read resumed with the model class unread, `
+      + `${resumedClassUnreadPast} past the resumed-long threshold`);
+  }
 
   // ---- FOUR: the renewal walk (the header): each live generation's ordered events, then a `clearing` one's owed `renew`.
   const walk = coord.liveGenerations();
@@ -736,6 +753,8 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   // The marks as they stand after step ONE aged them, read once and only for a pass with a soft due to permit.
   let marksNow: readonly PlaceMarkReading[] | 'unmeasured' | null = null;
   const marks = (): readonly PlaceMarkReading[] | 'unmeasured' => (marksNow ??= marksOf(coord.operatorMarks()));
+  // The generations `resumed-long` newly fed this pass, which the permit bounds (`RESUMED_LONG_FEEDS_PER_PASS`, wave 357).
+  let resumedLongFed = 0;
   for (const g0 of walk.rows) {
     let g = g0;
     const eff = effectiveGeneration(g, live);
@@ -744,7 +763,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
     if ((eff.state === 'active' || eff.state === 'degraded') && g.dueClass !== null && g.dueSince !== null) {
       const roleNow = roleFor(g.sessionId);
       const permit = D.renewalPermit({
-        isCoordinator: g.role === 'coordinator', cls: g.dueClass, canRenew: input.canRenew === true, overlord,
+        isCoordinator: g.role === 'coordinator', cls: g.dueClass, why: g.dueWhy, resumedLongFed, canRenew: input.canRenew === true, overlord,
         roleChanged: g.role === 'coordinator' && !(roleNow.kind === 'role' && roleNow.role === 'coordinator'),
         holdOff: holdOffStands(softTimesOf(g)),
         soft: g.dueClass === 'soft' ? D.softRenewalMay(softInputsOf(coord, g, r, overlord, softMode, marks(), now)) : { start: true },
@@ -774,6 +793,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       const step = D.generationStep(genViewOf(g, live), e);
       if (!step.changed) continue;
       if (!stepper.stepGeneration(g.id, genExpectOf(g), step.next, live, now).changed) break;
+      if (e.kind === 'due' && g.dueWhy === 'resumed-long') resumedLongFed += 1;
       const again = coord.liveGenerations();
       const next = again.ok ? again.rows.find((x) => x.id === g.id) : undefined;
       // Feeding a soft due spends one of the soft budget's renewals, stamped on the accumulator (ruling R4): live only, since
@@ -1021,10 +1041,15 @@ export function renewalInputsOf(g: GenRow, r: GenReadings | undefined, wave: Rea
     if (r.turn.state === 'working') return { kind: 'measured', value: 0 };
     return r.turn.stopAt === null ? later('turn marker has no stop') : { kind: 'measured', value: Math.max(0, nowMs - r.turn.stopAt) };
   })();
-  const startResumed = ((): RenewalInputs['startResumed'] => {
-    if (!g.resumed) return { kind: 'measured', value: { resumed: false, otherClass: false } };
-    if (g.model === null || g.prevModel === null) return later('model unknown');
-    return { kind: 'measured', value: { resumed: true, otherClass: familyClassOf(g.model) !== familyClassOf(g.prevModel) } };
+  // The start report's two facts, each its own reading (wave 357, fix A): whether the start resumed, which every minted row
+  // carries from its start report, and the class relation, which needs both models. A first generation has no predecessor,
+  // so its class relation is unmeasured; that blinds `resumed-other-class` alone, never `resumed-long` or the gauge.
+  const startResumed: Reading<boolean> = { kind: 'measured', value: g.resumed };
+  const startOtherClass = ((): Reading<boolean> => {
+    if (!g.resumed) return { kind: 'measured', value: false };
+    if (g.model === null) return later('model unknown');
+    if (g.prevModel === null) return later('previous model unknown');
+    return { kind: 'measured', value: familyClassOf(g.model) !== familyClassOf(g.prevModel) };
   })();
   // Table 3 of the account organization plan: the relation of this generation's account to the previous one's. An unknown
   // relation is unmeasured, never "same" (slug unknown-org-is-no-preference), and blinds `resumed-other-org` alone.
@@ -1038,7 +1063,7 @@ export function renewalInputsOf(g: GenRow, r: GenReadings | undefined, wave: Rea
   return {
     role: g.role, contextTokens: usage('ctxTokens'), windowTokens: usage('ctxWindow'), fittedCeilingTokens: W1, turns: W1,
     compactions, idleMs, backstopDue: W1, installBehind: r === undefined ? unread : r.behind,
-    probeFailedUnfixed, modelDrift: W1, startResumed, startOtherOrg, entryRetired: W1, termRaised: W1, accountOutsideSet: W1,
+    probeFailedUnfixed, modelDrift: W1, startResumed, startOtherClass, startOtherOrg, entryRetired: W1, termRaised: W1, accountOutsideSet: W1,
     classUnservable: W1, accountLoadMove: W1, compactionRefused: later('compaction'), classChanged: W1, evaluationDue: W1,
     notLocal: W1, waveBoundary: wave, renewNow,
     ...definedOf(r?.w1),
@@ -1160,6 +1185,10 @@ export interface GatherPorts {
   /** The registry row's hibernated marker time (wave 356 fix round 1, F1). Absent: the marker is not read, which holds as
    *  unmeasured. */
   hibernatedAt?(id: string): Promise<Reading<number | null>>;
+  /** The same marker from the session's one registry row read again, now (wave 357, fix C): asked after the process start, and
+   *  only near the clearing deadline (`nearClearingDeadline`), so a marker ccd wrote after the tick's listing is seen. Absent:
+   *  the listing's read stands. */
+  hibernatedAtAgain?(id: string): Promise<Reading<number | null>>;
   release(): Promise<ReleaseRead>;
   /** The hold table's drain for a session (`drainVerdict` over its row and live reads). Absent: no drain is read, which
    *  holds as unmeasured. */
@@ -1175,16 +1204,25 @@ export type CompactionsMemo = Map<string, { stamp: string; read: CompactionsRead
 /** A generation the gather reads: one judged for due, one whose walk drains (either column), or one clearing, whose deadline
  *  re-measures its process (wave 356). */
 const gathered = (g: GenRow): boolean => judgedForDue(g) || g.state === 'draining' || g.shadowState === 'draining'
-  || g.state === 'clearing' || g.shadowState === 'clearing';
-/** A generation whose drain is read: one draining, or one at rest whose soft trigger waits on the hold table. */
-const drainRead = (g: GenRow): boolean => g.state === 'draining' || g.shadowState === 'draining' || (judgedForDue(g) && g.dueClass === 'soft');
+  || g.state === 'checkpointed' || g.shadowState === 'checkpointed' || g.state === 'clearing' || g.shadowState === 'clearing';
+/** A generation whose drain is read: one draining or checkpointed, or one at rest whose soft trigger waits on the hold table. */
+// `checkpointed` too (wave 357, fix H): the feed takes the handover note only once the session is drained again.
+const drainRead = (g: GenRow): boolean => g.state === 'draining' || g.shadowState === 'draining' || g.state === 'checkpointed'
+  || g.shadowState === 'checkpointed' || (judgedForDue(g) && g.dueClass === 'soft');
+
+/** Is this generation's `clearing` deadline (either column's) at most one lane period away, or past (wave 357, fix C)? The
+ *  pass that judges the deadline runs after the gather, so the margin keeps a deadline that passes during the gather inside. */
+export function nearClearingDeadline(g: GenRow, now: number): boolean {
+  const near = (deadline: number | null): boolean => deadline !== null && now + RENEWAL_LANE_PERIOD_MS >= deadline;
+  return (g.state === 'clearing' && near(g.deadlineAt)) || (g.shadowState === 'clearing' && near(g.shadowDeadlineAt));
+}
 
 /** The fleet reads for every live generation the pass will judge (`judgedForDue`) or drain. The
  *  compactions are re-read only when the PreCompact events file changed (every compaction writes it, the pre line or the
  *  rotation; review 1927 N2) or the journal did (a settled compaction's `post` line, review 2103 F2), and every time when
  *  the events file is absent (an older hook) or either stamp could not be read. An absent journal is part of the key. */
 export async function gatherGenerationReadings(coord: Pick<GenerationsCoord, 'liveGenerations'>,
-  ports: GatherPorts, memo: CompactionsMemo): Promise<Map<number, GenReadings>> {
+  ports: GatherPorts, memo: CompactionsMemo, now?: number): Promise<Map<number, GenReadings>> {
   const out = new Map<number, GenReadings>();
   const gens = coord.liveGenerations();
   if (!gens.ok) return out;
@@ -1211,7 +1249,12 @@ export async function gatherGenerationReadings(coord: Pick<GenerationsCoord, 'li
     const behind: Reading<boolean> = release.kind === 'none' ? { kind: 'measured', value: false }
       : release.kind === 'unreadable' ? later('install record unreadable')
       : started === null ? later('process start unmeasured') : { kind: 'measured', value: startedBeforeRelease(started, release.at) };
-    const asleep: Reading<number | null> = ports.hibernatedAt === undefined ? later('hibernated marker not read') : await ports.hibernatedAt(id);
+    // Wave 357, fix C: ccd writes the hibernated marker before it stops the unit, so a marker written after the tick's listing
+    // and before the process read above reads "no marker" beside the old process. Near the clearing deadline the row is read
+    // again, after the process start, and the deadline is judged from that second read.
+    const again = now !== undefined && ports.hibernatedAtAgain !== undefined && nearClearingDeadline(g, now);
+    const asleep: Reading<number | null> = again ? await ports.hibernatedAtAgain!(id)
+      : ports.hibernatedAt === undefined ? later('hibernated marker not read') : await ports.hibernatedAt(id);
     const drain = ports.drainOf !== undefined && drainRead(g) ? await ports.drainOf(id) : undefined;
     const base: GenReadings = drain === undefined ? { usage, compactions, turn, behind, processStartedAt: started, hibernatedAt: asleep }
       : { usage, compactions, turn, behind, processStartedAt: started, hibernatedAt: asleep, drain };

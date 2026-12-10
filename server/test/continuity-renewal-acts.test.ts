@@ -517,6 +517,211 @@ describe('the renewal act, live (Task 4)', () => {
     expect(cp).toEqual([{ generationId: g.id }]);
   });
 
+  it('wave 357, fix F: a walk that failed after its note was stored does not wedge the next walk: its note replaces the old one', async () => {
+    const f = await atRest();
+    const NOTE = { threads: [], cautions: [], tone: 'calm' };
+    const g = f.gen();
+    const soft = (): void => { f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall()); };
+    // The first walk: checkpointed, the note stored (fresh), the walk moves on, and the renew is refused: back to active.
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
+    soft();
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(5_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { ...NOTE, tone: 'first' }, dropped: 0, at: f.t.ports.clock.wall(), since: f.gen().enteredAt }))
+      .toMatchObject({ ok: true, fresh: true });
+    // One cycle: the note feeds `handover`, the walk clears, and its renew is refused in the same cycle's acts.
+    await f.cycle(() => hardCap());
+    expect(f.gen()).toMatchObject({ n: 1, state: 'active' });
+    expect(f.host.renews).toHaveLength(1);
+    // The hold-off runs out; the second walk reaches checkpointed and its session writes its note again.
+    f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(g.id);
+    f.t.advance(PERIOD);
+    soft();
+    await f.cycle(() => hardCap());
+    const second = f.gen();
+    expect(second.state).toBe('checkpointed');
+    f.t.advance(5_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { ...NOTE, tone: 'second' }, dropped: 0, at: f.t.ports.clock.wall(), since: second.enteredAt }))
+      .toMatchObject({ ok: true, fresh: true });
+    // A resend within the same walk keeps the first note of this walk.
+    expect(f.s.putHandover({ generationId: g.id, note: { ...NOTE, tone: 'third' }, dropped: 0, at: f.t.ports.clock.wall() + 1, since: second.enteredAt }))
+      .toMatchObject({ ok: true, fresh: false });
+    const held = f.s.handoverOf(g.id);
+    expect(held.ok && held.handover?.note.tone).toBe('second');
+    // The next pass feeds `handover`: the walk leaves checkpointed at the note, not at its deadline, and renews.
+    f.host.answers = [];
+    f.t.advance(1_000);
+    const r = f.pass(() => hardCap());
+    expect(f.gen().state).toBe('clearing');
+    await f.act(r.planned);
+    expect(f.host.renews).toHaveLength(2);
+    // The checkpoint the renew sealed carries this walk's note.
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
+    expect(cp?.handover ?? '').toContain('second');
+  });
+
+  it('wave 357, fix H: a note written mid-turn waits for the turn to end; the renew is not sent into the turn the ask started', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    // ccd's roll refuses a working session (`session-busy`, exit 3): the host answers so while the drain reads held.
+    f.host.answers = [{ kind: 'refused', reason: 'busy' }];
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    // The handover ask wakes the session; it writes its note within the turn the ask started, which is still running.
+    f.t.advance(30_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'mid-turn' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    f.t.advance(1_000);
+    const working = await f.cycle(() => hardCap(HELD));
+    // Not fed while the turn runs: no renew is sent into it.
+    expect(f.gen().state).toBe('checkpointed');
+    expect(working.planned.filter((p) => p.act.kind === 'renew')).toEqual([]);
+    expect(f.host.renews).toEqual([]);
+    // The turn ends: the next pass takes the note, and the renew starts.
+    f.host.answers = [];
+    f.t.advance(PERIOD);
+    await f.cycle(() => hardCap());
+    expect(f.host.renews).toHaveLength(1);
+    expect(f.gen().n).toBe(1);
+    expect(f.gen().state).not.toBe('active');
+  });
+
+  it('wave 357 fix round 1, F8c: fix H end to end through the gather, which reads the drain itself: held, the note waits; free, it is taken', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const f = await atRest();
+    const g = f.gen();
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(30_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'gathered' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    let drain: DrainRead = HELD;
+    const gathered = () => gatherGenerationReadings(f.s, {
+      usage: async () => usage(10_000, 1_000_000), eventsStamp: async () => ({ ok: false, reason: 'absent' }) as never,
+      journalStamp: async () => ({ ok: false, reason: 'absent' }) as never, compactions: async () => ({ kind: 'absent' }) as never,
+      turnMark: async () => ({ ok: false, reason: 'absent' }) as never, release: async () => ({ kind: 'none' }) as never,
+      processStartedAt: async () => null, drainOf: async () => drain,
+    }, new Map(), f.t.ports.clock.wall());
+    f.t.advance(1_000);
+    const held = await gathered();
+    await f.cycle((x) => held.get(x.id));
+    expect(f.gen().state).toBe('checkpointed');
+    expect(f.host.renews).toEqual([]);
+    drain = FREE;
+    f.t.advance(PERIOD);
+    const free = await gathered();
+    await f.cycle((x) => free.get(x.id));
+    expect(f.host.renews).toHaveLength(1);
+  });
+
+  it('wave 357 fix round 1, F2: a note written in this walk is sealed though the session never drained and the deadline beat came late', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    const checkpointed = f.gen();
+    expect(checkpointed.state).toBe('checkpointed');
+    // The note comes 10 s into the walk; the session's turn never ends, so the note is never fed.
+    f.t.advance(10_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'late beat' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: checkpointed.enteredAt })).toMatchObject({ fresh: true });
+    f.t.advance(1_000);
+    await f.cycle(() => hardCap(HELD));
+    expect(f.gen().state).toBe('checkpointed');
+    // The deadline beat is judged 60 s late (a lane period and a held act): clearing is entered 240 s after checkpointed.
+    f.t.advance(checkpointed.enteredAt + STATE_DEADLINE_S.checkpointed * 1000 + 60_000 - f.t.ports.clock.wall());
+    await f.cycle(() => hardCap(HELD));
+    expect(f.host.renews).toHaveLength(1);
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
+    expect(cp?.handover ?? '').toContain('late beat');
+  });
+
+  it('wave 357 fix round 1, departure 4 (call 4627), the residual pinned: an earlier walk that claimed no renew call leaves no episode, so a later walk with no note seals the earlier note', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    const soft = (): void => { f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall()); };
+    // The first walk writes its note in checkpointed, then the row is switched off: the walk is disarmed and goes back to
+    // active before any renew call is claimed.
+    soft();
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(5_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'unclaimed walk' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    f.s.setLaneArm(CONTINUITY_LANE, 'shadow', f.t.ports.clock.wall());
+    f.t.advance(1_000);
+    await f.cycle(() => hardCap(HELD));
+    expect(f.gen().state).toBe('active');
+    expect(f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER)).toEqual({ ok: true, episode: null });
+    // Live again, the hold-off out: the second walk writes no note and leaves checkpointed at its deadline.
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', f.t.ports.clock.wall());
+    f.t.advance(HOLD_OFF_MS);
+    f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(g.id);
+    soft();
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(STATE_DEADLINE_S.checkpointed * 1000);
+    await f.cycle(() => hardCap());
+    expect(f.host.renews).toHaveLength(1);
+    // What the seal does today: no earlier episode, so the earlier walk's note is sealed. A stored checkpointed entry would
+    // refuse it (the follow-up departure 4 names); a change to this answer must show here.
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
+    expect(cp?.handover ?? '').toContain('unclaimed walk');
+  });
+
+  it('wave 357, fix H: the gather reads the drain of a checkpointed generation', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const f = await atRest();
+    const g = f.gen();
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    const asked: string[] = [];
+    const got = await gatherGenerationReadings(f.s, {
+      usage: async () => usage(10_000, 1_000_000), eventsStamp: async () => ({ ok: false, reason: 'absent' }) as never,
+      journalStamp: async () => ({ ok: false, reason: 'absent' }) as never, compactions: async () => ({ kind: 'absent' }) as never,
+      turnMark: async () => ({ ok: false, reason: 'absent' }) as never, release: async () => ({ kind: 'none' }) as never,
+      processStartedAt: async () => null,
+      drainOf: async (id) => { asked.push(id); return HELD; },
+    }, new Map(), f.t.ports.clock.wall());
+    expect(asked).toEqual([COORD]);
+    expect(got.get(g.id)?.drain).toEqual(HELD);
+  });
+
+  it('wave 357, fixes F and G: a later walk that writes no note seals none; the earlier walk\'s note stays outside the window', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    const soft = (): void => { f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall()); };
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
+    soft();
+    await f.cycle(() => hardCap());
+    f.t.advance(5_000);
+    expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'first walk' }, dropped: 0, at: f.t.ports.clock.wall(),
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    await f.cycle(() => hardCap());
+    expect(f.gen()).toMatchObject({ state: 'active' });
+    // The hold-off runs out (as it does in observed time: at least HOLD_OFF_MS after the failure), and the second walk waits
+    // out checkpointed's whole deadline with no note.
+    f.t.advance(HOLD_OFF_MS);
+    f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(g.id);
+    soft();
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.t.advance(STATE_DEADLINE_S.checkpointed * 1000 - 1_000);
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+    f.host.answers = [];
+    f.t.advance(1_000);
+    await f.cycle(() => hardCap());
+    expect(f.host.renews).toHaveLength(2);
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
+    expect(cp).toBeDefined();
+    expect(cp!.handover ?? '').not.toContain('first walk');
+  });
+
   it('a restarted Overlord\'s notes (keyed by its session id) reach its seal (review 2349 F2)', async () => {
     const f = await atRest();
     const g = f.gen();
@@ -820,7 +1025,9 @@ describe('the first line by role (Overlord W1 door process A2, Task 5: FIRST_PRO
     const target = (sessionId: string, role: 'overlord' | 'coordinator') =>
       ({ genId: 1, identity: sessionId, sessionId, role, n: 2, startId: 3, cls: null, episode: 0 }) as never;
     const logs: string[] = [];
-    const r = await runRenewalActs({ coord: {} as never, host, mail: () => true, now: () => 0, log: (l) => logs.push(l) }, [
+    // The first prompt re-reads its generation (wave 357, fix B): generation 1 is the live carded one here.
+    const coord = { liveGenerations: () => ({ ok: true, rows: [{ id: 1, state: 'carded' }] }) } as never;
+    const r = await runRenewalActs({ coord, host, mail: () => true, now: () => 0, log: (l) => logs.push(l) }, [
       { target: target('lane-a-overlord', 'overlord'), act: { kind: 'first-prompt' } },
       { target: target('lane-a-overlord', 'overlord'), act: { kind: 'renudge-card' } },
       { target: target(COORD, 'coordinator'), act: { kind: 'first-prompt' } },
@@ -1094,8 +1301,126 @@ describe('wave 356, cause A: every live mint has its first prompt, not only a re
   });
 });
 
+describe('wave 357, fix B: the first prompt is typed once', () => {
+  const firstPrompts = (planned: readonly PlannedAct[]): PlannedAct[] => planned.filter((p) => p.act.kind === 'first-prompt');
+
+  it('two starts of one session in one batch: one first prompt is planned, for the newer generation only', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    f.start('startup', U3);
+    const r = f.pass();
+    expect(f.gen()).toMatchObject({ n: 3, state: 'carded' });
+    expect(firstPrompts(r.planned).map((p) => p.target.n)).toEqual([3]);
+    await f.act(r.planned);
+    expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`]);
+  });
+
+  it('the act re-reads: a first prompt planned for a generation a later mint ended is not typed', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const first = f.pass();
+    expect(firstPrompts(first.planned).map((p) => p.target.n)).toEqual([2]);
+    f.t.advance(PERIOD);
+    f.start('startup', U3);
+    const second = f.pass();
+    await f.act(firstPrompts(first.planned));
+    expect(f.host.delivered).toEqual([]);
+    expect(f.logs.some((l) => l.includes('n=2') && l.includes('no longer the live carded one'))).toBe(true);
+    await f.act(second.planned);
+    expect(f.host.delivered).toEqual([`${COORD}: renewal-first-prompt`]);
+  });
+
+  it('wave 357 fix round 1, F4: a store that cannot be read is told apart from a generation that is gone: logged as the read, counted failed', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const r = f.pass();
+    // The acts' store, with its live read failing: the generation is still live, only the read failed.
+    const blind = Object.assign(Object.create(f.s) as CoordStore, { liveGenerations: () => ({ ok: false as const, detail: 'disk gone' }) });
+    const counts = await runRenewalActs({ coord: blind, host: f.host, now: () => f.t.ports.clock.wall(), log: (l) => f.logs.push(l),
+      memo: new Set(), mail: () => true }, firstPrompts(r.planned));
+    expect(f.host.delivered).toEqual([]);
+    expect(counts).toMatchObject({ failed: 1, skipped: 0 });
+    expect(f.logs.some((l) => l.includes('could not be read') && l.includes('disk gone'))).toBe(true);
+    expect(f.logs.some((l) => l.includes('no longer the live carded one'))).toBe(false);
+  });
+
+  it('the act re-reads: a generation that left carded before the act gets no first prompt', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const r = f.pass();
+    const g = f.gen();
+    expect(f.s.stepGeneration(g.id, genExpectOf(g), GEN_ACTIVE, true, f.t.ports.clock.wall()).changed).toBe(true);
+    await f.act(r.planned);
+    expect(f.host.delivered).toEqual([]);
+  });
+
+  it('the Overlord: a session the designation\'s own start already prompted is not prompted again by the mint', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const r = f.pass();
+    const asked: string[] = [];
+    const run = (prompted: boolean) => runRenewalActs({
+      coord: f.s, host: f.host, now: () => f.t.ports.clock.wall(), log: (l) => f.logs.push(l), memo: new Set(),
+      mail: () => true, designationPrompted: (id) => { asked.push(id); return prompted; },
+    }, firstPrompts(r.planned).map((p) => ({ ...p, target: { ...p.target, role: 'overlord' as const } })));
+    await run(true);
+    expect(asked).toEqual([COORD]);
+    expect(f.host.delivered).toEqual([]);
+    expect(f.logs.some((l) => l.includes('the designation\'s own start sent it'))).toBe(true);
+    // Not prompted by the designation (a swap's resume of the Overlord): the mint's first prompt is typed.
+    await run(false);
+    expect(f.host.delivered).toEqual([`${COORD}: overlord-first-prompt`]);
+  });
+
+  it('wave 357 fix round 1, F3: the door\'s prompt covers the generation its start minted, never the renewal that ends it inside the window', async () => {
+    const { recordFirstPrompts } = await import('../src/coord/overlordStartSteps.js');
+    const f = await atRest();
+    const rec = recordFirstPrompts({ deliver: async () => ({ kind: 'sent' }) }, () => f.t.ports.clock.wall());
+    const run = (planned: readonly PlannedAct[]) => runRenewalActs({
+      coord: f.s, host: f.host, now: () => f.t.ports.clock.wall(), log: (l) => f.logs.push(l), memo: new Set(),
+      mail: () => true, designationPrompted: rec.prompted,
+    }, firstPrompts(planned).map((p) => ({ ...p, target: { ...p.target, role: 'overlord' as const } })));
+    // A door's Restart: its start mints the next generation, and the door types the first prompt itself.
+    f.start('startup', U2);
+    expect(await rec.host.deliver(COORD, 'overlord-first-prompt')).toEqual({ kind: 'sent' });
+    const doorMint = f.pass();
+    await run(doorMint.planned);
+    expect(f.host.delivered).toEqual([]);
+    // The door's generation falls due by resumed-long at once and renews 60 s later, inside the door's window: the renewal's
+    // fresh conversation is a generation the door never prompted, so its first prompt is typed.
+    f.t.advance(60_000);
+    f.start('startup', U3);
+    const renewalMint = f.pass();
+    expect(firstPrompts(renewalMint.planned).map((p) => p.target.n)).toEqual([3]);
+    await run(renewalMint.planned);
+    expect(f.host.delivered).toEqual([`${COORD}: overlord-first-prompt`]);
+  });
+
+  it('the designation\'s record: a sent Overlord first prompt is remembered for the pending window, a refused one is not', async () => {
+    const { recordFirstPrompts, PENDING_DEADLINE_MS } = await import('../src/coord/overlordStartSteps.js');
+    let now = 1_000;
+    let answer: DeliverResult = { kind: 'sent' };
+    const typed: string[] = [];
+    const rec = recordFirstPrompts({ deliver: async (id, p) => { typed.push(`${id}: ${p}`); return answer; } }, () => now);
+    expect(rec.prompted('body-a', 1)).toBe(false);
+    expect(await rec.host.deliver('body-a', 'overlord-first-prompt')).toEqual({ kind: 'sent' });
+    expect(typed).toEqual(['body-a: overlord-first-prompt']);
+    expect(rec.prompted('body-a', 1)).toBe(true);
+    expect(rec.prompted('body-b', 1)).toBe(false);
+    // Bound to the first generation that asked (fix round 1, F3): another generation of the session is not covered.
+    expect(rec.prompted('body-a', 2)).toBe(false);
+    now += PENDING_DEADLINE_MS;
+    expect(rec.prompted('body-a', 1)).toBe(true);
+    now += 1;
+    expect(rec.prompted('body-a', 1)).toBe(false);
+    answer = { kind: 'refused', reason: 'a dialog' };
+    await rec.host.deliver('body-b', 'overlord-first-prompt');
+    expect(rec.prompted('body-b', 1)).toBe(false);
+  });
+});
+
 describe('wave 356, cause B: a lost answer re-measured at the clearing deadline (1046)', () => {
-  /** The recorded order: a soft renewal, its handover not fresh (checkpointed's full 60 s), then every try's answer lost. */
+  /** The recorded order: a soft renewal, its handover not fresh (checkpointed's full deadline), then every try's answer lost. */
   async function softClearingLost(): Promise<{ f: Fx; episode: number }> {
     const f = await atRest();
     const g = f.gen();
@@ -1181,6 +1506,54 @@ describe('wave 356, cause B: a lost answer re-measured at the clearing deadline 
     f.t.advance(g.deadlineAt! - f.t.ports.clock.wall());
     await f.cycle(() => withProcess(g.enteredAt - 3_600_000));
     expect(f.gen()).toMatchObject({ state: 'active', proven: true });
+  });
+
+  /** The gather's ports for the hard-cap coordinator in `clearing`, its process started an hour before the episode; `listed` is
+   *  the marker as the tick's one listing read it, `again` the one row read after the process start, `order` what was asked. */
+  const clearingPorts = (episode: number, listed: GenReadings['hibernatedAt'], again: GenReadings['hibernatedAt'], order: string[]) => ({
+    usage: async () => usage(260_000, 1_000_000), eventsStamp: async () => ({ ok: false, reason: 'absent' }) as never,
+    journalStamp: async () => ({ ok: false, reason: 'absent' }) as never, compactions: async () => ({ kind: 'absent' }) as never,
+    turnMark: async () => ({ ok: false, reason: 'absent' }) as never, release: async () => ({ kind: 'none' }) as never, drainOf: async () => HELD,
+    processStartedAt: async () => { order.push('process'); return episode - 3_600_000; },
+    hibernatedAt: async () => { order.push('listing'); return listed!; },
+    hibernatedAtAgain: async () => { order.push('again'); return again!; },
+  });
+
+  it('wave 357, fix C: a marker ccd writes between the listing and the process read is seen at the clearing deadline: degraded, not kept', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const { f, episode } = await softClearingLost();
+    const g = f.gen();
+    f.t.advance(g.deadlineAt! - f.t.ports.clock.wall());
+    const order: string[] = [];
+    // The tick's listing was made before ccd wrote the marker; the row read after the process start finds it, from the episode.
+    const ports = clearingPorts(episode, { kind: 'measured', value: null }, { kind: 'measured', value: episode + 10_000 }, order);
+    const got = await gatherGenerationReadings(f.s, ports, new Map(), f.t.ports.clock.wall());
+    expect(order.indexOf('again')).toBeGreaterThan(order.indexOf('process'));
+    expect(got.get(g.id)?.hibernatedAt).toEqual({ kind: 'measured', value: episode + 10_000 });
+    await f.cycle((x) => got.get(x.id));
+    expect(f.gen()).toMatchObject({ n: 1, state: 'degraded', proven: false });
+    expect(f.s.db.prepare(ITEMS_OF(1)).all()).toEqual([{ id: expect.any(Number), state: 'open' }]);
+  });
+
+  it('wave 357, fix C, control: the second read finds no marker either: the kept process is back to active', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const { f, episode } = await softClearingLost();
+    const g = f.gen();
+    f.t.advance(g.deadlineAt! - f.t.ports.clock.wall());
+    const got = await gatherGenerationReadings(f.s, clearingPorts(episode, { kind: 'measured', value: null }, { kind: 'measured', value: null }, []),
+      new Map(), f.t.ports.clock.wall());
+    await f.cycle((x) => got.get(x.id));
+    expect(f.gen()).toMatchObject({ n: 1, state: 'active', proven: true });
+  });
+
+  it('wave 357, fix C: the row is read again only near the clearing deadline, never earlier in the episode', async () => {
+    const { gatherGenerationReadings } = await import('../src/continuity/generationsLane.js');
+    const { f, episode } = await softClearingLost();
+    const order: string[] = [];
+    const got = await gatherGenerationReadings(f.s, clearingPorts(episode, { kind: 'measured', value: null }, { kind: 'measured', value: 1 }, order),
+      new Map(), f.t.ports.clock.wall());
+    expect(order).toEqual(['process', 'listing']);
+    expect(got.get(f.gen().id)?.hibernatedAt).toEqual({ kind: 'measured', value: null });
   });
 
   it('the gather reads the process start and the hibernated marker of a clearing generation', async () => {
