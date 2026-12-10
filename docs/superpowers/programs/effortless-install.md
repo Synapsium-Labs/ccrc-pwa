@@ -12,8 +12,10 @@ Deviation block: ten numbers of the deviation series, 9446 to 9455, issued by th
 programme's plans (written here without their prefix, because this ledger defines none of them). A plan defines a
 number from this block when it records a deviation; a wave that needs more asks the coordinator, never the allocator.
 A second block, 9467 to 9476, was issued on 2026-12-06 for waves 3, 5, 6, 8, 10 and 11. Waves 8 and 11 may define 9470
-and 9472, which are still free; wave 6 defines 9469 and 9473, and the wave 3 follow-up defines 9476. A wave that needs
-another number asks the coordinator.
+and 9472, which are still free; wave 6 defines 9469 and 9473, and the wave 3 follow-up defines 9476. A third block,
+9529 to 9532, was issued on 2026-12-09 once the second had no number left for wave 12: wave 12 defines 9529 (ask 1080,
+call 4713), and 9530 to 9532 are free for the follow-up `bundles-3` and later waves. A wave that needs another number
+asks the coordinator.
 
 ## Goals and definition of done
 
@@ -39,16 +41,16 @@ Definition of done (spec §5, copied verbatim in meaning):
 |---|---|---|---|---|
 | 1 | Implementation plan: split the spec into build waves, with interfaces, files and tests per wave; no code (run 5110, ticket `plan-1`) | #4409 | done: merged 2026-12-06 at 501a2078f7 after three review rounds (runs 5115, 5118, 5119) and two fix rounds | plan |
 | 2 | The sizing decider, `sized.env`, the `sized` layer, the pane-scope keys, doctor's view (run 5120, ticket `sizing-1`) | #4430 | done: merged 2026-12-06 at 3da719edab | sizing |
-| 3 | `overlord sizing` and `sizing apply`; installed boxes unchanged until apply (ticket `sizing-2`) | #4468, #4529 | done: merged 2026-12-07 at c242965dd0; follow-up `guards-fix-1` (run 5327: the session hook and the guard corpus learn the two operator-only verbs this programme added) merged 2026-12-09 at 0da16ca9ba (head 8bc92a7cd3) after review runs 5564, 5574 and 5587; its carry is follow-up `guards-fix-2` (below) | sizing |
+| 3 | `overlord sizing` and `sizing apply`; installed boxes unchanged until apply (ticket `sizing-2`) | #4468, #4529 | done: merged 2026-12-07 at c242965dd0; follow-up `guards-fix-1` (run 5327: the session hook and the guard corpus learn the two operator-only verbs this programme added) merged 2026-12-09 at 0da16ca9ba (head 8bc92a7cd3) after review runs 5564, 5574 and 5587; its carry, follow-up `guards-fix-2` (run 5621, #4657), merged 2026-12-09 at 1cd7979a6c (head cf3c04e1d9) after review run 5633, whose minor points ride follow-up `bundles-3` (below) | sizing |
 | 4 | The release builds, checksums and attests the three bundles; the Node pin (run 5121, ticket `bundles-1`) | #4424 | done: merged 2026-12-06 at b0be3c89df | bundles |
 | 5 | The private Node: fetcher, resolver, shim, every call site, `update --private-node` (ticket `bootstrap-3`) | #4469 | done: merged 2026-12-07 at 97f1deb57d | bootstrap |
-| 6 | The updater picks its own bundle; the code-map venv off the install path (ticket `bundles-2`) | #4522 | in review round 3, the last (run 5596, at 423a73fc37), after review runs 5563 and 5580 and two fix rounds (run 5320); ticket `defaults-1` rides it | bundles |
+| 6 | The updater picks its own bundle; the code-map venv off the install path (ticket `bundles-2`) | #4522 | done: merged 2026-12-09 at dc0acc8d64 (head 423a73fc37) after review runs 5563, 5580 and 5596 and two fix rounds (run 5320), and four merge-queue ejections on unrelated timing bounds; ticket `defaults-1` rode it; review 5596's minor points ride follow-up `bundles-3` (below) | bundles |
 | 7 | The pipe-safe bootstrap, the survey, the one plan, the one consent, `--yes`; the bash 3.2 scan (run 5122, ticket `bootstrap-1`) | #4426 | done: merged 2026-12-06 at 83dc5c50fc | bootstrap |
 | 8 | Packages, linger, profile line, Node and bundle fetch, Claude Code, the hand-off and the final doctor (ticket `bootstrap-2`) | | planned, after 5, 6, 7, 9 and 10 | bootstrap |
 | 9 | `overlord setup`: Claude, GitHub, git identity, the first project, the first session, the address (run 5123, ticket `finish-1`) | #4429 | done: merged 2026-12-06 at 92eb934af1 | finish |
 | 10 | The first-run screen and its server read; doctor's first-session WARNs and linger (ticket `finish-2`) | #4473 | done: merged 2026-12-07 at 4a35fe6f48 | finish |
 | 11 | The end-to-end install jobs and the timed runs recorded with the release (ticket `proof-1`) | | planned, after 3, 8 and 10 | proof |
-| 12 | Rightsizing derives the test slice's memory cap and CPU quota, `CCRC_TEST_SLICE_MEMORY_MAX` and `CCRC_TEST_SLICE_CPU_QUOTA` (ticket `sizing-3`, plan `2026-12-08-effortless-install-w12-test-slice-sizing.md`) | | planned (run 5566), dispatched once #4522 merges | sizing |
+| 12 | Rightsizing derives the test slice's memory cap and CPU quota, `CCRC_TEST_SLICE_MEMORY_MAX` and `CCRC_TEST_SLICE_CPU_QUOTA` (ticket `sizing-3`, plan `2026-12-08-effortless-install-w12-test-slice-sizing.md`) | | building: run 5566, dispatched 2026-12-09 once #4522 merged (call 4712) | sizing |
 
 ## Decisions & deviations
 
@@ -139,6 +141,24 @@ Definition of done (spec §5, copied verbatim in meaning):
   `pwa/test/instrument-shell.test.tsx`, then an animation-timing assertion in
   `pwa/browser/sheet-stack-hide.browser.test.ts`); re-queued at the same head each time (calls 4609 and 4613), and it
   merged on the third group. A third ejection on pwa would have meant reading the base, not re-queuing.
+- 2026-12-09, wave 6, review round 3 (run 5596, the last): it can land. Twelve minor points, A to L (comments, tests,
+  and one disk-full return path), are carried as follow-up `bundles-3` rather than a fix round (call 4656).
+- 2026-12-09, the wave 3 follow-up `guards-fix-2` opened as run 5621 on its own workspace; its hook edits raise D-9476's
+  growth waiver to the measured delta rather than take a new number (call 4658). Its first fast run was red on one
+  CPU-ratio case of a known load-flake family, which its one regex change cannot reach; it went to review and the shard
+  was re-run once (call 4693). Review run 5633 found it can land, with seven wording points, F1 to F7, carried into
+  `bundles-3` (call 4708).
+- 2026-12-09, #4522 left the merge queue four times, each time on a different timing or geometry bound in a file it does
+  not change: a tap target of 43.99998 px against 44, `ccrc-install-tree`'s personal-tmux.conf case at its 20 s budget,
+  `instrument-shell`'s "every route says where you are" at its 5 s budget, and a 249 ms long task against 200 ms. None
+  repeated, so each time it went back in at the same head (calls 4684, 4694, 4700, 4704); a local A/B timed the
+  instrument-shell case alike on `main` and the branch, so the tight budget is `main`'s. The rule kept: a repeat of any
+  one case gets a local A/B before a decision. Both near-limit budgets ride `bundles-3`.
+- 2026-12-09, wave 12 dispatched once #4522 merged (run 5566, call 4712). The worker asked (ask 1080) what a 5 to
+  10 GiB Linux machine gets, where the joint cap with the test key's built-in 6G leaves the session slice under its
+  3 GiB floor. Ruled: there the test key stays unsized and the session slice keeps today's derived value, because
+  unsizing it would apply its built-in 24G and leave those boxes worse than today. The joint cap holds only above that
+  size, recorded as D-9529 (call 4713).
 
 ## Carried constraints
 
@@ -149,9 +169,25 @@ Definition of done (spec §5, copied verbatim in meaning):
   `install-session-hooks.sh` and `deploy/deploy.sh`. A wave that edits those files says so in its PR body, so the merge
   with the Go core is visible.
 
-- Follow-up `guards-fix-2` (epic `sizing`), owned by this programme's coordinator, who opens it as its own run once
-  this ledger lands; it touches `ccd/session-hook.sh`, `server/src/coord/approvalguard.ts`, the guard corpus and their
-  tests, which no planned wave changes. It carries review 5587's points on #4529 (call 4604):
+- Follow-up `bundles-3` (epic `bundles`), owned by this programme's coordinator, who opens it as its own run once this
+  ledger lands. It carries the minor points of the two reviews that ended in a landing, and two test budgets:
+  - review 5596 on #4522 (call 4656): A, `_ge_job_env` returns 0 on a failed `printf`, and its `|| return 1` path leaves
+    the values file behind; B, the noclobber comment; C, `~/.ccrc` follows the umask; D, `bash -x` traces the job's
+    values; E, non-UTF-8 values are not measured; F, the 0600 test's timing; G, a rollback leaves the values file, so
+    `bundles-2.md` gains a "Left over" line; H, the "legitimately different" reason beside `_svc_run_supervised` goes into
+    D-9473's amendment; I, the census row's wording for the code-map venv's values file; J, "systemd 239" reads 241; K, a
+    test for a failing marker write; L, a `COLUMNS` case for `ps -ww`;
+  - review 5633 on #4657 (call 4708): F1, the wrapper trade names the `source -p PATH --` form before the sizing script,
+    and the positional-parameter class moves out from under setup, alike in the hook, the classifier and
+    `guards-fix-1.md`; F2, "five groups" holds for `{` only, "the merge base" names its commit, "since a final review"
+    points at one, and `guards-fix-1.md`'s closed-in-round-1 bullet gains the `--` clause; F3, the hook's added cost is
+    worded as a dated measurement (8 to 12 ms re-measured against the stated 17.6 ms); F4, name the commit where the plan
+    asks; F5, the PR body's two overstatements; F6, the first red fast run is mentioned; F7, the plan's `timeout 1m`
+    example and its unticked checkboxes;
+  - the budgets two queue ejections of #4522 met on `main` (calls 4694 and 4700): `ccrc-install-tree`'s case that keeps a
+    personal `~/.tmux.conf` aside (20 s) and `pwa/test/instrument-shell.test.tsx`'s "every route says where you are"
+    (5 s), each raised to what a loaded queue shard measures, with the measurement in the commit.
+- Landed: follow-up `guards-fix-2` (#4657, merged 2026-12-09), which carried review 5587's points on #4529 (call 4604):
   - F1: drop "complete by construction" from the task note and both copies' comment blocks (the hook's and the
     classifier's), and name the open classes alike in all three (a redirection word between a wrapper and the program
     or before an assignment, a here-string, `>|`, `{fd}>` or one glued to the program name, a sourced sizing script
