@@ -713,7 +713,7 @@ describe('review 2918 fix round 2 (D-8186)', () => {
     const was = r.issues.get(U(101))!.stateType;
     const id = await r.applied([entry(1, 'finished', { pr: 'org-a/repo-a#12' })]);
     expect(r.stateOf(id)).toBe('applied');
-    expect(comments(r, U(101))).toEqual([expect.stringMatching(/org-a\/repo-a#12; its state is left to the project\./)]);
+    expect(comments(r, U(101))).toEqual([expect.stringMatching(/recorded this issue as finished.*repo-a#12; its state is left to the project\./)]);
     expect(r.opsOf('issueUpdate')).toEqual([]);
     expect(r.issues.get(U(101))!.stateType).toBe(was);
   });

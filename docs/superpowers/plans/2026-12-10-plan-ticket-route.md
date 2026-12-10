@@ -28,7 +28,9 @@ Two operator rulings of 2026-12-10, relayed by the Manager.
   row, decided when the row is written, from the migration's own project's word): the comment says the finish is recorded
   and the state left to the project, the report counts it closed, Put back writes nothing to it, and the issue it leaves
   open is neither inbound nor mappable again (`planStore.ts#finishedLeftIdsOf`) until a pass reads it completed or canceled
-  (`planStore.ts#settleFinishedLeft` stamps the row), so a later reopen is inbound, as under `close`. A dropped ticket and an abandoned
+  (`planStore.ts#settleFinishedLeft` stamps the row), so a later reopen is inbound, as under `close`. The limit: the hold
+  lifts only when a drift pass reads the closed state, so a close and a reopen inside one pass (`DRIFT_PASS_MS`, thirty
+  minutes), or while the drift read fails, leave it held. A dropped ticket and an abandoned
   programme still cancel.
 - **Switching a project to `leave`.** Every done ticket's planned inputs change (no state), so the next pass reads each
   done issue once; one whose fields are as planned writes only its fingerprint, and one whose title or description
