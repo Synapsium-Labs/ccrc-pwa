@@ -70,6 +70,7 @@ Fixed by point 4 (Linux, decided, blanks around the value): `9999 `, ` 9999`, `'
 - **The caddyfile WARN clears** once CCRC_PORT is fixed and the server restarted, before the arm is re-run and the Caddyfile rewritten; the remedy says to re-run it.
 - **A value with `sk-` inside a word and a control character** (`desk-1` and a bell) gets the shape's words, which the server's mask would not find: the safe side, kept.
 - **`verb_where`'s comment in `ccd/ccd` still says "ONE more batch"**: the read is at most one more batch, only when a side or target lies past the cut. The comment sits in the script's embedded Python, so changing it alone moves the program text the split pin compares, and the pin refuses it, rightly. It stays as it is under the coordinator's ticket `close-fu-where-read-batch-comment`.
+- **The session hook's timing case at 64 KB** (the gated program within 1.15x of the program with the quiz row deleted) went red once on this pull request's first run, 11680 against 9894 cpu ms, a ratio of 1.181, on a file this wave does not touch. Run alone three times on the box this wave ran on, it passed at 0.997, 1.059 and 1.021. A sighting, left as it is.
 - **The caddyfile WARN adds one reader call to every doctor run**, so the land-probe case that runs doctor eight times takes about one second longer. On the box this wave ran on, that case already passed its 20 s bound on neither `main` (22.6 s) nor this branch (23.7 s, run alone): a red on `main`, reported and left.
 
 ## Deviations
@@ -92,7 +93,7 @@ Each file below is left as written, as the worker rule asks.
 
 ## Gate, for the next wave on these files
 
-Run before the push, through the wrapper: every file the wave touched; the expose and doctor artifact suites; the config, single-definition and census suites; the growth check as CI runs it; the document guards (deviation refs, anchors, citations, ccd line citations, the ledger guard and its suite, the cross-tree ledger, topology clean on both halves); the harness integrity guard; the layout guard; and the whole-tree guards.
+Run before the push, through the wrapper: every file the wave touched; the expose and doctor artifact suites; the config, single-definition and census suites; the growth check as CI runs it; the document guards (deviation refs, anchors, citations, ccd line citations, the ledger guard and its suite, the cross-tree ledger, topology clean on both halves); the harness integrity guard; the layout guard; and the whole-tree guards. Add every test that reads a changed script as text: `grep -l` over the server tests for `ccd/ccd` and for `ccrc-doctor-checks` finds them (about 80 and 65). This wave's first run went red on two such tests the list above leaves out: the split pin, which reads `ccd/ccd`, and the runbook pins, which read the doctor checks.
 
 ## What a person sees
 
