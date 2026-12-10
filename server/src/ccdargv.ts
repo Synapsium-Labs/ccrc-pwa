@@ -419,7 +419,7 @@ export const CCD_ARGV = {
    *  which is what a caller must pass when the deployed ccd is not known to
    *  understand `--surface` (`stopSurfaceSupported`, below). `--surface`
    *  rides as an argv flag rather than an env var for the reason
-   *  `README.md`'s exec-whitelist section gives: the exec seam is `Runner =
+   *  the manual's exec-whitelist section gives: the exec seam is `Runner =
    *  (cmd, args) => …` with no env, and a `CCD_SURFACE` variable would
    *  report the SERVER PROCESS's own environment identically for every
    *  caller.

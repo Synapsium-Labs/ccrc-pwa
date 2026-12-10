@@ -72,7 +72,8 @@ export class InboundLane {
    *  row was retired returns to `waiting`. `bound` is read once; `viaFleet` is asked in chunks of at most
    *  `LINEAR_VIA_FLEET_MAX_ITEMS` identifiers (a larger ask answers empty). */
   detect(workspaceId: string, nodes: readonly Node[], managed: ReadonlySet<string>, now: number): void {
-    const bound = ccrcIssueIds(this.deps.plan.bindingsInWorkspace(workspaceId));
+    // D-9537: a finished issue a migration's close left open is ccrc's mapped work, never inbound.
+    const bound = new Set([...ccrcIssueIds(this.deps.plan.bindingsInWorkspace(workspaceId)), ...this.deps.plan.finishedLeftIdsOf(workspaceId)]);
     const facts = nodes.flatMap((n) => { const f = factsOf(n); return f === null ? [] : [f]; });
     const unbound = facts.filter((f) => !bound.has(f.linearId));
     const viaFleet = new Set<string>();

@@ -274,6 +274,8 @@ export function putBackSteps(moves: readonly MoveRow[], current: ReadonlyMap<str
       continue;
     }
     if (m.kind !== 'issue' || m.linearId === null) continue;
+    // D-9537: a finished close that left the state wrote only a comment: there is nothing to restore, so it is left.
+    if (m.after['stateLeft'] === true) { left.push(m.subject); continue; }
     const cur = current.get(m.linearId);
     const expect: Partial<IssueSnapshot> = isObj(m.after.expect) ? (m.after.expect as Partial<IssueSnapshot>) : {};
     if (cur === undefined || !sameOn(cur, expect, FIELDS.filter((f) => f in expect))) { moved.push(m.identifier ?? m.linearId); continue; }
@@ -317,14 +319,17 @@ export function shedTaken(skipped: readonly string[], taken: readonly string[], 
  *  pull request; a public (or unmeasured) team's names it only when it is in the project's own repository (`repo`, measured),
  *  and says "a pull request" for any other, which may be private. The text passes the public-text check for the team, or the
  *  comment names no evidence. */
-export function finishedComment(t: Pick<NonNullable<MapEntry['target']>, 'pr' | 'reason'>, fact: { teamKey: string | null; mode: LinkingMode }, repo: string | null, privateKeys: readonly string[]): string {
-  const bare = 'ccrc\'s migration closed this issue as finished, as the approved map says; nothing was deleted.';
+export function finishedComment(t: Pick<NonNullable<MapEntry['target']>, 'pr' | 'reason'>, fact: { teamKey: string | null; mode: LinkingMode }, repo: string | null, privateKeys: readonly string[], stateLeft = false): string {
+  // D-9537: a project whose done-ticket word is `leave` keeps the issue's state, so the comment records the finish, never a close.
+  const did = stateLeft ? 'recorded' : 'closed';
+  const left = stateLeft ? '; its state is left to the project' : '';
+  const bare = `ccrc's migration ${did} this issue as finished, as the approved map says;${stateLeft ? ' its state is left to the project, and' : ''} nothing was deleted.`;
   const pr = typeof t.pr === 'string' ? PR_REF.exec(t.pr) : null;
   const evidence = pr !== null
     ? (fact.mode === 'private' || (repo !== null && pr[1]!.toLowerCase() === repo.toLowerCase()) ? `pull request ${pr[1]}#${pr[2]}` : 'a pull request')
     : typeof t.reason === 'string' ? `no pull request: ${t.reason.trim()}` : null;
   if (evidence === null) return bare;
-  const text = `ccrc's migration closed this issue as finished, as the approved map says; its evidence: ${evidence}. Nothing was deleted.`;
+  const text = `ccrc's migration ${did} this issue as finished, as the approved map says; its evidence: ${evidence}${left}. Nothing was deleted.`;
   return publicTextVerdict(text, fact.teamKey, fact.mode, privateKeys).ok ? text : bare;
 }
 
@@ -602,6 +607,7 @@ export function reportCounts(moves: readonly Pick<MoveRow, 'kind' | 'before' | '
   // An issue a live binding came to hold after its close landed is the owner's now: it is listed taken, not counted closed (review 3004 F2).
   const applied = moves.filter((m) => m.appliedAt !== null && !(m.identifier !== null && taken.includes(m.identifier)));
   const closing = (m: (typeof applied)[number]): boolean => {
+    if (m.after['stateLeft'] === true) return true;   // D-9537: a finished close that left the state
     const st = isObj(m.after.expect) ? (m.after.expect as Partial<IssueSnapshot>).state : undefined;
     return st === 'canceled' || st === 'completed';
   };

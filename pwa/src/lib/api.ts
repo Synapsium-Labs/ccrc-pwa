@@ -81,7 +81,7 @@ import type { PortfolioView, RankWrite } from '../../../shared/portfolio';
 import type { LabelAnswer } from '../../../shared/labelQueue';
 import { readLabelRead, readLabelSend, type LabelRead, type LabelSend } from '../labels/labelWords';
 import type { PoolRunwayWire } from '../../../shared/loadLines';
-import type { AutoTicketChoice, AutoTicketOverride, EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, RolloutChoice, WorkAnswer } from '../../../shared/plan';
+import type { AutoTicketChoice, AutoTicketOverride, EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, RolloutChoice, TicketDoneMode, WorkAnswer } from '../../../shared/plan';
 import type { ReceiptIn, ResponseRetentionView, ResponseRowBrief } from '../../../shared/responses';
 import type { LinearItemAct, SecretRemoveAnswer, SecretSaveAnswer, StoredSecretsAnswer } from '../../../shared/ledgers';
 
@@ -758,7 +758,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** The hierarchy settings (D-8184): `GET /api/hierarchy`, `POST /api/projects/:project/hierarchy` (the stored settings), and
      *  `POST /api/hierarchy/owner` (one coordinator for every project). */
     hierarchy: () => getJson<HierarchyAnswer>('/api/hierarchy'),
-    saveHierarchy: (project: string, body: Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam'> & { autoTickets?: AutoTicketOverride }) =>
+    saveHierarchy: (project: string, body: Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam'> & { autoTickets?: AutoTicketOverride; ticketDone?: TicketDoneMode }) =>
       postJson<{ ok: true; settings: typeof body }>(`/api/projects/${encodeURIComponent(project)}/hierarchy`, body),
     /** `POST /api/hierarchy/auto-tickets` (D-9205): the one automatic-ticket setting. */
     saveAutoTickets: (value: AutoTicketChoice) =>

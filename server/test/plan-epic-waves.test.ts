@@ -98,14 +98,14 @@ describe('runs open into an epic that lists no waves', () => {
       .toEqual([['free', 't1', 'open', true], ['free', 't2', 'open', false]]);
   });
 
-  it('a ticket another run holds is refused ticket-unavailable, as before; a ticket that is missing is not an epic\'s, so wave-epic-mismatch', async () => {
+  it('a ticket another run holds is refused ticket-unavailable, as before; a ticket that is missing is ticket-unavailable too (D-9538)', async () => {
     const x = await world();
     await planVerb(x, 'prog-a', '', put(epic('free', undefined, ['t1'])));
     expect((await openRun(x, { ...BASE, wave: 9, ticket: 't1' })).statusCode).toBe(200);
     // a second run (another wave; the same wave would be the first open retried) cannot take the held ticket
     expect(refusal(await openRun(x, { ...BASE, wave: 10, ticket: 't1' }))).toEqual([409, 'ticket-unavailable']);
-    // a ticket that is no ticket names no epic: no epic lists the wave, so the wave's own refusal answers, as it always did
-    expect(refusal(await openRun(x, { ...BASE, wave: 11, ticket: 'nope' }))).toEqual([409, 'wave-epic-mismatch']);
+    // D-9538: a ticket the plan does not hold is told as itself before the wave's epic is chosen, at any wave
+    expect(refusal(await openRun(x, { ...BASE, wave: 11, ticket: 'nope' }))).toEqual([409, 'ticket-unavailable']);
   });
 
   it('a run with no ticket into a plan with an epic of no waves is refused ticket-required, not wave-epic-mismatch', async () => {
@@ -157,12 +157,12 @@ describe('runs open into an epic that lists no waves', () => {
 describe('every plan whose epics all list waves opens runs exactly as before (the acceptance)', () => {
   const ALL = () => put(epic('e1', [1], ['t1']), epic('e2', [2, 3], ['t2']));
 
-  it('keeps wave-epic-mismatch for a wave no epic lists, with and without a ticket', async () => {
+  it('keeps wave-epic-mismatch for a wave no epic lists, with and without a ticket of the plan; a missing ticket is ticket-unavailable (D-9538)', async () => {
     const x = await world();
     expect((await planVerb(x, 'prog-a', '', ALL())).statusCode).toBe(200);
     expect(refusal(await openRun(x, { ...BASE, wave: 9 }))).toEqual([409, 'wave-epic-mismatch']);
     expect(refusal(await openRun(x, { ...BASE, wave: 9, ticket: 't1' }))).toEqual([409, 'wave-epic-mismatch']);
-    expect(refusal(await openRun(x, { ...BASE, wave: 9, ticket: 'nope' }))).toEqual([409, 'wave-epic-mismatch']);
+    expect(refusal(await openRun(x, { ...BASE, wave: 9, ticket: 'nope' }))).toEqual([409, 'ticket-unavailable']);
   });
 
   it('keeps wave-epic-mismatch for a ticket of another epic than the wave\'s', async () => {
