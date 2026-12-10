@@ -18,13 +18,15 @@ import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { fleetSession } from './fleetFixture';
 import { loadFolded, loadRollupPrefs, saveFolded, saveRollupPrefs } from '../src/fleet/foldState';
+import { foldsFor, rememberFold } from '../src/ledgers/workTreeFolds';
 import { dismissRelease, readDismissed, resetDismissalForTests } from '../src/fleet/releaseDismissal';
 import { setStripExpanded, useStripExpanded } from '../src/fleet/stripExpanded';
-import { inspectorHidden, resetInspectorChoiceForTests, setInspectorHidden } from '../src/inspector/inspectorShown';
 import { loadMark, saveMark } from '../src/lib/notifymark';
 import { forgetWaitingSnapshot, loadFleetSnapshot, loadWaitingSnapshot, saveFleetSnapshot, saveWaitingSnapshot } from '../src/lib/offline';
 import { ack, loadAcks } from '../src/lib/seen';
-import { CHARACTER_STORAGE_KEY, initCharacter, resetCharacterForTests, RETIRED_CHARACTER_KEYS, setCharacter } from '../src/lib/character';
+import {
+  CHARACTER_NAMES_STORAGE_KEY, CHARACTER_STORAGE_KEY, initCharacter, resetCharacterForTests, RETIRED_CHARACTER_KEYS, setCharacter,
+} from '../src/lib/character';
 import { rememberSkin, storedSkin } from '../src/lib/skin';
 import { rememberTheme, storedTheme } from '../src/lib/theme';
 import { readViewOverride, writeViewOverride } from '../src/session/drawerView';
@@ -37,6 +39,11 @@ import { BRIDGE_LIMITS } from '@synapsium-labs/pinax-lib/frame';
 import { readerDocKey } from '../src/docs/reader/policy';
 import { NO_READER_PLACES, READER_TURN_STORAGE_KEY, useReaderMode } from '../src/docs/useReaderMode';
 import { READER_STORE_PREFIX } from '../src/lib/readerLimits';
+import { readSectionFolded, resetSectionFoldsForTests, SECTION_FOLDS_KEY, useSectionFold } from '../src/inspector/sectionFold';
+
+/** Keys a retired owner wrote and no module may write or spell again: the inspector's stored choice (session overview
+ *  card wave F). Its owner is gone, so the source scan below expects no file at all to spell it. */
+const RETIRED_KEYS_NO_OWNER = ['ccrc-inspector'] as const;
 
 /** Every key any owner touched in this file. */
 const ALL = new Set<string>();
@@ -68,6 +75,9 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
   it('fleet/foldState.ts', async () => {
     expect(await keysTouched(() => { saveFolded(new Set(['project-a'])); loadFolded(); saveRollupPrefs(loadRollupPrefs()); })).toEqual(['ccrc.fleet-folded.v1', 'ccrc.fleet-rollup.v1']);
   });
+  it('ledgers/workTreeFolds.ts (the programme Work map tree\'s folds, desktop polish wave 234)', async () => {
+    expect(await keysTouched(() => { rememberFold('prog-a', 'epic:epic-a', false); foldsFor('prog-a'); })).toEqual(['ccrc.programme-folds.v1']);
+  });
   it('fleet/stripExpanded.ts (the desk strip\'s choice: a write, then a read; a phone reads nothing)', async () => {
     expect(await keysTouched(() => {
       setStripExpanded(true);
@@ -80,12 +90,6 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
   it('fleet/releaseDismissal.ts', async () => {
     resetDismissalForTests();
     expect(await keysTouched(() => { dismissRelease('v1.2.3'); readDismissed(); })).toEqual(['ccrc-release-dismissed']);
-  });
-  it('inspector/inspectorShown.ts (the per-device choice: a write, then a read on a fresh page)', async () => {
-    resetInspectorChoiceForTests();
-    expect(await keysTouched(() => { setInspectorHidden(true); resetInspectorChoiceForTests(); inspectorHidden(); })).toEqual(['ccrc-inspector']);
-    expect(window.localStorage.getItem('ccrc-inspector')).toBe('hidden');
-    resetInspectorChoiceForTests();
   });
   it('turn: the storage key is in the census and written in one place', async () => {
     // Driven through the hook itself: a read as it starts, and the write its `setTurn` makes. The key is the census's, byte for byte.
@@ -124,10 +128,12 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
   it('lib/skin.ts', async () => {
     expect(await keysTouched(() => { rememberSkin('auto'); storedSkin(); })).toEqual(['ccrc-skin']);
   });
-  it('lib/character.ts (its retired key, the older builds\' copy, is removed at boot)', async () => {
+  it('lib/character.ts (its retired key, the older builds\' copy, is removed at boot; the names copy is read for the first paint)', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-    expect(await keysTouched(() => { setCharacter('orb'); initCharacter(); })).toEqual(['ccrc-character', CHARACTER_STORAGE_KEY]);
+    expect(await keysTouched(() => { setCharacter('orb'); initCharacter(); }))
+      .toEqual(['ccrc-character', CHARACTER_NAMES_STORAGE_KEY, CHARACTER_STORAGE_KEY]);
     expect(CHARACTER_STORAGE_KEY).toBe('ccrc-character-v2');
+    expect(CHARACTER_NAMES_STORAGE_KEY).toBe('ccrc-character-names-v1');
   });
   it('lib/theme.ts', async () => {
     expect(await keysTouched(() => { rememberTheme('system'); storedTheme(); })).toEqual(['ccrc-theme']);
@@ -140,6 +146,18 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
     const visit = new Map<HeightBucket, readonly MeasuredRow[]>([['user', [row(1), row(2), row(3), row(4)]]]);
     expect(await keysTouched(() => { rememberRows(visit, rememberedRows(window.localStorage), window.localStorage); rememberedRows(window.localStorage); }))
       .toEqual(['ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2']);
+  });
+  it('inspector/sectionFold.ts (the overview card\'s section folds: a read, the write a toggle makes, a read back)', async () => {
+    resetSectionFoldsForTests();
+    expect(SECTION_FOLDS_KEY).toBe('ccrc-overview-folds');
+    expect(await keysTouched(() => {
+      const { result, unmount } = renderHook(() => useSectionFold('helpers'));
+      act(() => { result.current[1](); });
+      unmount();
+      readSectionFolded('helpers');
+    })).toEqual(['ccrc-overview-folds']);
+    expect(JSON.parse(window.localStorage.getItem('ccrc-overview-folds') ?? 'null')).toEqual({ helpers: 'open' });
+    resetSectionFoldsForTests();
   });
   it('skins/instrument/FleetTable.tsx (the group-mode toggle: its read, and the write a tap makes)', async () => {
     vi.spyOn(api, 'fleetHealth').mockReturnValue(new Promise(() => {}));
@@ -161,10 +179,10 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
 describe('every key, across the owners above, as one sorted list', () => {
   it('the literal list (the union of the rows above)', () => {
     expect([...ALL].sort()).toEqual([
-      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-character-v2', 'ccrc-fleet-group', 'ccrc-inspector', 'ccrc-reader-turn', 'ccrc-release-dismissed',
-      'ccrc-skin', 'ccrc-theme',
+      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-character-names-v1', 'ccrc-character-v2', 'ccrc-fleet-group', 'ccrc-overview-folds', 'ccrc-reader-turn',
+      'ccrc-release-dismissed', 'ccrc-skin', 'ccrc-theme',
       'ccrc.drawer-view.v1', 'ccrc.fleet-folded.v1', 'ccrc.fleet-rollup.v1', 'ccrc.fleet-snapshot.v1',
-      'ccrc.waiting-snapshot.v1', 'ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2', 'ccrc:notify:v1', 'ccrc:seen:v1',
+      'ccrc.programme-folds.v1', 'ccrc.waiting-snapshot.v1', 'ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2', 'ccrc:notify:v1', 'ccrc:seen:v1',
     ]);
   });
 });
@@ -175,7 +193,19 @@ describe('every key, across the owners above, as one sorted list', () => {
 describe('retired keys stay retired', () => {
   it('no owner above wrote a retired key on any path this file drove', () => {
     expect(WRITTEN.has(CHARACTER_STORAGE_KEY), 'the writes were recorded').toBe(true);
-    for (const k of RETIRED_CHARACTER_KEYS) expect(WRITTEN.has(k), k).toBe(false);
+    for (const k of [...RETIRED_CHARACTER_KEYS, ...RETIRED_KEYS_NO_OWNER]) expect(WRITTEN.has(k), k).toBe(false);
+  });
+
+  it('a key whose owner retired is spelled by no source file at all (the inspector\'s choice, wave F)', () => {
+    const SRC = path.join(__dirname, '..', 'src');
+    const sources = (readdirSync(SRC, { recursive: true }) as string[])
+      .filter((f) => /\.(ts|tsx)$/.test(f))
+      .map((f) => ({ file: f.split(path.sep).join('/'), text: readFileSync(path.join(SRC, f), 'utf8') }));
+    for (const k of RETIRED_KEYS_NO_OWNER) {
+      const literal = new RegExp(`['"\`]${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`, 'g');
+      const spelled = sources.flatMap((s) => [...s.text.matchAll(literal)].map(() => s.file));
+      expect(spelled, `${k}: spelled by no module`).toEqual([]);
+    }
   });
 
   it("the character store's every writing path writes the new key and never a retired one", async () => {

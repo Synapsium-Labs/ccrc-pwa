@@ -21,7 +21,8 @@ export const QUIZ_RULE_KEY = 'server/src/continuity/quiz.ts#quizRuleVerdict';
 export const QUIZ_RECORD_KEY = 'server/src/continuity/quiz.ts#quizRecordVerdict';
 export const LANE_ARM_QUIZ_KEY = 'server/src/coord/laneArm.ts#laneArmQuizViewOf';
 type TimeRules = typeof TimeRulesModule;
-const TIME_RULES_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/time/rules.ts');
+// `utcIsoWeek` is defined in `shared/iso-week.ts` (D-9444) and re-exported by `time/rules.ts`: the set mutates the definition.
+const ISO_WEEK_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../shared/iso-week.ts');
 const LANE_ARM_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/coord/laneArm.ts');
 
 const row = (choice: unknown): LaneArmRead => ({ kind: 'row', choice, updatedAt: 0, importedAt: null, imported: null });
@@ -320,8 +321,8 @@ const LANE_ARM_QUIZ_SET: MutantSet<typeof LaneArmModule> = {
 };
 
 export const QUIZ_LANE_KEY = 'server/src/continuity/quiz.ts#quizLaneVerdict';
-// The floor's NAME, kept through the move (slug quiz-week-floor-keeps-its-key): the decider now lives in
-// server/src/time/rules.ts#utcIsoWeek, and `mutate.ts#floorsFallen` reads a removed key as a fallen floor, with no rename path.
+// The floor's NAME, kept through the moves (slug quiz-week-floor-keeps-its-key): the decider now lives in
+// shared/iso-week.ts#utcIsoWeek (D-9444; time/rules.ts re-exports it), and `mutate.ts#floorsFallen` reads a removed key as a fallen floor, with no rename path.
 export const QUIZ_WEEK_KEY = 'server/src/continuity/quiz.ts#quizWeek';
 const MON = Date.UTC(2026, 10, 16);
 const DAY = 86_400_000;
@@ -336,23 +337,54 @@ const QUIZ_LANE_SET: MutantSet<Quiz> = {
     { id: 'L3', old: '|| !f.baseline.ok || !f.itemRaised.ok', new: '|| !f.itemRaised.ok' },
     { id: 'L4', old: 'f.recordedAts.value.some((at) => at >= f.week.start)', new: 'f.recordedAts.value.some((at) => at > f.week.start)' },
     { id: 'L5', old: "if (f.itemRaised.value) return { kind: 'hold', why: 'raised' };", new: '' },
-    { id: 'L6', old: 'quizItemText(f.week.key, f.baseline.exists, f.pendingWaits.value)', new: 'quizItemText(f.week.key, true, f.pendingWaits.value)' },
+    { id: 'L6', old: 'f.baseline.exists, f.pendingWaits.value)', new: 'true, f.pendingWaits.value)' },
     { id: 'L7', old: 'f.recordedAts.value.some((at) => at >= f.week.start)', new: 'f.recordedAts.value.length > 0' },
     // Review 2442 F2: the pending read's failure holds, and a waiting run is said in the item.
-    { id: 'L8', old: '|| !f.pendingWaits.ok)', new: ')' },
-    { id: 'L9', old: 'quizItemText(f.week.key, f.baseline.exists, f.pendingWaits.value)', new: 'quizItemText(f.week.key, f.baseline.exists)' },
-    { id: 'L10', old: 'const waiting = pendingWaits', new: 'const waiting = false' },
-    // Review 2449 F2: the item always carries what to do with a run recorded this week.
-    { id: 'L11', old: '  const how = [\n    waiting,', new: '  const how = [\n    ...(pendingWaits ? [waiting] : []),' },
+    { id: 'L8', old: ' || !f.pendingWaits.ok', new: '' },
+    { id: 'L9', old: 'f.baseline.exists, f.pendingWaits.value)', new: 'f.baseline.exists)' },
+    { id: 'L10', old: '...(pendingWaits ? [', new: '...(true ? [' },
+    // Run 4809: the item names what blocks the run, never "run it".
+    { id: 'L11', old: 'QUIZ_BLOCKED_WORDS[tick.word]', new: 'tick.word' },
     // Run 3212: the grace dropped, and measured from the pass's start of day instead of the week's.
     { id: 'L12', old: "if (f.now < f.week.start + QUIZ_UNATTENDED_GRACE_DAYS * QUIZ_DAY_MS) return { kind: 'hold', why: 'unattended-grace' };", new: '' },
     { id: 'L13', old: 'f.now < f.week.start + QUIZ_UNATTENDED_GRACE_DAYS * QUIZ_DAY_MS', new: 'f.now < f.week.start' },
+    // Run 4809: an item is raised only on this week's tick whose word says the runner is physically blocked.
+    { id: 'L14', old: ' || !f.status.ok)', new: ')' },
+    { id: 'L15', old: '(tick.week !== f.week.key && !setupTick) || ', new: '' },
+    { id: 'L16', old: ' || !isQuizBlockedWord(tick.word)', new: '' },
+    { id: 'L17', old: 'tick === null || ', new: '' },
+    // Run 4809 F2: a setup act's tick (no week) counts for this week only inside it, and only for a setup act.
+    // The week is the tick's own UTC ISO week (no seven-day literal: token-shared counts those); L19 and L20 shift it by one ms either way.
+    { id: 'L18', old: '\n    && utcIsoWeek(tick.at).key === f.week.key;', new: ';' },
+    { id: 'L19', old: 'utcIsoWeek(tick.at).key === f.week.key', new: 'utcIsoWeek(tick.at - 1).key === f.week.key' },
+    { id: 'L20', old: 'utcIsoWeek(tick.at).key === f.week.key', new: 'utcIsoWeek(tick.at + 1).key === f.week.key' },
+    { id: 'L21', old: '(QUIZ_SETUP_ACTS as readonly string[]).includes(tick.act)', new: 'true' },
+    { id: 'L22', old: 'tick !== null && tick.week === null && ', new: 'tick !== null && ' },
+    { id: 'L23', old: 'setup: latched }', new: 'setup: false }' },
+    // ask 973: only a refused setup tick is latched for its week; a waiting one is retried, so its item keeps the retry words
+    { id: 'L24', old: "setupTick && tick.outcome === 'refused'", new: 'setupTick' },
+    // Run 4809 M3 and M6: a run settles its own week's items and earlier, never a later week's; a blocked item ends with its week.
+    { id: 'S1', old: 'itemWeek !== null && itemWeek <= runWeek', new: 'itemWeek !== null' },
+    { id: 'S2', old: 'utcIsoWeek(latest.recordedAt).key', new: 'utcIsoWeek(latest.at).key' },
+    { id: 'S3', old: 'itemWeek < nowWeekKey', new: 'itemWeek <= nowWeekKey' },
+    { id: 'S4', old: 'QUIZ_BLOCKED_TITLE_RE.test(i.title) && ', new: '' },
+    { id: 'S5', old: 'i.raisedAt <= latest.at && ', new: '' },
+    { id: 'S6', old: "i.raisedBy !== 'ccrc' || ", new: '' },
   ],
   suite(m): Record<string, SuiteCase> {
+    const tick = (over: Record<string, unknown> = {}): Facts['status'] => ({ ok: true, value: {
+      week: '2026-W47', act: 'arms', outcome: 'waiting', word: 'no-room', detail: 'every lane is at its weekly cap', account: null, at: MON + 4 * DAY, ...over,
+    } as never });
+    const blocked = { word: 'no-room' as const, detail: 'every lane is at its weekly cap', setup: false };
+    const setupTick = (over: Record<string, unknown> = {}): Facts['status'] => tick({ week: null, act: 'headless', outcome: 'refused', word: 'history-store-absent', ...over });
+    type Open = Parameters<Quiz['quizItemsToSettle']>[0][number];
+    const item = (id: number, over: Partial<Open> = {}): Open => ({ id, title: m.quizBlockedTitle('2026-W47'), raisedBy: 'ccrc', raisedAt: MON + DAY, ...over });
+    const run = { id: 7, reportSha: 'ab'.repeat(32), baseline: false, at: MON + 2 * DAY, recordedAt: MON + 2 * DAY };
+    const ids = (moves: readonly { id: number }[]) => moves.map((x) => x.id);
     const facts = (over: Partial<Facts> = {}): Facts => ({
       recordReady: true, now: MON + 4 * DAY, week: { key: '2026-W47', start: MON }, recordedAts: { ok: true, value: [] }, pendingWaits: { ok: true, value: false },
       baseline: { ok: true, exists: false },
-      itemRaised: { ok: true, value: false }, ...over,
+      itemRaised: { ok: true, value: false }, status: tick(), ...over,
     });
     return {
       'held while the record path is absent': () => { expect(m.quizLaneVerdict(facts({ recordReady: false }))).toEqual({ kind: 'hold', why: 'record-path-absent' }); },
@@ -361,34 +393,89 @@ const QUIZ_LANE_SET: MutantSet<Quiz> = {
         expect(m.quizLaneVerdict(facts({ baseline: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
         expect(m.quizLaneVerdict(facts({ recordedAts: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
         expect(m.quizLaneVerdict(facts({ pendingWaits: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
+        expect(m.quizLaneVerdict(facts({ status: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
       },
       'a run waiting for a ruling is said in the item': () => {
         const v = m.quizLaneVerdict(facts({ pendingWaits: { ok: true, value: true } }));
-        expect(v).toEqual({ kind: 'raise', item: m.quizItemText('2026-W47', false, true) });
-        expect(v.kind === 'raise' && v.item.how[0]).toMatch(/^A recorded run is waiting for your Confirm or Discard on the Shadow lanes card/);
-        expect(m.quizItemText('2026-W47', false, false).how[0]).not.toMatch(/waiting/);
-        expect(m.quizItemText('2026-W47', false, false).how[0]).toMatch(/^If you recorded a run this week, Confirm or Discard it/);
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', blocked, false, true) });
+        expect(v.kind === 'raise' && v.item.how.at(-1)).toMatch(/^A recorded run is waiting for your Confirm or Discard/);
+        expect(m.quizBlockedItemText('2026-W47', blocked, false, false).how.join(' ')).not.toMatch(/waiting for your Confirm/);
       },
       'a run recorded at the week\'s first ms counts': () => { expect(m.quizLaneVerdict(facts({ recordedAts: { ok: true, value: [MON] } }))).toEqual({ kind: 'hold', why: 'recorded' }); },
       'a run of last week does not': () => { expect(m.quizLaneVerdict(facts({ recordedAts: { ok: true, value: [MON - 1] } })).kind).toBe('raise'); },
       'raised once': () => { expect(m.quizLaneVerdict(facts({ itemRaised: { ok: true, value: true } }))).toEqual({ kind: 'hold', why: 'raised' }); },
-      'the baseline title before one exists': () => { expect(m.quizLaneVerdict(facts())).toEqual({ kind: 'raise', item: m.quizItemText('2026-W47', false) }); },
+      'the item before a baseline names what blocks the run': () => {
+        const v = m.quizLaneVerdict(facts());
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', blocked, false) });
+        expect(v.kind === 'raise' && v.item.why).toContain(m.QUIZ_BLOCKED_WORDS['no-room']);
+        expect(v.kind === 'raise' && v.item.title).toBe(m.quizBlockedTitle('2026-W47'));
+      },
+      'only this week\'s tick on a blocked word raises': () => {
+        expect(m.quizLaneVerdict(facts({ status: { ok: true, value: null } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: tick({ week: '2026-W46' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: tick({ word: 'budget-exhausted', outcome: 'refused' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: tick({ word: null, outcome: 'ok' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+      },
       'held inside the unattended run\'s grace, raised at its end': () => {
         expect(m.quizLaneVerdict(facts({ now: MON + 3 * DAY - 1 }))).toEqual({ kind: 'hold', why: 'unattended-grace' });
         expect(m.quizLaneVerdict(facts({ now: MON + 3 * DAY })).kind).toBe('raise');
+      },
+      'a setup act\'s week-null tick inside this week raises, as a closed week': () => {
+        const v = m.quizLaneVerdict(facts({ status: setupTick() }));
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', { word: 'history-store-absent', detail: 'every lane is at its weekly cap', setup: true }, false) });
+        expect(v.kind === 'raise' && v.item.why).toMatch(/this week is closed/);
+        for (const act of m.QUIZ_SETUP_ACTS) expect(m.quizLaneVerdict(facts({ status: setupTick({ act }) })).kind, act).toBe('raise');
+      },
+      'a waiting setup tick (no-room at setup) raises with the retry words, not as a closed week': () => {
+        const v = m.quizLaneVerdict(facts({ status: setupTick({ act: 'setup', outcome: 'waiting', word: 'no-room' }) }));
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', blocked, false) });
+      },
+      'a week-keyed tick is not a setup tick': () => {
+        const v = m.quizLaneVerdict(facts({ status: tick({ act: 'setup' }) }));
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', blocked, false) });
+      },
+      'a setup tick counts from the week\'s first ms to its last': () => {
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ at: MON }) })).kind).toBe('raise');
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ at: MON - 1 }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ at: MON + 7 * DAY - 1 }) })).kind).toBe('raise');
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ at: MON + 7 * DAY }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+      },
+      'a week-null tick of another act holds, and so does a setup act\'s tick keyed to another week': () => {
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ act: 'arms' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ week: '2026-W46' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+      },
+      'a run settles the items of its own week and earlier, never a later week\'s, whenever it was ruled': () => {
+        const late = { ...run, at: MON + 9 * DAY };      // recorded in W47, ruled in W48
+        const open = [item(1), item(2, { title: m.quizBlockedTitle('2026-W48'), raisedAt: MON + 8 * DAY }), item(3, { title: m.quizBlockedTitle('2026-W46'), raisedAt: MON })];
+        expect(ids(m.quizItemsToSettle(open, late, '2026-W48'))).toEqual([1, 3]);
+        expect(m.quizItemsToSettle([item(1)], run, '2026-W47')[0]!.note).toContain('run 7');
+      },
+      'a settle needs the item raised at or before the run, and by ccrc': () => {
+        expect(ids(m.quizItemsToSettle([item(1, { raisedAt: MON + 2 * DAY + 1 })], run, '2026-W47'))).toEqual([]);
+        expect(ids(m.quizItemsToSettle([item(1, { raisedBy: 'coordinator' })], run, '2026-W47'))).toEqual([]);
+        expect(ids(m.quizItemsToSettle([item(1, { raisedBy: 'coordinator', title: m.quizBlockedTitle('2026-W46') })], null, '2026-W47'))).toEqual([]);
+      },
+      'a blocked item ends with its week, run or no run; this week\'s and the older titles stay': () => {
+        const open = [item(1, { title: m.quizBlockedTitle('2026-W46') }), item(2), item(3, { title: 'Run this week\'s replay quiz (2026-W46)' })];
+        const moves = m.quizItemsToSettle(open, null, '2026-W47');
+        expect(ids(moves)).toEqual([1]);
+        expect(moves[0]!.note).toMatch(/week ended/);
+        expect(ids(m.quizItemsToSettle(open, null, '2026-W46'))).toEqual([]);
       },
     };
   },
 };
 
 const QUIZ_WEEK_SET: MutantSet<TimeRules> = {
-  modulePath: TIME_RULES_TS,
+  modulePath: ISO_WEEK_TS,
   mutants: [
     { id: 'W1', old: 'const dow = (d.getUTCDay() + 6) % 7;', new: 'const dow = d.getUTCDay();' },
     { id: 'W2', old: 'const thursday = new Date(start + 3 * 86_400_000);', new: 'const thursday = new Date(start);' },
     { id: 'W3', old: 'const week = 1 + Math.floor(', new: 'const week = Math.floor(' },
     { id: 'W4', old: "String(week).padStart(2, '0')", new: 'String(week)' },
     { id: 'W5', old: 'const midnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());', new: 'const midnight = now;' },
+    // The ISO year is the Thursday's (moved here from the console's copy, `startLineSets.ts` W7, when that copy became this one).
+    { id: 'W6', old: 'const year = thursday.getUTCFullYear();', new: 'const year = d.getUTCFullYear();' },
   ],
   suite(m): Record<string, SuiteCase> {
     return {

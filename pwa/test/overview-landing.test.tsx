@@ -203,8 +203,8 @@ describe('the Landing section (wave 218, plan wave E2)', () => {
   });
 });
 
-// The card fills its slot with the section: in the column, the float and the phone sheet alike, between the PR section
-// and Tasks (spec 2026-11-29 §2.3, row 4b). The test's own door runs the published target's toggle, as the header's
+// The card fills its slot with the section: in the column, the float and the phone sheet alike, between Programme and
+// Tasks (spec 2026-11-29 §2.3, row 4b; the PR section that stood before it left the card in wave 232, §2.8). The test's own door runs the published target's toggle, as the header's
 // Overview button and the handle do.
 function Door(): ReactNode {
   const target = useOverviewCommandTarget();
@@ -262,8 +262,9 @@ describe('the card fills its Landing slot (wave 218)', () => {
     expect(s, 'the Landing section is in the card').not.toBeNull();
     const order = [...card!.querySelectorAll<HTMLElement>('[data-section]')].map((el) => el.dataset.section);
     const at = order.indexOf('landing-line');
-    expect(order.slice(at + 1).every((id) => !['overview', 'session', 'programme', 'pr'].includes(id ?? '')), 'after the PR section')
+    expect(order.slice(at + 1).every((id) => !['overview', 'session', 'programme'].includes(id ?? '')), 'after Programme')
       .toBe(true);
+    expect(order, 'no PR section (wave 232)').not.toContain('pr');
     expect(order.slice(0, at).every((id) => !['tasks', 'mail', 'helpers', 'routing', 'lane'].includes(id ?? '')), 'before Tasks')
       .toBe(true);
     openLine();

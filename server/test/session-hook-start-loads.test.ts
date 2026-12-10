@@ -200,6 +200,39 @@ describe('the body (Task 4, M4 fixtures)', () => {
     answer('400 bad-request'); startup();
     expect(fs.existsSync(pend())).toBe(false);
   });
+  it('startContext (W2r PR 2): each SessionStart context entry the window holds, as its sha256 only, sorted; none printed is an empty list', () => {
+    const lines = fixLines(`transcript-${BUILD}-startup.jsonl`);
+    const printed = lines.map((l) => JSON.parse(l) as Record<string, any>)
+      .filter((r) => r.type === 'attachment' && r.attachment?.type === 'hook_additional_context' && r.attachment.hookEvent === 'SessionStart')
+      .flatMap((r) => r.attachment.content as string[]);
+    expect(printed.length).toBeGreaterThan(0);
+    startup();
+    expect(body().loaded.startContext).toStrictEqual(printed.map(sha).sort());
+    for (const t of printed) expect(JSON.stringify(body())).not.toContain(t.slice(0, 40));
+    // The same start with no context printed: an empty list, a measurement (the marker stands), with every other kind as it was.
+    const before = body().loaded;
+    fs.rmSync(path.join(reg(), `${ID}.loadlast`), { force: true });
+    writeT([]); fs.rmSync(tpath());
+    hook(start('startup'));
+    writeT(lines.filter((l) => (JSON.parse(l) as Record<string, any>).attachment?.type !== 'hook_additional_context'));
+    hook(stop());
+    expect(sent()).toHaveLength(2);
+    const second = body(1).loaded;
+    expect(second.startContext).toStrictEqual([]);
+    expect({ ...second, startContext: before.startContext }).toStrictEqual(before);
+  });
+  it('startContext: a context row of a shape this build does not know reads the kind unmeasured, and only that kind', () => {
+    writeT([]); fs.rmSync(tpath());
+    hook(start('startup'));
+    writeT(fixLines(`transcript-${BUILD}-startup.jsonl`).map((l) => {
+      const r = JSON.parse(l) as Record<string, any>;
+      if (r.type === 'attachment' && r.attachment?.type === 'hook_additional_context') r.attachment.content = 'not a list';
+      return JSON.stringify(r);
+    }));
+    hook(stop());
+    expect(body().loaded.startContext).toBe('unmeasured');
+    expect(body().loaded.hooks).toStrictEqual(HOOKS);
+  });
   it('an older start\'s instructions before the offset are not read for a window kind', () => {
     const lines = fixLines(`transcript-${BUILD}-startup.jsonl`);
     writeT(lines);

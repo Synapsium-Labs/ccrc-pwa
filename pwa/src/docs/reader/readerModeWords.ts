@@ -40,8 +40,9 @@ export function readerLayoutCommandTitle(layout: ReaderLayout): string {
 
 /** The Layout row in Page details (X2 P5.1): its label, each layout's name as the reader picks it (the `<select>`'s options, in
  *  the layouts' own order, `default` first), and the note when the layout rule keeps reader mode from the layout in use
- *  (`readerModeLayoutNote`, below), in two texts: `note` beside the Layout row in Page details, and `deskNote` on the desk, whose head
- *  has no Layout control (D-9180) and names the palette command that gives the default layout back. */
+ *  (`readerModeLayoutNote`, below), in two texts: `note` beside the Layout row in Page details, and `deskNote` on the desk, whose
+ *  head's row has no Layout control (D-9180; the Layout row is in the desk's Page details panel since D-9262) and names the palette
+ *  command that gives the default layout back. */
 export const READER_LAYOUT_TEXT = Object.freeze({
   label: 'Layout',
   note: 'Reader mode reads in the default layout. Choose it here to use reader mode.',

@@ -253,7 +253,8 @@ describe('cmd_swap records its cause before it stops the unit (D-5237)', () => {
   });
   it('a refused swap records no end', () => {
     seed();
-    fs.rmSync(path.join(h.home, '.claude', 'projects'), { recursive: true });   // no transcript: refused
+    fs.rmSync(path.join(h.home, '.claude', 'projects'), { recursive: true });   // none under its account, one under another: refused (#4536)
+    fs.mkdirSync(path.join(h.home, '.claude-b', 'projects', '-x'), { recursive: true }); fs.writeFileSync(path.join(h.home, '.claude-b', 'projects', '-x', `${UUID}.jsonl`), 'HISTORY\n');
     swap();
     expect(h.calls().some((l) => /stop|bootout/.test(l))).toBe(false);
     expect(lastEnd()).toBeNull();

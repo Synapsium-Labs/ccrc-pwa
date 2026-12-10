@@ -95,6 +95,8 @@ describe('GET /api/overlord/readiness: the served word', () => {
       expect(res.json(), word).toEqual({
         word, since: r.ft.ports.clock.wall(), why: `why-${word}`, until, questionsGo: 'operator', restartable: word === 'dead',
         strandCause: word === 'stranded' ? 'limited' : null,
+        // the start lane's cause, read from its row at serve time (auto-start PR 3, D-9345): no lane row here, so null
+        start: null,
       });
     }
     await app.close();

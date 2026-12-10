@@ -10,7 +10,9 @@
 # roster-card wake arm (R-5a, D-8201), `idle_compaction_open` (whether the newest
 # compaction is an idle one with no turn since), and, for the same hook's main-turn Stop reply report (Overlord W1 chat,
 # PR B), `turn_reply($w; $k)` (the reply of the turn a raw tail window ends in, after the last reported key, `{entryUuid, text}` or nothing) and
-# `reply_report` (its report body, the text cut at a code point). Everything else is a
+# `reply_report` (its report body, the text cut at a code point), and, for the same hook's child Stop (collaboration G),
+# `turn_end_report($w; $k; $id; $stopAt; $max; $since)` (the turn's word, text and tool counts: `turn_end`, `turn_tools`,
+# `plumbing_list`). Everything else is a
 # helper. A named jq argument (`--arg u`) is not visible inside a module, so
 # the uuid travels as a parameter.
 #
@@ -339,6 +341,9 @@ def agent_end:
 #   agents     `agent_listing_delta` folded from the newest `isInitial` one: added types less removed ones;
 #   tools      the first tool-bearing `prompt_snapshot` after the marker: each tool's name (slug
 #              tools-read-from-the-prompt-snapshot); toolServers: the servers its tools name.
+#   ctx        every string the window's SessionStart `hook_additional_context` rows hold before the marker (W2r PR 2,
+#              plan question 4; the hook hashes each, and only the digests leave the box). The start writes them before
+#              its first request, so once the marker stands an empty list is a measurement, never carried from another start.
 # A shape this build does not know reads that kind "unmeasured".
 def sl_rows: split("\n") | map(select(length > 0) | [turn_row] | .[] | select(type == "object" and .isSidechain != true));
 def sl_marker: .type == "api-request" and .querySource == "repl_main_thread";
@@ -347,6 +352,8 @@ def sl_every(f): (map(f) | index(false)) == null;
 def sl_names: if type == "array" and sl_every(type == "string") then sort | unique else "unmeasured" end;
 def sl_hooks: [.[] | (sl_att("hook_success"), sl_att("hook_non_blocking_error")) | select(.hookEvent == "SessionStart") | .command]
   | if length == 0 then "unmeasured" elif sl_every(type == "string") then . else "unmeasured" end;
+def sl_ctx: [.[] | sl_att("hook_additional_context") | select(.hookEvent == "SessionStart") | .content]
+  | if sl_every(type == "array" and sl_every(type == "string")) then [.[][]] else "unmeasured" end;
 def sl_instr: [.[] | sl_att("instructions")] | if length == 0 then "unmeasured" else .[-1].files
   | if type == "array" and sl_every(type == "object" and (.path | type) == "string" and (.type | type) == "string")
     then map({type, path}) else "unmeasured" end end;
@@ -374,17 +381,21 @@ def start_loads($h; $w; $c; $src; $last):
                   else (. + $d.addedTypes) - (if ($d.removedTypes | type) == "array" then $d.removedTypes else [] end) end) | sl_names end),
        tools: (if $snap == null or ($snap.tools | type) != "array" then "unmeasured" else [$snap.tools[] | .name] | sl_names end),
        toolServers: (if $snap == null or ($snap.tools | type) != "array" then "unmeasured" else [$snap.tools[] | .server | select(. != null)] | sl_names end),
+       ctx: ($pre | sl_ctx),
        carried: ($c != "" and ((($pre | sl_instr) == "unmeasured") or (($pre | sl_hooks) == "unmeasured")))}
     end end;
 
 # The loads report's two helpers for ccd/session-hook.sh (W1 sandbox, Task 4). `loads_hash_items`: over `start_loads`'s
-# ready answer, each instruction file as `F<path>` and each SessionStart hook command as `C<command>`, NUL-terminated, in
-# that order, for the hook to hash (jq has no digest). `loads_body`: over the hook payload, the report's body, with the
-# digests in `$x` in the same order (a digest not of sha256's shape reads its kind "unmeasured"); `carriedFrom` only when
-# the answer carried a kind from the earlier start `$cf` names.
-def loads_hash_items: (.instr | arrays | .[] | "F" + .path + "\u0000"), (.hookCmds | arrays | .[] | "C" + . + "\u0000");
+# ready answer, each instruction file as `F<path>`, each SessionStart hook command as `C<command>` and each printed context
+# entry as `X<text>` (W2r PR 2), NUL-terminated, in that order, for the hook to hash (jq has no digest; the hook hashes what
+# follows the one-letter tag). `loads_body`: over the hook payload, the report's body, with the digests in `$x` in the same
+# order (a digest not of sha256's shape reads its kind "unmeasured"); `carriedFrom` only when the answer carried a kind from
+# the earlier start `$cf` names. An answer from before `ctx` existed sends `startContext` "unmeasured".
+def loads_hash_items: (.instr | arrays | .[] | "F" + .path + "\u0000"), (.hookCmds | arrays | .[] | "C" + . + "\u0000"),
+  (.ctx | arrays | .[] | "X" + . + "\u0000");
 def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
   ($o.instr | if type == "array" then length else 0 end) as $n
+  | ($o.hookCmds | if type == "array" then length else 0 end) as $k
   | def inws: $wd != "" and (. == $wd or startswith($wd + "/"));
     def bad: test("\\A[0-9a-f]{64}\\z") | not;
   {fromId: $id, fromUuid: (.session_id // "" | tostring), reportId: $rid,
@@ -395,8 +406,10 @@ def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
    cwdInWorkspace: (if $wd == "" or (.cwd | type) != "string" then null else (.cwd | inws) end), reportedAt: $at,
    loaded: {instructions: (if $o.instr == "unmeasured" or ($x[:$n] | sl_every(bad | not) | not) then "unmeasured"
               else [range(0; $n) as $i | $o.instr[$i] | {type, name: (.path | split("/") | .[-1]), inWorkspace: (.path | inws), sha256: $x[$i]}] | sort_by(.name) end),
-            hooks: (if $o.hookCmds == "unmeasured" or ($x[$n:] | sl_every(bad | not) | not) then "unmeasured" else $x[$n:] | sort end),
-            skills: $o.skills, agents: $o.agents, tools: $o.tools, toolServers: $o.toolServers}}
+            hooks: (if $o.hookCmds == "unmeasured" or ($x[$n:$n + $k] | sl_every(bad | not) | not) then "unmeasured" else $x[$n:$n + $k] | sort end),
+            skills: $o.skills, agents: $o.agents, tools: $o.tools, toolServers: $o.toolServers,
+            startContext: (if ($o.ctx | type) != "array" or ($x[$n + $k:] | length) != ($o.ctx | length) or ($x[$n + $k:] | sl_every(bad | not) | not)
+              then "unmeasured" else $x[$n + $k:] | sort end)}}
   + (if $cf != "" and $o.carried == true then {carriedFrom: $cf} else {} end);
 
 # THE REPLY OF THE TURN A WINDOW ENDS IN (Overlord W1 chat, PR B; plan w1-chat.md Task 5, slug a-reply-is-a-turns-text). The session hook's main-turn `Stop` arm hands `turn_reply` the last REPLY_READ_MAX_BYTES
@@ -555,3 +568,247 @@ def reply_report($w; $k; $id; $turnAt; $at; $max):
   tr_turn($w; $k) | (.text | reply_cut($max)) as $c
   | {kind: "reply", entryUuid, turnAt: $turnAt, text: $c.text, truncated: $c.truncated, answers: .answers[-reply_answers_max:], opener, carries}
   + (if (.answers | length) > reply_answers_max or .doubt then {answersCut: true} else {} end) + {fromId: $id, at: $at};
+
+# THE TURN'S END AND ITS TOOL COUNTS (collaboration G; design 2026-12-01 §2.2 and §6.1; plan 2026-12-04 Task 5). The session hook's
+# main-thread `Stop` of a CHILD hands `turn_end_report` the last REPLY_READ_MAX_BYTES of the transcript, as `turn_reply` is handed it.
+#   * THE TURN is bounded as `tr_turn` bounds it: after the row keyed `$k` (`$REG/<id>.turnendkey`, the key this arm last reported,
+#     its own file, not the reply's: the X5 constraint) when the window holds it, else after the newest main-thread real prompt.
+#   * THREE WORDS, never folded (`tr_turn` folds the two empty cases into nothing, which is why this is not a flag on it):
+#     `start-not-in-tail` when neither row is in the window: nothing was measured, so it carries no counts, never 0;
+#     `no-text` when the turn is found and its non-error assistant rows hold no non-blank text; `text` otherwise, the text joined
+#     as the reply's is and cut by `reply_cut($max)`.
+#   * `entryUuid`, the turn's last non-error assistant row's uuid when it has the 36-character shape, is the hook's next key; it is
+#     not part of the body the door takes. On `start-not-in-tail` it is the WINDOW's last such row (`tr_lastkey`, the skip key's
+#     rule), so one unproven start is followed by a keyed turn, never by a run of them (the worker's own review after Task 7,
+#     recorded under D-9411).
+#   * THE COUNTS (`turn_tools`): every `tool_use` block of the turn's main-thread assistant rows is `tools` (work) or `plumb`, by the
+#     §6.1 grammar. Only a Bash call can be plumbing (rule 1). Its command is split into segments at `;`, `&&`, `||`, `|`, `|&` and
+#     newlines outside quotes (rule 2, `tt_segs`); a segment's head is its first word after leading `NAME=value` words (rule 3); the
+#     head names the client when its base name, after any path, is one of `plumbing_list.names`, or when it is a variable an earlier
+#     segment of the same command assigned a path with such a base name (rule 4); a plumbing segment is such a head followed by one of
+#     `plumbing_list.verbs`, or a segment that only assigns (rule 5); a call is `plumb` only when every segment is (rule 6).
+#     THE FORMS §8.1 X2 SETTLED (Collaboration 6.1 A Task 1, D-9392; the fixture `server/test/fixtures/plumbing-grammar/cases.json` is
+#     the table, each plumbing row with its work twin), all in the safe direction (the stall clock can only restart too often, never
+#     ring a busy worker; whatever the scanner cannot read makes the whole call `tools`), except the open feeder spellings below
+#     (review 5146 F2: a brace word or a backslash-newline that bash turns into `-v`), which read a working call as plumbing:
+#       * A HEREDOC (`<<W`, `<<-W`, `<<'W'`, `<<"W"`) is plumbing only when the call holds exactly one, its own segment is plumbing,
+#         and its body is terminated. The body is the lines AFTER the opener's line up to the first line equal to the delimiter
+#         (`<<-` strips leading tabs). The rest of the opener's line is read as segments as before, so `<<EOF && make all` and
+#         `<<EOF;make all` are work, and so is every line after the delimiter line that is not plumbing. A quoted delimiter makes the
+#         body inert; an unquoted body is inert only when it holds no `$(` and no backtick. A second heredoc, an unterminated body
+#         and a delimiter that is not one plain word are work. A body's quotes and parentheses are text (an `it's` or a `(D-1)`).
+#       * A HERE-STRING (`<<<word`) is an argument of its segment, judged by the quote rules that stand.
+#       * A `printf` or `echo` PIPED INTO THE CLIENT is plumbing when its head is exactly that word (no path, no variable), it has no
+#         unquoted `<` or `>` (a redirection writes), no substitution, it is joined by a single `|` (never `|&`), and the next
+#         segment is a plumbing client call. Each segment records the separator that ended it and whether it holds a redirection.
+#         A word after the head starting with `-v` (review 5125 F8: `printf -v` evaluates a subscript) and a first word after the
+#         head that holds a `$` (review 5134 F4: bash expands it before the builtin reads its options) make the feeder work.
+#         OPEN (review 5146 F2): a brace word that expands to `-v` and a backslash-newline inside the option word, which bash
+#         deletes before printf reads its options, still read as plumbing.
+#       * A CLIENT VARIABLE ASSIGNED AGAIN before a substitution in the same segment is work (review 5125 F5, `tt_rebound`), and so is
+#         a prefix or assign-only assignment of a name on `tt_envbad`'s list (the shell's and the loader's startup names, HOME, and
+#         the HTTP tool's config homes).
+#       * AN UNQUOTED `#` AT THE START OF A WORD is work: bash reads the rest of the line as a comment, which this grammar does not
+#         model. A `#` in quotes, inside a word (`a#b`) or in an inert heredoc body is text.
+#       * A SINGLE `&` is work, whatever follows. A redirection's `&` (`2>&1`, `&>`, `>&2`) is not a single `&`.
+#       * A COMMAND SUBSTITUTION is plumbing in exactly one place: an assignment word whose WHOLE value is `$(...)` or `"$(...)"`, in
+#         a segment that only assigns, whose text is a plumbing call by these same rules with no substitution of its own (one level).
+#         The scanner finds the closing parenthesis with the state it keeps outside (quotes, escapes, a heredoc body opened inside),
+#         parses the text into its own segments, and leaves a marker in the word. The text is judged with the client variables the
+#         earlier segments of the same command assigned (so the skill's `body=$("$API" mail send ... <<JSON` is plumbing after its
+#         `API=` line) and assigns none outward; an assignment whose value is a substitution never names a client variable, so
+#         `X=$(ccrc-api whoami)` then `"$X" mail inbox` is work. A substitution anywhere else (an argument, a head, a partial
+#         value, two adjacent, a nested one, a backtick, a process substitution `<(`, one it cannot close) is work.
+#     A parenthesis, an unterminated quote or escape, and a command longer than `tt_max` characters are work. Section 6.1 settles X2 by
+#     editing this grammar and `plumbing_list`, never the hook.
+#   * THE TURN'S BUDGET (review 4958 F1): the segment reader's cost grows with the characters it reads, so one turn reads at most
+#     `tt_budget` characters of commands in all. The first Bash call that would pass it, and every call after it, is counted as
+#     work unread (the safe direction above), and the counts carry `toolsCut: true`: cut, never complete. A call that is not a
+#     Bash command of at most `tt_max` characters costs nothing from the budget, being work by rule 1 or the long-command rule.
+#   * `plumbing_list` is §6.1's list, exactly: the client's two names (`shared/api.ts#commandNames('api')`) and the verbs. A jq
+#     cannot read a TypeScript table, so this is a static copy, and hook-plumbing-list.test.ts pins it against `commandNames('api')`
+#     and the client's verb table in both directions (D-9339: a def here, beside its one reader, not a lib file of its own).
+#   * Spelled without `first`, `limit`, `any`, `all`, `IN`, `nth` or `label` (the jq 1.6 rule above): membership is `tt_in`, and
+#     the segment reader is one `reduce` over the command's code points with a one-character look ahead and behind.
+# `turn_end_report($w; $k; $id; $stopAt; $max; $since)` answers two lines (`jq -r`): `<entryUuid|-> <tools|-> <plumb|->`, then the body
+# `{kind: "turn-end", word, text?, truncated?, tools?, plumb?, toolsCut?, stopAt, sinceAt?, fromId}` as one JSON line; the hook adds
+# `fromUuid` and `at` at the send. A window with no rows at all is `start-not-in-tail`; an empty window answers the same.
+# `$since` is the PREVIOUS Stop's stamp (epoch ms) or null (X5a, D-9411): the turn starts at the arm's key, which ignores `$since`
+# entirely, else at the newest real prompt, and that fallback prompt counts only when it postdates the previous Stop (its stamp's
+# whole second is after `$since`'s; no readable stamp is not proven), else `start-not-in-tail`. A number is also the body's `sinceAt`.
+# X5b (D-9412): a turn found by the KEY with no non-error main-thread assistant row after it is a Stop with nothing new, answered as
+# the head `- - -` and the body `-` (no report); a turn found by a PROMPT with no assistant row after it stays `no-text`.
+# `turn_end_skip_key($w)` answers the uuid of the window's last non-error main-thread assistant row, or `-`: the key the hook keeps
+# when its read of a turn fails or passes its deadline, so the span is recorded as skipped and the next Stop reads only what follows.
+def plumbing_list: {names: ["ccrc-api", "overlord-api"],
+  verbs: ["mail inbox", "mail list", "mail fetch", "mail ack", "mail send", "whoami", "timer set", "timer list", "peers list",
+    "runs list", "work-state set", "work-state show", "note add", "note close", "note list"]};
+def tt_max: 8192;
+def tt_in($a): . as $x | [$a[] | select(. == $x)] != [];
+def tt_base: split("/") | .[-1];
+def tt_isname: explode as $c | ($c | length) > 0
+  and ($c[0] | . == 95 or (. >= 65 and . <= 90) or (. >= 97 and . <= 122))
+  and ([$c[1:][] | select((. == 95 or (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122)) | not)] == []);
+def tt_assign: index("=") as $e | $e != null and $e > 0 and (.[:$e] | tt_isname);
+# A word whose name part was quoted (`"x"=1`) is a command, not an assignment: it is stored with a leading \u0003, which no name holds.
+def tt_ew: if .w == null then . else .ws += [(if .wq and (.w | tt_assign) then "\u0003" + .w else .w end)] | .w = null | .wq = false | .weq = false end;
+def tt_es($s): tt_ew | if .ws == [] then . else .segs += [{ws: .ws, sep: $s, red: .red, wr: .wr}] | .ws = [] | .red = false | .wr = false end;
+def tt_dterm: . == 32 or . == 9 or . == 10 or . == 13 or . == 59 or . == 38 or . == 124 or . == 60 or . == 62 or . == 40 or . == 41;
+def tt_wq: if .weq then . else .wq = true end;
+def tt_sp($c; $j): if $c[$j] == 32 or $c[$j] == 9 then tt_sp($c; $j + 1) else $j end;
+# The redirections a client call may carry: `>&1`, `>&2`, and `>` of /dev/null (a space may stand before it); any other `>` writes.
+def tt_rdok($c; $i): if $c[$i + 1] == 38 then ($c[$i + 2] == 49 or $c[$i + 2] == 50) and ($c[$i + 3] == null or ($c[$i + 3] | tt_dterm))
+  else tt_sp($c; $i + 1) as $j | $c[$j:$j + 9] == [47, 100, 101, 118, 47, 110, 117, 108, 108] and ($c[$j + 9] == null or ($c[$j + 9] | tt_dterm)) end;
+def tt_pn($c; $j): if $j < ($c | length) and ($c[$j] | . == 95 or (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122))
+  then tt_pn($c; $j + 1) else $j end;
+# A parameter expansion that can run code held in a variable: `$[`, `${!`, `${name[`, `${#name[`, `${name@` and `${name:` offsets.
+def tt_pe($c; $i): if $c[$i + 1] == 91 then true
+  elif $c[$i + 1] != 123 then false
+  elif $c[$i + 2] == 33 then true
+  else tt_pn($c; (if $c[$i + 2] == 35 then $i + 3 else $i + 2 end)) as $e | $c[$e] as $f
+    | $f == 91 or $f == 64 or ($f == 58 and (($c[$e + 1] | . == 45 or . == 61 or . == 43 or . == 63) | not)) end;
+# F8: LD_AUDIT, GCONV_PATH and HOME join the list (the loader audits, converts and reads startup files from them). Review 5134
+# F9: CURL_HOME and XDG_CONFIG_HOME join it too, since they move the HTTP tool's config file the client reads, as HOME does.
+def tt_envbad($ws): [$ws[] | select(tt_assign) | .[:index("=")]
+  | select(tt_in(["BASH_ENV", "ENV", "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "GCONV_PATH", "HOME", "CURL_HOME",
+      "XDG_CONFIG_HOME", "SHELLOPTS", "PS4", "IFS"]))] != [];
+def tt_add($x): .w = ((.w // "") + ([$x] | implode));
+def tt_tabs: if startswith("\t") then .[1:] | tt_tabs else . end;
+def tt_bend: . as $b | ($b.line | if $b.strip then tt_tabs else . end) == $b.d;
+# A substitution's text is parsed by this same machine into its own segments (`.o` keeps the outer state, one level only); the outer
+# word gets the marker \u0001<index>\u0002, and a command that holds either character itself is work.
+def tt_open: if .nest then .bad = true
+  else .o = {q: .q, w: .w, ws: .ws, segs: .segs, red: .red, wr: .wr, wq: .wq, weq: .weq, pend: .pend} | .nest = true
+    | .q = 0 | .w = null | .ws = [] | .segs = [] | .red = false | .wr = false | .wq = false | .weq = false | .pend = null | .skip = true end;
+def tt_close: if .pend != null then .bad = true
+  else tt_es("") | (.subs | length) as $ix | .subs += [{segs: .segs}]
+    | .q = .o.q | .w = ((.o.w // "") + "\u0001" + ($ix | tostring) + "\u0002") | .ws = .o.ws | .segs = .o.segs | .red = .o.red
+    | .wr = .o.wr | .wq = .o.wq | .weq = .o.weq | .pend = .o.pend | .nest = false | .o = null end;
+# F6: an unquoted `$` in a delimiter (`<<$'EOF'`) is refused like a backslash: bash reads it as `EOF`, this reads `$EOF`.
+# F8: a CR right after the delimiter is refused: bash keeps it in the delimiter word, so the body ends at another line.
+def tt_hdw($x; $nx): .hdw.q as $hq | .hdw.n as $hn
+  | (if $hq != 0 then (if $x == $hq then .hdw.q = 0 else .hdw.d += ([$x] | implode) end)
+     elif $x == 39 or $x == 34 then .hdw.q = $x | .hdw.quoted = true | .hdw.started = true
+     elif $x == 92 then .bad = true
+     elif $x == 36 then .bad = true
+     elif ($x == 32 or $x == 9) and (.hdw.started | not) then .
+     elif $x == 45 and $hn == 0 then .hdw.strip = true
+     else .hdw.started = true | .hdw.d += ([$x] | implode) end)
+  | .hdw.n += 1
+  | if .bad or .hdw.q != 0 or (.hdw.started | not) or ($nx != -1 and ($nx | tt_dterm | not)) then .
+    elif .hdw.d == "" or $nx == 13 then .bad = true
+    else .pend = .hdw | .hdn += 1 | .hdw = null end;
+def tt_segs: explode as $c | ($c | length) as $n
+  | reduce range(0; $n) as $i ({q: 0, esc: false, skip: false, w: null, ws: [], segs: [], red: false, wr: false, wq: false, weq: false, pend: null, hdw: null, body: null,
+        hdn: 0, nest: false, o: null, subs: [], bad: ([$c[] | select(. == 1 or . == 2 or . == 3)] != [])};
+      $c[$i] as $x | (if $i + 1 < $n then $c[$i + 1] else -1 end) as $nx | (if $i + 2 < $n then $c[$i + 2] else -1 end) as $nn
+      | (if $i > 0 then $c[$i - 1] else -1 end) as $pv
+      | if .bad then .
+        elif .skip then .skip = false
+        elif .body != null then
+          (if $x == 10 then (if (.body | tt_bend) then .body = null else .body.line = "" end)
+           elif (.body.quoted | not) and ($x == 96 or ($x == 92 and $nx == 10) or ($x == 36 and ($nx == 40 or tt_pe($c; $i)))) then .bad = true
+           else .body.line += ([$x] | implode) end)
+        elif .hdw != null then tt_hdw($x; $nx)
+        elif .esc then .esc = false | tt_add($x)
+        elif .q == 39 then (if $x == 39 then .q = 0 else tt_add($x) end)
+        elif .q == 34 then (if $x == 34 then .q = 0 elif $x == 92 then .esc = true
+          elif $x == 96 then .bad = true elif $x == 36 and $nx == 40 then tt_open
+          elif $x == 36 and tt_pe($c; $i) then .bad = true else tt_add($x) end)
+        elif $x == 39 or $x == 34 then tt_wq | .q = $x | .w = (.w // "")
+        elif $x == 92 then tt_wq | .esc = true | .w = (.w // "")
+        elif $x == 96 or $x == 40 then .bad = true
+        elif $x == 41 then (if .nest then tt_close else .bad = true end)
+        elif $x == 36 and $nx == 40 then tt_open
+        elif $x == 36 and ($nx == 39 or tt_pe($c; $i)) then .bad = true
+        elif $x == 61 then .weq = true | tt_add($x)
+        elif $x == 60 and $nx == 60 and $nn != 60 and $pv != 60 then
+          (if .hdn > 0 then .bad = true
+           else .skip = true | .red = true | .hdw = {d: "", quoted: false, strip: false, started: false, q: 0, n: 0} end)
+        elif $x == 60 or $x == 62 then .red = true | (if $x == 62 and (tt_rdok($c; $i) | not) then .wr = true else . end) | tt_add($x)
+        elif $x == 35 and .w == null then .bad = true
+        elif $x == 32 or $x == 9 or $x == 13 then tt_ew
+        elif $x == 10 then (if .pend != null then tt_es("\n") | .body = (.pend + {line: ""}) | .pend = null else tt_es("\n") end)
+        elif $x == 59 then tt_es(";")
+        elif $x == 124 then (if $nx == 124 then tt_es("||") | .skip = true elif $nx == 38 then tt_es("|&") | .skip = true else tt_es("|") end)
+        elif $x == 38 then (if $nx == 38 then tt_es("&&") | .skip = true elif $pv == 62 or $pv == 60 or $nx == 62 then tt_add($x) else .bad = true end)
+        else tt_add($x) end)
+  | (if .body != null and (.body | tt_bend) then .body = null else . end)
+  | if .q != 0 or .esc or .nest or .hdw != null or .pend != null or .body != null then .bad = true else tt_es("") end
+  | {segs, bad, subs};
+def tt_mark: contains("\u0001");
+# F5: bash assigns left to right, so a substitution is judged with the client variables as they stood at the segment's start only
+# when no word before it rebinds one of them: such a segment is work.
+def tt_rebound($ws; $vs): [range(0; $ws | length) as $k | select($ws[$k] | tt_mark) | $ws[:$k][] | select(tt_assign) | .[:index("=")] | select(tt_in($vs))] != [];
+def tt_whole: length > 2 and startswith("\u0001") and endswith("\u0002") and ([explode[] | select(. == 1)] | length) == 1;
+def tt_head($ws): [range(0; $ws | length) | select(($ws[.] | tt_assign) | not)] | .[0];
+def tt_client($s; $vs; $l): $s.ws as $ws | tt_head($ws) as $h
+  | if $h == null or $s.wr or tt_envbad($ws) or ([$ws[] | select(tt_mark)] != []) then false
+    else $ws[$h] as $hd
+    | (if ($hd | index("/")) != null then ($hd | tt_base | tt_in($l.names))
+       elif ($hd | startswith("$")) then ($hd | ltrimstr("$") | ltrimstr("{") | rtrimstr("}") | tt_in($vs))
+       else ($hd | tt_in($l.names)) end) as $cl
+    | ($ws[$h + 1] // "") as $a | ($ws[$h + 2] // "") as $b
+    | $cl and (($a | tt_in($l.verbs)) or (($a + " " + $b) | tt_in($l.verbs))) end;
+# F8: `printf -v name` evaluates a subscript in `name`, which can run a substitution held in quotes: any word after the head
+# that starts with `-v` makes the feeder work. Review 5134 F4: so does a first word after the head that holds a `$`, bare,
+# braced or quoted (words are stored with their quotes removed), since bash expands it before the builtin reads its options.
+# Still open (review 5146 F2): a brace word and a backslash-newline that bash turns into `-v` pass both tests.
+def tt_feeds($s; $nx; $vs; $l): $s.sep == "|" and ($s.red | not) and ([$s.ws[] | select(tt_mark)] == []) and (tt_envbad($s.ws) | not)
+  and (tt_head($s.ws) as $h | $h != null and ($s.ws[$h] | tt_in(["printf", "echo"]))
+    and ([$s.ws[$h + 1:][] | select(startswith("-v"))] == []) and (($s.ws[$h + 1] // "") | contains("$") | not))
+  and ($nx != null and tt_client($nx; $vs; $l));
+def tt_call($subs; $vars; $l):
+  def tt_subok($vs): index("=") as $e | .[$e + 1:]
+    | if tt_whole then $subs[(.[1:length - 1] | tonumber)] | tt_call([]; $vs; $l) else false end;
+  . as $t
+  | if $t.bad or $t.segs == [] then false
+    else (reduce range(0; $t.segs | length) as $i ({vars: $vars, ok: true};
+        if (.ok | not) then .
+        else .vars as $vs | $t.segs[$i] as $s | $s.ws as $ws | tt_head($ws) as $h
+        | if $h == null then
+            (if $s.wr or tt_envbad($ws) or tt_rebound($ws; $vs) or [$ws[] | select(tt_mark) | select(tt_subok($vs) | not)] != [] then .ok = false
+             else .vars = (reduce $ws[] as $w ($vs; ($w | index("=")) as $e | $w[:$e] as $nm
+               | if ($w | tt_mark | not) and ($w[$e + 1:] | tt_base | tt_in($l.names)) then . + [$nm]
+                 else map(select(. != $nm)) end)) end)
+          elif tt_client($s; $vs; $l) or tt_feeds($s; $t.segs[$i + 1]; $vs; $l) then .
+          else .ok = false end
+        end)) | .ok
+    end;
+def tt_plumb($l): tt_call(.subs; []; $l);
+def tt_budget: 32768;
+def tt_cmd: if .name == "Bash" and (.input | type) == "object" and (.input.command | type) == "string"
+    and (.input.command | length) <= tt_max then .input.command else null end;
+def turn_tools($rows; $p; $l): reduce ($rows[$p + 1:][] | select(.type == "assistant") | .message | select(type == "object")
+    | .content | select(type == "array") | .[] | select(type == "object" and .type == "tool_use") | tt_cmd) as $c
+    ({tools: 0, plumb: 0, used: 0, cut: false};
+      if $c == null then .tools += 1
+      elif .cut or .used + ($c | length) > tt_budget then .tools += 1 | .cut = true
+      elif ($c | tt_segs | tt_plumb($l)) then .used += ($c | length) | .plumb += 1
+      else .used += ($c | length) | .tools += 1 end)
+  | {tools, plumb} + (if .cut then {toolsCut: true} else {} end);
+def tr_postdates($row; $since): $row.timestamp | type == "string" and length >= 19
+  and ((.[:19] | try (strptime("%Y-%m-%dT%H:%M:%S") | mktime) catch null) as $t | $t != null and $t > ($since / 1000 | floor));
+def tr_lastkey($rows): [$rows[] | select(.type == "assistant" and .isApiErrorMessage != true) | .uuid | select(tr_isuuid)]
+  | if . == [] then null else .[-1] end;
+def turn_end($w; $k; $max; $since):
+  tr_rows($w) as $rows
+  | tr_key($rows; $k; ($rows | length) - 1) as $kp
+  | (if $kp != null then $kp else tr_find($rows; ($rows | length) - 1) as $f
+      | if $f == null or ($since | type) != "number" or tr_postdates($rows[$f]; $since) then $f else null end end) as $p
+  | if $p == null then {word: "start-not-in-tail"} + (tr_lastkey($rows) | if . == null then {} else {entryUuid: .} end)
+    else [$rows[$p + 1:][] | select(.type == "assistant" and .isApiErrorMessage != true)] as $a
+    | if $kp != null and $a == [] then {word: "nothing"} else
+      [$a[] | tr_texts[] | select(tr_nonblank)] as $t
+    | (if ($a | length) > 0 and ($a[-1].uuid | tr_isuuid) then {entryUuid: $a[-1].uuid} else {} end)
+      + (if $t == [] then {word: "no-text"} else ($t | join("\n\n") | reply_cut($max)) as $x | {word: "text", text: $x.text, truncated: $x.truncated} end)
+      + turn_tools($rows; $p; plumbing_list) end
+    end;
+def turn_end_report($w; $k; $id; $stopAt; $max; $since):
+  turn_end($w; $k; $max; $since) as $e
+  | if $e.word == "nothing" then "- - -", "-" else
+    "\($e.entryUuid // "-") \($e.tools // "-") \($e.plumb // "-")",
+    ({kind: "turn-end", word: $e.word} + ($e | with_entries(select(.key == "text" or .key == "truncated" or .key == "tools" or .key == "plumb"
+        or .key == "toolsCut")))
+      + {stopAt: $stopAt} + (if ($since | type) == "number" then {sinceAt: $since} else {} end) + {fromId: $id} | tojson) end;
+def turn_end_skip_key($w): tr_lastkey(tr_rows($w)) // "-";

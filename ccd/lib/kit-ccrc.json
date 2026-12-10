@@ -9,6 +9,12 @@
     "ccrc-linear": { "tree": "linear-skill" },
     "graphify": { "tree": "graphify-skill" }
   },
+  "bin": {
+    "ccrc-mcp.mjs": "kit/ccrc-mcp.mjs"
+  },
+  "mcpServers": {
+    "ccrc": { "type": "stdio", "command": "ccrc-node", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/ccrc-mcp.mjs"] }
+  },
   "settings": {
     "hooks": {
       "PermissionRequest": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],

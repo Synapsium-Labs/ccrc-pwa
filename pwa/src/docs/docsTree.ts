@@ -1,33 +1,27 @@
 // The Docs listing's pure rules (spec 2026-10-01 4.4; W5 part 1 Task 9): what a section or directory page lists and
 // in what order, what a path page IS (a leaf, a directory, or not in this listing), the section labels and the
-// counts string. Every list of sections is derived from L0's `DOC_SECTION_SLUGS`, and the label and order tables are
-// `Record`s over its type, so a seventh section is a compile error here until it has both. No React, no DOM, no state.
+// counts string. Every list of sections is derived from L0's `DOC_SECTION_SLUGS`, and the label, noun and order tables
+// are columns of L0's one table of section words (`DOC_SECTION_WORDS`, spec 2026-12-03 section 3.2, N17), so a new
+// section has its words there or nowhere. No React, no DOM, no state.
 import {
-  DOC_SECTION_SLUGS, DOCS_INDEX_NEWEST_PER_SECTION, entryView,
-  type DocContentClass, type DocSectionSlug, type DocsEntry, type DocsIndexRow, type DocsPageLocation, type DocsTreeOk, type DraftsFacts,
-  type EntryMode, type EntryView, type GithubTarget,
+  DOC_SECTION_SLUGS, DOC_SECTION_WORDS, DOCS_INDEX_NEWEST_PER_SECTION, entryView,
+  type DocContentClass, type DocSectionSlug, type DocSectionWords, type DocsEntry, type DocsIndexRow, type DocsPageLocation,
+  type DocsTreeOk, type DraftsFacts, type EntryMode, type EntryView, type GithubTarget,
 } from '../../../shared/docs';
 
+/** One column of the table of section words, keyed by section in `DOC_SECTION_SLUGS` order. */
+function sectionColumn<K extends 'label' | 'one' | 'order'>(column: K):
+  Readonly<Record<DocSectionSlug, DocSectionWords[K]>> {
+  return Object.fromEntries(DOC_SECTION_SLUGS.map((s) => [s, DOC_SECTION_WORDS[s][column]])) as
+    Record<DocSectionSlug, DocSectionWords[K]>;
+}
+
 /** A section's label, also the noun of its count (`12 specs · 40 plans · 3 design · 0 conventions`). */
-export const SECTION_LABEL: Readonly<Record<DocSectionSlug, string>> = {
-  specs: 'specs',
-  plans: 'plans',
-  'product-design': 'design',
-  conventions: 'conventions',
-  vision: 'vision',
-  promise: 'promise',
-};
+export const SECTION_LABEL: Readonly<Record<DocSectionSlug, string>> = sectionColumn('label');
 
 /** How a section lists (spec 4.4): `specs` and `plans` newest first (name descending; their names are
- *  date-prefixed), the other four alphabetical. Folders and files each follow it. */
-export const SECTION_ORDER: Readonly<Record<DocSectionSlug, 'newest-first' | 'alphabetical'>> = {
-  specs: 'newest-first',
-  plans: 'newest-first',
-  'product-design': 'alphabetical',
-  conventions: 'alphabetical',
-  vision: 'alphabetical',
-  promise: 'alphabetical',
-};
+ *  date-prefixed), the others alphabetical. Folders and files each follow it. */
+export const SECTION_ORDER: Readonly<Record<DocSectionSlug, 'newest-first' | 'alphabetical'>> = sectionColumn('order');
 
 /** A row's glyph by the path's content class (decorative; the row's name carries the meaning). */
 export const CLASS_GLYPH: Readonly<Record<DocContentClass, string>> = {
@@ -81,17 +75,10 @@ export function listDir(
 }
 
 /** A count of one's noun (D-5502): `1 spec`, never `1 specs`. */
-const SECTION_LABEL_ONE: Readonly<Record<DocSectionSlug, string>> = {
-  specs: 'spec',
-  plans: 'plan',
-  'product-design': 'design',
-  conventions: 'convention',
-  vision: 'vision',
-  promise: 'promise',
-};
+const SECTION_LABEL_ONE: Readonly<Record<DocSectionSlug, string>> = sectionColumn('one');
 
-/** An index row's counts in `DOC_SECTION_SLUGS` order, for the sections its ccd serves: six, or four from a ccd without
- *  the sections token (rich-docs spec G1, W5b). THE ONE READER of `DocsIndexRow.sections` (the wire's absence-permits
+/** An index row's counts in `DOC_SECTION_SLUGS` order, for the sections its ccd serves for the sections word it was asked
+ *  with (rich-docs spec G1, W5b; spec 2026-12-03 section 3.2). THE ONE READER of `DocsIndexRow.sections` (the wire's absence-permits
  *  rule): a slug the row does not carry is left out, never shown as `?` or 0; a `null` count is kept (not known). */
 export function presentSectionCounts(counts: Readonly<Partial<Record<DocSectionSlug, number | null>>>):
   readonly (readonly [DocSectionSlug, number | null])[] {
@@ -159,21 +146,6 @@ export function githubTargetFor(page: DocsPageLocation, tree: DocsTreeOk): Githu
 /** The last segment of a section-relative path: a leaf's file name, and the name Download saves it under. */
 export function leafName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
-}
-
-/** A leaf name read as a title (X2 P4.1, spec §2.1 I3): the extension and a leading `YYYY-MM-DD-` come off, and every `-` and
- *  `_` becomes a space, runs collapsed. An extension is the last `.` followed by 1 to 10 letters or digits (at least one a
- *  letter) and nothing else, never a dotfile's whole name, so `v1.0-notes` and `release-1.2.3` keep their dots. The date is
- *  its own label (`'YYYY-MM-DD'`, else null). A name that leaves nothing reads as itself, whole, with no date label; a name
- *  whose stem is only a date keeps the date label and reads as itself. `name` is a leaf name, never a path. */
-export function docTitle(name: string): { title: string; date: string | null } {
-  const dot = name.lastIndexOf('.');
-  const stem = dot > 0 && /^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/.test(name.slice(dot + 1)) ? name.slice(0, dot) : name;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(stem)) return { title: name, date: stem };
-  const m = /^(\d{4}-\d{2}-\d{2})-/.exec(stem);
-  const body = m === null ? stem : stem.slice(m[0].length);
-  const title = body.replace(/[-_]+/g, ' ').replace(/ {2,}/g, ' ').trim();
-  return title === '' ? { title: name, date: null } : { title, date: m === null ? null : m[1]! };
 }
 
 /** One section's newest names from an index row (X2 P4.1, spec §5.1): `names` as received (newest first, at most

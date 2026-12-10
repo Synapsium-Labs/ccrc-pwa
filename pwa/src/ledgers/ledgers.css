@@ -132,6 +132,12 @@
 .wl-capitem .wl-why,
 .wl-limit .wl-why { font-size: var(--fs-meta); color: var(--ink-secondary); overflow-wrap: anywhere; }
 .wl-item .wl-bounce, .wl-capitem .wl-bounce { font-size: var(--fs-meta); color: var(--ink-primary); border-left: 2px solid var(--status-dead); padding-left: var(--sp-2); overflow-wrap: anywhere; }
+/* The class a row reached you with (the ask list), in the row's quiet type; an O7 or O8 row's proof under it. Each coloured rule
+   names the box it sits in, so the contrast audit measures it on that box's ground; a cleared row's label keeps the row's colour. */
+.wl-item .wl-class { display: block; font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.wl-item .wl-class-proof { color: var(--ink-primary); }
+.wl-cleared-row .wl-class { margin-left: var(--sp-1); }
+.wl .wl-classmix { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); color: var(--ink-secondary); }
 .wl-item .wl-meta,
 .wl-capitem .wl-meta,
 .wl-limit .wl-meta { display: grid; justify-items: end; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--ink-secondary); }
@@ -446,11 +452,7 @@
   display: inline-flex; align-items: center; min-height: var(--tap-min); color: var(--ink-primary);
   text-decoration: underline; text-underline-offset: 2px;
 }
-/* The Runs section's open waves: a wave per entry, newest first, its reviews indented beneath. */
-.pv-runs .programme-waves { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); min-width: 0; }
-.pv-runs .programme-wave { display: grid; gap: var(--sp-1); min-width: 0; }
-.pv-runs .runs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); min-width: 0; }
-.pv-runs .programme-reviews { margin-inline-start: var(--sp-4); }
+/* A panel of the programme screen's tabs (the Runs table's rules are programmeRuns.css's since wave 235). */
 .pv-card {
   display: grid; gap: var(--sp-2); padding: var(--sp-3); min-width: 0; background: var(--bg-surface); color: var(--ink-primary);
   border: 1px solid var(--edge-subtle); border-radius: var(--r-md);

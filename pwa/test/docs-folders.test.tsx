@@ -655,7 +655,8 @@ describe('settings: the Docs folders card sits on the Integrations section', () 
     const levels = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     const card = SETTINGS_CARDS.integrations.docsFolders;
     const settingsCard = SETTINGS_CARDS.integrations.docsSettings;
-    expect(levels).toEqual(['Linear', 'Project linking', 'GitHub', card.title, settingsCard.title]);
+    // Pages that remember (docs interactive pages M2b.5) sits after the two Docs cards.
+    expect(levels).toEqual(['Linear', 'Project linking', 'GitHub', card.title, settingsCard.title, 'Pages that remember']);
     const region = screen.getByRole('region', { name: card.title });
     expect(within(region).getByText(card.scope)).toBeTruthy();
     expect(within(region).getByText(card.purpose)).toBeTruthy();

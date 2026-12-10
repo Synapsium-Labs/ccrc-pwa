@@ -889,21 +889,22 @@ describe('the docs front probes node and the pinned redactor before any work (D-
         '#!/bin/sh',
         // Each call's input is kept and its first line logged, so the case can say WHICH bytes were hashed (review 3006 F8).
         `cat > ${shWord(input)}; head -n 1 ${shWord(input)} >> ${shWord(heads)}; echo x >> ${shWord(count)}`,
-        // The loader hashes each of its seven libraries (D-7463, wave 5, the Overlord W1 pool set, ccd arms, door process and model aliases); every later call is the front's.
-        `[ "$(wc -l < ${shWord(count)})" -le 7 ] && ${real ? `exec ${shWord(real)} "$@" < ${shWord(input)}` : 'exit 127'}`,
+        // The loader hashes each of its eight libraries (D-7463, wave 5, the Overlord W1 pool set, ccd arms, door process, model aliases and the private Node); every later call is the front's.
+        `[ "$(wc -l < ${shWord(count)})" -le 8 ] && ${real ? `exec ${shWord(real)} "$@" < ${shWord(input)}` : 'exit 127'}`,
         'exit 0',
         '',
       ].join('\n'), { mode: 0o755 });
     }
     const r = installed().run(INDEX);
-    // The loader hashed exactly the seven libraries, in its own order, the seventh being the model-aliases library; the front
-    // hashed after them. A library dropped from the loader's list moves the front's input into the first seven.
+    // The loader hashed exactly the eight libraries, in its own order, the eighth being the private-node library; the front
+    // hashed after them. A library dropped from the loader's list moves the front's input into the first eight.
     const libHeads = CCD_LIBS.map((f) => fs.readFileSync(f, 'utf8').split('\n')[0]);
-    expect(libHeads).toHaveLength(7);
+    expect(libHeads).toHaveLength(8);
     expect(libHeads[6]).toContain('ccd/lib/model-aliases.sh');
+    expect(libHeads[7]).toContain('private-node.sh');
     const hashed = fs.readFileSync(heads, 'utf8').split('\n').filter(Boolean);
-    expect(hashed.slice(0, 7), 'the loader hashed the seven libraries, model-aliases.sh last').toEqual(libHeads);
-    expect(hashed.length, 'the front hashed after the loader').toBeGreaterThanOrEqual(8);
+    expect(hashed.slice(0, 8), 'the loader hashed the eight libraries, private-node.sh last').toEqual(libHeads);
+    expect(hashed.length, 'the front hashed after the loader').toBeGreaterThanOrEqual(9);
     expect([r.code, r.stdout, r.stderr]).toEqual([0, unavailable('docs-index', 'redactor-mismatch'), '']);
   });
 

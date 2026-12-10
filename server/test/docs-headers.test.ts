@@ -20,13 +20,14 @@ import { DOCS_CACHE_IMMUTABLE, docsBusyBody } from '../src/docs/policy.js';
 import { buildServer, type Deps } from '../src/server.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import { DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP } from '../src/ccdargv.js';
+import { DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_WHERE_CAP } from '../src/ccdargv.js';
 import { EMPTY_DOCS_SETTINGS } from '../../shared/docsTracker.js';
 import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import type { ExecResult, Runner } from '../src/exec.js';
 import type { FleetState } from '../src/fleetstate.js';
 import {
-  DOCS_API_PREFIX, DOCS_RASTER_TYPES, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_RESPONSE_HEADERS, docsApi,
+  DOCS_API_PREFIX, DOCS_RASTER_TYPES, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_RESPONSE_HEADERS,
+  DOCS_SECTIONS_ASKS, docsApi,
   type DocPin, type DocsFailureBody, type DocsRangePin,
 } from '../../shared/docs.js';
 import type { DocsComposition } from '../src/docs/routes.js';
@@ -461,11 +462,12 @@ describe('W3 T3: hooks.ts spells none of the response-policy headers (it sets wh
 /** The passphrase and the fast scrypt parameters of an armed fixture (`update-routes.test.ts`'s pair). */
 const M54_PASSPHRASE = 'correct horse battery staple';
 const M54_FAST_PARAMS: ScryptParams = { n: 1024, r: 8, p: 1, keylen: 32 };
-/** The thirteen Docs routes as `METHOD path` keys (including X2 P4's two settings doors and X5 A2.3's five artifact doors):
+/** The fifteen Docs routes (W88 B4 added the where read, W96 the programme read) as `METHOD path` keys (including X2 P4's two settings doors and X5 A2.3's five artifact doors):
  *  what the derived set must equal. */
 const M54_DOCS_KEYS = [
-  'GET /api/docs/:project/file', 'GET /api/docs/:project/history', 'GET /api/docs/:project/range',
-  'GET /api/docs/:project/tree', 'GET /api/docs/artifacts', 'GET /api/docs/artifacts/scope', 'GET /api/docs/projects',
+  'GET /api/docs/:project/file', 'GET /api/docs/:project/history', 'GET /api/docs/:project/programme',
+  'GET /api/docs/:project/range',
+  'GET /api/docs/:project/tree', 'GET /api/docs/:project/where', 'GET /api/docs/artifacts', 'GET /api/docs/artifacts/scope', 'GET /api/docs/projects',
   'GET /api/docs/settings', 'POST /api/docs/:project/refresh', 'POST /api/docs/artifacts', 'POST /api/docs/artifacts/:id/revoke',
   'POST /api/docs/artifacts/revoke-all', 'PUT /api/docs/settings',
 ];
@@ -533,6 +535,18 @@ const RECIPES: Readonly<Record<string, { ok: M54Req; refused: M54Req; fault?: nu
   'GET /api/docs/:project/history': {
     ok: { method: 'GET', url: docsApi.history('demo', M54_LOG_ASK) },
     refused: { method: 'GET', url: `${docsApi.history('demo', M54_LOG_ASK)}&commit=x` },
+  },
+  'GET /api/docs/:project/where': {
+    ok: { method: 'GET', url: '/api/docs/demo/where?section=specs&path=a.md' },
+    refused: { method: 'GET', url: '/api/docs/demo/where?section=specs&path=a.md&ref=main' },
+  },
+  // The programme read (W96). This fixture's box lists no `docs-sections-v3`, so the read answers `unsupported` (501) before
+  // any exec, on every arm (the artifact doors' 501 precedent); its own 200 is pinned in `docs-programme-route.test.ts`. A
+  // slug with a leading dash is refused (400) before the capability word is read.
+  'GET /api/docs/:project/programme': {
+    ok: { method: 'GET', url: '/api/docs/demo/programme?slug=prog-a', status: 501 },
+    refused: { method: 'GET', url: '/api/docs/demo/programme?slug=-x' },
+    fault: 501,
   },
   'GET /api/docs/:project/range': {
     ok: { method: 'GET', url: docsApi.rangePrepare('demo', M54_PIN, M54_RANGE_PIN) },
@@ -610,6 +624,13 @@ async function m54Server(o: { auth?: boolean; fault?: boolean } = {}): Promise<{
         entries: [{ sha: FIXTURE_COMMIT, parent: null, date: '2026-11-01T10:00:00+00:00', author: 'demo', subject: 'add a' }],
       }));
     }
+    if (args[0] === 'docs-where') {
+      return m54Exit(0, line({
+        v: 1, verb: 'docs-where', ok: true, elapsedMs: 3, project: 'demo', section: 'specs', path: 'a.md',
+        default: { served: FIXTURE_SERVED, commit: FIXTURE_COMMIT, carries: true }, carriers: null, skipped: 'default-carries',
+        counts: { refs: 1, checked: 1, unaddressable: 0, sides: 0, touched: 0 }, bounded: false,
+      }));
+    }
     if (args[0] === 'docs-show-range') {
       return m54Exit(0, line(args.includes('--prepare')
         ? { v: 1, verb: 'docs-show-range', ok: true, elapsedMs: 3, snapshot: M54_SNAPSHOT, size: M54_MD.byteLength, digest: sha256Hex(M54_MD) }
@@ -633,7 +654,8 @@ async function m54Server(o: { auth?: boolean; fault?: boolean } = {}): Promise<{
       `${await hashLine(M54_PASSPHRASE, M54_FAST_PARAMS, 1)}\n`, { mode: 0o600 });
   }
   const state: FleetState = {
-    connected: true, downSince: null, ccdVerbs: ['caps', DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP], rosterFp: null, build: null,
+    connected: true, downSince: null, ccdVerbs: ['caps', DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_WHERE_CAP], rosterFp: null,
+    build: null,
   };
   // The fault arm has no settings store, to exercise the real doors' unreadable replies alongside ccd faults.
   const coord = o.fault ? undefined : new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
@@ -669,7 +691,7 @@ function expectDecorated(key: string, res: { statusCode: number; headers: Record
 }
 
 describe('M5.4 — every docs route in the real server\'s table carries the four headers (section 5.3, section 5.8)', () => {
-  it('the derived set: the real table under /api/docs is exactly the thirteen Docs routes, and the walk read every row', async () => {
+  it('the derived set: the real table under /api/docs is exactly the fifteen Docs routes, and the walk read every row', async () => {
     const { app } = await m54Server();
     expect(derivedDocsRoutes(app)).toEqual(M54_DOCS_KEYS);
   });
@@ -725,7 +747,7 @@ describe('M5.4 — every docs route in the real server\'s table carries the four
     for (const key of derivedDocsRoutes(app)) {
       const recipe = recipeFor(key);
       const req = recipe.ok;
-      state.ccdVerbs = req.method === 'POST' ? null : ['caps', DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP];
+      state.ccdVerbs = req.method === 'POST' ? null : ['caps', DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_WHERE_CAP];
       const res = await sendM54(app, req, PWA);
       expect(res.statusCode, key).toBe(recipe.fault ?? (req.method === 'POST' ? 503 : 502));
       expectDecorated(key, res);
@@ -888,7 +910,11 @@ function expectDocsUntouched(docs: DocsComposition, label: string): void {
   expect(at.caches.listing.commits(), `${label}: listing commits`).toBe(0);
   expect(at.caches.listing.entries(), `${label}: listing entries`).toBe(0);
   expect(at.caches.draftSizes.size(), `${label}: draft sizes`).toBe(0);
-  expect(at.caches.index.get(docs.lanes.primary, at.nowMs()), `${label}: index cache`).toBeUndefined();
+  // The index cache is keyed by node and sections word (spec 2026-12-03 section 3.2, N13), so an entry under either word
+  // is a touch: a v3 entry must not hide behind a `base` read (review 4834, F9). The words are the type's own list.
+  for (const sections of DOCS_SECTIONS_ASKS) {
+    expect(at.caches.index.get(docs.lanes.primary, sections, at.nowMs()), `${label}: index cache (${sections})`).toBeUndefined();
+  }
 }
 
 /** What an upgrade that was ACCEPTED saw: its 101 headers, every message before the close, and the close itself. */
@@ -957,6 +983,16 @@ describe('T11 review 2-2: a WebSocket upgrade to a docs route escapes onSend onl
       const plain = await app.inject({ method: 'GET', url: '/api/docs/projects', headers: auth ? { ...PWA, cookie } : PWA });
       expect(plain.statusCode).toBe(200);
       expect(execs.map((e) => e[0])).toStrictEqual(['docs-index']);
+    }
+  });
+
+  it('CONTROL (F9): expectDocsUntouched sees an index entry under either sections word, base or v3', async () => {
+    for (const sections of DOCS_SECTIONS_ASKS) {
+      const { docs } = await listeningRecording(false);
+      expectDocsUntouched(docs, `${sections}: before the plant`);
+      const at = nodeLanes(docs);
+      at.caches.index.set(docs.lanes.primary, sections, indexOk(), at.nowMs());
+      expect(() => expectDocsUntouched(docs, `${sections}: planted`), sections).toThrow(`index cache (${sections})`);
     }
   });
 });

@@ -83,15 +83,17 @@ describe('the model sheet names its rows from the lane registry, at every width 
       try {
         const { page } = opened;
         await page.goto(`${server!.origin}/s/${SESSION.id}`);
-        // The door is the ⋯ menu's Change model, at every width: the header's model chip went to the overview card's
-        // Session section (session overview card, plan wave D), which is a column, a float or a phone's sheet by width.
-        const more = page.locator('.chat-head .keycap--more').first();
-        await more.waitFor({ timeout: 20_000 });
+        // The door is the overview card's model chip, in its Session section (the ⋯ menu's Change model until desktop polish
+        // wave 232), a column, a float or a phone's sheet by width: on a phone the card's handle opens it first.
+        await page.locator('.chat-head').first().waitFor({ timeout: 20_000 });
         await page.waitForTimeout(300); // the first paint's transitions and the models read settle
-        await more.click();
-        const door = page.locator(".menu-item[data-command='session-model']").first();
-        await door.waitFor({ timeout: 20_000 });
-        await door.click();
+        const door = page.locator("[data-section='session'] [data-command='session-model'] >> visible=true");
+        // The card's door: the handle on a phone, the header's Overview door at a desk, only while the card is not open.
+        const cardDoor = page.locator('.chat-head [data-command="toggle-overview"], .chat .overview-handle');
+        await cardDoor.first().waitFor({ state: 'attached', timeout: 20_000 });
+        if (await page.locator('#overview[data-open="true"]').count() === 0) await cardDoor.locator('visible=true').first().click();
+        await door.first().waitFor({ timeout: 20_000 });
+        await door.first().click();
         await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] .opt').length >= 5, undefined, { timeout: 20_000 });
         await page.waitForFunction((l) => document.querySelector('[role="dialog"] .opt-label')?.textContent === l, LONG_LABEL,
           { timeout: 20_000 });

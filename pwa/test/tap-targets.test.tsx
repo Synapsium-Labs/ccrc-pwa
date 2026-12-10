@@ -22,7 +22,7 @@ import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-libra
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { CoordStatus, FleetSession, MailSummary, NotifyEvent, PrState, RunSummary, WsAudit } from '../../shared/api';
-import { declValue, norm, rootBody, ruleIn, stripComments } from './cssRule';
+import { atBlock, declValue, norm, rootBody, ruleIn, stripComments } from './cssRule';
 import { api } from '../src/lib/api';
 import { createFleetStore, useFleetStore, type FleetStore } from '../src/stores/fleet';
 import { ArchiveScreen } from '../src/screens/ArchiveScreen';
@@ -33,7 +33,7 @@ import { RunsScreen, RowsBoard, STUCK_NOW, stuckOpen } from './runs-board';
 import { CoordBanner } from '../src/fleet/CoordBanner';
 import { StartProgramSheet } from '../src/fleet/StartProgramSheet';
 import {
-  BARE_ROW, CONTROL_ROW, CollapsibleStrip, LIST_ROW, MailStrip, SELECT, Select, TEXT_INPUT, buttonVariants,
+  BARE_ROW, CONTROL_ROW, CollapsibleStrip, MailStrip, SELECT, Select, TEXT_INPUT, buttonVariants,
 } from '@ccrc/ui';
 import { PrKeycap } from '../src/session/PrKeycap';
 import { PrSheet } from '../src/session/PrSheet';
@@ -81,6 +81,7 @@ const tokensCss = readUi('styles', 'tokens.css');
  *  with it — the tap floor is asserted where the rule actually lives. */
 const mailStripCss = readUi('components', 'mail-strip.css');
 const docsCss = read('docs', 'docs.css');
+const overviewCss = read('inspector', 'overview.css');
 
 // Fix round 3, verifier P5. These three stylesheets belong to the ui-css lane
 // and are being edited in parallel with this file, so the scrape must survive
@@ -502,11 +503,12 @@ describe('.fleet-runs-row — the only door to /runs', () => {
   // EVERY arm of the `sessions.length` ternary, not only the populated one —
   // including spec §8's "fleet host unreachable" case, which renders the
   // first-run panel (an honest `sessions: []`, `conn: 'open'`).
-  it('renders in the first-run (zero-session) arm, not only the populated one', () => {
+  it('renders in the first-run (zero-session) arm, not only the populated one', async () => {
     const store = makeStore();
     renderFleet(<FleetScreen store={store} />);
     act(() => { store.setState({ conn: 'open', sessions: [] }); });
-    expect(screen.getByText('No sessions yet')).toBeTruthy();
+    // The empty block is drawn once the first-run read settles, never before (effortless install wave 10, fix round 2).
+    expect(await screen.findByText('No sessions yet')).toBeTruthy();
     expect(screen.getByRole('button', { name: /runs ·/i })).toHaveClass('fleet-runs-row');
   });
 });
@@ -1228,57 +1230,69 @@ describe('the Docs controls (docs W5 part 1, spec 4.14)', () => {
     });
   });
 
-  describe('the session links: the actions sheet’s row (a btn-ghost) and the session menu’s item (a menu-item)', () => {
+  // The session menu's Docs item (a `menu-item`) went with the ⋯ menu in desktop polish wave 232: the session's Docs is the
+  // overview card's Docs row, an `.insp-link` held to the tap floor with the card's other rows. The actions sheet's row stays.
+  describe('the session link: the actions sheet’s row (a btn-ghost)', () => {
     const session = sess({ project: 'demo', workspace: 'ws-old', branch: 'main' });
-    it('ride the shared rules’ floors: .btn-ghost on the token, .menu-item at or above it', () => {
+    it('rides the shared rule’s floor: .btn-ghost on the token', () => {
       expect(buttonVariants({ variant: 'ghost' })).toContain('min-h-tap'); // @ccrc/ui's ghost Button carries the floor
-      // `.menu-item` is the session menu's `MenuItem`, a @ccrc/ui `ListRow`, whose LIST_ROW floors at the `--row-h`
-      // density role (`min-h-row`): Refined's default 52px, above the 44px token, and held to the token everywhere but
-      // under a fine pointer by skin-identity.test.ts's floor case (f2). W5 edits neither; the Docs item adds no rule
-      // that could lower it.
-      const token = Number.parseFloat(declValue(rootBody(tokensCss), '--tap-min') ?? 'NaN');
-      const menu = /(?:^|\s)min-h-(tap|row|\[(\d+)px\])(?:\s|$)/.exec(LIST_ROW);
-      expect(menu, LIST_ROW).not.toBeNull();
-      const rowH = Number.parseFloat(declValue(rootBody(tokensCss), '--row-h') ?? 'NaN');
-      const floor = menu?.[1] === 'tap' ? token : menu?.[1] === 'row' ? rowH : Number(menu?.[2]);
-      expect(floor >= token, `${String(menu?.[0])}: ${floor}px against --tap-min ${token}px`).toBe(true);
-      // docs.css may carry OVERFLOW rules for the two (a long branch must not push the word off the row), but no rule
-      // whose selector list names either class may declare a min-height: the floor stays the shared class's.
+      // docs.css may carry an OVERFLOW rule for it (a long branch must not push the word off the row), but no rule whose
+      // selector list names it may declare a min-height: the floor stays the shared class's.
       const naming = stripComments(docsCss).split('}')
         .map((chunk) => chunk.split('{'))
-        .filter(([sel]) => /\.docs-menu-item|\.docs-session-row/.test(sel ?? ''));
+        .filter(([sel]) => /\.docs-session-row/.test(sel ?? ''));
       expect(naming.length).toBeGreaterThan(0);
       for (const [sel, body] of naming) expect(body ?? '', sel).not.toMatch(/min-height/);
     });
-    it('keep a long branch name on its own line: the hint truncates beside the word, the row label breaks (jsdom lays nothing out, so the declarations are pinned)', () => {
-      // `.menu-hint` is `flex: none` in chat.css, so beside a 200-character branch the `.menu-label` ("Docs")
-      // collapses; the Docs item's hint may shrink and ellipsise instead. The row's label is a bare text node in a
-      // `display: flex` btn-ghost, which cannot break a branch with no space in it unless the row says it may.
-      const hint = ruleIn(docsCss, '.docs-menu-item .menu-hint');
-      expect(declValue(hint, 'flex')).toBe('0 1 auto');
-      expect(declValue(hint, 'min-width')).toBe('0');
-      expect(declValue(hint, 'overflow')).toBe('hidden');
-      expect(declValue(hint, 'text-overflow')).toBe('ellipsis');
-      expect(declValue(hint, 'white-space')).toBe('nowrap');
+    it('keeps a long branch name on its own line: the row label breaks (jsdom lays nothing out, so the declarations are pinned)', () => {
+      // The row's label is a bare text node in a `display: flex` btn-ghost, which cannot break a branch with no space in
+      // it unless the row says it may.
       const row = ruleIn(docsCss, '.docs-session-row');
       expect(declValue(row, 'overflow-wrap')).toBe('anywhere');
       expect(declValue(row, 'min-width')).toBe('0');
     });
-    it('are the classes the rendered row and item carry', () => {
+    it('is the class the rendered row carries', () => {
       vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ accounts: [], projected: null, roster: [] }),
         { status: 200, headers: { 'content-type': 'application/json' } })));
       render(<SessionActionsSheet session={session} open onClose={() => {}} onReap={() => {}} />);
-      // Links since desktop polish wave 174: the row an anchor wearing the ghost button, the item one wearing the list row.
+      // A link since desktop polish wave 174: the row an anchor wearing the ghost button.
       expect(screen.getByRole('link', { name: 'Docs on main' })).toHaveClass('btn-ghost', 'docs-session-row');
-      cleanup();
-      render(<SessionHeaderHost session={session} status="idle" statusUpdatedAt={null} onInterrupt={() => {}}
-        onOpenTerminal={() => {}} onBack={() => {}} onChangeModel={() => {}} onChangeEffort={() => {}}
-        onMoveAccount={() => {}} onArchive={() => {}} onRestore={() => {}} onOpenHistory={() => {}}
-        onReapWorkspace={() => {}} />);
-      fireEvent.click(screen.getByRole('button', { name: 'More' }));
-      expect(screen.getByRole('link', { name: 'Docs' })).toHaveClass('menu-item', 'docs-menu-item');
     });
   });
+});
+
+// The Overview section's Browser tools switch and closing rows (desktop polish wave 232, spec §2.8): the switch is the
+// account card's `LaneSwitch` (`.acct-switch`), 44 px by hit area both ways at every width, on a row one tap tall; the
+// closing rows are `.insp-link`, the door rows' class, one tap tall. RED FIRST: no switch row on main.
+describe('the Overview section\'s switch and closing rows (wave 232)', () => {
+  it('the switch clears the tap floor both ways, and its row and the rows are one tap tall', () => {
+    const sw = ruleIn(fleetCss, '.acct-switch');
+    expect(declValue(sw, 'min-width')).toBe('var(--tap-min)');
+    expect(declValue(sw, 'min-height')).toBe('var(--tap-min)');
+    expect(floorIn(overviewCss, '.overview .insp-switch-line')).toBe('var(--tap-min)');
+    expect(floorIn(read('inspector', 'inspector.css'), '.insp-link')).toBe('var(--tap-min)');
+  });
+
+  it('are the classes the rendered controls carry', () => {
+    render(<SessionHeaderHost session={sess({ project: 'demo', workspace: 'ws-old' })} status="idle" statusUpdatedAt={null}
+      onInterrupt={() => {}} onOpenTerminal={() => {}} onBack={() => {}} onChangeModel={() => {}} onChangeEffort={() => {}}
+      onMoveAccount={() => {}} onArchive={() => {}} onRestore={() => {}} onOpenHistory={() => {}} onReapWorkspace={() => {}}
+      card />);
+    const section = document.querySelector<HTMLElement>('[data-section="overview"]')!;
+    const sw = section.querySelector('[role="switch"]')!;
+    expect(sw).toHaveClass('acct-switch');
+    expect(sw.closest('.insp-switch-line')).not.toBeNull();
+    for (const id of ['session-swap', 'session-archive']) {
+      expect(section.querySelector(`[data-command="${id}"]`), id).toHaveClass('insp-link');
+    }
+  });
+});
+
+// A linked Programme goal is a single touch target across the full row. Browser coverage measures the drawn box.
+it('keeps both touch dimensions of a goal link at the tap floor', () => {
+  const row = ruleIn(atBlock(overviewCss, '@media (pointer: coarse)'), '.overview .insp-goal-link');
+  expect(declValue(row, 'min-width')).toBe('var(--tap-min)');
+  expect(declValue(row, 'min-height')).toBe('var(--tap-min)');
 });
 
 // — native Docs reader W5, Share: the header's Share, the share sheet's two buttons, and the field a refused copy
@@ -1367,7 +1381,13 @@ describe('Print: .docs-print on .docs-action (docs X2 P6.1)', () => {
   it('is the class the rendered control carries, in Page details; the desk row and the compact row\'s icons have none', async () => {
     openDocs('/docs/demo/specs/a.md', markdownLeaf('# A\n'));
     await screen.findByRole('button', { name: DOCS_HEAD_TEXT.export });
-    expect(screen.queryByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true })).toBeNull();
+    // SC5.2: the desk's Page details panel has it once open (a closed panel mounts none, fix round 2); its row has none.
+    expect(screen.queryByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }), 'a closed desk panel holds Print').toBeNull();
+    fireEvent.click(document.querySelector<HTMLButtonElement>('.docs-head-bar .docs-more')!);
+    const onDesk = await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
+    expect(onDesk).toHaveClass('docs-action', 'docs-print');
+    expect(onDesk.closest('.docs-more-panel')).not.toBeNull();
+    expect(onDesk.closest('.docs-head-bar')).toBeNull();
     cleanup();
     vi.stubGlobal('matchMedia', (q: string) => ({
       matches: q === DOCS_COMPACT_QUERY, media: q, onchange: null,
@@ -1378,6 +1398,32 @@ describe('Print: .docs-print on .docs-action (docs X2 P6.1)', () => {
     expect(inPanel).toHaveClass('docs-action', 'docs-print');
     expect(inPanel.closest('.docs-more-panel')).not.toBeNull();
     expect(inPanel.closest('.docs-compact-bar')).toBeNull();
+  });
+});
+
+// — the desk row's Page details (SC5.2): the compact row's `.docs-more` on the row, sized as the row's other icon actions are: its
+// tap-tall floor is `.docs-more`'s own (min-height); its width is the icon's under a mouse (`.docs-full .docs-more`: no min-width,
+// the row's 4 px padding) and a whole tap under a coarse pointer, as `.docs-full .docs-action` is. —
+describe('the desk row: Page details (.docs-more) is as tall as a tap, and as wide under a coarse pointer (SC5.2)', () => {
+  afterEach(() => {
+    history.replaceState(null, '', '/');
+    vi.unstubAllGlobals();
+  });
+
+  it('the floor is the compact button\'s own, and the desk rule trades its width floor for the icon under a mouse and the tap under a coarse pointer', () => {
+    expect(floorIn(docsCss, '.docs-more')).toBe('var(--tap-min)');
+    expect(declValue(ruleIn(docsCss, '.docs-full .docs-more'), 'min-width')).toBe('0');
+    expect(declValue(ruleIn(docsCss, '.docs-full .docs-more'), 'min-height')).toBeNull();
+    expect(docsCss).toMatch(/@media \(pointer: coarse\) \{\s*\.docs-full \.docs-more \{ min-width: var\(--tap-min\); \}\s*\}/);
+  });
+
+  it('the rendered control is the one .docs-more, the last child of the row\'s actions', async () => {
+    openDocs('/docs/demo/specs/a.md', markdownLeaf('# A\n'));
+    const more = await screen.findByRole('button', { name: DOCS_HEAD_TEXT.more });
+    expect(more).toHaveClass('docs-more');
+    expect(more.closest('.docs-head-bar')).not.toBeNull();
+    expect(more.parentElement?.lastElementChild).toBe(more);
+    expect(document.querySelectorAll('.docs-more')).toHaveLength(1);
   });
 });
 
@@ -1456,6 +1502,60 @@ describe('the one bar: the rendered bar carries .docs-title and .docs-tool (docs
     act(() => inputs[0]!.onReady());
     expect(document.querySelector('.docs-one-bar .docs-title')).not.toBeNull();
     expect(screen.getByRole('button', { name: DOCS_TOOL_TEXT.jump })).toHaveClass('docs-tool');
+  });
+});
+
+// — Section comments SC4.3 (D-9237): Comment, in Page details only, a <button> wearing `.docs-action` as Print does, so its floor is
+//   that rule's; its composer's text box wears `.docs-comment-text` alone, three floors tall, and its section select is the system's `<Select>`. Both
+//   halves: the rules carry the token, and a rendered panel draws the control wearing the class, in the row's form and the bar's. —
+describe('Comment: .docs-comment on .docs-action, in Page details (section comments SC4.3)', () => {
+  afterEach(() => {
+    history.replaceState(null, '', '/');
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('is at least one tap tall: .docs-action on the token, and no rule of its own that gives the floor back', () => {
+    expect(floorIn(docsCss, '.docs-action')).toBe('var(--tap-min)');
+    expect(docsCss).not.toMatch(/\.docs-comment\s*\{[^}]*(min-height|height)\s*:/m);
+    expect(floorIn(docsCss, '.docs-comment-text')).toBe('calc(var(--tap-min)* 3)');
+    expect(SELECT).toContain('min-h-tap');
+  });
+
+  it('is the class the rendered control carries, in Page details, in the row\'s form and the one bar\'s; never in the row itself', async () => {
+    vi.spyOn(api, 'docCommentDestination').mockResolvedValue({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } });
+    vi.spyOn(api, 'docComments').mockResolvedValue({ ok: true, value: { ok: true, comments: [], more: false } });
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q === DOCS_COMPACT_QUERY, media: q, onchange: null,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+    }));
+    const inputs: ReaderMountInput[] = [];
+    const reader = {
+      render: vi.fn(async () => ({
+        kind: 'rendered',
+        result: { outcome: 'rendered', html: '<h1 id="a">A</h1>', meta: { title: 'A', frontList: null, headings: [], figures: 0, mermaidKinds: [] } },
+        mermaid: { fences: 0, largestBytes: 0, totalBytes: 0, largestChars: 0, totalChars: 0 },
+        images: [], imagesTruncated: false,
+      })),
+      mount: vi.fn(async (_el: HTMLElement, input: ReaderMountInput) => {
+        inputs.push(input);
+        return { destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), seed: { hosted: false }, follow: vi.fn() } as unknown as ReaderMount;
+      }),
+      images: vi.fn(async () => ({ urls: {}, drafts: 0, auth: 0 })),
+    } as unknown as ReaderDeps;
+    const f = markdownLeaf('# A\n');
+    navigate('/docs/demo/specs/a.md');
+    render(<DocsScreen path={location.pathname} search={location.search} loaders={f.loaders} parser={docsParser} reader={reader} />);
+    await waitFor(() => expect(inputs.length).toBe(1));
+    const inRow = await screen.findByRole('button', { name: /^Comment/, hidden: true });
+    expect(inRow).toHaveClass('docs-action', 'docs-comment');
+    expect(inRow.closest('.docs-more-panel')).not.toBeNull();
+    expect(inRow.closest('.docs-compact-bar')).toBeNull();
+    act(() => inputs[0]!.onReady());
+    const inBar = await screen.findByRole('button', { name: /^Comment/, hidden: true });
+    expect(inBar).toHaveClass('docs-action', 'docs-comment');
+    expect(inBar.closest('.docs-more-panel')).not.toBeNull();
+    expect(inBar.closest('.docs-compact-bar')).toBeNull();
   });
 });
 

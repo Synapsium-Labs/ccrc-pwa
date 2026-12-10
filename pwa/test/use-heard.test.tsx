@@ -89,7 +89,13 @@ describe('useHeard, the one reader of the frame-seen gate', () => {
   };
 
   function heardHolders(text: string, file = 'probe.tsx'): number {
-    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    // A text that names neither flag holds no read, unless it spells an identifier with a unicode escape (a `\u` sequence in
+    // place of a letter), the one way to name a flag without its letters. Anything else is skipped before the parse and the
+    // walks, which are the scan's whole cost; a file with any `\u` goes through, so the pre-filter narrows nothing the census
+    // sees. JSDoc is not parsed: no read or gate is in a comment.
+    if (!text.includes('\\u') && ![...FLAGS].some((f) => text.includes(f))) return 0;
+    const sf = ts.createSourceFile(file, text, { languageVersion: ts.ScriptTarget.Latest, jsDocParsingMode: ts.JSDocParsingMode.ParseNone }, true,
+      file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const aliases = new Set<string>();
     // An object variable's fields that hold a read: `flags` → `seen` for `const flags = store((s) => ({ seen: s.runsFrameSeen }))`.
     const fields = new Map<string, Set<string>>();
@@ -191,6 +197,8 @@ describe('useHeard, the one reader of the frame-seen gate', () => {
     return count;
   }
 
+  // Its own timeout: the scan reads and parses the whole source tree (about 840 files), measured at 6 to 12 s alone on a loaded box, over the default 5 s (issue #4589).
+  // 2026-12-09 (wave 123): it parses only what the pre-filter lets through (55 of 839 files); under the same load, 32 to 38 s before, 6 to 9 s after.
   it('refuses a hand-written heard gate anywhere in src but the hook, and lists no holder', () => {
     const src = path.resolve(__dirname, '../src');
     const found: Record<string, number> = {};
@@ -208,7 +216,7 @@ describe('useHeard, the one reader of the frame-seen gate', () => {
     expect(found['fleet/useHeard.ts']).toBe(2);
     delete found['fleet/useHeard.ts'];
     expect(found).toEqual({});
-  });
+  }, 90_000);
 
   it("the census sees the spellings it refuses, and not the ones it does not", () => {
     const hits = (text: string): number => heardHolders(text);
@@ -241,6 +249,9 @@ describe('useHeard, the one reader of the frame-seen gate', () => {
     expect(hits('const seen = state.runsFrameSeen ?? false;')).toBe(1);
     expect(hits('const el = <p>{!finding && !runsFrameSeen && <Loading />}</p>;')).toBe(1);
     expect(hits('const seen = store((s) => s.runsFrameSeen);\nf(seen && runs);')).toBe(1);
+    // A flag spelled with a unicode escape names it without its letters: the text pre-filter lets it through to the parse.
+    expect(hits('const r = runs\\u0046rameSeen ? runs : null;')).toBe(1);
+    expect(hits('useStore((s) => (s.fleet\\u{46}rameSeen ? s.rows : null))')).toBe(1);
     // Not the heard fact, or not a gate on rows.
     expect(hits('if (!runsFrameSeen) return;')).toBe(0);
     expect(hits('if (again && runsFrameSeen && live !== shown) reread();')).toBe(0);

@@ -32,6 +32,9 @@ export const ACTOR_KINDS = Object.keys(ACTOR_KIND_MAP) as ActorKind[];
 export const ACTOR_ISSUER_MAP = { 'account-gate': true, 'session-cookie': true, attribution: true, server: true } as const;
 export type ActorIssuer = keyof typeof ACTOR_ISSUER_MAP;
 export const ACTOR_ISSUERS = Object.keys(ACTOR_ISSUER_MAP) as ActorIssuer[];
+/** The account gate's issuer word, named for a table that lists the actors a door entrusts (overlord wave 311, switch items),
+ *  so a coordination file names it without quoting it. */
+export const ACCOUNT_GATE_ISSUER = 'account-gate' satisfies ActorIssuer;
 
 /** The actor a row carries (H3, Table 3.6b; §7.4). `subject` is the text today's mechanism names: the account gate's
  *  `<label> <8 hex>`, the console's `device:<label>`, or a session id. */

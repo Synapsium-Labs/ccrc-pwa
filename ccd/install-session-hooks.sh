@@ -18,6 +18,10 @@
 #
 # Deploy-time only (not the hook hot path): no timing budget here.
 set -euo pipefail
+# THE BOX'S NODE (effortless install wave 5): the private Node the current tree names, else PATH's, by the one resolver
+# (`_pn_resolve`, ccd/lib/private-node.sh); a box placed before that library runs PATH's, as before.
+_pn_lib="${BASH_SOURCE[0]%/*}/lib/private-node.sh"; [ -f "$_pn_lib" ] || _pn_lib="$HOME/.local/libexec/ccrc/lib/private-node.sh"
+{ . "$_pn_lib" && _pn_resolve; } 2>/dev/null || : "${CCRC_NODE:=node}"
 
 # The DEPLOYED path — deploy.sh ships session-hook.sh to ~/.cc-sessions on
 # the fleet host; $HOME is left unexpanded (single-quoted) so it resolves
@@ -193,7 +197,7 @@ _child_deny_json() {
   for v in ws-add kit-run; do   # kit-run: Kit W3 PR B, the person's hand run (`ccrc run`)
     for h in "${heads_ccd[@]}"; do rules+=("Bash($h $v:*)"); done
   done
-  for v in update rollback rollout; do
+  for v in update rollback rollout setup 'sizing apply'; do   # setup: the terminal finish (wave 9); sizing apply (wave 3)
     for h in "${heads_ccrc[@]}"; do rules+=("Bash($h $v:*)"); done
   done
   for p in "${claudes[@]}"; do
@@ -225,8 +229,8 @@ CHILD_DENY_DIGESTS_MAX=32
 _child_deny_sha256() {   # <file> -> 64 lowercase hex on stdout; rc 1 with no tool or an unreadable file
   local s=""
   if command -v shasum >/dev/null 2>&1; then s=$(shasum -a 256 < "$1" 2>/dev/null) || return 1
-  elif command -v node >/dev/null 2>&1; then
-    s=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))' < "$1" 2>/dev/null) || return 1
+  elif command -v "$CCRC_NODE" >/dev/null 2>&1; then
+    s=$("$CCRC_NODE" -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))' < "$1" 2>/dev/null) || return 1
   else return 1; fi
   s="${s%% *}"; [[ "$s" =~ ^[0-9a-f]{64}$ ]] || return 1
   printf '%s' "$s"
@@ -285,7 +289,7 @@ fi
 # THE ACCOUNT DENY FILE (D-6202; accounts plan Task A9, spec §3.1). The box's second managed file,
 # `~/.cc-sessions/account-deny.settings.json`, whose `permissions.deny` is `ACCOUNT_DENY_RULES`
 # (`shared/api.ts`): the mutating `ccrc account` subs, `seed`, `openrouter-management` with every sub,
-# `ccd-account-auth`, `ccd account-pane`, Read of the secret and scratch paths and `agent.env`, and
+# `ccd-account-auth`, `ccd account-pane`, `ccrc setup`, Read of the secret and scratch paths and `agent.env`, and
 # writes under `.auth/` and `.accounts/`, writes of the roster and its mirror, direct runs of `deploy/account-op.mjs`, and the claude.ai Linear connector's tools (`LINEAR_MCP_DENY`). `ccd` passes it to EVERY session's spawn in its one
 # `--settings`. It never names a swap path (the operator's Q8 ruling of 2026-10-19): no `ccd` or `ovd` rule but
 # `account-pane`, no bare `ccrc account` or `overlord account`, no `env`/`printenv` rule (the hook refuses only their bare forms).
@@ -299,16 +303,18 @@ _account_deny_json() {
     for n in ccrc overlord; do rules+=("Bash($n account $w:*)"); done
   done
   rules+=('Bash(ccd-account-auth:*)' 'Bash(ccd account-pane:*)' 'Bash(ovd account-pane:*)')
+  rules+=('Bash(ccrc setup:*)' 'Bash(overlord setup:*)')   # the operator's terminal finish (effortless install wave 9)
+  for p in 'bash ccd/ccrc-setup' 'bash ./ccd/ccrc-setup' './ccd/ccrc-setup'; do rules+=("Bash($p:*)"); done   # its script run directly (D-9454)
   # shellcheck disable=SC2088  # a deny rule's path keeps its literal tilde: Claude Code expands it, not bash
   for p in '~/.cc-secrets/**' '~/.ccrc/auth-scratch/**' '~/.ccrc/codex/*/runtime.env' '~/.ccrc/agent.env' \
            '~/.ccrc/linear/**' '~/.ccrc/linear.key' '~/.ccrc/operator-secrets/**' \
            '~/.ccrc/operator-model.db*' '~/.ccrc/privacy-journal.log' '~/.ccrc/privacy-journal.torn/**' '~/ccrc-backups/*/operator-model.db*' \
-           '~/.ccrc/coordination-restore.stage/*/operator-model.db*' '~/.ccrc/coordination-restore.foreign/*/operator-model.db*' '~/.cc-sessions/.door/**'; do
+           '~/.ccrc/coordination-restore.stage/*/operator-model.db*' '~/.ccrc/coordination-restore.foreign/*/operator-model.db*' '~/.cc-sessions/.door/**' '~/.cc-sessions/kit/cred/**'; do
     rules+=("Read($p)")
   done
   # shellcheck disable=SC2088  # a deny rule's path keeps its literal tilde: Claude Code expands it, not bash
   for p in '~/.cc-sessions/.auth/**' '~/.cc-sessions/.accounts/**' '~/.cc-sessions/.door/**' '~/.ccrc/authority-witness.json' \
-           '~/.cc-sessions/kit/**' '~/.cc-sessions/*.kit' '~/.cc-sessions/*.kitpin' '~/.ccrc/kit/**'; do rules+=("Edit($p)"); done
+           '~/.cc-sessions/kit/**' '~/.cc-sessions/*.kit' '~/.cc-sessions/*.kitpin' '~/.cc-sessions/*.launchcred' '~/.ccrc/kit/**'; do rules+=("Edit($p)"); done
   # shellcheck disable=SC2088  # a deny rule's path keeps its literal tilde: Claude Code expands it, not bash
   for p in '~/.ccrc/accounts.json' '~/.ccrc/accounts.sh'; do rules+=("Edit($p)"); done   # ACCOUNT_ROSTER_FILES
   for p in 'node deploy/account-op.mjs' 'node ./deploy/account-op.mjs' './deploy/account-op.mjs'; do rules+=("Bash($p:*)"); done   # ACCOUNT_OP_RUNS

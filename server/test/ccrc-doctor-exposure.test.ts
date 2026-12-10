@@ -386,7 +386,7 @@ describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => 
   const warned = (home: string, out: string, what: string, way: string, gate = GATE, first = ''): void => {
     const exp = join(home, '.ccrc', 'exposure.env');
     expect(lineFor(out, 'caddy')).toBe(`WARN caddy: no exposure configured (no ${exp}) and ${gate}, but ${what} — if that Caddy proxies to this box's console, it answers whoever reaches it with the gate dark (now, or after the next boot); doctor does not read ${sysCaddyfile(home)}, so it cannot tell what that Caddy serves`);
-    expect(remedyFor(out, 'caddy')).toBe(`  remedy: ${first}to keep this box dark, finish the README's going-dark route: ${way}; or, if this box should serve, arm the gate: ccrc expose duckdns, ccrc expose byo or ccrc expose ip — then re-run ccrc doctor${OTHER_SITES}`);
+    expect(remedyFor(out, 'caddy')).toBe(`  remedy: ${first}to keep this box dark, finish the manual's going-dark route: ${way}; or, if this box should serve, arm the gate: ccrc expose duckdns, ccrc expose byo or ccrc expose ip — then re-run ccrc doctor${OTHER_SITES}`);
     expect(skipLineFor(out, 'caddyfile'), out).toBeTruthy();   // one cause, one line: the caddyfile check keeps its SKIP
     noRunnerBugLine(out, 'caddy');                              // fix round 1 (F3): the check exited 2, as its WARN says
   };
@@ -436,7 +436,7 @@ describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => 
     writeFileSync(sys, 'example.test {\n  reverse_proxy 127.0.0.1:7788\n}\n');
     expect(q(sys)).toContain('\\ ');
     const out = runDoctor(home, ['doctor'], { CCRC_CADDY_SYSTEM_FILE: sys }).stdout;
-    expect(remedyFor(out, 'caddy')).toContain(`finish the README's going-dark route: ${rm(home, sys)};`);
+    expect(remedyFor(out, 'caddy')).toContain(`finish the manual's going-dark route: ${rm(home, sys)};`);
   });
 
   // Wave 209 (4403 A1, correcting fix round 1's F1): ccrc.service reads ccrc.env through an optional EnvironmentFile=-,
@@ -2781,7 +2781,7 @@ describe('ccrc doctor: docs', () => {
     expect(v.line, r.stdout)
       .toBe(`WARN docs: ${n} projects under ccd's projects root, ${k} served by Docs, ${u} unreadable`);
     expect(v.next)
-      .toBe(`  remedy: ccd docs-index --all | jq -r '.projects[] | select(.state=="repo-unreadable") | .project'`);
+      .toBe(`  remedy: ovd docs-index --all | jq -r '.projects[] | select(.state=="repo-unreadable") | .project'`);
     expect(r.stdout).not.toMatch(/^FAIL docs: /m);
   });
 
@@ -2805,7 +2805,7 @@ describe('ccrc doctor: docs', () => {
     const { n, k } = docsCounts(DOCS_INDEX_READY);
     const home = healthy('ccrc-doctor-docs-caps-both-');
     plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY),
-      ['docs-log-v1', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1']));
+      ['docs-log-v1', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3']));
     const r = runDoctor(home);
     expect(docsVerdict(r.stdout).line, r.stdout)
       .toBe(`PASS docs: ${n} projects under ccd's projects root, ${k} served by Docs`);
@@ -2814,8 +2814,8 @@ describe('ccrc doctor: docs', () => {
   it('a ccd without docs-log-v1 WARNs naming it, remedy ccrc update', () => {
     const { n, k } = docsCounts(DOCS_INDEX_READY);
     const home = healthy('ccrc-doctor-docs-caps-no-log-');
-    // CONTROL: the other three words are listed, so only the missing word is named.
-    plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-sections-v2', 'docs-range-v1', 'docs-folders-v1']));
+    // CONTROL: the other four words are listed, so only the missing word is named.
+    plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3']));
     const r = runDoctor(home);
     const v = docsVerdict(r.stdout);
     expect(v.line, r.stdout).toBe(
@@ -2829,9 +2829,9 @@ describe('ccrc doctor: docs', () => {
   it('a ccd whose caps hold only a longer word starting with docs-log-v1 still WARNs naming docs-log-v1', () => {
     const { n, k } = docsCounts(DOCS_INDEX_READY);
     const home = healthy('ccrc-doctor-docs-caps-longer-word-');
-    // docs-log-v10 starts with the wanted word and is not it; the other three are listed, so only docs-log-v1 is named.
+    // docs-log-v10 starts with the wanted word and is not it; the other four are listed, so only docs-log-v1 is named.
     plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY),
-      ['docs-log-v10', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1']));
+      ['docs-log-v10', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3']));
     const r = runDoctor(home);
     const v = docsVerdict(r.stdout);
     expect(v.line, r.stdout).toBe(
@@ -2845,7 +2845,7 @@ describe('ccrc doctor: docs', () => {
     plantDocsCcd(home, `#!/bin/sh\ncase "$1" in\n  caps) exit 1 ;;\n  *) printf '%s\\n' '${JSON.stringify(DOCS_INDEX_READY)}' ;;\nesac\n`);
     const r = runDoctor(home);
     const v = docsVerdict(r.stdout);
-    expect(v.line, r.stdout).toMatch(/^WARN docs: .*; ccd caps did not answer, so whether this ccd lists docs-log-v1 docs-sections-v2 docs-range-v1 docs-folders-v1 was not measured$/);
+    expect(v.line, r.stdout).toMatch(/^WARN docs: .*; ccd caps did not answer, so whether this ccd lists docs-log-v1 docs-sections-v2 docs-range-v1 docs-folders-v1 docs-sections-v3 was not measured$/);
     expect(v.line).not.toContain('does not list');
     expect(v.next).toMatch(/^ {2}remedy: run \$HOME\/\.local\/bin\/ccd caps by hand to see why; /);
   });
@@ -2856,7 +2856,7 @@ describe('ccrc doctor: docs', () => {
     plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_UNREADABLE), []));
     const v = docsVerdict(runDoctor(home).stdout);
     expect(v.line).toBe(`WARN docs: ${n} projects under ccd's projects root, ${k} served by Docs, ${u} unreadable`);
-    expect(v.next).toMatch(/^ {2}remedy: ccd docs-index --all \| jq /);
+    expect(v.next).toMatch(/^ {2}remedy: ovd docs-index --all \| jq /);   // the proved name: the fixture's `ovd` is ours
   });
 
   it.each([

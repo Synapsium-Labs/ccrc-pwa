@@ -24,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { platformContrast } from './platformFixtures.js';
+import { MANUAL_PATH } from './manualText.js';
 
 removeTmpFixturesEachTest();
 
@@ -299,12 +300,19 @@ describe('testboxReaders(): nothing outside docs/ reads a test box setting or th
   const TB10_HOLDERS = ['pwa/src/fleet/useTestboxView.ts'];
   // TB11 (D-7413) adds the doctor line (which reads the URL through ccrc's reader), the durations timer and its
   // service, the lifecycle rows that name the settings their files sit at, the README's test box section and settings
-  // sentence, and their tests. ccd/ccrc's update-lane call reads the URL there, already a TB1 holder.
+  // sentence, and their tests. ccd/ccrc's update-lane call reads the URL there, already a TB1 holder. The README's text
+  // has moved to the manual, under docs/, which the scan below leaves out (spec 2026-12-09-readme-rewrite-design.md
+  // §2.1), so the case after this list holds the manual to the same pattern on its own.
   const TB11_HOLDERS = [
-    'README.md', 'ccd/ccd-testbox-times', 'ccd/ccrc-doctor-checks', 'deploy/systemd/ccd-testbox-times.service',
+    'ccd/ccd-testbox-times', 'ccd/ccrc-doctor-checks', 'deploy/systemd/ccd-testbox-times.service',
     'server/test/ccrc-doctor-testbox.test.ts', 'server/test/ccrc-update-testbox-signal.test.ts', 'server/test/lifecycle.test.ts',
     'server/test/testbox-times.test.ts', 'shared/lifecycle.ts',
   ];
+  it('TB11: the manual still holds the test box section and settings sentence the README held', () => {
+    const r = git(['grep', '-l', '-E', 'CCRC_TESTBOX_|testbox-remote-live', '--', MANUAL_PATH]);
+    expect(r.status === 0 || r.status === 1, 'git grep ran (1 is no match)').toBe(true);
+    expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual([MANUAL_PATH]);
+  });
   // W2 of the box settings view (D11, D12, D-7909, D-7914) shows the test box's host settings and classes the rest as omitted:
   // L0's table and value words spell the keys, as do the table's own suite and the differential corpus the server reads too.
   // Every later task of the wave that adds a holder appends it here, in its own commit.
@@ -353,10 +361,13 @@ describe('testboxReaders(): nothing outside docs/ reads a test box setting or th
     'deploy/testbox/bin/box-update', 'deploy/testbox/box-steps', 'server/test/fixtures/testbox-installer-golden.json',
     'server/test/testbox-box-update.test.ts', 'server/test/testbox-installer-characterization.test.ts',
   ];
+  // Effortless install's settings-defaults census (defaults-1, landed in wave 6) classes every `$REG` name a reader reads,
+  // the remote-live marker among them; it reads no setting and no marker itself.
+  const DEFAULTS_CENSUS_HOLDERS = ['server/test/settings-defaults-census.test.ts'];
   const HOLDERS = [
     ...TB1_HOLDERS, ...TB5_HOLDERS, ...TB6_HOLDERS, ...TB4_HOLDERS, ...TB3_HOLDERS, ...TB2_HOLDERS, ...TB7_HOLDERS, ...TB8_HOLDERS,
     ...TB9_HOLDERS, ...TB10_HOLDERS, ...TB11_HOLDERS, ...BOX_SETTINGS_W2_HOLDERS, ...TC_HOLDERS, ...PROBE_HOLDERS, ...LEDGER_VALUES_HOLDERS,
-    ...CAPTURE_HOLDERS, ...MANAGED_NODE_HOLDERS,
+    ...CAPTURE_HOLDERS, ...MANAGED_NODE_HOLDERS, ...DEFAULTS_CENSUS_HOLDERS,
   ].sort();
   it('the tracked readers are exactly the literal list (TB1: the settings; TB2: the switch row and its two pins; TB3: the transport; TB4: the test service; TB5: the pristine store and the proxy; TB6: the tool sync; TB7: the box package; TB8: the remote arm; TB9: the agent op, the decider and the switch verb; TB10: the Test box card\'s read hook; TB11: the doctor line, the durations timer, lifecycle and README; W2: the box settings view\'s table, value words and tests)', () => {
     const r = git(['grep', '-l', '-E', 'CCRC_TESTBOX_|testbox-remote-live', '--', '.', ':!docs/', `:!${SELF}`]);

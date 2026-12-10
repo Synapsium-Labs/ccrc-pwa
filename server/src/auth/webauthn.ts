@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, createVerify, randomBytes, timingSafeEqual } from 'node:crypto';
 import { COSE_ES256 } from '../../../shared/api.js';
+import { PUBLIC_SUFFIX_TRAPS } from '../../../shared/suffixTraps.js';
 
 /**
  * WEBAUTHN, WITH `node:crypto` AND NOTHING ELSE — no library, no CBOR decoder,
@@ -207,33 +208,8 @@ function sameBytes(a: Buffer, b: Buffer): boolean {
 
 // ── the configured relying party ─────────────────────────────────────────────
 
-/**
- * PUBLIC SUFFIXES THIS PROJECT CAN ACTUALLY REACH — the ones a `CCRC_RP_ID`
- * typo would plausibly land on, refused by NAME.
- *
- * **THE HAZARD.** `rpId` scopes a credential: a browser offers a passkey to any
- * origin whose host is `rpId` or a subdomain of it. Set it to a REGISTRABLE
- * DOMAIN (`<tailnet>.ts.net`, `<name>.duckdns.org`) and the credential is
- * bound to this fleet. Set it to the PUBLIC SUFFIX one label up (`ts.net`,
- * `duckdns.org`) and — if a browser let you — the credential would be scoped to
- * every tailnet, or every duckdns user, on the internet. Browsers do enforce
- * this (a registration with an rpId that is a public suffix is refused), but the
- * refusal arrives as an opaque `SecurityError` in the client with nothing in the
- * server's journal, and the operator is left staring at a button that does
- * nothing. Naming it here turns that into a log line and a `501`.
- *
- * THIS LIST IS NOT A PUBLIC SUFFIX LIST AND MUST NOT GROW INTO ONE. A real PSL
- * is ~10k entries updated weekly — a dependency, a data file and a refresh
- * story, for a value one operator types once. What this catches is the specific
- * mistake this deployment can make, plus the generic single-label case below.
- * The REAL defence is that `rpId` is configured rather than derived: nothing in
- * this codebase strips labels off a hostname, so there is no code path that can
- * arrive at a public suffix by accident — only a human typing one.
- */
-export const PUBLIC_SUFFIX_TRAPS: readonly string[] = [
-  'ts.net', 'tailscale.net', 'duckdns.org', 'nip.io', 'sslip.io',
-  'ngrok.io', 'ngrok.app', 'trycloudflare.com', 'github.io',
-];
+// `PUBLIC_SUFFIX_TRAPS`, the suffixes `rpIdProblem` refuses by name, and why the list must not grow into a public suffix
+// list, live in `shared/suffixTraps.ts` (L0), so an L1 decider can read them too.
 
 /**
  * What is wrong with `rpId`, or `null` if nothing is. A string, not a boolean:

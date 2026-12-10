@@ -17,6 +17,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { SCHEMA_VERSION, formatPassMarker, procStartOf, bootIdOf, redactField, makePairIndex } from '../../ccd/history/lib.mjs';
 import { f2Cases } from './fixtures/history/f2Cases.js';
 import { makeHistoryBox, runSweep, preloadOptions, PRELOADS, CLI, REPO, type HistoryBox } from './historyHelpers.js';
+import { MANUAL_PATH } from './manualText.js';
 import * as healthCp from 'node:child_process';
 import * as healthFs from 'node:fs';
 import * as healthPath from 'node:path';
@@ -1479,7 +1480,7 @@ describe('W2-1 recall-off: the CLI door relays the shim', () => {
   }, 60_000);
 
   it('README states the verb, its flag and its refusal words (W2-1)', () => {
-    const readme = fs.readFileSync(path.join(REPO, 'README.md'), 'utf8');
+    const readme = fs.readFileSync(path.join(REPO, MANUAL_PATH), 'utf8');
     expect(readme).toContain('`recall-off <id> [--generation <uuid>] [--clear]` and `recall-off --clear-all`');
     expect(readme).toContain('with no dry run');
     for (const w of ['generation-mismatch', 'generation-malformed', 'generation-unreadable']) expect(readme).toContain(`\`${w}\``);
@@ -2715,7 +2716,7 @@ describe('README states the headless seam: its variables, the marker, the refusa
   const SEAM = '**The headless seam';
   /** The Session history section: its heading to the next `---` rule. */
   const section = (): string => {
-    const readme = fs.readFileSync(path.join(REPO, 'README.md'), 'utf8');
+    const readme = fs.readFileSync(path.join(REPO, MANUAL_PATH), 'utf8');
     const from = readme.indexOf('### Session history: lossless recall');
     expect(from, 'README has no Session history section').toBeGreaterThan(-1);
     const to = readme.indexOf('\n---\n', from);

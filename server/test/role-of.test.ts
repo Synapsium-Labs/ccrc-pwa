@@ -5,9 +5,10 @@ import * as roleOfModule from '../src/roleOf.js';
 import { ROLE_AMBIGUITIES, ROLE_FACTS_CHILD_AXIS, roleOf, sessionRoleOf, sessionRoleOfReading, type RoleAmbiguity, type RoleFacts, type RoleReading } from '../src/roleOf.js';
 import { roleFactsOfCases } from './sim/renewalDeciderSets.js';
 import { designationFactOfCases, identityOfCases } from './sim/designationSets.js';
+import { ROLE_OF_CASES } from './researchCases.js';
 import type { DesignationRead, DesignationView } from '../../shared/overlord-designation.js';
 
-const BASE: RoleFacts = { designation: 'none', auditBody: false, replayBody: false, child: { kind: 'none' },
+const BASE: RoleFacts = { designation: 'none', auditBody: false, replayBody: false, researchBody: false, child: { kind: 'none' },
   childRunKind: 'unmeasured', claimsOpenRun: 'no', declaredIntent: 'no' };
 const role = (r: FleetRole): RoleReading => ({ kind: 'role', role: r });
 const undecided = (between: RoleAmbiguity): RoleReading => ({ kind: 'undecided', between });
@@ -18,7 +19,10 @@ describe('roleOf: Table 3.3.9a, first match wins', () => {
     ['a pending designation is the Overlord, whatever else holds', { designation: 'pending', child: CHILD7, childRunKind: 'work', claimsOpenRun: 'yes' }, role('overlord')],
     ['a live designation is the Overlord', { designation: 'live' }, role('overlord')],
     ['an audit row is the auditor, before a replay row', { auditBody: true, replayBody: true }, role('auditor')],
-    ['a replay row is a replay body', { replayBody: true }, role('replay')],
+    ['a replay row is a replay body, before a research row', { replayBody: true, researchBody: true }, role('replay')],
+    ['a research row is the researcher, before the child mark', { researchBody: true, child: CHILD7, childRunKind: 'work' }, role('researcher')],
+    ['a research row is the researcher over an unreadable mark', { researchBody: true, child: { kind: 'unreadable' } }, role('researcher')],
+    ['a research row with no mark is the researcher', { researchBody: true }, role('researcher')],
     ['a child of a work run is a worker, even claiming', { child: CHILD7, childRunKind: 'work', claimsOpenRun: 'yes', declaredIntent: 'yes' }, role('worker')],
     ['a child of a review run is a reviewer', { child: CHILD7, childRunKind: 'review' }, role('reviewer')],
     ['a child of a run whose kind this build cannot name is undecided', { child: CHILD7, childRunKind: 'unknown' }, undecided('worker-or-reviewer')],
@@ -30,6 +34,10 @@ describe('roleOf: Table 3.3.9a, first match wins', () => {
   ])('%s', (_name, over, want) => { expect(roleOf({ ...BASE, ...over })).toEqual(want); });
 });
 
+describe('roleOf: the researcher arm (W2r PR 2, Task 11)', () => {
+  it.each(ROLE_OF_CASES)('$name', (c) => { c.run(roleOfModule); });
+});
+
 describe('roleOf: every combination of facts', () => {
   const words = ['yes', 'no', 'unmeasured'] as const;
   const children: ChildMark[] = [{ kind: 'none' }, CHILD7, { kind: 'unreadable' }];
@@ -37,13 +45,14 @@ describe('roleOf: every combination of facts', () => {
   for (const designation of ['none', 'pending', 'live'] as const)
     for (const auditBody of [false, true])
       for (const replayBody of [false, true])
-        for (const child of children)
-          for (const childRunKind of [...RUN_KINDS, 'unmeasured'] as const)
-            for (const claimsOpenRun of words)
-              for (const declaredIntent of words)
-                cases.push({ designation, auditBody, replayBody, child, childRunKind, claimsOpenRun, declaredIntent });
+        for (const researchBody of [false, true])
+          for (const child of children)
+            for (const childRunKind of [...RUN_KINDS, 'unmeasured'] as const)
+              for (const claimsOpenRun of words)
+                for (const declaredIntent of words)
+                  cases.push({ designation, auditBody, replayBody, researchBody, child, childRunKind, claimsOpenRun, declaredIntent });
 
-  it('enumerates 1,296 cases', () => { expect(cases.length).toBe(1296); });
+  it('enumerates 2,592 cases', () => { expect(cases.length).toBe(2592); });
 
   it('answers every case as the first matching rule says', () => {
     for (const f of cases) {
@@ -51,14 +60,14 @@ describe('roleOf: every combination of facts', () => {
       const ctx = JSON.stringify(f);
       const r1 = f.designation === 'pending' || f.designation === 'live';
       const r2 = f.auditBody;
-      const r3 = f.replayBody;
+      const r3 = f.replayBody || f.researchBody;
       const r4 = f.child.kind === 'unreadable';
       const r5 = f.child.kind === 'child';
       const r6 = f.claimsOpenRun === 'yes' || f.declaredIntent === 'yes';
       const r7 = f.claimsOpenRun === 'no' && f.declaredIntent === 'no';
       if (r1) expect(got, ctx).toEqual(role('overlord'));
       if (r2 && !r1) expect(got, ctx).toEqual(role('auditor'));
-      if (r3 && !r1 && !r2) expect(got, ctx).toEqual(role('replay'));
+      if (r3 && !r1 && !r2) expect(got, ctx).toEqual(role(f.replayBody ? 'replay' : 'researcher'));
       if (r4 && !r1 && !r2 && !r3) expect(got, ctx).toEqual(undecided('worker-or-reviewer'));
       if (r5 && !r1 && !r2 && !r3 && !r4) {
         if (f.childRunKind === 'work') expect(got, ctx).toEqual(role('worker'));
@@ -106,7 +115,7 @@ describe('sessionRoleOfReading: the view', () => {
 
 describe('SessionRole as a view of roleOf', () => {
   it('SessionRole is a view: sessionRoleOf is the column of roleOf over the child axis', () => {
-    expect(ROLE_FACTS_CHILD_AXIS).toEqual({ designation: 'none', auditBody: false, replayBody: false,
+    expect(ROLE_FACTS_CHILD_AXIS).toEqual({ designation: 'none', auditBody: false, replayBody: false, researchBody: false,
       childRunKind: 'unmeasured', claimsOpenRun: 'unmeasured', declaredIntent: 'unmeasured' });
     for (const child of [{ kind: 'none' }, { kind: 'child', runId: 7 }, { kind: 'unreadable' }] as const) {
       expect(sessionRoleOf(child)).toBe(sessionRoleOfReading(roleOf({ ...ROLE_FACTS_CHILD_AXIS, child })));

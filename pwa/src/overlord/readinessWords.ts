@@ -11,6 +11,7 @@
 import {
   STRAND_CAUSE_MAP, isReadinessWord, isStrandCause, type ReadinessWire, type ReadinessWord,
 } from '../../../shared/overlord-readiness';
+import { isolatedName } from '../fleet/characterWords';
 import { isPlaceableInstant } from '../lib/format';
 import type { ReadState } from './readState';
 
@@ -96,7 +97,12 @@ export interface ReadinessLines {
   readonly questions: string;
 }
 
-export function readinessLines(w: ReadinessWire, now: number): ReadinessLines {
+/** The `ready` sentence with the character's saved name (delegated rulings PR 1, choice C4): "Skarvex is ready". Every other
+ *  word is a state or a warning, which keeps "The Overlord" (design Table 4f). The name is isolated (review 4849 F9). */
+export const readyWithName = (name: string): string => `${isolatedName(name)} is ready`;
+
+/** `name` is the character's saved name, or null when none is saved (the sentence then reads as today). */
+export function readinessLines(w: ReadinessWire, now: number, name: string | null = null): ReadinessLines {
   const word: string = w.word;
   const known = isReadinessWord(word);
   const row = known ? readinessWords[word] : null;
@@ -104,7 +110,7 @@ export function readinessLines(w: ReadinessWire, now: number): ReadinessLines {
   return {
     word,
     known,
-    sentence: row === null ? UNKNOWN_WORD_SENTENCE : row.sentence,
+    sentence: row === null ? UNKNOWN_WORD_SENTENCE : word === 'ready' && name !== null ? readyWithName(name) : row.sentence,
     tone: row === null ? 'attention' : row.tone,
     since: clockOf(w.since),
     timeLeft: UNTIL_WORDS.has(word) && typeof w.until === 'number' ? timeLeftWords(w.until, now) : null,
@@ -121,13 +127,13 @@ export type ReadinessView =
   | { readonly kind: 'absent' }
   | { readonly kind: 'answered'; readonly lines: ReadinessLines; readonly lastRead: string | null };
 
-export function readinessViewOf(read: ReadState<ReadinessWire>, now: number): ReadinessView {
+export function readinessViewOf(read: ReadState<ReadinessWire>, now: number, name: string | null = null): ReadinessView {
   switch (read.state) {
     case 'loading': return { kind: 'loading' };
     case 'unmeasured': return { kind: 'unmeasured', error: read.error };
     case 'absent': return { kind: 'absent' };
-    case 'answered': return { kind: 'answered', lines: readinessLines(read.value, now), lastRead: null };
-    case 'stale': return { kind: 'answered', lines: readinessLines(read.value, now), lastRead: `last read ${clockOf(read.at)}` };
+    case 'answered': return { kind: 'answered', lines: readinessLines(read.value, now, name), lastRead: null };
+    case 'stale': return { kind: 'answered', lines: readinessLines(read.value, now, name), lastRead: `last read ${clockOf(read.at)}` };
   }
 }
 

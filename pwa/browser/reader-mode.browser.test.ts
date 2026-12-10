@@ -19,6 +19,7 @@ import { chromium, type Browser, type Frame, type Page } from 'playwright-core';
 import { SKINS } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, docsVariantLayout, type ReaderLayout } from '../../shared/docs';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
+import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';
 import { READER_STORE_PREFIX } from '../src/lib/readerLimits';
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { openApp, serveDist, sharedDist, type DistServer, type OpenedApp } from './app';
@@ -147,6 +148,8 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
     await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
   });
   await app.ctx.addInitScript(clearTurn);
+  await app.ctx.addInitScript(FRAME_INPUT);
+  hearFallbacks(app.page);
   if (o.hookPort === true) await app.ctx.addInitScript(PORT_HOOK);
   if (o.paintProbe === true) await app.ctx.addInitScript(PAINT_PROBE);
   if (o.refuseFullScreen === true) {
@@ -167,6 +170,7 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
     const [popup] = await Promise.all([app.ctx.waitForEvent('page'), app.page.evaluate((u) => { window.open(u, '_blank'); }, url)]);
     const errors: string[] = [];
     popup.on('pageerror', (e) => { errors.push(e.message); });
+    hearFallbacks(popup);
     await popup.setViewportSize(o.view);
     opened = { ...app, page: popup, errors };
   } else {
@@ -180,8 +184,20 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
     await app.page.goto(url, { waitUntil: 'domcontentloaded' });
   }
   const page = opened.page;
-  await page.waitForFunction(() => document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null,
-    undefined, { timeout: 90_000 });
+  // Ready, or the reader's fallback (wave 123). A fallback removes the iframe, so a wait for the iframe alone ran its whole 90 s
+  // and said nothing; under load 1 open in 20 fell back on the library's start watchdog (2 s for this page, from the iframe's
+  // insertion; its frame's first task alone ran 1.7 s), so a fallback now fails at once and names the library's reason. Since
+  // D-9512 the watchdog adds the frame's boot allowance (5 s for this page, 2026-12-09).
+  const outcome = await page.waitForFunction((note) => ([...document.querySelectorAll('.doc-plain-note')].some((n) => n.textContent === note) ? 'fallback'
+    : document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null ? 'ready' : null),
+  READER_FALLBACK_NOTE, { timeout: 90_000 }).then((h) => h.jsonValue(), async (e: unknown) => {
+    const shown = await quietEval<unknown>(page, `({ frame: document.querySelector('.docs-reader iframe') !== null,
+      formatting: document.querySelector('.doc-formatting') !== null })`).catch((r: unknown) => String(r));
+    throw new Error(`the reader was neither ready nor fallen back within 90 s; the page then: ${JSON.stringify(shown)}`, { cause: e });
+  });
+  if (outcome === 'fallback') {
+    throw new Error(`the reader fell back instead of becoming ready, on ${JSON.stringify(fallbacks.get(page) ?? [])} (\`timeout\` is the library's start watchdog)`);
+  }
   // The layout the visit opens in: the address's variant, else the stored choice. Under the shipped rule (default-only) Reader mode is
   // drawn in the default layout only, so a row opened in another layout waits for the layout note instead, by the head the view draws:
   // the desk head (`header.docs-full`) has no Layout control (D-9180) and draws the note as a line under its row; the compact head (a
@@ -201,6 +217,17 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
   // The row starts from a device with no remembered turn.
   expect(await page.evaluate((k) => localStorage.getItem(k), READER_TURN_STORAGE_KEY), 'no remembered turn at the start').toBeNull();
   return opened;
+}
+
+/** Each page's reader fallbacks, by the reason in ReaderFrame's one console line (`ccrc: reader fell back (<reason>)`). */
+const fallbacks = new WeakMap<Page, string[]>();
+function hearFallbacks(page: Page): void {
+  const reasons: string[] = [];
+  fallbacks.set(page, reasons);
+  page.on('console', (m) => {
+    const r = /^ccrc: reader fell back \(([\s\S]*)\)$/.exec(m.text());
+    if (r !== null) reasons.push(r[1]!);
+  });
 }
 
 async function frameOf(page: Page): Promise<Frame> {
@@ -246,16 +273,89 @@ const modeOf = (page: Page): Promise<Mode> => page.evaluate(() => ({
   guards: document.querySelectorAll('.docs-reading-guard').length,
 }));
 
+/** The page's own trail of what an entry turns on: full-screen changes and refusals, history landings and clicks, each with the
+ *  full-screen element, reader mode's attribute and the history entry at that moment. Installed once per page, before its first
+ *  entry, with no user gesture (`quietEval`), so it gives the page no activation of its own; it keeps the last 60 notes. The
+ *  own-tab row's second entry ran out of time once in a merge-queue run (2026-12-06) and could not be made to again locally
+ *  (Chrome 153 and 158, the box loaded, the page's CPU throttled up to 20 times, an entry made at the exit's very landing), so a
+ *  wait that runs out now says what the page saw. */
+const READER_TRAIL = `(() => {
+  if (window.__readerTrail !== undefined) return;
+  const trail = window.__readerTrail = [];
+  const note = (what) => {
+    trail.push(Math.round(performance.now()) + 'ms ' + what + ' full=' + (document.fullscreenElement?.className || 'none')
+      + ' mode=' + (document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') ?? 'off')
+      + ' entry=' + navigation.currentEntry?.index);
+    if (trail.length > 60) trail.shift();
+  };
+  document.addEventListener('fullscreenchange', () => note('fullscreenchange'), true);
+  document.addEventListener('fullscreenerror', () => note('fullscreenerror'), true);
+  window.addEventListener('popstate', () => note('popstate'), true);
+  window.addEventListener('click', (e) => note('click ' + (e.target?.getAttribute?.('aria-label') ?? e.target?.className ?? '')), true);
+  // The press and the release too (wave 123): a tap whose press reached the page but whose click never came reads apart from one
+  // that never reached the page at all.
+  for (const t of ['pointerdown', 'pointerup']) {
+    window.addEventListener(t, (e) => note(t + ' ' + (e.target?.getAttribute?.('aria-label') ?? e.target?.className ?? '')), true);
+  }
+})()`;
+/** In every child frame (the reader's), the presses and clicks it receives, at their wall-clock time (wave 123): a tap the console
+ *  never heard says whether the frame heard it instead. Installed before the frame's first script; it keeps the last 20. */
+const FRAME_INPUT = `(() => {
+  if (window.top === window) return;
+  const heard = window.__frameInput = [];
+  for (const t of ['pointerdown', 'click']) {
+    window.addEventListener(t, () => { heard.push(t + ' at ' + Math.round(performance.timeOrigin + performance.now())); if (heard.length > 20) heard.shift(); }, true);
+  }
+})()`;
+/** The pages whose trail is installed: one install a page, so no later entry waits on an extra round trip before its tap. */
+const trailed = new WeakSet<Page>();
+/** Each page's last tap on Reader mode: when it was sent and when the click call came back, at wall-clock time. */
+const taps = new WeakMap<Page, { readonly sent: number; readonly back: number }>();
+
+/** Waits for `wait`, and when it runs out throws what the page shows then and its trail (`READER_TRAIL`), with the timeout as
+ *  the cause: reader mode's attribute tells a tap that entered nothing (`null`) from full screen never granted (`fill`). Since
+ *  wave 123 it also says when the last tap was sent and came back, and what the reader's frame heard (`FRAME_INPUT`), each in the
+ *  trail's own milliseconds: the own-tab row's second entry once ran out with no click in the trail at all (measured, 1 in about
+ *  100 loaded runs), and 45 taps sent 7 to 490 ms after an Exit all reached the console, so where that tap went is still open. */
+async function waitOrSay(page: Page, what: string, wait: () => Promise<unknown>): Promise<void> {
+  try {
+    await wait();
+  } catch (e) {
+    const seen = await quietEval<{ origin: number } & Record<string, unknown>>(page, `({ mode: document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') ?? null,
+      full: document.fullscreenElement?.className ?? null, active: navigator.userActivation?.isActive ?? null,
+      entry: navigation.currentEntry?.index ?? null, length: history.length, trail: window.__readerTrail ?? [], origin: performance.timeOrigin })`)
+      .catch((r: unknown) => ({ origin: NaN, unread: String(r) }));
+    const at = (wall: number): string => `${Math.round(wall - seen.origin)}ms`;
+    const tap = taps.get(page);
+    const frameHeard = await frameOf(page)
+      .then((f) => f.evaluate(() => (window as unknown as { __frameInput?: string[] }).__frameInput ?? null))
+      .then((heard) => heard?.map((h) => h.replace(/at (\d+)$/, (_, w: string) => `at ${at(Number(w))}`)) ?? 'nothing recorded')
+      .catch((r: unknown) => `unread (${String(r).split('\n')[0]})`);
+    const { origin: _origin, ...shown } = seen;
+    throw new Error(`${what}: not so within the wait; the page then: ${JSON.stringify(shown)}; the last tap sent at `
+      + `${tap === undefined ? 'none' : `${at(tap.sent)}, back at ${at(tap.back)}`}; the frame heard: ${JSON.stringify(frameHeard)}`, { cause: e });
+  }
+}
+
 /** Taps the head's Reader mode, and waits for reader mode: full screen granted, or the fill alone when `how` says. */
 async function enter(page: Page, how: 'full-screen' | 'fill' = 'full-screen'): Promise<void> {
+  if (!trailed.has(page)) {
+    await quietEval(page, READER_TRAIL);
+    trailed.add(page);
+  }
+  const sent = Date.now();
   await page.getByRole('button', { name: READER_MODE_TEXT.enter, exact: true }).first().click();
-  await page.waitForFunction((h) => document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') === h, how, { timeout: 15_000 });
+  taps.set(page, { sent, back: Date.now() });
+  await waitOrSay(page, `reader mode is ${how}`, () => page.waitForFunction(
+    (h) => document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') === h, how, { timeout: 15_000 }));
   if (how === 'full-screen') {
-    await page.waitForFunction(() => document.fullscreenElement?.classList.contains('docs-reading') === true, undefined, { timeout: 15_000 });
+    await waitOrSay(page, 'the reader container holds full screen', () => page.waitForFunction(
+      () => document.fullscreenElement?.classList.contains('docs-reading') === true, undefined, { timeout: 15_000 }));
   }
   const frame = await frameOf(page);
   // The reading is in force in the frame once the library has applied the turn.
-  await frame.waitForFunction(() => document.querySelector('[data-docreader-root]')?.hasAttribute('data-reading') === true, undefined, { timeout: 15_000 });
+  await waitOrSay(page, 'the frame reads', () => frame.waitForFunction(
+    () => document.querySelector('[data-docreader-root]')?.hasAttribute('data-reading') === true, undefined, { timeout: 15_000 }));
 }
 
 /** The viewport's width and height as the page sees them. */
@@ -389,15 +489,31 @@ describe('reader mode: the container, the sheets and the frame (XR1.2)', () => {
 });
 
 describe('focus: the wrap around the frame (XR1.2)', () => {
-  /** Presses `key` until the console's active element is not the reader's iframe (at most `cap` presses): the press that left the
-   *  frame. Returns how many presses it took. */
+  /** Presses `key` until the focus has left the reader's iframe (at most `cap` presses): the press that left the frame. Returns
+   *  how many presses it took. */
   async function leaveFrame(page: Page, key: string, cap = 40): Promise<number> {
+    const frame = await frameOf(page);
     for (let n = 1; n <= cap; n += 1) {
       await page.keyboard.press(key);
-      const inFrame = await page.evaluate(() => document.activeElement === document.querySelector('.docs-reader iframe'));
-      if (!inFrame) return n;
+      if (await settledFocus(page, frame) === 'out') return n;
     }
     return cap;
+  }
+  /** Where the focus is once it has settled after a key press: `in` the frame (its document has the focus) or `out` of it (the
+   *  console's active element is not the iframe). Not read straight after the press (wave 123): the press that leaves the frame
+   *  blurs the frame's document at once, but the console's document is handed the focus 3 to 101 ms later (measured in 30 runs),
+   *  and a read in that gap saw the iframe in 2 of them, so the helper pressed again, past Exit to the turn control. The bound is
+   *  that slowest hand-back many times over. */
+  async function settledFocus(page: Page, frame: Frame, ms = 10_000): Promise<'in' | 'out'> {
+    const until = Date.now() + ms;
+    for (;;) {
+      if (await page.evaluate(() => document.activeElement !== document.querySelector('.docs-reader iframe'))) return 'out';
+      if (await frame.evaluate(() => document.hasFocus())) return 'in';
+      if (Date.now() > until) {
+        throw new Error(`the focus settled neither in the frame nor out of it within ${ms} ms: the console's active element is the iframe, and the frame's document has no focus`);
+      }
+      await page.waitForTimeout(20);
+    }
   }
   const activeOf = (page: Page): Promise<{ cls: string; tag: string; inFrame: boolean }> => page.evaluate(() => {
     const a = document.activeElement;

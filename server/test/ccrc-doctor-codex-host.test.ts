@@ -796,7 +796,8 @@ describe('ccrc doctor: delegation-hooks', () => {
   function runDh(home: string, extraEnv: NodeJS.ProcessEnv = {}): Result {
     const ccd = join(home, 'ccrc', 'ccd');
     const r = spawnSync(BASH, ['-c',
-      `set -uo pipefail; . ${shq(join(ccd, 'ccrc'))}; . ${shq(join(ccd, 'ccrc-doctor-checks'))}; _check_delegation-hooks`],
+      // `_dr_ask_names` asks the proved command names, as cmd_doctor does once before its first check.
+      `set -uo pipefail; . ${shq(join(ccd, 'ccrc'))}; . ${shq(join(ccd, 'ccrc-doctor-checks'))}; _dr_ask_names; _check_delegation-hooks`],
     { env: { ...doctorEnv(home), ...extraEnv }, encoding: 'utf8' });
     return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
   }
@@ -1073,8 +1074,9 @@ describe('ccrc doctor: delegation-hooks', () => {
   });
 
   describe('the owner spool directory', () => {
+    // The commands to run name ccd by the proved name (rebrand phase 3, the text): the healthy fixture's `ovd` is our link.
     const REMEDY_WAIT = (id: string, what = 'session'): string =>
-      `  remedy: nothing is lost by waiting: ccd makes the directory at the next spawn. To observe the ${what} now, stop and start ${what === 'session' ? 'it' : 'each'} through ccd (${what === 'session' ? '' : 'for example '}'ccd stop ${id}', then 'ccd start ${id}') — this resumes its conversation but ends an in-flight turn`;
+      `  remedy: nothing is lost by waiting: ccd makes the directory at the next spawn. To observe the ${what} now, stop and start ${what === 'session' ? 'it' : 'each'} through ccd (${what === 'session' ? '' : 'for example '}'ovd stop ${id}', then 'ovd start ${id}') — this resumes its conversation but ends an in-flight turn`;
 
     it('a RUNNING session with no owner directory is a WARN (D-4651, R53), not a FAIL: it is observed at its next spawn, and the remedy says what makes it so now', () => {
       const home = dhBox('ccrc-doctor-dh-spool-missing-');
@@ -1957,8 +1959,9 @@ describe('ccrc doctor: docs-sw', () => {
     }
   });
 
-  // Linux only, like the whole-run `0 warned` case before it: a healthy macOS doctor run WARNs `linger` (review 408's
-  // r-own; the plan's Task 10 wrote this case as it()).
+  // Linux only, like the whole-run `0 warned` case before it. (A healthy macOS doctor run once WARNed `linger`, which is
+  // why this case is Linux-only; since wave 10 that row SKIPs on macOS, but the case stays Linux-only until a Mac run
+  // shows it passing there.)
   itLinux('a whole healthy doctor run PASSes docs-sw, and the healthy skip count does not move (M7.6)', () => {
     const home = healthy('ccrc-doctor-docs-sw-whole-');
     const r = runDoctor(home);
@@ -2316,7 +2319,8 @@ describe('update-sweep: the last update\'s sweep, read from its report, WARN nev
   const runUs = (home: string, extraEnv: NodeJS.ProcessEnv = {}, cwd?: string): Result => {
     const ccd = join(home, 'ccrc', 'ccd');
     const r = spawnSync(BASH, ['-c',
-      `set -uo pipefail; . ${shq(join(ccd, 'ccrc'))}; . ${shq(join(ccd, 'ccrc-doctor-checks'))}; _check_update-sweep`],
+      // `_dr_ask_names` asks the proved command names, as cmd_doctor does once before its first check.
+      `set -uo pipefail; . ${shq(join(ccd, 'ccrc'))}; . ${shq(join(ccd, 'ccrc-doctor-checks'))}; _dr_ask_names; _check_update-sweep`],
     { env: { ...doctorEnv(home), ...extraEnv }, encoding: 'utf8', ...(cwd === undefined ? {} : { cwd }) });
     return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
   };
@@ -2379,7 +2383,7 @@ describe('update-sweep: the last update\'s sweep, read from its report, WARN nev
       up(home, 'acct-a-demo'); plantShow(home, 'acct-b-demo', ['NRestarts=0', 'ActiveState=failed']);
       const r = runUs(home);
       expect(verdict(r)).toBe('WARN update-sweep: 1 supervisor(s) were already down before the last update\'s restart and are still not active: acct-b-demo (failed) — the update did not verify them and did not fail for them');
-      expect(remedy(r)).toMatch(/^ {2}remedy: systemctl --user reset-failed claude-session@<id>\.service, then ccd start <id>; read: systemctl --user status/);
+      expect(remedy(r)).toMatch(/^ {2}remedy: systemctl --user reset-failed claude-session@<id>\.service, then ovd start <id>; read: systemctl --user status/);
       expect(r.code).toBe(2);
     });
 
@@ -2523,7 +2527,7 @@ describe('update-sweep: the last update\'s sweep, read from its report, WARN nev
     const r = runUs(home);
     expect(verdict(r)).toBe("WARN update-sweep: the watchdog closed the last update's report, abandoned during or right after its supervisor sweep, so its outcome was never recorded and some supervisors may run the previous ccd");
     expect(verdict(r)).not.toContain('died partway');
-    expect(remedy(r)).toMatch(/^  remedy: ccrc status lists each session's state; restart any that is not running with ccd start <id>; this WARN clears at the next ccrc update or rollback, which writes a new report$/);
+    expect(remedy(r)).toMatch(/^  remedy: ccrc status lists each session's state; restart any that is not running with ovd start <id>; this WARN clears at the next ccrc update or rollback, which writes a new report$/);
     expect(r.code).toBe(2);
   });
 
@@ -2606,7 +2610,7 @@ describe('update-sweep: the last update\'s sweep, read from its report, WARN nev
       writeFileSync(join(home, '.cc-sessions', 'acct-b-demo.svcfailed'), '');
       const r = runUs(home);
       expect(verdict(r)).toBe('WARN update-sweep: 1 supervisor(s) were already down before the last update\'s restart and are still not active: acct-b-demo (failed) — the update did not verify them and did not fail for them');
-      expect(remedy(r)).toMatch(/^ {2}remedy: ccd start <id> for each /);
+      expect(remedy(r)).toMatch(/^ {2}remedy: ovd start <id> for each /);
       expect(r.code).toBe(2);
     });
 

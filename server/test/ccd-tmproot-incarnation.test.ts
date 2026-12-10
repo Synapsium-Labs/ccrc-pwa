@@ -216,36 +216,3 @@ describe('the verbs that bind a registry ROW refuse an incarnation name: a row i
     expect(r.stderr).toContain('bad session id');
   });
 });
-
-describe('`_ws_tmp_leftovers`: the one reader of an id\'s temp leftovers (D-9256)', () => {
-  const leftovers = (id: string): string => sh(`_ws_tmp_leftovers '${id}'; printf 'rc=%s' "$?"`);
-  const at = (n: string): string => path.join(ccTmp(), n);
-
-  it('no `~/.cc-tmp` at all: none, measured', () => {
-    expect(leftovers(ID)).toBe('rc=0');
-  });
-
-  it('the flat root and every incarnation root of the id, and nothing of another id', () => {
-    for (const n of [ID, NAME, `${ID}+zzzz`, `${ID}-2`, `${ID}x+a1b2`, 'other-id']) fs.mkdirSync(at(n), { recursive: true });
-    fs.writeFileSync(at(`${ID}+c3d4`), 'a file is a leftover too\n');
-    fs.symlinkSync('/nonexistent', at(`${ID}+e5f6`));
-    expect(leftovers(ID)).toBe([ID, NAME, `${ID}+c3d4`, `${ID}+e5f6`, `${ID}+zzzz`].map(at).join('\n') + '\nrc=0');
-    expect(leftovers('other-id')).toBe(`${at('other-id')}\nrc=0`);
-    expect(leftovers('none-here')).toBe('rc=0');
-  });
-
-  it('an id that is no id (an incarnation name, a flag, a dot name) is unmeasured, never "none"', () => {
-    for (const id of [NAME, '--x', '.x', '']) expect(leftovers(id), id).toBe('rc=2');
-  });
-
-  it('a `~/.cc-tmp` that is no directory, or cannot be listed, is unmeasured', () => {
-    fs.writeFileSync(ccTmp(), 'not a directory\n');
-    expect(leftovers(ID)).toBe('rc=2');
-  });
-
-  it.skipIf(process.getuid?.() === 0)('a `~/.cc-tmp` this uid cannot read is unmeasured, never "none"', () => {
-    fs.mkdirSync(at(NAME), { recursive: true });
-    fs.chmodSync(ccTmp(), 0o300);
-    try { expect(leftovers(ID)).toBe('rc=2'); } finally { fs.chmodSync(ccTmp(), 0o700); }
-  });
-});

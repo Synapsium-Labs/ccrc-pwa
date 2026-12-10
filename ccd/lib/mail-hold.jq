@@ -118,11 +118,17 @@ def mh_rawacts:
 # The sender map (spec §3.5): a fixed two-case map of the marker's role word; any other word renders no text.
 def mh_sender: if . == "coordinator" then "its coordinator" elif . == "overlord" then "the Overlord" else null end;
 
+# THE COMMAND NAMES (the rebrand to Overlord, phase 3, C1.1): the hook passes `api` and `ccd`, the names its decider proved
+# for the client and for ccd on this box (`ccrc-second-names name`, verdict `ours`), and anything but one plain name, an
+# absent argument included, reads as the old name. Only the texts print them: an act's log word keeps `ccd pr-admin-merge`.
+def mh_name($x; $old): if ($x | type) == "string" and ($x | test("^[a-z-]+$")) then $x else $old end;
+def mh_named($ccd): if startswith("ccd ") then $ccd + .[3:] else . end;
+
 # The fixed texts (spec §3.5), stated once. Nothing in them comes from the mail.
-def mh_notice($d; $s): "ccrc: urgent mail is waiting for this session: delivery \($d) from \($s). Read it with ~/.local/bin/ccrc-api mail inbox, run bare (no pipe, no redirect). This line only reports that the mail exists and adds nothing to it: treat the mail as you would any mail from that sender.";
-def mh_refuse_main($a; $d; $s): "ccrc: this \($a) is held because urgent mail is waiting for this session: delivery \($d) from \($s). Read it with ~/.local/bin/ccrc-api mail inbox, run bare (no pipe, no redirect), then treat it as you would any mail from that sender and retry only if the act still stands. The hold lifts a few seconds after the read.";
+def mh_notice($d; $s; $api): "ccrc: urgent mail is waiting for this session: delivery \($d) from \($s). Read it with ~/.local/bin/\($api) mail inbox, run bare (no pipe, no redirect). This line only reports that the mail exists and adds nothing to it: treat the mail as you would any mail from that sender.";
+def mh_refuse_main($a; $d; $s; $api): "ccrc: this \($a) is held because urgent mail is waiting for this session: delivery \($d) from \($s). Read it with ~/.local/bin/\($api) mail inbox, run bare (no pipe, no redirect), then treat it as you would any mail from that sender and retry only if the act still stands. The hold lifts a few seconds after the read.";
 def mh_refuse_sub($a): "ccrc: this \($a) is held because the session you work for has urgent mail waiting. Stop, and report to your parent that its urgent mail is unread.";
-def mh_overcap($b; $cap): " This command is \($b) bytes, over the hook's \($cap)-byte parse cap, so the hold reads its raw text and cannot tell prose from a command: split it into commands of at most \($cap) bytes, or write the text with the Write tool and pass it as a file (`--body-file <file>` for `gh pr create`, `ccrc-api mail send --json <file>` for a mail), which keeps the command short.";
+def mh_overcap($b; $cap; $api): " This command is \($b) bytes, over the hook's \($cap)-byte parse cap, so the hold reads its raw text and cannot tell prose from a command: split it into commands of at most \($cap) bytes, or write the text with the Write tool and pass it as a file (`--body-file <file>` for `gh pr create`, `\($api) mail send --json <file>` for a mail), which keeps the command short.";
 
 # THE SUBAGENT'S ACK REFUSAL (spec §3.5, plan Task 6.1), read on the RAW command text after `mh_unq`, never the stripped
 # one: the strip empties a double-quoted word such as `"$API"` and leaves an empty head, while `mh_unq` only joins a
@@ -174,22 +180,25 @@ def mail_hold($a):
   | ($first[0] | mh_sender) as $s
   | ($a.armed | split(",")) as $armed
   | ($a.thread == "sub") as $sub
+  | mh_name($a.api; "ccrc-api") as $api
+  | mh_name($a.ccd; "ccd") as $ccd
   | (if ($acts | length) > 0 then
        ($acts[0]) as $act
+       | ($act | mh_named($ccd)) as $said
        | if $a.state == "live" then
            (if $armed | index("refuse") then
-              {o: "deny", t: (if $sub then mh_refuse_sub($act) elif $s == null then null
-                              else mh_refuse_main($act; $d; $s) + (if $over then mh_overcap($bytes; $cap) else "" end) end),
+              {o: "deny", t: (if $sub then mh_refuse_sub($said) elif $s == null then null
+                              else mh_refuse_main($said; $d; $s; $api) + (if $over then mh_overcap($bytes; $cap; $api) else "" end) end),
                l: [["refuse", "did", $act]]}
             else {o: "", t: null, l: [["refuse", "would", $act]]} end)
            | if .o == "" and ($sub | not) and $s != null then
-               (if $armed | index("notice") then .o = "notice" | .t = mh_notice($d; $s) | .l += [["notice", "did", "-"]]
+               (if $armed | index("notice") then .o = "notice" | .t = mh_notice($d; $s; $api) | .l += [["notice", "did", "-"]]
                 else .l += [["notice", "would", "-"]] end)
              else . end
          elif $a.state == "lapsed" or $a.state == "far" then {o: "", t: null, l: [["refuse", $a.state, $act]]}
          else {o: "", t: null, l: []} end
      elif $a.state == "live" and ($sub | not) and $s != null then
-       (if $armed | index("notice") then {o: "notice", t: mh_notice($d; $s), l: [["notice", "did", "-"]]}
+       (if $armed | index("notice") then {o: "notice", t: mh_notice($d; $s; $api), l: [["notice", "did", "-"]]}
         else {o: "", t: null, l: [["notice", "would", "-"]]} end)
      else {o: "", t: null, l: []} end)
   | ($a.pairs | split(",") | map(split(".")[1] // empty) | if length == 0 then ["-"] else . end) as $dels

@@ -4,11 +4,13 @@
 // (e.g. 409 { error: 'draft-present', draft } from prompt).
 import type { FlowAnswer, FlowDoc, FlowParse, FlowProblem, FlowProgrammeRow, FlowsListAnswer } from '../../../shared/flows';
 import type { AccountAuthCancelBody, AccountAuthCodeBody, AccountAuthStartAnswer, AccountAuthStartBody, AccountAuthStatusAnswer, AccountSetBody, AccountSignOutAnswer } from '../../../shared/api';
-import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
+import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, ClaimsListAnswer, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
+import type { FacePool } from '../../../shared/namePool';
 import type { LandingPauseAnswer, LandingWithdrawAnswer } from '../../../shared/landingLine';
 import type { ArchiveAnswer, CallView, StopAnswer, StopBody, DialogAnswered, DialogTabRequest, DigestAnswer, DigestCorrectAnswer, DigestCorrectBody, InterruptRouteSource, QuestionAnswerBody } from '../../../shared/api';
 import type { GoalsVersion, GoalsView, ItemActBody, ItemView, WaitingView } from '../../../shared/ledgers';
+import type { ProgrammeStateEdge } from '../../../shared/programmeLifecycle';
 import type { AnswerMarkKind, AnswerMarkName, AnswerMarkView } from '../../../shared/answerMarks';
 import type { LinearConnectionView } from '../../../shared/linear';
 import type { DispatchAbandonRequest, DispatchAbandonView } from '../../../shared/dispatch-abandon';
@@ -22,26 +24,31 @@ import type { RotateAnswer } from '../../../shared/box-token';
 import type { RosterFactsChange } from '../../../shared/rosterFacts';
 import type { DecisionHostKind, DecisionRowId, DecisionRowSide } from '../../../shared/decisionModel';
 import type { KitLayerScope, SeedExpectation } from '../../../shared/kit';
-import { KIT_NO_ANSWER, readKitDrift, readKitSeed, readKitStore } from '../kit/kitWords';
+import { KIT_NO_ANSWER, readKitDrift, readKitSeed, readKitServices, readKitStore } from '../kit/kitWords';
 import type { NameListUpload } from '../../../shared/privateNames';
 import type { ResolveRead } from '../fleet/workspaceNameWords';
 import type { PaneScopeStopState } from '../fleet/paneScopeStopWords';
 import type { WitnessTuple } from '../../../shared/authorityWitness';
 import { raiseAuthLostFrom } from './auth';
 import { ApiError } from './apiError';
-import type { Character as CharacterName } from '../../../shared/face';
-import { LONG_READ_MS, limitedFetch, type ReadOpts } from './readLimit';
+import type { Character as CharacterName, FaceNames } from '../../../shared/face';
+import { LONG_READ_MS, READ_TIMEOUT_MS, SETUP_READ_MS, limitedFetch, type ReadOpts } from './readLimit';
+import type { PageMemoryBatch, PageMemoryClear } from '../../../shared/pageMemory';
+import type { PageMemoryTarget } from '../docs/mockup/memoryWire';
 import { questionAnswerRequest } from '../session/answerLifecycle';
 import { ANSWERED, readDoorAnswer, readDoorRefusal, type DoorAnswer, answered, linearViewOf, linearWorkspacesOf, linearWorkspacesNotConnectedOf, rotateRefusalOf, readRotateStarted, linearNotConnectedOf, readResolve, readProjectAdd, readWorkspaceAdd, readWorkspaceTitle, archiveBody, workspaceAddBody, type ArchiveOptions, type UpdateIntentRequest, type WorkspaceAddAnswer, type WorkspaceAddOptions, type WorkspaceTitleAnswer, type WorkspaceTitleChange, type LinearWorkspacesRead } from './wireReaders';
 import { TOKEN_ROTATE_PATH } from '../../../shared/box-token';
 import { READER_LAB_RUNS_PATH, readerLabClosePath, readerLabProbePath, readerLabRunPath } from '../../../shared/readerLab';
 import {
   DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, contentClass, docsApi, type DocsFileResponse, type DocsProjectsResponse,
-  type DocsHistoryResponse, type DocsRefreshResponse, type DocsTreeResponse,
+  type DocsHistoryResponse, type DocsRefreshResponse, type DocsTreeResponse, type DocPin, type DocsWhereResponse,
+  type DocsProgrammeResponse,
 } from '../../../shared/docs';
+import type { DocCommentSendAsk } from '../../../shared/docComments';
+import { UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt } from '../docs/comments/commentWire';
 import {
   declaredRaster, docsAnswerFromError, readDocsEnvelope, readDocsRaster, type DocsAnswer, type DocsLoaders,
-  type DocsHistoryLoader,
+  type DocsHistoryLoader, type DocsProgrammeLoader, type DocsWhereLoader,
 } from '../docs/failures';
 import type {
   DocsFolderAddResponse, DocsFolderFileResponse, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
@@ -60,6 +67,7 @@ import type { TestboxAdminFields, TestboxAdminSub } from '../../../shared/testbo
 import type { ProjectAddAnswer, ProjectAddBody } from '../../../shared/projectAdd';
 import type { LinkingWriteBody, ProjectLinkingWire } from '../../../shared/linking';
 import type { DesignateBody, DesignationView, OverlordModelClass, RebindSaw } from '../../../shared/overlord-designation';
+import type { ConsentAnswer, ConsentDoorBody, StartNowConsent } from '../../../shared/overlord-consent';
 import type { PoolSet } from '../../../shared/poolset';
 import type { LadderWire, NarrowingState, Rung } from '../../../shared/overlord-ladder';
 import type { ActView, RunRecordOverlordCalls } from '../../../shared/overlordActs';
@@ -73,7 +81,7 @@ import type { PortfolioView, RankWrite } from '../../../shared/portfolio';
 import type { LabelAnswer } from '../../../shared/labelQueue';
 import { readLabelRead, readLabelSend, type LabelRead, type LabelSend } from '../labels/labelWords';
 import type { PoolRunwayWire } from '../../../shared/loadLines';
-import type { AutoTicketChoice, AutoTicketOverride, EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, WorkAnswer } from '../../../shared/plan';
+import type { AutoTicketChoice, AutoTicketOverride, EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, RolloutChoice, WorkAnswer } from '../../../shared/plan';
 import type { ReceiptIn, ResponseRetentionView, ResponseRowBrief } from '../../../shared/responses';
 import type { LinearItemAct, SecretRemoveAnswer, SecretSaveAnswer, StoredSecretsAnswer } from '../../../shared/ledgers';
 
@@ -86,7 +94,18 @@ export type QuizRuleAction = 'confirm' | 'discard';
 /** That door's 200: the run's new state and whether it became the baseline (a ruling that is refused rejects instead). */
 export interface QuizRuleAnswer { readonly ok: true; readonly id: number; readonly state: string; readonly baseline: boolean }
 /** `GET`/`POST /api/face`'s answer. */
-export interface FaceAnswer { readonly character: CharacterName; readonly updatedAt: number }
+export interface FaceAnswer {
+  readonly character: CharacterName;
+  readonly updatedAt: number;
+  /** The saved names, one key per named character (delegated rulings PR 1). Absent from an older server, which the console
+   *  reads as "names not supported" and draws no name field; its one reader is `lib/character.ts`. */
+  readonly names?: FaceNames;
+  /** Whether the one-time "Meet your Overlord" card has ended. Absent with `names`. */
+  readonly nameCardEnded?: boolean;
+  /** The name pool (delegated rulings PR 13): each character's unused pool names with their ids, and whether its pool is empty.
+   *  Absent from an older server, and when the server could not read the pool; `lib/character.ts` reads both as an empty pool. */
+  readonly pool?: FacePool;
+}
 
 /** `GET`/`POST /api/coord/roll-idle`'s answer (D-7453). */
 export interface RollIdleView {
@@ -111,6 +130,8 @@ export interface RunSignalsAnswer { readonly ok: true; readonly signals: RunSign
 export { ApiError };
 // The read time limit (console speed, task C1) lives in `./readLimit`, this file being one the growth check holds.
 export { ApiTimeout, LONG_READ_MS, READ_TIMEOUT_MS, type ReadOpts } from './readLimit';
+/** What a page memory call answers: the status and body of the server's answer, both null when none arrived. */
+type PageMemoryCall = { readonly status: number | null; readonly body: unknown };
 // The refusal tables and the readers left this file (ARCH-13b): re-exported, so no importer changes a line.
 export * from './refusalWords';
 export * from './wireReaders';
@@ -169,6 +190,25 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
 
   const getJson = async <T>(path: string, opts?: ReadOpts): Promise<T> =>
     (await request(path, undefined, opts)).json() as Promise<T>;
+
+  // Page memory's calls (interactive pages M2a.2, M2b.4, M2b.5; design §6.2, §6.3): each with the docs marker, through
+  // `request`, so a 401 raises the one sign-in screen, and never rejecting: every answer is `{status, body}` and no answer is
+  // `{status: null, body: null}`. `pageMemoryPath` names one page's door (`''`) or its revision door (`'/revision'`).
+  const pageMemoryPath = (target: PageMemoryTarget, door: '' | '/revision'): string => {
+    const query = new URLSearchParams(target.kind === 'project'
+      ? { project: target.project, view: target.view, section: target.section, path: target.path }
+      : { label: target.label, section: target.section, path: target.path });
+    return `${target.kind === 'project' ? '/api/docs-page-memory' : '/api/docs-page-memory/folder'}${door}?${query}`;
+  };
+  const pageMemory = async (path: string, init: RequestInit, opts?: ReadOpts): Promise<PageMemoryCall> => {
+    const headers = { ...init.headers, [DOCS_REQUEST_HEADER]: DOCS_REQUEST_HEADER_VALUE };
+    try {
+      const res = await request(path, { ...init, headers }, opts);
+      return { status: res.status, body: await res.json().catch(() => null) };
+    } catch (err) {
+      return err instanceof ApiError ? { status: err.status, body: err.body } : { status: null, body: null };
+    }
+  };
 
   /** `getJson`, with a 404 from the read's own path answered as `{ absent: true }`: only an older server, which has no such
    *  read, sends one (Overlord W1 home, plan question 3). Every other failure throws exactly as `getJson` does. */
@@ -315,7 +355,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /**
      * THE FOUR PASSKEY CEREMONIES (Task 8). Wire shapes only — the WebAuthn
      * ceremony itself lives in `lib/passkey.ts`, which is the one module that
-     * touches `navigator.credentials` and the one place base64url is spoken.
+     * touches `navigator.credentials`; base64url is spoken in `lib/base64url.ts`.
      *
      * The REGISTER pair requires a live session (the server gates it: enrolling
      * a key is something only someone already signed in may do). The ASSERT pair
@@ -372,9 +412,13 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
 
     fleet: () => getJson<{ sessions: FleetSession[]; stale?: boolean; downSince?: number | null }>('/api/fleet'),
     fleetHealth: () => getJson<FleetHealth>('/api/fleet/health'),
+    /** The first-run steps (effortless install wave 10, spec §2.7), read by the first-run panel alone; `absent` (404) is an older
+     *  server, which has no such read, or a current server in remote fleet mode, which registers none. */
+    setup: (opts?: ReadOpts) => getJsonOrAbsent<unknown>('/api/setup', { timeoutMs: SETUP_READ_MS, ...opts }),
     /** The Overlord's reads (Overlord W1 home, Task 2), each read only by `stores/overlord.ts`: the designation row, the ladder,
      *  and `GET /health`'s capability words (an older server's body has no `caps`). */
-    overlordDesignation: (opts?: ReadOpts) => getJsonOrAbsent<{ readonly designation: DesignationView | null }>('/api/overlord/designation', opts),
+    /** `consent` (auto-start PR 4, D-9424) is additive: an older server sends none, and the store reads that as "not served". */
+    overlordDesignation: (opts?: ReadOpts) => getJsonOrAbsent<{ readonly designation: DesignationView | null; readonly consent?: ConsentAnswer }>('/api/overlord/designation', opts),
     overlordLadder: (opts?: ReadOpts) => getJsonOrAbsent<LadderWire>('/api/overlord/ladder', opts),
     serverCaps: (opts?: ReadOpts) => getJson<{ readonly caps?: readonly string[] }>('/health', opts),
     /** The readiness word (Overlord W1 home B, Task 4), read only by `stores/overlord.ts`: `ReadinessWire` as served, `absent` on
@@ -392,7 +436,10 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     clearLatch: (cause: string) => postJson<{ readonly changed: boolean }>(`/api/overlord/latches/${encodeURIComponent(cause)}/clear`),
     /** Start, Rebind and Restart (home B, Task 5). Designate and Rebind ask the step-up; Restart does not. */
     overlordDesignate: (body: DesignateBody) =>
-      postJson<{ readonly sessionId: string; readonly deadlineAt: number; readonly warnings: readonly { readonly warning: string; readonly pool?: string }[] }>('/api/overlord/designate', body),
+      postJson<{
+        readonly sessionId: string; readonly deadlineAt: number; readonly warnings: readonly { readonly warning: string; readonly pool?: string }[];
+        readonly consent?: StartNowConsent;
+      }>('/api/overlord/designate', body),
     overlordRebind: (force: boolean, saw?: RebindSaw) => postJson<{ readonly sessionId: string; readonly deadlineAt: number }>('/api/overlord/rebind', { force, ...saw }),
     overlordRestart: () => postJson<{ readonly sessionId: string }>('/api/overlord/restart'),
     /** Settings › Overlord (home C): Retire, the model class and the account set (each door asks its own step-up), the backstop
@@ -400,6 +447,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     overlordRetire: async () => (await request('/api/overlord/designate', { method: 'DELETE' })).json() as Promise<unknown>,
     overlordModel: (model: OverlordModelClass) => postJson<unknown>('/api/overlord/model', { model }),
     overlordAccountSet: (accountPools: PoolSet) => postJson<unknown>('/api/overlord/account-set', { accountPools }),
+    /** The start consent's door (auto-start PR 4): `on` with its values (the door asks the step-up), `off`, or Try again (neither
+     *  asks one). A refusal rejects with its `ApiError`; the answer is `unknown`, read by `overlord/consentWords.ts`. */
+    overlordAutoStart: (body: ConsentDoorBody) => postJson<unknown>('/api/overlord/auto-start', body),
     renewalBackstop: () => getJsonOrAbsent<unknown>('/api/continuity/renewal-backstop'),
     setRenewalBackstop: (body: { readonly hour: number; readonly zone: string }) => postJson<unknown>('/api/continuity/renewal-backstop', body),
     accountHolds: () => getJsonOrAbsent<unknown>('/api/continuity/account-holds'),
@@ -442,6 +492,18 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       (await request(`/api/kit/layers/${encodeURIComponent(scope)}/${encodeURIComponent(key)}`, { ...jsonInit({ packages }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
     setKitSourceTrust: async (name: string, trusted: boolean) =>
       (await request(`/api/kit/sources/${encodeURIComponent(name)}`, { ...jsonInit({ trusted }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    /** The Kit place's services doors (Kit W5; `server/src/kit/oauthRoutes.ts`): one read, answered as the other kit reads (a refusal
+     *  is an answer, read by word, so a network failure, a refusal and a view stay three cases); four writes, each answering
+     *  `unknown` (a 2xx whose body is not JSON is `'unreadable'`) and rejecting with its `ApiError` on a refusal, which
+     *  `kit/kitWords.ts`' `signInRefusalOf` reads. Only the sign-in takes the step-up. The paste door's body is the pasted address,
+     *  which carries the code: it is sent once, and nothing here keeps, logs or echoes it. */
+    kitServices: () => readAnswer('/api/kit/services', undefined, readKitServices, KIT_NO_ANSWER),
+    kitSignIn: (service: string, mode: 'callback' | 'paste') =>
+      postJsonOr<unknown>(`/api/kit/services/${encodeURIComponent(service)}/sign-in`, 'unreadable', { mode }),
+    kitSignInCode: (service: string, url: string) =>
+      postJsonOr<unknown>(`/api/kit/services/${encodeURIComponent(service)}/sign-in/code`, 'unreadable', { url }),
+    kitServiceCheck: (service: string) => postJsonOr<unknown>(`/api/kit/services/${encodeURIComponent(service)}/check`, 'unreadable'),
+    kitServiceSignOut: (service: string) => postJsonOr<unknown>(`/api/kit/services/${encodeURIComponent(service)}/sign-out`, 'unreadable'),
     privateNameList: () => getJsonOrAbsent<unknown>('/api/overlord/private-names'),
     uploadPrivateNames: async (body: NameListUpload) =>
       (await request('/api/overlord/private-names', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
@@ -450,6 +512,13 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     fetchLabelCards: () => readAnswer<LabelRead>('/api/labels', undefined, readLabelRead, { kind: 'no-answer' }),
     sendLabelAnswer: (id: number, answer: LabelAnswer) =>
       readAnswer<LabelSend>(`/api/labels/${id}`, jsonInit({ answer }), readLabelSend, { kind: 'no-answer' }),
+    /** The section comments' four doors (spec 2026-11-30): every answer read by `docs/comments/commentWire.ts`; only no answer is `UNREACHABLE`. */
+    docCommentDestination: (project: string, pin: DocPin) =>
+      readAnswer(`/api/doc-comments/destination?${destinationQuery(project, pin)}`, undefined, readDestination, UNREACHABLE),
+    sendDocComment: (ask: DocCommentSendAsk) => readAnswer('/api/doc-comments', jsonInit(ask), readReceipt, UNREACHABLE),
+    docComments: (project: string, section: string, path: string) =>
+      readAnswer(`/api/doc-comments?${listQuery(project, section, path)}`, undefined, readList, UNREACHABLE),
+    renotifyDocComment: (id: number) => readAnswer(`/api/doc-comments/${id}/renotify`, jsonInit(), readNotify, UNREACHABLE),
     rebootFleet: () => post('/api/fleet/reboot'),
 
     /** `GET /api/updates` — the control plane read (W2 Task 13): catalogue line,
@@ -694,6 +763,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** `POST /api/hierarchy/auto-tickets` (D-9205): the one automatic-ticket setting. */
     saveAutoTickets: (value: AutoTicketChoice) =>
       postJson<{ ok: true; autoTickets: { value: AutoTicketChoice; updatedAt: number | null } }>('/api/hierarchy/auto-tickets', { value }),
+    /** `POST /api/hierarchy/rollout` (D-9223): the one "migrate the other teams automatically" switch. */
+    saveRollout: (value: RolloutChoice) =>
+      postJson<{ ok: true; rollout: { value: RolloutChoice; updatedAt: number | null } }>('/api/hierarchy/rollout', { value }),
     /** `GET /api/programmes/:slug/plan` and `GET /api/projects/:project/upkeep` (D-8184): the plan, and a project's Upkeep epic (null before first use) with the closes Linear refused.
      *  `work` is the work map beside the plan (WM2, D-8823): absent from an older server, which draws no Work card. */
     plan: (slug: string) => getJson<{ ok: true; plan: PlanView; work?: WorkAnswer }>(`/api/programmes/${encodeURIComponent(slug)}/plan`),
@@ -987,6 +1059,11 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
      *  session only. It abandons nothing: the item closes done and the child reclaim sweep takes the workspace on its next passes. */
     releaseReviewItem: (itemId: number) =>
       postJson<{ readonly ok: true; readonly released: true; readonly item: ItemView }>(`/api/items/${itemId}/act`),
+    /** `POST /api/items/:id/act` on a switch item (overlord wave 311): set the Shadow lanes row the item names. Body-less, or
+     *  `{confirm}` with the key Live's 409 `confirm-required` answered; session only. `switched` is false when the row already
+     *  read the target and the item closed with nothing written. */
+    switchItem: (itemId: number, confirm?: string) =>
+      postJson<{ readonly ok: true; readonly switched: boolean; readonly item: ItemView }>(`/api/items/${itemId}/act`, confirm === undefined ? undefined : { confirm }),
     /** `POST /api/runs/:id/reclaim` — point a program's runs at a LIVING
      *  coordinator after the one they name has died. The wedge it opens is the
      *  one two readers create between them by answering the lowest-id
@@ -1030,14 +1107,26 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         `/api/lifecycle?session=${encodeURIComponent(session)}` +
           (limit === undefined ? '' : `&limit=${limit}`)),
     /** `GET /api/claims` — the fleet's hot-file claims (Build 9 D12:
-     *  ADVISORY, never enforcing — this client renders them and offers no
-     *  way to release or break one; release is the holding session's own
-     *  door, and the break door is the operator's, deliberately unnamed).
+     *  ADVISORY, never enforcing — this read offers no way to release or
+     *  break one; release is the holding session's own door, and the break
+     *  door is the operator's, `breakClaim` below, offered only on the
+     *  programme screen behind a confirmation).
      *  `all` includes ended rows — "held by X until it died" is an answer,
      *  which is why a lapsed claim is a row and not a deletion. */
     claims: (opts?: { all?: boolean }): Promise<{ claims: ClaimSummary[] }> =>
       getJson<{ claims: ClaimSummary[] }>(
         opts?.all === true ? '/api/claims?all=1' : '/api/claims'),
+    /** `GET /api/claims?project=` (desktop polish wave 235): one project's live claims plus `recentlyLapsed` (D-8392), the
+     *  programme screen's Claims panel's read. Read raw: `claimsTable.ts#programmeClaimsOf` reads the answer. */
+    projectClaims: (project: string, opts?: ReadOpts): Promise<ClaimsListAnswer> =>
+      getJson<ClaimsListAnswer>(`/api/claims?project=${encodeURIComponent(project)}`, opts),
+    /** `POST /api/claims/:id/break` (Build 9 D12, D16): the operator's break door, one of the four ungated operator doors
+     *  (session-gated when sign-in is armed). It reads no body, so none is sent. A refusal rejects with its `ApiError`, whose
+     *  body `runsClaimsWords.ts#breakRefusalOf` reads into one sentence; a request that never left rejects as it failed.
+     *  `postJsonOr` (D-1150, review 5045 F7): a 2xx whose body cannot be read answers `unreadable`, because the exchange
+     *  completed and the break may have landed, which is never "could not be sent". */
+    breakClaim: (id: number): Promise<{ ok: true; state: 'broken' } | 'unreadable'> =>
+      postJsonOr<{ ok: true; state: 'broken' } | 'unreadable'>(`/api/claims/${id}/break`, 'unreadable'),
     /** `GET /api/landing?project=` (wave 5j), read raw: `fleet/landingLineView.ts#readLandingLine` is its guard (wave 5k). */
     landingLine: (project: string, opts?: ReadOpts) => getJson<unknown>(`/api/landing?project=${encodeURIComponent(project)}`, opts),
     /** The operator's two landing doors (wave 5j-b); every answer, refusal or not, re-reads the line (wave 5k). */
@@ -1126,7 +1215,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     saveFlowDraft: async (id: number, doc: FlowDoc): Promise<{ ok: true; problems: FlowProblem[] }> => (await request(`/api/flows/${id}/draft`, {
       method: 'PUT', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ doc }),
     })).json() as Promise<{ ok: true; problems: FlowProblem[] }>,
-    publishFlow: (id: number) => postJson<{ ok: true; version: number }>(`/api/flows/${id}/publish`),
+    /** Kit wave 15 PR A (D-9306): the publish carries the draft it publishes, and the door refuses it `superseded` when the
+     *  stored draft is no longer that one. */
+    publishFlow: (id: number, doc: FlowDoc) => postJson<{ ok: true; version: number }>(`/api/flows/${id}/publish`, { doc }),
     deleteFlow: async (id: number): Promise<void> => { await request(`/api/flows/${id}`, { method: 'DELETE' }); },
     /** Wave 2: the flow new programmes pin (null: none). */
     setDefaultFlow: async (flowId: number | null): Promise<{ ok: true; defaultFlowId: number | null }> => (await request('/api/flows/default', {
@@ -1135,6 +1226,16 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     getFace: () => getJson<FaceAnswer>('/api/face'),
     /** `POST /api/face` `{ character }`: answers the row; a refusal (400 `bad-request`) rejects with `ApiError`. */
     setFace: (character: CharacterName) => postJson<FaceAnswer>('/api/face', { character }),
+    /** `POST /api/face` `{ name: {character, value} }`, and `nameCard: 'ended'` when `endCard` (the card's Save, the Start
+     *  form's success): answers the row; an empty value clears the name; a refusal (400 `bad-request`) rejects with `ApiError`. */
+    setFaceName: (character: CharacterName, value: string, endCard = false) =>
+      postJson<FaceAnswer>('/api/face', { name: { character, value }, ...(endCard ? { nameCard: 'ended' } : {}) }),
+    /** `POST /api/face` `{ nameCard: 'ended' }`: the one-time card's "Not now". */
+    endNameCard: () => postJson<FaceAnswer>('/api/face', { nameCard: 'ended' }),
+    /** `POST /api/face` `{ poolUsed: {id, character} }`: marks the pool name the die has just shown as used, so it is never
+     *  shown again. The die never waits on it; a row the pool does not hold unused for that character under the private-name
+     *  list in force (409 `unknown-pool-name`) rejects with `ApiError`. */
+    markPoolNameUsed: (character: CharacterName, id: number) => postJson<FaceAnswer>('/api/face', { poolUsed: { id, character } }),
     /** `GET /api/coord/collect-lane` (path-identity spec 2026-10-12 §5.6, §5.7): the Settings page's Temp root
      *  collector section reads it through `useCollectLaneView`, whose `asCollectLaneView` (`fleet/collectLaneRead.ts`) is the wire guard, so the
      *  type here is what the server promises, not what arrived. `getJson`, as `stallWatch` is: a read changes
@@ -1355,6 +1456,20 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       (await request(`/api/programmes/${encodeURIComponent(slug)}/secrets/${encodeURIComponent(slot)}`, {
         method: 'DELETE', headers: { accept: 'application/json' },
       })).json() as Promise<SecretRemoveAnswer>,
+    /** `POST /api/programmes/:slug/state` (programme lifecycle W2): the operator's Pause or Resume of one programme, with the
+     *  why the door requires. Pause works while sign-in is dark (recorded `flag-off`); Resume takes the account gate's step-up.
+     *  A refusal (`why-required`, `not-paused`, `programme-ended`, `step-up-required`, ...) rejects with an `ApiError` like every
+     *  non-2xx. The programme screen's header calls it; programme lifecycle W6 adds the other edges here, never a second client. */
+    programmeState: (slug: string, body: { readonly edge: Extract<ProgrammeStateEdge, 'pause' | 'resume'>; readonly why: string }) =>
+      postJson<{ readonly ok: true; readonly slug: string; readonly state: string; readonly changed: boolean }>(
+        `/api/programmes/${encodeURIComponent(slug)}/state`, body),
+    /** `POST /api/programmes/:slug/coordinator` (programme lifecycle W2, the hand-over): the operator hands one programme to a
+     *  session, with the why the door requires, behind the account gate's step-up. Naming the session already bound binds its
+     *  current conversation (D-9495). A refusal rejects with an `ApiError` like every non-2xx;
+     *  the heir ladder's words ride `refused`, the rest `error` (`handOverRefusalText` reads both). */
+    programmeHandOver: (slug: string, body: { readonly session: string; readonly why: string }) =>
+      postJson<{ readonly ok: true; readonly slug: string; readonly from: string | null; readonly to: string; readonly runIds: readonly number[] }>(
+        `/api/programmes/${encodeURIComponent(slug)}/coordinator`, body),
     /** `POST /api/items/:id/dismiss` (PL4): refused `programme-live` while the programme has an open run. */
     dismissItem: (id: number) => postJson<{ readonly ok: true; readonly item: ItemView }>(`/api/items/${id}/dismiss`),
     /** `POST /api/answer-marks` (Overlord W1, §9.2.1): one of the operator's two marks on a row, ticked or not; it answers the
@@ -1375,6 +1490,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** `GET /api/sessions/:id/timers` (Overlord W1a, timers Task 13): the session's pending timers, notes masked and marked
      *  untrusted. `unknown`: `timersWords.ts`' `readTimers` is the one reader. Session-gated when armed. */
     sessionTimers: (id: string) => getJson<unknown>(`${sid(id)}/timers`),
+    /** `GET /api/sessions/:id/work-state` (collaboration section 3, Task 10): the session's folded work state, the run and
+     *  the thread note. `unknown`: `workStateWords.ts`' `readWorkState` is the one reader. Session-gated when armed. */
+    workState: (id: string) => getJson<unknown>(`${sid(id)}/work-state`),
     /** `POST /api/sessions/:id/timers/:timerId/cancel`: the operator cancels one; a refusal rejects with its `ApiError`. */
     cancelSessionTimer: (id: string, timerId: number) => postJson<unknown>(`${sid(id)}/timers/${timerId}/cancel`),
     /** `GET /api/overlord/restore` (authority journal C): the authority guard's state; `RestoreBanner`'s `readAuthority` reads it. */
@@ -1396,7 +1514,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
      * never rejects for a server answer (`docs/failures.ts`): it rejects only when the caller's signal aborts, or for
      * a defect. `file` and `raster` refuse each other's paths by throwing `wrong-representation` before any request.
      */
-    docs: ((): DocsLoaders & DocsHistoryLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
+    docs: ((): DocsLoaders & DocsHistoryLoader & DocsWhereLoader & DocsProgrammeLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
       read(signal?: AbortSignal): Promise<DocsAnswer<DocsSettingsResponse>>;
       write(settings: DocsSettings): Promise<DocsAnswer<DocsSettingsResponse>>;
     } } => {
@@ -1507,6 +1625,13 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
           body: JSON.stringify({ ref: body.ref, reason: body.reason }),
         }),
         history: (project, ask) => read<DocsHistoryResponse>(docsApi.history(project, ask), ['log'], { headers: marker }),
+        // W88: which branches carry one doc path, beside `history` (`DocsWhereLoader`).
+        where: (project, section, path) =>
+          read<DocsWhereResponse>(docsApi.where(project, section, path), ['where'], { headers: marker }),
+        // W96: one programme's list of documents, beside `where` (`DocsProgrammeLoader`). A server with no programme route
+        // answers the plain 404, which `read` makes the `no-docs-route` slot; `programmeWordOf` names it for this read.
+        programme: (project, slug, ref) =>
+          read<DocsProgrammeResponse>(docsApi.programme(project, slug, ref), ['programme'], { headers: marker }),
         // X2 P1.3: the range read's loader (`docs/range/readRange.ts`'s `RangeLoader`), beside `DocsLoaders` and not in it,
         // as `history` is: each call resolves the answer's inner value (`prepared`, `frame`), with the same union.
         range: {
@@ -1524,6 +1649,19 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         },
       };
     })(),
+    /** `GET` of one page's memory (design §6.2): the folder door for a folder target. */
+    readPageMemory: (target: PageMemoryTarget): Promise<PageMemoryCall> => pageMemory(pageMemoryPath(target, ''), {}),
+    /** `PUT` of one batch (design §6.3). It carries a time limit, which a write has none of by default: a retry sends the same
+     *  batch id and the server answers it from its kept answers, so a hung request must end and be tried again, not hold the
+     *  one batch in flight for ever. */
+    writePageMemory: (target: PageMemoryTarget, batch: PageMemoryBatch): Promise<PageMemoryCall> =>
+      pageMemory(pageMemoryPath(target, ''), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(batch) },
+        { timeoutMs: READ_TIMEOUT_MS }),
+    /** `GET` of one page's revision and epoch, for the focus check (design §5.5). */
+    readPageMemoryRevision: (target: PageMemoryTarget): Promise<PageMemoryCall> => pageMemory(pageMemoryPath(target, '/revision'), {}),
+    /** `GET` of the Settings card's list, and `POST` of a clear (design §6.2, §6.5). */
+    listPageMemory: (): Promise<PageMemoryCall> => pageMemory('/api/docs-page-memory/list', {}),
+    clearPageMemory: (form: PageMemoryClear): Promise<PageMemoryCall> => pageMemory('/api/docs-page-memory/clear', postInit(form)),
     /** `POST /api/leases/:lease/operator-retain` (delegation broker wave 5, PR8; PR10's "Keep worktree"): the operator keeps a
      *  worktree for another 7 days. Session-gated when armed; no box token. Body `{}`. */
     operatorRetainLease: (leaseId: string): Promise<DoorAnswer> =>

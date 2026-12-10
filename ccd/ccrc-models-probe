@@ -172,15 +172,54 @@ RAW="$TMPD/raw.json"
 NORM="$OUT.tmp.$$"
 trap 'rm -rf "$TMPD"; rm -f "$NORM"' EXIT
 
+# ── the depth bound on an answer from outside (the macOS legs plan, PR D) ──
+# How deep an answer from outside may nest is this probe's own rule, not
+# python's: python's recursion guard sits at a different depth on each
+# platform (a 100k-deep answer parsed on the Mac and not on Linux, where it
+# raised RecursionError), so without the rule the same answer got a different
+# word on each. ONE python fragment holds it, printed here and placed at the
+# head of both programs that parse such an answer, the release lookup (npm's
+# answer) and the normaliser (the provider's catalogue), so the scan has one
+# owner. Each calls `too_deep` before its parse and refuses a true answer with
+# its own "not JSON" word. The depth count skips strings: brackets inside a
+# string, escaped quotes and backslashes included, are text. DEPTH is the
+# deepest real answer times a margin: npm's `latest` manifest measured 4 deep
+# (2026-12-04) and the catalogue fixtures, which keep the real replies'
+# shapes, 3 to 5 deep, so 64 is more than ten times either.
+_json_depth_program() {
+  cat <<'DEPTH_PY'
+import re
+
+DEPTH = 64           # nesting levels of an answer from outside; the real ones measured 3 to 5 deep (2026-12-04)
+# One token of the depth count: a whole string (escapes included, an unterminated one running to the end), or a bracket.
+DEPTH_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"?|[\[\]{}]', re.S)
+
+
+def too_deep(text):
+    """True when the text nests arrays and objects deeper than DEPTH, brackets inside strings not counted. Decided
+    before any parse, so an answer past it gets the caller's "not JSON" word on every platform."""
+    depth = 0
+    for m in DEPTH_TOKEN.finditer(text):
+        t = m.group()
+        if t == "[" or t == "{":
+            depth += 1
+            if depth > DEPTH:
+                return True
+        elif t == "]" or t == "}":
+            depth -= 1
+    return False
+DEPTH_PY
+}
+
 # ── the Codex client version (D-8743) ─────────────────────────────────────
 # The version the Codex arm asks as: the greater of the published Codex CLI
 # release and the auth library's floor (above). The release is npm's registry answer for
 # `@openai/codex` at its `latest` dist-tag, and only its `version` is read: a
 # plain X.Y.Z of decimal numbers, nothing else (a prerelease, a build suffix, a
 # leading zero, an oversized number, an answer over CAP bytes, or an answer
-# that is not a JSON object or does not parse, a deeply nested one included, is
-# a FAILED lookup). It is asked through `curl -q` (no .curlrc), https only, no
-# redirect, `--max-time` LOOKUP_S, `--max-filesize` CAP, nothing on stdin and
+# that is not a JSON object or does not parse is a FAILED lookup). An answer
+# nested past the depth bound (above) is "not JSON" before any parse, on every
+# platform. It is asked through `curl -q` (no .curlrc), https only, no redirect, `--max-time` LOOKUP_S, `--max-filesize` CAP, nothing on stdin and
 # no credential: npm is never handed a token, a netrc or a config. A curl that
 # outlives its own bound is killed by an alarm 3 s later, and one whose output
 # passes CAP is killed at once.
@@ -241,13 +280,14 @@ trap 'rm -rf "$TMPD"; rm -f "$NORM"' EXIT
 # too (review A13): a caller that sets it decides npm's answer, within the same
 # plain X.Y.Z and floor rules.
 _codex_release_lookup_program() {
+  _json_depth_program
   cat <<'RELEASE_PY'
 import fcntl, importlib.util, json, os, signal, subprocess, sys, tempfile, time
 
 CACHE, ANSWER, AUTH_LIB = sys.argv[1], sys.argv[2], sys.argv[3]
 URL = "https://registry.npmjs.org/@openai/codex/latest"
 CAP = 262144         # bytes of npm's answer; the `latest` manifest is a few KiB
-HOUR = 3600          # one lookup an hour for the box
+HOUR = 3600         # one lookup an hour for the box
 SKEW = 60            # a try stamped up to this far ahead is clock skew; further ahead is not trusted
 LOOKUP_S = 10        # curl's own bound on the lookup
 LATE_S = 3           # the alarm's margin past curl's bound
@@ -342,7 +382,10 @@ def lookup():
     if len(body) > CAP:
         return None, f"the answer is over {CAP} bytes"
     try:
-        answer = json.loads(body.decode("utf-8"))
+        text = body.decode("utf-8")
+        if too_deep(text):
+            raise ValueError(f"nested past {DEPTH} levels")
+        answer = json.loads(text)
     except Exception:
         return None, "the answer is not JSON"
     if not isinstance(answer, dict):
@@ -748,15 +791,18 @@ _fetch() {
 # rows would retire the bad one on every surface, which is a warning about a
 # model that answers fine.
 _normalise() {
-  # `python3 /dev/fd/3 … 3<<'PY'`, not `python3 - … <<'PY'`: the latter reads
-  # the PROGRAM from stdin, so the heredoc and `< "$RAW"` both target fd 0 and
-  # the heredoc wins — `json.load(sys.stdin)` sees EOF on every input.
+  # `python3 /dev/fd/3 … 3< program`, not `python3 - … <<'PY'`: the latter reads
+  # the PROGRAM from stdin, so the program and `< "$RAW"` both target fd 0 and
+  # the program wins — the read of stdin sees EOF on every input.
   # Measured directly against this exact line; `ccd`'s `_pr_py` documents and
   # fixes the identical conflict the same way (see its comment there).
   # The Codex arm's chosen client version (D-8743), when it ran; empty otherwise.
   local client_version=""
   [ -f "$TMPD/client-version" ] && client_version="$(cat "$TMPD/client-version")"
-  python3 /dev/fd/3 "$PROBE_KIND" "$client_version" < "$RAW" > "$NORM" 3<<'PY'
+  # The program is the depth fragment (above) and then the normaliser, staged
+  # as one file in $TMPD (0700) and handed in on fd 3, so the fragment has one
+  # owner and sys.path's first entry stays /dev/fd as before.
+  { _json_depth_program; cat <<'PY'; } > "$TMPD/normalise.py" || return 1
 import calendar, json, os, re, sys, time
 
 probe = sys.argv[1]
@@ -766,8 +812,13 @@ def fail(msg):
     sys.stderr.write(msg + "\n")
     raise SystemExit(3)
 
+# An answer nested past the depth bound is "not JSON" before any parse, so the
+# word is the same on every platform (the macOS legs plan, PR D).
 try:
-    raw = json.load(sys.stdin)
+    text = sys.stdin.read()
+    if too_deep(text):
+        raise ValueError("nested past %d levels" % DEPTH)
+    raw = json.loads(text)
 except ValueError as e:
     fail("the provider's response is not JSON: %s" % e)
 
@@ -937,6 +988,7 @@ if probe == "codex" and re.fullmatch(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\
 catalogue["models"] = ARMS[probe](raw)
 json.dump(catalogue, sys.stdout)
 PY
+  python3 /dev/fd/3 "$PROBE_KIND" "$client_version" < "$RAW" > "$NORM" 3< "$TMPD/normalise.py"
 }
 
 # ── stale-on-failure ─────────────────────────────────────────────────────

@@ -92,14 +92,16 @@ export function stepSession(ctx: CommandContext, step: 1 | -1): void {
   ctx.navigate(sessionPath(list[next]!.id));
 }
 
-/** The session's commands (W2 Task S2d, D-5466): the ⋯ menu's items on the base, plus the two header doors that
- *  open a session flow (the terminal and the PR sheet). Each menu item is built with `commandDoor(id)`, so the menu,
- *  the palette and any door run one command. Offered only while a session screen's flows are mounted, and only
- *  where the menu itself would offer the item enabled: the gate is `SessionFlows`', asked through `offers`. */
+/** The session's commands (W2 Task S2d, D-5466): the session's acts (the ⋯ menu's items until desktop polish wave 232,
+ *  now the overview card's rows, its Browser tools switch and the Session chips), plus the two doors that open a session
+ *  flow (the terminal and the PR sheet). Each door is built with `commandDoor(id)`, so a door and the palette run one
+ *  command. Offered only while a session screen's flows are mounted, and only where its door would be enabled: the gate
+ *  is `SessionFlows`', asked through `offers`. `session-browser` is the switch's command: it turns the session's browser
+ *  tools to the other word than the switch shows. */
 export const SESSION_COMMANDS: readonly { id: string; title: string }[] = [
   { id: 'session-model', title: 'Change model' },
   { id: 'session-effort', title: 'Change effort' },
-  { id: 'session-browser', title: 'Browser tools for this session' },
+  { id: 'session-browser', title: 'Browser tools for this session: switch on or off' },
   { id: 'open-history', title: 'Show history' },
   { id: 'session-docs', title: "Open this session's docs" },
   { id: 'session-swap', title: 'Move to another account' },
@@ -254,6 +256,15 @@ export function baseCommands(): Command[] {
       group: 'Help',
       keys: ['?'],
       run: (ctx) => ctx.openShortcuts(),
+    },
+    {
+      // The first-run steps' page (effortless install wave 10, spec §2.7), the console's help door to it: the Fleet draws the
+      // panel until a session has run, and after that this is how a person gets back to it. Here, before reader mode's key
+      // and the reader layouts, which keep their places at the end.
+      id: 'open-setup',
+      title: 'Set up this box',
+      group: 'Help',
+      run: (ctx) => ctx.navigate('/setup'),
     },
     {
       // Reader mode's key (X6 XR1.5, spec 2026-11-20 3.1 and 3.2), last, so every earlier command keeps its place. The

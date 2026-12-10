@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/docs';
 import { imagePinFor, pageOpensDraft } from '../docsLinks';
 import { rangePinOf } from '../range/rangePolicy';
+import { listedFileOf } from './libraries';
 import {
   MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_CSS_DEPTH, MOCKUP_MODULE_MAX_DEPTH, mockupFetchMime, mockupMimeRow,
 } from './policy';
@@ -112,6 +113,16 @@ function derive(ctx: MockupContext, basis: MockupPlanBasis, ref: MockupRef): Der
   if (ref.spec !== undefined && (r.kind === 'self-contained' || r.kind === 'fragment' || (r.kind === 'external' && r.scheme !== 'https'))) {
     return { final: { v: 'refused', why: 'scheme' } };
   }
+  // Interactive pages plan, LIB.2 (design §3.2): the exact address of a listed file, named as what it is (a classic file by a
+  // classic script's `src`, a module by a module script's `src`, an import or an import map entry), is written in from the
+  // console's own copy: no pin is admitted, so the asset budget is not asked, and Load external does not offer it. A listed
+  // address named as the other kind stays `external` while nothing failed (Chart.js's and D3's UMD builds also run as modules,
+  // since they fall back to `globalThis`). Once the same file has failed on the page, the loader makes the row `listed-failed`
+  // and the build blocks it (closeout wave 115, the coordinator's call 4452).
+  if (r.kind === 'external' && r.scheme === 'https') {
+    const file = listedFileOf(ref.raw);
+    if (file !== null && (file.kind === 'module' ? ref.kind === 'module' : ref.kind === 'script')) return { final: { v: 'listed', file } };
+  }
   switch (r.kind) {
     case 'fragment':
       return { final: { v: 'kept', why: 'fragment' } };
@@ -208,9 +219,12 @@ function decide(plan: MockupAssetPlan, refs: readonly MockupRef[]): MockupAssetP
  *  budget skips. A root-relative value, a climb out of the root or out of the Docs sections, a backslash form, a missing
  *  sibling and a kind the table refuses all refuse the map, as an unreadable one is refused. An entry over the asset budget
  *  or over its class cap (`skipped`) keeps its own row, so the over-budget answer stands for it (the coordinator's ruling in
- *  fix round 1 of review 4066); the build leaves it out of the map it writes. */
+ *  fix round 1 of review 4066); the build leaves it out of the map it writes. A listed address (LIB.2) is written in from
+ *  the console's own copy, so it keeps the map too; one that could not be is left out of the map, as a failed read is. Its
+ *  one caller passes plan-time rows, where no row is yet `listed-failed` (the load's word), so that word has no clause here. */
 export function importMapRefusedBy(rows: readonly MockupAssetRow[]): boolean {
-  return rows.some((r) => r.ref.spec === 'map' && r.verdict.v !== 'inline' && r.verdict.v !== 'external' && r.verdict.v !== 'skipped');
+  return rows.some((r) => r.ref.spec === 'map' && r.verdict.v !== 'inline' && r.verdict.v !== 'external' && r.verdict.v !== 'skipped'
+    && r.verdict.v !== 'listed');
 }
 
 /** The plan of one attempt's first references (the page's own), decided from `ctx` alone. Throws

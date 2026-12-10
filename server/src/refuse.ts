@@ -4,6 +4,15 @@ import type { AdvanceRefusal } from './coord/advance.js';
 import { decideOtherLane, type OtherLane, type OtherLaneReads } from './coord/otherLanes.js';
 import { ADVANCE_REJECT_STATUS, RECLAIM_REFUSAL_STATUS, REFUSAL_STATUS, RUN_REFUSAL_STATUS, type OpenRunConflict, type RouteRefusal } from '../../shared/refusal.js';
 
+/** The three methods an answer is written through: what `refuseRoute` and `refuseOtherLane` touch. A Fastify reply is one;
+ *  so is the Linear proxy's in-process answer collector (`linear/proxyRoutes.ts#linearProxyAnswer`, Kit W4), which these
+ *  helpers serve without a cast to a full reply. */
+export interface AnswerSink {
+  code(statusCode: number): AnswerSink;
+  header(name: string, value: string): AnswerSink;
+  send(payload?: unknown): AnswerSink;
+}
+
 /**
  * The thin route refusal (D-5381, audit ticket #547, ARCH-11a): `{ ok: false, error,
  * ...extra }` at the one status `REFUSAL_STATUS` gives the word, so a route
@@ -17,10 +26,10 @@ import { ADVANCE_REJECT_STATUS, RECLAIM_REFUSAL_STATUS, REFUSAL_STATUS, RUN_REFU
  * may not carry `ok` or `error`. A new refusal answers through this (or a
  * file's typed helper); `refusal-status.test.ts` ratchets the inline sends.
  */
-export const refuseRoute = (
-  reply: FastifyReply, error: RouteRefusal,
+export const refuseRoute = <R extends AnswerSink>(
+  reply: R, error: RouteRefusal,
   extra: Readonly<Record<string, unknown>> & { ok?: never; error?: never } = {},
-): FastifyReply => reply.code(REFUSAL_STATUS[error]).send({ ok: false, error, ...extra });
+): R => { reply.code(REFUSAL_STATUS[error]).send({ ok: false, error, ...extra }); return reply; };
 
 /** The rate limiter's 429 answer, kept outside `coord/` so the inline-send ratchet and the kebab-code scan stay put. */
 export const refuseRateLimited = (reply: FastifyReply): FastifyReply => refuseRoute(reply, 'rate-limited');
@@ -59,7 +68,7 @@ export const refuseAdvance = (reply: FastifyReply, r: AdvanceRefusal): FastifyRe
  *  through `refuseRoute`, writing no row (Table 11.1e: no store; slug `other-lane-refusals-unrecorded`). Answers whether
  *  the lane may go on. L4: it owns the reply and decides nothing. */
 export const refuseOtherLane = async (
-  reply: FastifyReply, lane: OtherLane, callerId: string, reads: OtherLaneReads,
+  reply: AnswerSink, lane: OtherLane, callerId: string, reads: OtherLaneReads,
 ): Promise<boolean> => {
   const v = await decideOtherLane(lane, callerId, reads);
   if (v.kind !== 'refuse') return true;

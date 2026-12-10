@@ -356,9 +356,233 @@ const runsWorktreePrune = (t: string): boolean => {
 /** A segment whose program is the account verb's script (`deploy/account-op.mjs`), bare or after a runtime, by any path:
  *  the roster's other writer, which the session hook's account arm refuses the same way (`AOPRUN`). A read of the script
  *  (`grep x deploy/account-op.mjs`) is not a run. The roster files themselves are already `a registry path`. */
-const ACCOUNT_OP_RUN = new RegExp(String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|if|while|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}`
+/** Up to four redirection words before the program (`>/tmp/log prog`, `> out prog`, `2>&1 prog`, `<in prog`), each an optional
+ *  descriptor, an operator and a target, fused or a separate word. One parse: the operator is `&>`/`&>>` or one or two of
+ *  `<` `>` with an optional `&` (the two alternatives start with different characters), and a target never starts with `&`,
+ *  `<` or `>`, so `>&1` cannot also read as `>` plus the target `&1`; the fused target starts with a non-space and the
+ *  separate one with a space. An assignment starts with a letter and a redirection with a digit, `<`, `>` or `&`. */
+const RUN_REDIR = String.raw`(?:\d*(?:&>>?|[<>]{1,2}&?)(?:[^\s&<>]\S*\s+|\s+[^\s&<>]\S*\s+)){0,4}`;
+/** What both copies of a run row begin with: leading `(`, backtick or `{`, up to two lead words (the keywords `then`, `do`,
+ *  `else`, `elif`, `if`, `while`, `until` and `!`, and the words `time` and `function NAME`, each with up to four groups after
+ *  it), assignments, then redirections. */
+const RUN_LEAD0 = String.raw`\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|elif|if|while|until|!|time|function\s+[A-Za-z_]\w*)\s+(?:[(\x60{]\s*){0,4}){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}` + RUN_REDIR;
+const RUN_LEAD = `^${RUN_LEAD0}`;
+/** One redirection word as the flag runs read it: an optional descriptor, the operator and a target, fused or a separate word
+ *  (the lead's shape, `RUN_REDIR`, less its trailing space; the final fix 2 review, B3). */
+const RUN_RDW = String.raw`\d*(?:&>>?|[<>]{1,2}&?)(?:[^\s&<>]\S*|\s+[^\s&<>]\S*)`;
+const ACCOUNT_OP_RUN = new RegExp(RUN_LEAD
   + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:node|nodejs|bun|deno)\s+(?:-\S*\s+){0,8})?(?:\S*/)?account-op\.mjs(?![\w.-])`);
-const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(/['"]/g, '').split(/[\n;&|]/).some((s) => ACCOUNT_OP_RUN.test(s));
+/** Cut as the hook's `SEG` cuts: never at the `&` of `>&` or `&>`, so `2>&1 node deploy/account-op.mjs` is read whole
+ *  (guards-fix-1, final review M4). */
+const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(/['"]/g, '').split(/[\n;|]|(?<![<>])&(?!>)/).some((s) => ACCOUNT_OP_RUN.test(s));
+/** The "command position" reading shared by the setup and sizing rows below (guards-fix-1). The text is read as bash would
+ *  run it (`pruneNorm`: quotes and backslashes removed, a `$` before a quote dropped), then cut into pieces at a newline,
+ *  `;`, `|`, `(`, `)`, a backtick, an `&` that is no part of a redirection (not after `<`/`>`, not before `>`) and a `find`
+ *  action word (` -exec `, ` -execdir `, ` -ok `, ` -okdir `, cut with its whitespace); a row matches when some piece, from
+ *  its start, is the program and its words (after redirections, keywords and wrappers, `eval` and `coproc` included). So
+ *  prose that merely names a verb (a commit message, a `grep` pattern, a PR body, a heredoc body) is not a run, while a
+ *  quoted verb word, a quoted program and the verb inside `$(…)` or a backtick still are. `lit` is a literal the text must
+ *  hold (a cheap exit before the cut). Linear in the text: each piece is tested once against a bounded, anchored regex.
+ *
+ *  A SHELL FED ON STDIN runs its input (final review I1a), so when a segment after a `|` or `|&` is a shell with flags or
+ *  redirection words only (`SHELL_FED` in `fedPipe`: `echo '<prog> setup' | bash`, `| bash 2>/dev/null`, `| bash > /dev/null`) or
+ *  a piece, cut without `(` and `)`, holds a shell word, `source` or `.`, its flags and then, as the next word, a `<<<`, `<(` or
+ *  `< <(` (`bash <<< '…'`, `bash<<<'…'`, `bash < <(printf '…')`, `source <(echo '…')`), the whole normed text is also tested
+ *  with the row's match-anywhere regex `any` (a word edge that also takes `<`, the program, flags, the verb tail). A pipe feeds
+ *  only a shell with text before the pipe on its line, so a Markdown fence tagged bash, a table row `| bash | yes |`, and a
+ *  backtick or newline before the shell word feed nothing; a plain `< file`, `bash < 5.1` and `source <https://…>` are no feed
+ *  (final fix 2 review, B2). One anchored test per segment or piece plus one anywhere test: still linear.
+ *  Final fix 3 closed, as the hook's comment says: a descriptor number before the feed operator (`bash 0<<< '…'`,
+ *  `bash 0< <(…)`), an input-duplication word in the flag run (`bash <&- <<< '…'`), a shell right after `>(`
+ *  (`SHELL_OUT`: `printf '…' > >(bash)`, `… | tee >(sh)`) and a pipe continued across up to eight comment lines
+ *  (`SHELL_FED`'s lead). Named and left open there: `exec < <(…); bash` (reading it needs state across pieces), a wrapper
+ *  before the shell inside `>(` (`>(sudo bash)`), and a ninth comment line after a pipe. Final fix 4 (NB1): a `|` is a
+ *  pipe for the fed-shell test only outside quotes (`realPipes`, read on the raw command; the hook's `realpipes` is the twin), so
+ *  a Markdown table inside a quoted `--body` holds none. Named and left open in both: a heredoc body is not tracked (a `|` in it
+ *  counts), nested quoting inside a substitution is read fail-closed, and `echo '…' | bash # done` (a trailing comment after the fed shell).
+ *  The hook cuts once with string
+ *  splits (N1); this copy's V8 splits are linear and stay.
+ *  Named and left open (B3, B4), the same as the hook's comment: `bash -s -- x` (positional words), `printf '<verb>\n' | bash`
+ *  (`pruneNorm` reads `\n` in quotes as `n`), a table whose shell word is not the first cell (refused, safe), a real fed shell
+ *  anywhere making the whole text anywhere-tested (`echo hi | bash; git commit -m 'adds <prog> setup'` is refused, safe), and the
+ *  setup anywhere row's unbounded flag run, quadratic on `<prog> -=<prog> -=<prog> …` as the update and account rows are (the
+ *  sizing rows' run is bounded at 32 since review 5564, F3).
+ *
+ *  Residuals, an accident guard as every row here (named in both copies; the cost if wrong is a form that stays approvable,
+ *  never a wrongly forbidden one, except where said). CLASSES the anchored reading does not see (review 5564, F2): (a) wrappers
+ *  and remote runs: `ssh`, `ssh -t`, `runuser`, `chroot`, `nsenter`, `setpriv`, `unbuffer`, `taskset`, `busybox sh -c "…"`,
+ *  `parallel ::: "…"`, `builtin`, `systemd-run --user` and `tmux send-keys "…" Enter` run a verb and are allowed; the old
+ *  match-anywhere setup row refused them on every session. Over `ssh -t` and `runuser` the session hook was the only guard and is
+ *  no longer one, because the scripts' own in-session refusal reads the session's environment (`CLAUDECODE`, and `TMUX_PANE` for
+ *  a `cc-*` pane), which a remote side or a reset environment does not carry; (b) nine or more assignments, more than 32 flags or
+ *  four wrappers, a fed shell given an operand (`… | bash /dev/stdin`, `bash /dev/stdin <<< '…'`), an ANSI-C escape inside the
+ *  verb word (`$'\x73etup'`), `trap` and `alias`. THIS LIST NAMES THE CLASSES THE REVIEWS HAVE FOUND SO FAR AND IS NOT COMPLETE (an
+ *  accident guard); guards-fix-2 (F1) measured these as open, and each is allowed in every copy: a redirection word between a
+ *  wrapper and the program (`sudo >/dev/null <prog> setup`) or before an assignment (`>/dev/null X=1 <prog> setup`), a
+ *  here-string, `>|` or `{fd}>` before the program, a redirection glued to the program name (`<prog>>/dev/null setup`), a sourced
+ *  sizing script that takes its verb from positional parameters (`set -- apply; source <script>`), a wrapper duration that is not
+ *  read as a number (`timeout inf …`, `timeout 1e3 …`, `timeout $T …`; `5`, `1.5`, `5s`, `1m` and `1d` are read and refused), a
+ *  glob in the program name (`ccr? setup`, `/usr/bin/ccr[c] setup`) and, since a final review, bash 5.3's
+ *  `source -p PATH -- <the sizing script> apply` (a `-p` option with an operand before `--`), which the rows do not read. THE WRAPPER TRADE (guards-fix-1),
+ *  named beside `ssh -t` and `runuser`: a wrapper followed by a redirection word (`sudo >/dev/null <prog> setup`,
+ *  `nice >/dev/null …`, `timeout 5 >/dev/null …`) was refused on every session by the merge base's match-anywhere setup row and
+ *  is now allowed (for the sizing verb only this classifier's match-anywhere row refused it there). For the setup
+ *  verb the other listed classes split: a redirection before an assignment, a here-string, `>|`, `{fd}>`,
+ *  `timeout inf|1e3|$T` and five groups were refused on every session by that row and are open now, while the glued
+ *  redirection, the sourced script with positional parameters and the program-name globs were open there too; for the sizing
+ *  verb the merge base's hook had no row at all, and its classifier's match-anywhere row refused the same forms it refused for
+ *  setup (so the sizing trade is classifier-only). THE LEAD'S OWN BOUNDS
+ *  (review 5574, F1): the lead takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple
+ *  command; three keywords, `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open.
+ *  Closed in the same review, so no longer residuals: `source` and `.` of the sizing script (review 5574, and since guards-fix-2 also with `--`; a prefix of
+ *  `SIZING_SCRIPT_RUN` only, not of the shared `RUN_WRAP`, so sourcing the setup script and prose such as
+ *  `(both copies). <prog> <verb>` stay allowed), a brace group after a keyword, `time { … }` and `function NAME { … }`. Instances: a quoted assignment value that holds whitespace before the program
+ *  (`NAME='a b' <prog> setup`: `pruneNorm` unwraps the value, so the lead reads `b` as the program; a collapse before the
+ *  norm would be a `replace` over match-dense text, quadratic as C1 was); a wrapper flag that takes an operand (`sudo -u x …`,
+ *  `timeout -s KILL 30 …`, `exec -a x …`, `env -u X …`; an optional operand would give each word two parses inside the
+ *  nested bounded groups and put D-5299's linearity at risk); the wrappers `flock`, `strace`, `script` and `su -c`
+ *  (`doas` is read); an assembled string, a script file, another interpreter; a verb word held in a variable (`<prog> $X`,
+ *  for the setup verb; closing it would refuse every `<prog> $VERB`); a backtick expansion in the sizing verb's slot
+ *  (`<prog> sizing \`echo apply\``: the backtick cuts the piece at `sizing `; reading to the piece's end would refuse bare
+ *  `sizing`); and, in the OTHER direction, a quoted mention whose own line, or `;`/`&`/`|`/`(`/backtick-delimited piece,
+ *  begins with the verb is read as a command, including a Markdown code span in a PR body (the backtick cuts), a safe
+ *  direction that refuses prose. */
+const RUN_CUT = /[\n;|(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
+const SHELL_WORDS = String.raw`(?:bash|sh|dash|zsh|ksh)`;
+/** A shell word, `source` or `.` as a command, then its flags (`-x`, an output redirection word) and a feed that begins the
+ *  next word: a here-string (`<<<`), a process substitution (`<(`) or an input redirected from one (`< <(`), glued to the
+ *  word or after blanks. A plain `< file` or a shell version bound (`bash < 5.1`) is no feed, nor is `source <https://…>`:
+ *  the file's content cannot be read, and prose names them (final fix 2 review, B2 and B3). */
+const SHELL_IN = new RegExp(String.raw`(?:^|\s)(?:(?:\S*/)?${SHELL_WORDS}|source|\.)(?:\s+(?:-[^\s<]*|\d*(?:&>>?|>{1,2}&?)(?:[^\s&<>]\S*|\s+[^\s&<>]\S*)|\d*<&(?:\d+|-))){0,8}(?:\s*(?:<<<|<\(|<\s*<\()|\s+\d+(?:<<<|<\s*<\())`);
+/** A shell right after `>(`: an output process substitution hands the text written to it to the shell's stdin
+ *  (`printf '…' > >(bash)`, `… | tee >(sh)`). A path-qualified shell and flags read; a wrapper before the shell (`>(sudo bash)`) stays open.
+ *  The hook's `SHOUT` is the twin. */
+const SHELL_OUT = new RegExp(String.raw`>\(\s*(?:[^\s()<>|;&]{0,64}/)?${SHELL_WORDS}(?![\w.-])`);
+/** The cut for the input-redirection reading: RUN_CUT without `(` and `)`, so `bash <(echo …)` stays one piece. */
+const RUN_CUT_IN = /[\n;|\x60]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
+/** A piece (cut with `RUN_CUT_IN`) that a shell word, `source` or `.` is fed in: the hook's `feedsin` is the twin. */
+const feedsIn = (piece: string): boolean => SHELL_IN.test(piece) || SHELL_OUT.test(piece);
+/** Up to four wrapper commands before a program, each optionally path-qualified and followed by up to eight words that are
+ *  a flag, an assignment or a duration (disjoint by first character; a flag takes no operand, so `sudo -u x …` is a residual). */
+const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|${SHELL_WORDS})\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
+/** What follows a pipe, up to the next cut, when it is a shell and its flags or redirection words and nothing else (the
+ *  program flag run's word shapes, disjoint by first character): its input comes from the pipe, `echo '…' | bash 2>/dev/null`.
+ *  Tested on the text after a `|` or `|&` (`fedPipe`), so the text holds no `|` and each word is scanned once per segment. */
+const SHELL_FED = new RegExp(String.raw`^(?:\s*#[^\n]*\n){0,8}` + RUN_LEAD0 + RUN_WRAP + String.raw`(?:\S*/)?${SHELL_WORDS}(?:\s+(?:-\S*|${RUN_RDW})){0,8}\s*(?=$|[\n;(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s)`);
+/** Where the pipes of a raw command are, by one left-to-right scan (final fix 4, NB1 ruling). A `|` counts only OUTSIDE single
+ *  quotes, double quotes (a backslash escapes the next character in them) and `$'…'` (the same); a backslash outside quotes
+ *  skips the next character for quote purposes, and an escaped `|` still counts as a pipe (the safe direction). Outside quotes a
+ *  `#` that starts a word (at the start, or after an unescaped blank, newline or one of `;&|()` outside quotes; a flag in the scan state, so `a\ #` starts none) is a comment to the next newline, quotes
+ *  in it change nothing and a `|` in it still counts (a `#` misread as a comment start hides no pipe, except the crafted item
+ *  below). `$'…'` opens only after
+ *  an unescaped bare `$` (not the second `$` of `$$`). Inside single quotes and `$'…'` a `#`, `$(` and a backtick are literal.
+ *  Once a `$(` or a backtick appears inside double quotes, nested quoting is not scoped and every later `|` counts. Once a `<<`
+ *  that is not `<<<` appears outside quotes, quotes are no longer tracked and every later `|` counts. A quote still open at the
+ *  end fails closed: every `|` counts. THIS SCAN IS AN ACCIDENT GUARD READ IN THE FAIL-CLOSED DIRECTION, NOT A BASH PARSER.
+ *  Named and left open: heredoc bodies are not parsed (over-refusal), and nested quoting inside a substitution is read
+ *  fail-closed, not parsed. One crafted input is NOT read fail-closed (review 5564, F6): a `#` glued to a substitution
+ *  (`$(…)`, `$((…))`, `<(…)`, `>(…)`) is read as a comment start, though bash reads it as part of the word, and a comment line
+ *  ending in a backslash is joined to the next line, though bash ends a comment at the newline; each lets a later quote desync
+ *  the scan, so `echo $(true)#'<newline>' ; echo '<verb text>' | bash <newline>#'` answers nothing. Dropping `)` from the
+ *  boundary set only flips the crafted case (a `)` that closes a subshell starts a comment, one that closes `$(…)` does not).
+ *  Review 5574 (M2) measured the fix: a fail-closed clause, setting the fed flag on a comment-starting `#` right after a `)`,
+ *  would close the four glued forms (`$(…)#`, `$((…))#`, `<(…)#`, `>(…)#`) but not the comment line that ends in a backslash;
+ *  it is left for a follow-up, here and in the hook's `realpipes`. The hook's
+ *  `realpipes` is the twin; the input is the text with backslash-newline already joined. */
+const realPipes = (a: string): number[] => {
+  const out: number[] = [];
+  const all: number[] = [];
+  let q = 0;
+  let e = false;
+  let f = false;
+  let d: boolean = false;
+  let h = false;
+  let b = true; // a word boundary: the start, or just after an unescaped blank, newline or one of `;&|()` outside quotes
+  for (let i = 0; i < a.length; i++) {
+    const ch = a.charCodeAt(i);
+    const nb = ((q === 0 && !e) || q === 4) && (ch === 32 || ch === 10 || ch === 9 || ch === 124 || ch === 59 || ch === 38 || ch === 40 || ch === 41);
+    if (ch === 124) {
+      all.push(i);
+      if (f || q === 0 || q === 4) out.push(i);
+    }
+    if (h) continue;
+    if (e) { e = false; d = false; }
+    else if (q === 0) {
+      const was: boolean = d;
+      d = false;
+      if (ch === 92) e = true;
+      else if (ch === 39) q = was ? 3 : 1;
+      else if (ch === 34) q = 2;
+      else if (ch === 35 && b) q = 4;
+      else if (ch === 60 && i > 0 && a.charCodeAt(i - 1) === 60 && a.charCodeAt(i + 1) !== 60 && (i < 2 || a.charCodeAt(i - 2) !== 60)) { h = true; f = true; }
+      else if (ch === 36) d = !was;
+    } else if (q === 1) {
+      if (ch === 39) q = 0;
+    } else if (q === 2) {
+      if (ch === 92) e = true;
+      else if (ch === 34) q = 0;
+      else if (ch === 96 || (ch === 40 && i > 0 && a.charCodeAt(i - 1) === 36)) f = true;
+    } else if (q === 4) {
+      if (ch === 10) q = 0;
+    } else if (ch === 92) e = true;
+    else if (ch === 39) q = 0;
+    b = nb;
+  }
+  return q >= 1 && q <= 3 ? all : out;
+};
+/** A shell fed by a pipe: some segment after a real pipe (`|` or `|&`, see `realPipes`) is a shell piece, and the segment before
+ *  it has text on the last line of it (a pipe with nothing before it on its line feeds nothing; final fix 2 review, B2). The
+ *  segments are the RAW text between real pipes, each read through `pruneNorm`, so a pipe inside a quoted argument (a Markdown
+ *  table in a PR body) splits nothing. A backtick, newline, `(` or `;` before a shell word is no pipe. The hook's `fedpipe` is the twin. */
+const fedPipe = (raw: string): boolean => {
+  const t = raw.replace(/\\\n/g, '');
+  const pipes = realPipes(t);
+  const seg = (s: string, k: number): string => {
+    const c = pruneNorm(s);
+    return k > 0 && c.startsWith('&') ? c.slice(1) : c;
+  };
+  let prevRaw = '';
+  let from = 0;
+  for (let k = 0; k <= pipes.length; k++) {
+    const end = k < pipes.length ? (pipes[k] as number) : t.length;
+    const curRaw = t.slice(from, end);
+    // every shell word holds an `h`, and quoting or escaping keeps it, so a segment with none is no shell: skip its reading
+    if (k > 0 && curRaw.includes('h') && /[^\s][^\S\n]*$/.test(seg(prevRaw, k - 1)) && SHELL_FED.test(seg(curRaw, k))) return true;
+    prevRaw = curRaw;
+    from = end + 1;
+  }
+  return false;
+};
+const runsAtCommand = (lit: string, re: RegExp, any: RegExp) => (t: string): boolean => {
+  const n = pruneNorm(t);
+  if (!n.includes(lit)) return false;
+  const pieces = n.split(RUN_CUT);
+  return pieces.some((s) => re.test(s))
+    || ((fedPipe(t) || n.split(RUN_CUT_IN).some(feedsIn)) && any.test(n));
+};
+/** The flag run after the program and after `sizing`: a flag, or a redirection word of the lead's shape (`>/tmp/log`,
+ *  `2>&1`), up to 32 words (guards-fix-1, final review M3). The alternatives are disjoint by first character (`-` against a
+ *  digit, `&`, `<` or `>`), a redirection target never starts with `&`, `<` or `>`, and `>&1` has one reading. */
+const RUN_FLAGS = String.raw`(?:(?:-\S+|${RUN_RDW})\s+){0,32}`;
+const RUN_CCRC = String.raw`(?:\S*/)?${NAMES('ccrc')}\s+${RUN_FLAGS}`;
+/** A segment whose program is the terminal finish's script (`ccd/ccrc-setup`, effortless install wave 9, D-9454), bare or
+ *  after a shell or any wrapper (`RUN_WRAP`, as the sizing script's row; final review I2), by any path: `ccrc setup` without
+ *  its verb row, which the hook's `fmatch` refuses the same way (`SETUPRUN`). A read of the script is not a run. */
+const SETUP_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?ccrc-setup(?![\w.-])`);
+/** What each row reads over the whole normed text after a shell fed on stdin: the word edge, the program, flags, the tail. */
+const WBA = String.raw`(?:^|[\s;&|()\x60'"=/<])`;   // WB, and `<`: `bash<<<'…'` leaves the program right after it
+const SETUP_ANY = new RegExp(`${WBA}${NAMES('ccrc')}\\s+(?:-\\S+\\s+)*setup(?![\\w-])`);
+const SIZING_ANY = new RegExp(`${WBA}${NAMES('ccrc')}\\s+(?:-\\S+\\s+){0,32}sizing\\s+(?:-\\S+\\s+){0,32}(?:apply(?![\\w-])|\\$)`);
+const SIZING_SCRIPT_ANY = new RegExp(`${WBA}ccrc-sizing\\s+(?:-\\S+\\s+){0,32}(?:apply(?![\\w-])|\\$)`);
+const SETUP_SCRIPT_ANY = new RegExp(`${WBA}ccrc-setup(?![\\w.-])`);
+const runsSetupScript = runsAtCommand('ccrc-setup', SETUP_RUN, SETUP_SCRIPT_ANY);
+/** `ccrc setup` (the verb), `ccrc sizing apply` (and its variable form `ccrc sizing $X`, which a quoted or assembled word
+ *  could hide) and a direct run of `ccd/ccrc-sizing` with `apply` or an expansion: each read at the command position, after
+ *  wrappers, by the shared reading above. Bare `ccrc sizing` and `ccrc sizing --json` only read and stay open. The hook's
+ *  `SETUPV`, `SIZEV` and `SIZERUN` are the twins. */
+const SETUP_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`setup(?![\w-])`);
+const SIZING_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
+const SIZING_SCRIPT_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:(?:source|\.)\s+(?:--\s+)?)?(?:\S*/)?ccrc-sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
 
 /** Every forbidden shape, matched anywhere in a Bash command's text (spec §6.5 "forbidden"). Each test is linear in
  *  the text's length (D-5299). */
@@ -376,6 +600,10 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
   }),
   { why: 'git worktree prune', test: runsWorktreePrune },
   { why: 'a direct run of the account verb script', test: runsAccountOp },
+  { why: 'a direct run of the setup script', test: runsSetupScript },
+  { why: 'ccrc setup', test: runsAtCommand('setup', SETUP_VERB_RUN, SETUP_ANY) },
+  { why: 'ccrc sizing apply', test: runsAtCommand('sizing', SIZING_VERB_RUN, SIZING_ANY) },
+  { why: 'a direct run of the sizing script', test: runsAtCommand('ccrc-sizing', SIZING_SCRIPT_RUN, SIZING_SCRIPT_ANY) },
   ...[
     { why: 'tmux', re: new RegExp(`${WB}tmux(?=$|[\\s;&|)'"])`) },
     { why: 'a registry path', re: /\/\.(?:cc-sessions|cc-limits|ccrc)(?![\w.-])/ },
@@ -388,6 +616,11 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
     ...ACCOUNT_DENY_SUBS.map((v) => ({
       why: `ccrc account ${v}`, re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*account\\s+(?:-\\S+\\s+)*${reEsc(v)}(?![\\w-])`),
     })),
+    // Effortless install wave 9: the terminal finish signs Claude and GitHub in and sets the git identity, so it is the
+    // operator's, forbidden on every session's prompt like the account verbs. Effortless install wave 3: `sizing apply`
+    // writes `~/.ccrc/sized.env`, re-renders the session slice and reloads systemd, so it is the operator's like the update
+    // verbs; bare `ccrc sizing` only reads and stays open. Both verbs, and the sizing script's direct run, are rows of the
+    // command-position reading above (guards-fix-1), beside `runsSetupScript`; the hook's `fmatch` holds the twins.
     { why: 'ccd account-pane', re: new RegExp(`${CCD_HEAD}account-pane(?![\\w-])`) },
     { why: 'the ccd-account-auth helper', re: /(?:(?:^|[\s;&|()\x60'"=])|\/\.local\/bin\/)ccd-account-auth(?![\w.-])/ },
     { why: 'the approval surface', re: new RegExp(String.raw`(?:${NAMES('api')}|\$\{?API\}?)['"]?\s+(?:-\S+\s+)*approvals(?![\w-])|\/api\/approvals(?![\w-])|\/api\/questions\/approval-|approval-signing|approval-verify\.mjs`) },

@@ -132,8 +132,10 @@ turns this file red, beside the answer-notice test's 1 of 3. The count is correc
 1 of 17 first written here was measured before the same commit added F5's cases, and the file holds 20. See FR1-M3 in §9.
 
 What the run does not search (review 4606 F5): the runner's arguments (`CommentsRig.calls`, the ccd and tmux argv the
-composition sends to the fleet). A word sent to the fleet as an argument would not be found here. Nothing in these doors or
-the notice funnel calls the runner, so nothing reaches it today; a door that called it would need this run to search it.
+composition sends to the fleet). A word sent to the fleet as an argument would not be found here. The send door's pinned
+read does call the runner, by design: it sends the document's path to the fleet (`docs-show … --path <path>`), because the
+path must reach the fleet to be read, so a marker in the path is in the rig's recorded calls. What this run does not search
+is those arguments. A door that sent a comment's words or its answer to the runner would need this run to search them.
 
 The scan, in fix round 1 (review 4591 F5): the carrier names gain the door file's own (`raw`, `envelope`, `f`, `before`), and
 an alias through a cast counts (`const raw = (req.body as { text?: string })?.text;`), each with a control row and a passing

@@ -288,3 +288,40 @@ describe('programme matches take the workspace too', () => {
     expect(r.mig.storeProposal('AAA', 'coord-a', { entries: [leaf(1, 'k1')] }, open)).toMatchObject({ ok: false, word: 'plan-bad-body', detail: 'leaf-other-team:AAA-1' });
   });
 });
+
+// D-9221, Task 5 step 1: `workspaceOfProject`'s answers, pinned green on the code before it is split into a read of the store
+// and a synchronous `whereIn` over the routes read. A move commit changes only what these assert against.
+describe('workspaceOfProject answers, pinned before the split (D-9221)', () => {
+  it('a pinned project answers its workspace and the routes the answer was measured from', async () => {
+    const r = await twoWorkspaces();
+    const where = await r.mig.workspaceOfProject('project-b');
+    expect(where).toMatchObject({ ok: true, workspaceId: WS.b.id });
+    if (!where.ok) throw new Error('refused');
+    expect(where.routes?.slots.map((s) => s.workspaceId).sort()).toEqual([WS.a.id, WS.b.id].sort());
+    expect(where.routes?.unreadableWorkspaces.size).toBe(0);
+  });
+  it('an unpinned key two workspaces hold names both workspaces in its refusal', async () => {
+    const r = await twoWorkspaces();
+    pin(r, 'project-a', null);
+    expect(await r.mig.workspaceOfProject('project-a')).toEqual({
+      ok: false, word: 'team-ambiguous',
+      detail: "team AAA is in more than one Linear workspace (ws-a, ws-b); pick the project's workspace on its row first",
+    });
+  });
+  it('a pin whose workspace does not hold the key answers unreachable and names the key', async () => {
+    const r = await twoWorkspaces();
+    r.db.prepare("UPDATE project_linking SET teamKey = 'ZZZ' WHERE project = 'project-a'").run();
+    expect(await r.mig.workspaceOfProject('project-a')).toEqual({ ok: false, word: 'unreachable', detail: 'no Linear key serves team ZZZ' });
+  });
+  it('a listing that cannot be read answers unreachable, never ok', async () => {
+    const r = await migRig({ routing: (): LinearStoreRead => ({ kind: 'unreadable', code: 'EIO' }) });
+    expect(await r.mig.workspaceOfProject('project-a')).toEqual({ ok: false, word: 'unreachable', detail: 'no Linear key serves team AAA' });
+  });
+  it('an unpinned key one slot holds answers that slot, with its routes', async () => {
+    const r = await migRig();
+    const where = await r.mig.workspaceOfProject('project-a');
+    expect(where).toMatchObject({ ok: true, workspaceId: WS.a.id });
+    if (!where.ok) throw new Error('refused');
+    expect(where.routes).not.toBeNull();
+  });
+});

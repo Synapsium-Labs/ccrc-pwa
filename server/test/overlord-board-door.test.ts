@@ -15,6 +15,8 @@ import { overlordGateRun, type OverlordGateDeps } from '../src/coord/overlordGat
 import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from '../src/coord/overlordGateStore.js';
 import { registerOverlordBoardRoutes } from '../src/coord/overlordBoardRoutes.js';
 import type { BoardGatherPorts, BoardStore } from '../src/coord/overlordBoardRead.js';
+import type { BoardInputs } from '../src/coord/overlordBoard.js';
+import { RESEARCH_PROJECT } from '../../shared/research.js';
 import { runOverlordRead } from '../src/coord/overlordRead.js';
 import { createRunVerdicts } from '../src/coord/runVerdicts.js';
 import { CoordStore } from '../src/coord/store.js';
@@ -107,6 +109,8 @@ interface Fixture {
   throws: ReadonlySet<keyof BoardStore>;
   /** Goal text the pin carries (it is the board's own "In short", so it may appear). */
   inShort: string | null;
+  /** The watcher's sessions as it lists them, when a case needs more than the one coordinator (W2r PR 2). */
+  listing?: readonly object[];
 }
 const defaultFixture = (): Fixture => ({
   programmes: [programme('prog-a', 'Programme A', COORD_A), programme('prog-b', 'Programme B', COORD_B)],
@@ -146,7 +150,7 @@ function gatherer(f: Fixture): Gathered {
     coord: store,
     verdicts: () => { hit(); return createRunVerdicts(); },
     lifecycle: async (a) => { hit(); return a; },
-    listing: () => { hit(); return { sessions: [{ id: COORD_A, status: 'idle' }] }; },
+    listing: () => { hit(); return { sessions: (f.listing ?? [{ id: COORD_A, status: 'idle' }]) as never }; },
     projects: { io: countingIo as typeof io, cfg, cache: new ProjectWalkCache(() => NOW) },
     portfolio: () => {
       hit();
@@ -423,5 +427,33 @@ describe('GET /api/overlord/board: no text a part does not carry (C44)', () => {
     const b = (json(res) as unknown as OverlordBoardAnswer).board;
     expect(b.goals).toMatchObject({ programmes: [{ goals: { modifications: 1 } }, { goals: { modifications: 1 } }] });
     expect(b.timers).toMatchObject({ programmes: [{ slug: 'prog-a', pending: 2, nextDueAt: NOW + 30_000 }, { slug: 'prog-b', pending: 0 }] });
+  });
+
+  // W2r PR 2, Task 13 (C93): a research body's words never reach the Overlord through the board. The listing carries each
+  // session's id and status and nothing else, for every role; the census below reds at compile time if it gains a field, and
+  // then this board must skip the researcher through `roleOf` before it may carry one.
+  it('a research body in the listing reaches the board as its id and status at most, and no text of it', async () => {
+    const RESEARCH = `lane-a-${RESEARCH_PROJECT}`;
+    const CANARY = 'research-body-text-canary-7c1';
+    const watcherRow = { id: RESEARCH, status: 'working', title: CANARY, lastPrompt: CANARY, preview: CANARY, project: RESEARCH_PROJECT };
+    const f = defaultFixture();
+    f.programmes = [programme('prog-a', 'Programme A', COORD_A), programme('prog-b', 'Programme B', RESEARCH)];
+    f.listing = [{ id: COORD_A, status: 'idle' }, watcherRow];
+    const res = await board(await rig({ fixture: f }));
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.body).not.toContain(CANARY);
+    const b = (json(res) as unknown as OverlordBoardAnswer).board;
+    expect(JSON.stringify(b.identity), 'the control: the research body is listed, by id and status').toContain('"working"');
+  });
+});
+
+/** The census: the listing a board is composed from carries a session's id and status, and no other field (no text). */
+type ListingRowOf<T> = T extends { readonly ok: true; readonly value: readonly (infer R)[] } ? R : never;
+type SameKeys<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const BOARD_LISTING_KEYS: SameKeys<keyof ListingRowOf<BoardInputs['listing']>, 'id' | 'status'> = true;
+const PORT_LISTING_KEYS: SameKeys<keyof NonNullable<ReturnType<BoardGatherPorts['listing']>>['sessions'][number], 'id' | 'status'> = true;
+describe('the board\'s listing carries no text field, for any role (W2r PR 2)', () => {
+  it('its row type is exactly id and status, at the composer and at the gatherer\'s port (a compile-time census)', () => {
+    expect([BOARD_LISTING_KEYS, PORT_LISTING_KEYS]).toEqual([true, true]);
   });
 });

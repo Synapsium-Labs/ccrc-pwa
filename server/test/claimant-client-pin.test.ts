@@ -107,7 +107,9 @@ async function mailedBlocks(): Promise<Mailed[]> {
 const W = `"fromId":"${PARENT}","fromUuid":"${uuidOf(PARENT)}"`;
 const MAILED_BODIES: Record<Verb, readonly string[]> = {
   'asks answer': [`{${W},"optionIndexes":[0]}`, `{${W},"optionIndexes":[1]}`],
-  'asks release': [`{${W}}`],
+  // The ask list (collaboration spec 2026-12-01 §4.3): the parent's release names the ask's class; `O<n>` is the brief's own
+  // placeholder, which the parent replaces with a class of `shared/overlord.ts`'s list.
+  'asks release': [`{${W},"class":"O<n>"}`],
   'approvals rule': [`{${W},"verdict":"allow","reason":"<one line, in plain words>"}`, `{${W},"verdict":"deny","reason":"<one line, in plain words>"}`],
   'approvals release': [`{${W}}`],
 };

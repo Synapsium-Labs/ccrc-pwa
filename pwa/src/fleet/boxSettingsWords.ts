@@ -43,6 +43,7 @@ export const BOX_SETTINGS_READ_TEXT: Readonly<Record<BoxSettingsFailure | 'not-r
 export const BOX_SETTING_SOURCE_TEXT: Readonly<Record<BoxSettingSource, string>> = {
   environment: 'from the environment',
   file: 'from ccrc.env',
+  sized: 'derived from this machine (sized.env)',
   empty: 'ccrc.env names it with no value, so the default',
   default: 'the default',
 };
@@ -50,7 +51,7 @@ export const BOX_SETTING_SOURCE_TEXT: Readonly<Record<BoxSettingSource, string>>
 /** Which environment the verb read. A shell's can differ from the timer's, which is why the card says which. */
 export const BOX_SETTINGS_READER_TEXT: Readonly<Record<BoxSettingsReader, string>> = {
   timer: "read by the box's timer",
-  shell: "read by a shell's own run of ccrc settings, whose environment can differ from the timer's",
+  shell: "read by a shell's own run of overlord settings, whose environment can differ from the timer's",
 };
 
 /** What a setting reads where the role column of the L0 table says no act of that role reads it (D-7917): one wording for every
@@ -77,6 +78,7 @@ export const BOX_SETTING_FAMILY_TEXT: Readonly<Record<BoxSettingFamily | 'other'
 /** What an is-set-class row (the spec's `presence`, D12) says in place of a value, which is never sent or shown (D12): only whether one is set. */
 export const BOX_SETTING_PRESENCE_TEXT: Readonly<Record<BoxSettingSource, string>> = {
   file: 'set in ccrc.env',
+  sized: 'derived from this machine (sized.env)',
   empty: 'set to empty, from ccrc.env; the default applies',
   default: 'not set',
   environment: 'set in the environment',
@@ -89,7 +91,7 @@ export const BOX_SETTINGS_TEXT = {
   /** What a refused row shows where its value was: a refused value is never kept or shown (D-7911). */
   refused: 'refused',
   /** Under the card (spec §2.5): where a setting is changed, and what the source column is for. */
-  how: "A setting is changed in the box's ccrc.env, never here. The environment can override the file only for backups and updates, and the source says when it does; this view reads ccrc.env alone for every other setting. An update installs the session-slice limits and the graph-unit settings from its shell's environment when that shell sets one, and this view does not show it. A ccrc test run reads the test-pressure bound from its own shell.",
+  how: "A setting is changed in the box's ccrc.env, never here. The environment can override the file only for backups and updates, and the source says when it does; this view reads ccrc.env alone for every other setting. An update installs the session-slice limits and the graph-unit settings from its shell's environment when that shell sets one, and this view does not show it. An overlord test run reads the test-pressure bound from its own shell.",
   /** The mark on a setting the installer renders: a changed value waits for the next update (the table's `applies`). */
   nextUpdate: 'takes effect at the next update',
 } as const;
@@ -198,6 +200,7 @@ export interface FamilyGroup {
   refused: number;
   unmeasured: number;
   inFile: number;
+  inSized: number;
   inEnv: number;
   /** False where the node's role reads no setting of the family (D21): the card then shows one line and no rows. */
   used: boolean;
@@ -221,6 +224,7 @@ export function familyGroups(rows: readonly BoxSettingRow[], role: NodeRole | nu
       refused: mine.filter((r) => r.state === 'refused').length,
       unmeasured: mine.filter((r) => r.state === 'unmeasured').length,
       inFile: mine.filter((r) => r.state === 'ok' && r.from === 'file').length,
+      inSized: mine.filter((r) => r.state === 'ok' && r.from === 'sized').length,
       inEnv: mine.filter((r) => r.state === 'ok' && r.from === 'environment').length,
     }];
   });
@@ -237,6 +241,7 @@ export function familyLine(g: FamilyGroup): string {
   ];
   const set = [
     ...(g.inFile > 0 ? [`${g.inFile} ${BOX_SETTING_PRESENCE_TEXT.file}`] : []),
+    ...(g.inSized > 0 ? [`${g.inSized} ${BOX_SETTING_PRESENCE_TEXT.sized}`] : []),
     ...(g.inEnv > 0 ? [`${g.inEnv} ${BOX_SETTING_PRESENCE_TEXT.environment}`] : []),
   ];
   const size = settingsCount(g.rows.length, g.family === 'other' ? ' this console does not know' : '');

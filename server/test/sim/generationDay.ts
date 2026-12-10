@@ -78,7 +78,9 @@ export const GEN_DAY_EDGES = ['soft-renewal', 'hard-renewal', 'renewed', 'crash-
   'clearing-timeout-degraded', 'soft-due-in-degraded', 'probing-timeout', 'crash-mid-pass', 'live-arm', 'shadow-arm',
   // the renewal act's faults
   'renew-refused', 'renew-after-half-failed', 'renew-late-start', 'renew-hang', 'link-drop', 'retry-skipped-by-receipt',
-  'crash-before-acts', 'crash-at-port-call', 'mail-held'] as const;
+  'crash-before-acts', 'crash-at-port-call', 'mail-held',
+  // wave 356
+  'late-proof'] as const;
 export type GenDayEdge = (typeof GEN_DAY_EDGES)[number];
 
 const START = Date.parse('2026-11-13T00:00:00Z');
@@ -89,6 +91,9 @@ const MIN = 60_000;
 const COORD = 'lane-a-coordinator';
 const WHO: ReadonlyArray<readonly [string, FleetRole]> = [['overlord', 'overlord'], [COORD, 'coordinator']];
 const TRANSIENT = new Set(['draining', 'checkpointed', 'clearing', 'carded', 'probing']);
+/** The host's longest hang: a pass's acts hang at most once, for 30 to this many seconds. G6 credits the part of an act-held span
+ *  past a deadline up to it and no further (wave 357, calls 4573 and 4620), so the widening never absorbs an act the scenario cannot make. */
+const HANG_MAX_S = 40;
 /** No acts start in the day's last ten minutes, so no call is left hanging at its end. */
 const ACTS_END = START + DAY_MS - 10 * MIN;
 
@@ -199,6 +204,8 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
       const cardReadHash = new Map<string, string>();   // a conversation's uuid -> the hash of its newest read
       const servedHash = new Map<string, string>();     // a session -> the hash of the snapshot served last
       const lastGrade = new Map<string, boolean>();      // a session -> whether the round it answered last was passed
+      // Wave 356: a degraded generation's late round -> whether the read it opened on was of the card served then.
+      const lateCard = new Map<string, boolean>();
       let snaps = 0;
       const startUuid = (startId: number): string | undefined =>
         (db.prepare('SELECT uuid FROM continuity_starts WHERE id = ?').get(startId) as { uuid: string } | undefined)?.uuid;
@@ -225,6 +232,15 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
           lastGrade.delete(who);
           cover('renewed');
         }
+        // Wave 356, the late proof: the read and the round that moved a degraded generation, held to G1 as carded's and
+        // probing's are.
+        if (from === 'degraded' && next.state === 'active') {
+          line('card', id, lateCard.get(id) === true ? 'match' : 'mismatch', 'lane');
+          lateCard.delete(id);
+          line('probes', id, lastGrade.get(who) === true ? 'passed' : 'failed', 'lane');
+          lastGrade.delete(who);
+          cover('late-proof');
+        }
         const eff = effectiveGeneration(before, live);
         if (TRANSIENT.has(from) && eff.deadlineAt !== null && wall() >= eff.deadlineAt && (next.state === 'degraded' || (next.state === 'active' && from !== 'probing'))) {
           line('deadline', `${id}:${from}:${eff.deadlineAt}`, 'fired', 'lane');
@@ -246,7 +262,20 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
       // coordinator's two newest runs for their kind, state and programme only. Only the day writes `runs` (a wave's end,
       // below, clears this), so a read is kept until then, and a seed costs about what it did before the acts.
       const runMemo = new Map<number, ReturnType<CoordStore['run']>>();
+      // Wave 356: the Overlord's stand-in mints (below) run where the lane's own mints do, at step TWO's first read of the
+      // cursor, after step ONE advanced the accumulators and before the walk; the beat arms this once a pass. Only the
+      // generations lane's own cursor fires it (fix round 1, m5), so a pass that skipped step TWO never mints at another
+      // cursor's read after the walk; the beat's after-pass call mints then instead.
+      const mintHook: { due: (() => void) | null } = { due: null };
       const traced = Object.assign(Object.create(base) as object, {
+        generationsCursor: (...a: Parameters<CoordStore['generationsCursor']>) => {
+          if (a[0] === GENERATIONS_LANE) {
+            const due = mintHook.due;
+            mintHook.due = null;
+            if (due !== null) due();
+          }
+          return base.generationsCursor(...a);
+        },
         run: (id: number) => {
           let r = runMemo.get(id);
           if (r === undefined) { r = base.run(id); runMemo.set(id, r); }
@@ -270,6 +299,16 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
           liveNow = null;
           const g = w.changed ? rowById(a[0]) : undefined;
           if (g !== undefined) { cover('hold-off'); line('hold-off', idOf(g.identity, g.n), `until=${softTimesOf(g).holdOffUntilObservedMs}`, 'lane'); }
+          return w;
+        },
+        // Wave 356: the late round's read, judged when the round opens, as `carded`'s is judged at its step.
+        openRound: (...a: Parameters<CoordStore['openRound']>) => {
+          const g = rowById(a[0].generationId);
+          const w = store.openRound(...a);
+          if (w.ok && g !== undefined && g.state === 'degraded' && a[0].kind === 'start') {
+            const uuid = startUuid(g.startId);
+            lateCard.set(idOf(g.identity, g.n), uuid !== undefined && cardReadHash.get(uuid) === servedHash.get(g.identity));
+          }
           return w;
         },
         raiseItem: (...a: Parameters<CoordStore['raiseItem']>) => {
@@ -402,7 +441,7 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
         async renew(who, n): Promise<RenewResult> {
           // Every draw first, in a fixed order, whichever branch is taken.
           const u = entropy.below(1000);
-          const latency = between(1, 4) * SEC; const hang = between(30, 40) * SEC; const landAfter = between(2, 8) * SEC;
+          const latency = between(1, 4) * SEC; const hang = between(30, HANG_MAX_S) * SEC; const landAfter = between(2, 8) * SEC;
           const lateAfter = between(31, 45) * SEC;
           const crashHere = chance(entropy, 0.05); const reaches = chance(entropy, 0.5); const downFor = between(1, 10) * MIN;
           if (crashHere) {
@@ -493,7 +532,8 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
             const g = row(toId); const writes = chance(entropy, 0.7); const late = between(5, 90) * SEC;
             world.envAfter(late, () => {
               handoverAsked.delete(toId);
-              if (writes) doorWrite(() => { store.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'calm' }, dropped: 0, at: wall() }); });
+              // `since` as the door passes it: the generation's entry into its current state, read when the note is written.
+              if (writes) doorWrite(() => { store.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone: 'calm' }, dropped: 0, at: wall(), since: rowById(g.id)?.enteredAt ?? g.enteredAt }); });
             });
             return true;
           },
@@ -502,7 +542,9 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
         actRun += 1;
         const mine = actRun;
         acting = true;
-        const done = (): void => { if (actRun === mine) acting = false; };
+        // The act-held span G6 reads (wave 357, call 4573): measured from the acts' own start and end, never a flat allowance.
+        line('acts', 'server', 'start', 'lane');
+        const done = (): void => { if (actRun === mine) { acting = false; line('acts', 'server', 'end', 'lane'); } };
         return (mods.acts ?? runRenewalActs)(deps, planned).then(done, (e: unknown) => { done(); throw e; });
       };
 
@@ -667,27 +709,35 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
         const decide = { renewalDue: mods.renewal.renewalDue, softRenewalMay: mods.soft.softRenewalMay, generationStep: mods.machine.generationStep,
           ...(mods.feed === undefined ? {} : { renewalFeed: mods.feed.renewalFeed }),
           ...(mods.permit === undefined ? {} : { renewalPermit: mods.permit.renewalPermit }) };
+        // W1's designation, stood in for: the Overlord's starts mint through the same store function, in order, at step TWO
+        // (`mintHook`, wave 356: minted after the pass, a start that came while the server was down ended the generation the
+        // walk had just put in `clearing`, and its renew then went to the host for an ended generation, which the lane never
+        // does). A pass that never reads the cursor mints them after it, as before.
+        const mintOverlordStarts = (): void => {
+          liveNow = null;
+          while (overlordStarts.length > 0) {
+            const id = overlordStarts[0]!;
+            const s = (store.startsSince(id - 1, 1) as { rows: { reportedAt: number; source: string }[] }).rows[0]!;
+            const held = row('overlord');
+            const renewed = genViewOf(held, live).state === 'clearing';
+            const w = wrote(store.mintGeneration({ identity: 'overlord', sessionId: 'overlord', role: 'overlord', term: 1, rowIncarnation: 'inc',
+              startId: id, startReportedAt: s.reportedAt, resumed: s.source === 'resume', model: null, lane: 'lane-a', host: null,
+              outcome: renewed ? 'renewed' : 'woken', mono: server.clock.mono(), proc, now: wall() },
+            genExpectOf(held), live));
+            if (!w.ok && w.kind === 'write-failed') break;
+            overlordStarts.shift();
+            if (w.ok) {
+              traceMint('overlord', w.n);
+              // A renewed Overlord's first turn is the door process's first call (W1): it sends the session to its card.
+              if (renewed) sessionReadsCard('overlord');
+            }
+          }
+        };
+        mintHook.due = mintOverlordStarts;
         const passed = wrote(generationsPass({ coord: lane, clock: server.clock, entropy, proc, log: () => {}, observe: mods.observed.observeTime, retried, emptyTries, gate: () => null, decide },
           { registry: WHO.map(([who]) => ({ id: who, uuid: uuids.get(who)!, lane: 'lane-a', child: { kind: 'none' as const } })),
             listedAt: wall() + 1, readings, canRenew: true }));
-        // W1's designation, stood in for: the Overlord's starts mint through the same store function, in order.
-        while (overlordStarts.length > 0) {
-          const id = overlordStarts[0]!;
-          const s = (store.startsSince(id - 1, 1) as { rows: { reportedAt: number; source: string }[] }).rows[0]!;
-          const held = row('overlord');
-          const renewed = genViewOf(held, live).state === 'clearing';
-          const w = wrote(store.mintGeneration({ identity: 'overlord', sessionId: 'overlord', role: 'overlord', term: 1, rowIncarnation: 'inc',
-            startId: id, startReportedAt: s.reportedAt, resumed: s.source === 'resume', model: null, lane: 'lane-a', host: null,
-            outcome: renewed ? 'renewed' : 'woken', mono: server.clock.mono(), proc, now: wall() },
-          genExpectOf(held), live));
-          if (!w.ok && w.kind === 'write-failed') break;
-          overlordStarts.shift();
-          if (w.ok) {
-            traceMint('overlord', w.n);
-            // A renewed Overlord's first turn is the door process's first call (W1): it sends the session to its card.
-            if (renewed) sessionReadsCard('overlord');
-          }
-        }
+        if (mintHook.due !== null) { mintHook.due = null; mintOverlordStarts(); }
         for (const [who] of WHO) passLines(who, before.get(who)!, passed.gaps);
         // G5 and G8 read the live generations after a pass that ran to its end; a pass an abort cut short is judged by the
         // next. The edge is covered only when an abort landed (review 2003 F8), not when one was drawn.
@@ -839,24 +889,46 @@ export const GEN_DAY_INVARIANTS: readonly Invariant[] = [
       }
       return null;
     } },
-  { name: 'G6', says: 'each transient state ends within its deadline plus one lane period, and a renewal that lands (a later generation active) spends at most RENEWAL_BUDGET_S from checkpointed or clearing, plus one lane period per state, unless the server was down or frozen meanwhile',
+  { name: 'G6', says: 'each transient state ends within its deadline plus one lane period plus the act-held span (the time the lane spent inside acts after that deadline, each span counted up to the host\'s longest hang), and a renewal that lands (a later generation active) spends at most RENEWAL_BUDGET_S from checkpointed or clearing, plus one lane period per state, unless the server was down or frozen meanwhile',
     check(lines) {
       // The lane sees a deadline at its next pass, so each state may run one period past it (review 1912, F10).
       const slack = RENEWAL_LANE_PERIOD_MS;
       const budget = RENEWAL_BUDGET_S * 1_000 + BUDGET_STATES.length * slack;
       const cur = new Map<string, { state: string; at: number; n: number; waived: boolean }>();
       const began = new Map<string, { at: number; n: number; waived: boolean }>();
+      // The lane runs one pass at a time, so a beat that falls inside acts is skipped and a deadline is judged after them (wave
+      // 357, calls 4573 and 4620). Each act-held span, from the acts' own start and end lines, widens a state's bound by the part
+      // of it past that state's deadline, up to HANG_MAX_S: the part before the deadline held no judgement, and a longer span
+      // widens it no further. The credits of several spans add up.
+      const spans: Array<{ from: number; to: number }> = [];
+      let open: number | null = null;
+      const heldPast = (deadline: number, end: number): number => {
+        let held = 0;
+        const all = open === null ? spans : [...spans, { from: open, to: end }];
+        for (const s of all) {
+          const to = Math.min(s.to, end);
+          if (s.from < end && to > deadline) held += Math.min(to - Math.max(s.from, deadline), HANG_MAX_S * 1_000);
+        }
+        return held;
+      };
       for (const l of lines) {
         if (l.kind === 'server' && (l.state === 'down' || l.state.startsWith('frozen'))) {
           for (const c of cur.values()) c.waived = true;
           for (const b of began.values()) b.waived = true;
+          open = null;
+        }
+        if (l.kind === 'acts') {
+          if (l.state === 'start') open = l.at;
+          else if (open !== null) { spans.push({ from: open, to: l.at }); open = null; }
+          continue;
         }
         if (l.kind !== 'gen') continue;
         const who = l.id.slice(0, l.id.lastIndexOf('#')); const n = Number(l.id.slice(l.id.lastIndexOf('#') + 1));
         const c = cur.get(who);
         const deadlineS = c === undefined ? undefined : STATE_DEADLINE_S[c.state as keyof typeof STATE_DEADLINE_S];
-        if (c !== undefined && c.n === n && deadlineS !== undefined && !c.waived && l.at - c.at > deadlineS * 1_000 + slack) {
-          return violation('G6', l, `${l.id}: ${c.state} lasted ${l.at - c.at} ms, past its ${deadlineS} s and one lane period`);
+        if (c !== undefined && c.n === n && deadlineS !== undefined && !c.waived
+          && l.at - c.at > deadlineS * 1_000 + slack + heldPast(c.at + deadlineS * 1_000, l.at)) {
+          return violation('G6', l, `${l.id}: ${c.state} lasted ${l.at - c.at} ms, past its ${deadlineS} s, one lane period and the act-held span`);
         }
         cur.set(who, { state: l.state, at: l.at, n, waived: false });
         if ((l.state === 'checkpointed' || l.state === 'clearing') && !began.has(who)) began.set(who, { at: l.at, n, waived: false });

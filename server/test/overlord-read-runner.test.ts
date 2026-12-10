@@ -294,6 +294,25 @@ describe('the other 200, and a refusal\'s own fields (Overlord W1, PR B1)', () =
     expect(json(res)).toEqual({ ok: false, error: 'history-unreachable', cause: 'no-agent', refusal: 'oversize' });
   });
 
+  it('a refusal\'s recovery words ride its answer beside its word, and the line carries its outcome', async () => {
+    const { store, db } = storeOnFile();
+    const r = await rig({ ledger: store, compose: () => ({ kind: 'refuse', word: 'landing-fenced', extra: { recovery: 'some remedy words' }, scope: 'landing', outcome: 'fenced' }) });
+    const res = await get(r);
+    expect(REFUSAL_STATUS['landing-fenced']).not.toBe(200);
+    expect(res.statusCode).toBe(REFUSAL_STATUS['landing-fenced']);
+    expect(json(res)).toEqual({ ok: false, error: 'landing-fenced', recovery: 'some remedy words' });
+    expect(lines(db).map((l) => [l.scope, l.outcome, l.count])).toEqual([['landing', 'fenced', 0]]);
+  });
+
+  it('a refusal with no recovery carries no recovery key', async () => {
+    const { store } = storeOnFile();
+    const r = await rig({ ledger: store, compose: () => ({ kind: 'refuse', word: 'landing-fenced', scope: 'landing', outcome: 'fenced' }) });
+    const res = await get(r);
+    expect(res.statusCode).toBe(REFUSAL_STATUS['landing-fenced']);
+    expect(Object.keys(json(res))).not.toContain('recovery');
+    expect(json(res)).toEqual({ ok: false, error: 'landing-fenced' });
+  });
+
   it('an answer whose line did not land sends nothing but write-failed', async () => {
     const { store } = storeOnFile();
     const r = await rig({ ledger: { servedReadsSince: store.servedReadsSince.bind(store), recordRead: () => ({ ok: false, error: 'refused', detail: 'x' }) as never },
@@ -301,6 +320,43 @@ describe('the other 200, and a refusal\'s own fields (Overlord W1, PR B1)', () =
     const res = await get(r);
     expect(res.statusCode).toBe(REFUSAL_STATUS['write-failed']);
     expect(res.body).not.toContain(MARKER);
+  });
+});
+
+// Overlord W2r PR 3 (the research ask door): a door that writes rows of its own composes a `write`, and the runner hands it the
+// line instead of writing the line itself, so the door's one transaction lands both or neither.
+describe('the writing door\'s arm (Overlord W2r PR 3)', () => {
+  it('hands its write the composed line (count 0, its outcome, the pass\'s head) and sends its body; the runner writes no line itself', async () => {
+    const { store, db } = storeOnFile();
+    const handed: ReadLine[] = [];
+    const r = await rig({ ledger: store, compose: () => ({ kind: 'write', scope: 'question', outcome: 'research-shadow',
+      write: (l) => { handed.push(l); store.recordRead(l); return { ok: true, body: { ok: true, marker: MARKER } }; } }) });
+    const res = await get(r);
+    expect(res.statusCode).toBe(200);
+    expect(json(res).marker).toBe(MARKER);
+    expect(handed).toEqual([{ at: NOW, door: 'history', caller: 'overlord', generation: 3, generationRead: 'measured', turnState: 'done',
+      scope: 'question', count: 0, outcome: 'research-shadow' }]);
+    expect(r.log).toEqual(['turn', 'count:overlord', 'compose', 'sent']);
+    expect(lines(db)).toHaveLength(1);
+  });
+
+  it('a write that refuses or throws answers 503 write-failed and sends nothing of its body', async () => {
+    const { store } = storeOnFile();
+    for (const write of [() => ({ ok: false as const }), () => { throw new Error(MARKER); }]) {
+      const res = await get(await rig({ ledger: store, compose: () => ({ kind: 'write', scope: 'question', outcome: 'research-shadow', write }) }));
+      expect(res.statusCode).toBe(REFUSAL_STATUS['write-failed']);
+      expect(res.body).not.toContain(MARKER);
+    }
+  });
+
+  it('the ceiling still comes first: at the ceiling the write is never called', async () => {
+    const { store } = storeOnFile();
+    fill(store, 'history', READ_CEILINGS.history.perHour);
+    let called = 0;
+    const res = await get(await rig({ ledger: store, compose: () => ({ kind: 'write', scope: 'q', outcome: 'research-shadow',
+      write: () => { called += 1; return { ok: true, body: {} }; } }) }));
+    expect(res.statusCode).toBe(REFUSAL_STATUS['read-ceiling']);
+    expect(called).toBe(0);
   });
 });
 

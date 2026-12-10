@@ -307,7 +307,7 @@ describe('the docs verbs (D-5866, Step 1)', () => {
   };
   it.each(FOUR(DOCS_CAP))('docs-index and docs-fetch over %s', async (_what, v) => {
     const d = docs(v);
-    await d.reader.index('n' as never);
+    await d.reader.index('n' as never, 'base');
     await d.fetcher.fetch({ project: 'demo' } as never, null);
     expect(d.sent).toEqual(v !== null && v.includes(DOCS_CAP) ? ['docs-index', 'docs-fetch'] : []);
   });
@@ -364,7 +364,7 @@ describe('the docs verbs (D-5866, Step 1)', () => {
       const d = FOLDERS(v);
       const want = { ok: false, failure: v !== null && v.includes('caps') ? 'unsupported' : 'caps-unknown' };
       expect(await d.reader.list(NODE as never)).toEqual(want);
-      expect(await d.reader.tree(FOLDER)).toEqual(want);
+      expect(await d.reader.tree(FOLDER, 'base')).toEqual(want);
       expect(await d.reader.show(FOLDER, FOLDER_ASK, FOLDER_SHOW)).toEqual(want);
       expect(await d.reader.range.prepare(FOLDER, FOLDER_TARGET)).toEqual(want);
       expect(await d.reader.range.frame(FOLDER, FOLDER_TARGET, { snapshot: 'e'.repeat(32), offset: 0, length: 1 })).toEqual(want);
@@ -376,7 +376,7 @@ describe('the docs verbs (D-5866, Step 1)', () => {
     'the folder verbs over %s exec once per call', async (_what, v) => {
       const d = FOLDERS(v);
       await d.reader.list(NODE as never);
-      await d.reader.tree(FOLDER);
+      await d.reader.tree(FOLDER, 'base');
       await d.reader.show(FOLDER, FOLDER_ASK, FOLDER_SHOW);
       await d.reader.range.prepare(FOLDER, FOLDER_TARGET);
       await d.reader.range.frame(FOLDER, FOLDER_TARGET, { snapshot: 'e'.repeat(32), offset: 0, length: 1 });
@@ -386,14 +386,14 @@ describe('the docs verbs (D-5866, Step 1)', () => {
     });
   it('the folder verbs ask their own row: the docs token alone is not the folder token', async () => {
     const d = FOLDERS(['caps', DOCS_CAP, DOCS_RANGE_CAP, DOCS_LOG_CAP, 'docs-folder', 'docs-folder-read']);
-    await d.reader.tree(FOLDER);
+    await d.reader.tree(FOLDER, 'base');
     await d.registry.remove(NODE, 'notes');
     expect(d.sent).toEqual([]);
   });
   it('the four docs verb names without docs-v1 are not the token', async () => {
     const d = docs(['caps', 'docs-index', 'docs-tree', 'docs-show', 'docs-fetch']);
-    await d.reader.index('n' as never);
-    await d.reader.tree({ project: 'demo' } as never, null);
+    await d.reader.index('n' as never, 'base');
+    await d.reader.tree({ project: 'demo' } as never, null, 'base');
     await d.fetcher.fetch({ project: 'demo' } as never, null);
     expect(d.sent).toEqual([]);
   });

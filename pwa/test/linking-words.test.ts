@@ -162,10 +162,25 @@ describe("the legacy workspace on the wire and in the picker (review 2971 A1)", 
 
 // F1 (D-8186, D-8808): a row whose team routing cannot be measured says so, and offers no Reshape.
 import { reshapeOffered, stateWords } from '../src/fleet/hierarchyWords';
+import { HIERARCHY_STATES } from '../../shared/plan';
 describe('the unmeasured hierarchy state', () => {
   it('reads Not measured, and Reshape is not offered for it', () => {
     expect(stateWords({ state: 'unmeasured', stateAt: null })).toBe('Not measured');
     expect(reshapeOffered({ state: 'unmeasured', teamKey: 'AAA' })).toBe(false);
     expect(reshapeOffered({ state: 'not-migrated', teamKey: 'AAA' })).toBe(true);
+  });
+});
+
+// Final review F1: a failed cutover is its own state, not "Not migrated", and Reshape is not offered while it can be put back.
+describe('the failed hierarchy state', () => {
+  it('reads Migration failed, and Reshape is not offered for it', () => {
+    expect(stateWords({ state: 'failed', stateAt: null })).toBe('Migration failed');
+    expect(reshapeOffered({ state: 'failed', teamKey: 'AAA' })).toBe(false);
+  });
+  it('every state has words, and Reshape is offered only for not-migrated and put-back', () => {
+    for (const state of HIERARCHY_STATES) {
+      expect(stateWords({ state, stateAt: null }).length, state).toBeGreaterThan(0);
+      expect(reshapeOffered({ state, teamKey: 'AAA' }), state).toBe(state === 'not-migrated' || state === 'put-back');
+    }
   });
 });

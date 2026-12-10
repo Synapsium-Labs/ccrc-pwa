@@ -73,9 +73,9 @@ const TREE_OK = { v: 1, verb: 'docs-tree', ok: true, elapsedMs: 4, project: 'dem
 type Answer = { ok: boolean };
 /** Every port operation, with the exact argv its builder must send. */
 const OPS: readonly { name: string; call: (d: CcdDocsDeps) => Promise<Answer>; argv: readonly string[] }[] = [
-  { name: 'index', call: (d) => ccdDocsReader(d).index({ node: 'n' }), argv: ['docs-index', '--all'] },
+  { name: 'index', call: (d) => ccdDocsReader(d).index({ node: 'n' }, 'base'), argv: ['docs-index', '--all'] },
   {
-    name: 'tree', call: (d) => ccdDocsReader(d).tree(SRC, { kind: 'bare', name: 'main' }),
+    name: 'tree', call: (d) => ccdDocsReader(d).tree(SRC, { kind: 'bare', name: 'main' }, 'base'),
     argv: ['docs-tree', '--project', 'demo', '--ref', 'main'],
   },
   {
@@ -93,7 +93,7 @@ const OPS: readonly { name: string; call: (d: CcdDocsDeps) => Promise<Answer>; a
 
 /** One tree call through a recorder answering `answer`. */
 async function treeWith(answer: CcdResult): Promise<Answer> {
-  return ccdDocsReader({ runCcd: recorder(answer).run, fleetState: READY }).tree(SRC, null);
+  return ccdDocsReader({ runCcd: recorder(answer).run, fleetState: READY }).tree(SRC, null, 'base');
 }
 
 describe('the cap gate, before any exec (row 45, M7.7, spec section 2 (a) and section 7.1)', () => {
@@ -121,7 +121,7 @@ describe('the cap gate, before any exec (row 45, M7.7, spec section 2 (a) and se
 
   it('the default-view tree sends no --ref, and the default-branch fetch no --branch', async () => {
     const rec = recorder(res({ ok: false, stderr: 'usage' }));
-    await ccdDocsReader({ runCcd: rec.run, fleetState: READY }).tree(SRC, null);
+    await ccdDocsReader({ runCcd: rec.run, fleetState: READY }).tree(SRC, null, 'base');
     await ccdDocsFetcher({ runCcd: rec.run, fleetState: READY }).fetch(SRC, null);
     expect(rec.calls).toEqual([['docs-tree', '--project', 'demo'], ['docs-fetch', '--project', 'demo']]);
   });
@@ -152,7 +152,7 @@ describe('check 1: the transport catch, both halves unmeasured (row 46, R14)', (
 
   it("the agent's own refusal word is not-granted, after exactly one exec (section 7.1, C3)", async () => {
     const rec = recorder(transport(agentRefusalWord(), 'spawn'));
-    expect(await ccdDocsReader({ runCcd: rec.run, fleetState: READY }).tree(SRC, null))
+    expect(await ccdDocsReader({ runCcd: rec.run, fleetState: READY }).tree(SRC, null, 'base'))
       .toEqual({ ok: false, failure: 'not-granted' });
     expect(rec.calls).toHaveLength(1);
   });
@@ -333,7 +333,7 @@ describe('check 7 and the verbatim rebuild (row 46, refinement (j))', () => {
   it('an ok index keeps unwalked absent when ccd sent none, and 3 when it sent 3 (D-4157)', async () => {
     const index = { v: 1, verb: 'docs-index', ok: true, elapsedMs: 5, unlisted: 0, duplicates: [], projects: [] };
     const indexWith = async (stdout: string): Promise<Answer> =>
-      ccdDocsReader({ runCcd: recorder(res({ stdout })).run, fleetState: READY }).index({ node: 'n' });
+      ccdDocsReader({ runCcd: recorder(res({ stdout })).run, fleetState: READY }).index({ node: 'n' }, 'base');
     expect(await indexWith(line(index))).toStrictEqual({ ok: true, answer: index });
     expect(await indexWith(line({ ...index, unwalked: 3 }))).toStrictEqual({ ok: true, answer: { ...index, unwalked: 3 } });
   });
@@ -376,17 +376,17 @@ describe('the real local runner, measured on this node (row 46, Q4)', () => {
   }
 
   it('a 9 MiB stdout past the 8 MiB exec buffer is answer-overflow (check 4)', async () => {
-    expect(await stubReader("head -c 9437184 /dev/zero | tr '\\000' x\nexit 0").tree(SRC, null))
+    expect(await stubReader("head -c 9437184 /dev/zero | tr '\\000' x\nexit 0").tree(SRC, null, 'base'))
       .toEqual({ ok: false, failure: 'answer-overflow' });
   });
 
   it("a usage line on stderr and exit 1 is ccd-fault {stderrHead} (an old ccd's answer)", async () => {
-    expect(await stubReader("echo 'usage: ccd docs-tree --project P [--ref R]' >&2\nexit 1").tree(SRC, null))
+    expect(await stubReader("echo 'usage: ccd docs-tree --project P [--ref R]' >&2\nexit 1").tree(SRC, null, 'base'))
       .toEqual({ ok: false, failure: 'ccd-fault', stderrHead: 'usage: ccd docs-tree --project P [--ref R]\n' });
   });
 
   it('a ccdBin that does not exist is ccd-fault', async () => {
-    const out = (await stubReader(null).tree(SRC, null)) as DocsFailureBody;
+    const out = (await stubReader(null).tree(SRC, null, 'base')) as DocsFailureBody;
     expect(out.failure).toBe('ccd-fault');
   });
 });
@@ -504,8 +504,8 @@ describe("check 9: the job's declared wire bound (row 46, M6.5, spec section 6.2
   };
   const runWith = (stdout: string): CcdDocsDeps => ({ runCcd: recorder(res({ stdout })).run, fleetState: READY });
   const LISTINGS: readonly (readonly [string, Record<string, unknown>, (d: CcdDocsDeps) => Promise<Answer>])[] = [
-    ['index', INDEX_OK, (d) => ccdDocsReader(d).index({ node: 'n' })],
-    ['tree', TREE_OK, (d) => ccdDocsReader(d).tree(SRC, null)],
+    ['index', INDEX_OK, (d) => ccdDocsReader(d).index({ node: 'n' }, 'base')],
+    ['tree', TREE_OK, (d) => ccdDocsReader(d).tree(SRC, null, 'base')],
     ['fetch', FETCH_OK, (d) => ccdDocsFetcher(d).fetch(SRC, null)],
   ];
 
@@ -565,7 +565,7 @@ describe('the second redaction pass: every string leaf of a failure body but fai
     const deps: CcdDocsDeps = { runCcd: recorder(res({ stdout })).run, fleetState: READY };
     if (verb === 'docs-fetch') return ccdDocsFetcher(deps).fetch(SRC, null);
     if (verb === 'docs-show') return ccdDocsReader(deps).show(SRC, COMMITTED, ASK);
-    return ccdDocsReader(deps).tree(SRC, null);
+    return ccdDocsReader(deps).tree(SRC, null, 'base');
   };
   const TOKEN = `gho_${'A'.repeat(24)}`;
 
