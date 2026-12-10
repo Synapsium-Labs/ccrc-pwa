@@ -26,7 +26,8 @@ const OTHER = '# Other\n\nA short document.\n';
 let browser: Browser;
 let server: DistServer;
 beforeAll(async () => {
-  server = await serveDist(sharedDist());
+  const dist = sharedDist();
+  server = await serveDist(dist);
   browser = await chromium.launch({ executablePath: resolveChrome(), headless: true });
 }, 180_000);
 afterAll(async () => { await browser?.close(); await server?.close(); });
