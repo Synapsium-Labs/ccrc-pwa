@@ -8,12 +8,22 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
 
 - **F1, the guard** (`ccd/ccrc#@slice-step-down`). After `_slice_limit` sets the session slice's `MemoryMax` from
   `sized.env`, `_slice_step_down` compares it in bytes (`_slice_bytes`) with the installed drop-in's (`_slice_installed`).
-  When it is lower, the slice's use is read once (`_slice_use`: `systemctl --user show app-claude\x2dsession.slice -p
-  ActiveState -p MemoryCurrent`, bounded at 10 s), and the drop-in keeps its installed value, with a WARN, unless the use
-  plus a margin (the larger of 1G and a tenth of the new cap) fits under the new cap. Three answers, never folded: bytes,
-  `idle` (an inactive slice, which counts as 0) and unmeasured, which keeps. A pin in `ccrc.env` or the environment is never
-  guarded, and a box with no `sized.env` takes no new path (D8, D12). `deploy.sh agent` and `sizing apply` render through the
-  same function, so both take the guard.
+  When it is lower, the slice's use is read once (`_slice_use`), and the drop-in keeps its installed value, with a WARN,
+  unless the use plus a margin (the larger of 1G and a tenth of the new cap) fits under the new cap. The use is anon plus
+  shmem from the slice's `memory.stat` (call 4745), at the cgroup `systemctl --user show app-claude\x2dsession.slice -p
+  ActiveState -p ControlGroup` names (bounded at 10 s); `MemoryCurrent` is not used, because it counts page cache that
+  reclaim drops. Three answers, never folded: bytes, `idle` (an inactive slice, which counts as 0) and unmeasured (a failed
+  call, no state line, an empty cgroup path, a missing or unreadable `memory.stat`, or a missing or non-numeric field),
+  which keeps. Every keep WARN ends with the way out: pin `CCRC_SESSION_SLICE_MEMORY_MAX` in `ccrc.env` to move it now. A
+  pin in `ccrc.env` or the environment is never guarded, and a box with no `sized.env` takes no new path (D8, D12). Install,
+  update, `deploy.sh agent` and `sizing apply` all render through the same function, so all take the guard.
+- **F1, `sizing apply`'s words** (`ccd/ccrc-sizing`, call 4745). When the guard keeps, the re-render line names the kept
+  `MemoryMax` and says a later update or apply moves it, and the closing line says the slice kept it at the reload and took
+  its other limit, never that it took its limits. `_slice_step_down` hands the kept value over in `SLICE_KEPT`.
+- **The install fixture's `systemctl`** (`server/test/ccrc-installFixture.ts`, the hunk agreed with its holder, run 5649)
+  answers the slice's `show` as an inactive slice, since a fixture box runs no sessions; a case may plant another answer in
+  `<home>/fixture-slice-show`. Without it the guard read the fixture's slice as unmeasured, and `ccrc-sizing`'s never-sized
+  apply case went red wherever the derived slice is under 24G (the test box, and any 16 GiB runner).
 - **F1, the moved keys.** `sizedEnvMoves` (`shared/sizing.mjs`) compares the sized.env before a rewrite with the new
   derivation. `deploy/sizing-op.mjs write` prints one `KEY: from <old> to <new>` line per moved key, with `none` for an
   absent one. `_sizing_write` captures them, and `_inst_sizing` prints them on a rewrite as `install: sizing: …`. Nothing is
@@ -45,6 +55,12 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
   percentage, the two `sizedEnvMoves` cases, `_inst_sizing` with a move, and the real update. Green before and after, as
   today's behaviour: use below by more than the margin, use at exactly the cap less the margin, idle, a lower pin, no
   `sized.env`, a higher or equal value, nothing installed, nothing moved, and `_inst_sizing` with no move.
+- **Red first (call 4745's addendum):** with the reader moved to `memory.stat`, the way-out sentence and apply's words, the
+  new tests were run against the `ccd/ccrc` and `ccd/ccrc-sizing` before that change: 13 failed / 26 passed of the 39 run
+  (the step-down file's 25 cases and `ccrc-sizing`'s 14 apply cases). Red: every case that reads the slice's use through
+  the new `show` and `memory.stat` (above, below, page cache, the exact edge, the 1G floor, the four `memory.stat` and
+  cgroup unmeasured shapes, another unit, the percentage), the real update's way-out sentence, and the new apply case.
+  After it, 39 passed.
 - **Mutants of the guard**, each run against the F1 cases and each killed: the margin without its 1G floor (the 1G case),
   `above` turned into `at or above` (the exact-edge and 1G cases), the guard taking pins too (the pin case), and `inactive`
   read as unmeasured (the idle case).
@@ -54,7 +70,7 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
   GiB with each of five swaps), the never-decreasing property, and the terms case (its 12 GiB plateau term). This matches
   the review's count. `sizing-3.md` now records all six.
 - **Growth:** `ccd/ccrc` +39 net code lines against the merge-base (comments and blanks excluded, measured with the
-  guard's own `codeLines`), `ccd/ccrc-doctor-checks` +0. One trap for the record: the guard's bash stripper reads
+  guard's own `codeLines`), `ccd/ccrc-doctor-checks` +0, `ccd/ccrc-sizing` +5 (no cap). One trap for the record: the guard's bash stripper reads
   `x << name` as a heredoc opener, so an arithmetic shift by a variable (`$(( n << sh ))`) made the rest of the file count as
   heredoc body (+6110, which `growth-check` reported as `GROWTH_OVER`). The code uses `* 2 ** sh` instead, and
   `growth-check` with `GROWTH_CHECK=1` now passes.
@@ -66,8 +82,11 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
   the format it reads. The op prints it, and `_inst_sizing` relays it. `sizing apply` keeps its own from-and-to lines,
   which name each value's source.
 - The brief said the use is read "with the systemd calls `ccd/ccrc` already makes for the slice". `ccd/ccrc` made none for
-  the session slice. The new call takes the shape `ccd/ccrc-test` uses for `ccrctests.slice` (`systemctl --user show
-  <slice> -p …`), bounded by `_plat_timeout`.
+  the session slice, as the addendum (call 4745) confirmed. The new call takes the shape `ccd/ccrc-test` uses for
+  `ccrctests.slice` (`systemctl --user show <slice> -p …`), bounded by `_plat_timeout`, and reads `memory.stat` under
+  `CCRC_CGROUP_ROOT` (default `/sys/fs/cgroup`), the seam `ccd/ccrc-test` already reads `memory.events` through.
+- `settings-defaults-census.test.ts` (held by run 5649) reads `_inst_sizing`; it stayed green with this change (8 passed),
+  so it was not touched.
 
 ## Residuals
 

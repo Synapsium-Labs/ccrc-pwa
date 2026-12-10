@@ -26,7 +26,9 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
 - Modify: `ccd/ccrc` (the guard, the moved-key relay, the `_test_knobs` header), `deploy/sizing-op.mjs` (prints the moved
   keys on `write`), `shared/sizing.mjs` and `shared/sizing.d.mts` (`sizedEnvMoves`; the built-ins read from
   `TEST_BUILT_INS`), `deploy/ccrc.env.example`, `ccd/ccrc-test` (one comment), `ccd/ccrc-doctor-checks` (one WARN's words),
-  `server/test/sizing-decider.test.ts`, `server/test/installTreeFixture.ts` (`fakeMachineNode`).
+  `server/test/sizing-decider.test.ts`, `server/test/installTreeFixture.ts` (`fakeMachineNode`), `ccd/ccrc-sizing` (apply's
+  words when the guard keeps), `server/test/ccrc-sizing.test.ts` (one apply case), `server/test/ccrc-installFixture.ts`
+  (its `systemctl` answers the slice's `show`; agreed with its holder, run 5649).
 - Create: `server/test/slice-limits-step-down.test.ts`, this plan, and the task note
   `docs/superpowers/programs/effortless-install/sizing-4.md`.
 - Words only, with a `Ledger-Edit:` trailer: `docs/superpowers/programs/effortless-install/sizing-3.md` and D-9529 in
@@ -39,11 +41,14 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
    drop-in's (`_slice_installed`). A pin is never guarded. Values are compared in bytes; a percentage resolves against
    `MemTotal`, as systemd resolves it, or counts as unmeasured.
 2. One reader of the slice's use, `_slice_use`, with three answers that are never folded: bytes; `idle` (the slice is
-   inactive, which counts as 0); unmeasured (the call fails, `[not set]` while active, a non-number, no state line, or no
-   systemd).
+   inactive, which counts as 0); unmeasured (the call fails, no state line, an empty cgroup path, a missing or unreadable
+   `memory.stat`, a missing or non-numeric field, or no systemd). The use is anon plus shmem from the slice's `memory.stat`,
+   at the cgroup `systemctl --user show -p ControlGroup` names; never `MemoryCurrent`, which counts page cache (call 4745,
+   superseding 4743's reader).
 3. The margin is the larger of 1G and a tenth of the new cap. When the use plus the margin is above the new cap, or the
-   use is unmeasured, the installed value is kept, and a WARN on stderr names the key, the from, the to, why, and that a
-   later update moves it. Otherwise the value moves.
+   use is unmeasured, the installed value is kept, and a WARN on stderr names the key, the from, the to, why, that a later
+   update moves it, and the way out: pin `CCRC_SESSION_SLICE_MEMORY_MAX` in `ccrc.env` to move it now. Otherwise the value
+   moves. When it keeps, `sizing apply`'s closing words name the kept value, never that the new cap took effect.
 4. `_inst_sizing` prints one line per sized key the rewrite changed, `KEY: from <old> to <new>`, `none` for an absent
    key, and nothing when nothing moved.
 
@@ -54,6 +59,8 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
   13 failed, 9 passed before the guard; the 9 are today's behaviour, kept.
 - [x] **2. The guard.** `_slice_bytes`, `_slice_use` and `_slice_step_down` in `ccd/ccrc`, beside `_slice_installed`;
   `_inst_slice_limits` calls the last after `_slice_limit` when the value came from `sized.env`. Task 1 green.
+- [x] **2b. The addendum (call 4745).** The reader moves to `memory.stat`'s anon plus shmem, every keep WARN names the pin,
+  and `sizing apply` names a kept cap; tests first (13 red of 39 run before the change, 39 green after).
 - [x] **3. The moved keys.** `sizedEnvMoves` in `shared/sizing.mjs`, printed by `deploy/sizing-op.mjs write`, captured by
   `_sizing_write` (`SIZING_MOVED`) and relayed by `_inst_sizing` on a rewrite.
 - [x] **4. F2 to F5, m1 to m7.** The words and the decider rows the brief lists; m1's `README` lines are carried (below).
