@@ -2367,6 +2367,17 @@ _check_caddyfile() {
       "copy it across and reload: sudo install -m 0644 $CCRC_CADDYFILE $sys && sudo systemctl reload caddy"
     return 1
   fi
+  # Wave 128, point 4: the console port, asked as the Caddyfile writer asks it (`_exp_cport_served`), the exposure file read as
+  # the server reads it. A WARN: a box whose server reads the value (07790, say) may work, and a FAIL would fail its update.
+  local prc=0 pwhy pfix
+  _exp_cport_served || prc=$?
+  if [ "$prc" -ne 0 ]; then
+    pwhy=$EXP_CPORT_WHY pfix=$EXP_CPORT_FIX
+    [ "$prc" -eq 1 ] || { pwhy="$(_art_port_why "$EXP_CPORT")" pfix="$(_dr_port_fix)"; }
+    _dr_warn caddyfile "$pwhy — so $CCRC_CADDYFILE may proxy to a port the server does not listen on (whether caddy loaded that line was not measured)" \
+      "$pfix, then restart: $(_svc_restart_hint ccrc.service); then re-run the arm this box was exposed with ($DR_CCRC expose duckdns, $DR_CCRC expose byo or $DR_CCRC expose ip) and copy it across: sudo install -m 0644 $CCRC_CADDYFILE $sys && sudo systemctl reload caddy"
+    return 2
+  fi
   _dr_pass caddyfile "$sys is a regular file no older than $CCRC_CADDYFILE — the copy caddy reads is current with what ccrc generated"
 }
 
@@ -2509,6 +2520,8 @@ _dr_host_shown() { local r=0; _art_hidden "$1" || r=$?; if [ "$r" -eq 1 ]; then 
 # `$1=$2` for a shown value, the printer's phrase alone (it names the key) for a withheld one: every print of a console, artifact
 # or bind host in one run is decided by the one test above, so no run withholds a host in one line and prints it in another.
 _dr_kv_shown() { local r=0; _art_hidden "$2" || r=$?; if [ "$r" -eq 1 ]; then printf '%s=%s' "$1" "$2"; else _dr_host_shown "$2" "$1"; fi; }
+# The remedy for a console port the port test refuses, the artifacts check's and the caddyfile check's (one owner).
+_dr_port_fix() { printf 'write CCRC_PORT in %s as digits only (1 to 65535, no leading zero), or remove the line for 7788' "$BOX_ENV_FILE"; }
 # The server address `build` and `fleet` dial (`_box_server_addr`: CCRC_ADDR, else ccrc.env's CCRC_HOST and CCRC_PORT), as printed.
 _dr_addr_shown() { if [ -n "${CCRC_ADDR:-}" ]; then _dr_host_shown "$1" CCRC_ADDR; else _dr_host_shown "$1" CCRC_HOST; fi; }
 _check_name() {
@@ -2678,7 +2691,7 @@ _check_artifacts() {
     *)
       local fix="re-run: $DR_CCRC expose artifacts — it writes all three keys together and checks them as the server does"
       case "$ART_DETAIL" in
-        CCRC_PORT=*) fix="write CCRC_PORT in $BOX_ENV_FILE as digits only (1 to 65535, no leading zero), or remove the line for 7788, then restart: $(_svc_restart_hint ccrc.service)" ;;
+        CCRC_PORT=*) fix="$(_dr_port_fix), then restart: $(_svc_restart_hint ccrc.service)" ;;
         CCRC_ARTIFACT_PORT=*)
           fix="$DR_CCRC expose artifacts --off, then $DR_CCRC expose artifacts — a bare re-run keeps the stored port"
           # Unless the console itself listens on the port the arm writes: --off and a re-run would clash again (X5-FU item 4).

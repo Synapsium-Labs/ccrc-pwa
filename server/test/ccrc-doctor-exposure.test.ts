@@ -333,6 +333,45 @@ describe('ccrc doctor: caddyfile', () => {
     expect(r.code).toBe(1);
   });
 
+  // Wave 128, point 4: the console port the Caddyfile was written with, asked as the writer asks it. Each class the setup
+  // command keeps the old answer for may leave the Caddyfile proxying to a port the server does not listen on: a WARN, on a
+  // box with no artifact keys too (the artifacts check FAILs the same classes only where those keys stand).
+  const portEnv = (line: string): string => `CCRC_FLEET=local\nCCRC_HOST=ccrc-fixture.invalid\n${line}`;
+  const warnLine = (out: string): string => out.split('\n').find((l) => l.startsWith('WARN caddyfile: ')) ?? '';
+  it.each([
+    ['A, the reader does not decide (a space before =)', 'CCRC_PORT =9999\n', 'names CCRC_PORT in a shape this reader does not decide'],
+    ['B, the port test refuses a value the server rejects', 'CCRC_PORT=abc\n', 'CCRC_PORT="abc" is not a plain port number'],
+    ['C, the port test refuses a value the server reads', 'CCRC_PORT=07790\n', 'CCRC_PORT="07790" is not a plain port number'],
+    ['D, the plain blank-and-brace spelling', 'CCRC_PORT=7790 } x {\n', 'CCRC_PORT="7790 } x {" is not a plain port number'],
+  ])('WARNs for class %s, with no artifact keys', (_cls, line, says) => {
+    const home = healthy('ccrc-doctor-caddyfile-port-');
+    writeCcrcEnv(home, portEnv(line));
+    const r = runDoctor(home);
+    expect(readFileSync(join(home, '.ccrc', 'exposure.env'), 'utf8')).not.toMatch(/CCRC_ARTIFACT_/);
+    expect(warnLine(r.stdout), r.stdout).toContain(says);
+    expect(warnLine(r.stdout)).toContain('may proxy to a port the server does not listen on (whether caddy loaded that line was not measured)');
+    expect(remedyFor(r.stdout, 'caddyfile')).toContain('install -m 0644');
+    expect(r.stdout).not.toMatch(/^(PASS|FAIL) caddyfile: /m);
+  });
+
+  it.each([['a plain port', 'CCRC_PORT=7790\n'], ['no port line', ''], ['a port with a blank systemd trims', 'CCRC_PORT=7790 \n']])(
+    'PASSES with %s: the Caddyfile names the port the server listens on', (_what, line) => {
+      const home = healthy('ccrc-doctor-caddyfile-portok-');
+      writeCcrcEnv(home, portEnv(line));
+      const r = runDoctor(home);
+      expect(r.stdout).toMatch(/^PASS caddyfile: /m);
+      expect(warnLine(r.stdout)).toBe('');
+    });
+
+  it('withholds a refused port value with a credential\'s shape, in the name check\'s words', () => {
+    const shaped = `sk-${randomBytes(6).toString('hex')}`;
+    const home = healthy('ccrc-doctor-caddyfile-portshaped-');
+    writeCcrcEnv(home, portEnv(`CCRC_PORT=${shaped}\n`));
+    const r = runDoctor(home);
+    expect(warnLine(r.stdout), r.stdout).toContain('CCRC_PORT=(a value with a credential\'s shape, not shown) is not a plain port number');
+    expect(r.stdout).not.toContain(shaped.slice(3));
+  });
+
   it('does NOT fail when the copy is newer than its source — that is what a copy looks like', () => {
     const home = healthy('ccrc-doctor-caddyfile-fresh-');
     const later = new Date(Date.now() + 5000);

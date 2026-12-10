@@ -7698,6 +7698,8 @@ _ART_MASK_SHAPES='genericSk anthropic openrouter codexGateway'
 _ART_MASK_NEVER='jwt codexTokenField'
 _art_masked() { local LC_ALL=C; [[ $1 =~ (^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{8,} ]]; }
 _art_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 <= 65535 )); }
+# The words for a console port `_art_port` refuses, `_art_config`'s and doctor's caddyfile check's (one owner).
+_art_port_why() { printf 'CCRC_PORT=%s is not a plain port number: write it as digits only (1 to 65535, no leading zero)' "$(_art_q "$1")"; }
 _art_numeric() { local l=${1##*.}; [[ $l =~ ^[0-9]+$ || $l =~ ^0[xX][0-9a-fA-F]*$ ]]; }
 # What a refusal prints in place of a value that may hold a credential (X5-FU item 3). Wider than `_art_masked` on purpose:
 # it covers values the grammar refused too, where an `eyJ` token, an `sk-` after a percent-escape or a backslash escape, or a
@@ -7784,7 +7786,7 @@ _art_config() {
   ART_STATE=invalid
   # A CCRC_PORT that is set and not plain digits is refused, never read: config.ts's Number() takes 07790 or 0x1e6e as a
   # port bash would read otherwise, and teaching bash that parse is a second reader (review 4022 F1, the coordinator's rule).
-  _art_port "$cp" || { ART_DETAIL="CCRC_PORT=$(_art_q "$cp") is not a plain port number: write it as digits only (1 to 65535, no leading zero)"; return 0; }
+  _art_port "$cp" || { ART_DETAIL="$(_art_port_why "$cp")"; return 0; }
   _art_port "$pr" || { ART_DETAIL="CCRC_ARTIFACT_PORT=$(_art_q "$pr") is not a port (digits only, no leading zero, 1 to 65535)"; return 0; }
   (( pr == cp )) && { ART_DETAIL="CCRC_ARTIFACT_PORT=$(_art_q "$pr") is the console's own port"; return 0; }
   if [[ $co =~ ^http://localhost:([0-9]+)$ ]] && _art_port "${BASH_REMATCH[1]}"; then lo=1; ch=localhost
@@ -8114,15 +8116,10 @@ _exp_env_write() {   # <arm> <origin> <rpid> <host> <token> <bind> [<artifact-or
 # console arm. The plan's Results (Follow-up wave X5-FU2, item 4) list the shapes it still answers, a NUL byte among them.
 _exp_console_port() {
   local port=""
-  # Only a port `_art_port` passes (the tier's one port test): any other value keeps the old answer, which is 7788 for an
-  # `export` line the old plain read does not match, and the value as it stands for the plain spelling, as before the wave
-  # (review 4266 F1, review 4285 A3). printf: a value of -n is printed (review 4266 A3).
-  if CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_art_cport; then
-    _art_port "$EXP_CPORT" && { printf '%s\n' "$EXP_CPORT"; return; }
-    # Wave 128, point 4: where the reader decides on Linux, what systemd hands the server (blanks trimmed; empty is the
-    # default) when the port test passes it; the value as written still goes to the tier's readers, which refuse it.
-    [ "${CCD_OS:-linux}" = darwin ] || ! _art_port "${BUE_VAL:-7788}" || { printf '%s\n' "${BUE_VAL:-7788}"; return; }
-  fi
+  # Only a port `_exp_cport_served` passes: any other value keeps the old answer, which is 7788 for an `export` line the old
+  # plain read does not match, and the value as it stands for the plain spelling, as before the wave (review 4266 F1,
+  # review 4285 A3). printf: a value of -n is printed (review 4266 A3).
+  if CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_cport_served; then printf '%s\n' "$EXP_CPORT"; return; fi
   if [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ]; then
     port="$(_box_env_value "$BOX_ENV_FILE" CCRC_PORT)"
   fi
@@ -8167,6 +8164,17 @@ _exp_art_cport() {
   [ "${CCD_OS:-linux}" != darwin ] || m=shell
   [ -z "$BUE_SRC" ] || EXP_CPORT="$(_box_env_value "$BUE_SRC" CCRC_PORT "$m")"
   EXP_CPORT=${EXP_CPORT:-7788}
+}
+
+# The console port the server receives, as the Caddyfile writer and doctor's caddyfile check ask it (wave 128, point 4): rc 0
+# with EXP_CPORT when `_exp_art_cport` decides a port `_art_port` passes, or on Linux when what systemd hands the server
+# (blanks trimmed; empty is the default) passes it, while the tier's readers still judge the value as written; rc 1 when
+# the reader does not decide (its EXP_CPORT_WHY and EXP_CPORT_FIX); rc 2 when the port test refuses the decided value.
+_exp_cport_served() {
+  _exp_art_cport || return 1
+  _art_port "$EXP_CPORT" && return 0
+  [ "${CCD_OS:-linux}" != darwin ] && _art_port "${BUE_VAL:-7788}" && { EXP_CPORT=${BUE_VAL:-7788}; return 0; }
+  return 2
 }
 
 # The complete Caddyfile (spec D1): the host, a loopback reverse_proxy, and
