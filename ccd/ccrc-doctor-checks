@@ -2061,7 +2061,7 @@ _check_exposure() {
     # dotted-quad, or anything carrying a ':' (an IPv6 literal, bracketed or
     # not) — the two spellings an address arrives in.
     [0-9]*.[0-9]*.[0-9]*.[0-9]*|*:*|'['*)
-      gaps+=("$bindsrc binds the server to CCRC_HOST=$bindhost, which is not loopback and not a wildcard — caddy proxies to 127.0.0.1 and will answer every public request with 502") ;;
+      gaps+=("$bindsrc binds the server to $(_dr_kv_shown CCRC_HOST "$bindhost"), which is not loopback and not a wildcard — caddy proxies to 127.0.0.1 and will answer every public request with 502") ;;
   esac
   if [ "${#gaps[@]}" -gt 0 ]; then
     _dr_fail exposure "$CCRC_EXPOSURE_FILE is present but $(_dr_join ${gaps[@]+"${gaps[@]}"})" \
@@ -2069,9 +2069,9 @@ _check_exposure() {
     return 1
   fi
   if [ "$expmode" = ip ]; then
-    _dr_pass exposure "configured — CCRC_ORIGIN=$origin (mode ip: no rp id — passphrase login only)$modesaid"
+    _dr_pass exposure "configured — $(_dr_kv_shown CCRC_ORIGIN "$origin") (mode ip: no rp id — passphrase login only)$modesaid"
   else
-    _dr_pass exposure "configured — CCRC_ORIGIN=$origin (rp id: $rpid)$modesaid"
+    _dr_pass exposure "configured — $(_dr_kv_shown CCRC_ORIGIN "$origin") (rp id: $(_dr_host_shown "$rpid" CCRC_RP_ID))$modesaid"
   fi
 }
 
@@ -2388,6 +2388,7 @@ _check_cert() {
   origin="$(_box_env_value "$CCRC_EXPOSURE_FILE" CCRC_ORIGIN)"
   host="${origin#https://}"
   expmode="$(_box_env_value "$CCRC_EXPOSURE_FILE" CCRC_EXPOSE_MODE)"
+  local shost; shost="$(_dr_host_shown "$host" CCRC_ORIGIN)"   # every print of the host below goes through the one printer
   if [ -z "$host" ] || [ "$host" = "$origin" ]; then
     # No https:// origin means no name to put in SNI. The exposure check owns
     # that finding (it FAILs on the missing key); a second verdict here would
@@ -2430,7 +2431,7 @@ _check_cert() {
       _dr_fail cert "something holds $cert_timed_out:443 but did not finish a TLS handshake within ${CCRC_DOCTOR_GH_TIMEOUT}s" \
         "whatever is on :443 is wedged — see the caddy check above, and read its log: journalctl -u caddy -n 50"
     else
-      _dr_fail cert "nothing answered a TLS handshake for $host on :443 at any of this box's addresses (${cert_cands[*]})" \
+      _dr_fail cert "nothing answered a TLS handshake for $shost on :443 at any of this box's addresses (${cert_cands[*]})" \
         "caddy is not serving — see the caddy check above; once its unit is active, stock caddy fetches the certificate itself (and if THAT fails, the usual cause is ports 80/443 not forwarded to this box)"
     fi
     return 1
@@ -2454,7 +2455,7 @@ _check_cert() {
   # HOURS, so the floor would cry "renewal is failing" forever on a box
   # working exactly as built.
   if [ "$expmode" = ip ]; then
-    _dr_warn cert "$addr:443 serves a certificate for $host from caddy's internal CA (mode ip) — the chain is not publicly trusted, by design: a local root signs it and nothing leaves the box" \
+    _dr_warn cert "$addr:443 serves a certificate for $shost from caddy's internal CA (mode ip) — the chain is not publicly trusted, by design: a local root signs it and nothing leaves the box" \
       "the trust ceremony, once per device: on this box run 'sudo caddy trust'; for phones, install $CCRC_CADDY_ROOT_CA (iOS: Settings > General > VPN & Device Management, then General > About > Certificate Trust Settings; Android: Settings > Security > Encryption & credentials > Install a certificate > CA certificate)"
     return 2
   fi
@@ -2466,8 +2467,8 @@ _check_cert() {
   if ! command -v date >/dev/null 2>&1 \
      || ! end_s="$(_plat_date_to_epoch "${enddate#notAfter=}")" \
      || ! now_s="$(date +%s 2>/dev/null)"; then
-    _dr_warn cert "a certificate is served for $host but its expiry (\"${enddate#notAfter=}\") could not be turned into a date on this box" \
-      "check it by hand: openssl s_client -connect $addr:443 -servername $host </dev/null | openssl x509 -noout -enddate"
+    _dr_warn cert "a certificate is served for $shost but its expiry (\"${enddate#notAfter=}\") could not be turned into a date on this box" \
+      "check it by hand: openssl s_client -connect $addr:443 -servername $shost </dev/null | openssl x509 -noout -enddate"
     return 2
   fi
   days=$(( (end_s - now_s) / 86400 ))
@@ -2476,11 +2477,11 @@ _check_cert() {
   # warning, not an emergency (`_check_disk`'s two-floors reasoning; here the
   # hard floor is the handshake itself failing, which the FAIL arms above own).
   if [ "$days" -lt 14 ]; then
-    _dr_warn cert "the certificate served for $host expires in $days days — under the 14-day floor (caddy renews ~30 days out, so renewal is failing)" \
+    _dr_warn cert "the certificate served for $shost expires in $days days — under the 14-day floor (caddy renews ~30 days out, so renewal is failing)" \
       "read caddy's renewal error: journalctl -u caddy -n 50 — the usual cause is ports 80/443 no longer reaching this box"
     return 2
   fi
-  _dr_pass cert "$addr:443 serves a certificate for $host, valid another $days days"
+  _dr_pass cert "$addr:443 serves a certificate for $shost, valid another $days days"
 }
 
 # ── name: the DDNS record, and where it points ────────────────────────────
@@ -2501,7 +2502,10 @@ _check_cert() {
 
 # A host of CCRC_DDNS_DOMAIN as `name` prints it (X5-FU2 item 2): one with a credential's shape is named by its key only, in
 # the artifacts arm's words (`_art_hidden`, `_ART_HIDDEN`, ccrc). Fails closed: a host is shown only on `_art_hidden`'s rc 1.
-_dr_host_shown() { local r=0; _art_hidden "$1" || r=$?; if [ "$r" -eq 1 ]; then printf '%s' "$1"; else printf 'a host of CCRC_DDNS_DOMAIN %s' "${_ART_HIDDEN-}"; fi; }
+_dr_host_shown() { local r=0; _art_hidden "$1" || r=$?; if [ "$r" -eq 1 ]; then printf '%s' "$1"; else printf 'a host of %s %s' "${2:-CCRC_DDNS_DOMAIN}" "${_ART_HIDDEN-}"; fi; }
+# `$1=$2` for a shown value, the printer's phrase alone (it names the key) for a withheld one: every print of a console, artifact
+# or bind host in one run is decided by the one test above, so no run withholds a host in one line and prints it in another.
+_dr_kv_shown() { local r=0; _art_hidden "$2" || r=$?; if [ "$r" -eq 1 ]; then printf '%s=%s' "$1" "$2"; else _dr_host_shown "$2" "$1"; fi; }
 _check_name() {
   if [ -z "${CCRC_EXPOSURE_FILE:-}" ] || [ -z "${CCRC_DDNS_UNIT:-}" ] || ! declare -F _box_env_value >/dev/null 2>&1; then
     _dr_fail name "ccrc's own exposure constants are not loaded, so whether this box's name resolves was never asked" \
@@ -2679,6 +2683,8 @@ _check_artifacts() {
       _dr_fail artifacts "$ART_DETAIL" "$fix"
       return 1 ;;
   esac
+  local ahost chost hs   # the two hosts as printed: `_art_config` accepts what `_art_masked` does not match, `_art_hidden` may still withhold
+  ahost="$(_dr_host_shown "$ART_HOST" CCRC_ARTIFACT_ORIGIN)" chost="$(_dr_host_shown "$ART_CONTENT_HOST" CCRC_ARTIFACT_CONTENT_ORIGIN)"
   local line="" inblk=0 proxied=0
   if [ -r "$CCRC_CADDYFILE" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
@@ -2690,7 +2696,7 @@ _check_artifacts() {
     done < "$CCRC_CADDYFILE"
   fi
   if [ "$proxied" -ne 1 ]; then
-    _dr_fail artifacts "the generated Caddyfile ($CCRC_CADDYFILE) has no site block for $ART_HOST and $ART_CONTENT_HOST proxying to 127.0.0.1:$port" \
+    _dr_fail artifacts "the generated Caddyfile ($CCRC_CADDYFILE) has no site block for $ahost and $chost proxying to 127.0.0.1:$port" \
       "$DR_CCRC expose artifacts"
     return 1
   fi
@@ -2702,7 +2708,7 @@ _check_artifacts() {
   local h out rc code body
   # Both names: a listener started before a name changed fences the new one with 421 while the other still answers.
   for h in "$ART_HOST" "$ART_CONTENT_HOST"; do
-    rc=0
+    rc=0 hs="$ahost"; [ "$h" = "$ART_HOST" ] || hs="$chost"
     # -q and --noproxy: the operator's ~/.curlrc (a --fail there turns the expected 404 into exit 22) and a proxy stay out
     out="$(curl -q -s --noproxy '*' --max-time "$CCRC_HEALTH_TIMEOUT" -H "Host: $h" \
       -w '\n%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null)" || rc=$?
@@ -2711,19 +2717,19 @@ _check_artifacts() {
         "free 127.0.0.1:$port, then restart the server: $(_svc_restart_hint ccrc.service)"
       return 1
     elif [ "$rc" -ne 0 ]; then
-      _dr_fail artifacts "the artifact listener on 127.0.0.1:$port did not answer for $h (curl exited $rc)" \
+      _dr_fail artifacts "the artifact listener on 127.0.0.1:$port did not answer for $hs (curl exited $rc)" \
         "restart the server: $(_svc_restart_hint ccrc.service)"
       return 1
     fi
     code="${out##*$'\n'}" body="${out%$'\n'*}"
     if [ "$code" != 404 ] || [[ "$body" != *"$_DR_ARTIFACT_FIXED"* ]]; then
       body="${body//[[:cntrl:]]/ }"
-      _dr_fail artifacts "the listener on 127.0.0.1:$port answered $code for $h (${body:0:60}), not the artifact tier's fixed 404 page" \
+      _dr_fail artifacts "the listener on 127.0.0.1:$port answered $code for $hs (${body:0:60}), not the artifact tier's fixed 404 page" \
         "something other than ccrc's artifact listener answers on that port, or the server has not restarted since ccrc expose artifacts set these names: check what listens on 127.0.0.1:$port, then restart the server"
       return 1
     fi
   done
-  _dr_pass artifacts "$ART_HOST and $ART_CONTENT_HOST are set, the Caddyfile routes both to 127.0.0.1:$port, and the listener there answers its fixed page for each"
+  _dr_pass artifacts "$ahost and $chost are set, the Caddyfile routes both to 127.0.0.1:$port, and the listener there answers its fixed page for each"
 }
 
 # ── room on every filesystem the fleet's work lives on ────────────────────

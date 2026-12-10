@@ -170,6 +170,49 @@ describe('ccrc doctor: artifacts', () => {
     expect(s.stdout).toBe(`${plain}|a host of CCRC_DDNS_DOMAIN (a value with a credential's shape, not shown)`);
   });
 
+  it('doctor: exposure, cert and artifacts print an ordinary host byte for byte, and withhold a host with a credential\'s shape in name\'s words, in one run (X5-FU2 point 2)', () => {
+    const phrase = (key: string): string => `a host of ${key} (a value with a credential's shape, not shown)`;
+    // An ordinary box prints every host as written.
+    const n0 = names();
+    const plainHome = artifactBox('ccrc-doctor-art-shape-plain-', n0);
+    const plain = runDoctor(plainHome).stdout;
+    expect(lineFor(plain, 'exposure'), plain).toContain(`configured — CCRC_ORIGIN=https://${EXPOSED_HOST} (rp id: ${EXPOSED_HOST})`);
+    expect(lineFor(plain, 'cert'), plain).toContain(`serves a certificate for ${EXPOSED_HOST}, valid another`);
+    expect(lineFor(plain, 'artifacts'), plain).toContain(`PASS artifacts: ${n0.a} and ${n0.b} are set`);
+    // Labels `sk-` plus 1 to 4 hex characters: `_art_hidden` withholds them, `_art_masked` (8+) does not alter them, so the
+    // artifacts config accepts them and the one printer alone keeps them off the page.
+    const short = (): string => `sk-${randomBytes(2).toString('hex')}`;
+    const con = short(), art = short(), cnt = short();
+    const hosts = [con, art, cnt].map((l) => `${l}.duckdns.org`);
+    const bare = [con, art, cnt].map((l) => l.slice(3) + '.duckdns.org');
+    const n: Names = { a: hosts[1], b: hosts[2], port: 7791 };
+    const home = healthy('ccrc-doctor-art-shape-hidden-');
+    writeExposureEnv(home, { origin: `https://${hosts[0]}`, rpid: hosts[0] });
+    plantKeys(home, n);
+    plantBlock(home, n);
+    stubProbe(home, n.port, {});
+    const nothing = (out: string): void => { for (const h of [...hosts, ...bare]) expect(out, h).not.toContain(h); };
+    let out = runDoctor(home).stdout;
+    expect(lineFor(out, 'exposure'), out).toContain(`configured — ${phrase('CCRC_ORIGIN')} (rp id: ${phrase('CCRC_RP_ID')})`);
+    expect(lineFor(out, 'cert'), out).toContain(`serves a certificate for ${phrase('CCRC_ORIGIN')}, valid another`);
+    expect(lineFor(out, 'artifacts'), out).toContain(`PASS artifacts: ${phrase('CCRC_ARTIFACT_ORIGIN')} and ${phrase('CCRC_ARTIFACT_CONTENT_ORIGIN')} are set`);
+    nothing(out);
+    // The listener answers wrongly for the shaped content host: its name is withheld in the FAIL as well.
+    writeFileSync(join(home, `fixture-art-code-${hosts[2]}`), '421');
+    out = runDoctor(home).stdout;
+    expect(lineFor(out, 'artifacts'), out).toContain(`answered 421 for ${phrase('CCRC_ARTIFACT_CONTENT_ORIGIN')} (`);
+    nothing(out);
+    // A bind host with the shape (a colon makes it a judged address): the FAIL names the key alone.
+    appendFileSync(join(home, '.ccrc', 'exposure.env'), `CCRC_HOST=${con}:1\n`);
+    out = runDoctor(home).stdout;
+    expect(lineFor(out, 'exposure'), out).toContain(`binds the server to ${phrase('CCRC_HOST')}, which is not loopback`);
+    expect(out).not.toContain(`${con}:1`);
+    // The helper fails closed when ccrc's shape predicate is not loaded, as `_dr_host_shown` does.
+    const s = spawnSync(BASH, ['-c', '. "$1"; . "$2"; _dr_kv_shown K "$3"; printf "|"; unset -f _art_hidden; _dr_kv_shown K "$3"',
+      '_', ccrcIn(home), CHECKS_SRC, EXPOSED_HOST], { env: doctorEnv(home), encoding: 'utf8' });
+    expect(s.stdout).toBe(`K=${EXPOSED_HOST}|${phrase('K')}`);
+  }, SLOW);
+
   it('doctor: no artifact keys is a skip', () => {
     const home = healthy('ccrc-doctor-art-unset-');
     const r = runDoctor(home);
