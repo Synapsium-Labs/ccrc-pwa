@@ -360,6 +360,40 @@ describe('ccrc expose duckdns', () => {
     expect(ccrcDirEntries(home)).toEqual([]);
   });
 
+  // Wave 128, point 1: the label must be ONE DNS label (1-63, no hyphen first or last),
+  // and the refusal names the rule, never the typed value.
+  const BAD_LABELS: Array<[string, string]> = [
+    ['a dot', 'my.box'],
+    ['64 characters', 'a'.repeat(64)],
+    ['a hyphen first', '-edgelabel'],
+    ['a hyphen last', 'edgelabel-'],
+  ];
+  for (const [what, label] of BAD_LABELS) {
+    it(`refuses a label with ${what}, writes nothing and never echoes the value in the refusal`, async () => {
+      const home = box('ccrc-expose-duck-badlabel-');
+      const r = await runExposeTty(home, ['duckdns'], [label]);
+      expect(r.code).toBe(1);
+      const line = r.stdout.split(/\r?\n/).find((l) => /not a bare DuckDNS subdomain/.test(l));
+      expect(line, r.stdout).toBeDefined();
+      expect(line).not.toContain(label);
+      expect(ccrcDirEntries(home)).toEqual([]);
+    });
+  }
+
+  for (const [what, label] of [
+    ['63 characters', 'a'.repeat(63)],
+    ['one character', 'x'],
+    ['an inner hyphen run', 'my--box-1'],
+  ] as Array<[string, string]>) {
+    it(`accepts a label of ${what}`, async () => {
+      const home = box('ccrc-expose-duck-goodlabel-');
+      const r = await runExposeTty(home, ['duckdns'], [label, TOKEN, '']);
+      expect(r.code, r.stdout).toBe(0);
+      expect(bytesAt(exposurePath(home))).toBe(duckdnsEnv(label, TOKEN));
+      expect(bytesAt(caddyfilePath(home))).toBe(caddyfile(`${label}.duckdns.org`, 7788));
+    });
+  }
+
   it('is idempotent: a second run with the same answers is byte-identical', async () => {
     const home = box('ccrc-expose-duck-idem-');
     expect((await runExposeTty(home, ['duckdns'], [SUB, TOKEN, ''])).code).toBe(0);

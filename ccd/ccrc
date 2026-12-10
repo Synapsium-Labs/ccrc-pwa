@@ -7529,10 +7529,10 @@ cmd_expose() {
       printf '\n' >&2
       _ccrc_die "no subdomain was entered — nothing was written"
     fi
-    case "$subdomain" in
-      ''|*[!a-zA-Z0-9-]*)
-        _ccrc_die "\"$subdomain\" is not a bare DuckDNS subdomain — one label: letters, digits and hyphens only (mybox, not mybox.duckdns.org). Nothing was written." ;;
-    esac
+    # Wave 128, point 1: ONE DNS label (1-63 ASCII letters/digits/hyphen, no hyphen first or last), judged in the C locale
+    # (a subshell, so the rest of the verb keeps the caller's); this step only judges it, and the refusal never quotes the value.
+    ( LC_ALL=C; [[ $subdomain =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] ) ||
+      _ccrc_die "the DuckDNS subdomain (the console's host in CCRC_DDNS_DOMAIN) is not a bare DuckDNS subdomain — one DNS label: 1 to 63 letters, digits and hyphens, with no hyphen first or last (mybox, not mybox.duckdns.org). Nothing was written."
     if ! IFS= read -rsp "DuckDNS token (from duckdns.org; not echoed): " token; then
       printf '\n' >&2
       unset token
