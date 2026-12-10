@@ -3,18 +3,23 @@
 // (`docs/manual/README.md`, read through `./manualText.js`); this test reads the root file by its own path.
 //
 // What it pins:
-// - the first heading is the full product name, `# Overlord ADE`, and the manual's first heading is not;
 // - the clone line names the repository's new name, and the licence is named;
-// - none of the claims the front page must not make (a feature the product does not sell on the front page, a
-//   superlative, or the old repository name) appears, and neither the front page nor the manual names the old
-//   repository path;
+// - none of the phrases the front page must not use appears: a move between accounts, an automatic swap, usage
+//   credits, a plan type, a usage limit, a superlative, a comparison beyond its one clause, and the old repository
+//   path; and the manual names the old repository path nowhere;
 // - every relative link in the front page names a file git lists.
 // Each forbidden pattern has a guard on the guard: a sample sentence containing the phrase must match it, so a mistyped
 // pattern cannot pass over nothing.
 //
+// What it does not pin: the README's title, that no other README line names the full product name, and the manual's
+// first heading are pinned once, by docs-command-names.test.ts (README_TITLE, TITLE_EXEMPT). Spelling the title here
+// would itself be a hit of that census, which refuses the full name in any tracked file under server/ but its own.
+//
 // D-9521: the front page says the old names keep working in the census's own sentence (OLD_NAMES_SENTENCE,
 // docs-command-names.test.ts) instead of the spec draft's short parenthetical, because the README names a new command
 // and that census requires the sentence once in every doc that does.
+// D-9522: the README's title, its uniqueness and the manual's first heading have one owner, docs-command-names.test.ts,
+// and this file does not pin them a second time; that census's exemption is not widened to let it.
 //
 // KNOWN WIDTH: a forbidden idea worded another way is not seen; a link inside a fenced block or an inline code span, a
 // raw HTML `href`, and an anchor are not read.
@@ -36,6 +41,8 @@ const FORBIDDEN: readonly { readonly name: string; readonly re: RegExp; readonly
   { name: 'auto-swap', re: /auto-?swap/i, sample: 'The Auto-Swap moves a session; so does autoswap.' },
   { name: 'usage credits', re: /usage credits/i, sample: 'It never spends Usage Credits.' },
   { name: 'subscription', re: /subscription/i, sample: 'Your Subscription pays for it.' },
+  { name: 'a plan type', re: /\b(?:Pro|Max|Team|Enterprise|Ultra)\b/, sample: 'It runs on a Max plan.' },
+  { name: 'a usage limit', re: /\blimits?\b/i, sample: 'When you hit a Limit it moves on.' },
   { name: 'the only', re: /\bthe only\b/i, sample: 'It is the only tool that does this.' },
   { name: 'the old repository path', re: OLD_REPO, sample: 'git clone https://github.com/Synapsium-Labs/ccrc-pwa.git' },
   {
@@ -73,25 +80,7 @@ function brokenLinks(md: string, listed: ReadonlySet<string>): string[] {
 const LISTED: ReadonlySet<string> = new Set(execFileSync('git', ['ls-files', '-z', '--cached', '--others',
   '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean));
 
-/** The first line of a Markdown text that is a level-1 heading, outside a fenced block. */
-function firstH1(md: string): string | null {
-  let fenced = false;
-  for (const l of md.split('\n')) {
-    if (/^\s*(```|~~~)/.test(l)) { fenced = !fenced; continue; }
-    if (!fenced && /^#\s/.test(l)) return l.trimEnd();
-  }
-  return null;
-}
-
 describe('the root README is the front page', () => {
-  it('its first heading is the full name', () => {
-    expect(firstH1(README)).toBe('# Overlord ADE');
-  });
-
-  it('the full name stands once: a second line naming it is not the front page', () => {
-    expect(README.split('\n').filter((l) => /Overlord ADE/.test(l))).toEqual(['# Overlord ADE']);
-  });
-
   it('it names the clone address and the licence', () => {
     expect(README).toContain('https://github.com/Synapsium-Labs/overlord.git');
     expect(README).toContain('AGPL-3.0');
@@ -122,17 +111,5 @@ describe('the root README is the front page', () => {
 describe('the manual is the manual, under the new repository name', () => {
   it('it names the old repository path nowhere', () => {
     expect(readManual()).not.toMatch(OLD_REPO);
-  });
-
-  it('its first heading is not the product\'s full name', () => {
-    const h = firstH1(readManual());
-    expect(h).not.toBeNull();
-    expect(h).not.toMatch(/\bADE\b/);
-  });
-
-  it('the first-heading reader finds a heading after a fenced one and none in a text without one', () => {
-    expect(firstH1('```\n# Overlord ADE\n```\n# The manual\n')).toBe('# The manual');
-    expect(firstH1('no heading\n')).toBeNull();
-    expect('# Overlord ADE').toMatch(/\bADE\b/);
   });
 });
