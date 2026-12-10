@@ -2871,7 +2871,7 @@ describe('ccrc doctor: docs', () => {
     const v = docsVerdict(r.stdout);
     expect(v.line, r.stdout).toBe(
       `WARN docs: ${n} projects under ccd's projects root, ${k} served by Docs; this ccd does not list docs-log-v1, `
-      + 'so Docs here lacks per-doc history, the vision and promise sections, large-file reads or outside folders');
+      + 'so Docs here lacks per-doc history');
     expect(v.line).not.toContain('docs-sections-v2');
     expect(v.next).toBe('  remedy: ccrc update');
     expect(r.stdout).not.toMatch(/^FAIL docs: /m);
@@ -2887,7 +2887,7 @@ describe('ccrc doctor: docs', () => {
     const v = docsVerdict(r.stdout);
     expect(v.line, r.stdout).toBe(
       `WARN docs: ${n} projects under ccd's projects root, ${k} served by Docs; this ccd does not list docs-log-v1, `
-      + 'so Docs here lacks per-doc history, the vision and promise sections, large-file reads or outside folders');
+      + 'so Docs here lacks per-doc history');
     expect(v.next).toBe('  remedy: ccrc update');
   });
 

@@ -196,6 +196,17 @@ _dr_ask_names() { _ccrc_ask_names; DR_CCRC="$NAME_CCRC"; DR_CCD="$NAME_CCD"; }
 # server/src/ccdargv.ts's DOCS_LOG_CAP, DOCS_SECTIONS_CAP, DOCS_RANGE_CAP, DOCS_FOLDERS_CAP and DOCS_SECTIONS_V3_CAP by
 # server/test/docs-parity.test.ts.
 CCRC_DOCTOR_DOCS_CAPS='docs-log-v1 docs-sections-v2 docs-range-v1 docs-folders-v1 docs-sections-v3'
+# What Docs lacks without each word above, as the docs check names a missing one (wave 128, point 8): one row a word.
+_dr_docs_lacks() {
+  case $1 in
+    docs-log-v1) printf '%s' 'per-doc history' ;;
+    docs-sections-v2) printf '%s' 'the vision and promise sections' ;;
+    docs-range-v1) printf '%s' 'large-file reads' ;;
+    docs-folders-v1) printf '%s' 'outside folders' ;;
+    docs-sections-v3) printf '%s' 'the programme documents' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 
 # How long `playwright` watches one browser build (D-8047). A loader failure is
 # immediate and a healthy chromium exits inside a second, so this is only the time a
@@ -7495,11 +7506,15 @@ _check_docs() {
           "$(_dr_ccd_caps_fix)"
         return 2
       fi
+      local lacks="" last=""
       for tok in $CCRC_DOCTOR_DOCS_CAPS; do
-        _dr_ccd_lists "$tok" || missing="$missing $tok"
+        _dr_ccd_lists "$tok" && continue
+        missing="$missing $tok"
+        [ -z "$last" ] || lacks="${lacks:+$lacks, }$last"
+        last="$(_dr_docs_lacks "$tok")"
       done
       if [ -n "$missing" ]; then
-        _dr_warn docs "$line; this ccd does not list$missing, so Docs here lacks per-doc history, the vision and promise sections, large-file reads or outside folders" \
+        _dr_warn docs "$line; this ccd does not list$missing, so Docs here lacks ${lacks:+$lacks or }$last" \
           "$DR_CCRC update"
         return 2
       fi
