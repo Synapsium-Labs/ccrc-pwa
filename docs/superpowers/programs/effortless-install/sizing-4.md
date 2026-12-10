@@ -56,8 +56,8 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
 - **Growth:** `ccd/ccrc` +39 net code lines against the merge-base (comments and blanks excluded, measured with the
   guard's own `codeLines`), `ccd/ccrc-doctor-checks` +0. One trap for the record: the guard's bash stripper reads
   `x << name` as a heredoc opener, so an arithmetic shift by a variable (`$(( n << sh ))`) made the rest of the file count as
-  heredoc body (+6110). The code uses `* 2 ** sh` instead. A run of `growth-check` on the test box measured against a
-  stale base too, so the local measurement is the one to read.
+  heredoc body (+6110, which `growth-check` reported as `GROWTH_OVER`). The code uses `* 2 ** sh` instead, and
+  `growth-check` with `GROWTH_CHECK=1` now passes.
 - The suites the brief names, and the guards, are listed with their counts in the wave-done.
 
 ## For the ledger
