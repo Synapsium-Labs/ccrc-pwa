@@ -77,7 +77,7 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
 
 - [ ] **Step 1: Red test — `ccrc install`'s exit codes** (`ccrc-install-tree.test.ts`): a fixture box whose spine completes and
   whose doctor FAILs (no git identity) exits 3; a box whose step fails exits 1; a healthy box exits 0.
-- [ ] **Step 2: Red tests** (`install-bootstrap.test.ts`, with stub recorders for `sudo`, `apt-get`, `dnf`, `brew`,
+- [x] **Step 2: Red tests** (`install-bootstrap.test.ts`, with stub recorders for `sudo`, `apt-get`, `dnf`, `brew`,
   `loginctl`, the Claude installer, the Node dist, `ccrc install`, `ccrc setup` and `ccrc doctor`, and a local release
   directory served through `CCRC_RELEASE_BASE_URL`):
   - **One grant.** `sudo` is asked once. The package command lists exactly the missing packages, and linger runs in the same
@@ -110,7 +110,18 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   - **Hand-off and finish.** `ccrc install`, then `ccrc setup`, then `ccrc doctor`, in that order (recorder), for an install
     exit of 0 and of 3. An install exit of 1, and one of 2, run neither setup nor doctor, and the bootstrap exits 1 in
     both. The bootstrap's exit equals the doctor stub's.
-- [ ] **Step 3: Implement.** Keep the bash 3.2 subset (`bash32Violations` stays empty), and the EXIT trap that removes
+- [x] **Step 3: Implement.** Keep the bash 3.2 subset (`bash32Violations` stays empty), and the EXIT trap that removes
   staging after `ccrc install` returns.
 - [ ] **Step 4: Run** `install-bootstrap`, `install-sh`, the `ccrc-install-*` family and `ccrc-doctor-core` (when its
   healthy-box builder moved to a shared helper). Commit.
+
+## Deviations found
+
+- **D-9470** (`darwin-brew-outside-the-grant`) - The Interfaces section asks for the grant whenever a package is missing
+  and runs `brew install` inside the privileged block. On a Mac with Homebrew present, `brew install` needs no privilege
+  (brew refuses root), so that asked for a password nothing used, and stopped every unattended `--yes` run at exit 5
+  telling an administrator to run a command the script could run itself. On macOS the grant is asked only when Homebrew
+  is absent, for its installer; `brew install <missing>` runs after the grant has ended and Homebrew's environment is
+  exported, as the person, in modes `sudo` and `none`; in mode `root` the bootstrap stops with exit 5 and prints the
+  `brew install` line. The no-sudo stop on macOS fires only when Homebrew is absent. Linux is unchanged. Found by the
+  whole-branch review; the task note `docs/superpowers/programs/effortless-install/bootstrap-2.md` has the detail.
