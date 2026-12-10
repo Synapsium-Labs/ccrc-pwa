@@ -755,6 +755,30 @@ describe('the renewal act, live (Task 4)', () => {
     expect(sealed(f, g.id)).not.toContain('walk one');
   });
 
+  it('wave 358 (amendment 59256), the residual closed: a note written in a shadow walk\'s checkpointed is not sealed by a later live walk with no note', async () => {
+    const f = await atRest(false);
+    const g = f.gen();
+    // The lane is in shadow: a shadow walk reaches checkpointed (shadowState), no handover ask is sent, and the notes door, which
+    // reads the effective state, accepts a note.
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, false, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(state(f)).toEqual({ state: 'active', shadowState: 'checkpointed' });
+    expect(f.mails).toEqual([]);
+    writeNote(f, 'shadow walk');
+    // The lane goes live: the shadow walk's residue is cleared, and no renew call is claimed.
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', f.t.ports.clock.wall());
+    f.t.advance(PERIOD);
+    await f.cycle();
+    expect(state(f)).toEqual({ state: 'active', shadowState: null });
+    expect(f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER)).toEqual({ ok: true, episode: null });
+    holdOffOut(f);
+    // A live walk writes no note and leaves checkpointed at its deadline.
+    await enterCheckpointed(f);
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(1);
+    expect(sealed(f, g.id)).not.toContain('shadow walk');
+  });
+
   it('wave 358, the fallback: a walk whose entry into checkpointed was not stored (before migration 169) is sealed in wave 357\'s episode form', async () => {
     const f = await atRest();
     const g = f.gen();

@@ -10,14 +10,28 @@ shape of it, and closes review 5622's F2 and F3. The tasks were the brief's T1 t
 
 | Task | What changed | Where |
 |---|---|---|
-| T1 | Characterization first: the residual's two unpinned shapes, pinned at wave 357's answer through the lane and the acts, green on the old code and committed alone (be5fde85da). An unclaimed walk after an older claimed one (the episode is not null, but older than the note), and repeated unclaimed walks (walk 1 notes and claims nothing, walk 2 neither, walk 3 sealed walk 1's note). The no-episode shape was pinned already. | `continuity-renewal-acts.test.ts` |
+| T1 | Characterization first: the residual's two unpinned shapes, pinned at wave 357's answer through the lane and the acts, green on the old code and committed alone (be5fde85da). An unclaimed walk after an older claimed one (the episode is not null, but older than the note), and repeated unclaimed walks (walk 1 notes and claims nothing, walk 2 neither, walk 3 sealed walk 1's note). The no-episode shape was pinned already. The shadow-written note (the brief's amendment, mail 59256) arrived after T3 was committed; see the paragraph after this table. | `continuity-renewal-acts.test.ts` |
 | T2 | Migration **169** adds `continuity_generations.checkpointedAt`, nullable, no default: the wall time the generation last stepped into `checkpointed`. Its one writer is `stepGeneration`'s own UPDATE (`checkpointedAt = COALESCE(?, checkpointedAt)`, bound to `now` only on a step that enters `checkpointed`), so the entry is written with the state change, kept by every other step (a stay, `clearing`, a retry, the way back), and overwritten by the next walk's entry. The read is `checkpointedEntryOf`: `{ok: true, at: null}` when no entry is stored, and a failed read, never null, for a missing row, a value that is not an integer, or a failed statement. It is declared on the acts' own `Pick<CoordStore, …>` port and in the watcher's member list. | `schema.ts`, `continuityStore.ts`, `store.ts`, `ports.ts` |
 | T3 | The seal's window opens at the stored entry: a note is sealable only when written at or after it (`handoverInRenewal(handoverAt, {kind: 'entry', at})`). When the column is NULL (the walk entered `checkpointed` before migration 169), the seal reads the episode and keeps wave 357's form (`{kind: 'episode', earlier}`), so an in-flight walk is judged as before. The three residual cases flip from "seals the earlier note" to "seals none", in the commit with the code (ceaeeca6dd). The F2 case (a note of this walk is never dropped however late the deadline beat comes) stays green: the window has no end. | `renewalFeed.ts#handoverInRenewal`, `renewalActs.ts` (`sealWindow`, `seal`) |
 | T4 | Review 5622 F2: one case per `unread` arm. At the hold-off act, an unreadable store is logged as the read with its detail and counted failed, never "no longer live". At the renew answer's feed, it is logged as the read and counted failed, never folded into "moved on". | `continuity-renewal-acts.test.ts` |
 | T5 | Review 5622 F3: the seal answers `stored`, `window-unread` (with the read's detail) or `not-stored`. Both callers log a window read failure as itself: "the checkpoint was not sealed: its window could not be read (…)" at the step into `checkpointed` (counted failed), and "… not sealed before the renewal: …" in a renew (the renewal goes on, as before). A store case pins `renewEpisodeBefore`'s "does not read" branch. The store's section comment now names every read of `continuity_renew_calls` and the stored entry. | `renewalActs.ts`, `continuityStore.ts`, `continuity-checkpoint.test.ts` |
 | T6 | Every new guard has a mutant that goes red (section 3). The decider set's window case takes both forms, and two rows join the feed set (F25, F26). No ratchet row or exact pin count was raised. | `sim/renewalActSets.ts` |
 
-**The migration slot.** 169, measured at this branch's base (`origin/main` d1863592f4 printed 168). The slot is
+**The shadow-written note (amendment 59256).** A shadow walk reaches `checkpointed` in `shadowState`, no handover ask is
+sent, and the notes door, which reads the effective state, accepts a note. The lane then goes live, the shadow walk's
+residue is cleared with no renew call claimed, and a live walk writes no note and leaves `checkpointed` at its deadline.
+The amendment came after T1 to T3 were committed, so the old answer was measured on the T1 commit's own tree (be5fde85da,
+main's code plus T1) in a scratch worktree: the case, asserting that the live walk seals the shadow walk's note, passed
+there. On this branch the column closes it: the live walk's own step into `checkpointed` writes the entry, the note is
+older, and the seal takes none. The closed form is the case "wave 358 (amendment 59256), the residual closed" in its own
+commit (not T3's, which was already made), and it is red under T3a, the stored entry ignored, which is wave 357's seal.
+**Does a shadow step into `checkpointed` write the column?** Yes: `stepGeneration` writes it in either walk (its
+comment says so), pinned by the store case "a shadow walk's step into checkpointed writes it too" and its mutant T2e. It
+does not matter for this shape: a live walk that seals has written its own entry first, which is newer.
+
+**The migration slot.** 169, measured at this branch's base (`origin/main` d1863592f4 printed 168), and measured again
+after the amendment's note that 168 was the ledger's figure (a fresh `git fetch`: `origin/main` still d1863592f4, 168
+entries; the merge probe against it is clean). The slot is
 positional: a pull request that lands first with its own migration moves this one to the next free slot, with the count
 pins (`coord-db`, two places) and the three rewind chains (`limit-samples-store`, `overlord-autostart-store`,
 `overlord-consent-store`), which undo 169 first.
@@ -56,7 +70,7 @@ Each was applied to the source alone, the named test file run, and the file rest
 | T2f | a value that is not an integer read as no entry | `continuity-generations-store`: the failed-reads case |
 | T2g | a missing row read as no entry | `continuity-generations-store`: the failed-reads case |
 | T2h | a second writer (the hold-off's UPDATE sets the column) | `single-definition/writers-map`: the column's one-writer case |
-| T3a | the stored entry ignored, the episode form always | `continuity-renewal-acts`: the three residual cases |
+| T3a | the stored entry ignored, the episode form always | `continuity-renewal-acts`: the three residual cases and the shadow-written note's case |
 | T3b | no stored entry read as "any note" | `continuity-renewal-acts`: the fallback's window case (walk B) |
 | T3c | no stored entry read as "no note" | `continuity-renewal-acts`: both fallback cases |
 | T3d | the entry window takes any note | `continuity-renewal-acts`: the three residual cases |
