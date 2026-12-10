@@ -9423,6 +9423,10 @@ export interface LifecycleMeas {
   /** A rescue's organization near miss (#2909): the lowest score of a `same` candidate that lost to a lower-scored
    *  `other` landing, as digits. Null: none, a move that was not a rescue, an older ccd, or another act. */
   readonly orgnear: string | null;
+  /** A `reclaim` or `expire` row's temp root (temp-root cleanup spec 2026-12-02 §5.1): the `<inc>` of the root
+   *  `~/.cc-tmp/<id>+<inc>` the tail acted on, as `$REG/<id>.tmpinc` named it; `-` when the field named no root. Null: the
+   *  flat `~/.cc-tmp/<id>` of a row made before incarnations, an older ccd, or another act. `childTmpRootName` reads it. */
+  readonly tmpInc: string | null;
 }
 
 /** Derived from the interface, never restated beside it — `LIFECYCLE_ACT_MAP`'s
@@ -9445,13 +9449,7 @@ const LIFECYCLE_MEAS_KEY_MAP: Record<keyof LifecycleMeas, true> = {
   from: true, dropped: true, registered: true, state: true, bytes: true,
   resumed: true, tombstone: true, home: true, pool: true, reason: true,
   unremoved: true, childOf: true, wip: true, residueBytes: true, tmpRootKept: true, clipsKept: true, leaf: true,
-  childRun: true,
-  startpoint: true,
-  witness: true,
-  heldBy: true,
-  staleLock: true,
-  org: true,
-  orgnear: true,
+  childRun: true, startpoint: true, witness: true, heldBy: true, staleLock: true, org: true, orgnear: true, tmpInc: true,
 };
 /** The one list `server/test/ccd-lifecycle-contain.test.ts` checks ccd's
  *  emitted keys against — imported, not re-typed, so the two sides cannot
@@ -10532,7 +10530,7 @@ export const READER_MIN_COLS = 120;
  * (design 2026-09-20 §6, §8, §12; W2 plan Task 1).
  *
  * AT THE END OF THE FILE, deliberately, and not beside `BuildAgreement` where
- * the topic would put it: `README.md` cites this file BY LINE
+ * the topic would put it: the manual cites this file BY LINE
  * (`lcRefusalWord`'s purge refusals), and `session-hook.test.ts`'s citation
  * audit reds on any line inserted above them — measured, a ten-line insert
  * after `BuildAgreement` reds two of its cases. An append moves no cited line.
@@ -10675,7 +10673,7 @@ export function isStampRead(v: unknown): v is StampRead {
  *  ~10k-line file at runtime. Only the TYPE comes back here (D-3021: this file
  *  imports nothing at runtime); NODE_ROLES and isNodeRole are imported from
  *  node-role.ts itself. Eight lines, like the definition they replace, so line
- *  citations into this file (the README's, the compaction card's) still hold. */
+ *  citations into this file (the manual's, the compaction card's) still hold. */
 import type { NodeRole } from './node-role.js';
 export type { NodeRole } from './node-role.js';
 
@@ -10767,7 +10765,7 @@ export interface NodeReportWire {
   sweep?: string;
 }
 /** R37 (D-8386): the first word of the record `ccrc update`'s supervisor sweep leaves in `update.json`'s `sweep` key
- *  (wave 17, D-5314, D-5315, D-5329; README "One update at a time"): `ok`, `down: <n>: <ids>`, `refused: <why>`,
+ *  (wave 17, D-5314, D-5315, D-5329; the manual "One update at a time"): `ok`, `down: <n>: <ids>`, `refused: <why>`,
  *  `unverified: relist`, `died: sweep` or the watchdog's `died: abandoned`. Spelled once, as a map, so a head added to
  *  the union with no key fails loudly. */
 export type UpdateSweepHead = 'ok' | 'down' | 'refused' | 'unverified' | 'died';
@@ -11158,7 +11156,7 @@ export interface AckAnswer { ok: true; node: NodeWire }
  *  `mail-routes.test.ts`'s kebab-token scanner checks together and never
  *  merges into a sibling, on the standing rule `SET_ACCOUNT_POOLS_REFUSE_CODES`
  *  states (far above — this block sits at the END of the file with the rest
- *  of the update control plane's L0, so no line README cites by number moves;
+ *  of the update control plane's L0, so no line the manual cites by number moves;
  *  D-3188, D-3192): the update control plane's `CoordStore` writers
  *  (`server/src/coord/store.ts`) refuse synchronously to an in-process caller
  *  — the catalogue poller, the inventory sweep, a route — and nothing is
@@ -11421,7 +11419,7 @@ export function inFlightReport(text: string): InFlightReport | null {
 /* ---------------------------------------------------------------------------
  * THE DISPATCHER'S VOCABULARY AND ORDER (design 2026-09-20 §9/§10; programme
  * wave 5, Task 4). Still inside the end-of-file update block (D-3188, ruling
- * R13): appended, so no line README or the session-hook audit cites moves.
+ * R13): appended, so no line the manual or the session-hook audit cites moves.
  * `server/src/update/dispatch.ts` (L1) decides with these; the update routes
  * answer with the words; the PWA's move planner sorts with the comparator —
  * one spelling of each, which `single-definition.test.ts` holds.
@@ -11531,14 +11529,14 @@ export function settledDoneDetail(tag: string): string {
  *  subject begins with the same characters and means the opposite. ONE spelling: the stall watch
  *  (`server/src/coord/stall.ts`) reads it to hand the ball to the coordinator, and the reviewer skill quotes it
  *  (`stall-vocabulary.test.ts` pins the two together). It is appended at the end of this file, not beside
- *  `WAVE_DONE_SUBJECT`, because an insertion there would move README's citation anchors into this file. */
+ *  `WAVE_DONE_SUBJECT`, because an insertion there would move the manual's citation anchors into this file. */
 export const REVIEW_DONE_SUBJECT = 'review-done';
 
 /**
  * The archive door's refusal codes (workspace lifecycle spec §5.2): every `error` word `POST
  * /api/sessions/:id/archive` refuses with, declared ONCE. The server sends them and the PWA branches on them and says
  * each in words; neither spells one as a bare literal (`single-definition.test.ts`). Appended at the end of this file,
- * like `REVIEW_DONE_SUBJECT` above, so no line README or a contract cites moves.
+ * like `REVIEW_DONE_SUBJECT` above, so no line the manual or a contract cites moves.
  *
  *   - `runOpen` — a non-terminal run names this session as its WORKER. `{force:true}` proceeds; the 409 names the runs.
  *   - `sessionBusy` — a turn MEASURED in progress: the server's fail-closed read (`stopVerdict`) or the frame's row
@@ -11699,12 +11697,12 @@ export function archivedFoldSince(s: Pick<FleetSession, 'bucket' | 'bucketSince'
  *  name it. `watch.ts` ENFORCES it, and `stall.ts` (L1) estimates a replayed row's first delivery from it,
  *  `deliveredAt - replayCount * MAIL_REPLAY_MS` (`replayed-deaf-from-first-delivery-estimate` (D-3803)), where a second
  *  `600_000` would be a second copy of a policy number. What it MEANS lives in `watch.ts`'s docstring in that file's constants block.
- *  It was APPENDED where this file then ended, not beside `MAIL_MAX_ATTEMPTS`: README and the compaction card cite this
+ *  It was APPENDED where this file then ended, not beside `MAIL_MAX_ATTEMPTS`: the manual and the compaction card cite this
  *  file by line, and an insertion above those lines moves every anchor under it. Later blocks follow it. */
 export const MAIL_REPLAY_MS = 600_000;
 
 // ── Stall watch settings (design 2026-10-05, §5, §5.1, §12) ────────────────────────────────────────────────────────
-// The whole block was APPENDED below `MAIL_REPLAY_MS` (later blocks follow it), for that constant's own reason: README
+// The whole block was APPENDED below `MAIL_REPLAY_MS` (later blocks follow it), for that constant's own reason: the manual
 // and the compaction card cite this file by line, and an insertion above them moves every anchor under it. Every string
 // the Settings page's Stall watch section shows is one of the constants below, and no other file spells one. A
 // `{name}` slot is filled by the PWA's one helper, `fillStallText`. No text spells a registry marker name, a rung
@@ -11950,7 +11948,7 @@ export const STALL_SECTION_TEXT = {
 } as const;
 
 /* ── child-workspace reclamation: the reclaim server half (wave 8, spec §5.5, §5.9) ──────────────────────────────
- * APPENDED at the foot, never inserted above: README and the frozen spec and plan corpus cite this file by line, so
+ * APPENDED at the foot, never inserted above: the manual and the frozen spec and plan corpus cite this file by line, so
  * every declaration below sits under every anchor they hold. The two edits above (`ChildReclaimAttention`'s doc line
  * pair and its last arm's line) are rewritten in place, line for line. */
 
@@ -12027,7 +12025,7 @@ export function leafKeptWord(v: unknown): LeafKeptWord {
 }
 
 /* ── child-workspace reclamation: the temp-root collector's server lane (wave 9, spec §5.9, §5.10) ───────────────
- * APPENDED at the foot for wave 8's reason above: README and the frozen spec and plan corpus cite this file by line.
+ * APPENDED at the foot for wave 8's reason above: the manual and the frozen spec and plan corpus cite this file by line.
  * The three edits above (`ChildReclaimAttention`'s doc line pair, its `runId` sentence and its last arm's line) are
  * rewritten in place, line for line. */
 
@@ -12046,7 +12044,7 @@ export const REGISTRY_ID_MAX_CHARS = 255;
  *  - The leading `.` keeps `.`, `..` and a hidden name out, as ccd's own `_ws_tmproot_id_ok` does.
  *  - It is the rule for an id the server composes into an id-taking argv, whether the id came from a request, a
  *    stored run row, a registry file name or an executor's job.
- *  - It sits at this foot, beside the collector's names, and not after `isSessionIdShape`: README cites this file by
+ *  - It sits at this foot, beside the collector's names, and not after `isSessionIdShape`: the manual cites this file by
  *    line, and an insertion there would move every anchor it names.
  *  - A non-string is not an id. The length is asked first, so a long string never reaches the shape's regex. */
 export function isRegistryId(id: unknown): id is string {
@@ -12130,7 +12128,7 @@ export type CollectBoxLine = keyof typeof COLLECT_BOX_LABELS;
 export const COLLECT_BOX_LINES: readonly CollectBoxLine[] = Object.keys(COLLECT_BOX_LABELS) as CollectBoxLine[];
 
 /* ── child-workspace reclamation wave 10: the collector switch in Settings (path-identity spec 2026-10-12 §5) ──────
- * APPENDED at the foot for wave 8's and wave 9's reason above: README and the frozen spec and plan corpus cite this
+ * APPENDED at the foot for wave 8's and wave 9's reason above: the manual and the frozen spec and plan corpus cite this
  * file by line, and an insertion above them moves every anchor under it. Declarations only; the block imports
  * nothing. No code line here spells the fleet box's legacy switch file: its one spelling is L1's. */
 
@@ -12443,7 +12441,7 @@ export function backgroundOnlyRefusal(body: unknown): { count: number | null; ki
 }
 
 // ── The server's capability words (D-5232's mechanism; plan 2026-10-16, Task 9b; spec §6.1) ─────────────────────
-// APPENDED at the very end, because README and the specs cite this file by line.
+// APPENDED at the very end, because the manual and the specs cite this file by line.
 //
 // A fleet-side change that alters what an EXISTING hookstate field means is safe only behind the server half that
 // reads the new meaning (D-5232's carry, D-5239's compaction skip). No rollout form holds that order for every mover
@@ -12691,7 +12689,7 @@ export function isAskReleaseReason(v: unknown): v is AskReleaseReason {
 }
 
 // ── Interrupt sources (D-5237's first half; plan 2026-10-16, Task 7; spec §5.5) ────────────────────────────────────
-// APPENDED at the very end, for the reason the block above gives (README and the specs cite this file by line).
+// APPENDED at the very end, for the reason the block above gives (the manual and the specs cite this file by line).
 //
 // Every Escape (or Ctrl-C) the console sends is recorded as a `NotifyEvent` of kind `interrupt`, recorded and never
 // pushed, whose body is `source=<InterruptSource> outcome=<InterruptOutcome>` (`interruptEventBody`, the one writer;
@@ -12750,7 +12748,7 @@ export function parseInterruptEventBody(body: string): { source: InterruptSource
  *   - `hibernated` (D-5242) — the row is asleep (`ccd hibernate`'s `.hibernated` stands): there is no running session to
  *     move, and no consent covers it. Answered before any turn read, and ccd's own `ccd: hibernated:` maps to it too.
  *
- * Appended at the end of this file, like `ARCHIVE_REFUSALS`, so no line README or a contract cites moves.
+ * Appended at the end of this file, like `ARCHIVE_REFUSALS`, so no line the manual or a contract cites moves.
  */
 export const SWAP_REFUSALS = {
   sessionBusy: ARCHIVE_REFUSALS.sessionBusy,
@@ -14070,7 +14068,7 @@ export function isPoolsEnforcement(v: unknown): v is PoolsEnforcement {
  *  `_ws_collect_finish`'s line (the slot's leaf proven gone after this collection removed it), `absent` on the
  *  witness-only arm's (no leaf stood at the witness's path). Spelled ONCE, as a total table's keys. Not the audit
  *  document's `collect.leaf` (`present`/`absent`), which is another wire. APPENDED at the foot, never inserted above:
- *  README and the frozen spec and plan corpus cite this file by line. */
+ *  the manual and the frozen spec and plan corpus cite this file by line. */
 export type CollectLeafEndWord = 'removed' | 'absent';
 const COLLECT_LEAF_END_TABLE: Readonly<Record<CollectLeafEndWord, true>> = { removed: true, absent: true };
 export const COLLECT_LEAF_END_WORDS: readonly CollectLeafEndWord[] = Object.keys(COLLECT_LEAF_END_TABLE) as CollectLeafEndWord[];
@@ -14079,7 +14077,7 @@ export function isCollectLeafEndWord(v: unknown): v is CollectLeafEndWord {
 }
 
 // ── Accounts: the deny guard on every fleet session (D-6202; accounts plan Task A9, spec §3.1) ─────────────────────
-// APPENDED at the foot, never inserted above: README and the frozen spec and plan corpus cite this file by line.
+// APPENDED at the foot, never inserted above: the manual and the frozen spec and plan corpus cite this file by line.
 
 /** The `ccrc account` subs that only read: no deny rule names them and the hook never refuses them. `roster` is what
  *  `_account_still_rostered`'s refusal of a swap tells its reader to run (the operator's Q8 ruling of 2026-10-19). */
@@ -14149,7 +14147,7 @@ export const ACCOUNT_DENY_RULES: readonly string[] = [
 ];
 
 /** `FleetHealth`'s disk block (D-6615), declared HERE at the foot as an interface merge, with its type import beside it,
- *  so no line above moves and every line citation into this file (the README's, the specs', the compaction card's)
+ *  so no line above moves and every line citation into this file (the manual's, the specs', the compaction card's)
  *  still holds. TypeScript merges it into `FleetHealth` above: it is one member of that interface. */
 import type { DiskHealth } from './disk.js';
 export interface FleetHealth {
@@ -14373,7 +14371,7 @@ export interface FleetHealth {
 }
 
 // ── Accounts: Check and the kill switch (accounts plan Task A14, D-7732; spec §10, §13.1) ──────────────────────────
-// APPENDED at the foot, never inserted above: README and the frozen spec and plan corpus cite this file by line.
+// APPENDED at the foot, never inserted above: the manual and the frozen spec and plan corpus cite this file by line.
 
 /** The words the lane routes (`server/src/accounts/routes.ts`) answer of their own, each with its one status in
  *  `REFUSAL_STATUS` (D-7732). The verb's own `not-ready` rides the existing `not-ready` word with its `reason`, and an
@@ -14402,7 +14400,7 @@ export interface AccountSwitchAnswer {
 }
 
 // ── Accounts: the write routes (accounts plan Task A17, D-7738, D-7739; spec §3.2, §3.3, §11, §13.1) ────────────────
-// APPENDED at the foot, never inserted above: README and the frozen spec and plan corpus cite this file by line.
+// APPENDED at the foot, never inserted above: the manual and the frozen spec and plan corpus cite this file by line.
 
 /** The words the write routes (`server/src/accounts/routes.ts`) answer of their own, each with its one status in
  *  `REFUSAL_STATUS` (D-7739). The verb's own codes that the first wave's screens word cross as these words, never as the
@@ -14529,7 +14527,7 @@ export interface AccountRemoveCheckAnswer {
 export interface AccountRevokeAckBody { laneId: string; kind: AtProviderKind }
 
 // ── Accounts: the sign-in routes (accounts plan Task A21, D-7792, D-7793; spec §3.7, §3.8, §6.2, §9, §13.1) ──────────
-// APPENDED at the foot, never inserted above: README and the frozen spec and plan corpus cite this file by line.
+// APPENDED at the foot, never inserted above: the manual and the frozen spec and plan corpus cite this file by line.
 
 /** The cap word the sign-in routes gate on (N4; D-7750 (10), D-7793 (1)): `account-auth-v1`, which A20's `ccd caps`
  *  advertises. Held out of {@link ACCOUNT_CAPS} until the screen that runs a sign-in shipped; A22's sheet runs Mint and

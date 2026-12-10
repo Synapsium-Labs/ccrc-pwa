@@ -23,7 +23,7 @@ import {
 import {
   ADOPTED_FINGERPRINT, adoptIssueBindingInTx, bindingsOf, ensureUpkeepEpicInTx, inboundByIdentifier, inboundTicketInTx, moveTicketToProgrammeInTx,
   placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, upkeepEpicOf, upkeepPlanOf, upkeepTicketByIdentifier,
-  boundLinearIdsOf, upkeepProjectsOf, ticketOfRun, dropPutBack, retireBindingInTx, MIGRATION_PLAN_BY,
+  boundLinearIdsOf, upkeepProjectsOf, ticketOfRun, dropPutBack, retireBindingInTx, MIGRATION_PLAN_BY, finishedLeftIdsOf, settleFinishedLeft,
 } from '../src/coord/planStore.js';
 import { LINEAR_SYNC_PROGRAMME, PLAN_BOUNDS, UPKEEP_EPIC_KEY, UPKEEP_EPIC_TITLE } from '../../shared/plan.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -359,7 +359,7 @@ describe('the handle ring', () => {
 
 describe('the hierarchy settings', () => {
   it('a project with no row reads the defaults; ownsTeam on project-b clears it on project-a with the same key', () => {
-    expect(hierarchySettingsOf(db, 'project-a')).toEqual({ initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'default' });
+    expect(hierarchySettingsOf(db, 'project-a')).toEqual({ initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'default', ticketDone: 'close' });
     db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'KEY'), ('project-b', 'KEY'), ('project-c', 'OTHER')").run();
     setHierarchySettings(db, 'project-a', { initiatives: 'off', linearOwner: 'coord-a', ownsTeam: true }, 'op', 1);
     setHierarchySettings(db, 'project-c', { initiatives: 'on', linearOwner: null, ownsTeam: true }, 'op', 2);
@@ -405,6 +405,19 @@ describe('the automatic-ticket setting (D-9205)', () => {
     db.prepare("UPDATE project_linking SET autoTickets = 'weird' WHERE project = 'project-a'").run();
     expect(hierarchySettingsOf(db, 'project-a').autoTickets).toBe('default');
     expect(hierarchyProjectsOf(db).find((r) => r.project === 'project-a')?.autoTickets).toBe('default');
+  });
+  it("D-9537: the project's done-ticket word: stored when present, kept when omitted, close stores NULL, unknown words read close", () => {
+    expect(hierarchySettingsOf(db, 'project-a').ticketDone).toBe('close');
+    setHierarchySettings(db, 'project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, ticketDone: 'leave' }, 'op', 1);
+    expect(hierarchySettingsOf(db, 'project-a').ticketDone).toBe('leave');
+    setHierarchySettings(db, 'project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false, autoTickets: 'off' }, 'op', 2);
+    expect(hierarchySettingsOf(db, 'project-a')).toMatchObject({ initiatives: 'off', autoTickets: 'off', ticketDone: 'leave' });
+    expect(hierarchyProjectsOf(db).find((r) => r.project === 'project-a')?.ticketDone).toBe('leave');
+    setHierarchySettings(db, 'project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false, ticketDone: 'close' }, 'op', 3);
+    expect(db.prepare("SELECT ticketDone FROM project_linking WHERE project = 'project-a'").get()).toEqual({ ticketDone: null });
+    db.prepare("UPDATE project_linking SET ticketDone = 'weird' WHERE project = 'project-a'").run();
+    expect(hierarchySettingsOf(db, 'project-a').ticketDone).toBe('close');
+    expect(hierarchyProjectsOf(db).find((r) => r.project === 'project-a')?.ticketDone).toBe('close');
   });
 });
 
@@ -771,6 +784,27 @@ describe('the Upkeep epic (D-8183)', () => {
     const mine = planOf(db, 'prog-a').epics[0]!.tickets.find((x) => x.key === 'inbound-aaa-13')!;
     expect(mine).toMatchObject({ source: 'inbound', title: 'Second', body: '', kind: 'task', project: 'project-a' });
     expect(bindingsOf(db, 'prog-a').find((b) => b.localKind === 'ticket' && b.localId === mine.id)).toMatchObject({ linearId: 'L13', fingerprint: ADOPTED_FINGERPRINT, identifier: 'AAA-13' });
+  });
+  it("D-9537: finishedLeftIdsOf answers only applied, unreverted, unsettled stateLeft rows of the workspace; settleFinishedLeft lifts one", () => {
+    const mig = db.prepare('INSERT INTO linear_migrations (workspaceId, teamKey, state, createdAt, updatedAt) VALUES (?, ?, ?, 1, 1)');
+    const a = Number(mig.run('ws-a', 'AAA', 'applied').lastInsertRowid);
+    const b = Number(mig.run('ws-b', 'BBB', 'applied').lastInsertRowid);
+    const mv = db.prepare("INSERT INTO linear_migration_moves (migrationId, subject, kind, linearId, after, appliedAt, revertedAt) VALUES (?, ?, 'issue', ?, ?, ?, ?)");
+    const left = JSON.stringify({ close: 'finished', stateLeft: true });
+    mv.run(a, 's-left', 'lin-left', left, 5, null);
+    mv.run(a, 's-left-2', 'lin-left-2', left, 5, null);
+    mv.run(a, 's-close', 'lin-close', JSON.stringify({ close: 'finished' }), 5, null);   // the default word: state sent, never held
+    mv.run(a, 's-reverted', 'lin-reverted', left, 5, 9);
+    mv.run(a, 's-unapplied', 'lin-unapplied', left, null, null);
+    mv.run(b, 's-other', 'lin-other', left, 5, null);                                     // another workspace's
+    expect(finishedLeftIdsOf(db, 'ws-a')).toEqual(['lin-left', 'lin-left-2']);
+    expect(finishedLeftIdsOf(db, 'ws-b')).toEqual(['lin-other']);
+    settleFinishedLeft(db, 'ws-b', ['lin-left'], 20);                                    // another workspace's settle lifts nothing here
+    expect(finishedLeftIdsOf(db, 'ws-a')).toEqual(['lin-left', 'lin-left-2']);
+    settleFinishedLeft(db, 'ws-a', ['lin-left'], 20);
+    expect(finishedLeftIdsOf(db, 'ws-a')).toEqual(['lin-left-2']);
+    expect(JSON.parse((db.prepare("SELECT after FROM linear_migration_moves WHERE subject = 's-left'").get() as { after: string }).after))
+      .toEqual({ close: 'finished', stateLeft: true, stateSettledAt: 20 });
   });
   it('boundLinearIdsOf lists the workspace\'s bound Linear ids, and upkeepProjectsOf the projects with an Upkeep epic', () => {
     declare('prog-a');

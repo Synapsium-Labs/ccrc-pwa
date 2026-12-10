@@ -44,7 +44,7 @@ import {
 } from '../../shared/docs';
 import { EMPTY_DOCS_SETTINGS } from '../../shared/docsTracker';
 import { DOCS_HEAD_TEXT } from '../src/docs/docsText';
-import { READER_E17_MERMAID, docsDrawFor } from '../src/docs/reader/policy';
+import { READER_E17_MERMAID, docsDrawFor, readerWatchdogMs } from '../src/docs/reader/policy';
 import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';
 import { LAB_BATTERY_CHANNELS } from '../../shared/readerLab';
 import { LAB_BATTERY_CHANNELS_JS, LAB_BATTERY_PRELUDE_JS } from '../src/readerLab/battery';
@@ -53,6 +53,7 @@ import { READER_IMAGE_BUDGET_BYTES, READER_STORE_PREFIX } from '../src/lib/reade
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { openApp, serveDist, sharedDist, type DistServer, type OpenedApp } from './app';
 import { onePixelPng, resolveChrome, startOrigins, type OriginAnswer, type OriginRoute, type Origins } from './harness';
+import { READER_BEAT_MS, readerAttemptVerdict, type ReaderAttempt, type ReaderAttemptClock } from './reader-attempts';
 
 // ---- fixture documents (project `demo`, section `specs`) ------------------------------------------------------------
 
@@ -547,6 +548,194 @@ interface SessionOptions {
   readonly serviceWorkers?: 'allow';
   /** `docs`: the leaf loads first in a fresh tab, a Docs tab. Absent, it loads inside the console (`AppView.tab`). */
   readonly tab?: 'docs';
+  /** Install `FRAME_CLOCK` in every child frame: a case that must say where a slow start went. */
+  readonly frameClock?: true;
+}
+
+/** The reader frame's own clock (wave 123), each line logged to the console with its wall-clock time, so a frame the watchdog
+ *  removed still leaves them in the session's `logs`. In the reader's srcdoc document: its start, DOMContentLoaded, `load`,
+ *  a beat every `READER_BEAT_MS` from its load to its ready, the hello that hands it its port, its font wait, its `ready` post,
+ *  its script errors, and each main-thread task of over half a second (logged at its start).
+ *  In the console's page: the reader iframe's insertion (the library starts its watchdog right after it, D-9511) and its
+ *  removal (a `timeout` fallback's is the watchdog firing), each read where the library calls `append` and `remove`, the
+ *  iframe's `load` (where the library hands the frame its port), and the frame's `ready` as the page's end of the port receives it. */
+const FRAME_CLOCK = `(() => {
+  const at = (t) => Math.round(performance.timeOrigin + t);
+  const say = (what, t) => console.log('ccrc-frame-clock ' + what + ' at ' + at(t));
+  const reader = (n) => n instanceof HTMLIFrameElement && n.hasAttribute('srcdoc') && n.closest('.docs-reader') !== null;
+  if (window.top === window) {
+    const append = Element.prototype.append;
+    Element.prototype.append = function (...nodes) {
+      const r = append.apply(this, nodes);
+      if (nodes.some(reader)) say('inserted', performance.now());
+      return r;
+    };
+    const remove = Element.prototype.remove;
+    Element.prototype.remove = function () {
+      if (reader(this)) say('removed', performance.now());
+      return remove.call(this);
+    };
+    document.addEventListener('load', (e) => { if (reader(e.target)) say('page load event', performance.now()); }, true);
+    // The page's end of the port: the frame's ready as the page receives it, on the page's own clock (the library takes it in the
+    // handler it sets here). Every other port's handler runs unchanged.
+    const onmessage = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage');
+    Object.defineProperty(MessagePort.prototype, 'onmessage', {
+      configurable: true, enumerable: onmessage.enumerable, get: onmessage.get,
+      set(fn) {
+        onmessage.set.call(this, typeof fn !== 'function' ? fn : function (e) {
+          if (e.data !== null && typeof e.data === 'object' && e.data.t === 'ready') say('ready received', performance.now());
+          return fn.call(this, e);
+        });
+      },
+    });
+    try {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) if (e.duration > 500) say('page task of ' + Math.round(e.duration) + ' ms', e.startTime);
+      }).observe({ type: 'longtask', buffered: true });
+    } catch {}
+    return;
+  }
+  if (location.href !== 'about:srcdoc') return;
+  say('start', performance.now());
+  document.addEventListener('DOMContentLoaded', () => say('dcl', performance.now()));
+  // From its load to its ready, a beat every READER_BEAT_MS while the frame's main thread is free: a frame removed in the middle
+  // of a task never reports that task, so the beats that stopped are what show it busy.
+  let beat = null;
+  window.addEventListener('load', () => {
+    say('load', performance.now());
+    beat = setInterval(() => say('beat', performance.now()), ${READER_BEAT_MS});
+  });
+  // Only a hello the frame accepts: from its parent, exactly {t:'hello', v:<an integer of at least 1>}, with one port.
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window.parent || e.ports.length !== 1 || d === null || typeof d !== 'object') return;
+    const keys = Object.keys(d).sort();
+    if (keys.length === 2 && keys[0] === 't' && keys[1] === 'v' && d.t === 'hello' && Number.isInteger(d.v) && d.v >= 1) say('hello', performance.now());
+  }, true);
+  // The library's font wait (pinax-lib 1.2.0): after its enhance, the bootstrap asks for the reader's four faces, two of them
+  // italic, in one run of asks, and waits for them, at most 1.5 s, before it settles. The enhance step asks for two faces of its
+  // own earlier (its relayout, no italic face), so the first ask is not where the wait starts (review 5626, F1). Logged: the first
+  // ask by any caller; the bootstrap's, the run of asks that names an italic face; and when every face of that run has settled.
+  const fontLoad = FontFaceSet.prototype.load;
+  const later = queueMicrotask;
+  const allSettled = Promise.allSettled.bind(Promise);
+  let first = true;
+  let run = null;
+  let boot = false;
+  FontFaceSet.prototype.load = function (...args) {
+    const now = performance.now();
+    if (first) say('fonts asked', now);
+    first = false;
+    const p = fontLoad.apply(this, args);
+    if (!boot) {
+      if (run === null) {
+        const r = { at: now, italic: false, asks: [] };
+        run = r;
+        // The run ends where the asking code yields: every ask before that is the same run.
+        later(() => {
+          run = null;
+          if (boot || !r.italic) return;
+          boot = true;
+          say('boot fonts asked', r.at);
+          allSettled(r.asks).then(() => say('boot fonts settled', performance.now()));
+        });
+      }
+      run.asks.push(p);
+      if (/\\bitalic\\b/.test(String(args[0]))) run.italic = true;
+    }
+    return p;
+  };
+  const why = (x) => String(x).replace(/\\s+/g, ' ').slice(0, 160);
+  window.addEventListener('error', (e) => say('script error ' + why(e.message), performance.now()));
+  window.addEventListener('unhandledrejection', (e) => say('script error (a rejection) ' + why(e.reason), performance.now()));
+  const post = MessagePort.prototype.postMessage;
+  MessagePort.prototype.postMessage = function (m, ...rest) {
+    if (m !== null && typeof m === 'object' && m.t === 'ready') {
+      say('ready posted', performance.now());
+      if (beat !== null) clearInterval(beat);
+      beat = null;
+    }
+    return post.call(this, m, ...rest);
+  };
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if (e.duration > 500) say('task of ' + Math.round(e.duration) + ' ms', e.startTime);
+    }).observe({ type: 'longtask', buffered: true });
+  } catch {}
+})()`;
+
+/** The frame clock's lines in `logs`, each as milliseconds after the reader iframe's last insertion. */
+function frameClockLines(logs: readonly string[]): { readonly what: string; readonly at: number }[] {
+  const lines = logs.flatMap((l) => {
+    const m = /ccrc-frame-clock (.+) at (\d+)$/.exec(l);
+    return m === null ? [] : [{ what: m[1]!, at: Number(m[2]) }];
+  });
+  const from = lines.filter((l) => l.what === 'inserted').at(-1)?.at ?? Number.NaN;
+  return lines.map((l) => ({ what: l.what, at: l.at - from }));
+}
+
+/** The frame clock's lines as one text, for a red; a run of beats is one entry. */
+const frameClockText = (logs: readonly string[]): string => {
+  const lines = frameClockLines(logs);
+  if (lines.length === 0) return 'none';
+  if (lines.some((l) => Number.isNaN(l.at))) return `no insertion seen, and ${lines.length} other lines`;
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const l = lines[i]!;
+    if (l.what !== 'beat') { out.push(`${l.what} at ${l.at} ms`); continue; }
+    let j = i;
+    while (lines[j + 1]?.what === 'beat') j += 1;
+    out.push(j === i ? `a beat at ${l.at} ms` : `${j - i + 1} beats from ${l.at} to ${lines[j]!.at} ms`);
+    i = j;
+  }
+  return out.join(', ');
+};
+
+/** No console line for this long: the frame's lines are in. They come from the frame's own process and can land after the page's
+ *  fallback note, which `settle` reads, so a ready the frame posted could otherwise read as never posted. */
+const CONSOLE_QUIET_MS = 500;
+/** The longest the case waits for that quiet. */
+const CONSOLE_QUIET_MAX_MS = 5_000;
+
+/** Waits until no line has landed in `logs` for `CONSOLE_QUIET_MS`, at most `CONSOLE_QUIET_MAX_MS`; answers how many landed meanwhile. */
+async function consoleQuiet(logs: readonly string[]): Promise<number> {
+  const from = logs.length;
+  let n = from;
+  let quietSince = Date.now();
+  const end = quietSince + CONSOLE_QUIET_MAX_MS;
+  while (Date.now() < end && Date.now() - quietSince < CONSOLE_QUIET_MS) {
+    await new Promise((r) => { setTimeout(r, 25); });
+    if (logs.length !== n) {
+      n = logs.length;
+      quietSince = Date.now();
+    }
+  }
+  return logs.length - from;
+}
+
+/** How far before the insertion a line may read and still be this insertion's: the page and the frame each anchor their own
+ *  clock (`performance.timeOrigin`), so the frame's lines can read a few ms off the page's. The frame's start comes about 0.7 s
+ *  after the insertion (measured, 2026-12-09), and each attempt is its own session with one insertion. */
+const FRAME_CLOCK_SKEW_MS = 50;
+
+/** The worst case's attempt clock (`reader-attempts.ts`), from its session's `logs`: the last insertion's, and that frame's. */
+function attemptClock(logs: readonly string[], watchdogMs: number): ReaderAttemptClock | null {
+  const lines = frameClockLines(logs).filter((l) => l.at >= -FRAME_CLOCK_SKEW_MS);
+  if (!lines.some((l) => l.what === 'inserted')) return null;
+  const first = (what: string): number | null => lines.find((l) => l.what === what)?.at ?? null;
+  const removedAt = first('removed');
+  return {
+    watchdogMs, removedAt, frameStartAt: first('start'), frameLoadAt: first('load'),
+    beats: lines.filter((l) => l.what === 'beat' && (removedAt === null || l.at < removedAt)).map((l) => l.at),
+    pageLoadAt: first('page load event'), helloAt: first('hello'), fontsAskedAt: first('fonts asked'),
+    bootFontsAskedAt: first('boot fonts asked'), bootFontsSettledAt: first('boot fonts settled'),
+    readyPostedAt: first('ready posted'), hostReadyAt: first('ready received'),
+    taskEnds: lines.flatMap((l) => {
+      const t = /^task of (\d+) ms$/.exec(l.what);
+      return t === null ? [] : [l.at + Number(t[1])];
+    }),
+    frameErrors: lines.flatMap((l) => (l.what.startsWith('script error') ? [l.what] : [])),
+  };
 }
 
 interface Session {
@@ -579,6 +768,7 @@ async function openSession(opts: SessionOptions = {}, using: Browser = browser):
   }
   await ctx.addCookies([{ ...COOKIE, url: server.origin }]);
   await ctx.addInitScript(hookScript(opts.hook ?? {}));
+  if (opts.frameClock === true) await ctx.addInitScript(FRAME_CLOCK);
   const apiHits: ApiHit[] = [];
   const logs: string[] = [];
   const responses: string[] = [];
@@ -656,6 +846,31 @@ async function settle(page: Page, ms = 90_000, want: Outcome | null = null): Pro
     return 'timeout';
   }
 }
+
+/** Records each change of the reader's outcome in the page, with its time: `none`, `formatting` (a frame, the "formatting" line
+ *  still up), `ready` (as `settle` reads it) and `fallback`. For a red that must say what the wait saw on its way (wave 123). */
+async function watchOutcomes(page: Page): Promise<void> {
+  await page.evaluate((note) => {
+    const w = window as unknown as { __outcomes: string[]; __outcomeNow: () => string };
+    w.__outcomeNow = () => ([...document.querySelectorAll('.doc-plain-note')].some((n) => n.textContent === note) ? 'fallback'
+      : document.querySelector('.docs-reader iframe') === null ? 'none'
+        : document.querySelector('.doc-formatting') === null ? 'ready' : 'formatting');
+    w.__outcomes = [];
+    let last = '';
+    const look = (): void => {
+      const now = w.__outcomeNow();
+      if (now === last) return;
+      last = now;
+      w.__outcomes.push(`${now} at ${Math.round(performance.now())} ms`);
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, READER_FALLBACK_NOTE);
+}
+const outcomesSeen = async (page: Page): Promise<string> =>
+  (await page.evaluate(() => (window as unknown as { __outcomes?: string[] }).__outcomes ?? ['not watched'])).join(', ');
+const outcomeNow = (page: Page): Promise<string> =>
+  page.evaluate(() => (window as unknown as { __outcomeNow?: () => string }).__outcomeNow?.() ?? 'not watched');
 
 async function readerFrame(page: Page): Promise<Frame> {
   const h = await page.locator('.docs-reader iframe').elementHandle({ timeout: 30_000 });
@@ -1613,10 +1828,38 @@ describe('W8a reader frame in Chrome', () => {
     expect(images.length).toBe(DOCS_MAX_IMAGES_PER_PAGE);
     expect(images.reduce((n, [, b]) => n + sizeOf(b), 0), '30 images totalling the budget').toBe(READER_IMAGE_BUDGET_BYTES);
     expect(sniffRaster('png', images[0]?.[1] as Uint8Array)).toBe('match');
-    const t0 = Date.now();
-    const { s, outcome } = await open('worst.md', { skin });
-    const wall = Date.now() - t0;
-    expect(outcome, 'ready inside the watchdog, not the fallback').toBe('ready');
+    // Up to three fresh mounts (D-9511, wave 123): the first `ready` passes, and every assertion below reads that attempt. Another
+    // mount is tried only when the watchdog removed a frame whose start, by its own clock, had not finished (`readerAttemptVerdict`);
+    // any other end is red at once. Measured on a shared box on 2026-12-09: one main-thread task in the frame ran 4.9 to 9.3 s, so
+    // there a loaded box can push the largest document the gate admits past the watchdog's 10 s (13 s since D-9512 added the
+    // frame's boot allowance). The bound is the product's, and this case does not move it. The library starts its watchdog right
+    // after it inserts the iframe, so the frame's clock is read from that insertion.
+    const tried: ReaderAttempt[] = [];
+    const clocks: string[] = [];
+    /** Each earlier attempt's reason for a repeat, for the figures line (call 4583): an intermittent repeat stays visible in CI's logs. */
+    const earlier: string[] = [];
+    let s: Session | null = null;
+    let wall = 0;
+    while (s === null) {
+      const t0 = Date.now();
+      const at = await open('worst.md', { skin, frameClock: true });
+      wall = Date.now() - t0;
+      const late = at.outcome === 'ready' ? 0 : await consoleQuiet(at.s.logs);
+      tried.push({ outcome: at.outcome, reasons: fellBackFor(at.s.logs), clock: attemptClock(at.s.logs, readerWatchdogMs(WORST_BYTES)) });
+      clocks.push(`attempt ${tried.length}, after ${wall} ms (${late} lines landed after the outcome): ${frameClockText(at.s.logs)}`);
+      const v = readerAttemptVerdict(tried);
+      if (v.verdict === 'pass') s = at.s;
+      else {
+        // A red is the case's own assertion, unchanged: `ready` (never this attempt's outcome, or the rule would have passed it).
+        if (v.verdict === 'red') {
+          expect(at.outcome, `ready inside the watchdog, not the fallback: ${v.why}; the frame's clock from its insertion, ${clocks.join('; ')}`).toBe('ready');
+        }
+        console.log(`T10-ATTEMPT worst ${skin} again (${late} lines landed after the outcome): ${v.why}`);
+        earlier.push(v.why.split('; attempt 1: ')[0]!);
+        await at.s.app.ctx.close();
+        sessions.splice(sessions.indexOf(at.s.app), 1);
+      }
+    }
     const m = await s.page.evaluate(() => {
       const mark = (n: string): number => performance.getEntriesByName(n).at(-1)?.startTime ?? NaN;
       const w = window as unknown as { __frames: { srcdoc: string }[]; __readyAts: number[] };
@@ -1634,7 +1877,15 @@ describe('W8a reader frame in Chrome', () => {
       imgs: document.querySelectorAll('img').length, decoded: [...document.querySelectorAll('img')].filter((i) => i.naturalWidth === 1).length,
       elements: document.querySelectorAll('*').length,
     }));
-    console.log(`T10-FIGURES worst ${skin} ${JSON.stringify({ ...m, wallMs: wall, budget: READER_IMAGE_BUDGET_BYTES, seedImages: imageCount, painted })}`);
+    // The passing attempt's start, in ms after the insertion: the frame's load, its port, its first font ask (the enhance step's),
+    // the bootstrap's font wait (asked and settled) and its ready post. A healthy frame may hold its port idle while its faces load
+    // (D-9511): these say for how long.
+    const c = tried.at(-1)?.clock ?? null;
+    const start = c === null ? null : {
+      load: c.frameLoadAt, port: c.helloAt, fontsAsked: c.fontsAskedAt, bootFontsAsked: c.bootFontsAskedAt,
+      bootFontsSettled: c.bootFontsSettledAt, ready: c.readyPostedAt,
+    };
+    console.log(`T10-FIGURES worst ${skin} ${JSON.stringify({ ...m, wallMs: wall, attempt: tried.length, earlier, start, budget: READER_IMAGE_BUDGET_BYTES, seedImages: imageCount, painted })}`);
     expect(summary.head.filter((h) => h.sha256 === FRAME_MANIFEST.mermaid.sha256).length,
       DRAW === 'after-ready' ? 'no head script is the Mermaid text (it loads after ready)' : 'the Mermaid text is inlined once (the gate passed)')
       .toBe(DRAW === 'after-ready' ? 0 : 1);
@@ -1644,8 +1895,8 @@ describe('W8a reader frame in Chrome', () => {
     expect(imageCount, 'all 30 images are in the seed').toBe(DOCS_MAX_IMAGES_PER_PAGE);
     expect(painted.decoded, 'and all 30 decode in the frame').toBe(DOCS_MAX_IMAGES_PER_PAGE);
     expect(m.readyMs, 'ready arrived').toBeGreaterThan(0);
-  }, 300_000);
-
+    // Six times the slowest whole case measured (59.3 s: three attempts beside six busy loops, 2026-12-09, wave 123).
+  }, 360_000);
   // ---- the mount's focus yields to a host control (D-8729, completion plan Task 13) ---------------------------------------
   // The defect (desktop polish c16, fix round 2; c18's correction): a lazily loaded reader took focus from a head control the
   // reader of the page had already moved to, and the next Tab jumped from the frame to an unrelated stop. The bridge chunk
@@ -1938,14 +2189,25 @@ describe('W8a reader frame in Chrome', () => {
       expect(meta, 'the weakened meta differs from the library\'s').not.toBe(frameCsp());
       const s = await openSession({ hook: { skipCspAttr: true, srcdocMeta: meta } });
       await s.goto(leafUrl('small.md'));
+      await watchOutcomes(s.page);
+      // The frame refuses the meta at its boot and then posts its ready and its error back to back, as the bridge has it (an error
+      // is terminal by itself), so the console is up for one render before it falls back: 11 ms, measured once in 80 runs of these
+      // cases (2026-12-09, wave 123), and a wait that took the first `ready` then found no frame. So the wait is for the fallback,
+      // the outcome that is final; a frame that holds past it is what the red then says.
+      const outcome = await settle(s.page, 30_000, 'fallback');
       let reach = '';
-      const outcome = await settle(s.page, 30_000);
-      if (outcome === 'ready') {
+      const left = outcome === 'fallback' ? null : await s.page.$('.docs-reader iframe');
+      const frame = left === null ? null : await left.contentFrame();
+      if (frame !== null) {
         const from = origins.hits.length;
-        await runBattery(await readerFrame(s.page));
-        reach = ` (it booted, and the battery then reached ${reached(from).length} of ${CHANNELS.length}: ${reached(from).join(',')})`;
+        reach = await runBattery(frame).then(
+          () => `, and it booted: the battery then reached ${reached(from).length} of ${CHANNELS.length} (${reached(from).join(',')})`,
+          (e: unknown) => `, and the battery could not run in it (${String(e).split('\n')[0]})`,
+        );
       }
-      expect(outcome, `the boot gate refuses a policy with a network source${reach}`).toBe('fallback');
+      expect(outcome, `the boot gate refuses a policy with a network source; after the wait the reader is ${await outcomeNow(s.page)}, `
+        + `${left === null ? 'no frame' : 'a frame'} in place, fallback reasons ${JSON.stringify(fellBackFor(s.logs))}, `
+        + `its outcomes on the way ${await outcomesSeen(s.page)}${reach}`).toBe('fallback');
       expect((await summariseSrcdoc(s.page, 0)).head[0]?.content, 'the frame was parsed under the weakened meta (the rewrite took)').toBe(meta);
       expect((await framesSeen(s.page))[0]?.attrs['csp'], 'and no csp attribute').toBeUndefined();
       expect(fellBackFor(s.logs), 'the reader fell back on the frame\'s error').toEqual(['error']);

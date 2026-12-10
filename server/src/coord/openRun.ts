@@ -317,7 +317,7 @@ const GATES = [
   }],
   // D-8181: an optional `ticket` is the key of a ticket of the programme's plan: a non-blank string when sent.
   ['ticketShape', (c) => (c.b.ticket === undefined || (typeof c.b.ticket === 'string' && c.b.ticket.trim() !== ''))
-    ? undefined : bad('ticket must be the key of a ticket of the programme')],
+    ? undefined : bad('ticket must be the key of a ticket of the programme, or the Linear identifier of its issue')],
   // Path identity (spec §2.3). Every id this route stores can later reach an
   // id-taking argv: `wsHold`, then dispatch, close and the routing door. So
   // each is asked the ONE predicate here, AS GIVEN: `openRun` stores the
@@ -420,7 +420,8 @@ const GATES = [
   // D-8181 (design 2026-11-10 §4.4): what the programme's plan says about this open. A work run only: a review run attaches
   // nothing. After the home verdict (a programme with no row is read as one that requires a plan, so it is the home and the
   // plan's own refusals that name a new programme's missing pieces), and before the registry reads. The refusals run in
-  // the order the design lists them: a closed plan, then no plan, then the wave's epic, then the ticket.
+  // the order the design lists them: a closed plan, then no plan, then a named ticket the plan does not hold (D-9538), then the
+  // wave's epic, then the ticket.
   ['planGate', (c) => {
     if (isReview(c)) { c.ticket = null; return undefined; }
     const slug = c.slug!, wave = c.b.wave as number, project = c.b.project as string;
@@ -435,18 +436,24 @@ const GATES = [
       return undefined;
     }
     // Programme work map WM6 (D-8780): a named ticket's epic that lists no waves takes the run at any wave; else the wave's epic.
-    const named = typeof c.b.ticket === 'string' ? p.ticket(c.b.ticket) : null;
-    const ruled = epicForOpen(p.epics, wave, named === null ? null : named.epicId, typeof c.b.ticket === 'string');
+    // `undefined`: no ticket named; `null`: a named ticket the plan does not hold.
+    const named = typeof c.b.ticket === 'string' ? p.ticket(c.b.ticket) : undefined;
+    // D-9538: a ticket the plan does not hold is never filed here: the run is refused, and the detail says how an existing issue
+    // joins the plan. Before the epic is chosen, so a named unknown ticket is told as itself at any wave.
+    if (named === null) {
+      return { refused: 'ticket-unavailable', detail: 'no ticket of this plan has that key or Linear identifier: take an existing issue into the plan first (plan triage hand, or plan take), then name it' };
+    }
+    const ruled = epicForOpen(p.epics, wave, named === undefined ? null : named.epicId, named !== undefined);
     if ('refused' in ruled) return { refused: ruled.refused };
     const epicId = ruled.epicId;
-    if (typeof c.b.ticket !== 'string') {
+    if (named === undefined) {
       // Programme work map WM1 (D-8727, spec §4.1 D10): a phased plan's run names its open declared ticket, after the wave's epic.
       if (runMustNameTicket(p.phased, p.tickets(epicId))) return { refused: 'ticket-required' };
       c.ticket = { kind: 'new', epicId, project, title: c.b.title as string };
       return undefined;
     }
     const t = named;
-    if (t === null || t.state === 'done' || t.state === 'dropped' || ticketIsHeld(t)) {
+    if (t.state === 'done' || t.state === 'dropped' || ticketIsHeld(t)) {
       return { refused: 'ticket-unavailable' };
     }
     if (t.epicId !== epicId) return { refused: 'wave-epic-mismatch' };

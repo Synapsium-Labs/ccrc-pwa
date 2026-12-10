@@ -14,11 +14,6 @@
   min-inline-size: 0;
   /* §5.4: nothing done inside the drawer scrolls the session behind it. */
   overscroll-behavior: contain;
-  /* The rest stop's share of the window, which `DocsDrawer` sets on this element from the Sheet's own `SHEET_REST_SHARE`
-     (the one definition): declared here with no value of its own (`initial`), as `--docs-crumbs-n` is in docs.css, so the
-     stylesheet names every property it reads and holds no second copy of the number. */
-  --docs-drawer-rest-share: initial;
-  --docs-drawer-details-cap: calc(var(--docs-drawer-rest-share) * 100dvh - var(--tap-min) - var(--safe-bottom, 0px));
 }
 .docs-drawer > .docs-screen {
   display: flex;
@@ -69,8 +64,13 @@
 .docs-drawer > .docs-screen > .docs-head > :first-child {
   flex: none; position: sticky; inset-block-start: 0; z-index: 2; background: var(--bg-sheet);
 }
+/* An open Page details is held to the body the rest stop shows, at both stops: the Sheet provides that height once, keyboard inset
+   included (`--sheet-rest-body`, its caller's-bar arm; native Docs reader wave 122). The property is declared on the panel with no
+   value of its own (`initial`), as `--docs-crumbs-n` is in docs.css: the panel's inline style always outranks it with the height
+   the Sheet computes, and the token is still one a stylesheet defines (css-vars.test.ts). */
+[data-sheet-stops]:has(.docs-drawer) { --sheet-rest-body: initial; }
 .docs-drawer > .docs-screen > .docs-head > .docs-more-panel:not([hidden]) {
-  max-block-size: var(--docs-drawer-details-cap); overflow-y: auto; overscroll-behavior: contain;
+  max-block-size: var(--sheet-rest-body); overflow-y: auto; overscroll-behavior: contain;
 }
 .docs-drawer .docs-drawer-heading { min-inline-size: 0; }
 /* Line two under the phone's row (D-9287): at the dense line's height while its parts fit on one line, as the desk's is (docs.css's

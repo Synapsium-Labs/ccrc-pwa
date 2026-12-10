@@ -506,8 +506,24 @@ describe('what the frame reports (spec 4.1, M8.7, M8.19)', () => {
       vi.mocked(copyText).mockRejectedValueOnce(new Error('denied'));
       act(() => { input.copy('plain', []); });
       expect(await screen.findByText(READER_SHEET_TEXT.copyFailedTitle)).toBeInTheDocument();
+      expect(at, 'the copy-failed sheet moved no focus').toEqual([]);
+      // The sheet is closed before the in-app link (review 4750 F1): with it open, a focus call guarded by "no sheet open" in the
+      // in-app branch would be skipped, and this case could not see it.
+      fireEvent.click(screen.getByRole('button', { name: READER_SHEET_TEXT.copyFailedClose }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       act(() => { input.onLink({ kind: 'relative', path: 'b.md', fragment: null }); });
       expect(navigate).toHaveBeenCalledTimes(1);
+      expect(at).toEqual([]);
+    });
+
+    it('a #fragment link moves no focus (review 4750 F1)', async () => {
+      const h = harness();
+      const at = dialogsAtFocus(h);
+      render(frame(h));
+      const input = await ready(h);
+      await settled();
+      act(() => { input.onLink({ kind: 'fragment', id: 'sec' }); });
+      expect(replaceFragment).toHaveBeenCalledWith('sec');
       expect(at).toEqual([]);
     });
 
@@ -523,8 +539,10 @@ describe('what the frame reports (spec 4.1, M8.7, M8.19)', () => {
     });
 
     // The frame's messages reach the reader only through the bridge's adapters, which the library calls for its own frame's
-    // messages alone. A message posted to the window by anything else opens no sheet and moves no focus.
-    it('a link-shaped message from another window opens nothing and moves no focus', async () => {
+    // messages alone (a channel and a nonce per mount, the library's own). Nothing in the reader listens for a window message, so
+    // this case shows only that adding one would be seen here: it is no proof of the origin check, which is the library's, and
+    // which the real-browser reader frame file pins against the real library (review 4750 F4).
+    it('a link-shaped message posted to the window reaches nothing of the reader: no sheet, no focus', async () => {
       const h = harness();
       const at = dialogsAtFocus(h);
       render(frame(h));

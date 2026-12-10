@@ -72,6 +72,21 @@ describe('the migration report and put back (D-8186)', () => {
     expect(r.plan.migrationById(id)!.report!.movedSince).toEqual(['AAA-1']);
   });
 
+  it("D-9537: put back writes nothing to a finished issue whose state the close left: a person's later edit stays", async () => {
+    const r = await migRig();
+    r.db.prepare("UPDATE project_linking SET ticketDone = 'leave' WHERE project = 'project-a'").run();
+    r.addIssue(1);
+    const id = await r.applied([entry(1, 'finished', { pr: 'org-a/repo-a#12' })]);
+    r.issues.get(U(101))!.title = 'Renamed by a person after the migration';
+    const from = r.asks.length;
+    await putBack(r, id);
+    expect(r.asks.slice(from).filter((a) => a.op === 'issueOwned')).toEqual([]);   // not even read
+    expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate')).toEqual([]);
+    expect(r.issues.get(U(101))!.title).toBe('Renamed by a person after the migration');
+    expect(r.plan.movesOf(id).every((m) => m.revertedAt !== null)).toBe(true);
+    expect(r.plan.migrationById(id)!.report!.movedSince).toEqual([]);
+  });
+
   it('put back after the next migration started is refused', async () => {
     const r = await migRig();
     r.addIssue(1);

@@ -2,12 +2,12 @@
 // from the machine's memory, cores and swap. `shared/sizing.mjs` is L0 (imports nothing), `deploy/sizing-op.mjs`
 // measures the machine and prints or writes the answer.
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { PANE_BUILT_INS, SIZED_KEYS, SLICE_BUILT_INS, TEST_BUILT_INS, deriveSizing, sizedEnvText } from '../../shared/sizing.mjs';
+import { PANE_BUILT_INS, SIZED_KEYS, SLICE_BUILT_INS, TEST_BUILT_INS, deriveSizing, sizedEnvMoves, sizedEnvText } from '../../shared/sizing.mjs';
 import type { Sizing, SizingMachine } from '../../shared/sizing.mjs';
 
 const GIB = 2 ** 30;
@@ -51,6 +51,11 @@ const ROWS: [string, number, number, number, 'linux' | 'darwin', (string | null)
   ['15 GiB (last plateau)', 15, 4, 0, 'linux', ['8G', null, null, null, null, '1', null, null, '1', '1', '1']],
   ['32 GiB, 32 cores', 32, 32, 4, 'linux', ['22G', null, null, null, null, '2', null, '2800%', '8', '8', '10']],
   ['35 GiB (first test cap)', 35, 4, 64, 'linux', ['24G', '6G', null, null, null, '1', '6G', null, '1', '1', '1']],
+  // sizing-4 F2: the slice's swap is still a quarter of the slice, so it falls with the reduced slice where the swap is
+  // larger than that quarter: 64 GiB with 16 GiB of swap gives 11G (a quarter of 45G; 14G before the test runs took
+  // their share), and 32 GiB with 16 GiB of swap gives 5G, under the 6G built-in, so unsized (7G before).
+  ['64 GiB, 16 GiB swap (swap follows the slice)', 64, 16, 16, 'linux', ['45G', '11G', null, null, '2G', '2', '11G', '1400%', '4', '4', '5']],
+  ['32 GiB, 16 GiB swap (swap under its built-in)', 32, 32, 16, 'linux', ['22G', null, null, null, null, '2', null, '2800%', '8', '8', '10']],
 ];
 
 const MEMORY_KEYS = [
@@ -220,8 +225,9 @@ describe('the boundaries', () => {
   });
 
   // Where the joint cap does not hold, the two caps together exceed what is left past the reserve by no more than they
-  // did before sizing derived the test cap: the session slice was `avail` and the test runs had their effective cap.
-  it('where the joint cap does not hold, the excess is never above today\'s', () => {
+  // did before sizing derived the test cap: the session slice was `avail` and the test runs had the built-in 6G. So the
+  // excess is held against that literal 6, which is the same as the session slice never exceeding `avail` (sizing-4 F5).
+  it('the session slice never exceeds avail', () => {
     for (const [mem, swap] of SWEEP) {
       const s = measured(machine(mem, 8, swap, 'linux'));
       const whole = Math.round(mem);
@@ -231,8 +237,8 @@ describe('the boundaries', () => {
       const test = s.values.CCRC_TEST_SLICE_MEMORY_MAX.value;
       const effectiveTest = test === null ? 6 : toGiB(test);
       const excess = toGiB(session) + effectiveTest - avail;
-      const todaysExcess = avail + effectiveTest - avail;
-      expect(excess, `excess at ${mem} GiB`).toBeLessThanOrEqual(todaysExcess);
+      expect(toGiB(session), `session slice at ${mem} GiB`).toBeLessThanOrEqual(avail);
+      expect(excess, `excess at ${mem} GiB`).toBeLessThanOrEqual(6);
     }
   });
 
@@ -437,6 +443,34 @@ describe('deploy/sizing-op.mjs', () => {
     expect(r.status).toBe(0);
     expect(readFileSync(target, 'utf8')).toBe(run('derive').stdout);
     expect(statSync(target).mode & 0o777).toBe(0o644);
+    expect(readdirSync(dir)).toEqual(['sized.env']);
+  });
+
+  it('write prints one line per key the rewrite moved (sizedEnvMoves), and none when the values are the same (sizing-4 F1)', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const target = path.join(dir, 'sized.env');
+    writeFileSync(target, 'CCRC_SWEEP_BATCH=99\n');
+    const j = JSON.parse(run('derive', '--json').stdout) as Sizing;
+    if (j.kind !== 'measured') throw new Error('unmeasured');
+    const first = run('write', target);
+    expect(first.status).toBe(0);
+    expect(first.stdout).toBe(sizedEnvMoves('CCRC_SWEEP_BATCH=99\n', j).map((l) => `${l}\n`).join(''));
+    expect(first.stdout).toContain(`CCRC_SWEEP_BATCH: from 99 to ${j.values.CCRC_SWEEP_BATCH.value}\n`);
+    expect(run('write', target).stdout).toBe('');
+  });
+
+  // The op read the old file before the rename and blocked for ever on a FIFO, where it used to replace it. Run bounded,
+  // so a regression fails here instead of hanging the suite.
+  it('write onto a FIFO finishes, prints no moved-key line and leaves a regular file (sizing-4 fix round 1, F1)', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const target = path.join(dir, 'sized.env');
+    execFileSync('mkfifo', [target]);
+    const r = spawnSync(process.execPath, [OP, 'write', target], { encoding: 'utf8', timeout: 10_000 });
+    expect(r.error, 'the op must not block on the FIFO').toBeUndefined();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(lstatSync(target).isFile()).toBe(true);
+    expect(readFileSync(target, 'utf8')).toBe(run('derive').stdout);
     expect(readdirSync(dir)).toEqual(['sized.env']);
   });
 

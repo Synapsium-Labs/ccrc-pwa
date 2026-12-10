@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { AdvisorSpawnRecord } from '../../shared/coordinatorAdvisor.js';
 import type { KitPin } from '../../shared/kit.js';
+import type { TmpIncRead } from './childReclaimSweep.js';
 import { parseKitPinLine } from './kit/kitRoute.js';
 import type { CcrcConfig } from './config.js';
 import type { FleetIO, MeasuredRead, ReadFailure } from './io.js';
@@ -452,6 +453,12 @@ export interface SessionRecord {
    */
   kitPin?: KitPin | 'unreadable' | 'malformed';
   /**
+   * `$REG/<id>.tmpinc` — the incarnation of the child's temp root, `~/.cc-tmp/<id>+<inc>`, that `ccd ws-add --child` minted
+   * (temp-root cleanup spec 2026-12-02 §5.1, `tmpIncOf`). Absent: no field, a row made before incarnations, whose temp
+   * root is the flat `~/.cc-tmp/<id>`. Read only when listed; `childTmpRootName` judges the text.
+   */
+  tmpInc?: TmpIncRead;
+  /**
    * `$REG/<id>.limitwait` — the limit watchdog's "no account has measured room" record (D-8123), the Waiting on you item's
    * source: `state=open since=<epoch> reset=<epoch|-> account=<w> sign=<sign>[ choice=wait at=<epoch>[ by=auto]]`, epoch SECONDS here
    * (the frame converts to ms, as for `stranded`). Read only when listed, THREE-VALUED like `.stranded`: an item, `null`
@@ -723,6 +730,14 @@ export function kitPinOf(read: MeasuredRead | null): KitPin | 'unreadable' | 'ma
   return parseKitPinLine(read.content) ?? 'malformed';
 }
 
+/** `$REG/<id>.tmpinc`'s ONE reader (temp-root cleanup spec 2026-12-02 §5.1): `null` for an unlisted field or one gone
+ *  before the read, `unreadable` for a read that failed, else the text, which this reader never judges. */
+export function tmpIncOf(read: MeasuredRead | null): TmpIncRead | null {
+  if (read === null) return null;
+  if (!read.ok) return read.reason === 'absent' ? null : { kind: 'unreadable' };
+  return { kind: 'read', text: read.content };
+}
+
 /** `$REG/<id>.limitwait`'s ONE reader (D-8123): `null` for an unlisted field, one that vanished between the listing and the read, a closed record, an empty one or one that does
  *  not match the whole line grammar ccd writes (a torn or hand-edited record is matched, never evaluated); `'unreadable'` for a
  *  listed field whose bytes did not come back. The grammar is `_limitwait_open`'s and `_limitwait_choose`'s (` by=auto`: ccd chose the wait
@@ -952,13 +967,13 @@ async function buildRecord(
   // The six fields that were listed-only before this change (D-5237, D-5242, D-5299, D-5391, D-6163) keep their own
   // answer for an unlisted field: `null`, which their consumers read as "none", not a synthesized `absent`. D-8121's
   // `browsermcp` takes the same shape.
-  const listedOnlyMeasured = (f: string): Promise<MeasuredRead | null> =>
-    names.has(`${id}.${f}`) ? fieldMeasured(io, cfg.registryDir, id, f) : Promise.resolve(null);
+  const listedOnlyMeasured = (f: string, as?: 'trimmed' | 'shell'): Promise<MeasuredRead | null> =>
+    names.has(`${id}.${f}`) ? fieldMeasured(io, cfg.registryDir, id, f, as) : Promise.resolve(null);
   const [wrapperRead, projectRead, workdirRead, uuidRead, startedRead, home, pool, lastswap, workspace, branchRead,
     base, prPhaseRaw, prNumberRaw, prCheckedAtRaw, archivedRaw, manifestRaw, holdRead,
     stoppedRead, supervisedRead, swapBlockedRaw, spawnRaw, substrateRead, strandedRead,
     routeFieldReads, degradedRead, inertRead, childRead, lastEndRaw, denyRead, shellRead, hibernatedRead,
-    namedRead, titleRaw, browserRead, limitWaitRead, advisorSpawnRead, kitPinRead] = await Promise.all([
+    namedRead, titleRaw, browserRead, limitWaitRead, advisorSpawnRead, kitPinRead, tmpIncRead] = await Promise.all([
     // The identity triple (`wrapper`, `workdir`, `uuid`) and `hold` are read whatever the listing says (D-6388): the
     // plan (C1) rules them unconditional. Every other field's one-listing window is accepted: its presence is as of
     // the listing, and a file created after it is seen on the next read.
@@ -1014,6 +1029,8 @@ async function buildRecord(
     listedOnlyMeasured('advisorspawn'),
     // The kit's pin (Kit W2, D-9193), written by ccd at a kit session's first launch, read only when listed.
     listedOnlyMeasured('kitpin'),
+    // The child's temp-root incarnation (temp-root cleanup spec 2026-12-02 §5.1), read only when listed and as ccd reads it.
+    listedOnlyMeasured('tmpinc', 'shell'),
   ]);
 
   // The identity-triple ladder. `uuid` first: `names.has(id + '.uuid')`
@@ -1346,6 +1363,7 @@ async function buildRecord(
     ...((a) => (a === null ? {} : { advisorSpawn: a }))(advisorSpawnOf(advisorSpawnRead)),
     // Listed, then gone before the read: no pin, the `advisorspawn` rule.
     ...((p) => (p === null ? {} : { kitPin: p }))(kitPinOf(kitPinRead)),
+    ...((t) => (t === null ? {} : { tmpInc: t }))(tmpIncOf(tmpIncRead)),
   };
 }
 
@@ -1777,7 +1795,7 @@ export function parseHibernated(raw: string | null): number | null {
 /** A record NO field of which is unmeasured or unreadable (spec §2.1: "no unmeasured or unreadable field"): nothing
  *  unmeasured, no lifecycle field unmeasured, a project and a branch that did not read as `unreadable` (a MEASURED
  *  absence, a main checkout's ordinary state, is clean), no plain field (`listedField`) that failed to read, no unreadable route field, a readable hold,
- *  substrate and strand marker, and no `unreadable` child, deny-settings, child-shell, browser MCP, limit-wait or kit-pin mark. The one predicate for "may be reused or cached" (the row cache uses this too).
+ *  substrate and strand marker, and no `unreadable` child, deny-settings, child-shell, browser MCP, limit-wait, kit-pin or temp-root incarnation mark. The one predicate for "may be reused or cached" (the row cache uses this too).
  *  `namedByOperator` is a boolean that is true for a readable AND an unreadable operator-name read, so the record
  *  cannot tell them apart and no clause can be written for it. */
 export function isCleanRecord(rec: SessionRecord): boolean {
@@ -1797,7 +1815,8 @@ export function isCleanRecord(rec: SessionRecord): boolean {
     && rec.limitWait !== 'unreadable'
     && rec.advisorSpawn !== 'unreadable'
     // Kit W2 (review 4421 F5): a pin whose read failed. `malformed` is a read that succeeded, so it stays clean.
-    && rec.kitPin !== 'unreadable';
+    && rec.kitPin !== 'unreadable'
+    && rec.tmpInc?.kind !== 'unreadable';
 }
 
 /** The project a registry read names, or null when it names none: the record was not found, or `.project` did not read as

@@ -7,7 +7,7 @@ import { collectOrphanTree } from '../src/coord/collectOrphanTree.js';
 import { OrphanTreeSweep, type OrphanSweepDeps } from '../src/orphanTreeSweep.js';
 import {
   ORPHAN_LICENCE_MS, ORPHAN_CENSUS_MS, ORPHAN_CENSUS_PRESSURE_MS, ORPHAN_RETRY_MS, ORPHAN_AUDITS_PER_PASS, ORPHAN_AUDITS_PER_PASS_PRESSURE, orphanPressure, orphanCensusRetryAt, orphanCensusDue, orphanInsideVerdict, orphanLicence,
-  orphanCoordinatorSet, orphanTruncatedRow, orphanTruncatedWaitMs, parseOrphanAudit, parseOrphanCensus, orphanAuditEndsHoldWait,
+  orphanCoordinatorSet, orphanTruncatedRow, orphanTruncatedWaitMs, parseOrphanAudit, parseOrphanCensus, orphanAuditEndsHoldWait, isAuditedClass, type OrphanClass,
 } from '../src/orphanTreeLane.js';
 import { readDiskHealth } from '../../shared/disk.js';
 import { ORPHAN_TREE_LIVE_MARKER, ORPHAN_TREE_RESCUE_LIVE_MARKER, RECLAIM_PAUSE_MARKER } from '../../shared/switches.js';
@@ -109,6 +109,11 @@ describe('L1: the readers and the licence', () => {
     expect(parseOrphanCensus(JSON.stringify({ mode: 'orphans', truncated: false, rows: [row] })).kind).toBe('census');
     expect(parseOrphanCensus(JSON.stringify({ mode: 'orphans', truncated: false, rows: [row, { pathHex: 'zz', class: 'claude' }] })).kind).toBe('unreadable');
     expect(parseOrphanCensus(JSON.stringify({ mode: 'orphans', truncated: false, rows: [{ pathHex: '2f61', class: 'weird' }] })).kind).toBe('unreadable');
+    // temp-root cleanup PR 7 (spec 2026-12-02 §4.3): a tree under a standing child's temp root is read, and audited
+    expect(parseOrphanCensus(JSON.stringify({ mode: 'orphans', truncated: false, rows: [{ pathHex: '2f61', class: 'tmproot' }] })))
+      .toEqual({ kind: 'census', truncated: false, rows: [{ hex: '2f61', cls: 'tmproot', inside: null }] });
+    expect(['ccd-root', 'claude', 'superpowers', 'tmproot', 'other', 'not-a-worktree'].filter((c) => isAuditedClass(c as OrphanClass)))
+      .toEqual(['ccd-root', 'claude', 'superpowers', 'tmproot']);
     const doc = JSON.stringify({ mode: 'orphan', pathHex: '2f61', verdict: 'token', token: tok('a') });
     expect(parseOrphanAudit(doc, '2f61').kind).toBe('token');
     expect(parseOrphanAudit(doc, '2f62').kind).toBe('unreadable');
@@ -479,14 +484,19 @@ describe('the feed and the health block', () => {
     r.add('/p/.claude/worktrees/b', 'claude', clean('b'));
     r.add('/w/p/still-cove', 'ccd-root', clean('c'));
     r.add('/x', 'other', clean('d'));
+    r.add('/h/.cc-tmp/child-a/review-a', 'tmproot', clean('e'));
     await r.sweep.pass();
     const h = r.sweep.health()!;
-    expect(h.byClass).toEqual({ 'ccd-root': 1, claude: 2, superpowers: 0, other: 1, 'not-a-worktree': 0 });
-    expect(h.byOutcome).toEqual({ pending: 2, would: 0, left: 1, removed: 0 });
+    expect(h.byClass).toEqual({ 'ccd-root': 1, claude: 2, superpowers: 0, tmproot: 1, other: 1, 'not-a-worktree': 0 });
+    expect(h.byOutcome).toEqual({ pending: 3, would: 0, left: 1, removed: 0 });
     const block = { at: 1, level: 'ok', pressure: false, filesystems: [], expectedMounts: [], holders: [], orphanTrees: h };
     expect(readDiskHealth({ disk: block })!.orphanTrees).toEqual(h);
     expect(readDiskHealth({ disk: { ...block, orphanTrees: { byClass: {}, byOutcome: {} } } })!.orphanTrees, 'malformed drops alone').toBeUndefined();
     expect(readDiskHealth({ disk: { ...block, orphanTrees: undefined } })!.orphanTrees).toBeUndefined();
+    // An older server counts no tmproot class: its block still reads, without one (absence permits); a malformed one drops
+    const { tmproot: _t, ...older } = h.byClass;
+    expect(readDiskHealth({ disk: { ...block, orphanTrees: { ...h, byClass: older } } })!.orphanTrees!.byClass).toEqual(older);
+    expect(readDiskHealth({ disk: { ...block, orphanTrees: { ...h, byClass: { ...older, tmproot: 'x' } } } })!.orphanTrees).toBeUndefined();
   });
 
   // #1565 (D-6988): one row and one log line per truncated census, naming the rows seen, the time taken and the wait.

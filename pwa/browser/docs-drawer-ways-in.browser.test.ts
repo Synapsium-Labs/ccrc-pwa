@@ -292,6 +292,12 @@ for (const view of MAIN) {
         await clickInFrame(page, 'part 20');
         await expect.poll(async () => { const p = await place(); return p.top !== null && p.top >= 0 && p.top < p.inner; }, { timeout: 15_000, message: 'the jump put part 20 in view' }).toBe(true);
         await follow(page);
+        // The reader library keeps each document's reading position in the page's storage (`<namespace>:pos:<key>`) and restores
+        // it when a frame opens with no hash. Every stored position is removed once the first document is gone, so the place
+        // Previous opens at can only be the entry's own (review 4643 F1), never a position the library saved in time.
+        const positions = (): Promise<string[]> => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes(':pos:')));
+        await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes(':pos:')) localStorage.removeItem(k); });
+        expect(await positions(), 'no stored reading position is left').toEqual([]);
         await previousButton(page).click();
         await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the first document again' }).toBe(1);
         await drawerReady(page);
@@ -328,6 +334,163 @@ for (const view of MAIN) {
         expect((await behind(page)).length, 'history.length is as before the follow').toBe(lengthAfterFollow);
       });
     }, T);
+
+    // Previous pressed with the focus on it asks the Previous drawn for the page it stepped to to take the focus, which is
+    // what keeps a keyboard in place below 600 px. The ask lapses at the first follow to another address and at the first focusin
+    // on the page that lands anywhere but Previous or the panel (wave 122, D-9506): before, a later Previous drawn for the same
+    // step took the focus again (measured at 390 after a follow, and after a resize from 1280 to 390 with the focus on Close). A
+    // click into the reader frame lapses nothing (the page gets no focusin); the two cases at the end of this group pin that, and
+    // the loss after a Tab away and back.
+    const activeIs = (page: Page): Promise<string> => page.evaluate(() => {
+      const a = document.activeElement;
+      if (a === null || a === document.body) return 'body';
+      if (a.matches('[data-sheet-stops]')) return 'panel';
+      if (a.closest('.docs-drawer-previous') !== null) return 'previous';
+      // The reader frame has no label and no text of its own: its tag names it (review 5615 F7).
+      return a.getAttribute('aria-label') ?? (a.textContent?.trim() || a.tagName.toLowerCase());
+    });
+    /** How long a click in the document has for the page to hear that the reader frame took the focus. */
+    const FRAME_FOCUS_MS = 5_000;
+    /** A person's click in the document: the press gives the reader frame the focus, and the case waits until the page has heard
+     *  it (the frame is the page's active element) before it goes on. */
+    async function focusIntoDocument(page: Page): Promise<void> {
+      await (await frameOf(page)).getByText('The other document.', { exact: true }).click();
+      await expect.poll(() => activeIs(page), { timeout: FRAME_FOCUS_MS, message: 'the click put the focus in the reader frame' }).toBe('iframe');
+    }
+    /** The first document, the other one, then the first again: two steps of history, so Previous stays after one step. */
+    async function twoSteps(page: Page): Promise<void> {
+      await prepare(page);
+      await openDrawer(page, refLink(page));
+      await follow(page);
+      await clickInFrame(page, 'back to the first');
+      await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000 }).toBe(1);
+      await drawerReady(page);
+      await previousButton(page).waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(SETTLE_MS);
+    }
+    async function previousByKeyboard(page: Page): Promise<void> {
+      await previousButton(page).focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => dialogCount(page, 'other.md'), { timeout: 30_000, message: 'Previous stepped back' }).toBe(1);
+      await drawerReady(page);
+      await expect.poll(() => activeIs(page), { timeout: 10_000, message: 'Previous kept the focus (review 4866 F5)' }).toBe('previous');
+    }
+
+    // A follow made from inside the frame, in a person's order: the click on the document gives the frame the focus at the press,
+    // and the page hears it before the link is followed (wave 122 fix round 2: a click on the link alone let the follow reach the
+    // page first on CI's runner, the other order, which the next case pins). The follow removes the frame that held the focus,
+    // and the dialog's own focus scope puts it on the panel. At 1280 that is the whole of it: Previous is the same element
+    // throughout, and the landing is the same without the lapse. At 390 the phone head draws a new Previous for the page; the
+    // follow lapses the ask (D-9506), so that Previous does not take the focus, as it did on main.
+    it('after Previous by the keyboard, a link followed from inside the frame, with the focus in the frame, leaves the focus on the panel, never on Previous', async () => {
+      await withSession(view, async ({ page }) => {
+        await twoSteps(page);
+        await previousByKeyboard(page);
+        await focusIntoDocument(page);
+        await clickInFrame(page, 'back to the first');
+        await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the link was followed' }).toBe(1);
+        await drawerReady(page);
+        await previousButton(page).waitFor({ timeout: 15_000 });
+        for (const ms of [0, 1_500]) {
+          await page.waitForTimeout(ms);
+          expect(await activeIs(page), compact(view)
+            ? `${ms} ms after the follow: on the panel, not on the Previous the phone head drew for the page (the ask lapsed at the follow)`
+            : `${ms} ms after the follow: on the panel, where the dialog's focus scope put it once the frame that held it was gone`).toBe('panel');
+        }
+      });
+    }, T);
+
+    // The other order, which neither a person's click nor a keyboard follow makes: the link activated with no focus move (a
+    // script's click inside the frame), so the follow reaches the page while its focus is still on Previous (measured on the
+    // builds of main and of this branch, wave 122 fix round 2). At 1280 Previous is never drawn again, so it keeps the focus it
+    // never lost, as on main: today's landing, not the wanted end (`close-fu-drawer-previous-focus-ask-gaps`). At 390 the phone
+    // head draws a new Previous for the page, and the follow lapses the ask, so it does not take the focus and the dialog's
+    // focus scope puts it on the panel. Main's new Previous took it: this arm reddens without the lapse whatever the timing.
+    it('after Previous by the keyboard, a link in the frame activated with no focus move: the panel at 390 (the ask lapsed at the follow), Previous at 1280 as on main (today\'s landing, not the wanted end)', async () => {
+      await withSession(view, async ({ page }) => {
+        await twoSteps(page);
+        await previousByKeyboard(page);
+        const frame = await frameOf(page);
+        await frame.getByRole('link', { name: 'back to the first', exact: true }).first().waitFor({ timeout: 60_000 });
+        expect(await activeIs(page), 'the focus is on Previous as the link fires').toBe('previous');
+        const fired = await frame.evaluate((name) => {
+          const a = [...document.querySelectorAll('a')].find((x) => x.textContent?.trim() === name);
+          a?.click();
+          return a !== undefined;
+        }, 'back to the first');
+        expect(fired, 'the link was clicked by a script inside the frame').toBe(true);
+        await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the link was followed' }).toBe(1);
+        await drawerReady(page);
+        await previousButton(page).waitFor({ timeout: 15_000 });
+        for (const ms of [0, 1_500]) {
+          await page.waitForTimeout(ms);
+          expect(await activeIs(page), compact(view)
+            ? `${ms} ms after the follow: on the panel, not on the Previous the phone head drew for the page (the ask lapsed at the follow; main's took it)`
+            : `${ms} ms after the follow: still on Previous, which kept the focus it never lost, as on main; today's landing, not the wanted end (close-fu-drawer-previous-focus-ask-gaps)`).toBe(compact(view) ? 'panel' : 'previous');
+        }
+      });
+    }, T);
+
+    // Where a resize leaves the focus with no Previous pressed at all (measured on main, wave 122): from a phone width up to 800 and
+    // back, Close is the same element and keeps it; from 1280 down to 390 the head is drawn in its phone form, Close is a new
+    // element, and the focus falls to the panel, and stays there back at 1280. The case holds Previous to that: it never takes it.
+    // The panel landing is main's own behaviour, not the wanted end state: keeping Close's focus across the head's forms is the
+    // ticket `close-fu-drawer-close-focus-across-head-forms` (the coordinator's call 4579).
+    it('after Previous by the keyboard and the focus moved on to Close, a resize across the phone width and back never puts it on Previous: Close from 390, the panel from 1280 (the phone head draws a new Close; today\'s landing, not the wanted end)', async () => {
+      await withSession(view, async ({ page }) => {
+        await twoSteps(page);
+        await previousByKeyboard(page);
+        const close = control(page, DRAWER_CLOSE);
+        await close.focus();
+        expect(await activeIs(page)).toBe(DRAWER_CLOSE);
+        const size = page.viewportSize()!;
+        const expected = compact(view) ? DRAWER_CLOSE : 'panel';
+        for (const width of [compact(view) ? 800 : 390, size.width]) {
+          await page.setViewportSize({ width, height: size.height });
+          await page.waitForTimeout(2_000);
+          expect(await activeIs(page), compact(view)
+            ? `at ${width} px the focus stays on Close (the same element), never on Previous`
+            : `at ${width} px the focus is on the panel, never on Previous: the phone head drew a new Close, as on main with no Previous; today's landing, not the wanted end (close-fu-drawer-close-focus-across-head-forms)`).toBe(expected);
+        }
+      });
+    }, T);
+
+    // Two landings the ask's lapse does not reach, pinned as they are today, not as the wanted end: the ticket
+    // `close-fu-drawer-previous-focus-ask-gaps` (review 5595 F1 and F2, the coordinator's call 4614). Both start at 1280, where
+    // the head is drawn in its desktop form, so they run in the desktop view only.
+    if (!compact(view)) {
+      const toPhone = async (page: Page): Promise<void> => {
+        await page.setViewportSize({ width: 390, height: page.viewportSize()!.height });
+        await page.waitForTimeout(2_000);
+      };
+
+      // A click into the reader frame gives the page no focusin (the frame is another process: the page sees a focusout and a
+      // window blur), so the ask does not lapse there, and the phone head's Previous takes the focus out of the document. As on main.
+      it('after Previous by the keyboard at 1280, a click into the document and a resize to 390 put the focus on Previous, as on main (today\'s landing, not the wanted end)', async () => {
+        await withSession(view, async ({ page }) => {
+          await twoSteps(page);
+          await previousByKeyboard(page);
+          await focusIntoDocument(page);
+          await toPhone(page);
+          expect(await activeIs(page), 'at 390 px the phone head\'s Previous took the focus out of the document: today\'s landing, as on main, not the wanted end (close-fu-drawer-previous-focus-ask-gaps)').toBe('previous');
+        });
+      }, T);
+
+      // Tab away lapses the ask and Shift+Tab back raises nothing, so the phone head's new Previous does not take the focus and it
+      // falls to the panel. Main kept it on Previous: a loss against main, accepted for this wave (call 4614).
+      it('after Previous by the keyboard at 1280, Tab away and Shift+Tab back to Previous, then a resize to 390 put the focus on the panel, where main kept Previous (today\'s landing, not the wanted end)', async () => {
+        await withSession(view, async ({ page }) => {
+          await twoSteps(page);
+          await previousByKeyboard(page);
+          await page.keyboard.press('Tab');
+          await expect.poll(() => activeIs(page), { timeout: 5_000, message: 'Tab moved the focus off Previous' }).not.toBe('previous');
+          await page.keyboard.press('Shift+Tab');
+          await expect.poll(() => activeIs(page), { timeout: 5_000, message: 'Shift+Tab brought it back to Previous' }).toBe('previous');
+          await toPhone(page);
+          expect(await activeIs(page), 'at 390 px the focus is on the panel: the phone head drew a new Previous that does not take it, where main kept the focus on Previous; today\'s landing, not the wanted end (close-fu-drawer-previous-focus-ask-gaps)').toBe('panel');
+        });
+      }, T);
+    }
   });
 }
 
@@ -569,7 +732,7 @@ for (const view of MAIN) {
       });
     }, T);
 
-    it('over the plain Docs page, the same sheet takes the focus back from the reader frame', async () => {
+    it('over the plain Docs page, the same sheet takes the focus back from the reader frame and gives it back to that frame at its close', async () => {
       await withDocsPage(view, async (app) => {
         const { page } = app;
         const frame = await (await page.locator('.docs-reader iframe').elementHandle())?.contentFrame();
@@ -588,6 +751,11 @@ for (const view of MAIN) {
         await expectSheetHoldsFocus(page, sheet, frame);
         expect(await frameTakesFocus(frame, 'outside'), 'the frame took the focus').toBe('a');
         await expectSheetHoldsFocus(page, sheet, frame);
+        // The give-back on the Docs page itself, as the drawer's cases check it (review 4750 F2).
+        await page.keyboard.press('Escape');
+        await expect.poll(() => sheet.count(), { timeout: 10_000, message: 'the sheet closed' }).toBe(0);
+        await expect.poll(() => page.evaluate(() => document.activeElement?.matches('.docs-reader iframe') ?? false),
+          { timeout: 10_000, message: 'the focus is back on the Docs page\'s reader frame whose link opened the sheet' }).toBe(true);
         expect(app.errors).toEqual([]);
       });
     }, T);
@@ -1152,7 +1320,9 @@ for (const { width, height, skin, stop } of SHORT_READER_VIEWS) {
   }, T);
 }
 
-it('the reader clears the pin after Collapse from expanded to a short rest stop', async () => {
+// The window is resized while expanded before the Collapse: the short opening has no rest stop. The red without the body's
+// observation is the Collapse's (review 5042 A2: with the room forced right after the resize, the Collapse alone still reds).
+it('the reader clears the pin after Collapse to a short rest stop, the window resized while expanded first', async () => {
   await withSession({ width: 844, skin: INSTRUMENT, theme: 'light' }, async ({ page }) => {
     await openDrawer(page, refLink(page));
     await waitStop(page, 'expanded');
@@ -1165,6 +1335,25 @@ it('the reader clears the pin after Collapse from expanded to a short rest stop'
   }, { height: 390 });
 }, T);
 
+// A stop change with no resize before it (review 5042 A2's V4): opened at rest, Expand, then a link followed inside the frame,
+// which replaces the head's row, so the drawer measures its room again at the expanded stop; Collapse must measure it again.
+it('the reader clears the pin after Collapse with no resize: opened at rest, Expand, a link followed inside, Collapse', async () => {
+  await withSession(LINE_VIEWS[0]!, async ({ page }) => {
+    await openDrawer(page, page.locator('.msg-assist a', { hasText: 'the relative link' }));
+    await waitStop(page, 'rest');
+    await control(page, DRAWER_EXPAND).click();
+    await waitStop(page, 'expanded');
+    await clickInFrame(page, 'back to the first');
+    await expect.poll(() => page.getByRole('dialog', { name: SPEC, exact: true }).count(), { timeout: 30_000 }).toBe(1);
+    await drawerReady(page);
+    await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(SETTLE_MS);
+    await control(page, DRAWER_WORDS.collapse).click();
+    await waitStop(page, 'rest');
+    await expectReaderAndBarAtEnd(page, '320×568 after Expand, a follow and Collapse');
+  }, { height: 568 });
+}, T);
+
 it('the reader clears the pin after a height-only resize while at rest', async () => {
   await withSession(LINE_VIEWS[0]!, async ({ page }) => {
     await openDrawer(page, refLink(page));
@@ -1173,6 +1362,21 @@ it('the reader clears the pin after a height-only resize while at rest', async (
     await waitStop(page, 'rest');
     await expectReaderAndBarAtEnd(page, '320×520 after height-only resize');
   }, { height: 568 });
+}, T);
+
+// The reader's lower floor (D-9286): below 8rem of room the frame keeps 8rem, the overlap at the end its stated residual. At
+// 844×240 the drawer opens expanded (no rest stop) on a body of about 172 px, so the room is under 128 px (review 5038 A1).
+it('below 128 px of room the reader keeps its 8rem floor: 844×240 expanded', async () => {
+  await withSession({ width: 844, skin: INSTRUMENT, theme: 'light' }, async ({ page }) => {
+    await openDrawer(page, refLink(page));
+    await waitStop(page, 'expanded');
+    const room = await page.locator(`${PANEL} .sheet-body`).evaluate((el) => parseFloat(el.style.getPropertyValue('--docs-drawer-reader-room')));
+    const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    expect(room, 'the measured room is under 8rem').toBeLessThan(8 * rem);
+    expect(room, 'the room was measured').toBeGreaterThan(0);
+    const frame = page.locator(`${PANEL} .docs-reader iframe`);
+    expect((await frame.boundingBox())?.height, 'the frame keeps its 8rem floor').toBeCloseTo(8 * rem, 0);
+  }, { height: 240 });
 }, T);
 
 it('forward Tab into the short reader reveals its top row under the pin at 320×568 rest', async () => {
@@ -1268,15 +1472,19 @@ const WORDY_DISAGREES: DocsTreeOk = {
   },
 };
 const VERSION_LINK: Link = { text: 'the version link', href: `/docs/project-a/specs/${SPEC}?ref=ws/one&at=${COMMIT_B}` };
-it('the version reader and pinned controls are hittable at the end at 360×844, with Page details shut and open', async () => {
+it('the version reader and pinned controls are hittable at the end at 360×844: fresh with Page details shut, then open, then shut again', async () => {
   const view = LINE_VIEWS.find((v) => v.width === 360)!;
   await withSession(view, async ({ page }) => {
     await openDrawer(page, page.locator('.msg-assist a', { hasText: VERSION_LINK.text }));
     const title = page.locator(`${FIRST_LINE} .docs-title`);
     const details = page.locator(`${PANEL} .docs-more-panel:not([hidden])`);
+    const frame = page.locator(`${PANEL} .docs-reader iframe`);
+    // The fresh drawer first, never toggled, Page details shut (review 5042 A1): its first measurement. The height is asserted
+    // before the scroll, so a lower minimum reds here and not on the scroll's precondition.
+    expect((await frame.boundingBox())?.height, 'the fresh tall drawer keeps a 320 px reader').toBeCloseTo(320, 0);
+    await expectReaderAndBarAtEnd(page, '360×844 version, fresh, Page details shut');
     await title.click();
     await details.waitFor({ timeout: 15_000 });
-    const frame = page.locator(`${PANEL} .docs-reader iframe`);
     expect((await frame.boundingBox())?.height, 'the tall drawer keeps a 320 px reader with Page details open').toBeCloseTo(320, 0);
     await expectReaderAndBarAtEnd(page, '360×844 version, Page details open');
     await title.click();
@@ -1284,6 +1492,33 @@ it('the version reader and pinned controls are hittable at the end at 360×844, 
     await expectReaderAndBarAtEnd(page, '360×844 version, Page details shut');
   }, { height: 844, tree: FRESH_TREE, links: [VERSION_LINK] });
 }, T);
+
+// The open Page details panel is held to the body the rest stop shows, at both stops, so its words stay reachable on a short
+// window (D-9286's cap). Pinned by figure before the cap's height came from the Sheet (wave 122, ticket
+// `x6-fu-drawer-details-cap-rest-height`): the panel's maximum equals the Sheet body's height at rest.
+for (const { width, height } of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  it(`the open Page details panel is capped at the rest stop's body height, at rest and expanded, ${width}×${height}`, async () => {
+    await withSession({ width, skin: REFINED, theme: 'light' }, async ({ page }) => {
+      await openDrawer(page, refLink(page));
+      await waitStop(page, 'rest');
+      await page.locator(`${FIRST_LINE} .docs-title`).click();
+      const details = page.locator(`${PANEL} .docs-more-panel:not([hidden])`);
+      await details.waitFor({ timeout: 15_000 });
+      const read = (): Promise<{ cap: number; body: number }> => details.evaluate((el) => ({
+        cap: parseFloat(getComputedStyle(el).maxBlockSize),
+        body: el.closest<HTMLElement>('.sheet-body')!.clientHeight,
+      }));
+      const atRest = await read();
+      expect(atRest.cap, 'the cap is a length').toBeGreaterThan(0);
+      expect(Math.abs(atRest.cap - atRest.body), `at rest the cap (${atRest.cap}) is the body's height (${atRest.body})`).toBeLessThanOrEqual(1);
+      await control(page, DRAWER_EXPAND).click();
+      await waitStop(page, 'expanded');
+      const expanded = await read();
+      expect(expanded.body, 'the expanded body is taller').toBeGreaterThan(atRest.body);
+      expect(expanded.cap, 'expanded, the cap is still the rest stop\'s body height').toBeCloseTo(atRest.cap, 0);
+    }, { height });
+  }, T);
+}
 
 interface Wordy { readonly name: string; readonly tree: DocsTreeOk; readonly link?: Link; readonly fact: string }
 const WORDY: readonly Wordy[] = [

@@ -964,6 +964,39 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   watch (the give-way's: the row's children). Cases pinning the give-way's watch were green before the move and after it. Review
   5530 F6 dropped the watch's filter of the give-way's own icons: the hook takes a probe's own records back, so those moves start
   nothing, and an icon replaced outside a probe starts one probe and settles (a case of its own, red with the filter).
+- **D-9506** (native Docs reader wave 122, review 5055's out-of-scope note and ticket `x6-fu-drawer-previous-refocus-resize`)
+  — D-9288's residual says Previous pressed with the focus on it keeps the focus while it is still drawn; the drawer kept that
+  ask for as long as the step's arrival count stood, so any later Previous drawn for the same step took the focus again.
+  Measured in Chrome on `main` with two steps of history: after Previous by Enter and a link followed inside the frame, the
+  focus was on the new page's Previous at 390 px and on the panel at 1280 px; after Previous by Enter and the focus moved to
+  Close, a resize from 1280 to 390 pulled it back to Previous (from 390 to 800 and back it stayed on Close). The rule stands;
+  the ask now lapses at the first follow to another address and at the first focusin on the page that lands anywhere but
+  Previous or the panel (`DocsDrawer.tsx`, the coordinator's call 4547). A click into the reader frame gives the page no
+  focusin, and a click on ordinary text of the panel focuses the panel, so neither lapses the ask: after Previous by Enter at
+  1280 and a click into the document, a resize to 390 still moves the focus onto Previous, as on `main` (measured on both,
+  review 5595 F1). A click on a heading or note the drawer makes focusable by script (`tabIndex` -1) focuses that element and
+  lapses the ask (read from the code, review 5615 F1; not measured). After the change a follow made from inside the frame,
+  with the page's focus on the frame, leaves the focus on the panel at both widths: at 1280 by the dialog's own focus scope
+  once the frame is gone, as on `main`, and at 390 because the lapse keeps the phone head's new Previous from taking it. A
+  follow that reaches the page while its focus is still on Previous (a script's click in the frame; a person's click and a
+  keyboard follow do not make that order) leaves it on Previous at 1280, where Previous is not drawn again, as on `main`, and
+  on the panel at 390, where `main` put it on the new Previous (measured on both, wave 122 fix round 2, the coordinator's call
+  4659). The resize with the focus on Close leaves it where it lands with no Previous at all: on Close from 390, and on the
+  panel from 1280, where the head is drawn in its phone form and Close is a new element (measured the same on `main` with no
+  Previous pressed). One landing is a loss against `main`: after Previous by Enter at 1280, Tab away and Shift+Tab back to
+  Previous, a resize to 390 leaves the focus on the panel, where `main` kept it on Previous, because the Tab away lapsed the
+  ask and nothing raises it again (measured on both, review 5595 F2; accepted for this wave by the coordinator's call 4614).
+  The click into the document's landing, the Tab away's loss and the follow's Previous at 1280 are pinned as today's, not as
+  the wanted end, and with the click on a script-focusable heading or note and the address arm's lapse at the Docs screen's
+  own redirect (review 5595 F3; read from the code, not measured) they are the ticket `close-fu-drawer-previous-focus-ask-gaps`.
+- **D-9507** (native Docs reader wave 122, ticket `x6-fu-drawer-details-cap-rest-height`) — closes D-9286's residual about the
+  open Page details cap, a second derivation of the Sheet's rest body that left out the keyboard inset. The stops arm now
+  provides that height once, with the caller's bar only: `--sheet-rest-body` on the panel, the rest height it computes
+  (keyboard inset included) less the handle's tap height and the safe bottom, at both stops. The drawer's stylesheet reads it,
+  and `--docs-drawer-rest-share` and `--docs-drawer-details-cap` are gone. The change is additive on the Sheet: under its own
+  bar nothing is provided, and no other screen uses the stops arm. Real-browser cases pinned the cap at the rest body's height
+  at 390x844 and 320x568, at rest and expanded, green before the move and after it; with the keyboard up the cap now shrinks
+  with the rest stop, as the Sheet does.
 
 One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
 of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation

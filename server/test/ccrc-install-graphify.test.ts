@@ -26,7 +26,7 @@
 // `~/.ccrc/graphify-venv/` and `~/.ccrc/graphify.pin`. Nothing here may ever
 // run against a real $HOME.
 import { describe, it, expect } from 'vitest';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import {
   copyFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync,
   chmodSync, readdirSync, rmSync, renameSync, symlinkSync, lstatSync, realpathSync, readlinkSync,
@@ -717,6 +717,100 @@ describe('ccrc install: the engine builds in the background (wave 6)', { timeout
       expect(existsSync(MARKER(home)), 'a failed build removed its marker').toBe(true);
       expect(existsSync(path.join(home, '.ccrc', 'graphify.pin'))).toBe(false);
     });
+  });
+});
+
+// Bundles-3 task 2: the engine library sourced alone (`ccd/lib/ccrc-graphify-engine.sh`), `_ge_job_env` and `_ge_start`'s unit arm.
+// `_svc_have_user_manager` lives in ccd/ccrc, so each snippet defines its own stub.
+describe('the engine library, sourced (bundles-3)', () => {
+  const LIB = path.join(REPO, 'ccd', 'lib', 'ccrc-graphify-engine.sh');
+  const GREP = realPath('grep');
+  const START = 'CCD_OS=linux; _svc_have_user_manager() { return 0; }\n'
+    + '_ge_start "$HOME/v" 0.9.9 "$HOME/.ccrc/graphify-venv.building" "$HOME/log" /x/script graphifyy==0.9.9; exit $?\n';
+  const box = (prefix: string): { home: string; bin: string } => {
+    const home = mkTmp(prefix);
+    mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+    const bin = path.join(home, 'bin');
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, 'systemd-run'), RUN_RECORDER, { mode: 0o755 });
+    writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    return { home, bin };
+  };
+  const sh = (b: { home: string; bin: string }, snippet: string, env: Record<string, string> = {}, flags: string[] = []) => {
+    const r = spawnSync(BASH, [...flags, '-c', `. "${LIB}"\n${snippet}`], {
+      env: { PATH: `${b.bin}:${process.env['PATH'] ?? ''}`, HOME: b.home, ...env }, encoding: 'buffer',
+    });
+    return { code: r.status ?? -1, out: r.stdout ?? Buffer.alloc(0), err: (r.stderr ?? Buffer.alloc(0)).toString('latin1') };
+  };
+
+  it('_ge_job_env returns non-zero when a write fails', () => {
+    const b = box('ccrc-gfx-lib-full-');
+    const r = sh(b, '_ge_job_env > /dev/full; exit $?', { https_proxy: 'http://p.example.invalid:3128/' });
+    expect(r.code, r.err).not.toBe(0);
+  });
+
+  it('a values file that cannot be written leaves no file, no marker and starts no unit', () => {
+    const b = box('ccrc-gfx-lib-envfail-');
+    const r = sh(b, '_ge_job_env() { echo "https_proxy=\'x\'"; return 1; }\n' + START);
+    expect(r.code, r.err).toBe(1);
+    expect(existsSync(VALUES(b.home)), 'the values file was left').toBe(false);
+    expect(existsSync(MARKER(b.home)), 'a marker was written').toBe(false);
+    expect(runCalls(b.home), 'a unit was started').toEqual([]);
+  });
+
+  it('a failed marker write leaves no values file and no marker, and starts no unit', () => {
+    const b = box('ccrc-gfx-lib-markfail-');
+    mkdirSync(path.join(b.home, '.ccrc', 'graphify-venv.building.tmp'));   // the write of the marker's tmp file fails
+    const r = sh(b, START, { https_proxy: 'http://p.example.invalid:3128/' });
+    expect(r.code, r.err).toBe(1);
+    expect(existsSync(VALUES(b.home)), 'the values file was left').toBe(false);
+    expect(existsSync(MARKER(b.home)), 'a marker was written').toBe(false);
+    expect(runCalls(b.home), 'a unit was started').toEqual([]);
+  });
+
+  it('a trace (bash -x) of the start never shows a value', () => {
+    const b = box('ccrc-gfx-lib-trace-');
+    const secret = 'http://user:TRACE-SECRET-4711@proxy.example.invalid:3128/';
+    const r = sh(b, START, { https_proxy: secret }, ['-x']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.err, 'the proxy value reached the trace').not.toContain('TRACE-SECRET-4711');
+    expect(readFileSync(VALUES(b.home), 'utf8')).toContain('TRACE-SECRET-4711');   // and the file does hold it
+  });
+
+  it('a value that is not UTF-8 is written unchanged (the residual: systemd refuses such a file)', () => {
+    const b = box('ccrc-gfx-lib-bytes-');
+    const r = sh(b, 'https_proxy=$\'a\\xffb\'; export https_proxy; _ge_job_env');
+    expect(r.code, r.err).toBe(0);
+    expect(r.out.equals(Buffer.concat([Buffer.from('https_proxy=\'a'), Buffer.from([0xff]), Buffer.from('b\'\n')]))).toBe(true);
+  });
+
+  itLinux('the values file is 0600 and empty at the moment it is created, before any value is written', () => {
+    const b = box('ccrc-gfx-lib-mode-');
+    writeFileSync(path.join(b.bin, 'grep'), [
+      '#!/bin/sh',
+      'f="$HOME/.ccrc/graphify-venv.env"',
+      'if [ -e "$f" ] && [ ! -e "$HOME/grep-seen" ]; then printf \'%s %s\\n\' "$(stat -c %a "$f")" "$(stat -c %s "$f")" > "$HOME/grep-seen"; fi',
+      `exec ${GREP} "$@"`,
+    ].join('\n') + '\n', { mode: 0o755 });
+    const r = sh(b, `umask 022\n${START}`, { https_proxy: 'http://p.example.invalid:3128/' });
+    expect(r.code, r.err).toBe(0);
+    expect(readFileSync(path.join(b.home, 'grep-seen'), 'utf8').trim(), 'mode and size when the file was created').toBe('600 0');
+  });
+
+  it('_ge_job_alive reads a pid marker\'s live build script as alive under a narrow COLUMNS', () => {
+    const b = box('ccrc-gfx-lib-cols-');
+    const dir = path.join(b.home, 'a-long-directory-name-to-pass-ten-columns');
+    mkdirSync(dir);
+    const script = path.join(dir, 'graphify-engine-build.sh');
+    writeFileSync(script, 'sleep 30\ntrue\n');
+    const child = spawn(BASH, [script], { detached: true, stdio: 'ignore' });
+    try {
+      writeFileSync(MARKER(b.home), `pid=${child.pid}\nlog=x\n`);
+      const r = sh(b, `_ge_job_alive "${MARKER(b.home)}"; exit $?`, { COLUMNS: '10' });
+      expect(r.code, r.err).toBe(0);
+    } finally {
+      try { process.kill(-child.pid!); } catch { /* already gone */ }
+    }
   });
 });
 

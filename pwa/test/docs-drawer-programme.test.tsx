@@ -233,7 +233,9 @@ describe('in the drawer: returning to the list', () => {
     expect(programme).toHaveBeenCalledTimes(1);
   });
 
-  it('the tab order is line one from Previous to Close, then line two, then the first list row; headings and a switched-off row are no stops', async () => {
+  // On a listing the drawer draws no line two: the stops after line one are the rest of the head, its crumbs and actions
+  // (review 5055 A1).
+  it('the tab order is line one from Previous to Close, then the rest of the head, then the first list row; headings and a switched-off row are no stops', async () => {
     renderDrawer(SPEC_HREF);
     let dialog = await dialogNamed(SPEC);
     act(() => { caught.host!.follow(LIST); });
@@ -249,7 +251,7 @@ describe('in the drawer: returning to the list', () => {
     const lineOneStops = stops.filter((e) => lineOne.contains(e));
     const followingHeadStops = stops.filter((e) => head.contains(e) && !lineOne.contains(e));
     expect(lineOneStops).toEqual([prev, expand, close]);
-    expect(followingHeadStops.length, 'line two has navigation stops').toBeGreaterThan(0);
+    expect(followingHeadStops.length, 'the rest of the head has navigation stops').toBeGreaterThan(0);
     expect(stops.slice(0, lineOneStops.length + followingHeadStops.length + 1))
       .toEqual([prev, expand, close, ...followingHeadStops, rowLink(dialog)]);
     for (const h of dialog.querySelectorAll('h1, h2')) expect(stops).not.toContain(h);
@@ -293,8 +295,12 @@ describe('in the drawer: focus is placed once per arrival', () => {
   });
 });
 
-/** The bar's visible name: the Sheet's title in the drawer's bar. */
-const barName = (dialog: HTMLElement): string | null => dialog.querySelector('.sheet-title')?.textContent ?? null;
+/** The drawer's two names for a page (wave 93, D-9286; review 5055 F1): the Sheet's title, which the caller's bar keeps as the
+ *  dialog's name for assistive technology only, and the words line one draws, the listing's heading in the drawer. */
+const barName = (dialog: HTMLElement): { readonly dialog: string | null; readonly lineOne: string | null } => ({
+  dialog: dialog.querySelector('.sheet-title')?.textContent ?? null,
+  lineOne: dialog.querySelector('.docs-drawer-heading')?.textContent ?? null,
+});
 const atWidth = (phone: boolean): void => {
   vi.stubGlobal('matchMedia', (q: string) => ({
     matches: phone, media: q, onchange: null,
@@ -302,18 +308,21 @@ const atWidth = (phone: boolean): void => {
   }));
 };
 
-describe('in the drawer: the bar names the programme', () => {
+// The caller draws the drawer's bar (wave 93, D-9286), so the Sheet's title is the dialog's name only; line one reads the folder
+// as written, the last crumb, as on every listing, and the list's own heading below it reads the name (the coordinator's ruling on
+// review 5055 F1: nothing repeated).
+describe('in the drawer: the dialog names the programme, and line one reads the folder as written', () => {
   for (const phone of [false, true]) {
-    it(`a programme's folder page: the bar and the dialog read its name (${phone ? 'phone' : 'desk'})`, async () => {
+    it(`a programme's folder page: the dialog reads its name and line one the folder as written (${phone ? 'phone' : 'desk'})`, async () => {
       atWidth(phone);
       renderDrawer();
       const dialog = await dialogNamed(LIST_NAME);
       await within(dialog).findByRole('heading', { level: 1 });
-      expect(barName(dialog)).toBe(LIST_NAME);
+      expect(barName(dialog)).toEqual({ dialog: LIST_NAME, lineOne: 'slug-a' });
     });
   }
 
-  it('a move that changes only the ref keeps the programme\'s name', async () => {
+  it('a move that changes only the ref keeps the programme\'s name as the dialog\'s', async () => {
     renderDrawer();
     let dialog = await dialogNamed(LIST_NAME);
     await within(dialog).findByRole('heading', { level: 1 });
@@ -321,10 +330,10 @@ describe('in the drawer: the bar names the programme', () => {
     await waitFor(() => expect(within(screen.getByRole('dialog')).queryByRole('heading', { level: 1 })).toBeNull());
     dialog = await dialogNamed(LIST_NAME);
     await waitFor(() => expect(within(dialog).queryByRole('heading', { level: 1 })).not.toBeNull());
-    expect(barName(dialog)).toBe(LIST_NAME);
+    expect(barName(dialog)).toEqual({ dialog: LIST_NAME, lineOne: 'slug-a' });
   });
 
-  it('the bar never names the programme it left, on any render after a move to another address', async () => {
+  it('the dialog never names the programme it left, on any render after a move to another address', async () => {
     const f = fakeLoaders({
       tree: okTree(treeOk({ entries: [entry('programs', 'slug-a.md'), entry('programs', 'slug-b.md'), entry('specs', SPEC)] })),
     });
@@ -341,7 +350,7 @@ describe('in the drawer: the bar names the programme', () => {
     const renders = titled.seen.slice(before).filter((t) => t.address !== LIST);
     expect(renders.length, 'the new address was rendered').toBeGreaterThan(0);
     expect(renders.filter((t) => t.title === LIST_NAME)).toEqual([]);
-    expect(barName(dialog)).toBe('Slug b');
+    expect(barName(dialog)).toEqual({ dialog: 'Slug b', lineOne: 'slug-b' });
   });
 
   it('a folder of notes with no ledger keeps its own name', async () => {
@@ -350,7 +359,7 @@ describe('in the drawer: the bar names the programme', () => {
     render(<Harness href={NOTES} seam={{ loaders: { ...f.loaders, programme }, parser, reader: null, readSettings: SETTINGS }} />);
     const dialog = await dialogNamed('notes-a');
     await act(async () => { await new Promise<void>((r) => { setTimeout(r, 20); }); });
-    expect(barName(dialog)).toBe('notes-a');
+    expect(barName(dialog)).toEqual({ dialog: 'notes-a', lineOne: 'notes-a' });
     expect(screen.queryByRole('dialog', { name: 'Notes a' })).toBeNull();
     expect(programme).not.toHaveBeenCalled();
   });

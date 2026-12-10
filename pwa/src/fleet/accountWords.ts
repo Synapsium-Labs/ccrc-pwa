@@ -146,7 +146,7 @@ const money = (n: number): string => {
 };
 
 /** The fleet-host commands a trouble card offers until the screen can run the act itself (spec §12.4's copy rule).
- *  A credential only ever arrives on a pipe (README, "A credential only ever arrives on a pipe"). */
+ *  A credential only ever arrives on a pipe (the manual, "A credential only ever arrives on a pipe"). */
 export const fixCommands = {
   check: (id: string): string => `overlord account check --id ${id}`,
   credential: (id: string): string => `overlord account credential --id ${id} --credential - < /path/to/credential-file`,

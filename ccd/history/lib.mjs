@@ -348,7 +348,7 @@ export const SPOOL_EVENTS = Object.freeze(['Stop', 'PostCompact', 'SessionStart'
  *  only this spool-line part remains. */
 export const SPOOL_SOURCES = Object.freeze(['startup', 'resume', 'clear', 'fork']);
 /** The non-regular nodes a planted `spool/<id>.jsonl` can be, in the one wording status's `spool-planted` detail and
- *  README's spool paragraph both carry (H-137: history-skill.test.ts pins README against this). */
+ *  the manual's spool paragraph both carry (H-137: history-skill.test.ts pins the manual against this). */
 export const SPOOL_NODE_KINDS = 'a FIFO, a link, a directory or any other non-regular node';
 /** D-4342 (history-epoch-causes-widened-for-rollback): 'fork' is vocabulary only. B1 still spools no fork (D-4173);
  *  W1-B2 does (Q16), and a box rolled back from B2 can hold a fork candidate whose verdict this build must read back. */
@@ -9164,11 +9164,11 @@ export function reachSize(n) {
 }
 
 /** How far grep reaches. Grep's exit 3 prints these words on its hint line (recall.mjs `grepNotFound`), and the skill
- *  (section 9) and README's history section quote them verbatim (spec §6.2 and §8.4, rev 3.5). The index holds at
+ *  (section 9) and the manual's history section quote them verbatim (spec §6.2 and §8.4, rev 3.5). The index holds at
  *  most an entry's first ENTRY_FTS_BYTES and a sidecar's first SIDECAR_FTS_BYTES of redacted text (B1's
  *  history-entry-index-text-windowed and history-sidecar-redact-before-cut), and --regex scans that same text (Task 14,
  *  spec §8.4), so no grep form finds a word past it. The sentence is built from the two
- *  constants, so changing a window changes it, and the skill's and README's pins go red until their text follows.
+ *  constants, so changing a window changes it, and the skill's and the manual's pins go red until their text follows.
  *  "At most": the cut can fall short of the window (cutIndexText's margin and trailing-run rules), and a read verb
  *  never decompresses a sidecar past SIDECAR_WHOLE_MAX (D-4713 (history-read-skips-oversize-sidecar)). */
 export const SEARCH_REACH = `grep reaches at most the first ${reachSize(ENTRY_FTS_BYTES)} of each message's redacted text and the first ${reachSize(SIDECAR_FTS_BYTES)} of each tool output Claude Code saved to its own file; text past that is stored but not searched`;
