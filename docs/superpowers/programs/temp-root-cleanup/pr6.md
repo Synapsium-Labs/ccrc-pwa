@@ -5,8 +5,8 @@ The plan is not edited; the coordinator folds these lines into its ledger.
 
 ## Decisions inside the plan's latitude
 
-- **The mint is `cmd_ws_add`'s, through two helpers.** `_ws_tmproot_draw` reads 4 base36 characters from
-  `/dev/urandom` (a function, so a test names the draw); `_ws_tmproot_mint` makes `~/.cc-tmp/<id>+<inc>` with
+- **The mint is `cmd_ws_add`'s.** `_ws_tmproot_mint` draws 4 base36 characters with `_ws_slug_tail`, the draw a
+  generated name's tail already takes (#4038; one draw, which a test names), and makes `~/.cc-tmp/<id>+<inc>` with
   `mkdir -m 0700` and no `-p`, and draws again on a clash, up to 8 times. `cmd_ws_add` writes `$REG/<id>.tmpinc` once,
   right after the `.child` marker. `_reg_purge`'s glob already drops the field with the row.
 - **The tail reads `.tmpinc` from the registry, not the tombstone.** The field is set once and never rewritten, and the
@@ -26,14 +26,15 @@ The plan is not edited; the coordinator folds these lines into its ledger.
   box's. `_child_tmpdir` takes `CCD_CHILD_TMPDIR_SUN_MAX` when it is a whole number of 1 to 5 digits, and
   `makeCcdHarness` sets it to 4096; `ccd-tmproot-mint.test.ts` pins the shipped 108 with the seam unset and the boundary
   byte with it set. A flat root is never moved for the limit.
-- **D-TBD-temp-cleanup-server-paths** — Two server readers still compose `~/.cc-tmp/<id>` from the row id:
+- **D-TBD-temp-cleanup-server-paths** — Two server readers composed `~/.cc-tmp/<id>` from the row id:
   `server/src/coord/approvalguard.ts#rootsForChild` (the approval classifier's child TMPDIR root) and
-  `server/src/childReclaimSweep.ts#childReclaimLeafKept` (the kept-leaf item's path). For a child `ws-add` minted, the
-  first no longer sees the child's TMPDIR as its own root, so a command inside it escalates instead of passing (the safe
-  direction, but more prompts), and the second names a path that is not the kept root. Both need the row's `.tmpinc` on
-  the wire, a server follow-up; it should land before the fleet box runs this PR.
+  `server/src/childReclaimSweep.ts#childReclaimLeafKept` (the kept-leaf item's path). The server-first change (its own
+  pull request, off main, the operator's ruling of 2026-12-10) teaches both: the registry reads `.tmpinc`, and the
+  reclaim line carries `meas.tmpInc`, which this PR's tail writes (the root's `<inc>`, nothing for a flat root, `-` when
+  it names none). It must merge, and reach the server box, before this PR reaches the fleet box: the journal keeps only
+  declared meas keys, and `ccd-lifecycle-contain` stays red here until this branch has it.
 
 ## Not done here
 
-- `_ws_tmp_leftovers` (PR 5) already lists `<id>` and `<id>+*`, so the generated-names change sees a minted root as a
+- `_ws_slug_leftover` (#4038, on main) already lists `<id>` and `<id>+*`, so the generated-names change sees a minted root as a
   leftover of its id once its row is gone.

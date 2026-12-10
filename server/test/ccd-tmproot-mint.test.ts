@@ -42,9 +42,9 @@ const INC_RE = /^[0-9a-z]{4}$/;
 const incOf = (): string => { const v = h.reg(ID, 'tmpinc'); if (v === null || !INC_RE.test(v)) throw new Error(`no inc: ${v}`); return v; };
 const rootOf = (inc: string): string => path.join(ccTmp(), `${ID}+${inc}`);
 /** A draw that answers each of `incs` in turn (a counter file), then the real draw. */
-const draws = (...incs: string[]): string => '_ws_tmproot_draw() { local n a; n=$(cat "$HOME/draws" 2>/dev/null || echo 0);'
+const draws = (...incs: string[]): string => '_ws_slug_tail() { local n a; n=$(cat "$HOME/draws" 2>/dev/null || echo 0);'
   + ` echo $((n + 1)) > "$HOME/draws"; a=(${incs.join(' ')});`
-  + ' if (( n < ${#a[@]} )); then printf %s "${a[n]}"; else LC_ALL=C tr -dc 0-9a-z < /dev/urandom | head -c 4; fi; };';
+  + ' if (( n < ${#a[@]} )); then _WS_TAIL=${a[n]}; else _WS_TAIL=$(LC_ALL=C tr -dc 0-9a-z < /dev/urandom | head -c 4); fi; };';
 const purgeRow = (): void => { h.sh(`_reg_purge ${ID} >/dev/null 2>&1 || :`); };
 
 describe('ws-add --child: the create act mints the incarnation', () => {
@@ -104,7 +104,7 @@ describe('ws-add --child: the create act mints the incarnation', () => {
   });
 
   it('a draw that is not 4 base36 characters mints nothing', () => {
-    const r = wsAdd('_ws_tmproot_draw() { printf AB12; };');
+    const r = wsAdd('_ws_slug_tail() { _WS_TAIL=AB12; };');
     expect(r.status, r.out).toBe(0);
     expect(h.reg(ID, 'tmpinc')).toBe('unminted');
     expect(tmpEntries()).toEqual([]);
@@ -112,7 +112,7 @@ describe('ws-add --child: the create act mints the incarnation', () => {
 
   it('eight clashes in a row mint nothing', () => {
     fs.mkdirSync(rootOf('aaaa'), { recursive: true, mode: 0o700 });
-    const r = wsAdd('_ws_tmproot_draw() { printf aaaa; };');
+    const r = wsAdd('_ws_slug_tail() { _WS_TAIL=aaaa; };');
     expect(r.status, r.out).toBe(0);
     expect(h.reg(ID, 'tmpinc')).toBe('unminted');
   });

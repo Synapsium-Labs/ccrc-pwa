@@ -7343,7 +7343,7 @@ _ws_slug_leftover() {   # project slug -> the leftovers found, `, `-joined; rc 0
   printf '%s' "$out"; [[ -n "$out" ]]
 }
 
-# The tail of a generated slug: four base36 characters, from 32 bits of /dev/urandom (`od` reads it
+# The tail of a generated slug, and a temp root's incarnation (`_ws_tmproot_mint`): four base36 characters, from 32 bits of /dev/urandom (`od` reads it
 # on Linux and macOS alike), else from two `$RANDOM` draws (30 bits). It sets `_WS_TAIL` in the
 # CALLER's shell rather than printing into a command substitution: bash before 5.1 does not reseed
 # `$RANDOM` in a subshell, so two substitutions would draw the same fallback value.
@@ -26412,15 +26412,14 @@ _child_tmpdir() {   # id -> rc 0 + path on stdout | 1 not a child | 2 child, lea
 }
 
 # THE INCARNATION'S MINT (temp-root cleanup spec 2026-12-02 §5.1), asked by `cmd_ws_add` alone: 4 base36 characters
-# from the box's random source (`_ws_tmproot_draw`, a function so a test can name the draw), and `~/.cc-tmp/<id>+<inc>`
+# from the one draw a generated name's tail takes (`_ws_slug_tail`, which a test can name), and `~/.cc-tmp/<id>+<inc>`
 # made BY THIS CALL, `mkdir -m 0700` and never `-p`: a name that already stands is a clash, never adopted, and another
 # <inc> is drawn, up to 8 times.
-_ws_tmproot_draw() { LC_ALL=C tr -dc '0-9a-z' < /dev/urandom 2>/dev/null | head -c 4; }   # -> 4 base36 characters
 _ws_tmproot_mint() {   # id -> rc 0 and the <inc> on stdout, its root made; 1 none was made
   local LC_ALL=C id="${1-}" root="$HOME/.cc-tmp" inc i
   [[ -d "$root" ]] || mkdir -m 0700 -- "$root" 2>/dev/null; [[ -d "$root" ]] || return 1
   for (( i = 0; i < 8; i++ )); do
-    inc=$(_ws_tmproot_draw)
+    _ws_slug_tail; inc=$_WS_TAIL
     [[ "$inc" =~ ^[0-9a-z]{4}$ ]] || return 1
     if mkdir -m 0700 -- "$root/$id+$inc" 2>/dev/null; then printf '%s' "$inc"; return 0; fi
   done
@@ -41363,7 +41362,7 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   local regproject regworkdir reguuid regbranch childlines recorded merged cj first cline cpath crest cbr chead
   local holders wdreal kept=() k keptjson keptall treegone crc killrc dropped bstate
   local noun=reclaim donekey=reclaimed bindkey=childOf
-  local clipskept='' clipswhy='' tmpkept='' tmpwhy='' lfrc cword tword gone dparts tmpq tarc orc wdrc cwrc qwd tn
+  local clipskept='' clipswhy='' tmpkept='' tmpwhy='' lfrc cword tword gone dparts tmpq tarc orc wdrc cwrc qwd tn tinc
   local wdid='' mainid='' cid='' rarc
   [[ "$_WS_RCL_ACT" != expire ]] || { noun=expiry; donekey=expired; bindkey=archivedAt; }
   # Every failure from here on is printed past a breadcrumb, for both verbs
@@ -41501,6 +41500,7 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   # before incarnations. Read from the registry, not the tombstone: `.tmpinc` is set once and never rewritten while the
   # row stands, and the row is purged last (step 8), so a resume reads what the fresh arm read. Unreadable, it is ''.
   tn=$(_ws_tmproot_of "$id") || tn=''
+  tinc=-; [[ -z "$tn" ]] || { tinc=''; [[ "$tn" != *+* ]] || tinc="${tn##*+}"; }   # meas.tmpInc: the root's <inc>, none for a flat root, - when no root is named
   _ws_reclaim_tmproot_quiet "$HOME/.cc-tmp/${tn:-$id}" ${qwd:+"$qwd"} || :   # its answers are asked again at steps (3), (4) and (6)
   # THE TOMBSTONE IS THE ONE SOURCE for what this tail deletes, fresh and
   # resumed alike: the fresh arm wrote it a moment ago, the resumed arm finds
@@ -42073,17 +42073,17 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   if (( REG_RETIRE_RC == 3 )); then
     _ws_reclaim_fail "$id" "$lctx" purge-incomplete \
       "the $noun completed — $gone — and the registry row WAS purged, but $REG_PURGE_UNREMOVED could not be removed and still stands" \
-      meas.branch "$branch" meas.unremoved "$REG_PURGE_UNREMOVED" meas.clipsKept "$clipskept" meas.tmpRootKept "$tmpkept"
+      meas.branch "$branch" meas.unremoved "$REG_PURGE_UNREMOVED" meas.clipsKept "$clipskept" meas.tmpRootKept "$tmpkept" meas.tmpInc "$tinc"
     return 1
   elif (( REG_RETIRE_RC == 2 )); then
     _ws_reclaim_fail "$id" "$lctx" purge-mechanism-absent \
       "the $noun completed — $gone — but the registry row could not be purged: the compaction lock's mechanism is absent on this box while $REG/$id.generation is present" \
-      meas.branch "$branch" meas.clipsKept "$clipskept" meas.tmpRootKept "$tmpkept"
+      meas.branch "$branch" meas.clipsKept "$clipskept" meas.tmpRootKept "$tmpkept" meas.tmpInc "$tinc"
     return 1
   elif (( REG_RETIRE_RC != 0 )); then
     _ws_reclaim_fail "$id" "$lctx" purge-refused \
       "the $noun completed — $gone — but the registry row could not be purged: $REG_RETIRE_WHY" \
-      meas.branch "$branch" meas.clipsKept "$clipskept" meas.tmpRootKept "$tmpkept"
+      meas.branch "$branch" meas.clipsKept "$clipskept" meas.tmpRootKept "$tmpkept" meas.tmpInc "$tinc"
     return 1
   fi
   # A BRANCH THIS ACT KEPT — nested, or a drifted HEAD's — is said on the done
@@ -42095,7 +42095,7 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   _lc_done "$_WS_RCL_ACT" "$id" "$lctx" verb "ws-$_WS_RCL_ACT" "meas.$bindkey" "$childof" meas.branch "$branch" \
     meas.tip "$tip" meas.wip "$wip" meas.tombstone "$tomb" meas.attic "${attic:-0}" \
     meas.residueBytes "$residue" meas.resumed "$resumed" \
-    meas.clipsKept "$clipskept" meas.tmpRootKept "$tmpkept" \
+    meas.clipsKept "$clipskept" meas.tmpRootKept "$tmpkept" meas.tmpInc "$tinc" \
     detail "$dparts"
   # `secretsDropped` COUNTS what the record names (every attempt's, unioned),
   # so a reclaim that committed nothing but dropped a secret-shaped edit never

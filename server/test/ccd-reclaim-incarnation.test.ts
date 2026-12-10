@@ -57,6 +57,7 @@ describe.skipIf(!LINUX)('the tail acts on the row\'s own temp root', () => {
     expect(reclaim(IN_USE)).toMatchObject({ reclaimed: CHILD_ID, tmpRootKept: 'in-use' });
     const done = eventsOf(h.home, 'reclaim').find((e) => e['outcome'] === 'done')!;
     expect(String(done['detail'])).toContain(`temp root ${leafOf(tn)} kept (in-use)`);
+    expect((done['meas'] as Record<string, unknown>)['tmpInc'], 'the server names the kept root by it').toBe(tn.split('+')[1]);
     expect(fs.readFileSync(witnessOf(tn), 'utf8')).toBe(before);
   }, 90_000);
 
@@ -79,6 +80,7 @@ describe.skipIf(!LINUX)('the tail acts on the row\'s own temp root', () => {
     const done = eventsOf(h.home, 'reclaim').find((e) => e['outcome'] === 'done')!;
     expect(String(done['detail'])).toContain(`temp root of ${CHILD_ID}, unnamed, kept (unmeasured)`);
     expect(String(done['detail'])).toContain('does not name a temp root ccd minted');
+    expect((done['meas'] as Record<string, unknown>)['tmpInc'], 'no root named: the server guesses no path').toBe('-');
   }, 90_000);
 
   it('the rows rung measures the row\'s own root: a session\'s tree inside it holds the reclaim', () => {
