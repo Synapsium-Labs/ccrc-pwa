@@ -386,13 +386,15 @@ describe('ccd/ccd', () => {
     // (D-8123): `_watchdog_resume_run` is the body of a transient unit and ends in `cmd_ensure`, which can `die`;
     // `_watchdog_resume_here` names it (inside the unit's command string), and `_watchdog_one` calls that. All three are
     // called plainly (the unit runs the first at top level; `cmd_limit_watchdog` calls the third), never inside `$( )`.
+    // `_ws_retired_uuids` (temp-root cleanup §4.4, D-9541) `die`s only on a usage error, before any read; `cmd_ws_audit`'s
+    // `--retired-uuids` dispatch calls it plainly, never inside `$( )`, as it does `_ws_orphan_census`.
     expect([...fatal].filter((f) => f.startsWith('_')).sort())
       .toEqual(['_account_still_rostered', '_lc_refuse', '_operator_choice_keep', '_operator_choice_promote',
         '_pr_state_by_pr', '_route_argv_check', '_route_argv_write', '_route_seed_default', '_spawn', '_spawn_start',
         '_supervised_start', '_swap_refuse', '_sync_uuid', '_watchdog_one', '_watchdog_resume_here',
         '_watchdog_resume_run', '_ws_collect_audit_contained', '_ws_expire_audit_contained',
         '_ws_expire_refuse_return', '_ws_loose_audit_contained', '_ws_loose_census', '_ws_loose_collect', '_ws_loose_route',
-        '_ws_orphan_audit', '_ws_orphan_census', '_ws_reap_lock_run', '_ws_title', '_ws_title_check']);
+        '_ws_orphan_audit', '_ws_orphan_census', '_ws_reap_lock_run', '_ws_retired_uuids', '_ws_title', '_ws_title_check']);
     expect(fatal.has('_place_for_class'),
       'placement started dying instead of answering on stdout — both its call sites are `$( )`').toBe(false);
     expect(fatal.has('_wrapper_rostered_now'),
