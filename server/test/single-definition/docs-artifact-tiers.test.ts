@@ -71,10 +71,12 @@ describe('single-definition: no shared policy between tiers', () => {
 // refusal is skipped and the key reads as unset. A box script sets the key aside only by naming the file with `/.` after
 // it, a path that is no regular file, so the readers take the exposure file as absent while every print still names it.
 describe('single-definition: no box script empties CCRC_EXPOSURE_FILE', () => {
-  /** An assignment in any form bash takes (bare, a command's prefix, after export, local, declare, readonly or env), with the
-   *  word that follows `=`; an `unset` of the key, or an `env -u` of it; a bare `local`, `declare` or `typeset` of it, which
-   *  empties it for the function. */
-  const ASSIGN = /(?<![A-Za-z0-9_$])CCRC_EXPOSURE_FILE\+?=(\S*)/g;
+  /** The forms this measures: an assignment (bare, a command's prefix, after export, local, declare, readonly or env), with the
+   *  word that follows `=` up to a blank or a control operator; an `unset` of the key, or an `env -u` of it; a bare `local`,
+   *  `declare` or `typeset` of it, which empties it for the function. Not measured (review 5703 F6, a known limit): a bare
+   *  `local` or `declare` after another assignment (`local LC_ALL=C CCRC_EXPOSURE_FILE`), `printf -v`, `read`, `mapfile`,
+   *  `readarray`, and an assignment built at run time (`eval`, an indirect name). */
+  const ASSIGN = /(?<![A-Za-z0-9_$])CCRC_EXPOSURE_FILE\+?=([^\s;&|)]*)/g;
   const UNSET = /(?:\bunset\b[^;&|#]*|\benv\b[^;&|#]*\s-u\s*)(?<![A-Za-z0-9_$])CCRC_EXPOSURE_FILE\b/;
   const BARE = /\b(?:local|declare|typeset)\b[^;&|#=]*(?<![A-Za-z0-9_$])CCRC_EXPOSURE_FILE\b(?!\+?=)/;
   const DEFINITION = '"$HOME/.ccrc/exposure.env"';
@@ -92,12 +94,15 @@ describe('single-definition: no box script empties CCRC_EXPOSURE_FILE', () => {
     for (const l of ['CCRC_EXPOSURE_FILE= _box_unit_env CCRC_PORT', 'CCRC_EXPOSURE_FILE=""', "local CCRC_EXPOSURE_FILE=''",
       'export CCRC_EXPOSURE_FILE=', 'env CCRC_EXPOSURE_FILE= ccd x', 'CCRC_EXPOSURE_FILE="$f"', 'CCRC_EXPOSURE_FILE=/dev/null',
       'unset CCRC_EXPOSURE_FILE', 'unset -v A CCRC_EXPOSURE_FILE', 'X=1 CCRC_EXPOSURE_FILE+=x f', 'env -u CCRC_EXPOSURE_FILE ccd x',
-      'local CCRC_EXPOSURE_FILE', 'declare -x CCRC_EXPOSURE_FILE', 'CCRC_EXPOSURE_FILE="$unset_name/." g']) {
+      'local CCRC_EXPOSURE_FILE', 'declare -x CCRC_EXPOSURE_FILE', 'CCRC_EXPOSURE_FILE="$unset_name/." g',
+      'CCRC_EXPOSURE_FILE=; g', 'CCRC_EXPOSURE_FILE=&& g', 'CCRC_EXPOSURE_FILE="$f/.x"; g']) {
       expect(refused('ccd/ccrc', [l]), l).toHaveLength(1);
     }
     for (const l of ['CCRC_EXPOSURE_FILE="$f/." _box_unit_env "$key"', 'CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_art_cport',
       'CCRC_EXPOSURE_FILE="${f}/." g', 'echo "$CCRC_EXPOSURE_FILE"', '[ -e "$CCRC_EXPOSURE_FILE" ]', `CCRC_EXPOSURE_FILE=${DEFINITION}`,
-      'local f="$CCRC_EXPOSURE_FILE"', 'env -u OTHER CCRC_EXPOSURE_FILE="$f/." g']) {
+      'local f="$CCRC_EXPOSURE_FILE"', 'env -u OTHER CCRC_EXPOSURE_FILE="$f/." g',
+      // A set-aside ended by a control operator, not a blank (review 5703 F6: it was refused).
+      'CCRC_EXPOSURE_FILE="$f/."; g', 'CCRC_EXPOSURE_FILE="$f/."&& g', '( CCRC_EXPOSURE_FILE="$f/.")']) {
       expect(refused('ccd/ccrc', [l]), l).toEqual([]);
     }
     expect(refused('ccd/lib/ccrc-settings.sh', [`CCRC_EXPOSURE_FILE=${DEFINITION}`])).toHaveLength(1);
