@@ -26,10 +26,11 @@
 // goes there.
 //
 // Lower a cap by editing skill-size-caps.json down to the size the R2 lowered message prints.
-// Raise a cap only by the bytes of the clause line a pull request appends. R6's budget was raised once,
-// from 16,000 to 16,750 bytes, to fit four waiting coordinator clauses as written (the autonomy, recall,
-// Linear and Overlord clauses), by the operator's decision (operator item 326, programme `overlord`).
-// A further raise needs the operator's decision again. Without one, a clause that pushes the contract
+// Raise a cap only by the bytes of the clause line a pull request appends. R6's budget was raised twice,
+// each time by the operator's decision: from 16,000 to 16,750 bytes, to fit four waiting coordinator
+// clauses as written (the autonomy, recall, Linear and Overlord clauses; operator item 326, programme
+// `overlord`), and from 16,750 to 16,950 bytes, to fit the coordinator's container clause, clause 25
+// (D-9257), rather than shorten an existing clause (the operator's decision of 2026-12-10). A further raise needs the operator's decision again. Without one, a clause that pushes the contract
 // past the budget needs shorter clauses, or less text before the contract.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, writeSync } from 'node:fs';
@@ -45,7 +46,7 @@ type Base = { caps: Caps | 'absent'; sizes: Sizes };
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CAPS = 'server/test/skill-size-caps.json';
 const SKILL_FILE = /^ccd\/[^/]+-skill\/SKILL\.md$/;
-// The budget was 16,000 bytes: 5,000 tokens at 3.2 bytes a token. It was raised once, to 16,750, to fit
+// The budget was 16,000 bytes: 5,000 tokens at 3.2 bytes a token. It was raised first to 16,750, to fit
 // four waiting coordinator clauses as written (the autonomy, recall, Linear and Overlord clauses), by the
 // operator's decision (operator item 326, programme `overlord`). A further raise needs the operator's
 // decision again. The sum it fits is 16,524 bytes: where the contract ended (13,660), the four clause
@@ -56,7 +57,12 @@ const SKILL_FILE = /^ccd\/[^/]+-skill\/SKILL\.md$/;
 // Code re-attaches. The cut notice before the contract covers that tail: a session that cannot see the
 // section the notice names loads the skill again. These files measure about 4.0 bytes a token on a
 // public tokenizer; Claude's own is not measured here and counts more tokens for the same text.
-const CONTRACT_BUDGET_BYTES = 16_750;
+// It was raised a second time, from 16,750 to 16,950, by the operator's decision of 2026-12-10
+// (recorded under D-9257): the contract ended at 16,738 bytes, 12 under the budget, and the
+// coordinator's container clause (clause 25, D-9257, the temp-root cleanup design) is a 206-byte line,
+// so the contract now ends at 16,944, and 6 bytes are left. That is about 5,297 tokens at 3.2 bytes
+// a token; the cut notice covers the longer tail the same way.
+const CONTRACT_BUDGET_BYTES = 16_950;
 const CONTRACT_HEADING = '## The contract';
 const CUT_NOTICE = 'load this skill again';
 
@@ -319,8 +325,8 @@ describe('R6: the contract sits first, behind the notice, inside the restore bud
   const skill = (before: string, clauses: string, after = '## Steps\n\nrest\n'): string =>
     `---\nname: x\n---\n\n# Title\n\n${before}## The contract\n\n${clauses}\n${after}`;
 
-  it('the budget is 16,750 bytes, raised once by the operator\'s decision (operator item 326): a further raise needs it again', () => {
-    expect(CONTRACT_BUDGET_BYTES).toBe(16_750);
+  it('the budget is 16,950 bytes, raised twice by the operator\'s decision (operator item 326, then 2026-12-10): a further raise needs it again', () => {
+    expect(CONTRACT_BUDGET_BYTES).toBe(16_950);
   });
   it('a contract that is the first section, behind the notice and inside the budget, passes', () => {
     expect(contractPlace(F, skill(NOTICE, one + two))).toEqual([]);

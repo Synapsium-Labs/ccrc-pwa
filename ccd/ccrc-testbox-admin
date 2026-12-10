@@ -718,7 +718,7 @@ TBA_SYSTEMD_MIN=255
 # The run root and the tools directory, used until a connect records the box's own. The root is the card's starting value
 # (pwa/src/fleet/testboxAdminWords.ts BOX_SETTING_FORM_START), not the settings table's `~/.ccrc/testbox`: the installer
 # accepts only an absolute root, and the table's default would measure the login user's home, not the filesystem a root
-# prepared as the README says (XFS with reflink at the path the form starts from). The tools directory is the table's.
+# prepared as the manual says (XFS with reflink at the path the form starts from). The tools directory is the table's.
 TBA_BOX_ROOT_DEFAULT=/var/lib/ccrc-testbox
 TBA_BOX_TOOLS_DEFAULT=/opt/ccrc-testbox/tools
 # CCRC_TESTBOX_REGISTRY_UPSTREAM's default: the npm upstream the egress check reaches for.

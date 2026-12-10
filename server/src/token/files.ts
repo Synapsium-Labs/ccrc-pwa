@@ -280,7 +280,7 @@ export async function fileExists(p: string): Promise<boolean> {
 
 /** Whether `~/.ccrc/agent.env` marks a FLEET box, so the both-role writer must not act (spec 4.10 as narrowed by
  *  D-4399). A proven ENOENT: no. A readable file: yes iff a line's KEY is `CCRC_AGENT_TOKEN`
- *  (optionally after `export `), which every `ccrc install --role fleet` writes and the README's single-box file
+ *  (optionally after `export `), which every `ccrc install --role fleet` writes and the manual's single-box file
  *  (`CCRC_SERVER_URL` only) never does. Any other read failure: yes, because unknown is the safe answer. The file
  *  carries the agent bearer: only each line's key is looked at, no value is kept, returned or logged. */
 export async function readAgentEnvMarksFleet(p: string): Promise<boolean> {
