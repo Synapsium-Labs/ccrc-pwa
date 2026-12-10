@@ -118,7 +118,7 @@ export const COLLECT_PAUSE_TEXT = {
 } as const;
 
 /** The Live confirm sheet's fixed lines (§5.7). The node and freshness line is composed in `collectConfirmLines`. The
- *  checklist restates README's "Before arming it" list. */
+ *  checklist restates the manual's "Before arming it" list. */
 export const COLLECT_CONFIRM_TEXT = {
   staleLead: 'What the server measured changed since the sheet opened; these are the fresh facts.',
   capsBoth: "The fleet box's ccd lists collect-v1 and reclaim-pause-v1.",
