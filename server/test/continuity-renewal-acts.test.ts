@@ -779,7 +779,7 @@ describe('the renewal act, live (Task 4)', () => {
     expect(sealed(f, g.id)).not.toContain('shadow walk');
   });
 
-  it('wave 358, the fallback: a walk whose entry into checkpointed was not stored (before migration 169) is sealed in wave 357\'s episode form', async () => {
+  it('wave 358, the fallback: a walk whose entry into checkpointed was not stored (before migration 170) is sealed in wave 357\'s episode form', async () => {
     const f = await atRest();
     const g = f.gen();
     // The same walks as above; walk 3 entered checkpointed before the column existed, so its entry reads NULL.

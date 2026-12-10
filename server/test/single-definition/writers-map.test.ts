@@ -622,7 +622,7 @@ describe(TABLES_PIN, () => {
       "export function mint() { db.prepare('INSERT INTO continuity_generations (id, designatedClass) VALUES (?, ?)'); }",
     ].join('\n'), (f) => expect(checkpointedAtWrites([f]).map((s) => s.replace(/^.*#/, ''))).toEqual(['other SET', 'step SET']));
   });
-  it('the checkpointedAt column (wave 358, migration 169) is written by the step\'s UPDATE alone', () => {
+  it('the checkpointedAt column (wave 358, migration 170) is written by the step\'s UPDATE alone', () => {
     expect(checkpointedAtWrites(ALL.filter((f) => !rel(f).startsWith('pwa/'))))
       .toEqual(['server/src/continuity/continuityStore.ts#stepGeneration SET']);
   });

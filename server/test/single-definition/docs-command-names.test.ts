@@ -1,7 +1,7 @@
 // Single-definition scanners, one area of the guard that used to be one file (see ./helpers.ts for the doctrine and the shared walkers).
 //
 // THE DOCS NAME THE NEW COMMANDS (rebrand phase 3 C2.3, spec 2026-11-29 §4.2, §5; the coordinator's ruling of call 2844).
-// The five documents a person reads to install and run this product, `DOC_FILES`, name `overlord`, `ovd` and
+// The six documents a person reads to install and run this product, `DOC_FILES`, name `overlord`, `ovd` and
 // `overlord-api`, and each that names one says once, in `OLD_NAMES_SENTENCE`, that the old names keep working. The census
 // reads each file's code, every inline code span and every line of a fenced block (a quoted fence too), and is red on an
 // old command there: `ccrc <verb>` (a verb of `ccd/ccrc`'s dispatch), `ccd <verb>` (a `cmd_<verb>` of ccd, or a label of
@@ -311,7 +311,7 @@ describe('the docs name the new commands; an old name stands only where a box ma
     }
   });
 
-  it('the five docs name no old command outside DOC_KEEPS', () => {
+  it('the six docs name no old command outside DOC_KEEPS', () => {
     expect(docRed(DOC_HITS).map((h) => `${show(h)}: name it overlord, ovd or overlord-api, or keep it with why`)).toEqual([]);
   });
 
@@ -405,12 +405,10 @@ function firstHeading(md: string): { readonly line: number; readonly text: strin
   return null;
 }
 
-/** The files whose first heading is not counted: README.md's, which `README_TITLE` pins on its own, and the manual's.
- *  The manual is the README's old text moved unchanged (spec 2026-12-09-readme-rewrite-design.md §2.1), so it still opens
- *  with the README's old title. CARRY to the README rewrite's PR 2, which retitles the manual: it drops `MANUAL_PATH`
- *  here. The move changes link targets only, so the manual's heading is not edited in the move's PR. Every other line
- *  of the manual is read. */
-const TITLE_EXEMPT: ReadonlySet<string> = new Set(['README.md', MANUAL_PATH]);
+/** The files whose first heading is not counted: README.md's, which `README_TITLE` pins on its own. The manual was
+ *  retitled (`# The Overlord manual`, spec 2026-12-09-readme-rewrite-design.md §2.2), so its heading is read like every
+ *  other line of it and may not name the full name or the abbreviation. */
+const TITLE_EXEMPT: ReadonlySet<string> = new Set(['README.md']);
 
 /** Each line of one file that names the full name or its abbreviation, as `<file> line <n>`; a `TITLE_EXEMPT` file's
  *  first heading is not counted. */
@@ -442,8 +440,10 @@ describe('the full product name is the README\'s title and nothing else (the ope
     // A fenced heading is not the title, and a word that only contains the letters is not a hit.
     expect(firstHeading('```\n# Overlord ADE\n```\n# Overlord\n')).toEqual({ line: 4, text: '# Overlord' });
     expect(fullNameHits('README.md', '# Overlord\n\nMADE, FADED and ADEPT.\n')).toEqual([]);
-    // The manual's exemption is its first heading only (a carry to the rewrite's PR 2): a later line of it is a hit.
-    expect(fullNameHits(MANUAL_PATH, `${README_TITLE}\n\nOverlord ADE runs a fleet.\n`)).toEqual([`${MANUAL_PATH} line 3`]);
+    // The manual has no exemption: its first heading is read like every other line, so the full name on line 1 and on
+    // line 3 are both hits.
+    expect(fullNameHits(MANUAL_PATH, `${README_TITLE}\n\nOverlord ADE runs a fleet.\n`))
+      .toEqual([`${MANUAL_PATH} line 1`, `${MANUAL_PATH} line 3`]);
   });
 
   it('no shipped file and no other doc a person reads names the full name or its abbreviation', () => {

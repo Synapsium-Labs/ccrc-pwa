@@ -5563,6 +5563,20 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 169: user_version 168 -> 169 ──────────────────────────────────────────
+  // A project's done-ticket word (D-9537): `project_linking.ticketDone`, what the plan sync sends a done ticket's Linear issue.
+  // NULL (and any word but `leave`) reads `close`, the team's completed state, as every build before it sent; `leave` sends no
+  // state, for a project whose own automation moves the issue on merge and release. ONE writer, `planStore.ts#setHierarchySettings`.
+  // ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads as-is and migrates
+  // nothing); its statements name their columns and never this one, so it sends the completed state as before. The slot is
+  // POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE
+  // (it must print 168 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE project_linking ADD COLUMN ticketDone TEXT;
+  `,
+
+  // ── 170: user_version 169 -> 170 ──────────────────────────────────────────
   // The renewal seal's window (Overlord wave 358, ticket renewal-checkpointed-entry-column; the residual of wave 357's fix
   // round 1, departure 4, calls 4627 and 4671): `continuity_generations.checkpointedAt`, the wall time the generation last
   // stepped into `checkpointed`. `enteredAt` moves on to `clearing` before the seal reads it, so this column keeps the walk's
@@ -5572,9 +5586,9 @@ export const MIGRATIONS: readonly string[] = [
   // episode form (`renewalFeed.ts#handoverInRenewal`). ONE NULLABLE COLUMN, no default: an older build opening a file at this
   // entry's version takes `db.ts` rule 3 and boots; its statements name their columns and never this one, so its steps leave
   // the column as it stands, and a newer build's seal then reads an older entry, which only makes the window wider than the
-  // walk, never narrower than a note the walk wrote. The slot is POSITIONAL: it follows the rollout's entry at 168 (#3952);
-  // whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must
-  // print 168 before this entry is counted):
+  // walk, never narrower than a note the walk wrote. The slot is POSITIONAL: it follows the done-ticket word's entry at 169
+  // (#4683); whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE (it
+  // must print 169 before this entry is counted):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `

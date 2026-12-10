@@ -11,8 +11,8 @@ shape of it, and closes review 5622's F2 and F3. The tasks were the brief's T1 t
 | Task | What changed | Where |
 |---|---|---|
 | T1 | Characterization first: the residual's two unpinned shapes, pinned at wave 357's answer through the lane and the acts, green on the old code and committed alone (be5fde85da). An unclaimed walk after an older claimed one (the episode is not null, but older than the note), and repeated unclaimed walks (walk 1 notes and claims nothing, walk 2 neither, walk 3 sealed walk 1's note). The no-episode shape was pinned already. The shadow-written note (the brief's amendment, mail 59256) arrived after T3 was committed; see the paragraph after this table. | `continuity-renewal-acts.test.ts` |
-| T2 | Migration **169** adds `continuity_generations.checkpointedAt`, nullable, no default: the wall time the generation last stepped into `checkpointed`. Its one writer is `stepGeneration`'s own UPDATE (`checkpointedAt = COALESCE(?, checkpointedAt)`, bound to `now` only on a step that enters `checkpointed`), so the entry is written with the state change, kept by every other step (a stay, `clearing`, a retry, the way back), and overwritten by the next walk's entry. The read is `checkpointedEntryOf`: `{ok: true, at: null}` when no entry is stored, and a failed read, never null, for a missing row, a value that is not an integer, or a failed statement. It is declared on the acts' own `Pick<CoordStore, …>` port and in the watcher's member list. | `schema.ts`, `continuityStore.ts`, `store.ts`, `ports.ts` |
-| T3 | The seal's window opens at the stored entry: a note is sealable only when written at or after it (`handoverInRenewal(handoverAt, {kind: 'entry', at})`). When the column is NULL (the walk entered `checkpointed` before migration 169), the seal reads the episode and keeps wave 357's form (`{kind: 'episode', earlier}`), so an in-flight walk is judged as before. The three residual cases flip from "seals the earlier note" to "seals none", in the commit with the code (ceaeeca6dd). The F2 case (a note of this walk is never dropped however late the deadline beat comes) stays green: the window has no end. | `renewalFeed.ts#handoverInRenewal`, `renewalActs.ts` (`sealWindow`, `seal`) |
+| T2 | Migration **170** adds `continuity_generations.checkpointedAt`, nullable, no default: the wall time the generation last stepped into `checkpointed`. Its one writer is `stepGeneration`'s own UPDATE (`checkpointedAt = COALESCE(?, checkpointedAt)`, bound to `now` only on a step that enters `checkpointed`), so the entry is written with the state change, kept by every other step (a stay, `clearing`, a retry, the way back), and overwritten by the next walk's entry. The read is `checkpointedEntryOf`: `{ok: true, at: null}` when no entry is stored, and a failed read, never null, for a missing row, a value that is not an integer, or a failed statement. It is declared on the acts' own `Pick<CoordStore, …>` port and in the watcher's member list. | `schema.ts`, `continuityStore.ts`, `store.ts`, `ports.ts` |
+| T3 | The seal's window opens at the stored entry: a note is sealable only when written at or after it (`handoverInRenewal(handoverAt, {kind: 'entry', at})`). When the column is NULL (the walk entered `checkpointed` before migration 170), the seal reads the episode and keeps wave 357's form (`{kind: 'episode', earlier}`), so an in-flight walk is judged as before. The three residual cases flip from "seals the earlier note" to "seals none", in the commit with the code (ceaeeca6dd). The F2 case (a note of this walk is never dropped however late the deadline beat comes) stays green: the window has no end. | `renewalFeed.ts#handoverInRenewal`, `renewalActs.ts` (`sealWindow`, `seal`) |
 | T4 | Review 5622 F2: one case per `unread` arm. At the hold-off act, an unreadable store is logged as the read with its detail and counted failed, never "no longer live". At the renew answer's feed, it is logged as the read and counted failed, never folded into "moved on". | `continuity-renewal-acts.test.ts` |
 | T5 | Review 5622 F3: the seal answers `stored`, `window-unread` (with the read's detail) or `not-stored`. Both callers log a window read failure as itself: "the checkpoint was not sealed: its window could not be read (…)" at the step into `checkpointed` (counted failed), and "… not sealed before the renewal: …" in a renew (the renewal goes on, as before). A store case pins `renewEpisodeBefore`'s "does not read" branch. The store's section comment now names every read of `continuity_renew_calls` and the stored entry. | `renewalActs.ts`, `continuityStore.ts`, `continuity-checkpoint.test.ts` |
 | T6 | Every new guard has a mutant that goes red (section 3). The decider set's window case takes both forms, and two rows join the feed set (F25, F26). No ratchet row or exact pin count was raised. | `sim/renewalActSets.ts` |
@@ -29,14 +29,21 @@ commit (not T3's, which was already made), and it is red under T3a, the stored e
 comment says so), pinned by the store case "a shadow walk's step into checkpointed writes it too" and its mutant T2e. It
 does not matter for this shape: a live walk that seals has written its own entry first, which is newer.
 
-**The migration slot.** 169, measured at this branch's base (`origin/main` d1863592f4 printed 168), and measured again
-after the amendment's note that 168 was the ledger's figure (a fresh `git fetch`: `origin/main` still d1863592f4, 168
-entries; the merge probe against it is clean). The slot is
-positional: a pull request that lands first with its own migration moves this one to the next free slot, with the count
-pins (`coord-db`, two places) and the three rewind chains (`limit-samples-store`, `overlord-autostart-store`,
-`overlord-consent-store`), which undo 169 first.
+**The migration slot.** 170. It was 169 at this branch's base (`origin/main` d1863592f4 printed 168, measured again after
+the amendment's note that 168 was the ledger's figure). Then #4683 landed its own 169 (`project_linking.ticketDone`), and
+the branch conflicted with main. Fix round 1 merged `origin/main` at 4d9e8f888e, which printed 169, so this entry moved to
+170. The slot is positional: a pull request that lands first with its own migration moves this one to the next free slot.
+The renumber touches more than the counts:
+- the entry, its header line and its re-measure comment (`schema.ts`);
+- the count pins (`coord-db`, two places, and their `MIGRATIONS[n]` comment lines);
+- the positional pin `MIGRATIONS[169]` in `continuity-generations-store`, which merges without a conflict and goes red;
+- the three rewind chains (`limit-samples-store`, `overlord-autostart-store`, `overlord-consent-store`), which undo this
+  entry first and then main's newer ones;
+- the "migration 170" prose in `continuityStore.ts` (two places), `renewalActs.ts`, `renewalFeed.ts` (two) and three test
+  titles (`continuity-generations-store`, `continuity-renewal-acts`, `single-definition/writers-map`);
+- this note.
 
-**Why the fallback cannot narrow the window.** An older build opening a file at 169 takes `db.ts` rule 3 and boots; its
+**Why the fallback cannot narrow the window.** An older build opening a file at 170 takes `db.ts` rule 3 and boots; its
 steps name their columns and never `checkpointedAt`, so a walk it walks leaves an older entry standing. A newer build's
 seal then opens the window at that older entry, which is wider than the walk, so it can seal an earlier walk's note
 (the residual, back only across a rollback) and never drops a note of the walk. NULL keeps the episode form, which also
@@ -102,10 +109,11 @@ Each was applied to the source alone, the named test file run, and the file rest
 ## 5. For the ledger and the spec (the coordinator's pull request)
 
 - The residual of wave 357's departure 4 (calls 4627 and 4671; `renewal-follow-ups.md` section 8, "What stands (F2)" and
-  "The residual's measured width") is closed for every walk that entered `checkpointed` after migration 169: a later walk
+  "The residual's measured width") is closed for every walk that entered `checkpointed` after migration 170: a later walk
   that writes no note seals none of an earlier walk's note, claimed or not, live or shadow. Only a walk that entered
   `checkpointed` before the migration, or a rollback below it, still reads the episode form.
 - §3.3.11 and Table 3.3.11a's `checkpointed` row: the checkpoint takes the handover note only when it was written at or
-  after the walk's stored entry into `checkpointed` (`continuity_generations.checkpointedAt`, migration 169); with no
+  after the walk's stored entry into `checkpointed` (`continuity_generations.checkpointedAt`, migration 170); with no
   stored entry, after the generation's newest earlier renew episode.
-- Migration slot 169 is this pull request's.
+- Migration slot 170 is this pull request's, as measured against `origin/main` 4d9e8f888e at fix round 1's merge. Other
+  open pull requests add a migration too; whoever lands second renumbers.

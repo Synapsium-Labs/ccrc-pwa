@@ -722,7 +722,7 @@ export type StepResult = { changed: true } | { changed: false; why?: 'stamp-refu
  *  `onProven`, when given, runs inside the step's transaction after a live step `provesConversation` (L1); a throw from it
  *  rolls the step back, so it answers its refusals as values.
  *  A step that enters `checkpointed`, in either walk, writes `checkpointedAt` (`now`) in the same UPDATE as the state, its one
- *  writer (wave 358, migration 169): any other step keeps it, so a retry in `clearing` keeps the walk's entry, and the next
+ *  writer (wave 358, migration 170): any other step keeps it, so a retry in `clearing` keeps the walk's entry, and the next
  *  walk's entry overwrites it. The seal reads it as its window's start (`checkpointedEntryOf`). */
 export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, next: GenView, live: boolean, now: number,
   card: { readonly hash: string; readonly snapshotId: string } | null = null, onProven: (() => void) | null = null): StepResult {
@@ -1524,7 +1524,7 @@ export function renewEpisodeBefore(db: DatabaseSync, generationId: number, episo
   }
 }
 
-/** The wall time the generation last stepped into `checkpointed` (`continuity_generations.checkpointedAt`, migration 169;
+/** The wall time the generation last stepped into `checkpointed` (`continuity_generations.checkpointedAt`, migration 170;
  *  `stepGeneration` its one writer), the start of the seal's window (wave 358). `at: null` is a generation that has not entered
  *  `checkpointed` since the column was added: the seal then keeps the episode form (`renewEpisodeBefore`). A generation with no
  *  row, a value that is not an integer and a failed statement are a failed read, never null. */

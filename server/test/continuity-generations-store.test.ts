@@ -256,7 +256,7 @@ describe('stepGeneration: deadlines are set once, on entry (ruling I2)', () => {
   });
 });
 
-describe('checkpointedAt: the walk\'s stored entry into checkpointed (wave 358, migration 169)', () => {
+describe('checkpointedAt: the walk\'s stored entry into checkpointed (wave 358, migration 170)', () => {
   const entry = (s: CoordStore): unknown => s.checkpointedEntryOf(only(s).id);
   /** One step of the live row to `state`, at `at`. */
   const step = (s: CoordStore, over: Partial<GenView>, at: number, liveStep = true): void => {
@@ -265,7 +265,7 @@ describe('checkpointedAt: the walk\'s stored entry into checkpointed (wave 358, 
   };
 
   it('the newest slot adds the nullable column, and a minted generation reads null', () => {
-    expect(MIGRATIONS[168]).toContain('ALTER TABLE continuity_generations ADD COLUMN checkpointedAt INTEGER;');
+    expect(MIGRATIONS[169]).toContain('ALTER TABLE continuity_generations ADD COLUMN checkpointedAt INTEGER;');
     const s = store();
     s.mintGeneration(mintIn(startOf(s)), null, true);
     expect(entry(s)).toEqual({ ok: true, at: null });

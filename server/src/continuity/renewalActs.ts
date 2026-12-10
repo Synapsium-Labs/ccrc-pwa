@@ -304,7 +304,7 @@ function sealLine(s: Sealed, when: string): string | null {
     : `the checkpoint could not be stored${when}`;
 }
 
-/** The seal's window (wave 358): the walk's stored entry into `checkpointed`. A generation that entered it before migration 169
+/** The seal's window (wave 358): the walk's stored entry into `checkpointed`. A generation that entered it before migration 170
  *  stored none (`at: null`), and only then is the episode read, so an in-flight walk is judged as wave 357 judged it. */
 function sealWindow(deps: RenewalActsDeps, t: ActTarget): { ok: true; window: SealWindow } | { ok: false; detail: string } {
   const entry = deps.coord.checkpointedEntryOf(t.genId);
