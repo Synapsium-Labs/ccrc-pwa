@@ -220,7 +220,7 @@ describe('the meas key vocabulary is ONE list', () => {
     // 40 -> 42 (account organization PR C, #2909): `meas.org` and `meas.orgnear`, the landing's organization relation and a
     // rescue's near miss, on the `swap` row. THIS SCAN caught them in the PR's full CI run; declared in the fix that
     // follows, before the merge.
-    // 42 -> 43 (temp-root cleanup, D-TBD-temp-cleanup-server-paths): `meas.tmpInc`, the incarnation of the temp root a
+    // 42 -> 43 (temp-root cleanup, the server paths): `meas.tmpInc`, the incarnation of the temp root a
     // reclaim or expiry tail acted on. Declared BEFORE ccd emits it (the server reaches its box first, so no line loses
     // the key at ingest); the writer is temp-root cleanup PR 6, as `tip` was a reader ahead of its writer.
     expect.soft(all.size, 'LIFECYCLE_MEAS_KEYS drifted from the measured 43').toBe(43);

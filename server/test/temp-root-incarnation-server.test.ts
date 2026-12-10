@@ -1,4 +1,4 @@
-// Temp-root cleanup (spec 2026-12-02 §5.1, D-TBD-temp-cleanup-server-paths): a child `ws-add` mints its temp root as
+// Temp-root cleanup (spec 2026-12-02 §5.1, the server paths): a child `ws-add` mints its temp root as
 // `~/.cc-tmp/<id>+<inc>` and records `<inc>` in `$REG/<id>.tmpinc`. The server's two readers of a child's temp root
 // learn it BEFORE any ccd writes it, each through one reader:
 // - the registry reads `.tmpinc` (`tmpIncOf`), and the approval guard's roots (`rootsForChild`) name the incarnation
