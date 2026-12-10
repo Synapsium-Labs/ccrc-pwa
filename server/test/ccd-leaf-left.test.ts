@@ -14,8 +14,9 @@ afterEach(() => { h.cleanup(); });
 
 const ID = 'demo-dry-cove';
 const ME = String(process.getuid?.() ?? 0);
-/** A uid no fixture file has: every entry under the leaf reads as another uid's to the helper. */
-const NOBODY = '4294967294';
+/** A uid no fixture file has: every entry under the leaf reads as another uid's to the helper. Below 2^31: GNU findutils
+ *  4.9 refuses `-user 4294967294` ("Numerical result out of range"), so the helper's `find` answered nothing there. */
+const NOBODY = '2147483646';
 const leafOf = (): string => path.join(h.home, 'root', ID);
 const plant = (): void => {
   fs.mkdirSync(path.join(leafOf(), '__pycache__'), { recursive: true });
