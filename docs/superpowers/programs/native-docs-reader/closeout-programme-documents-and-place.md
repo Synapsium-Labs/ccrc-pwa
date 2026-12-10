@@ -164,6 +164,8 @@ either way. The bridge hands the library its store through it, open while the mo
 - Previous onto an entry with a fragment still opens at that fragment (the drawer design's "Previous and the place", wave 84):
   this fix changes no design's words. A frame opened with no fragment is flashed nothing, so Previous to where the person was
   reading marks nothing.
+- The W7 PWA census pins every storage-shaped type in `lib/storage.ts` by name; it now names `writesWhile` beside
+  `rewritingWrites` (`470c7ba2e1`): red 1 of 55 before, 55 of 55 with it.
 - The new browser file is not in `browser/slowFirst.ts`'s `FILE_MS`: that table holds CI's measured times, and a file it does not
   name is dealt at the table's median.
 
