@@ -19760,7 +19760,7 @@ _slice_use() {
 # its place when the new one is lower and the slice's use does not fit under it, WARNing with the key, from, to, why and
 # the way out; SLICE_KEPT then names the kept value (empty otherwise), for `sizing apply`'s closing words.
 _slice_step_down() {   # @anchor slice-step-down
-  local was nb m why=""
+  local was nb m why="" env_at="${BOX_ENV_FILE/#"$HOME"/\~}"
   was="$(_slice_installed "$1" MemoryMax)" && [ "$was" != "$SLICE_LIMIT" ] || return 0
   if _slice_bytes "$was" && m="$SLICE_BYTES" && _slice_bytes "$SLICE_LIMIT"; then
     nb="$SLICE_BYTES"; [ "$nb" -lt "$m" ] || return 0; m=$(( nb / 10 > 1 << 30 ? nb / 10 : 1 << 30 ))
@@ -19768,7 +19768,7 @@ _slice_step_down() {   # @anchor slice-step-down
     elif [ "$SLICE_USE" = idle ] || [ $(( SLICE_USE + m )) -le "$nb" ]; then return 0
     else why="the slice uses $(( SLICE_USE >> 20 ))M, and that plus a margin of $(( m >> 20 ))M (the larger of 1G and a tenth of the new cap) is above $SLICE_LIMIT"; fi
   else why="a percentage could not be resolved (/proc/meminfo did not say MemTotal), so the two were not compared"; fi
-  echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update or '$NAME_CCRC sizing apply' moves it once the use fits; to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in ${BOX_ENV_FILE/#"$HOME"/\~}" >&2
+  echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would take the session slice's MemoryMax from $was to $SLICE_LIMIT, but $why — the session slice keeps MemoryMax=$was (the value installed at $1); a later update or '$NAME_CCRC sizing apply' moves it once the use fits; to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in $env_at" >&2
   SLICE_LIMIT="$was"; SLICE_KEPT="$was"
 }
 
@@ -19793,6 +19793,7 @@ _inst_slice_limits() {   # <template> <dest>
   local src="$1" dest="$2" out="$2.tmp.r$$" mm sm
   [ -f "$src" ] || _ccrc_die "the shipped tree has no $src — is this a complete ccrc tree? (re-run after: bash install.sh)"
   _ccrc_knob CCRC_SESSION_SLICE_MEMORY_MAX 24G; _slice_limit $? CCRC_SESSION_SLICE_MEMORY_MAX MemoryMax 24G "$dest"
+  # shellcheck disable=SC2034  # SLICE_KEPT is read by ccd/ccrc-sizing, whose apply words name a kept cap
   SLICE_KEPT=""; [ "$KNOB_FROM" != sized ] || _slice_step_down "$dest"; mm="$SLICE_LIMIT"
   _ccrc_knob CCRC_SESSION_SLICE_SWAP_MAX 6G; _slice_limit $? CCRC_SESSION_SLICE_SWAP_MAX MemorySwapMax 6G "$dest"; sm="$SLICE_LIMIT"
   if ! LC_ALL=C awk -v mm="$mm" -v sm="$sm" '

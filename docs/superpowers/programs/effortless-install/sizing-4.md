@@ -78,6 +78,10 @@ Plan: `docs/superpowers/plans/2026-12-10-effortless-install-sizing-4.md` (index
   install fixture's `systemctl` did not answer the slice's `show`; fixed by the fixture hunk above). The final batch had
   `ccrc-install-tree`'s "the env file is named once" case red: the keep WARN spelled `~/.ccrc/ccrc.env`; it now names it
   through `BOX_ENV_FILE`.
+- **Two more on the first fast run** (at `4024abf0ee`), both whole-tree guards not re-run after that last fix. The settings
+  census's C8 (c) refuses a line that names a setting beside `BOX_ENV_FILE`, which the WARN did; the path now sits in the
+  `env_at` local on the function's `local` line. The shellcheck ratchet counted a new SC2034 on `SLICE_KEPT`, which only
+  `ccd/ccrc-sizing` reads; one `# shellcheck disable=SC2034` line with its reason now sits above its set. No net code line.
 - The suites the brief names, and the guards, are listed with their counts in the wave-done.
 
 ## For the ledger
