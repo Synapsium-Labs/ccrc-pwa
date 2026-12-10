@@ -121,7 +121,7 @@ export interface ItemViewProps {
   /** A map approval's or migration report's body (D-8737, D-8186): counts, entries, each programme's epics and checkpoints, and the
    *  report's lists. `ItemRoute` reads it from `GET /api/migrations/:id`. Absent, such an item draws its why and how with its controls. */
   readonly migration?: { readonly counts: MapCounts; readonly entries: readonly MapEntry[]; readonly structure?: MigrationView['structure']; readonly report?: MigrationView['report'];
-                                  /** The migration's state: a settled report draws Put back only at `applied` (D-9492, P13). */
+                                  /** The migration's state: a settled report draws Put back while it reads `applied` or `failed` (D-9492, D-9518, P13). */
                                   readonly state?: MigrationView['state'] };
 }
 
