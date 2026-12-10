@@ -122,9 +122,11 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
 - **Two timeouts.** The kit-find case and the copy-move-extraction case of `session-hook-account-deny.test.ts` have
   their own 60 s budget: they measured 18.6-19.3 s alone at `4a35fe6f48` (the merge base, before guards-fix-1 merged) and up to 21 s here, against the 20 s default. The kit-find case
   makes 86 hook calls per caller (guards-fix-2 counted it; the copy-move-extraction case was not re-counted), 19.8-20.5 s a caller
-  at guards-fix-2's tip (the test box, wall time, once through the slice). The whole hook costs 17.6 ms more CPU a call than at
-  `4a35fe6f48` on that case's 86 commands (135.6 against 118.0 ms, median of 7 interleaved runs, one caller: a top-level
-  session, main thread), about 1.5 s a caller, not the 10 ms the test's comment once said.
+  at guards-fix-2's tip (the test box, wall time, once through the slice). What the whole hook costs over `4a35fe6f48` on that
+  case's 86 commands is a dated measurement, one caller (a top-level session, main thread), median of 7 interleaved runs: on
+  2026-12-09 guards-fix-2 read +17.6 ms of CPU a call (135.6 against 118.0 ms); review 5633 re-measured 8 to 12 ms; on
+  2026-12-10 follow-up `bundles-3` read +10.0 ms at `0b22d3e051` (138.8 against 128.8 ms, every round 8.1 to 12.7 ms apart), about
+  0.9 s a caller. So about 10 ms, as the test's comment once said, and not the 17.6 this note carried until `bundles-3`.
 - **Review.** A per-task review, a fix round and a re-review, then a whole-branch review on Opus whose findings took four narrow
   fix rounds, each re-reviewed, and five automated security reviews folded into them. The last re-review found two crafted forms
   (below) and was ruled done: these rows are an accident guard, and the next shape would be one more.
@@ -203,8 +205,9 @@ text and of kept escapes behind the four literals.
 - **Named and left open (observations):** `echo '…' | bash # done` (a trailing comment after the fed shell) answers escalate, and a
   `|` inside the comment that follows a pipe (`echo '…' | # a | b`, then the shell on the next line) does too; bash runs both.
 - The kit-find case of `session-hook-account-deny.test.ts` has its own 60 s timeout (86 hook calls per caller, 18.6-19.3 s
-  alone at `4a35fe6f48` and 19.6-20.3 s here, 19.8-20.5 s at guards-fix-2's tip, against the 20 s default; the whole hook costs 17.6 ms
-  more CPU a call than at the merge base, 135.6 against 118.0 ms, median of 7, one caller).
+  alone at `4a35fe6f48` and 19.6-20.3 s here, 19.8-20.5 s at guards-fix-2's tip, against the 20 s default; the whole hook's
+  added CPU a call over `4a35fe6f48`, median of 7, one caller, read +17.6 ms on 2026-12-09 and +10.0 ms on 2026-12-10, 138.8
+  against 128.8 ms at `0b22d3e051`, review 5633 having read 8 to 12: see the bullet "Two timeouts" above).
 
 What stays open, named in the comments of both copies (an accident guard: the cost of each is a form that stays approvable,
 never a wrongly forbidden one, except M1 and M5, which refuse more than bash would run):
@@ -236,22 +239,26 @@ never a wrongly forbidden one, except M1 and M5, which refuse more than bash wou
   the program; a redirection glued to the program name (`<prog>>/dev/null setup`); a sourced sizing script that takes its verb
   from positional parameters (`set -- apply; source <script>`); a wrapper duration that is not read as a number (`timeout inf …`,
   `timeout 1e3 …`, `timeout $T …`; `5`, `1.5`, `5s`, `1m` and `1d` are read and refused); a glob in the program name (`ccr? setup`,
-  `/usr/bin/ccr[c] setup`); and, since a final review, bash 5.3's `source -p PATH -- <the sizing script> apply` (a `-p` option
-  with an operand before `--`), which the rows do not read.
+  `/usr/bin/ccr[c] setup`); and, since guards-fix-2's whole-branch review, bash 5.3's `source -p PATH -- <the sizing script>
+  apply` (a `-p` option with an operand before `--`), which the rows do not read.
 - **The wrapper trade (guards-fix-1), beside `ssh -t` and `runuser`:** a wrapper followed by a redirection word
-  (`sudo >/dev/null <prog> setup`, `nice >/dev/null …`, `timeout 5 >/dev/null …`) was refused on every session by the merge
-  base's match-anywhere setup row and is now allowed (for the sizing verb only the classifier's match-anywhere row refused it
-  there). For the setup verb the other listed classes split: a redirection before an assignment, a
-  here-string, `>|`, `{fd}>`, `timeout inf|1e3|$T` and five groups were refused on every session by that row and are open now,
-  while the glued redirection, the sourced script with positional parameters and the program-name globs were open there too; for
-  the sizing verb the merge base's hook had no row at all, and its classifier's match-anywhere row refused the same forms it
-  refused for setup (so the sizing trade is classifier-only).
+  (`sudo >/dev/null <prog> setup`, `nice >/dev/null …`, `timeout 5 >/dev/null …`) was refused on every session by the
+  match-anywhere setup row of the merge base, `4a35fe6f48`, and is now allowed (for the sizing verb only the classifier's
+  match-anywhere row refused it there). For the setup verb the other listed classes split: a redirection before an assignment,
+  a here-string, `>|`, `{fd}>`, `timeout inf|1e3|$T` and five nested `{` groups were refused on every session by that row and are
+  open now (five nested `(` groups are refused at both commits, because a `(` cuts the piece the rows read), while the glued
+  redirection and the program-name globs were open there too. For the sizing verb the merge base's hook had no row at all, and
+  its classifier's match-anywhere row refused the same forms it refused for setup and also bash 5.3's
+  `source -p PATH -- <the sizing script> apply` and its dot twin, which are open now; the sourced sizing script taking its verb
+  from positional parameters was open there too (so the sizing trade is classifier-only). Measured by follow-up `bundles-3` on
+  2026-12-10 at `0b22d3e051` against `4a35fe6f48`, in the hook's three modes and with the classifier.
 - **The lead's own bounds (review 5574, F1):** the lead takes at most two keywords
   and four groups, `time` without a flag and `coproc` only before a simple command. Three keywords (`if a; then if ! <prog>
-  <verb>`), `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open.
+  <verb>`), `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested `{` groups stay open (five nested
+  `(` groups are refused).
 - **Closed in fix round 1, no longer residuals:** `source` and `.` of the sizing script (`source ~/ccrc/ccd/ccrc-sizing apply`;
   since review 5574 they are a prefix of the sizing script's rows only, `SIZERUN` and `SIZING_SCRIPT_RUN`, not wrappers in
-  `RWRAP`/`RUN_WRAP`), a brace or parenthesis group after a keyword (`then { …; }`, `do { …; }`, `else { …; }`), `time { … }`,
+  `RWRAP`/`RUN_WRAP`; since guards-fix-2 also with `--` after `source` or `.`, `source -- ~/ccrc/ccd/ccrc-sizing apply`), a brace or parenthesis group after a keyword (`then { …; }`, `do { …; }`, `else { …; }`), `time { … }`,
   and `function NAME { …; }` (the lead takes `time` and `function NAME`, and a group after a keyword). Each has corpus rows
   that go red when its token is removed. One side effect remains, in the refusing direction: the new lead words widen the
   quoted-`;` over-refusal of M1 a little (a commit message whose quoted text holds `; time { <the verb> }`; round 2 re-measured
