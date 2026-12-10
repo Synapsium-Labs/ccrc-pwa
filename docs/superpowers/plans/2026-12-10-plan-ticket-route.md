@@ -27,7 +27,8 @@ Two operator rulings of 2026-12-10, relayed by the Manager.
   `started`. A Reshape migration's `finished` close comments its evidence and sends no state (`stateLeft` on the move
   row, decided when the row is written, from the migration's own project's word): the comment says the finish is recorded
   and the state left to the project, the report counts it closed, Put back writes nothing to it, and the issue it leaves
-  open is neither inbound nor mappable again (`planStore.ts#finishedLeftIdsOf`). A dropped ticket and an abandoned
+  open is neither inbound nor mappable again (`planStore.ts#finishedLeftIdsOf`) until a pass reads it completed or canceled
+  (`planStore.ts#settleFinishedLeft` stamps the row), so a later reopen is inbound, as under `close`. A dropped ticket and an abandoned
   programme still cancel.
 - **Switching a project to `leave`.** Every done ticket's planned inputs change (no state), so the next pass reads each
   done issue once; one whose fields are as planned writes only its fingerprint, and one whose title or description
@@ -43,11 +44,14 @@ Two operator rulings of 2026-12-10, relayed by the Manager.
 - [x] Red: `plan-sync-policy.test.ts` (leave: no state, no owned state, create `started`; close unchanged).
 - [x] Policy, migration 169, store, door, sync snapshot, PWA toggle; the five migration pins and rewinds.
 - [x] Red: `plan-run-attach.test.ts` (an identifier attaches, an unknown one files nothing).
-- [x] `planFactsOf` and the refusal detail; coordinator reference (`plan.md`, `api.md`) and the manual.
+- [x] `planFactsOf` and the refusal detail; the manual. The coordinator reference (`plan.md`, `api.md`) is #4688, a PR of
+  its own that depends on this one (rules files ride alone).
 - [x] Review round 1: the issue read kept under `leave`; retired bindings skipped and bound ones preferred; an unknown
   named ticket refused before the epic; the migration's `finished` close leaves the state under `leave`.
 - [x] Review round 2: the epic-wave pins follow the new refusal order; Put back skips a `stateLeft` row; such an issue is
-  kept off inbound and later maps; the comment's wording and the report's count; the reference's refusal order.
+  kept off inbound and later maps; the comment's wording and the report's count; the reference's refusal order (#4688).
+- [x] Review round 3: the hold lifts once a pass reads the issue closed; the query's filter pinned by a store test; Put back
+  asks `stateLeft` before it reads the issue; the leave apply test asserts the comment's wording.
 
 ## Deviations found
 
