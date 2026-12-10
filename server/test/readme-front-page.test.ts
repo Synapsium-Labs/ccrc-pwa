@@ -5,7 +5,7 @@
 // What it pins:
 // - the clone line names the repository's new name, and the licence is named;
 // - none of the phrases the front page must not use appears: a move between accounts, an automatic swap, usage
-//   credits, a plan type, a usage limit, a superlative, a comparison beyond its one clause, and the old repository
+//   credits, a plan type, a usage limit, 'the only', a comparison beyond its one clause, and the old repository
 //   path; and the manual names the old repository path nowhere;
 // - every relative link in the front page names a file git lists.
 // Each forbidden pattern has a guard on the guard: a sample sentence containing the phrase must match it, so a mistyped
@@ -43,6 +43,8 @@ const FORBIDDEN: readonly { readonly name: string; readonly re: RegExp; readonly
   { name: 'subscription', re: /subscription/i, sample: 'Your Subscription pays for it.' },
   { name: 'a plan type', re: /\b(?:Pro|Max|Team|Enterprise|Ultra)\b/, sample: 'It runs on a Max plan.' },
   { name: 'a usage limit', re: /\blimits?\b/i, sample: 'When you hit a Limit it moves on.' },
+  { name: 'the full name spelled out', re: /agentic development environment/i, sample: 'An Agentic Development Environment for you.' },
+  { name: 'a comparison with other tools', re: /unlike (?:other|any other) tools?/i, sample: 'Unlike other tools, it keeps state.' },
   { name: 'the only', re: /\bthe only\b/i, sample: 'It is the only tool that does this.' },
   { name: 'the old repository path', re: OLD_REPO, sample: 'git clone https://github.com/Synapsium-Labs/ccrc-pwa.git' },
   {

@@ -1095,7 +1095,7 @@ assets (with a logged-in `gh`: `gh release download vX.Y.Z --repo Synapsium-Labs
 three files from the release page — `ccrc-vX.Y.Z.tar.gz`, its
 `.sigstore.json` bundle and `SHA256SUMS`), run
 `gh attestation verify ccrc-vX.Y.Z.tar.gz --bundle ccrc-vX.Y.Z.tar.gz.sigstore.json --repo Synapsium-Labs/overlord`
-(gh ≥ 2.49; the box's own verifier is stricter, also pinning the signing workflow —
+(gh ≥ 2.49; for a release cut before the 2026-12-07 rename, name `ccrc-pwa` in place of `overlord`; the box's own verifier is stricter, also pinning the signing workflow —
 `release-main.yml@refs/heads/main`, or `release.yml@refs/tags/<tag>` for a hand-cut tag), check the tarball
 against its own line of `SHA256SUMS` (compare `sha256sum ccrc-vX.Y.Z.tar.gz`, or `shasum -a 256` on macOS, with
 that line's digest; `sha256sum -c` opens every path the file names), then install that tag —

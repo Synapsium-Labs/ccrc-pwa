@@ -38,7 +38,7 @@ const FRONT_PAGE_READERS: readonly string[] = [
   // The front page's title is the full product name and no other front-page line names it or its abbreviation, and the
   // front page names no old command; the same file reads the manual for the commands it moved.
   'server/test/single-definition/docs-command-names.test.ts',
-  // It pins the front page: its title, its clone address and licence, the claims it must not make, and its links.
+  // It pins the front page: its clone address and licence, the phrases it must not use, and its links.
   'server/test/readme-front-page.test.ts',
 ];
 
