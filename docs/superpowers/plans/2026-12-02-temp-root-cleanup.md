@@ -123,7 +123,7 @@ resolves physically inside the leaf. It refuses when the target is outside, as t
 
 **Growth:** about +20.
 
-**Clearing the latch:** by hand until PR 8.
+**Clearing the latch:** by hand until PR 8's Live door clears it (below).
 
 ## PR 3 — unreadable folders and the cap (spec §4.1, unmeasured; class H)
 
@@ -218,7 +218,12 @@ knob stays raise-only.
   push, and it skips act jobs whose audit names a new class.
 - **Clearing:** the collector switch's Live tap clears the column. The box latch is cleared through the existing
   collect-lane door's projection, which composes the switch's own ccd write. If that needs a verb arm, this PR
-  says so and the coordinator rules.
+  says so and the coordinator rules. It does: the operator's ruling of 2026-12-10 is that the operator never needs a
+  terminal, so the same confirmed Live also clears the box latch. No switch write reaches the box, so the arm is a form
+  of the collector's own verb, `ws-collect --expect <digest> --newclass-stop`, on its granted prefix, behind its own
+  capability (`collect-newclass-stop-v1`) and the direct entry. The digest is the SHA-256 of the latch's bytes as the
+  door read them, re-proved by ccd before it removes that one file. The item settles when the next pass measures both
+  latches clear.
 - **`quarantine-kept`:** its pacing becomes a daily retry, or a retry at once when the slot's listing changes. The
   failure detail names the owner uid and the count.
 - **The census warning:** none before the first link since start, then once an hour per reason, with a count.

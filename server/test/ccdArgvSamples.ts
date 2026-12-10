@@ -108,6 +108,7 @@ export const CCD_ARGV_SAMPLES: Record<keyof typeof CCD_ARGV, unknown[]> = {
   wsCollectCensus: [],
   wsCollectLooseAudit: ['2d7266'],
   wsCollectLoose: ['a'.repeat(64), '2d7266', { surface: 'agent', actor: 'collect sweep', reason: null }],
+  wsCollectNewClassStop: ['b'.repeat(64)],
   wsAttic: ['demo-quiet-basin'],
   // The one sample that carries a dec, so `whitelist-subset.test.ts`'s layer 2's `isExecAllowed` check
   // actually proves the FLAGGED shape is reachable under the granted

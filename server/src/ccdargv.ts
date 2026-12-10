@@ -782,6 +782,15 @@ export const CCD_ARGV = {
    *  dec trails and ccd strips it before it binds a positional. Behind `COLLECT_LOOSE_CAP`, never `COLLECT_CAP`. */
   wsCollectLoose: (token: CollectToken, hex: string, dec: ActorFlags | null) =>
     argv(['ws-collect', '--expect', token, '--loose-hex', looseHex(hex), ...decFlags(dec)]),
+  /** `ws-collect --expect <digest> --newclass-stop` (temp-root cleanup spec 2026-12-02 §7; the operator's ruling of 2026-12-10):
+   *  the one remover of the stop's box latch `$REG/leaf-newclass-stop`, on the SAME granted prefix as `wsCollect`, so it adds
+   *  no grant. The digest LEADS: the SHA-256 of the latch's bytes as the server read them, which ccd re-proves before it
+   *  removes that one file. Anything but 64 lowercase hex is refused here. Its ONE composer is the Live door's act
+   *  (`collectNewClassStopLane.ts#clearCollectNewClassBoxLatch`), behind `COLLECT_NEWCLASS_STOP_CAP`. */
+  wsCollectNewClassStop: (digest: string) => {
+    if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error('the stop latch digest is 64 lowercase hex');
+    return argv(['ws-collect', '--expect', digest, '--newclass-stop']);
+  },
   wsAttic:   (id: string) => argv(['ws-attic', '--session', id]),
   /** The dec flags ride AFTER `--reason`, and `--reason` is NOT one of them: on
    *  `ws-hold` the hold reason IS the declared reason (ccd's `cmd_ws_hold` says
@@ -1554,6 +1563,10 @@ export const WS_ADD_BASE_CAP = 'ws-add-base-v1';
  *  `collect-v1` alone parses none of the three. Spelled ONCE in `server/src`; ccd's `echo collect-loose-v1` is the other.
  *  READ IT WITH `capSupported`/`ccdCan`, which refuse on no evidence: the verb it gates deletes. */
 export const COLLECT_LOOSE_CAP = 'collect-loose-v1';
+/** The `ccd caps` token that says this box's `ws-collect` takes `--expect <digest> --newclass-stop`, the temp-root cleanup
+ *  stop's box latch remover (spec 2026-12-02 §7). Spelled ONCE in `server/src`; ccd's echo and `ccdCapTokens.ts` are the
+ *  others. READ IT WITH `ccdCan`, which refuses on no evidence: an older ccd dies on the form's arity. */
+export const COLLECT_NEWCLASS_STOP_CAP = 'collect-newclass-stop-v1';
 
 /** The `ccd caps` token that says this box's `cmd_swap` re-measures the turn at the act and takes `--interrupt`
  *  (D-5240, Task 11). It gates ONE decision: whether the swap route may send `CCD_ARGV.swapInterrupt` or
@@ -1741,6 +1754,7 @@ export const CCD_CAN = {
   leaseAudit: capRow(LEASE_AUDIT_CAP),
   // The loose arm's three rows all refuse on no evidence: the audit and the census are new flags an older ccd rejects.
   wsCollectCensus: capRow(COLLECT_LOOSE_CAP), wsCollectLooseAudit: capRow(COLLECT_LOOSE_CAP), wsCollectLoose: capRow(COLLECT_LOOSE_CAP),
+  wsCollectNewClassStop: capRow(COLLECT_NEWCLASS_STOP_CAP),
   wsAttic: verbRow('ws-attic'),
   wsHold: verbRow('ws-hold'), wsRelease: verbRow('ws-release'), wsRename: verbRow('ws-rename'),
   coordPause: verbRow('coord-pause'), reclaimPause: capRow(RECLAIM_PAUSE_CAP),
