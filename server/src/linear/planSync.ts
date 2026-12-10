@@ -600,9 +600,10 @@ export class PlanSync {
     const projectNames = [...new Set(stored.epics.flatMap((e) => [e.project, ...e.tickets.map((t) => t.project)]))];
     const projects: SyncSnapshot['projects'] = projectNames.map((project) => {
       const l = coord.linkingOf(project);
+      const settings = plan.hierarchySettingsOf(project);
       return {
         project, teamKey: l.teamKey, workspaceId: this.workspaceOfProject(project, listed),
-        mode: l.mode, initiatives: plan.hierarchySettingsOf(project).initiatives,
+        mode: l.mode, initiatives: settings.initiatives, ticketDone: settings.ticketDone,
       };
     });
     const waiting: string[] = [];
@@ -750,7 +751,7 @@ export class PlanSync {
     // An issue update asks the policy and the journal with the issue's CURRENT team (`LinearWriteAsk.resource.teamKey`), read
     // by C12's read; a move's destination team rides `destinationTeamKey` (C15).
     let currentTeam: string | null = b.teamKey ?? step.teamKey;
-    if (step.kind === 'update' && step.stateType !== undefined) {
+    if (step.kind === 'update' && (step.stateType !== undefined || step.stateOwned === false)) {
       const held = await this.readIssue(step, b, subject(b.id), deadlineAt);
       if (typeof held === 'object') currentTeam = held.team ?? currentTeam;
       const verdict = typeof held === 'object' ? held.verdict : held;

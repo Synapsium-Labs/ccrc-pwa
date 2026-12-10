@@ -6,7 +6,7 @@
 // the item acts later waves add to this file take the same door.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { LINEAR_ITEM_ACTS, isLinearItemAct, isLinearItemAction, type CoordinatorPresence, type ItemAction } from '../../../shared/ledgers.js';
-import { AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, UPKEEP_DUE_PREFIX, type AutoTicketChoice, type AutoTicketOverride, type HierarchyAnswer, type HierarchyProjectRow } from '../../../shared/plan.js';
+import { AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, TICKET_DONE_MODES, UPKEEP_DUE_PREFIX, type AutoTicketChoice, type AutoTicketOverride, type TicketDoneMode, type HierarchyAnswer, type HierarchyProjectRow } from '../../../shared/plan.js';
 import { autoTicketFor } from './fleetTicketPolicy.js';
 import { refuseRoute } from '../refuse.js';
 import type { HierarchyItemRefusal, RouteRefusal } from '../../../shared/refusal.js';
@@ -53,14 +53,18 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /** The settings body, or null for a malformed one. The owner's membership is checked by the route against the store. */
 function parseSettings(body: unknown): HierarchySettingsBody | null {
   if (!isObject(body)) return null;
-  const { initiatives, linearOwner, ownsTeam, autoTickets } = body;
+  const { initiatives, linearOwner, ownsTeam, autoTickets, ticketDone } = body;
   if (initiatives !== 'on' && initiatives !== 'off') return null;
   if (linearOwner !== null && (typeof linearOwner !== 'string' || !ID_RE.test(linearOwner))) return null;
   if (typeof ownsTeam !== 'boolean') return null;
-  // D-9205: the override is optional; absent passes on absent, so an old-shape body keeps the stored word.
-  if (autoTickets === undefined) return { initiatives, linearOwner, ownsTeam };
-  if (!(AUTO_TICKET_OVERRIDES as readonly unknown[]).includes(autoTickets)) return null;
-  return { initiatives, linearOwner, ownsTeam, autoTickets: autoTickets as AutoTicketOverride };
+  // D-9205, D-9537: each word is optional; absent passes on absent, so an old-shape body keeps the stored word.
+  if (autoTickets !== undefined && !(AUTO_TICKET_OVERRIDES as readonly unknown[]).includes(autoTickets)) return null;
+  if (ticketDone !== undefined && !(TICKET_DONE_MODES as readonly unknown[]).includes(ticketDone)) return null;
+  return {
+    initiatives, linearOwner, ownsTeam,
+    ...(autoTickets === undefined ? {} : { autoTickets: autoTickets as AutoTicketOverride }),
+    ...(ticketDone === undefined ? {} : { ticketDone: ticketDone as TicketDoneMode }),
+  };
 }
 
 /** D-9205, D-9223: the closed body of the global setting's door and of the rollout switch's: exactly `{ value }`, one of
@@ -334,7 +338,7 @@ export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRou
           return {
             project: r.project, teamKey: r.teamKey, initiatives: r.initiatives, linearOwner: r.linearOwner,
             ownerNow: ownerNow(plan, rows, r, routes), ownsTeam: r.ownsTeam, state: st.state, stateAt: st.at, itemId: st.itemId, inboundWaiting: plan.inboundWaiting(r.project),
-            autoTickets: r.autoTickets ?? 'default',
+            autoTickets: r.autoTickets ?? 'default', ticketDone: r.ticketDone ?? 'close',
             ...(global === null ? {} : { autoTicketsNow: autoTicketFor({ teamKey: r.teamKey, autoTickets: r.autoTickets ?? 'default' }, global.value) ? 'on' as const : 'off' as const }),
           };
         })),
