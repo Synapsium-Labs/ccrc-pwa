@@ -779,10 +779,30 @@ describe('the renewal act, live (Task 4)', () => {
     expect(sealed(f, g.id)).not.toContain('shadow walk');
   });
 
+  it('wave 358, the stored entry\'s edge (review 5665 A1): a note written at exactly the walk\'s stored entry is sealed, and one written 1 ms before it is not', async () => {
+    // One generation per note (a generation holds one handover note). The entry is read back from the store, so this pins the
+    // acts' wiring of the stored entry into the seal's window, beside the decider's own edge (F25 in the decider set).
+    const renewWithNoteAt = async (offset: number, tone: string): Promise<string> => {
+      const f = await atRest();
+      const g = f.gen();
+      await enterCheckpointed(f);
+      const entry = f.s.checkpointedEntryOf(g.id);
+      if (!entry.ok || entry.at === null) throw new Error(`no stored entry: ${JSON.stringify(entry)}`);
+      expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone }, dropped: 0, at: entry.at + offset,
+        since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+      await deadlineRenews(f);
+      expect(f.host.renews).toHaveLength(1);
+      return sealed(f, g.id);
+    };
+    expect(await renewWithNoteAt(0, 'at the entry')).toContain('at the entry');
+    expect(await renewWithNoteAt(-1, 'just before the entry')).not.toContain('just before the entry');
+  });
+
   it('wave 358, the fallback: a walk whose entry into checkpointed was not stored (before migration 170) is sealed in wave 357\'s episode form', async () => {
     const f = await atRest();
     const g = f.gen();
-    // The same walks as above; walk 3 entered checkpointed before the column existed, so its entry reads NULL.
+    // Two walks: walk 1 writes its note and claims nothing (no episode); walk 2 writes no note, and its stored entry is set
+    // back to NULL, as for a walk that entered checkpointed before the column existed.
     await enterCheckpointed(f);
     writeNote(f, 'walk one');
     await disarmUnclaimed(f);
