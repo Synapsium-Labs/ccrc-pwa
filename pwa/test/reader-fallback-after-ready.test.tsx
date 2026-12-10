@@ -111,3 +111,76 @@ describe('the plain view after a frame error opens at the place the opening name
     await waitFor(() => expect(scroll.mock.contexts).toContain(target));
   });
 });
+
+// Two footnotes: the opening names the first, and the reader's later place names the second.
+const TWO = 'Top.[^1] More.[^2]\n\n## Intro\n\nOne.\n\n[^1]: The note.\n\n[^2]: The other note.\n';
+const FN1 = 'user-content-fn-1';
+const FN2 = 'user-content-fn-2';
+
+/** Opens `a.md` at the first footnote and reports the frame ready, so the opening's place is spent. */
+async function openedAtFirstThenReady(): Promise<{ input: ReaderMountInput; container: HTMLElement; scroll: ReturnType<typeof vi.spyOn> }> {
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const parser: MarkdownParser = async (src) => parseMarkdown(src, 'docs');
+  const d = frameDouble();
+  history.pushState(null, '', `/docs/demo/specs/a.md#${FN1}`);
+  const { container } = render(<DocsScreen
+    path="/docs/demo/specs/a.md" search="" loaders={fakeLoaders({ file: okFile(TWO) }).loaders} parser={parser} reader={d.reader}
+  />);
+  await waitFor(() => expect(d.inputs.length).toBe(1));
+  const input = d.inputs[0] as ReaderMountInput;
+  expect(input.document.initialHash).toBe(FN1);
+  await settled();
+  act(() => { input.onReady(); });
+  await settled();
+  return { input, container, scroll };
+}
+
+/** The plain view's footnote `id`, once the plain view has drawn it. */
+async function footnote(container: HTMLElement, id: string): Promise<Element> {
+  expect(await screen.findByText(READER_FALLBACK_NOTE)).toBeInTheDocument();
+  return waitFor(() => {
+    const el = container.querySelector(`article li#${id}`);
+    expect(el, `the plain view draws ${id}`).not.toBeNull();
+    return el as Element;
+  });
+}
+
+// Wave 126 fix round 1 (review 5663, call 4770): the place a fallback after ready hands back follows the reader, and an anchor the
+// visit holds for a frame not yet ready is never replaced by an older place.
+describe('the plain view after a fallback after ready opens where the reader last was', () => {
+  it('F1: a same-page link reopens the frame at a second anchor, which fails before its ready: the second, not the opening', async () => {
+    const { input, container, scroll } = await openedAtFirstThenReady();
+    act(() => { input.onLink({ kind: 'relative', path: 'a.md', fragment: FN2 }); });
+    await settled();
+    act(() => { input.onFallback('error'); });
+    const second = await footnote(container, FN2);
+    await waitFor(() => expect(scroll.mock.contexts).toContain(second));
+    await settled();
+    expect(scroll.mock.contexts, 'the opening\'s place is not handed back over the newer anchor')
+      .not.toContain(container.querySelector(`article li#${FN1}`));
+  });
+
+  it('F2 (a): a Back onto a jump made from the very top, then the frame fails: the plain view opens at the top', async () => {
+    const { input, container, scroll } = await openedAtFirstThenReady();
+    act(() => { input.onHash(FN2, { push: true, from: null, inGrammar: true }); });
+    await settled();
+    act(() => { history.back(); });
+    await settled();
+    act(() => { input.onFallback('error'); });
+    await footnote(container, FN1);
+    await settled();
+    expect(scroll.mock.contexts, 'no footnote is scrolled: the reader was at the top').toEqual([]);
+  });
+
+  it('F2 (b): a jump to a second place, then the frame fails: the plain view opens at the second', async () => {
+    const { input, container, scroll } = await openedAtFirstThenReady();
+    act(() => { input.onHash(FN2, { push: true, from: 'tok', inGrammar: true }); });
+    await settled();
+    act(() => { input.onFallback('error'); });
+    const second = await footnote(container, FN2);
+    await waitFor(() => expect(scroll.mock.contexts).toContain(second));
+    await settled();
+    expect(scroll.mock.contexts, 'not the opening\'s place').not.toContain(container.querySelector(`article li#${FN1}`));
+  });
+});
