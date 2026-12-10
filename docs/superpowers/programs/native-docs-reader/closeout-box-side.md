@@ -69,11 +69,12 @@ Fixed by point 4 (Linux, decided, blanks around the value): `9999 `, ` 9999`, `'
 - **A Mac's own library** was not measured for the C-locale match (point 6).
 - **The caddyfile WARN clears** once CCRC_PORT is fixed and the server restarted, before the arm is re-run and the Caddyfile rewritten; the remedy says to re-run it.
 - **A value with `sk-` inside a word and a control character** (`desk-1` and a bell) gets the shape's words, which the server's mask would not find: the safe side, kept.
+- **The caddyfile WARN adds one reader call to every doctor run**, so the land-probe case that runs doctor eight times takes about one second longer. On the box this wave ran on, that case already passed its 20 s bound on neither `main` (22.6 s) nor this branch (23.7 s, run alone): a red on `main`, reported and left.
 
 ## Deviations
 
 - D-9557, defined in the leaf plan (point 6).
-- The growth check, run as CI runs it, measured `ccd/ccrc` at +12 and `ccd/ccrc-doctor-checks` at +33 net code lines before the review fixes, inside the bound of 40; the final figures are in the pull request.
+- The growth check, run as CI runs it, measured `ccd/ccrc` at +12 and `ccd/ccrc-doctor-checks` at +33 net code lines, inside the bound of 40, and measured the same after the review fixes.
 
 ## For the ledger: what this wave supersedes
 
