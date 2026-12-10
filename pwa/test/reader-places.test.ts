@@ -294,6 +294,22 @@ describe('places: the dispatcher over real history', () => {
     expect(host.goto).not.toHaveBeenCalled();
   });
 
+  it('places: a Back of several entries below the visit\'s base runs the router and sends the frame nothing (wave 126, A1)', () => {
+    const host = { closeOverlay: vi.fn(), goto: vi.fn(), gotoTop: vi.fn() };
+    setPlaceHost(host);
+    const m = mountEverything();
+    // The doc's own entry is 4, a jump of the visit is 5, and the pop lands on 2: the previous screen's entry.
+    writePlaces(rec({
+      visit: 'now', doc: '/docs/a', places: [{ seq: 1, kind: 'jump', idx: 5, id: 'j1', from: 'f1' }], seq: 1, lastIdx: 5, next: 6,
+      baseIdx: 4,
+    }));
+    at(entry(2), '/runs');
+    firePop();
+    expect(m.ran, 'the screen landed on is routed').toHaveBeenCalledTimes(1);
+    expect(host.goto, 'the frame is sent no jump undo').not.toHaveBeenCalled();
+    expect(host.gotoTop).not.toHaveBeenCalled();
+  });
+
   it('places: router synthetic popstate not consumed', () => {
     const m = mountEverything();
     // A pending back is set; the router's own `navigate` pops on a fresh unnumbered entry, and every listener runs.
