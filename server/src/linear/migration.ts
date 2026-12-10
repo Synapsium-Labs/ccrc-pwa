@@ -356,7 +356,8 @@ export class LinearMigration {
     const parsed = parseMapProposal(body, team);
     if (!parsed.ok) return parsed;
     // An issue ccrc's sync already holds (a programme born in the new shape, §10.5) is no part of a map: one writer per Linear object.
-    const held = new Set(plan.boundLinearIdsOf(open.workspaceId));
+    // D-9537: so is a finished issue whose close left its state: it was mapped once, and a second map would comment it again.
+    const held = new Set([...plan.boundLinearIdsOf(open.workspaceId), ...plan.finishedLeftIdsOf(open.workspaceId)]);
     const heldIssues = new Set(plan.bindingsInWorkspace(open.workspaceId).flatMap((b) => (b.localKind === 'ticket' ? [b.linearId, b.identifier].filter((x): x is string => x !== null) : [])));
     // A follow-up's issues are the ones the apply skipped. One this migration adopted and then set aside holds no live binding
     // (its binding is retired, review 2892 F5), so it is mappable again; one a live binding holds is not, on either path: the
@@ -1126,7 +1127,9 @@ export class LinearMigration {
   }
 
   /** What closing an issue writes (§10.4): its state type, and its comment and relation. D-9537: a finished issue of a project
-   *  whose done-ticket word is `leave` keeps its state (`stateLeft`): its comment is the close, decided once, on the row. */
+   *  whose done-ticket word is `leave` keeps its state (`stateLeft`): its comment is the close, decided once, on the row. The word
+   *  read is the migration's own project's, for every entry of its team's map: where two projects share the team key, the
+   *  other project's word is not asked. */
   private closeAfter(m: MigrationRow, e: MapEntry): Record<string, unknown> {
     if (e.class === 'finished' && m.project !== null && this.deps.plan.hierarchySettingsOf(m.project).ticketDone === 'leave') {
       return { expect: {}, close: e.class, stateLeft: true };
@@ -1147,7 +1150,7 @@ export class LinearMigration {
     const { plan, coord } = this.deps;
     const state = String((row.after['expect'] as Record<string, unknown> | undefined)?.['state'] ?? 'canceled');
     const stateLeft = row.after['stateLeft'] === true;
-    const status = statusOfType(entries, 'issue', state, m.teamKey);
+    const status = stateLeft ? null : statusOfType(entries, 'issue', state, m.teamKey);
     // No directory state to send: the close holds with its reason and sends nothing (D-9222), never silently.
     if (status === null && !stateLeft) { this.turn.why.set(e.identifier, 'no-state'); return; }
     const base = { pass: 'migration', lane: 'migration', slot: slot.ref, workspaceId: m.workspaceId, teamKey: m.teamKey, target: e.identifier } as const;
@@ -1185,7 +1188,7 @@ export class LinearMigration {
       const home = this.homeTitle(e);
       const linking = coord.linkingOf(m.project ?? '');
       const repo = linking.measured.state === 'measured' ? linking.measured.slug : null;
-      const text = e.class === 'finished' ? finishedComment(e.target ?? {}, { teamKey: m.teamKey, mode: linking.mode }, repo, this.deps.privateTrackerKeys ?? [])
+      const text = e.class === 'finished' ? finishedComment(e.target ?? {}, { teamKey: m.teamKey, mode: linking.mode }, repo, this.deps.privateTrackerKeys ?? [], stateLeft)
         : e.class === 'stale' ? 'ccrc\'s migration closed this issue as stale, as the approved map says; nothing was deleted.'
           : e.class === 'superseded' ? 'ccrc\'s migration closed this issue as superseded by the related issue; nothing was deleted.'
             : replacementComment(home, linking.mode, null);
@@ -1316,7 +1319,9 @@ export class LinearMigration {
       // marked handled, so no later tick would list it.
       if (seen === 'unread') { this.saveMovedSince(m, report, movedSince, now); return; }
       if (held()) { this.putBackTaken(m, report, movedSince, row, now); continue; }
-      const { steps, moved } = putBackSteps([asMoveRow(row)], seen === 'gone' ? new Map() : new Map([[row.linearId!, seen]]));
+      const { steps, moved, left } = putBackSteps([asMoveRow(row)], seen === 'gone' ? new Map() : new Map([[row.linearId!, seen]]));
+      // D-9537: a close that left the state has nothing to restore: its row is handled with no write and no listing.
+      if (left.length > 0) { plan.setMove(row.id, { revertedAt: this.deps.now() }); continue; }
       // An issue moved since (or gone) is listed and never touched; its row is marked handled so the next tick goes on.
       if (moved.length > 0 || steps.length === 0) { movedSince.add(row.identifier ?? row.linearId!); plan.setMove(row.id, { revertedAt: this.deps.now() }); continue; }
       const stepped = await this.putBackStep(m, steps[0]!, row, slot, entries, held);

@@ -97,10 +97,7 @@ response said. The refusals you will actually meet are
 - `ticket-unavailable`: the ticket is done, dropped, held by another run (started, or open
   with a run attached, a planned run included), or an Upkeep ticket. A key that is not in this
   programme's plan is refused the same way. Name another, or open with none unless
-  `ticket-required` refuses that. A run that works an existing Linear issue never opens
-  with none (that files a new ticket): name the issue's identifier (`"ticket":"AAA-12"`, any
-  letter case) once the issue is in the plan, and take it in first if it is not (`plan
-  triage` with `hand`, or `plan take`, in `references/plan.md`).
+  `ticket-required` refuses that.
 - `plan-closed`: the programme has ended (Done or Abandoned, a decision: `plan close`, or the operator's end). Nothing opens
   under it until the operator or the Overlord reopens it.
 - `reserved-programme`: `linear-sync` is ccrc's own. Use your programme's slug.

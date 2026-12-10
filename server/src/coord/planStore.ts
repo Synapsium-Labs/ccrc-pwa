@@ -1259,6 +1259,13 @@ export function boundLinearIdsOf(db: DatabaseSync, workspaceId: string): string[
   return (db.prepare("SELECT DISTINCT linearId FROM linear_bindings WHERE workspaceId = ? AND linearId IS NOT NULL AND state <> 'retired' ORDER BY linearId").all(workspaceId) as Raw[])
     .map((r) => r.linearId as string);
 }
+/** D-9537: the Linear ids of the finished issues a migration of this workspace closed with their state left (`stateLeft` on an
+ *  applied move row not put back): mapped work that stays open, so neither inbound nor mappable again. */
+export function finishedLeftIdsOf(db: DatabaseSync, workspaceId: string): string[] {
+  return (db.prepare(`SELECT DISTINCT mv.linearId FROM linear_migration_moves mv JOIN linear_migrations m ON m.id = mv.migrationId
+    WHERE m.workspaceId = ? AND mv.linearId IS NOT NULL AND mv.appliedAt IS NOT NULL AND mv.revertedAt IS NULL
+      AND json_extract(mv.after, '$.stateLeft') = 1 ORDER BY mv.linearId`).all(workspaceId) as Raw[]).map((r) => r.linearId as string);
+}
 /** The projects that have an Upkeep epic, in order: the sweeps that walk every programme walk these keys too. */
 export function upkeepProjectsOf(db: DatabaseSync): string[] {
   return (db.prepare('SELECT project FROM plan_epics WHERE program IS NULL ORDER BY project').all() as Raw[]).map((r) => r.project as string);
@@ -1718,7 +1725,7 @@ const PORT_FUNCTIONS = {
   setDriftSince, setDriftItem, upsertInbound, inboundOf, setInboundState, retireInboundInTx, retireInbound, inboundByState, inboundWaiting, streaksOf, setStreak,
   settledProbes, addSettledProbe, clearSettledProbes, bindingByLinearId, bindingsInWorkspace, dueKeyOfBinding, managedSince,
   upkeepEpicOf, upkeepPlanOf, ensureUpkeepEpicInTx, inboundTicketInTx, adoptIssueBindingInTx, moveTicketToProgrammeInTx, inboundByIdentifier, handedInboundByIdentifier,
-  upkeepTicketByIdentifier, setInboundNote, inboundNoteOf, clearInboundNote, placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, boundLinearIdsOf, upkeepProjectsOf, inTransaction,
+  upkeepTicketByIdentifier, setInboundNote, inboundNoteOf, clearInboundNote, placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, boundLinearIdsOf, finishedLeftIdsOf, upkeepProjectsOf, inTransaction,
   migrationById, migrationsOf, insertMigration, setMigration, insertMove, movesOf, setMove, adoptIssueAsTicketInTx, declareMapStructure,
   rolloutSetting, setRolloutChoice, adoptRolloutPilot, recordRolloutSummaryInTx, recordRolloutCompleteInTx, teamSharesOf, writeTeamShare,
   setPlanRequired, dropPutBack, migratingLocals, setAsideAdopted, setAsideAdoptedInTx,

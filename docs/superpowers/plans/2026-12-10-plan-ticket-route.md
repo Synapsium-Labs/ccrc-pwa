@@ -25,7 +25,10 @@ Two operator rulings of 2026-12-10, relayed by the Manager.
   now, an issue already as planned writes only its fingerprint, and the identifier is refreshed. The drift pass owns no
   state for it, so a state the project's automation set is never put back; a done ticket never created is created
   `started`. A Reshape migration's `finished` close comments its evidence and sends no state (`stateLeft` on the move
-  row, decided when the row is written). A dropped ticket and an abandoned programme still cancel.
+  row, decided when the row is written, from the migration's own project's word): the comment says the finish is recorded
+  and the state left to the project, the report counts it closed, Put back writes nothing to it, and the issue it leaves
+  open is neither inbound nor mappable again (`planStore.ts#finishedLeftIdsOf`). A dropped ticket and an abandoned
+  programme still cancel.
 - **Switching a project to `leave`.** Every done ticket's planned inputs change (no state), so the next pass reads each
   done issue once; one whose fields are as planned writes only its fingerprint, and one whose title or description
   differs is rewritten, as any update does.
@@ -43,6 +46,8 @@ Two operator rulings of 2026-12-10, relayed by the Manager.
 - [x] `planFactsOf` and the refusal detail; coordinator reference (`plan.md`, `api.md`) and the manual.
 - [x] Review round 1: the issue read kept under `leave`; retired bindings skipped and bound ones preferred; an unknown
   named ticket refused before the epic; the migration's `finished` close leaves the state under `leave`.
+- [x] Review round 2: the epic-wave pins follow the new refusal order; Put back skips a `stateLeft` row; such an issue is
+  kept off inbound and later maps; the comment's wording and the report's count; the reference's refusal order.
 
 ## Deviations found
 
