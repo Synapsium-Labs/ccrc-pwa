@@ -1,17 +1,19 @@
-# Fast merge: a scoped merge queue, the full suite after the merge, and a CI pool on the fleet box
+# Fast merge: a scoped merge queue and the full suite after the merge
 
-**Spec** · 2026-12-10 · Status: Draft for the operator · Plan: `docs/superpowers/plans/2026-12-10-fast-merge.md` ·
+**Spec** · 2026-12-10 · Status: Ruled 2026-12-10 (§14: the pool deferred, auto-revert approved) · Plan: `docs/superpowers/plans/2026-12-10-fast-merge.md` ·
 Related: `docs/superpowers/specs/2026-09-23-ci-test-selection-design.md` (modes, the map, the stable gate),
 `docs/superpowers/specs/2026-09-18-release-rollout-design.md`, `docs/superpowers/specs/2026-09-20-centralised-update-management-design.md`
 
 ## In short
 
 A pull request takes about 36 minutes from its last enqueue to its merge, and a third of them are thrown out of the queue
-at least once, mostly by flakes. This design cuts the median to about 6 to 9 minutes and the tail by about 90%. It has
-four parts, each one of the operator's decisions of 2026-12-10:
+at least once, mostly by flakes. On GitHub-hosted runners this design cuts the median to about 18 to 22 minutes, the
+mean by about 60%, and the tail (first enqueue to merge, p90 156) by about 70%. What remains is hosted setup and runner
+wait, which a self-hosted pool would remove; that pool is designed in Appendix A and deferred by the operator until the
+remaining wait is measured. The parts, from the operator's decisions of 2026-12-10:
 
 - **The merge queue runs a scoped check.** A queue group runs what a pull request's fast run runs (the tests its change
-  can reach, plus the tree-wide guard suites), on the group's merged tree, in about 5 to 10 minutes. A change to shared
+  can reach, plus the tree-wide guard suites), on the group's merged tree: about 4 minutes of tests instead of 21. A change to shared
   infrastructure still runs the full suite, because everything can reach it.
 - **The full suite runs after the merge.** A coalesced run on `main` verifies every merge since the last verified head.
   When it fails, a culprit job re-runs the failing tests on each merge of the batch, names the merge that broke them, and
@@ -19,10 +21,7 @@ four parts, each one of the operator's decisions of 2026-12-10:
 - **Only verified heads are released.** `release-main` cuts a prerelease for a head whose post-merge run is green, not
   for every merge, so the `dev` channel, auto-install and `stable` never see an unverified build. The server's update
   code does not change.
-- **The queue runs on a CI pool on the fleet box.** Each job runs in a throwaway rootless container, as an unprivileged
-  user that cannot read the fleet's homes, inside a CPU and memory slice weighted below the live sessions. A runner exists
-  only for a job a controller has checked, and a pre-job hook checks it again, so no pull request's code can reach the
-  pool. The full post-merge suite stays on GitHub-hosted runners, because it costs about 31 vCPU-hours a run.
+- **Everything runs on GitHub-hosted runners** (§9). The self-hosted pool on the fleet box is deferred (Appendix A).
 - **Flakes stop ejecting entries.** A failed test file is retried once in the queue and after the merge, a short
   quarantine list keeps known flakes from blocking, and the full server suite is packed into 24 shards.
 
@@ -55,7 +54,8 @@ ejections were timing flakes in tests the change did not touch.
 
 ## 2. The operator's decisions (2026-12-10, binding)
 
-1. **The merge queue runs a scoped check**, about 5 to 10 minutes, not the full suite. This reverses the operator's ruling
+1. **The merge queue runs a scoped check**, about 5 to 10 minutes of it (§10: about 4 minutes of tests; hosted setup
+   and runner wait come on top), not the full suite. This reverses the operator's ruling
    of 2026-10-25 ("the queue runs every test"), and the owner's browser exception of 2026-11-02 becomes moot.
 2. **The full suite moves after the merge**: batched verification on `main` that covers every merge since the last
    verified head. When it fails, it finds the culprit merge by re-running the failing tests on the batch's merge commits,
@@ -70,18 +70,17 @@ ejections were timing flakes in tests the change did not touch.
    failed files once** in the queue and post-merge runs before failing, and keep a **quarantine list** of known flakes,
    so flakes stop ejecting entries and stop causing reverts.
 
-Two places where this design reads a decision narrowly, each recorded as a deviation for the operator to rule on (§14):
-the full post-merge suite runs on hosted runners, not the pool (§9.7); and the pool's secret is a GitHub App key rather
-than a registration token, because a one-job runner needs a fresh registration for every job (§9.3).
+Decision 3 was deferred by the operator on 2026-12-10 (§14): everything ships on hosted runners first, and the pool is
+decided once the remaining runner wait is measured. Its design is Appendix A.
 
 ## 3. The pipeline after this change
 
 ```
 pull request ── fast run (hosted, unchanged) ──► enqueue
-merge queue  ── scoped run (CI pool) ──────────► merge to main          ≈ 6–9 min
+merge queue  ── scoped run (hosted) ───────────► merge to main          ≈ 18–22 min (a quiet hour)
 main         ── post-merge verify (hosted, coalesced, full Linux suite)
                  ├─ green ─► release-main cuts a prerelease for that head ─► dev channel, stable gate as today
-                 └─ red   ─► culprit.yml: re-run the failing files per merge (CI pool)
+                 └─ red   ─► culprit.yml: re-run the failing files per merge (hosted)
                               └─ one culprit ─► revert pull request ─► fast run ─► scoped queue
 daily        ── full run with macOS and the map rebuild (unchanged)
 ```
@@ -135,8 +134,7 @@ One decider per question, each extended by a case rather than given a sibling:
 
 A group that changes `.github/`, a manifest or lockfile, a vitest or tsconfig, `.gitattributes` or `.npmrc`
 (`select-tests.mjs#infraTrigger`, the one list) runs the full suite in the queue, as it does on a pull request. Its scope
-is everything, so the full suite is its scoped check. These groups run on hosted runners (§9.8), because the full suite
-is too heavy for the pool, and they keep today's latency. The plan's first measurement counts how many recent merges were
+is everything, so the full suite is its scoped check. They keep today's shape, on 24 shards (§5). The plan's first measurement counts how many recent merges were
 of this kind.
 
 ### 4.4 A failure the group inherited from `main`
@@ -242,7 +240,7 @@ branch's. Four jobs:
    `verify-report` and lists the batch, the first-parent commits from the last verified head (exclusive) to the failing
    head (inclusive). `main` takes squash merges, so each commit is one pull request. Its output is a matrix of at most 8
    commits. A longer batch is bisected in rounds of 8 (log₈ n rounds).
-2. **`bisect`** (the CI pool, `contents: read`). For each commit in the matrix, it checks the commit out, installs, and
+2. **`bisect`** (hosted, `contents: read`). For each commit in the matrix, it checks the commit out, installs, and
    runs only the failing files, each up to twice. A file counts as failing at a commit only when it fails both times.
 3. **`decide`** (hosted, read-only) passes the per-commit answers to `.github/ci/culprit.mjs`, a pure decider with a thin
    CLI (§7.2). It writes the verdict to the job summary and as an artifact.
@@ -265,7 +263,7 @@ The decider reads values the jobs measured and decides nothing else. Every row i
 
 Behind the repository variable `AUTO_REVERT` (`on` or `off`; any other value, or none, reads as off), the `revert` job:
 
-1. Mints a token for a small GitHub App that holds only `contents: write` and `pull_requests: write` on this repository,
+1. Approved by the operator on 2026-12-10 (§14). Mints a token for a small GitHub App that holds only `contents: write` and `pull_requests: write` on this repository,
    using `actions/create-github-app-token`, pinned by sha. The App's key is an environment secret in an `auto-revert`
    environment whose deployment branches are `main` alone. A GitHub App is needed because a pull request opened with the
    job's own `GITHUB_TOKEN` starts no `pull_request` run, so its required checks never report and it can never enter the
@@ -285,8 +283,8 @@ pushes to `main`: the revert lands through the same fast run and scoped queue as
 ### 7.4 How long `main` stays red
 
 A break is on `main` for the time verify takes (25 to 45 minutes on hosted runners, up to twice that when it waits behind
-a running verify), plus culprit about 10, plus the revert's fast run 8 to 20, plus its queue run about 6 to 9: roughly 50
-to 85 minutes. In that window no release is cut (§8), merges continue, and an inherited failure does not eject an
+a running verify), plus culprit about 10 to 15, plus the revert's fast run 8 to 20, plus its queue run about 22: roughly 65
+to 100 minutes, longer on a busy hour. In that window no release is cut (§8), merges continue, and an inherited failure does not eject an
 innocent group (§4.4).
 
 ## 8. Releases and the update control plane
@@ -310,9 +308,142 @@ act only on releases, so this one rule covers every path and the server code doe
   needs no rollback anywhere. `deploy/deploy.sh`, the operator's fallback that pushes a working tree, stays the
   operator's.
 
-## 9. The CI pool on the fleet box
+## 9. Runners: GitHub-hosted, for now
 
-### 9.1 The trust boundary, and what GitHub can and cannot enforce
+Every job runs on GitHub-hosted `ubuntu-24.04` runners, as today. The self-hosted pool is deferred (§14, Appendix A).
+Nothing in this design depends on it. No `runs-on:` changes, and no new runner, secret or box install is needed for the
+pool.
+
+**What runner wait remains.** The organisation's Team plan allows 60 concurrent standard jobs, shared by every run in the
+organisation: the fleet's pull-request runs, the queue, the daily run and now the post-merge verify. On the measured run,
+the 12 server shards were ready at +11 and started at +27 to +35. That wait, 16 to 24 minutes on a busy hour and about 2 on
+a quiet one, is not removed by this design. It shrinks in two ways and grows in one:
+
+- A scoped queue run is about 20 short jobs, about 60 to 100 runner-minutes, against about 470 for today's full run.
+  Fewer ejections mean fewer reruns.
+- The post-merge verify adds a full run of about 36 jobs and 470 runner-minutes. It coalesces, so there is at most one
+  run going and one waiting, but its jobs queue against the same 60.
+- Each stage of a queue run waits for a runner again: the plan jobs, the shards and the summaries. So a busy hour costs
+  more than one wait.
+
+Net: the queue's own demand on the cap falls by about four fifths, and the post-merge suite takes about as much back.
+Whether busy-hour waits fall is not something this design can promise. Plan task 9 measures it: per queue run, the minutes
+from a job's readiness to its start, split by stage and by hour. That number is the input to the operator's pool
+decision.
+
+## 10. Latency on hosted runners
+
+### 10.1 Per phase, a scoped queue run
+
+Today's column is the model in §1. The plan stage keeps today's measured 11 minutes (`select` and `deps` on hosted runners:
+full-depth checkout, artifact downloads and cache restores), plus about 2 for `fast-plan`'s real work in a scoped run.
+Today's full queue run skips most of it.
+
+| Phase | Today (median model) | After PRs 1 to 7, a quiet hour | After PRs 1 to 7, a busy hour | After PR 8's optimisations, a quiet hour |
+|---|---|---|---|---|
+| Queue builds the group, run starts | 1.0 | 1.0 | 1.0 | 1.0 |
+| Plan: `select`, `deps`, `fast-plan` | 11 | 13 | 13 to 15 (a wait before `fast-plan`) | 10 (one `plan` job in the queue: one pickup, one restore) |
+| Runner wait before the test shards | 2 (16 to 24 on a busy hour) | 2 | 16 to 24 | 2 |
+| Slowest test shard, with setup | 21 | 4.3 (`linuxFast`'s 120 s target, plus about 2 for checkout and cache restore) | 4.3 | 3.8 (`linuxQueue`'s 90 s target) |
+| Summary jobs | 0.5 | 1.0 | 1 to 3 | 1.0 |
+| Merge | 0.5 | 0.3 | 0.3 | 0.3 |
+| **Total** | **36** | **≈ 22** | **≈ 36 to 48** | **≈ 18** |
+
+A group that reaches the browser tests adds about 3 minutes (3 shards of related browser tests, with their own install).
+A group that touches infrastructure runs the full suite. With 24 shards that takes about 30 to 45 minutes on a quiet
+hour, against 36 to 79 today.
+
+### 10.2 The arithmetic
+
+- **Median, last enqueue to merge:** 36 → about 22, **−39%**. With PR 8, about 18, **−50%**.
+- **Mean, first enqueue to merge, estimated.** Today there are E = 31/60 = 0.52 ejections a merge. Each costs about 30
+  minutes until the failing shard reports, plus about 30 to enqueue again. That figure is the one that fits the p90: two
+  ejections give 2 × 60 + 36 = 156. So the mean is about 36 + 0.52 × 60 ≈ 67 minutes. After: assume 80% of removals were
+  flakes, which matches the one measured day, and that the retry and the quarantine remove nine in ten of them. A real
+  break that only the full suite catches is now found after the merge. That leaves E′ ≈ 0.12, each costing about one cycle
+  plus 30. The mean is then about 22 + 0.12 × 52 ≈ 28 minutes, **−58%**. With PR 8, about 18 + 0.12 × 48 ≈ 24, **−64%**.
+- **p90, first enqueue to merge:** 156 → about 40 to 48, the clean runs of a busy hour: **−69 to −74%**. Today's tail is
+  ejections. After, it is runner wait.
+- **The worst case is a busy hour:** today's 79-minute run becomes about 36 to 48 minutes, −40 to −55%.
+
+**Plainly:** on hosted runners this does not reach "about 90%". It removes most of the test time (21 → about 4 minutes)
+and most of the ejections, which is where the tail came from. What remains is overhead the pool was designed to remove:
+
+- the plan stage's 10 to 13 minutes, which is mostly hosted setup (full-depth checkouts, artifact downloads, cache
+  restores, cold starts);
+- the runner wait, about 2 minutes on a quiet hour and 16 to 24 on a busy one, paid once before the shards and in part
+  again before each later stage.
+
+Together they are about 70% of the remaining median and almost all of the busy-hour time. Appendix A.10 has the same
+table on the pool: about 9 minutes, or 6 with its optimisations. Plan task 9 measures both remainders. The 60-second shard
+target is deferred until then (§14).
+
+## 11. Risks and mitigations
+
+| Risk | How likely, how bad | Mitigation |
+|---|---|---|
+| A break the scoped run misses lands on `main` | The fast run's selection has carried pull requests since 2026-10-28, and the queue's full run has been its safety net. How many queue failures the scoped run would miss is measured before the switch (plan task 7.1, a replay of the last 60 queue failures). Each miss leaves `main` red for about 65 to 100 minutes | Post-merge verify; the culprit and revert; no release in the window; inherited failures excused in the queue; `CCRC_QUEUE_SCOPE: full` as a one-line way back |
+| The inherited-failure check hides a second break in a file already red on `main` | Rare: it needs a new break in the same file during the red window | Verify after the merge still runs that file; a file excused in more than 3 groups in a day is reported |
+| The culprit is wrong (non-monotone or flaky) | A wrong revert costs one pull request's merge | One verdict per file group, two runs per file, `ambiguous`, `flake` and `pre-existing` never revert, at most two reverts a batch, a revert is never reverted, and `AUTO_REVERT: off` |
+| Releases pause while `main` is red | `dev` does not move for about one to two hours | By design; the next green verify releases the batch |
+| Hosted runner wait stays (the organisation's 60 concurrent jobs, shared with every pull request) | On a busy hour a queue run still waits 16 to 24 minutes before its shards, and the post-merge verify adds about 36 jobs a run to the same cap | A scoped run holds about a fifth of today's queue runner-minutes and few ejection reruns; the verify coalesces; the plan's last task measures the wait that remains for the operator's pool decision (Appendix A) |
+| `paths-ignore` skips a real change in a very large push | GitHub's documented limits, already accepted for `release-main` (D-6512) | Unchanged: the next run covers it |
+
+## 12. How this follows the architecture rules
+
+- **One owner per fact.** The verified head: written by the `post-merge verify` job alone and read through
+  `main-artifact.mjs` alone. Whether a run may retry, and which files: `retry.mjs`. The quarantine: one file. A culprit verdict:
+  `culprit.mjs`.
+- **Decide, then act.** Every new module exports pure deciders with unit tests (`retryPlan`, `inheritedVerdict`, `culpritVerdict`,
+  `lastVerified`, `isVerifyJobGreen`). The CLIs and workflows only read inputs, call them, and act on the answer.
+- **Extend, do not duplicate.** The queue's scope is `decideMode`, `askFast` and `queueScope` answering a new case.
+  Shard counts are a new `shards.mjs` profile. The flake record is a second source for `flake-ledger.mjs`.
+- **Legitimately different, recorded:** the inherited-failure check (§4.4, another tree).
+- **Public-repository rule.** Every file the plan adds is generic; nothing names a host, an address or a login.
+
+## 13. Alternatives rejected
+
+- **The full suite in the queue on more or bigger runners.** The floor is 531 file-minutes over the shards, plus planning.
+  Even 48 hosted shards leave about 20 minutes, and larger runners cost money, which the operator declined.
+- **Merging without a queue, and verifying after.** That loses the check on the merged tree that catches semantic
+  conflicts, and today that check is the only one between two independently green changes.
+- **Gating auto-install on a "verified" flag in the catalogue instead of gating the release.** It needs a new fact in the
+  catalogue, the resolver and the PWA, and it still lets `ccrc rollout --to` name an unverified tag. Gating the release
+  changes one workflow.
+
+## 14. Rulings on the open questions (2026-12-10)
+
+Relayed by the coordinator on #4698:
+
+1. **The self-hosted pool is deferred** (the operator). Everything else ships on GitHub-hosted runners first. After it
+   lands, the remaining runner wait is measured (plan task 9) and the pool is a later operator decision. Its design moves
+   to Appendix A, and its pull requests leave the landing order.
+2. **Auto-revert is approved** (the operator), with the small GitHub App and the first `secrets.` reference in this
+   repository's workflows (D-TBD-revert-app-secret). The App, its environment and its variables (plan step O5) are the
+   one operator step.
+3. Ruled by the orchestrator under the operator's "keep it simple" direction:
+   - The full post-merge suite stays on hosted runners. This is moot now the pool is deferred.
+   - The question of fork groups on the pool is moot without the pool.
+   - A 25 to 45 minute delay for `dev` prereleases is accepted (D-TBD-release-after-verify). Fleet updates are operator
+     taps, and `stable` already needs a verified head.
+   - A 60-second shard target is deferred until measured.
+4. **The replay gate stays** (plan task 7.1): at least 95% of genuine failing files caught, before the scoped queue
+   lands.
+
+## Appendix A. Deferred: the self-hosted pool
+
+**Deferred by the operator on 2026-12-10.** Everything in this appendix is out of the landing order. The pipeline ships on
+GitHub-hosted runners first (§9). Once it has landed, the plan's last task measures how much runner wait remains, and
+the operator then decides whether to build the pool. The design is kept here so that decision starts from a reviewed
+design, not a blank page. If the pool is revived, two decisions need recording as deviations: the pool's secret is a
+GitHub App key, not a registration token (§A.3), and merge groups holding a fork's pull request are never given a pool
+runner (§A.1). Neither is a deviation of the hosted pipeline, so neither carries a number now.
+
+What the pool would buy, by §10's model: the plan stage on warm local trees (about 3.5 minutes, not 11 to 13), no runner
+wait (about 0.5 minutes for a pickup, not 2 on a quiet hour or 16 to 24 on a busy one), and a median of about 9 minutes,
+or about 6 with its own optimisations (§A.10).
+
+### A.1 The trust boundary, and what GitHub can and cannot enforce
 
 What the documentation says, measured 2026-12-10 (docs.github.com, *Managing access to self-hosted runners using
 groups*, *Secure use reference*, *Running scripts before or after a job*, *Self-hosted runners* REST reference):
@@ -347,22 +478,22 @@ Never: `pull_request`, `pull_request_target`, any other event, any other ref, a 
 holds a pull request from a fork. The last rule exists because queue code is code a maintainer enqueued. A fork's pull
 request lands by pushing its reviewed commits to a branch of this repository. Code in a merge group has already been
 reviewed and enqueued by someone with write access, and it is minutes from running on the fleet as a release anyway. The
-container (§9.5) is what bounds a mistake there.
+container (§A.5) is what bounds a mistake there.
 
 A pull request whose workflow names the pool's label waits for a runner that never comes, and the run is cancelled at its
 timeout.
 
-### 9.2 GitHub-side settings (operator-run)
+### A.2 GitHub-side settings (operator-run)
 
 - An organisation runner group `ccrc-ci`, with repository access set to this repository only and **Allow public
-  repositories** on, accepting GitHub's warning for the reasons in §9.1.
+  repositories** on, accepting GitHub's warning for the reasons in §A.1.
 - Fork pull-request approval stays at **Require approval for all external contributors** (measured as set).
 - A GitHub App, `ci-pool`, with exactly one organisation permission, **Self-hosted runners: Read and write**. It has
   repository permissions **Actions: read**, **Pull requests: read** and **Metadata: read**, no webhook, and is installed on
   this repository alone. It has its own REST budget, apart from the fleet's shared login.
-- Repository variable `CI_POOL_EVENTS`, a JSON list (§9.8), and `AUTO_REVERT` (§7.3).
+- Repository variable `CI_POOL_EVENTS`, a JSON list (§A.8), and `AUTO_REVERT` (§7.3).
 
-### 9.3 The controller
+### A.3 The controller
 
 `ccrc-ci-ctl.service` runs `.github/ci/runner/pool-ctl.mjs` as the user `ccrc-ci-ctl`, the only user that can read the
 App key. Every 10 seconds it lists the repository's queued workflow runs and their queued jobs that carry the pool's
@@ -376,15 +507,15 @@ that slot's user can read. When the answer is no, it logs the refusal once and l
 registration token expires in an hour. Persistent runners registered once with a token would do without a stored secret.
 But their credentials would sit in every job's container, and a job could steal them and impersonate the runner for
 later jobs, including `main`'s. The App key never enters a container. It sits in `/etc/ccrc-ci/` with mode 0400, and it
-can only manage self-hosted runners. The operator places it (plan, operator steps). A registration-token fallback is
+can only manage self-hosted runners. The operator would place it (the plan's deferred steps O3). A registration-token fallback is
 described there too, with its risk named.
 
-### 9.4 The pre-job hook
+### A.4 The pre-job hook
 
 The image sets `ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/ccrc-ci/job-started.sh`. The script runs `node
 /opt/ccrc-ci/pool-policy.mjs hook`, the same module the controller asks, baked into the image when it was built from
 `main`, never from the job's checkout. It reads `GITHUB_EVENT_NAME`, `GITHUB_REF`, `GITHUB_WORKFLOW_REF`,
-`GITHUB_REPOSITORY_ID` and the event payload, and exits 1 unless the rule in §9.1 holds. This covers the one race the
+`GITHUB_REPOSITORY_ID` and the event payload, and exits 1 unless the rule in §A.1 holds. This covers the one race the
 controller cannot close: GitHub gives a new runner to any queued job whose labels match, so a pull request's job that
 names `ccrc-ci` can take a runner minted for a trusted job. The hook refuses it before any step runs, the container is
 destroyed, and the controller mints again for the trusted job, which is still queued.
@@ -393,7 +524,7 @@ Two checks of one rule is legitimately different here: they run on opposite side
 the container) and at different times (before assignment and after it). Both call one module, so the rule is written
 once.
 
-### 9.5 Isolation on the box
+### A.5 Isolation on the box
 
 - **Users.** `ccrc-ci` runs the containers, and `ccrc-ci-ctl` mints the runners. Both are system users with no login
   shell and no sudo, in no group of the fleet's user. The installer refuses to finish unless `sudo -u ccrc-ci test -r`
@@ -418,7 +549,7 @@ once.
   container would put one mistyped fixture `HOME` between a test and the live `~/.cc-sessions`, which `CLAUDE.md`'s SAFETY
   section forbids touching. Inside the container, the live fleet does not exist.
 
-### 9.6 Resource caps, so CI never starves the sessions
+### A.6 Resource caps, so CI never starves the sessions
 
 - **A slice of its own.** `ccrc-ci.slice` has `CPUWeight=20` against the default 100, so under contention the sessions
   get about five times CI's share, while CI uses idle cores freely. It also has `CPUQuota` at half of the box's cores,
@@ -431,7 +562,7 @@ once.
   timeout is never the thing that gives way. The gate delays CI and never a session.
 - None of this touches a `claude-session@*` unit, tmux, `~/.cc-sessions` or `~/.cc-limits`.
 
-### 9.7 Capacity: why the full suite after the merge stays on hosted runners
+### A.7 Capacity: why the full suite after the merge stays on hosted runners
 
 From the baseline run: 12 server shards of 22 to 35 minutes, 5 browser shards of 15 to 19, 3 pwa shards of 6 to 8, a node
 floor of 10 and about 20 minutes of small jobs come to about 470 runner-minutes. On 4-vCPU hosted runners that is about
@@ -442,10 +573,10 @@ work, the queue and the culprit's bisect. The heavy work, which is not on the me
 elastic. Moving the queue off hosted runners also frees the organisation's 60 hosted job slots for the verify and for
 pull requests.
 
-This reads decision 3 narrowly, so it is recorded as a deviation. The routing variable (§9.8) puts `push` on the pool
-with one edit if the box proves to have headroom.
+This reads decision 3 narrowly, and the operator has since ruled that the post-merge suite stays hosted. The routing variable (§A.8)
+would put `push` on the pool with one edit if the box proved to have headroom.
 
-### 9.8 Routing, and the way back
+### A.8 Routing, and the way back
 
 Every job that can run in the queue chooses its runner with one expression, written once (a YAML anchor in `ci.yml`, or
 a copy per job that `ci-pipeline.test.ts` holds identical, whichever the workflow pins can read; `culprit.yml`'s bisect
@@ -461,10 +592,10 @@ back to hosted runners within the next run, which is the way back when the box i
 the pool otherwise ejects its entry at the queue's 60-minute timeout. The doctor script on the box and the controller's
 journal show a pool with no free slot.
 
-The `pull_request` term is hygiene, not the boundary. A pull request's own copy of `ci.yml` could drop it, and §9.1's
+The `pull_request` term is hygiene, not the boundary. A pull request's own copy of `ci.yml` could drop it, and §A.1's
 controller and hook are what refuse such a job.
 
-### 9.9 The secrets, and who touches them
+### A.9 The secrets, and who touches them
 
 | Secret | Where | Who handles it |
 |---|---|---|
@@ -475,11 +606,11 @@ controller and hook are what refuse such a job.
 The fallback, a registration token for persistent runners, is a one-hour secret. If it is used, the operator runs that
 step, and the plan gives the exact command.
 
-## 10. Latency
+### A.10 Latency on the pool (for the deferred decision)
 
-### 10.1 Per phase, a scoped queue run on the pool
+#### Per phase
 
-| Phase | Today (median model) | After, phases 1 to 9 | After, with phase 10's optimisations |
+| Phase | Today (median model) | On the pool | On the pool, with its optimisations |
 |---|---|---|---|
 | Queue builds the group, run starts | 1.0 | 0.5 | 0.5 |
 | Runner pickup | 2 (16 to 24 on a busy day) | 0.5 (controller poll and container start) | 0.5 |
@@ -490,20 +621,18 @@ step, and the plan gives the exact command.
 | Merge | 0.5 | 0.3 | 0.3 |
 | **Total** | **36** | **≈ 9.3** | **≈ 5.9** |
 
-A group that reaches the browser tests adds about 2 minutes (3 shards of related browser tests). A group that touches
-infrastructure runs the full suite on hosted runners. With 24 shards that takes about 30 to 45 minutes, against 36 to 79
-today.
+A group that reaches the browser tests adds about 2 minutes (3 shards of related browser tests).
 
-### 10.2 The arithmetic for "about 90%"
+#### The arithmetic on the pool
 
-- **Median, last enqueue to merge:** 36 → 9.3 is −74%. With phase 10, 36 → 5.9 is −84%.
+- **Median, last enqueue to merge:** 36 → 9.3 is −74%. With the pool's optimisations, 36 → 5.9 is −84%.
 - **Mean, first enqueue to merge, estimated.** Today there are E = 31/60 = 0.52 ejections a merge. Each costs about 30
   minutes until the failing shard reports, plus about 30 to enqueue again. That figure is the one that fits the p90: two
   ejections give 2 × 60 + 36 = 156. So the mean is about 36 + 0.52 × 60 ≈ 67 minutes. After: assume 80% of removals were
   flakes, which matches the one measured day, and that the retry and the quarantine remove nine in ten of them. A real
   break that only the full suite catches is now found after the merge, not in the queue. That leaves E′ ≈ 0.12 (0.04
   residual flakes, 0.08 real breaks the scoped run catches), each costing about 6 + 30. The mean is then about 5.9 + 0.12
-  × 36 ≈ 10.2 minutes: **−85%**. With phases 1 to 9 only, 9.3 + 0.12 × 39 ≈ 14: −79%.
+  × 36 ≈ 10.2 minutes: **−85%**. Without them, 9.3 + 0.12 × 39 ≈ 14: −79%.
 - **p90, first enqueue to merge:** 156 → about 10 to 15 (the slowest clean runs: a browser-reaching group under pool
   contention). That is **−90 to −94%**. If more than 10% of entries are still ejected, p90 lands on one ejection, about 40.
   So the retry and the quarantine are what carry this number.
@@ -512,68 +641,24 @@ today.
 
 So "about 90%" holds for the tail and close to it for the mean. The median gets about 75 to 84%. A further lever exists,
 a 60-second shard target with more slots, which gives about 4.5 minutes (−88%) for more parallel CPU on the box. It is a
-tunable (`linuxQueue.targetMs`), not part of this design. The plan re-measures all three numbers after phases 1, 7 and 10
-with the same 60-merge window.
+tunable (`linuxQueue.targetMs`), not part of this design.
 
-## 11. Risks and mitigations
+### A.11 Risks of the pool
 
 | Risk | How likely, how bad | Mitigation |
 |---|---|---|
-| A break the scoped run misses lands on `main` | The fast run's selection has carried pull requests since 2026-10-28, and the queue's full run has been its safety net. How many queue failures the scoped run would miss is measured before the switch (plan task 7.1, a replay of the last 60 queue failures). Each miss leaves `main` red for about 50 to 85 minutes | Post-merge verify; the culprit and revert; no release in the window; inherited failures excused in the queue; `CCRC_QUEUE_SCOPE: full` as a one-line way back |
-| The inherited-failure check hides a second break in a file already red on `main` | Rare: it needs a new break in the same file during the red window | Verify after the merge still runs that file; a file excused in more than 3 groups in a day is reported |
 | The pool is compromised | Code that reaches it was enqueued by a maintainer. A pull request's job is refused twice, and a fork's group is never minted | Rootless container, non-root user, no capabilities, no host mounts, no secrets in any job, egress blocked to the box and private ranges, one job per runner, a weekly image rebuild. The App key can only manage runners. Escaping the container lands as `ccrc-ci`, which the installer measures cannot read the fleet's files |
 | A pull request starves the pool by naming its label (a collaborator only; forks need approval) | Each refused job costs one container start | The controller logs refusals; past 20 an hour it stops minting for jobs it has not checked, and `CI_POOL_EVENTS: []` is the way back |
 | CI starves the live sessions | A scoped run is about 2 to 3 cores on average, with peaks of about 24 vCPU for a few minutes | `CPUWeight=20`, `CPUQuota` at half the cores, `MemoryMax`, `Nice=10`, the pressure gate, K from the measured box, and the heavy suite on hosted runners |
 | The box is down or busy, and the queue stalls | Queue entries wait until they are ejected at 60 minutes | `CI_POOL_EVENTS: []` sends work to hosted runners; the doctor check; the controller's journal |
-| The culprit is wrong (non-monotone or flaky) | A wrong revert costs one pull request's merge | One verdict per file group, two runs per file, `ambiguous`, `flake` and `pre-existing` never revert, at most two reverts a batch, a revert is never reverted, and `AUTO_REVERT: off` |
-| Releases pause while `main` is red | `dev` does not move for about an hour | By design; the next green verify releases the batch |
-| Test drift in the container image | A test that depends on the image goes red only on the pool | Ubuntu 24.04 by digest, matching the hosted image; the canary runs the full suite once in the container before the switch (plan task 9.2) |
-| `paths-ignore` skips a real change in a very large push | GitHub's documented limits, already accepted for `release-main` (D-6512) | Unchanged: the next run covers it |
+| Test drift in the container image | A test that depends on the image goes red only on the pool | Ubuntu 24.04 by digest, matching the hosted image; the canary runs the full suite once in the container before the switch (the plan's deferred task P3) |
 
-## 12. How this follows the architecture rules
+### A.12 Alternatives rejected for the pool
 
-- **One owner per fact.** The verified head: written by the `post-merge verify` job alone and read through
-  `main-artifact.mjs` alone. Whether a run may retry, and which files: `retry.mjs`. Who may run on the pool:
-  `pool-policy.mjs`, called by both the controller and the hook. The quarantine: one file. A culprit verdict:
-  `culprit.mjs`.
-- **Decide, then act.** Every new module exports pure deciders with unit tests (`mayRun`, `retryPlan`, `culpritVerdict`,
-  `lastVerified`, `isVerifyJobGreen`). The CLIs and workflows only read inputs, call them, and act on the answer.
-- **Extend, do not duplicate.** The queue's scope is `decideMode`, `askFast` and `queueScope` answering a new case.
-  Shard counts are a new `shards.mjs` profile. The flake record is a second source for `flake-ledger.mjs`. The runner
-  routing is one expression in one place.
-- **Legitimately different, recorded:** the inherited-failure check (§4.4, another tree); the pre-job hook beside the
-  controller (§9.4, a security boundary and another process).
-- **Public-repository rule.** Every file the plan adds is generic. The installer reads box-specific values (the fleet
-  user, the account homes) from the box at install time and writes none of them into the tree.
-
-## 13. Alternatives rejected
-
-- **The full suite in the queue on more or bigger runners.** The floor is 531 file-minutes over the shards, plus planning.
-  Even 48 hosted shards leave about 20 minutes, and larger runners cost money, which the operator declined.
-- **Merging without a queue, and verifying after.** That loses the check on the merged tree that catches semantic
-  conflicts, and today that check is the only one between two independently green changes.
-- **Gating auto-install on a "verified" flag in the catalogue instead of gating the release.** It needs a new fact in the
-  catalogue, the resolver and the PWA, and it still lets `ccrc rollout --to` name an unverified tag. Gating the release
-  changes one workflow.
 - **Persistent self-hosted runners with a registration token as the primary design.** The runner's long-lived
-  credentials would be inside every job (§9.3).
+  credentials would be inside every job (§A.3).
 - **Docker instead of rootless Podman.** The Docker group is root-equivalent on the host.
 - **Running the queue on the pool through a `workflow_run` relay that posts statuses**, to keep the workflow definition
   on `main`. That is more machinery for the same boundary, which the controller and the hook already enforce.
 - **A per-run label (`run-<id>`) to bind a runner to its job.** The run ids are public and guessable while a run is
   live, so it adds nothing the hook does not already give.
-
-## 14. Open questions for the operator
-
-1. **The post-merge suite on hosted runners (D-TBD-verify-on-hosted).** Decision 3 allows the pool for `push`;
-   the capacity arithmetic (§9.7) keeps it hosted. Agree, or measure the box first?
-2. **The App key in place of a registration token (D-TBD-pool-app-key).** Agree to the `ci-pool` App, or run
-   persistent runners from a registration token with the credential-theft residual?
-3. **Auto-revert's App and its secret (D-TBD-revert-app-secret).** This is the first `secrets.` reference in
-   this repository's workflows. Agree, or should the revert pull request be opened by hand from the culprit's report?
-4. **Fork pull requests never run on the pool (D-TBD-fork-groups-hosted).** A fork's change lands from a branch of
-   this repository. Or should such groups route to hosted runners automatically?
-5. **Dev prereleases per verified batch (D-TBD-release-after-verify).** About 25 to 45 minutes after a merge, not
-   about one. Acceptable?
-6. **The 90% framing.** The tail and mean reach about 90%, the median about 75 to 84%. Is the 60-second shard target
-   (§10.2) wanted, at its CPU cost on the box?
