@@ -74,6 +74,35 @@ describe('Linear hierarchy wave 8 (D-8808): a project row pinned to a workspace 
   });
 });
 
+describe("D-9537: the pass reads the project's done-ticket word into its snapshot", () => {
+  it('a project set to leave: the done ticket\'s issue update goes without its state, through the sync\'s own pass', async () => {
+    const r = await rig();
+    await r.sync.tick(afterDebounce(r));
+    expect(bindingOfKind(r, 'ticket')?.state).toBe('bound');
+    r.plan.setHierarchySettings('project-a', { ...r.plan.hierarchySettingsOf('project-a'), ticketDone: 'leave' }, 'op', r.t.now);
+    r.db.prepare("UPDATE plan_tickets SET state = 'done'").run();
+    r.asks.length = 0;
+    r.plan.markSyncDue(SLUG, r.t.now);
+    await r.sync.tick(r.t.now + PLAN_SYNC_DEBOUNCE_MS + 1);
+    const up = r.asks.filter((a) => a.op === 'issueUpdate');
+    expect(up).toHaveLength(1);
+    expect(up[0]!.fields).not.toContain('state');
+    expect(up[0]!.input).not.toHaveProperty('stateId');
+  });
+  it('a project set to leave: the issue is read before its update, so a move is asked with the team the issue sits in now', async () => {
+    const r = await rig();
+    await r.sync.tick(afterDebounce(r));
+    r.plan.setHierarchySettings('project-a', { ...r.plan.hierarchySettingsOf('project-a'), ticketDone: 'leave' }, 'op', r.t.now);
+    r.db.prepare("UPDATE plan_tickets SET state = 'done'").run();
+    r.asks.length = 0;
+    r.respond.current = (ask, n) => (ask.op === 'issueOwned' ? ok({ issue: { stateType: 'completed', teamKey: 'BBB', title: 'moved by hand' } }) : defaultRespond(ask, n));
+    r.plan.markSyncDue(SLUG, r.t.now);
+    await r.sync.tick(r.t.now + PLAN_SYNC_DEBOUNCE_MS + 1);
+    expect(r.asks.map((a) => a.op).filter((op) => op === 'issueOwned' || op === 'issueUpdate')).toEqual(['issueOwned', 'issueUpdate']);
+    expect(r.asks.find((a) => a.op === 'issueUpdate')).toMatchObject({ teamKey: 'BBB', destinationTeamKey: 'AAA' });
+  });
+});
+
 const fail = (word: Extract<CcrcOpOutcome, { ok: false; maybeSent: boolean }>['word'], maybeSent = false): CcrcOpOutcome => ({ ok: false, word, maybeSent });
 
 let counter = 1000;

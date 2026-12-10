@@ -67,6 +67,10 @@ export const AUTO_TICKET_CHOICES = ['on', 'off'] as const;
 export type AutoTicketChoice = (typeof AUTO_TICKET_CHOICES)[number];
 export const AUTO_TICKET_OVERRIDES = ['default', 'on', 'off'] as const;
 export type AutoTicketOverride = (typeof AUTO_TICKET_OVERRIDES)[number];
+/** D-9537: what a project's Linear issue is sent when its plan ticket is done. `close` (the default, and a stored NULL) sends the
+ *  team's completed state; `leave` sends no state, for a project whose own automation moves the issue on merge and release. */
+export const TICKET_DONE_MODES = ['close', 'leave'] as const;
+export type TicketDoneMode = (typeof TICKET_DONE_MODES)[number];
 /** The key of the ticket ccrc files for a pull request that has no run (`fleet-pr-<row id>`); the prefix is ccrc's own. */
 export const FLEET_TICKET_PREFIX = 'fleet-pr-';
 export const fleetTicketKey = (rowId: number): string => `${FLEET_TICKET_PREFIX}${rowId}`;
@@ -308,6 +312,8 @@ export interface HierarchyProjectRow {
   ownsTeam: boolean; state: HierarchyState; stateAt: number | null; itemId: number | null; inboundWaiting: number;
   /** The project's override of the automatic-ticket setting, and what it resolves to now (D-9205); absent on older servers. */
   autoTickets?: AutoTicketOverride; autoTicketsNow?: AutoTicketChoice;
+  /** D-9537: what the project's issue is sent when its ticket is done; absent on older servers. */
+  ticketDone?: TicketDoneMode;
 }
 export interface HierarchyAnswer {
   ok: true; projects: HierarchyProjectRow[]; coordinators: { id: string; live: boolean }[];
