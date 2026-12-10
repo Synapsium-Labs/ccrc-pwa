@@ -5561,6 +5561,20 @@ export const MIGRATIONS: readonly string[] = [
     word TEXT NOT NULL, attempts INTEGER NOT NULL, retryAt INTEGER, at INTEGER NOT NULL, PRIMARY KEY (workspaceId, teamKey));
   ALTER TABLE linear_migrations ADD COLUMN startedBy TEXT;
   `,
+
+  // ── 169: user_version 168 -> 169 ──────────────────────────────────────────
+  // A project's done-ticket word (D-9537): `project_linking.ticketDone`, what the plan sync sends a done ticket's Linear issue.
+  // NULL (and any word but `leave`) reads `close`, the team's completed state, as every build before it sent; `leave` sends no
+  // state, for a project whose own automation moves the issue on merge and release. ONE writer, `planStore.ts#setHierarchySettings`.
+  // ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads as-is and migrates
+  // nothing); its statements name their columns and never this one, so it sends the completed state as before. The slot is
+  // POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE
+  // (it must print 168 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE project_linking ADD COLUMN ticketDone TEXT;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

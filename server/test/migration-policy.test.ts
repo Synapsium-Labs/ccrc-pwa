@@ -1,7 +1,7 @@
 // D-8186: the migration map's deciders (`linear/migrationPolicy.ts`), pure.
 import { describe, it, expect } from 'vitest';
 import {
-  applySteps, checkMap, mapProposerVerdict, migrationOfProject, parseMapProposal, resolveMapProposal, finishedComment, putBackSteps, reconcileMove, replacementComment, reportItemInput, shedTaken, ticketKeyOf, ticketKindOf, programmeOfEntry,
+  applySteps, checkMap, reportCounts, mapProposerVerdict, migrationOfProject, parseMapProposal, resolveMapProposal, finishedComment, putBackSteps, reconcileMove, replacementComment, reportItemInput, shedTaken, ticketKeyOf, ticketKindOf, programmeOfEntry,
   type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from '../src/linear/migrationPolicy.js';
 import {
@@ -230,6 +230,15 @@ describe('putBackSteps', () => {
       { op: 'initiativeUpdate', linearId: U(1), before: null, after: { cancel: true } },
     ]);
   });
+  it('D-9537: a finished close that left the state has nothing to restore: no step, listed left', () => {
+    const row = mv(1, { after: { expect: {}, close: 'finished', stateLeft: true } });
+    expect(putBackSteps([row], new Map([[U(1), snap({ title: 'edited by a person since' })]]))).toEqual({ steps: [], moved: [], left: ['s1'] });
+  });
+  it('D-9537: the report counts a finished close that left the state as closed, not moved', () => {
+    const map = { team: 'AAA', entries: [], snapshot: {} };
+    const left = { kind: 'issue' as const, before: snap(), appliedAt: 5, identifier: 'AAA-1', after: { expect: {}, close: 'finished', stateLeft: true } };
+    expect(reportCounts([left], map, 0)).toMatchObject({ moved: 0, closed: 1 });
+  });
   it('a milestone create row emits no put-back step', () => {
     // D-8795: it stays in Linear under its canceled project; put back writes nothing for it and lists it.
     expect(putBackSteps([mv(1, { kind: 'checkpoint', before: null, after: {} })], new Map())).toEqual({ steps: [], moved: [], left: ['s1'] });
@@ -287,6 +296,17 @@ describe('review 2892 fix round 1 (D-8186)', () => {
     const refused = finishedComment({ reason: 'see AAA-12 for it' }, { teamKey: 'AAA', mode: 'public' }, null, []);
     expect(refused).not.toContain('AAA-12');
     expect(refused).toContain('finished');
+  });
+
+  it('D-9537: a finished close that leaves the state says so, with and without its evidence', () => {
+    const fact = { teamKey: 'AAA', mode: 'private' as const };
+    for (const t of [{ pr: 'org-a/repo-a#12' }, {}]) {
+      const c = finishedComment(t, fact, null, [], true);
+      expect(c).toContain('recorded this issue as finished');
+      expect(c).toContain('its state is left to the project');
+      expect(c).not.toContain('closed');
+    }
+    expect(finishedComment({}, fact, null, [])).toContain('closed this issue as finished');
   });
 
   it('A6: the report says a done programme\'s initiative stays active while its placed tickets are open (D-8796)', () => {
