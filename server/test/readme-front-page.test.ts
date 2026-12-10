@@ -5,8 +5,8 @@
 // What it pins:
 // - the clone line names the repository's new name, and the licence is named;
 // - none of the phrases the front page must not use appears: a move between accounts, an automatic swap, usage
-//   credits, a plan type, a usage limit, 'the only', a comparison beyond its one clause, and the old repository
-//   path; and the manual names the old repository path nowhere;
+//   credits, a plan type, a usage limit, 'the only', 'unlike other tools', the full name spelled out, a comparison
+//   beyond its one clause, and the old repository path; and the manual names the old repository path nowhere;
 // - every relative link in the front page names a file git lists.
 // Each forbidden pattern has a guard on the guard: a sample sentence containing the phrase must match it, so a mistyped
 // pattern cannot pass over nothing.
