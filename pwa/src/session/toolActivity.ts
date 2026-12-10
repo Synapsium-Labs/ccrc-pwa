@@ -1,10 +1,12 @@
 // One collapsed row per stretch of a turn's tool activity (desktop polish wave 168, chat readability part 1).
 //
-// WHAT IT IS. A pure fold over the items `buildChatItems` produces, ABOVE `groupToolRun`: each maximal stretch of
-// consecutive tool entries becomes one `tool-activity` item, a disclosure row that reads "Tool activity · N calls" with
-// the stretch's running state and its latest call's one-line summary (`toolSummary`). Inside it, the skin's own grouping
-// runs unchanged (`groupToolRun` for a set that folds tool runs, the plain entries otherwise), so an expanded stretch
-// shows exactly what the transcript showed before.
+// WHAT IT IS. A pure fold over the items `buildChatItems` produces: each maximal stretch of consecutive tool entries
+// becomes one `tool-activity` item, a disclosure row that reads "Tool activity · N calls" with the stretch's running state
+// and its latest call's one-line summary (`toolSummary`). Opened, it is one row per call, in transcript order, in every
+// set: no run group in between (desktop polish wave 228, spec 2026-12-01 §3.1 R2-B; until then Refined's `groupToolRun`
+// drew a second disclosure inside the first). A stretch of ONE call is that call's own row (`oneCall`): its title is the
+// call in plain words, and opened it draws the call's input and result in place, so one call is one disclosure, not three
+// nested ones.
 //
 // PER STRETCH, NOT PER TURN (`docs/superpowers/programs/desktop-polish/chat-readability.md`). A turn's prose stays
 // visible, in order, outside every disclosure, so one disclosure for a whole turn would have to stand either above
@@ -31,7 +33,7 @@ import { askQuestions } from '@overlord/ui';
 import type { AskSource } from './askLive';
 import type { ChatItem } from './chatItems';
 import { hiddenAsks, NO_CHOICE, type Choice } from './mailRows';
-import { groupToolRun, toolSummary, type RunItem } from './toolSummary';
+import { toolSummary, type RunItem } from './toolSummary';
 
 type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
 type MailItem = Extract<ChatItem, { kind: 'mail' }>;
@@ -54,7 +56,8 @@ export interface ToolActivityItem {
   /** The fetched mail cards the stretch holds, in transcript order (`joinsStretch`). Which of them the closed row draws
    *  under it is `mailRows.ts#underRow`, read with the list's memo by the row and by the list's estimate alike. */
   mail: MailItem[];
-  /** What the row shows expanded: the entries under the skin's own grouping, in order. */
+  /** What the row shows expanded: one row per member, each call and each fetched card, in transcript order (never a run
+   *  group, wave 228). */
   inner: RunItem[];
   /** The session is working, this stretch is in the CURRENT turn (after the last user prompt), and one of its calls has
    *  no result yet, whichever of them it is (parallel calls finish out of order). A resultless call of an earlier turn
@@ -105,10 +108,9 @@ export function waitKey(wait: LiveWait): string {
   return wait.kind === 'question' ? `question:${JSON.stringify(wait.questions)}` : wait.kind;
 }
 
-/** What the fold reads besides the items: the set's inner grouping, the session's live wait (`liveWaitOf`), and whether it
- *  is working a turn (the list's `busy`). */
+/** What the fold reads besides the items: the session's live wait (`liveWaitOf`), and whether it is working a turn (the
+ *  list's `busy`). No set's grouping: an opened stretch is one row per call in every set (wave 228). */
 export interface ActivityFold {
-  readonly runs: 'tool-runs' | 'none';
   readonly wait: LiveWait;
   readonly busy: boolean;
   /** Desktop polish wave 175: the index of the first item that is not an older page's (`olderPages.ts#liveFromOf`), in
@@ -193,7 +195,7 @@ export function foldToolActivity(items: readonly ChatItem[], fold: ActivityFold)
       key: `activity-${first.key}`,
       entries: stretch,
       mail,
-      inner: fold.runs === 'tool-runs' ? groupToolRun(members) : [...members],
+      inner: [...members],
       live: fold.busy && current && stretch.some((e, k) => at[k]! >= turnStart && e.result == null),
       latest: toolSummary(last).sentence,
       attention,
@@ -237,10 +239,34 @@ export interface RowScope {
   /** The key of the entry the fold singled out as the question asked now, or null. */
   readonly asked: string | null;
   readonly past: boolean;
+  /** The key of the one call a stretch of one call draws in place (its card with no row of its own, open), or null
+   *  (desktop polish wave 228). */
+  readonly inPlace: string | null;
 }
 
 export function rowScope(item: ToolActivityItem): RowScope {
-  return { asked: item.attention.find((a) => a.kind === 'question')?.entry.key ?? null, past: item.past };
+  return {
+    asked: item.attention.find((a) => a.kind === 'question')?.entry.key ?? null,
+    past: item.past,
+    inPlace: oneCall(item) ? item.entries[0]!.key : null,
+  };
+}
+
+/** A stretch of ONE call and nothing else (no fetched card): the call's own row (desktop polish wave 228). Its words name
+ *  the call, and opened it draws the call in place: its card with no row of its own, open, so no second disclosure. The
+ *  card is the same one the stretch draws once a second member joins it, so what the reader was reading stays, open. */
+export function oneCall(item: ToolActivityItem): boolean {
+  return item.entries.length === 1 && item.mail.length === 0;
+}
+
+/** The entry the CLOSED row draws under it as its own card: the first entry that wants the reader. A stretch of one call
+ *  is that call's row already, so it draws only the question asked now, whose card carries the Answer control; a failure
+ *  is its row's flag, never a second card for the same call. The row draws it and the list prices it (`ChatList.tsx`'s
+ *  `shapeOf`), each through this. */
+export function underCard(item: ToolActivityItem): ToolItem | null {
+  const first = item.attention[0];
+  if (first === undefined) return null;
+  return oneCall(item) && first.kind !== 'question' ? null : first.entry;
 }
 
 /** The words of an attention count, by kind, in this order: what the reader can act on now before the failures. */
@@ -267,10 +293,11 @@ export function waitControlWord(askBelow: boolean, answerLabel: string | undefin
 
 /** What a tool-activity row says, in words both skins draw. */
 export interface ActivityWords {
-  /** "Tool activity". */
+  /** "Tool activity"; for a stretch of one call (`oneCall`), the call in plain words ("Ran npm"), without the failure
+   *  word, which is the row's flag. */
   readonly title: string;
-  /** "1 call", "5 calls". */
-  readonly calls: string;
+  /** "2 calls", "5 calls"; null for a stretch of one call, whose title is the call. */
+  readonly calls: string | null;
   /** "1 message", "2 messages": the fetched mail cards the stretch holds, or null when it holds none. */
   readonly messages: string | null;
   /** "1 question", "2 questions": the cards that ask something of the session shown and are not drawn under the CLOSED
@@ -280,8 +307,8 @@ export interface ActivityWords {
   readonly asks: string | null;
   /** "running" while the stretch is live, else null. */
   readonly state: string | null;
-  /** The newest call's one-line summary. */
-  readonly latest: string;
+  /** The newest call's one-line summary; null for a stretch of one call, whose title says it. */
+  readonly latest: string | null;
   /** A flag per thing that wants the reader, what can be acted on now first: the live wait no card is identified as
    *  ("waiting on you"), then one count per kind ("1 question", "1 failed"). Empty when nothing does. */
   readonly attention: readonly string[];
@@ -296,13 +323,14 @@ export function activityWords(item: ToolActivityItem, choice: Choice = NO_CHOICE
   const asks = open || m === 0 ? 0 : hiddenAsks(item.mail, choice);
   const counts = new Map<AttentionKind, number>();
   for (const a of item.attention) counts.set(a.kind, (counts.get(a.kind) ?? 0) + 1);
+  const one = oneCall(item);
   return {
-    title: 'Tool activity',
-    calls: n === 1 ? '1 call' : `${n} calls`,
+    title: one ? toolSummary(item.entries[0]!).base : 'Tool activity',
+    calls: one ? null : n === 1 ? '1 call' : `${n} calls`,
     messages: m === 0 ? null : m === 1 ? '1 message' : `${m} messages`,
     asks: asks === 0 ? null : asks === 1 ? '1 question' : `${asks} questions`,
     state: item.live ? 'running' : null,
-    latest: item.latest,
+    latest: one ? null : item.latest,
     attention: [
       ...(item.waiting ? [WAITING_FLAG] : []),
       ...ATTENTION_ORDER.flatMap((k) => {

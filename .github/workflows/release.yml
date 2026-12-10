@@ -95,6 +95,101 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  # THE BUNDLE JOB builds the three self-contained bundles (effortless install,
+  # wave 4): the release tree plus its production dependencies and its pinned
+  # Node's ABI facts, one per platform, each on a runner of that platform
+  # because node-pty is a native module. It exists so a box installs without a
+  # compiler, a registry or a build step. It runs the install and the builder,
+  # so it is the build job's kind: contents: read and nothing else, no
+  # id-token, no attestations, a checkout with no persisted credential, no gh
+  # and no attest action. It can sign and publish nothing; publish re-proves
+  # every file it hands over before anything is attested.
+  # The smoke runs BEFORE the hand-over: bundle-smoke.sh extracts the bundle,
+  # loads node-pty from both packages with every compiler and npm shadowed by a
+  # stub that fails, boots the server and refuses the agent's missing config by
+  # name. A bundle that fails it never crosses to publish.
+  # The recorded digest rides the artifact (`.recorded`) because a matrix job
+  # cannot hand over a per-leg step output: three legs would write the one
+  # output name. `.sha256` is what the builder wrote; publish checks the two
+  # agree and that the bundle hashes to them.
+  # The tag is the run's own ref, already on the checkout. The first release
+  # after this lands is the live proof of all three legs: none of them can run
+  # before.
+  bundle:
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    # 30, like the build job: install, build and smoke on a cold cache.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux-amd64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: darwin-arm64
+            runner: macos-latest
+    env:
+      CCRC_PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The Node the bundle's ABI is stamped from: deploy/node-pin.conf, the one
+      # place the version is written. An empty read fails the job.
+      - name: Read the pinned Node version
+        id: pin
+        run: |
+          version=$(sed -n 's/^CCRC_NODE_VERSION=//p' deploy/node-pin.conf)
+          [ -n "$version" ] || { echo "release.yml: deploy/node-pin.conf names no CCRC_NODE_VERSION; failing" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Its npm cache is restored into this job only, which holds no write
+      # token (D-6652).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.pin.outputs.version }}
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            agent/package-lock.json
+            pwa/package-lock.json
+            ui/package-lock.json
+
+      # The builder needs bash 4.4 or later (the ccd caps) and GNU tar (the
+      # reproducible archive); macOS ships neither.
+      - name: Install bash and GNU tar
+        if: runner.os == 'macOS'
+        run: .github/ci/bounded.sh 300 brew install bash gnu-tar
+
+      - name: Build the bundle
+        run: bash deploy/build-release.sh --bundle "$CCRC_PLATFORM" --out release-out
+
+      - name: Record the bundle's digest
+        run: bash deploy/release-artifact.sh record --tag "$GITHUB_REF_NAME" --dir release-out --platform "$CCRC_PLATFORM"
+
+      - name: Smoke the bundle
+        run: bash .github/ci/bundle-smoke.sh "release-out/ccrc-$GITHUB_REF_NAME-$CCRC_PLATFORM.tar.gz"
+
+      # The hand-over: one artifact a leg, holding exactly the bundle, its
+      # .sha256 and its .recorded, kept seven days so a failed publish job can
+      # be re-run alone. Stored as it is: the bundle is compressed already.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.platform }}
+          path: |
+            release-out/ccrc-${{ github.ref_name }}-${{ matrix.platform }}.tar.gz
+            release-out/ccrc-${{ github.ref_name }}-${{ matrix.platform }}.tar.gz.sha256
+            release-out/ccrc-${{ github.ref_name }}-${{ matrix.platform }}.tar.gz.recorded
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   # THE PUBLISH JOB holds the write token and the OIDC permission, and runs none
   # of the build's code. contents: write — the release the last step creates.
   # id-token: write and attestations: write — the permission set
@@ -107,10 +202,13 @@ jobs:
   # nothing here pushes and the publish step uses GH_TOKEN (D-6653). There is
   # no release decision: it runs whenever the build job succeeds.
   publish:
-    needs: build
+    needs: [build, bundle]
     runs-on: ubuntu-24.04
-    # 10: it downloads, checks, attests and publishes; it builds nothing.
-    timeout-minutes: 10
+    # 30: it compiles nothing, but it downloads three bundles of about 64 MB
+    # and the tarball, hashes all of them, makes two attestations and uploads
+    # about 200 MB to the release. 10 minutes could cut a slow upload off
+    # part-way, which leaves a tag with a half-made release.
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
@@ -149,16 +247,67 @@ jobs:
           CCRC_BUILD_DIGEST: ${{ needs.build.outputs.digest }}
         run: bash deploy/release-artifact.sh verify --tag "$GITHUB_REF_NAME" --digest "$CCRC_BUILD_DIGEST" --in "$RUNNER_TEMP/release-in" --out release-out
 
+      # The three bundles, one download a platform, each by its exact artifact
+      # name into a directory of its own under bundles-in (same extractor
+      # reasoning as above: the zip is confined under its path, a raw blob
+      # lands as one file there, and the digest check proves the transfer, not
+      # the build). Never `pattern: bundle-*` with `merge-multiple`: that
+      # collapses a second artifact carrying the same names onto the first
+      # before `verify --bundles` looks, so an extra or duplicate artifact
+      # could not fail it. With one directory a platform, `verify --bundles`
+      # requires exactly that leg's three files in each and nothing else,
+      # checks each bundle against the digest its leg recorded and that the
+      # .sha256 agrees, and only then copies the three bundles into
+      # release-out/. It never opens a bundle: names and digests only.
+      - uses: actions/download-artifact@v8
+        with:
+          name: bundle-darwin-arm64
+          path: ${{ runner.temp }}/bundles-in/darwin-arm64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bundle-linux-amd64
+          path: ${{ runner.temp }}/bundles-in/linux-amd64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bundle-linux-arm64
+          path: ${{ runner.temp }}/bundles-in/linux-arm64
+
+      - name: Check the bundles against their recorded digests
+        run: bash deploy/release-artifact.sh verify --bundles --tag "$GITHUB_REF_NAME" --in "$RUNNER_TEMP/bundles-in" --out release-out
+
+      # Adds install.sh from this checkout and rewrites SHA256SUMS to five
+      # lines: the tarball's line unchanged, then the three bundles, then
+      # install.sh. Both attests come after it, so they sign the final files.
+      - name: Compose SHA256SUMS and install.sh
+        run: bash deploy/release-artifact.sh compose --tag "$GITHUB_REF_NAME" --dir release-out
+
       # Keyless provenance over the verified tarball, signed by this
-      # workflow's identity at the pushed tag.
+      # workflow's identity at the pushed tag. The subject is the platform-free
+      # tarball by its exact name, never a glob: release-out now holds four
+      # tarballs, and this statement is the one every `ccrc update` verifies.
       - uses: actions/attest-build-provenance@v4
         id: attest
         with:
-          subject-path: release-out/ccrc-*.tar.gz
+          subject-path: release-out/ccrc-${{ github.ref_name }}.tar.gz
 
-      # The bundle rides the release under the one name every `ccrc update`
-      # fetches (`<tarball>.sigstore.json`), so the publish glob carries it —
+      # The second statement: the three bundles and install.sh, each by exact
+      # name, in one multi-subject attestation by the same identity.
+      - uses: actions/attest-build-provenance@v4
+        id: attest-assets
+        with:
+          subject-path: |
+            release-out/ccrc-${{ github.ref_name }}-darwin-arm64.tar.gz
+            release-out/ccrc-${{ github.ref_name }}-linux-amd64.tar.gz
+            release-out/ccrc-${{ github.ref_name }}-linux-arm64.tar.gz
+            release-out/install.sh
+
+      # The bundles ride the release under the one name every `ccrc update`
+      # fetches (`<asset>.sigstore.json`), so the publish glob carries them —
       # but only once the tag, the tarball and the bundle all agree (D-3127).
+      # The second statement is one multi-subject bundle, copied under each
+      # asset's own name.
       # build-release.sh names the tarball from `git tag --points-at HEAD`,
       # independently of $GITHUB_REF_NAME; a HEAD carrying a second
       # release-shaped tag (a hand-cut v0.1.0 landing on a commit
@@ -174,12 +323,17 @@ jobs:
       # tarball named for another tag, and `verify` writes exactly
       # `ccrc-$GITHUB_REF_NAME.tar.gz` or nothing, so this refusal should not
       # fire; it stays, beside the copy it protects, in case either is loosened.
-      - name: Name the provenance bundle
+      - name: Name the provenance bundles
         env:
           CCRC_BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+          CCRC_ASSETS_BUNDLE_PATH: ${{ steps.attest-assets.outputs.bundle-path }}
         run: |
           [ -f "release-out/ccrc-$GITHUB_REF_NAME.tar.gz" ] || { echo "release.yml: the build named its artifact after another release tag at HEAD (this commit carries more than one); refusing to publish $GITHUB_REF_NAME — delete the extra tag, or cut the minor on a commit release-main did not auto-tag" >&2; exit 1; }
           cp -- "$CCRC_BUNDLE_PATH" "release-out/ccrc-$GITHUB_REF_NAME.tar.gz.sigstore.json"
+          for asset in "ccrc-$GITHUB_REF_NAME-darwin-arm64.tar.gz" "ccrc-$GITHUB_REF_NAME-linux-amd64.tar.gz" "ccrc-$GITHUB_REF_NAME-linux-arm64.tar.gz" install.sh; do
+            [ -f "release-out/$asset" ] || { echo "release.yml: $asset is not in release-out; refusing to publish $GITHUB_REF_NAME" >&2; exit 1; }
+            cp -- "$CCRC_ASSETS_BUNDLE_PATH" "release-out/$asset.sigstore.json"
+          done
 
       # The body (D-5548): what changed since the previous release tag,
       # written by the script from git — commit text goes from git to the file
@@ -190,8 +344,20 @@ jobs:
         run: |
           node deploy/release-notes.mjs --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release-notes.txt" || { echo "::warning::release.yml: could not write the release notes for $GITHUB_REF_NAME; publishing with an empty body"; : > "$RUNNER_TEMP/release-notes.txt"; }
 
-      # All three artifacts ride the glob. --verify-tag: the release is cut
-      # only for a tag that exists on the remote. --prerelease: born on dev.
+      # The last look before the upload, which `compose` alone does not give:
+      # SHA256SUMS is the five composed lines and each of the five assets,
+      # the tarball included, hashes to its line, after both attests and the
+      # naming. release-main.sh's publish makes the same check itself. It
+      # never opens a tarball.
+      - name: Check the release assets against SHA256SUMS
+        run: bash deploy/release-artifact.sh check --tag "$GITHUB_REF_NAME" --dir release-out
+
+      # The eleven assets ride the glob: the platform-free tarball, SHA256SUMS,
+      # the three platform bundles and install.sh, and the five provenance
+      # bundles named for the tarball, the three bundles and install.sh
+      # (design 2026-12-05 §2.3, Platform bundles). --verify-tag: the release
+      # is cut only for a tag that exists on the remote. --prerelease: born on
+      # dev.
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

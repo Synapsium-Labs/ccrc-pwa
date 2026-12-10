@@ -57,7 +57,9 @@ export interface CcrcOpAsk {
 
 export type CcrcOpOutcome =
   | { ok: true; value: Record<string, unknown>; created: string | null }
-  | { ok: false; word: 'rate-limited'; retryAfterS: number }
+  /** `from`: who refused (P7). `share` is the one rate service's own limiter, answered BEFORE any call, so the write is proven
+   *  unsent; `linear` is a 429 or a RATELIMITED body, which came from a call that went out. */
+  | { ok: false; word: 'rate-limited'; retryAfterS: number; from: 'share' | 'linear' }
   | {
     ok: false;
     word: 'policy-denied' | 'policy-unavailable' | 'journal-unavailable' | 'not-configured' | 'timeout' | 'unreachable'
@@ -105,7 +107,7 @@ async function run(deps: CcrcCallDeps, ask: CcrcOpAsk): Promise<CcrcOpOutcome> {
   const write = row.class === 'write';
 
   const take = deps.rate.take({ lane: ask.lane, slot: ask.slot, calls: 1 });
-  if (!take.ok) return { ok: false, word: 'rate-limited', retryAfterS: take.retryAfterS };
+  if (!take.ok) return { ok: false, word: 'rate-limited', retryAfterS: take.retryAfterS, from: 'share' };
   /** The one call this op made, as the rate service reads it (`oneCallOutcome`); null while none has gone out. */
   let sent: { ok: boolean; reason?: string; retryAfterS?: number } | null = null;
   try {
@@ -162,7 +164,7 @@ async function run(deps: CcrcCallDeps, ask: CcrcOpAsk): Promise<CcrcOpOutcome> {
         // A RATELIMITED body on a 200 carries no wait: the fallback's, as `callLinear` reads a 429 with none.
         sent = { ok: false, reason: 'rate-limited', retryAfterS: LINEAR_RATE_LIMITED_FALLBACK_S };
         journalEnd('failed', 'rate-limited', null, decisionId);
-        return { ok: false, word: 'rate-limited', retryAfterS: LINEAR_RATE_LIMITED_FALLBACK_S };
+        return { ok: false, word: 'rate-limited', retryAfterS: LINEAR_RATE_LIMITED_FALLBACK_S, from: 'linear' };
       }
       const outcome = shaped.word === 'malformed' || shaped.word === 'unreachable' ? 'unknown' : 'failed';
       journalEnd(outcome, shaped.word, null, decisionId);
@@ -175,7 +177,7 @@ async function run(deps: CcrcCallDeps, ask: CcrcOpAsk): Promise<CcrcOpOutcome> {
     if (!r.ok) {
       if (r.reason === 'rate-limited') {
         journalEnd('failed', 'rate-limited', null, decisionId);
-        return { ok: false, word: 'rate-limited', retryAfterS: r.retryAfterS };
+        return { ok: false, word: 'rate-limited', retryAfterS: r.retryAfterS, from: 'linear' };
       }
       // D-9132: a non-2xx answer that carried an `errors` body is read against the closed table as a 200 is. One the table calls a
       // success is no success on a failing status: it stays a plain `unreachable`.

@@ -10,7 +10,7 @@ import { retirePortReaders, retireRowSteps } from '../census-w4/retire.js';
 import { RETIRE_STEPS } from '../../src/retire.js';
 import { SLEEP_POLICY_NAMES } from '../../src/sleep.js';
 import { SWITCHES } from '../../../shared/switches.js';
-import { ALL, ALL_MJS, BASH, HISTORY_DIR, HISTORY_MJS, ccrcRoot, codeLines, here, holdersOf, mjsUnder, prose, rel, stallCode, stallCodeText } from './helpers.js';
+import { ALL, ALL_MJS, BASH, CLEANUP_SEED, HISTORY_DIR, HISTORY_MJS, ccrcRoot, codeLines, here, holdersOf, mjsUnder, prose, rel, stallCode, stallCodeText } from './helpers.js';
 
 
 // D-5841 (D3, #755; plan docs/superpowers/plans/2026-10-17-coordinator-first-routing.md, Durability). APPENDED. The
@@ -448,8 +448,8 @@ describe('the tmp sweep\'s live-arm marker has no writer in the tree (fleet disk
   it('CONTROL: the shell corpus was walked and the sweep is in it', () => {
     expect(BASH.map(rel)).toContain('ccd/ccd-tmp-sweep');
   });
-  it('the sweep is the one shell file that names it', () => {
-    expect(holdersOf(NAME)).toEqual(['ccd/ccd-tmp-sweep']);
+  it('the sweep and the install\'s seed list are the shell files that name it', () => {
+    expect(holdersOf(NAME)).toEqual(['ccd/ccd-tmp-sweep', CLEANUP_SEED]);
   });
   it('in the sweep it is assigned once and only ever tested with -e', () => {
     const lines = codeLines(SWEEP);
@@ -515,8 +515,8 @@ describe('fleet disk retention DR-15: the collector’s loose-arm marker has no 
   const DEFINER = 'shared/switches.ts';
   const WRITE = /\b(?:writeFile|appendFile|rename|symlink|copyFile|mkdir|truncate|unlink|rm)(?:Sync)?\s*\(|\.write\w*\s*\(/;
 
-  it('no shell line names it, and its one TS holder is its definer', () => {
-    expect(holdersOf(NAME), 'a line of shell names it — a writer, or a reader this design never had').toEqual([]);
+  it('no shell line but the install\'s seed list names it, and its one TS holder is its definer', () => {
+    expect(holdersOf(NAME), 'a line of shell other than the install\'s seed list names it — a writer, or a reader this design never had').toEqual([CLEANUP_SEED]);
     expect(ALL.filter((f) => stallCode(f).includes(NAME)).map(rel).sort(), `spelled on a code line outside ${DEFINER}`)
       .toEqual([DEFINER]);
     expect(stallCode(path.join(ccrcRoot, DEFINER)), `${DEFINER} reaches a node: module or require — it could write the marker`)
@@ -560,8 +560,8 @@ describe('fleet disk retention: the stale-archive arm’s live switch has no wri
   const NAME = 'stale-archive-live';
   const DEFINER = 'shared/switches.ts';
 
-  it('no shell line names it, and its one TS holder is its definer', () => {
-    expect(holdersOf(NAME), 'a line of shell names it — a writer, or a reader this design never had').toEqual([]);
+  it('no shell line but the install\'s seed list names it, and its one TS holder is its definer', () => {
+    expect(holdersOf(NAME), 'a line of shell other than the install\'s seed list names it — a writer, or a reader this design never had').toEqual([CLEANUP_SEED]);
     expect(ALL.filter((f) => stallCode(f).includes(NAME)).map(rel).sort(), `spelled on a code line outside ${DEFINER}`)
       .toEqual([DEFINER]);
     expect(stallCode(path.join(ccrcRoot, DEFINER)), `${DEFINER} reaches a node: module or require — it could write the marker`)

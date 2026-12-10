@@ -7,6 +7,7 @@ import type { TestboxAdminFields, TestboxAdminSub } from '../../shared/testbox-a
 import type { DiskMeasured } from '../../shared/disk.js';
 import { measureDisk } from '../../agent/src/disk.js';
 import { measurePressure, measureSessions } from '../../agent/src/pressure.js';
+import { measureTestQueue } from '../../agent/src/testQueue.js';
 import { measureBackup } from '../../agent/src/backup.js';
 import { readIdentOf } from '../../agent/src/fileops.js';
 import type { BackupRead } from '../../shared/backup.js';
@@ -351,10 +352,15 @@ export type MeasuredBackup =
  *  keeps (no ready frame yet, an agent with no size to give, a read that failed). It rides BOTH members, because a size
  *  does not depend on the PSI: a box with no PSI (a local server on a Mac, an old kernel) still has memory and cores.
  *  ABSENT is one condition only, an answerer that knows no size (a double written before the field): `agent-older` to
- *  the lane, its one reader (`pressure.ts#machineAfter`). */
+ *  the lane, its one reader (`pressure.ts#machineAfter`).
+ *
+ *  D-9334: `testQueue` is the test slots' queue exactly as the answerer sent it: CARRIED, never read here (an adapter
+ *  keeps every distinction it receives, and the one reader is L0's `readTestQueue`, called by `pressure.ts#testQueueAfter`).
+ *  The KEY is present when the answer carried the field (its value may be `null`, a failed read) and absent when it did
+ *  not: an older agent, or a failed ask. It rides both members, because the agent's size-only reply carries it too. */
 export type MeasuredPressure =
-  | { ok: true; psi: HostPsi; headroomBytes?: number | null; machine?: HostMachineReading }
-  | { ok: false; reason: 'unsupported' | 'unanswered'; machine?: HostMachineReading };
+  | { ok: true; psi: HostPsi; headroomBytes?: number | null; machine?: HostMachineReading; testQueue?: unknown }
+  | { ok: false; reason: 'unsupported' | 'unanswered'; machine?: HostMachineReading; testQueue?: unknown };
 
 /** Read byte range [start, end) of `file` (createReadStream `end` is inclusive). */
 function readRange(file: string, start: number, end: number): Promise<Buffer> {
@@ -375,6 +381,16 @@ const TAIL_POLL_MS = 1500;
  *  no `code` at all — is `unreadable`. */
 const failureFor = (err: unknown): ReadFailure =>
   (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'unreadable';
+
+/** The local arm's `pressure` answer on `home` (#1170, D-8920, D-9334): this box's PSI, size and headroom through the
+ *  agent's own readers, and the test slots' queue under `home`. A box with no PSI is `unsupported`, carrying the size and
+ *  the queue too. Never throws (`measureSessions` and `measureTestQueue` answer `null` for what they cannot read). */
+function localPressure(home: string): MeasuredPressure {
+  const sessions = measureSessions();
+  const machine = readHostMachine({ machine: sessions.machine });
+  const testQueue = measureTestQueue(home);
+  try { return { ok: true, psi: measurePressure(), headroomBytes: sessions.headroomBytes, machine, testQueue }; } catch { return { ok: false, reason: 'unsupported', machine, testQueue }; }
+}
 
 /** node:fs implementation preserving today's exact behavior. */
 export const localIO: FleetIO = {
@@ -608,11 +624,9 @@ export const localIO: FleetIO = {
   // D-8920: in local mode this box IS the fleet host, so its own size is the machine's. Measured outside
   // the PSI's `try` (it never throws), so the `unsupported` member carries it too; a size that could not be measured
   // is `read-failed`, through the wire's own reader.
-  pressureMeasured: async () => {
-    const sessions = measureSessions();
-    const machine = readHostMachine({ machine: sessions.machine });
-    try { return { ok: true, psi: measurePressure(), headroomBytes: sessions.headroomBytes, machine }; } catch { return { ok: false, reason: 'unsupported', machine }; }
-  },
+  // D-9334: the test slots' queue is measured on this process's home (`localIOFor` measures the configured one), with the
+  // agent's own `measureTestQueue`, and rides both members like the size.
+  pressureMeasured: async () => localPressure(os.homedir()),
 
   // The agent's own `backup` body on this box (D-7858): this process's `CCRC_BACKUP_STATE_DIR` (D-7859). It never throws.
   backupMeasured: async () => {
@@ -670,7 +684,7 @@ export async function measureLocalDisk(home: string): Promise<MeasuredDisk> {
  *  local-mode path does, never the process home behind its back. */
 export function localIOFor(home: string): FleetIO {
   return {
-    ...localIO, statfsMeasured: () => measureLocalDisk(home),
+    ...localIO, statfsMeasured: () => measureLocalDisk(home), pressureMeasured: async () => localPressure(home),
     testboxMeasured: () => localTestbox(home), testboxToolsSync: () => localTestboxSync(home),
     testboxCapture: (build: string, recipe?: 'delivery' | 'frames', part?: number) => localTestboxCapture(build, home, recipe, part),
     models: (lane, action, cls) => localModels(home, lane, action, cls),

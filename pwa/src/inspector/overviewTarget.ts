@@ -1,5 +1,5 @@
 // The overview card's command target (session overview card, plan wave B, task B2; the slot moved here from
-// `inspectorShown.ts`, desktop polish T3e, D-6385), in the shared slot (`command/targetSlot.ts`): the command layer is
+// `inspectorShown.ts`, desktop polish T3e, D-6385, which wave F deleted), in the shared slot (`command/targetSlot.ts`): the command layer is
 // mounted above the frame and the card inside the session screen, so the card publishes `{ placement, open, toggle }`
 // while it is placed, open or folded, and the layer (`toggle-overview`, `i`) and the header's Overview button subscribe.
 // One slot: one session screen, so one card, is mounted at a time.

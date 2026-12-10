@@ -66,6 +66,8 @@ beforeEach(() => {
   home = mkTmp('ccrc-graph-repo-sweep-');
   for (const d of ['.ccrc', 'projects', 'ccrc/ccd', '.local/bin', 'bin', '.ccrc/graphify-venv/bin', 'fx']) fs.mkdirSync(j(...d.split('/')), { recursive: true });
   for (const f of ['ccrc', 'graph-build', 'graph-resolve']) fs.symlinkSync(path.join(REPO, 'ccd', f), j('ccrc', 'ccd', f));
+  // The sweep sources ccrc, which sources its libraries from `$CCRC_HERE/lib` at load (the engine library, wave 6, among them).
+  fs.symlinkSync(path.join(REPO, 'ccd', 'lib'), j('ccrc', 'ccd', 'lib'));
   fs.symlinkSync(FIXTURE_TEST, j('ccrc', 'ccd', 'ccrc-test'));
   fs.copyFileSync(SWEEP, j('.local', 'bin', 'ccd-graph-sweep'));
   fs.writeFileSync(j('.ccrc', 'graphify-venv', 'bin', 'python'), '#!/bin/sh\nexec python3 "$@"\n', { mode: 0o755 });
@@ -193,6 +195,7 @@ describe('the pass: library, lock, pause file, census (spec §5.2, §7; N25, D-7
     fs.copyFileSync(SWEEP, path.join(lib, 'ccd-graph-sweep'));
     for (const f of ['ccrc', 'graph-build', 'graph-resolve']) fs.symlinkSync(path.join(REPO, 'ccd', f), path.join(lib, f));
     fs.symlinkSync(FIXTURE_TEST, path.join(lib, 'ccrc-test'));
+    fs.symlinkSync(path.join(REPO, 'ccd', 'lib'), path.join(lib, 'lib'));   // a checkout has ccd/lib beside ccrc, which sources it at load
     fs.rmSync(j('ccrc'), { recursive: true });   // no shipped tree at all
     const r = sweep({}, path.join(lib, 'ccd-graph-sweep'));
     expect(r.status, r.stderr).toBe(0);
@@ -257,6 +260,24 @@ describe('the pass: library, lock, pause file, census (spec §5.2, §7; N25, D-7
     fs.writeFileSync(j('.ccrc', 'graphify.pin'), '');
     expect([sweep().status, lastPass().status]).toEqual([1, 'failed']);
     expect(lastPass().reason).toBe('no pin at ~/.ccrc/graphify.pin — run ccrc install first');
+  });
+
+  it('wave 6 — no pin while the engine builds (marker standing): engine-building, exit 0, the reason names the marker and its log; no marker keeps failed 1', { timeout: T }, () => {
+    makeRepo();
+    fs.rmSync(j('.ccrc', 'graphify.pin'));
+    // No marker: exactly today's refusal.
+    expect([sweep().status, lastPass().status]).toEqual([1, 'failed']);
+    // The marker stands (its job is not judged here: a pid that is no process at all still reads as building).
+    fs.writeFileSync(j('.ccrc', 'graphify-venv.building'), `pid=999999\nlog=${j('.ccrc', 'graphify-venv.log')}\n`);
+    const r = sweep();
+    expect([r.status, lastPass().status]).toEqual([0, 'engine-building']);
+    expect(lastPass().reason).toContain('graphify-venv.building');
+    expect(lastPass().reason).toContain(j('.ccrc', 'graphify-venv.log'));
+    expect(r.stderr).toContain('graph-sweep: engine-building:');
+    expect(fs.existsSync(STORE())).toBe(false);   // no store, no build: the pass ended before any of it
+    // A pin that stands wins over a marker (a pin bump's job removes the pin first, so this is a stale marker, not a build).
+    fs.writeFileSync(j('.ccrc', 'graphify.pin'), '0.9.9\n');
+    expect([sweep().status, lastPass().status]).toEqual([0, 'ok']);
   });
 
   it('the census keeps its last 10 passes, newest last', { timeout: T }, () => {

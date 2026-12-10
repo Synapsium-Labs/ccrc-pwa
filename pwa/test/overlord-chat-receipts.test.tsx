@@ -103,6 +103,36 @@ describe('a reply seen for a second posts one opened receipt', () => {
     expect(post).toHaveBeenCalledWith([opened(9)]);
   });
 
+  // Review 4748 F3: the box a reply is read in is the thread that scrolls it when that is shorter than the viewport (review
+  // 4741 F3). jsdom lays nothing out, so each thread's height is stubbed; the browser case measures it for real.
+  it('inside a thread shorter than the viewport, a reply counts when it fills half the thread; a taller one leaves the viewport', async () => {
+    const { container } = render(
+      <>
+        <div className="oc-thread" data-thread="short"><ChatReply entry={entry(8)} /></div>
+        <div className="oc-thread" data-thread="tall"><ChatReply entry={entry(9)} /></div>
+      </>,
+    );
+    const height = (which: string, px: number): void => {
+      Object.defineProperty(container.querySelector(`[data-thread="${which}"]`)!, 'clientHeight', { configurable: true, value: px });
+    };
+    height('short', 200); // the box is the thread: half of it is 100 px, which 100 px of the reply fills
+    height('tall', 1_200); // the box is the 800 px viewport: half of it is 400 px, which 450 px fills (half the thread would not)
+    const [a, b] = live();
+    seeNow(a!, 0.2, 100, 800);
+    seeNow(b!, 0.2, 450, 800);
+    await tick(5_000);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith([opened(8), opened(9)]);
+  });
+
+  it('a reply that fills less than half of its short thread is not seen', async () => {
+    const { container } = render(<div className="oc-thread"><ChatReply entry={entry(8)} /></div>);
+    Object.defineProperty(container.querySelector('.oc-thread')!, 'clientHeight', { configurable: true, value: 200 });
+    seeNow(live()[0]!, 0.2, 99, 800);
+    await tick(5_000);
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('scrolled past in under a second posts none', async () => {
     render(<ChatReply entry={entry(8)} />);
     const o = live()[0]!;

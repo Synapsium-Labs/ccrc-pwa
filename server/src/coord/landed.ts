@@ -28,9 +28,11 @@ export const LANDED_FRESH_MS = 60 * 60_000;
 export const mergedKey = (id: string, number: number | null): string => `${id}#${number ?? '?'}`;
 /** The merged announcement's body, built in ONE place (landing-order wave 3d): `announceMerged` writes it, and
  *  `sweepMerged`'s durable read matches a row archived before the once-only key existed by exactly this text. */
-export const mergedBody = (number: number | null, reason: string | null): string => reason === null
-  ? `PR #${number ?? '?'} merged; nothing archived.`
-  : `PR #${number ?? '?'} merged — ${reason}; nothing archived.`;
+export const mergedBody = (number: number | null, reason: string | null): string => {
+  // No number: work a local-origin project landed by a fast-forward of its base, with no pull request.
+  const what = number === null ? 'Work landed on the base branch' : `PR #${number} merged`;
+  return reason === null ? `${what}; nothing archived.` : `${what} — ${reason}; nothing archived.`;
+};
 
 /** One entry the reader may read: a row the land arm could mark. `repairToken` (wave 5i, D-8626) is present only on a
  *  terminal-repair candidate: a row that does not read, whose `terminalRepairs` verdict is eligible. */

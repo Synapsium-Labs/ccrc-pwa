@@ -55,8 +55,21 @@ export function startLoadsCases(m: StartLoadsModule): Record<string, SuiteCase> 
       const v = m.startLoadsOf(body);
       expect(v.ok).toBe(true);
       if (!v.ok) return;
-      expect(Object.keys(v.report.loaded).sort()).toStrictEqual(['agents', 'hooks', 'instructions', 'skills', 'toolServers', 'tools']);
+      expect(Object.keys(v.report.loaded).sort()).toStrictEqual(['agents', 'hooks', 'instructions', 'skills', 'startContext', 'toolServers', 'tools']);
       expect(v.report.loaded.toolServers).toBe('unmeasured');
+      // An older hook sends no startContext (W2r PR 2): it reads unmeasured, never an empty list.
+      expect(v.report.loaded.startContext).toBe('unmeasured');
+    },
+    'startContext (W2r PR 2): digests only; a name or any text is refused, an empty list kept': () => {
+      expect(field(goodLoads({}, { startContext: ['ccrc-role'] }))).toBe('loaded.startContext');
+      expect(field(goodLoads({}, { startContext: ['You are this project\'s coordinator'] }))).toBe('loaded.startContext');
+      const ok = (startContext: unknown) => {
+        const v = m.startLoadsOf(goodLoads({}, { startContext }));
+        return v.ok ? v.report.loaded.startContext : null;
+      };
+      expect(ok([])).toStrictEqual([]);
+      expect(ok([D.replace(/^./, 'f'), D])).toStrictEqual([D, D.replace(/^./, 'f')].sort());
+      expect(ok('unmeasured')).toBe('unmeasured');
     },
     'the body hash leaves reportedAt out, and changes with what was loaded': () => {
       const a = m.startLoadsOf(goodLoads());
@@ -81,6 +94,8 @@ const START_LOADS_SET: MutantSet<StartLoadsModule> = {
     { id: 'L6', old: '  for (const k of START_LOAD_KINDS) {\n    const v =', new: '  for (const k of [...START_LOAD_KINDS, ...Object.keys(raw).filter((x) => !(START_LOAD_KINDS as readonly string[]).includes(x))] as StartLoadKind[]) {\n    const v =' },
     { id: 'L7', old: "const v = Object.hasOwn(raw, k) ? kindOf(k, raw[k]) : UNMEASURED;", new: "const v = Object.hasOwn(raw, k) ? kindOf(k, raw[k]) : [];" },
     { id: 'L8', old: "  if (launchRc === undefined) return { ok: false, field: 'launchRc' };\n", new: '' },
+    // W2r PR 2: a printed context entry travels as a digest only, never as a name or text.
+    { id: 'L9 startContext read as names', old: "kind === 'hooks' || kind === 'startContext' ? DIGEST_RE : NAME_RE", new: "kind === 'hooks' ? DIGEST_RE : NAME_RE" },
   ],
   suite: startLoadsCases,
 };

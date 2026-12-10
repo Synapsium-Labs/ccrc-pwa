@@ -1163,6 +1163,17 @@ if [ "${GK[CCRC_GRAPH_PRESSURE_MAX]}" -gt 0 ] && _psi_over "${GK[CCRC_GRAPH_PRES
   PASS_REASON="$PRESSURE_SAID, so the pass is deferred to the timer's next firing"
   _gs_finish deferred-pressure 0
 fi
+# Effortless install wave 6: install starts the engine's build in the background and returns, so a first pass can run
+# before the build has stamped its pin. The marker `~/.ccrc/graphify-venv.building` (ccd/lib/ccrc-graphify-engine.sh owns
+# it; the build's job removes it as its last act) says so. Only the marker is read: whether its job still lives is install's
+# and doctor's to judge, never this pass's. A pass that finds no pin and that marker ends `engine-building`, exit 0, and
+# does nothing else; no marker keeps the refusal below exactly as it was.
+GS_BUILDING="$HOME/.ccrc/graphify-venv.building"
+if [ -z "$PIN" ] && [ -e "$GS_BUILDING" ]; then
+  GS_BLOG="$(sed -n 's/^log=//p' "$GS_BUILDING" 2>/dev/null | head -n 1)"
+  PASS_REASON="the engine is still building (marker ${GS_BUILDING/#"$HOME"/\~}, log ${GS_BLOG:-${GS_BUILDING%.building}.log}); the pass waits for its pin"
+  _gs_finish engine-building 0
+fi
 [ -n "$PIN" ] || { PASS_REASON="no pin at ${PIN_FILE/#"$HOME"/\~} — run ccrc install first"; _gs_finish failed 1; }
 # staging/ never outlives its build (spec §3.5): the trap names it while a build holds it.
 trap '_gs_drop_staging' EXIT

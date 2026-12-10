@@ -431,19 +431,20 @@ describe('Close this run, and the programme\'s end', () => {
 
 describe('parseItemActBody: the one reader of act\'s body (D-8558)', () => {
   const refused = closeRefusedAction(7, ['close-run', 'end-programme']);
+  // The answer carries `confirm` too since overlord wave 311 (a switch item's Shadow lanes key), null on every other item.
   it('an absent body is the act as it always was, on any item', () => {
-    expect(parseItemActBody(undefined, endRunAction(7, null))).toEqual({ ok: true, reason: null, programme: null });
-    expect(parseItemActBody(null, refused)).toEqual({ ok: true, reason: null, programme: null });
+    expect(parseItemActBody(undefined, endRunAction(7, null))).toEqual({ ok: true, reason: null, programme: null, confirm: null });
+    expect(parseItemActBody(null, refused)).toEqual({ ok: true, reason: null, programme: null, confirm: null });
   });
   it('a reason rides a refused close alone, trimmed, one line, at most 120 characters', () => {
-    expect(parseItemActBody({ reason: ' done elsewhere ' }, refused)).toEqual({ ok: true, reason: 'done elsewhere', programme: null });
+    expect(parseItemActBody({ reason: ' done elsewhere ' }, refused)).toEqual({ ok: true, reason: 'done elsewhere', programme: null, confirm: null });
     expect(parseItemActBody({ reason: 'done elsewhere' }, endRunAction(7, null)).ok).toBe(false);
     expect(parseItemActBody({ reason: 'é'.repeat(120) }, refused).ok).toBe(true);
     expect(parseItemActBody({ reason: 'é'.repeat(121) }, refused).ok).toBe(false);
     expect(parseItemActBody({ reason: 'a\u2028b' }, refused).ok).toBe(false);
   });
   it('a programme end rides an item that offers it; abandoned takes a reason', () => {
-    expect(parseItemActBody({ programme: 'done' }, refused)).toEqual({ ok: true, reason: null, programme: 'done' });
+    expect(parseItemActBody({ programme: 'done' }, refused)).toEqual({ ok: true, reason: null, programme: 'done', confirm: null });
     expect(parseItemActBody({ programme: 'abandoned' }, refused).ok).toBe(false);
     expect(parseItemActBody({ programme: 'done' }, closeRefusedAction(7, ['close-run'])).ok).toBe(false);
   });

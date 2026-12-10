@@ -131,10 +131,11 @@ const HOVER_INKS = [
 // A pressed primitive sinks to `--bg-pressed`. Only `ListRow`, `BareRow` and
 // the ghost, danger-ghost (D-5495) and quiet buttons press to a ground, and
 // what they draw is the neutral tiers plus one coloured ink: the session
-// menu's danger row (`.menu-item--danger .menu-label`) and the danger-ghost's
-// label, both --status-dead-text. The fleet row never
-// presses to a ground, and a chip inside a pressed row paints its own. The
-// danger row is the one ink beyond the plan's neutral list (D-5454).
+// menu's danger row (`.menu-item--danger .menu-label`, until desktop polish
+// wave 232 removed that menu) and the danger-ghost's label, both
+// --status-dead-text. The fleet row never
+// presses to a ground, and a chip inside a pressed row paints its own. That
+// danger ink is the one beyond the plan's neutral list (D-5454).
 const PRESSED_INKS = ['--ink-primary', '--ink-secondary', '--ink-tertiary', '--status-dead-text'];
 
 const rowPairs = (T, name) => [

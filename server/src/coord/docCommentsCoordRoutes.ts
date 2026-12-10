@@ -9,11 +9,13 @@
 //        the record and its fenced envelope (`envelope.ts#renderDocCommentEnvelope`, D-9235), stamping Read on the first call.
 //        Read is a POST because it records that the leading coordinator received the words (D-9234, a read door that records
 //        Read). An erased comment returns its record and
-//        an envelope that says it was erased, with no words.
+//        an envelope that says it was erased, with no words, and stamps nothing (D-9284: it carries no words to receive).
 //   POST /api/doc-comments/:id/answer {byId, byUuid, text}
-//        one answer, after the text rule; Read stamped if unset. The same answer replays; another is `already-answered`. After
-//        a first answer commits, one operator notice in mode `push` holding the id and the programme only (Figure 2's push); a
-//        replay writes nothing and raises nothing, so no dedupe key is needed.
+//        one answer, after the text rule; Read stamped if unset. Its outcomes: a first answer is stored; the same answer
+//        replays; another is `already-answered`; an erased comment that was never answered is `gone` (D-9284), its words being
+//        unreadable; an answered comment whose words were erased replays any answer. After a first answer commits, one
+//        operator notice in mode `push` holding the id and the programme only (Figure 2's push); a replay and a refusal write
+//        nothing and raise nothing, so no dedupe key is needed.
 //
 // THE ORDER (spec §7): the box token, before any await; the id or the slug and the caller's pair, and the answer's text rule,
 // before any read; attribution against the registry (`attributionVerdict`, the lanes' one sender check); then, with no await
@@ -35,7 +37,7 @@ import { admitNoteText } from '../../../shared/plainNote.js';
 import type { NoticeSink } from '../notice.js';
 import { refuseRoute } from '../refuse.js';
 import {
-  DOC_COMMENT_NOT_YOURS_DETAIL, docCommentStateOf, parseCommentId, parseCoordCaller, parseProgrammeSlug, recordOf,
+  DOC_COMMENT_GONE_DETAIL, DOC_COMMENT_NOT_YOURS_DETAIL, docCommentStateOf, parseCommentId, parseCoordCaller, parseProgrammeSlug, recordOf,
   type DocCommentCoordFacts,
 } from './docCommentsPolicy.js';
 import type { DocCommentAnswerAsk, DocCommentAnswerOutcome } from './docCommentsStore.js';
@@ -153,6 +155,7 @@ export function registerDocCommentsCoordRoutes(app: FastifyInstance, deps: DocCo
       return unavailable(reply, 'answer');
     }
     if (out.kind === 'already-answered') return refuseRoute(reply, 'already-answered');
+    if (out.kind === 'gone') return refuseRoute(reply, 'gone', { detail: DOC_COMMENT_GONE_DETAIL });
     if (out.kind === 'answered') {
       const n = docCommentAnsweredNotice(id, out.programme);
       deps.notice({ kind: 'coord', sessionId: '', runId: null, title: n.title, body: n.body }, 'push',

@@ -79,6 +79,7 @@ const ID_BUILDERS = {
   // refusal is the guard for every caller.
   poolAnswer: 'no-id',
   docsIndex: 'no-id', docsTree: 'no-id', docsShowCommitted: 'no-id', docsShowDraft: 'no-id', docsFetch: 'no-id', docsLog: 'no-id',
+  docsWhere: 'no-id',
   docsShowRange: 'no-id',
   // X2 P2: the outside-folder builders take a folder label (the server checks `DOCS_FOLDER_LABEL_RE` before any exec, and ccd
   // checks it again) and a path or a pin, never a registry id.
@@ -572,6 +573,8 @@ const GATE_FILES = [
   'coord/siblingRead.ts',
   // coord/radar.ts (D-7479): a probe head's `id` is vetted by the predicate before it can match a registry row.
   'coord/radar.ts',
+  // kit/gatewayReads.ts (Kit W4): a fleet launch's id is vetted by the predicate before its launch record or pin path is built.
+  'kit/gatewayReads.ts',
   // coord/archiveDoor.ts (D-8199): a claims choice's `heir` is vetted by the predicate before the hand-over reads its row.
   'coord/archiveDoor.ts',
   // coord/overlordBody.ts (Overlord W1 designation A): `setRoute` and `keepAwake` vet their id with the predicate before composing.
@@ -582,6 +585,9 @@ const GATE_FILES = [
   // coord/requestShortlist.ts (Overlord W2, request record B1): each session a history `touched` answer names is vetted by the
   // predicate before the shortlist maps it to a programme (an answer from another box is data); it composes no argv.
   'coord/requestShortlist.ts',
+  // coord/attribution.ts (D-9495): `registryIncarnationOf` vets the id with the predicate before it reads the row's incarnation
+  // file for the tick's rebind; it composes no argv.
+  'coord/attribution.ts',
 ] as const;
 
 const IMPORTS_PREDICATE = /import\s*\{[^}]*\bisRegistryId\b[^}]*\}\s*from\s*'(?:\.\.\/)+shared\/api\.js'/;

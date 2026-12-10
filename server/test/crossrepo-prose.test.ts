@@ -13,13 +13,14 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { componentFamily } from './sourceScan.js';
+import { MANUAL_PATH } from './manualText.js';
 import { fileURLToPath } from 'node:url';
 import { IDLE_RUN_STATES, RUN_REFUSE_CODES, TERMINAL_RUN_STATES } from '../../shared/api.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(path.join(REPO, rel), 'utf8');
 
-const README = read('README.md');
+const README = read(MANUAL_PATH);
 const ROUTES = read('server/src/coord/routes.ts');
 const STORE = read('server/src/coord/store.ts');
 

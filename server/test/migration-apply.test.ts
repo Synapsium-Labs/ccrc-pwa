@@ -2,11 +2,12 @@
 // leaf or upkeep issue only with that row in one transaction, and lets the plan sync send the update on lane `migration`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MIGRATION_CALLS_PER_TICK, MIGRATION_WRITES_PER_TICK } from '../src/linear/migration.js';
+import { MIGRATION_SEND_BUDGET } from '../src/linear/migrationPolicy.js';
 import { InboundLane } from '../src/linear/inboundLane.js';
 import { readLinearStore } from '../src/linear/store.js';
 import { adoptIssueBindingInTx, applyPlanChanges, NO_PLAN_CHANGES, takeInboundIntoEpic, type NewTicket, type PlanChanges } from '../src/coord/planStore.js';
-import { cleanMigRigs, entry, leaf, migRig, ok, fail, SLUG, T, U, OWNER, type MigRig } from './migrationRig.js';
-import { WS } from './linearProxyRig.js';
+import { cleanMigRigs, entry, leaf, migRig, ok, fail, SLUG, T, U, OWNER, VIEWER, type MigRig } from './migrationRig.js';
+import { WS, seedSlot } from './linearProxyRig.js';
 import type { CcrcOpOutcome } from '../src/linear/ccrcCall.js';
 
 afterEach(() => { vi.restoreAllMocks(); cleanMigRigs(); });
@@ -60,7 +61,13 @@ describe('the migration apply (D-8186, D-8796)', () => {
     const r = await migRig();
     r.addIssue(1); r.addIssue(2);
     const id = await r.approved([leaf(1, 'k1'), entry(2, 'stale')]);
-    vi.spyOn(r.plan, 'setMove').mockImplementationOnce(() => { throw new Error('crash'); });
+    // The crash is at the `appliedAt` stamp: the send marks (D-9222) are move writes too, and they must go through.
+    const setMove = r.plan.setMove.bind(r.plan);
+    let crashed = false;
+    vi.spyOn(r.plan, 'setMove').mockImplementation(((moveId: number, patch: Parameters<typeof setMove>[1]) => {
+      if (patch.appliedAt !== undefined && !crashed) { crashed = true; throw new Error('crash'); }
+      return setMove(moveId, patch);
+    }) as never);
     await expect(r.tick()).rejects.toThrow('crash');         // the closer's write landed, its appliedAt did not
     expect(r.issues.get(U(102))!.stateType).toBe('canceled');
     expect(moveRows(r, id).find((m) => m.identifier === 'AAA-2')!.appliedAt).toBeNull();
@@ -465,7 +472,7 @@ describe('the migration apply reads each issue by id (D-8796, review round)', ()
     r.addIssue(1);
     let refused = 0;
     r.override.current = (ask) => {
-      if (ask.op === 'issueOwned' && refused === 0) { refused += 1; return { ok: false, word: 'rate-limited', retryAfterS: 600 } as CcrcOpOutcome; }
+      if (ask.op === 'issueOwned' && refused === 0) { refused += 1; return { ok: false, word: 'rate-limited', retryAfterS: 600, from: 'linear' } as CcrcOpOutcome; }
       return undefined;
     };
     const id = await r.approved([leaf(1, 'k1')]);
@@ -592,7 +599,7 @@ describe('review 2892 fix round 1: the apply (D-8186)', () => {
     q.addIssue(1); q.addIssue(2);
     let refused = 0;
     q.override.current = (ask) => {
-      if (ask.op === 'issueComment' && refused === 0) { refused += 1; return { ok: false, word: 'rate-limited', retryAfterS: 600 } as CcrcOpOutcome; }
+      if (ask.op === 'issueComment' && refused === 0) { refused += 1; return { ok: false, word: 'rate-limited', retryAfterS: 600, from: 'linear' } as CcrcOpOutcome; }
       return undefined;
     };
     const qid = await q.approved([entry(1, 'stale'), entry(2, 'stale')]);
@@ -1096,5 +1103,640 @@ describe('review 3004 fix round 2 (D-8186, D-8796)', () => {
     expect(r.stateOf(id)).toBe('applied');
     expect(r.plan.migrationById(id)!.report!.taken).toEqual(['AAA-1']);
     expect(r.mig.view(id)!.counts.closed).toBe(0);
+  });
+});
+
+const limited = (from: 'share' | 'linear' = 'linear') => ({ ok: false, word: 'rate-limited', retryAfterS: 1, from }) as CcrcOpOutcome;
+
+// ── D-9222 (wave 9, Task 4): the executor ends proved failures, holds unknown writes, records failed cutovers ─────────────────
+describe('the executor (P7, P8, P9; D-9222)', () => {
+  const S2 = U(102);
+  const commentCalls = (r: MigRig, issue = S2) => r.asks.filter((a) => a.op === 'issueComment' && a.input['issueId'] === issue);
+  const stateSends = (r: MigRig, issue = S2) => r.asks.filter((a) => a.op === 'issueUpdate' && a.input['id'] === issue && 'stateId' in a.input);
+  const rowOf = (r: MigRig, id: number, n: number) => r.plan.movesOf(id).find((x) => x.identifier === `AAA-${n}`)!;
+  const isState = (ask: { op: string; input: Record<string, unknown> }, issue = S2): boolean => ask.op === 'issueUpdate' && ask.input['id'] === issue && 'stateId' in ask.input;
+  const conflict = { ok: false, word: 'linear-invalid', maybeSent: false, detail: 'conflict' } as CcrcOpOutcome;
+
+  it('a terminal refusal with a read that shows the issue unchanged ends it failed, and the migration finishes applied', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    r.override.current = (ask) => (isState(ask) ? fail('linear-invalid') : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applied');
+    expect(m.report!.failed).toEqual([expect.objectContaining({ identifier: 'AAA-2', word: 'linear-invalid' })]);
+    expect(stateSends(r)).toHaveLength(1);                            // a proved failure is never sent again
+    expect(rowOf(r, id, 2).appliedAt).toBeNull();
+    expect(rowOf(r, id, 2).after['givenUp']).toBe(true);
+    expect(r.mig.view(id)!.counts.closed).toBe(0);
+  });
+
+  it('an uncertain write exhausts its send budget, holds write-uncertain, and sends nothing more', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    r.override.current = (ask) => (isState(ask) ? fail('timeout', true) : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 3; i += 1) await r.tick();
+    expect(stateSends(r)).toHaveLength(MIGRATION_SEND_BUDGET);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applying');
+    expect(m.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
+    expect(m.report!.failed ?? []).toEqual([]);
+    await r.tick();
+    expect(stateSends(r)).toHaveLength(MIGRATION_SEND_BUDGET);
+    expect(r.plan.migrationById(id)!.state).toBe('applying');
+  });
+
+  it('a later definitive refusal after an unknown send that landed is applied, not failed (the fresh read decides)', async () => {
+    const r = await migRig();
+    const i2 = r.addIssue(2);
+    const stale = { ...i2 };
+    let reads = 0;
+    let sends = 0;
+    r.override.current = (ask) => {
+      if (isState(ask)) {
+        sends += 1;
+        if (sends === 1) { i2.stateType = 'canceled'; return fail('timeout', true); }   // landed, answer lost
+        return fail('linear-invalid');                                                    // a definitive refusal after it
+      }
+      if (ask.op === 'issueOwned' && ask.input['id'] === S2) { reads += 1; if (reads <= 2) return ok({ issue: { ...stale } }); }   // the step-3 read, and the first read after the send, lag
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applied');
+    expect(sends).toBe(2);
+    expect(m.report!.failed ?? []).toEqual([]);
+    expect(rowOf(r, id, 2).appliedAt).not.toBeNull();
+  });
+
+  it('an adopted binding the sync failed malformed is read first: the write had landed, so the row is applied', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.approved([leaf(1, 'k1')]);
+    await r.tick();
+    const b = r.plan.bindingsOf(SLUG).find((x) => x.localKind === 'ticket')!;
+    r.plan.markFailed(b.id, 'malformed', '{}', r.t.now);             // the sync's answer was out of grammar, the update had landed
+    expect(rowOf(r, id, 1).appliedAt).toBeNull();
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(rowOf(r, id, 1).appliedAt).not.toBeNull();
+    expect(r.plan.migrationById(id)!.report!.failed ?? []).toEqual([]);
+  });
+
+  it('an adopted binding the sync failed definitively, its issue unchanged, is set aside and listed failed', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    r.override.current = (ask) => (ask.op === 'issueUpdate' && ask.input['id'] === U(101) ? fail('linear-invalid') : undefined);
+    const id = await r.approved([leaf(1, 'k1')]);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    const m = r.plan.migrationById(id)!;
+    expect(m.report!.failed).toEqual([expect.objectContaining({ identifier: 'AAA-1', word: 'linear-invalid' })]);
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:'))).toHaveLength(1);   // set aside inside its key's flight
+    expect(ticketBindings(r).map((x) => x.state)).toEqual(['retired']);
+  });
+
+  it('comment and state progress are distinct: a conflict comment is made, then only the state sends grow', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let comments = 0;
+    r.override.current = (ask) => {
+      if (ask.op === 'issueComment' && ask.input['issueId'] === S2) { comments += 1; return comments === 1 ? fail('timeout', true) : conflict; }
+      if (isState(ask)) return fail('timeout', true);
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick(); await r.tick();
+    expect(commentCalls(r)).toHaveLength(2);
+    expect(rowOf(r, id, 2).after['commented']).toBe(true);
+    expect(rowOf(r, id, 2).after['commentSends']).toBe(2);
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 2; i += 1) await r.tick();
+    expect(commentCalls(r)).toHaveLength(2);                          // a commented row never sends its comment again
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(MIGRATION_SEND_BUDGET);
+    expect(r.plan.migrationById(id)!.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
+  });
+
+  it("F5a: the comment is exempt from the send budget: past it the comment is still sent, a `conflict` answer reads as made, and the close goes on to its state send", async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let comments = 0;
+    const why: unknown[] = [];
+    r.override.current = (ask) => {
+      if (ask.op === 'issueComment' && ask.input['issueId'] === S2) { comments += 1; return comments <= MIGRATION_SEND_BUDGET ? fail('timeout', true) : conflict; }
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 4 && r.stateOf(id) !== 'applied'; i += 1) {
+      await r.tick();
+      why.push(r.plan.migrationById(id)!.report?.waitingWhy);
+    }
+    expect(comments).toBe(MIGRATION_SEND_BUDGET + 1);                 // the (budget + 1)th send is the one that answers conflict
+    expect(rowOf(r, id, 2).after['commented']).toBe(true);
+    expect(rowOf(r, id, 2).after['commentSends']).toBe(MIGRATION_SEND_BUDGET + 1);
+    expect(stateSends(r)).toHaveLength(1);                            // the close went on to its state send
+    expect(r.stateOf(id)).toBe('applied');
+    expect(JSON.stringify(why)).not.toContain('write-uncertain');     // never held by the comment
+  });
+
+  it("a share-budget refusal spends no send budget: it gives its mark back, and no write-uncertain is ever set", async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let refused = 0;
+    const why: unknown[] = [];
+    r.override.current = (ask) => {
+      if (isState(ask) && refused < MIGRATION_SEND_BUDGET + 1) { refused += 1; return limited('share'); }
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 3 && r.stateOf(id) !== 'applied'; i += 1) {
+      await r.tick();
+      why.push(r.plan.migrationById(id)!.report?.waitingWhy);
+    }
+    expect(refused).toBe(MIGRATION_SEND_BUDGET + 1);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);              // only the send that landed
+    expect(JSON.stringify(why)).not.toContain('write-uncertain');
+  });
+
+  // ── review fix round 1, F2 (D-9222): a Linear 429 on the state write is a proven refusal of THAT attempt ──
+  const rate = (retryAfterS: number) => ({ ok: false, word: 'rate-limited', retryAfterS, from: 'linear' }) as CcrcOpOutcome;
+
+  it('F2: four Linear 429s on one close, across a restart and each after its Retry-After, give the issue up as rate-limited and free the executor', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let refused = 0;
+    r.override.current = (ask) => (isState(ask) && refused < MIGRATION_SEND_BUDGET ? (refused += 1, rate(40)) : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET; i += 1) {
+      if (i === 2) r.restart();                                       // a fresh process between the second and third refusal
+      await r.tick(41_000);
+    }
+    expect(refused).toBe(MIGRATION_SEND_BUDGET);
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(0);              // every mark went back: no attempt may have been sent
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBe(MIGRATION_SEND_BUDGET);
+    await r.until(() => r.stateOf(id) === 'applied', 4);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applied');
+    expect(m.report!.failed).toEqual([expect.objectContaining({ identifier: 'AAA-2', word: 'rate-limited' })]);
+    expect(rowOf(r, id, 2).after['givenUp']).toBe(true);
+    expect(stateSends(r)).toHaveLength(MIGRATION_SEND_BUDGET);        // given up, never sent again
+    // the executor goes on: a Put back asked now runs to its end, nothing is held behind the given-up issue
+    r.override.current = null;
+    expect(r.mig.act(m.reportItemId!, id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 30);
+    expect(r.stateOf(id)).toBe('put-back');
+  });
+
+  it('F2: no state is sent before stateRetryAt, in this process and in a fresh one', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let first = true;
+    let shareOnce = false;
+    r.override.current = (ask) => {
+      if (isState(ask) && first) { first = false; return rate(100); }
+      if (ask.op === 'teamOpenIssues' && shareOnce) { shareOnce = false; return limited('share'); }
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick(1_000);
+    const at = rowOf(r, id, 2).after['stateRetryAt'] as number;
+    expect(at).toBeGreaterThanOrEqual(r.t.now + 100_000 - 1);
+    expect(stateSends(r)).toHaveLength(1);
+    // A later share refusal with a short wait overwrites the in-process rest, so only the row's stateRetryAt holds the send back.
+    shareOnce = true;
+    await r.mig.readTeamOpen(r.workspaceId, 'AAA', null);
+    expect(r.mig.resting()).toBe(true);
+    await r.tick(2_000);
+    expect(r.mig.resting()).toBe(false);                              // the rest is spent; the gate is not
+    expect(r.t.now).toBeLessThan(at);
+    expect(stateSends(r)).toHaveLength(1);
+    r.restart();                                                   // a fresh process has no in-process rest
+    await r.tick(31_000);                                             // before stateRetryAt
+    expect(r.t.now).toBeLessThan(at);
+    expect(stateSends(r)).toHaveLength(1);
+    await r.tick(31_000); await r.tick(31_000);
+    expect(r.t.now).toBeLessThan(at);
+    expect(stateSends(r)).toHaveLength(1);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    expect(r.t.now).toBeGreaterThanOrEqual(at);
+    expect(stateSends(r)).toHaveLength(2);
+    expect(r.stateOf(id)).toBe('applied');
+  });
+
+  it('F2: a later 429 with a shorter Retry-After never shortens the stored stateRetryAt', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let n = 0;
+    r.override.current = (ask) => {
+      if (!isState(ask)) return undefined;
+      n += 1;
+      if (n === 1) return rate(100);
+      if (n === 2) { r.t.now -= 200_000; return rate(10); }           // the clock steps back during the call
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick(1_000);
+    const at = rowOf(r, id, 2).after['stateRetryAt'] as number;
+    r.t.now = at;                                                     // the gate has just opened
+    await r.mig.tick();
+    expect(n).toBe(2);
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBe(2);
+    expect(rowOf(r, id, 2).after['stateRetryAt']).toBe(at);
+  });
+
+  it('F2: a share refusal after a timeout keeps the timeout\'s refusal on the row and its mark', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let n = 0;
+    r.override.current = (ask) => { if (!isState(ask)) return undefined; n += 1; return n === 1 ? fail('timeout', true) : n === 2 ? limited('share') : undefined; };
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick(); await r.tick();
+    expect(n).toBe(2);
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);
+    expect(rowOf(r, id, 2).after['refusal']).toEqual(expect.objectContaining({ word: 'timeout', maybeSent: true }));
+  });
+
+  it('F2: one transient Linear 429, then ok: applied, no failure, one proven refusal', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let first = true;
+    r.override.current = (ask) => (isState(ask) && first ? (first = false, rate(1)) : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(r.plan.migrationById(id)!.report!.failed ?? []).toEqual([]);
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBe(1);
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);              // only the send that landed
+    expect(rowOf(r, id, 2).appliedAt).not.toBeNull();
+  });
+
+  it('F2: a timeout first, then 429s to the refusal budget, with the issue unchanged: never terminal, held write-uncertain, the timeout kept', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let n = 0;
+    r.override.current = (ask) => { if (!isState(ask)) return undefined; n += 1; return n === 1 ? fail('timeout', true) : rate(1); };
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 4; i += 1) await r.tick();
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applying');
+    expect(m.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
+    expect(m.report!.failed ?? []).toEqual([]);
+    expect(rowOf(r, id, 2).after['givenUp']).toBeUndefined();
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBe(MIGRATION_SEND_BUDGET);
+    expect(rowOf(r, id, 2).after['refusal']).toEqual(expect.objectContaining({ word: 'timeout', maybeSent: true }));   // a 429 never clears a prior unknown
+    expect(stateSends(r)).toHaveLength(1 + MIGRATION_SEND_BUDGET);
+  });
+
+  it('F2: the share limiter still gives its mark back and touches neither stateRefusals nor stateRetryAt', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let first = true;
+    r.override.current = (ask) => (isState(ask) && first ? (first = false, limited('share')) : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick();
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(0);
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBeUndefined();
+    expect(rowOf(r, id, 2).after['stateRetryAt']).toBeUndefined();
+  });
+
+  it("A9: another team's Linear 429 during an apply never credits the migration; its own call's does", async () => {
+    const a = await migRig();
+    a.addIssue(2);
+    let other = true;
+    a.override.current = async (ask) => {
+      if (ask.op === 'teamOpenIssues' && !other) return rate(1);
+      if (other && ask.op === 'issueOwned') { other = false; await a.mig.readTeamOpen(a.workspaceId, 'BBB', null); }   // the rollout's read of another team, mid-tick
+      return undefined;
+    };
+    await seedSlot(a.ccrcDir, 'a', { teams: [...WS.a.teams, ...WS.b.teams] });   // the workspace has a second team to read
+    const ia = await a.approved([entry(2, 'stale')]);
+    await a.until(() => a.stateOf(ia) === 'applied', 6);
+    expect(a.stateOf(ia)).toBe('applied');
+    expect(a.asks.filter((x) => x.op === 'teamOpenIssues').length).toBeGreaterThan(1);
+    expect(a.plan.migrationById(ia)!.report!.rateLimited).toBeUndefined();
+    const b = await migRig();
+    b.addIssue(2);
+    let once = true;
+    b.override.current = (ask) => { if (isState(ask) && once) { once = false; return rate(1); } return undefined; };
+    const ib = await b.approved([entry(2, 'stale')]);
+    await b.tick();
+    expect(b.plan.migrationById(ib)!.report!.rateLimited).toBe(true);
+  });
+
+  it('the report says rate limited only when Linear refused, never for the share limiter', async () => {
+    const a = await migRig();
+    a.addIssue(2);
+    let first = true;
+    a.override.current = (ask) => { if (ask.op === 'issueComment' && first) { first = false; return limited('linear'); } return undefined; };
+    const ia = await a.approved([entry(2, 'stale')]);
+    await a.tick();
+    expect(a.plan.migrationById(ia)!.report!.rateLimited).toBe(true);
+    const b = await migRig();
+    b.addIssue(2);
+    let once = true;
+    b.override.current = (ask) => { if (ask.op === 'issueComment' && once) { once = false; return limited('share'); } return undefined; };
+    const ib = await b.approved([entry(2, 'stale')]);
+    await b.tick();
+    expect(b.plan.migrationById(ib)!.report!.rateLimited).toBeUndefined();
+  });
+
+  it('a closer with no directory state holds no-state, sends nothing, and does not finish', async () => {
+    const r = await migRig({ });
+    r.addIssue(2);
+    const id = await r.approved([entry(2, 'stale')]);
+    const dir = r.mig as unknown as { deps: { directory: { get: () => unknown } } };
+    dir.deps.directory.get = () => ({ viewerId: 'v', labels: [], projects: [], users: [], initiatives: 'on', states: [], projectStatuses: [] });
+    await r.tick(); await r.tick();
+    expect(r.plan.migrationById(id)!.report!.waitingWhy!['AAA-2']).toBe('no-state');
+    expect(r.stateOf(id)).toBe('applying');
+    expect(stateSends(r)).toHaveLength(0);
+  });
+
+  it('useSerial keeps the coordination serialiser the rollout hook runs inside', async () => {
+    const r = await migRig();
+    const serial = (async (fn: () => Promise<unknown>) => fn()) as never;
+    expect(r.mig.serialiser).toBeNull();
+    r.mig.useSerial(serial);
+    expect(r.mig.serialiser).toBe(serial);
+  });
+});
+
+// A programme `prog-b` with the epic `e2` whose project Linear refuses to create: the cutover's rig.
+describe('a hierarchy that cannot be built (P8; D-9222)', () => {
+  const E2_MAP = { epics: [{ programme: 'prog-b', epics: [{ key: 'e2', title: 'Epic two', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [{ key: 'cb', title: 'Checkpoint B', kind: 'acceptance' as const }] }] }] };
+  const e2leaf = (n: number) => leaf(n, `k${n}`, { programme: 'prog-b', epic: 'e2', checkpoint: 'cb' });
+  const e2binding = (r: MigRig) => r.plan.bindingsOf('prog-b').find((b) => b.localKind === 'epic')!;
+  async function rig(issues: number[] = [1, 2]) {
+    const r = await migRig();
+    r.addProgramme('prog-b', 'done');
+    for (const n of issues) r.addIssue(n);
+    const requeued = vi.spyOn(r.plan, 'requeueFailed');
+    const planRequired = vi.spyOn(r.plan, 'setPlanRequired');
+    return { r, requeued, planRequired, requeues: () => requeued.mock.calls.map((c) => c[0]) };
+  }
+  const refuseCreate = (r: MigRig, word: 'linear-invalid' = 'linear-invalid') => { r.override.current = (ask) => (ask.op === 'projectCreate' ? fail(word) : undefined); };
+
+  it('a failed structure after a landed move probes once, then fails the migration: no managed team, no planRequired, a report item, and Put back restores the leaf', async () => {
+    const { r, requeues, planRequired } = await rig([1, 2, 3]);
+    // Leaf 3's update never gets an answer: an adopted row still unapplied when the cutover ends, which must be fenced first.
+    r.override.current = (ask) => (ask.op === 'projectCreate' ? fail('linear-invalid')
+      : ask.op === 'issueUpdate' && ask.input['id'] === U(103) ? fail('timeout', true) : undefined);
+    const before = { ...r.issues.get(U(101))! };
+    const id = await r.approved([leaf(1, 'k1'), e2leaf(2), leaf(3, 'k3')], E2_MAP);
+    await r.tick();
+    expect(r.stateOf(id)).toBe('applying');
+    expect(requeues()).toEqual([{ bindingId: e2binding(r).id, to: 'pending' }]);
+    expect(Object.values(r.plan.migrationById(id)!.report!.cutoverProbes!)).toMatchObject([{ object: 'epic:e2', bindingId: e2binding(r).id }]);
+    await r.tick();
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('failed');
+    expect(m.report!.failure).toMatchObject({ object: 'epic:e2', word: 'linear-invalid' });
+    expect(requeues()).toHaveLength(1);                                // one probe per object
+    expect(r.plan.managedTeams()).toEqual([]);
+    expect(planRequired).not.toHaveBeenCalled();
+    const item = r.coord.itemById(m.reportItemId!)!;
+    expect(item.state).toBe('open');
+    expect((item.action as { verb: string }).verb).toBe('linear-report');
+    expect(r.plan.movesOf(id).find((x) => x.identifier === 'AAA-1')!.appliedAt).not.toBeNull();
+    // The pending writer was fenced: the adopted row whose update never answered is set aside (ticket put back, binding retired) and listed.
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:')).map((x) => x.identifier)).toEqual(['AAA-3']);
+    expect(m.report!.skipped).toEqual(['AAA-3']);
+    expect(r.issues.get(U(101))!.projectId).not.toBeNull();            // the E1 leaf had landed
+    expect(r.mig.act(m.reportItemId!, id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 30);
+    expect(r.stateOf(id)).toBe('put-back');
+    expect(r.issues.get(U(101))!.projectId).toBe(before.projectId);
+    expect(planRequired).not.toHaveBeenCalled();
+  });
+
+  it('Done on a failed cutover only stamps and settles: no planRequired, no managed team', async () => {
+    const { r, planRequired } = await rig();
+    refuseCreate(r);
+    const id = await r.approved([leaf(1, 'k1'), e2leaf(2)], E2_MAP);
+    await r.until(() => r.stateOf(id) === 'failed', 6);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('failed');
+    expect(r.mig.act(m.reportItemId!, id, 'done', null)).toEqual({ ok: true });
+    const done = r.plan.migrationById(id)!;
+    expect([done.state, done.reportDoneAt !== null]).toEqual(['failed', true]);
+    expect(r.coord.itemById(m.reportItemId!)!.state).not.toBe('open');
+    expect(planRequired).not.toHaveBeenCalled();
+    expect(r.plan.managedTeams()).toEqual([]);
+  });
+
+  it('a failed binding whose create had landed binds through the sync\'s own recovery, and the migration finishes applied', async () => {
+    const { r, requeues } = await rig();
+    // Linear made the project on the first create and every answer was out of grammar, so the sync held its way through its
+    // backoff steps and failed the binding `malformed`. The object shows by name only once the probe has returned the binding.
+    let sent: string | null = null;
+    r.override.current = (ask) => {
+      if (ask.op === 'projectCreate') { sent ??= String(ask.input['requestId']); return fail('malformed', true); }   // landed, answer lost
+      if (ask.op === 'projectsByName') return ok({ nodes: requeues().length > 0 && sent !== null ? [{ id: sent, creatorId: VIEWER, teamKeys: ['AAA'] }] : [] });
+      return undefined;
+    };
+    // The sync's count of consecutive out-of-grammar answers stands at its last step, so this answer fails the binding `malformed`.
+    Object.defineProperty(r.sync, 'malformed', { value: { get: () => 4, set: () => undefined, delete: () => undefined } });
+    const id = await r.approved([leaf(1, 'k1'), e2leaf(2)], E2_MAP);
+    await r.tick();
+    expect(sent).not.toBeNull();
+    expect(Object.values(r.plan.migrationById(id)!.report!.cutoverProbes!)).toMatchObject([{ object: 'epic:e2', word: 'malformed' }]);
+    expect(r.stateOf(id)).toBe('applying');
+    expect(requeues()).toHaveLength(1);                                // the first tick that sees it failed probes it
+    await r.until(() => r.stateOf(id) === 'applied', 8);
+    const m = r.plan.migrationById(id)!;
+    expect(requeues()).toHaveLength(1);
+    expect(m.state).toBe('applied');
+    expect(m.report!.failure).toBeUndefined();
+    expect(e2binding(r).state).toBe('bound');
+  });
+
+  it('a restart between the probe and the sync\'s answer holds write-uncertain: no second requeue, no failed', async () => {
+    const { r, requeues } = await rig();
+    refuseCreate(r);
+    const id = await r.approved([leaf(1, 'k1'), e2leaf(2)], E2_MAP);
+    await r.tick();                                                    // the probe and its requeue, one transaction
+    expect(requeues()).toHaveLength(1);
+    r.restart();
+    r.override.current = (ask) => (ask.op === 'projectCreate' ? limited() : undefined);   // the sync cannot answer yet
+    for (let i = 0; i < 3; i += 1) await r.tick();
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applying');
+    expect(m.report!.cutoverProbes).toBeDefined();
+    expect(m.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
+    expect(requeues()).toHaveLength(1);
+    expect(m.report!.failure).toBeUndefined();
+    expect(e2binding(r).state).toBe('pending');
+  });
+
+  it('a failed structure with an unreconciled send holds until the send reconciles, then fails', async () => {
+    const { r } = await rig([2, 3]);
+    let landing = false;
+    r.override.current = (ask) => {
+      if (ask.op === 'projectCreate') return fail('linear-invalid');
+      if (ask.op === 'issueUpdate' && ask.input['id'] === U(103) && 'stateId' in ask.input && !landing) return fail('timeout', true);
+      return undefined;
+    };
+    const id = await r.approved([e2leaf(2), entry(3, 'stale')], E2_MAP);
+    for (let i = 0; i < 3; i += 1) await r.tick();
+    expect(r.stateOf(id)).toBe('applying');                            // the structure is proved failed, the send is not
+    expect(r.plan.migrationById(id)!.report!.failure).toBeUndefined();
+    landing = true;
+    await r.until(() => r.stateOf(id) === 'failed', 4);
+    expect(r.stateOf(id)).toBe('failed');
+  });
+
+  it('the cutover waits for a sync write in flight on the keys it names, and writes failed only inside their flights', async () => {
+    const { r } = await rig([2]);
+    refuseCreate(r);
+    const events: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((res) => { release = res; });
+    let creates = 0;
+    const depth = new Set<string>();
+    const flight = r.sync.withFlight.bind(r.sync);
+    vi.spyOn(r.sync, 'withFlight').mockImplementation(((key: string, fn: () => Promise<unknown>) =>
+      flight(key, async () => { depth.add(key); try { return await fn(); } finally { depth.delete(key); } })) as never);
+    r.watch.current = (ask) => {
+      if (ask.op !== 'projectCreate') return;
+      creates += 1;
+      if (creates === 2) void r.sync.withFlight('prog-b', async () => { await gate; events.push('sync-write-settled'); });   // a sync write in flight
+    };
+    const raise = r.coord.raiseItemWithMail.bind(r.coord);
+    vi.spyOn(r.coord, 'raiseItemWithMail').mockImplementation(((...a: Parameters<typeof raise>) => {
+      if (a[0].title.includes('failed')) events.push(`state-write:${[...depth].sort().join(',')}`);   // the failed cutover's item, not the map's
+      return raise(...a);
+    }) as never);
+    const id = await r.approved([e2leaf(2)], E2_MAP);
+    await r.tick();                                                    // the probe
+    const second = r.tick();                                           // the sync fails the binding again; the cutover queues behind the in-flight write
+    for (let i = 0; i < 20; i += 1) await new Promise((res) => setTimeout(res, 5));
+    expect(r.stateOf(id)).toBe('applying');
+    expect(events).toEqual([]);
+    release();
+    await second;
+    expect(r.stateOf(id)).toBe('failed');
+    expect(events).toEqual(['sync-write-settled', 'state-write:prog-b']);
+  });
+
+  const E23_MAP = { epics: [{ programme: 'prog-b', epics: [
+    { key: 'e2', title: 'Epic two', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [{ key: 'cb', title: 'Checkpoint B', kind: 'acceptance' as const }] },
+    { key: 'e3', title: 'Epic three', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [{ key: 'cb', title: 'Checkpoint C', kind: 'acceptance' as const }] },
+  ] }] };
+  const inEpic = (n: number, epic: string) => leaf(n, `k${n}`, { programme: 'prog-b', epic, checkpoint: 'cb' });
+  const bindingOfEpic = (r: MigRig, key: string) => {
+    const epic = r.plan.planOf('prog-b').epics.find((e) => e.key === key)!;
+    return r.plan.bindingsOf('prog-b').find((b) => b.localKind === 'epic' && b.localId === epic.id)!;
+  };
+
+  it('a probe the sync has not answered holds every other failed object: each binding is probed once, in turn', async () => {
+    const { r, requeues } = await rig([2, 3]);
+    let phase = 1;
+    r.override.current = (ask) => {
+      if (ask.op !== 'projectCreate') return undefined;
+      const two = String(ask.input['name']).includes('two');
+      if (phase === 1) return fail('linear-invalid');                       // both epics fail
+      if (phase === 2) return two ? limited('linear') : fail('linear-invalid');   // the sync cannot answer for the probed one yet
+      return two ? undefined : fail('linear-invalid');                       // then it binds the first and refuses the second again
+    };
+    const id = await r.approved([inEpic(2, 'e2'), inEpic(3, 'e3')], E23_MAP);
+    await r.tick();
+    const e2 = bindingOfEpic(r, 'e2').id;
+    const e3 = bindingOfEpic(r, 'e3').id;
+    expect(requeues()).toEqual([{ bindingId: e2, to: 'pending' }]);
+    phase = 2;
+    await r.tick();                                                    // the first probe is unanswered: the second object is not probed over it
+    expect(requeues()).toEqual([{ bindingId: e2, to: 'pending' }]);
+    expect(Object.keys(r.plan.migrationById(id)!.report!.cutoverProbes!)).toEqual([String(e2)]);
+    expect(r.stateOf(id)).toBe('applying');
+    phase = 3;
+    await r.tick();                                                    // answered (bound): now the second is probed
+    expect(requeues()).toEqual([{ bindingId: e2, to: 'pending' }, { bindingId: e3, to: 'pending' }]);
+    await r.tick();                                                    // and it fails again after its probe
+    expect(r.stateOf(id)).toBe('failed');
+    expect(r.plan.migrationById(id)!.report!.failure).toMatchObject({ object: 'epic:e3' });
+    expect(requeues()).toHaveLength(2);
+  });
+
+  it('objects that have a Linear id each keep their own probe: none is requeued twice, and the first one\'s definitive answer proves the cutover', async () => {
+    const { r, requeues } = await rig([1]);
+    // The leaf's update never gets an answer, so the apply stays open while the two epics (bound, each with a Linear id) are failed in turn.
+    r.override.current = (ask) => (ask.op === 'issueUpdate' && ask.input['id'] === U(101) ? fail('timeout', true) : undefined);
+    const map = { epics: [{ programme: 'prog-b', epics: [
+      { key: 'e2', title: 'Epic two', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [] },
+      { key: 'e3', title: 'Epic three', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [] },
+    ] }] };
+    const id = await r.approved([leaf(1, 'k1')], map);
+    await r.tick();                                                    // the structure is built and bound; the leaf is adopted
+    const a = bindingOfEpic(r, 'e2');
+    const b = bindingOfEpic(r, 'e3');
+    expect([a.state, a.linearId !== null, b.state, b.linearId !== null]).toEqual(['bound', true, 'bound', true]);
+    r.plan.markFailed(a.id, 'linear-invalid', '{}', r.t.now);          // A fails
+    await r.tick();                                                    // A is probed: back to `bound`, as it holds a Linear id
+    expect(requeues()).toEqual([{ bindingId: a.id, to: 'bound' }]);
+    r.plan.markFailed(b.id, 'linear-invalid', '{}', r.t.now);          // B fails before the sync has re-run A
+    await r.tick();                                                    // B is probed too, and A's record is kept
+    expect(requeues()).toEqual([{ bindingId: a.id, to: 'bound' }, { bindingId: b.id, to: 'bound' }]);
+    expect(Object.keys(r.plan.migrationById(id)!.report!.cutoverProbes!).sort()).toEqual([String(a.id), String(b.id)].sort());
+    r.plan.markFailed(a.id, 'linear-invalid', '{}', r.t.now + 1);      // the sync re-sent A and Linear refused it definitively
+    await r.tick();
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('failed');
+    expect(m.report!.failure).toMatchObject({ object: 'epic:e2', word: 'linear-invalid' });
+    expect(requeues()).toHaveLength(2);                                // no binding was requeued a second time
+  });
+
+  it('an unfinished fence holds: a rate refusal during it stops the tick\'s reads, and the cutover fails on a later tick', async () => {
+    const { r, requeues } = await rig([2, 3, 4]);
+    let reads = 0;
+    r.override.current = (ask) => {
+      if (ask.op === 'projectCreate') return fail('linear-invalid');
+      if (ask.op === 'issueUpdate' && (ask.input['id'] === U(103) || ask.input['id'] === U(104))) return fail('timeout', true);   // never applied
+      if (ask.op === 'issueOwned' && requeues().length > 0 && (ask.input['id'] === U(103) || ask.input['id'] === U(104))) { reads += 1; if (reads === 4) return limited('linear'); }
+      return undefined;
+    };
+    const id = await r.approved([e2leaf(2), leaf(3, 'k3'), leaf(4, 'k4')], E2_MAP);
+    await r.tick();                                                    // the probe; two adopted rows stay unapplied
+    expect(requeues()).toHaveLength(1);
+    // Reads of the two rows in this tick: step 2's (1, 3) with the sync's own pre-update read of the first (2), then the fence's:
+    // the first of them (4) is refused.
+    await r.tick();
+    expect(reads).toBe(4);                                             // no fifth read: the second row is not fenced in this tick
+    expect(r.stateOf(id)).toBe('applying');
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:'))).toEqual([]);
+    await r.tick();
+    expect(r.stateOf(id)).toBe('failed');
+  });
+
+  it('a crash between a give-up\'s two writes leaves both or neither: the next tick completes, the run is not wedged', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    r.override.current = (ask) => (ask.op === 'issueUpdate' && ask.input['id'] === U(101) ? fail('linear-invalid') : undefined);
+    const id = await r.approved([leaf(1, 'k1')]);
+    await r.tick();                                                    // adopted; the sync's update is refused, its binding failed
+    vi.spyOn(r.plan, 'setAsideAdoptedInTx').mockImplementationOnce(() => { throw new Error('crash'); });
+    await expect(r.tick()).rejects.toThrow('crash');                   // the give-up's set-aside throws inside its one transaction
+    expect(r.plan.migrationById(id)!.report!.failed ?? []).toEqual([]);   // so the listing went with it
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:'))).toEqual([]);
+    r.restart();
+    await r.until(() => r.stateOf(id) === 'applied', 4);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(r.plan.migrationById(id)!.report!.failed).toEqual([expect.objectContaining({ identifier: 'AAA-1' })]);
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:'))).toHaveLength(1);
+  });
+
+  it('a relation the share limiter refused is proven unsent: its mark goes back and it is sent on a later tick', async () => {
+    const r = await migRig();
+    r.addIssue(1); r.addIssue(2);
+    let refused = 0;
+    r.override.current = (ask) => (ask.op === 'issueRelationCreate' && refused++ === 0 ? limited('share') : undefined);
+    const id = await r.approved([leaf(1, 'k1'), entry(2, 'epic', { programme: SLUG, epic: 'e1' })]);
+    await r.until(() => r.stateOf(id) === 'applied', 10);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(r.opsOf('issueRelationCreate')).toHaveLength(2);            // refused unsent, then sent once
+    expect(r.plan.movesOf(id).find((x) => x.identifier === 'AAA-2')!.after['related']).toBe('sent');
   });
 });

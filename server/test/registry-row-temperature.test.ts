@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  COLD_ROW_REREAD_MS, rowTemperature, hotRowReuse, isCleanRecord, rowKeyEqual, type RowKey,
+  AGED_ROW_PASSES, COLD_ROW_REREAD_MS, planRowReads, rowTemperature, hotRowReuse, isCleanRecord, rowKeyEqual, type RowKey,
 } from '../src/rowTemperature.js';
 import { HOLD_UNREADABLE, STRANDED_UNREADABLE, SUBSTRATE_UNREADABLE, type SessionRecord } from '../src/registry.js';
 import type { SessionVerdict } from '../src/exec.js';
@@ -104,6 +104,30 @@ describe('hotRowReuse', () => {
     expect(hotRowReuse(prev({}, key, NOW - COLD_ROW_REREAD_MS), key, NOW)).toBe(false);
     expect(hotRowReuse(prev({}, key, NOW - 10 * COLD_ROW_REREAD_MS), key, NOW)).toBe(false);
     expect(hotRowReuse(prev({}, key, NOW + 5), key, NOW)).toBe(false);
+  });
+});
+
+describe('planRowReads (#4408)', () => {
+  const live: SessionVerdict = { verdict: 'live' };
+  const aged = NOW - COLD_ROW_REREAD_MS;
+  it('young rows answer as before; an aged reusable row past the budget keeps its young answer', () => {
+    const rows = Array.from({ length: AGED_ROW_PASSES + 1 }, (_v, i) => ({ id: `r-${String(i).padStart(2, '0')}`, prev: prev({}, key, aged - i), verdict: gone, key }));
+    const plan = planRowReads([...rows, { id: 'young', prev: prev(), verdict: gone, key }], NOW);
+    expect(plan.get('young')).toBe('cold');
+    // budget ceil(17 / 15) = 2: the two oldest reads are re-read, the rest stay cold
+    expect([...plan].filter(([, p]) => p === 'read').map(([id]) => id).sort()).toEqual(['r-14', 'r-15']);
+    expect(plan.get('r-00')).toBe('cold');
+  });
+  it('an aged hot row reused by key stays reuse past the budget; doubt still reads whatever the budget', () => {
+    const plan = planRowReads([
+      { id: 'a', prev: prev({ stopped: null }, key, aged - 1), verdict: live, key },
+      { id: 'b', prev: prev({ stopped: null }, key, aged), verdict: live, key },
+      { id: 'changed', prev: prev({}, key, aged - 5), verdict: gone, key: { names: key.names, times: [10, 21] } },
+      { id: 'unclean', prev: prev({ unmeasured: ['uuid'] }, key, aged - 5), verdict: gone, key },
+      { id: 'negative', prev: prev({}, key, NOW + 5), verdict: gone, key },
+      { id: 'new', prev: undefined, verdict: gone, key },
+    ], NOW);
+    expect(Object.fromEntries(plan)).toEqual({ a: 'read', b: 'reuse', changed: 'read', unclean: 'read', negative: 'read', new: 'read' });
   });
 });
 

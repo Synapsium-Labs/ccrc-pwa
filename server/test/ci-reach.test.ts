@@ -409,6 +409,27 @@ describe('a docs-only change (D-7868): one predicate, and the queue and pull-req
     }
   });
 
+  // The README's full text moved to docs/manual/README.md (spec 2026-12-09-readme-rewrite-design.md §2.1), and an agent
+  // test reads it (agent/test/protect-chain.test.ts, through agent/test/manualText.ts). So a change to the manual alone
+  // runs the agent tests, on a pull request and in a docs-only merge-queue group, while every other doc stays foreign.
+  it('the manual: a change to docs/manual/README.md alone runs the agent tests, the server selection and the pwa suite', () => {
+    const manual = ['docs/manual/README.md'];
+    expect(docsOnly(manual), 'the manual is a doc').toBe(true);
+    expect(skipsTests('agent', manual), 'an agent test reads the manual').toBe(false);
+    expect(prScope('agent', manual)).toBe('all');
+    expect(queueScope('agent', manual), 'a docs-only queue group that changes the manual runs the agent tests').toBe('all');
+    expect(queueScope('agent', ['docs/a.md', ...manual])).toBe('all');
+    expect(queueScope('server', manual), 'the server tests a pull request runs for it').toBe('selected');
+    expect(queueScope('node-floor', manual)).toBe('skip');
+    expect(queueScope('pwa', manual), 'the pwa suite renders docs/').toBe('all');
+    expect(prScope('pwa', manual)).toBe('all');
+    // Every other doc is still foreign to the agent tests, and a sibling of the manual is not the manual.
+    for (const other of [['docs/a.md'], ['docs/manual/other.md'], ['docs/manual/README.md.orig']]) {
+      expect(skipsTests('agent', other), other[0]).toBe(true);
+      expect(queueScope('agent', other), other[0]).toBe('skip');
+    }
+  });
+
   it('a pull request: docs/ is foreign to the agent tests and to pwa-build, never to pwa; pwa-build claims nothing wider', () => {
     expect(FOREIGN.agent).toContain('docs/');
     expect(FOREIGN['pwa-build']).toEqual(['docs/']);

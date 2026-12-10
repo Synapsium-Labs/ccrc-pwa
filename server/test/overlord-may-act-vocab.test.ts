@@ -19,7 +19,7 @@ describe('the answer words, the authorities and the modes', () => {
     expect(MAY_ACT_ALLOW_WORDS).toEqual(['allow', 'allow-by-grant', 'staged']);
   });
   it('five authorities and four modes', () => {
-    expect(ACT_AUTHORITY_KINDS).toEqual(['none', 'command', 'request', 'entry', 'grant']);
+    expect(ACT_AUTHORITY_KINDS).toEqual(['none', 'command', 'request', 'entry', 'grant', 'entrusted']);
     expect(ALLOW_MODES).toEqual(['act', 'proposal', 'live', 'shadow']);
   });
 });

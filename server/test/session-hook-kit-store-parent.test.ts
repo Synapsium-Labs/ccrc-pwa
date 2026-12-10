@@ -21,8 +21,12 @@
  *   rooted below the home and the removal of one file under it stay open.
  * - 4619 F1 and F2, after a `cd` or `pushd` into `~/.ccrc`: a recursive copy, a move, an rsync or a recursive `rm` whose
  *   operand is `.`, and a `find` of `.` or `kit` with a writer, are refused (`hseg(DOT)` and `FDOT`, the `.cc-sessions`
- *   arm's shape): each row goes red with that row taken out of `dmatch`. `tar -x` and `unzip` with no target after the
- *   `cd` stay open, a named residual.
+ *   arm's shape): each row goes red with that row taken out of `dmatch`.
+ * - 4641 F1 to F6, the same row's near forms: a `find` with no path (F1, `FDOT`); an `xargs` writer behind a find of `.`, or a
+ *   recursive removal or a move it runs (F2, `xargsw(FDOT)`, `xrw`); `tar -x` and `unzip` into `.` or with no target (F3, the
+ *   registry row's two lines, `xseg`); `cd --` and a `/.` after the directory, for both homes (F4, `CDH`, `CDT`); an option
+ *   word after the destination (F5, `DIRL`); and the registry's `&>` row (F6, pinned). Each group goes red with its piece
+ *   reverted.
  *
  * Runs `ccd/session-hook.sh` for real in a fixture HOME (`session-hook-account-deny.test.ts`'s harness). Never the live HOME.
  */
@@ -196,6 +200,47 @@ describe('review 4619 F1 and F2: after a cd into ~/.ccrc, a recursive copy, a mo
       expect(fire(id, command, extra), command).toMatch(ACCOUNT);
     });
     it.each(CD_OPEN)(`${caller}: \`%s\` stays open`, (command) => {
+      expect(fire(id, command, extra), command).toBeNull();
+    });
+  }
+});
+
+/** Review 4641 F1: after the cd, a `find` with no path (GNU roots it at `.`), straight into a predicate (`FDOT`). */
+const R4641_F1: readonly string[] = ['cd ~/.ccrc && find -delete', 'cd ~/.ccrc && find -mindepth 1 -delete', 'cd ~/.ccrc && find -L -delete'];
+/** F2: an `xargs` writer after the cd: behind a find of `.` (`xargsw(FDOT)`), or a recursive removal or a move of the names it reads (`xrw`). */
+const R4641_F2: readonly string[] = [
+  'cd ~/.ccrc && find . | xargs rm -rf', 'cd ~/.ccrc && find . -print0 | xargs -0 rm -rf', 'cd ~/.ccrc && find . -type f | xargs rm -f',
+  'cd ~/.ccrc && xargs -a /srv/list rm -rf', 'cd ~/.ccrc && ls | xargs mv -t /srv/old',
+];
+/** F3: an extraction into `.`, or with no target, after the cd (`xseg(DOT; true)`, the registry row's two lines). */
+const R4641_F3: readonly string[] = [
+  'cd ~/.ccrc && tar -xf /srv/x.tar -C .', 'cd ~/.ccrc && unzip /srv/x.zip -d .', 'cd ~/.ccrc && tar -xf /srv/x.tar', 'cd ~/.ccrc && unzip /srv/x.zip',
+];
+/** F4: `cd --` and a `/.` after the directory, for both homes (`CDH`, `CDT`). */
+const R4641_F4: readonly string[] = [
+  'cd -- ~/.ccrc && rm -rf .', 'cd ~/.ccrc/. && rm -rf .', 'cd -P -- ~/.ccrc && rm -rf .', 'cd ~/.ccrc/./ && rm -rf .',
+  'cd -- ~/.cc-sessions && rm -rf .', 'cd ~/.cc-sessions/. && rm -rf .',
+];
+/** F5: an option word after the destination (`DIRL`). */
+const R4641_F5: readonly string[] = ['cd ~/.ccrc && cp /srv/pkg . -r', 'cd ~/.ccrc && rsync /srv/empty/ . -a --delete', 'cp -r /srv/pkg ~/.ccrc -v'];
+/** F6: the registry's own `&>` row, refused since review 4619 F3 and pinned here. */
+const R4641_F6: readonly string[] = ['cp x ~/.cc-sessions &> log'];
+/** Their neighbours: a find with no path that only reads, a non-recursive xargs removal, an extraction elsewhere, a cd that leaves the home, a harmless `&>`: open. */
+const R4641_OPEN: readonly string[] = [
+  "cd ~/.ccrc && find -name '*.md'", 'cd ~/.ccrc && ls *.log | xargs rm -f', 'cd ~/.ccrc && tar -czf /tmp/x.tgz .', 'cd ~/.ccrc && tar -xf /srv/x.tar -C /srv/out',
+  'cd ~/.ccrc/.claude && rm -rf .', 'cd ~/.ccrc/.. && ls', 'cd ~/.ccrc && cp notes.md . -v', 'ls ~/.cc-sessions &> out',
+  'rsync -a ~/.cc-sessions/ /srv/backup/ --exclude x', 'cd ~/.ccrc && rm -rf logs',
+];
+
+describe('review 4641 F1 to F6: the ccrc home after a cd, and the registry\'s `&>` row', () => {
+  for (const [caller, id, extra] of CALLERS) {
+    for (const [name, rows] of [['F1 (FDOT)', R4641_F1], ['F2 (xargs)', R4641_F2], ['F3 (xseg)', R4641_F3], ['F4 (CDH, CDT)', R4641_F4],
+      ['F5 (DIRL)', R4641_F5], ['F6 (DIRL, registry)', R4641_F6]] as const) {
+      it.each(rows)(`${caller}: ${name}: \`%s\` is refused`, (command) => {
+        expect(fire(id, command, extra), command).toMatch(ACCOUNT);
+      });
+    }
+    it.each(R4641_OPEN)(`${caller}: \`%s\` stays open`, (command) => {
       expect(fire(id, command, extra), command).toBeNull();
     });
   }

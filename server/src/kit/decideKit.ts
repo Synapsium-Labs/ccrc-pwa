@@ -3,6 +3,7 @@
 // Layers only add (K2); every kit holds the built-in `ccrc` package (K12); the Overlord takes no package with a hook (§10).
 import { createHash } from 'node:crypto';
 import type { FleetRole, LaunchProfile } from '../../../shared/fleetRoles.js';
+import { GATEWAY_SERVICE_VERSION, isGatewayServicePackage } from '../../../shared/gateway.js';
 import {
   KIT_CCRC_PACKAGE, roleLayersHeldOf, type Kit, type KitDecision, type KitEntry, type KitLayer, type KitPackage, type KitRefusal, type KitSource,
 } from '../../../shared/kit.js';
@@ -48,6 +49,10 @@ export function mayCarryHook(p: KitPackage): boolean {
 export function decideKit(i: KitInputs): KitDecision {
   const names = new Set<string>([...(i.roleLayer?.packages ?? []), ...(i.projectLayer?.packages ?? []), ...i.flowPackages]);
   names.delete(KIT_CCRC_PACKAGE);
+  // A gateway service's package is built in, like `ccrc`: no store row, no source to trust, no hook. It rides the kit as an entry at
+  // version `builtin` (never `builtin: true`, which is `ccrc`'s alone), so the Overlord takes it and ccd composes no directory for it.
+  const services = [...names].filter(isGatewayServicePackage).sort(compare);
+  for (const s of services) names.delete(s);
 
   const known = new Map<string, KitPackage>();
   const unknown: string[] = [];
@@ -67,6 +72,7 @@ export function decideKit(i: KitInputs): KitDecision {
 
   const entries: KitEntry[] = [
     { name: KIT_CCRC_PACKAGE, version: 'builtin', builtin: true },
+    ...services.map((name): KitEntry => ({ name, version: GATEWAY_SERVICE_VERSION, builtin: false })),
     ...[...known.values()].map((p): KitEntry => ({ name: p.name, version: p.version, builtin: false })),
   ].sort(byName);
   const kit: Kit = { entries, digest: kitDigestOf(entries) };
@@ -99,16 +105,17 @@ export function layerSeedRefusalOf(
 }
 
 /** Why a layer write may not name what it names, or null: a name the store does not hold (the built-in `ccrc` is no store package,
- *  so it is unknown here too: every kit holds it already, K12), or, in the Overlord's role layer, a package with a hook (§10).
+ *  so it is unknown here too: every kit holds it already, K12; a gateway service's package is built in and is held by no store, and
+ *  is accepted), or, in the Overlord's role layer, a package with a hook (§10).
  *  Decided before any write, so a refused layer is never stored (`decideKit` still refuses what a stored layer names that later
  *  moved). Unknown outranks the hook: a name the store lacks has no parts to read. */
 export function layerRefusalOf(
   layer: KitLayer, store: KitStoreView,
 ): { word: Extract<KitRefusal, 'unknown-package' | 'overlord-hook'>; packages: readonly string[] } | null {
-  const unknown = [...new Set(layer.packages.filter((n) => !store.packages.has(n)))].sort(compare);
+  const unknown = [...new Set(layer.packages.filter((n) => !store.packages.has(n) && !isGatewayServicePackage(n)))].sort(compare);
   if (unknown.length > 0) return { word: 'unknown-package', packages: unknown };
   if (layer.scope === 'role' && layer.key === 'overlord') {
-    const hooked = [...new Set(layer.packages.filter((n) => { const p = store.packages.get(n); return p !== undefined && mayCarryHook(p); }))].sort(compare);
+    const hooked = [...new Set(layer.packages.filter((n) => { if (isGatewayServicePackage(n)) return false; const p = store.packages.get(n); return p !== undefined && mayCarryHook(p); }))].sort(compare);
     if (hooked.length > 0) return { word: 'overlord-hook', packages: hooked };
   }
   return null;

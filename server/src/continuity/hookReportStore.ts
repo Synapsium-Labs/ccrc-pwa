@@ -31,14 +31,25 @@ function columnsOf(r: HookReport): readonly [string | null, string | null, strin
     case 'picked-up': return null;
     // The Overlord's reply (the chat's PR B) is recorded in the private store, never here: its text must not reach coord.db.
     case 'reply': return null;
+    // Collaboration G (design 2026-12-01 §8): a deny keys on its arm and a loop on its fingerprint; neither keeps a command.
+    case 'deny': return [r.arm, null, JSON.stringify({ tool: r.tool, rule: r.rule })];
+    case 'loop': return [r.fp, null, JSON.stringify({ n: r.n, source: r.source, tool: r.tool, firstAt: r.firstAt, lastAt: r.lastAt })];
+    // The door answers a turn-end with no act in G (§2.2): never a row.
+    case 'turn-end': return null;
   }
 }
 
-/** THE TABLE'S ONE WRITER (the report door). Inserts one row (never a `picked-up` or a `reply`) and, in the same transaction, deletes the rows past their keep. */
+const NOT_A_ROW: Partial<Record<HookReport['kind'], string>> = {
+  reply: 'a reply report is recorded in the private store, never a row',
+  'picked-up': 'a picked-up report is a move of the message, never a row',
+  'turn-end': 'a turn-end report is answered with no act, never a row',
+};
+
+/** THE TABLE'S ONE WRITER (the report door). Inserts one row (never a `picked-up`, a `reply` or a `turn-end`) and, in the same transaction, deletes the rows past their keep. */
 export function insertHookReport(db: DatabaseSync, sessionId: string, report: HookReport, receivedAt: number): HookStoreWrite<{ id: number }> {
   const cols = columnsOf(report);
   if (cols === null) {
-    return { ok: false, error: 'write-failed', detail: report.kind === 'reply' ? 'a reply report is recorded in the private store, never a row' : 'a picked-up report is a move of the message, never a row' };
+    return { ok: false, error: 'write-failed', detail: NOT_A_ROW[report.kind] ?? `a ${report.kind} report is never a row` };
   }
   const [key, agentId, detail] = cols;
   try {
@@ -83,11 +94,16 @@ export function witnessesFor(db: DatabaseSync, sessionId: string, key: string, n
   }
 }
 
-/** The session's reader-start, reader-stop and readers-clear rows received at or after `since`, oldest first. A row whose
- *  kind or whose agent id does not narrow makes the whole read unmeasured. */
+/** The kinds the readers' lane reads, spelled once (collaboration G, spec 2026-12-01 §8): an allow list, so a kind stored for
+ *  another reader (`deny`, `loop`, or one a later piece adds) never reaches `readersRunning`. */
+export const READER_EVENT_KINDS = ['reader-start', 'reader-stop', 'readers-clear'] as const satisfies readonly ReaderEvent['kind'][];
+const READER_KINDS_SQL = READER_EVENT_KINDS.map((k) => `'${k}'`).join(', ');
+
+/** The session's reader-start, reader-stop and readers-clear rows received at or after `since`, oldest first. Only those
+ *  kinds are selected (`READER_EVENT_KINDS`); a selected row whose agent id does not narrow makes the whole read unmeasured. */
 export function readerEventsSince(db: DatabaseSync, sessionId: string, since: number): HookStoreRead<ReaderEvent[]> {
   try {
-    const rows = db.prepare(`SELECT ${COLS} FROM continuity_hook_reports WHERE sessionId = ? AND kind NOT IN ('witness', 'model-switch') AND receivedAt >= ? ORDER BY receivedAt, id`)
+    const rows = db.prepare(`SELECT ${COLS} FROM continuity_hook_reports WHERE sessionId = ? AND kind IN (${READER_KINDS_SQL}) AND receivedAt >= ? ORDER BY receivedAt, id`)
       .all(sessionId, since) as unknown as Raw[];
     const out: ReaderEvent[] = [];
     for (const r of rows) {

@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const flat = (f: string): string => readFileSync(path.join(root, f), 'utf8').replace(/\s+/g, ' ');
@@ -15,7 +16,7 @@ const SPEC = 'docs/superpowers/specs/2026-09-22-child-workspace-reclamation-desi
 const CAPABILITY_ITEM = '`ccd caps` on the box whose ccd the server drives (the fleet box under `CCRC_FLEET=remote`) lists both `collect-v1` and `reclaim-pause-v1`: without either the lane does not run at all, shadow included, so it writes no row and no line, and an empty shadow feed proves nothing';
 
 describe('README: the temp-root collector', () => {
-  const readme = flat('README.md');
+  const readme = flat(MANUAL_PATH);
   it('no sentence says the verb is inert or that nothing composes it', () => {
     for (const gone of ['shipped inert).**', 'no server code composes the verb until', 'nothing composes it yet',
       'nothing composes it in this build']) expect(readme, gone).not.toContain(gone);

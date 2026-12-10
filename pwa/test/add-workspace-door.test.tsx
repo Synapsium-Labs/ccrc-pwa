@@ -83,7 +83,9 @@ describe('tapping + on a project card', () => {
   it('a chosen class rides the empty create exactly as before', async () => {
     const creates = stub(() => json(200, { ok: true }));
     open();
-    fireEvent.change(screen.getByLabelText('Class'), { target: { value: 'fable' } });
+    // The class chooser is the design system's popover of radios (desktop polish wave 227): open it, press Fable.
+    fireEvent.click(screen.getByRole('button', { name: /^Class: / }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Fable' }));
     tapPlus();
     fireEvent.click(await screen.findByRole('button', { name: 'Add workspace' }));
     await waitFor(() => expect(creates).toHaveLength(1));

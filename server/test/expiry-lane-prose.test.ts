@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { waveLifecycleText } from './waveLifecycle.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const root = path.join(import.meta.dirname, '..', '..');
 const read = (p: string): string => readFileSync(path.join(root, p), 'utf8');
@@ -13,7 +14,7 @@ const read = (p: string): string => readFileSync(path.join(root, p), 'utf8');
 const flat = (p: string): string => read(p).replace(/\s+/g, ' ');
 
 describe('README: what happens to an archived workspace now', () => {
-  const readme = flat('README.md');
+  const readme = flat(MANUAL_PATH);
   it('says it is cleaned up seven days after its archive, shadowed until the operator arms it, under the one switch', () => {
     const at = readme.indexOf('**Archived workspaces are cleaned up after seven days**');
     expect(at, 'the paragraph is gone').toBeGreaterThan(-1);

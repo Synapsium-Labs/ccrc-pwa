@@ -148,9 +148,9 @@ const money = (n: number): string => {
 /** The fleet-host commands a trouble card offers until the screen can run the act itself (spec §12.4's copy rule).
  *  A credential only ever arrives on a pipe (README, "A credential only ever arrives on a pipe"). */
 export const fixCommands = {
-  check: (id: string): string => `ccrc account check --id ${id}`,
-  credential: (id: string): string => `ccrc account credential --id ${id} --credential - < /path/to/credential-file`,
-  disable: (id: string): string => `ccrc account disable --id ${id}`,
+  check: (id: string): string => `overlord account check --id ${id}`,
+  credential: (id: string): string => `overlord account credential --id ${id} --credential - < /path/to/credential-file`,
+  disable: (id: string): string => `overlord account disable --id ${id}`,
 } as const;
 
 /** A trouble card's body (spec §4.2): what is wrong, its effect, and its fix as a lead sentence and the commands to
@@ -409,7 +409,13 @@ export interface DoorNarrowed {
 /** How a box used only at localhost turns sign-in on (desktop-polish wave 181): `ccrc auth on`, which refuses without a
  *  passphrase, so it says what sets one. ONE string literal, so the command scan reads the command whole. The one place
  *  the localhost route is written; the gate-dark reason says it through this. */
-export const LOCAL_ARMING = 'once a passphrase is set (ccrc passwd sets it), run ccrc auth on there: it turns sign-in on, restarts the server and prints the address to open';
+export const LOCAL_ARMING = 'once a passphrase is set (overlord passwd sets it), run overlord auth on there: it turns sign-in on, restarts the server and prints the address to open';
+/** The one sentence that says the commands' old names still work. It closes the one list of commands the console
+ *  explains. Rebrand spec 2026-11-29 §5: rule 5 keeps the old names wherever they are installed, and rule 1 places a new
+ *  name only as a second name of the same installed file. It claims no new name on a box where none was placed, and no
+ *  client on a box that installs none. */
+export const OLD_COMMAND_NAMES = 'The old names keep working: ccrc, ccd and ccrc-api run wherever they are installed, and '
+  + 'where overlord, ovd or overlord-api is placed beside one, the two names run the same installed file.';
 /** The insecure-origin reason's copy line: a read of the four keys that set the origin, arm the gate and loosen the
  *  cookie, from both files the server unit reads, each line with its file, an indented line included. It changes
  *  nothing, prints no secret (no other key matches), and stays quiet about a file that is not there. */
@@ -420,19 +426,20 @@ export const DOOR_COMMAND_LABEL = "Command to run on this console's server";
 export const DOOR_NARROWED: { readonly [N in DoorNarrowing]: DoorNarrowed } = {
   waiting: { text: 'Reading the fleet host before anything can be added.' },
   'gate-dark': {
-    text: "Sign-in is off, so accounts can't be added here; ccrc account add works in the fleet host's shell.",
+    text: "Sign-in is off, so accounts can't be added here; overlord account add works in the fleet host's shell.",
     more: {
       summary: 'How to turn sign-in on',
       lines: [
-        "First set a passphrase on this console's server: ccrc passwd. On its own it changes nothing.",
-        'Reached from other devices, with https served by the box itself: then ccrc expose duckdns, byo or ip, which '
+        "First set a passphrase on this console's server: overlord passwd. On its own it changes nothing.",
+        'Reached from other devices, with https served by the box itself: then overlord expose duckdns, byo or ip, which '
           + 'gives the box an https address and turns sign-in on, and follow the steps it prints.',
         'Behind your own https proxy: then set CCRC_AUTH=on with CCRC_RP_ID and CCRC_ORIGIN (that https address) in '
-          + '~/.ccrc/ccrc.env, as the README\'s "The session gate" says, and restart the server.',
+          + '~/.ccrc/ccrc.env, as the manual\'s "The session gate" says, and restart the server.',
         `Used only at localhost on the box itself: ${LOCAL_ARMING}.`,
+        OLD_COMMAND_NAMES,
       ],
     },
-    fix: 'ccrc passwd',
+    fix: 'overlord passwd',
   },
   'insecure-origin': {
     text: 'Adding accounts needs https or localhost: on this plain-HTTP origin your session could be read on the way.',
@@ -445,7 +452,7 @@ export const DOOR_NARROWED: { readonly [N in DoorNarrowing]: DoorNarrowed } = {
         'Behind your own https proxy: where they are set, make CCRC_ORIGIN that https address and CCRC_RP_ID its domain, '
           + 'take out CCRC_COOKIE_INSECURE=on so the cookie is Secure again, then restart the server.',
         'With https served by the box itself: first take CCRC_AUTH, CCRC_RP_ID, CCRC_ORIGIN and CCRC_COOKIE_INSECURE out '
-          + 'of ~/.ccrc/ccrc.env (the expose verb refuses while the first three are set), then run ccrc expose duckdns, '
+          + 'of ~/.ccrc/ccrc.env (the expose verb refuses while the first three are set), then run overlord expose duckdns, '
           + 'byo or ip and follow the steps it prints.',
         'Used only on the box itself: where they are set, make CCRC_ORIGIN http://localhost with its port and CCRC_RP_ID '
           + 'localhost, keep CCRC_COOKIE_INSECURE=on (Safari drops a Secure cookie there), restart the server and open it '

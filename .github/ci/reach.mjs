@@ -57,9 +57,15 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { infraTrigger } from './select-tests.mjs';
 
+/** The manual: the README's full text, moved unchanged below docs/ (spec 2026-12-09-readme-rewrite-design.md §2.1).
+ *  The CI scripts' one spelling of its path; each test package's `test/manualText.ts` spells it for its tests, and
+ *  server/test/ci-fast-plan.test.ts holds the two equal. */
+export const MANUAL = 'docs/manual/README.md';
+
 /** Directory prefixes (with the trailing slash) that a package's tests never read. */
 export const FOREIGN = {
-  // docs/ too (D-7868): no agent test and no file of its vitest setup reads anything under it.
+  // docs/ too (D-7868): no file of its vitest setup reads anything under it, and no agent test does but the one READS
+  // names (the manual).
   agent: ['pwa/', 'ui/', 'docs/'],
   pwa: ['agent/', 'server/', 'ccd/', 'deploy/'],
   // docs/ too: the browser tests read nothing under it (pwa's own suite does, so it is not foreign to `pwa`).
@@ -84,7 +90,17 @@ export const READS = {
   // lock) is not listed, so a pull request that only bumps it skips the pwa tests; the merge queue runs them whole.
   pwa: ['server/test/fixtures/', 'server/src/laneSchedule.ts', 'server/src/pane/', 'ccd/testbox-knobs', 'server/test/scan/'],
   browser: ['server/test/fixtures/', 'server/src/laneSchedule.ts', 'server/src/pane/'],
+  // The manual (spec 2026-12-09-readme-rewrite-design.md §2.1): agent/test/protect-chain.test.ts pins its words, read
+  // through agent/test/manualText.ts. The one doc an agent test reads, so a change to it runs them even when docs-only.
+  agent: [MANUAL],
 };
+
+/** Whether a package's tests read the file `f` although it sits under a foreign prefix (READS).
+ *  @param {string} pkg @param {string} f */
+function readsListed(pkg, f) {
+  const reads = Object.hasOwn(READS, pkg) ? READS[pkg] : [];
+  return reads.some((r) => (r.endsWith('/') ? `${f}/`.startsWith(r) : f === r));
+}
 
 /**
  * Whether a package may skip its tests for this change: true only when the
@@ -96,10 +112,8 @@ export function skipsTests(pkg, changed) {
   if (!foreign) return false;
   const files = changed.map((f) => f.trim()).filter(Boolean);
   if (files.length === 0) return false;
-  const reads = Object.hasOwn(READS, pkg) ? READS[pkg] : [];
-  const read = (/** @type {string} */ f) => reads.some((r) => (r.endsWith('/') ? `${f}/`.startsWith(r) : f === r));
   // Under docs/, only a document is foreign: a manifest or a config there is infrastructure (`docFile`).
-  return files.every((f) => foreign.some((p) => f.startsWith(p) && (p !== DOCS || docFile(f))) && !read(f));
+  return files.every((f) => foreign.some((p) => f.startsWith(p) && (p !== DOCS || docFile(f))) && !readsListed(pkg, f));
 }
 
 const DOCS = 'docs/';
@@ -113,8 +127,9 @@ function docFile(f) {
 /**
  * THE docs-only predicate (D-7868, the operator's direction of 2026-11-03): true only when the change is non-empty
  * and every file is under docs/ and is no infrastructure file. A root file (README.md, CLAUDE.md, CONTRIBUTING.md) is
- * not under docs/, so a change to one is not docs-only: about 40 server suites read them. An empty change is never
- * docs-only, so every check runs: the safe direction.
+ * not under docs/, so a change to one is not docs-only: server suites read them. The manual (docs/manual/README.md)
+ * is a doc: the server suites that read it are selected for it from the map, and the agent's one reader through READS.
+ * An empty change is never docs-only, so every check runs: the safe direction.
  * @param {string[]} changed @returns {boolean}
  */
 export function docsOnly(changed) {
@@ -131,20 +146,25 @@ export const QUEUE_SKIPPABLE = ['browser'];
 
 /** What a docs-only merge-queue group runs, per leg (D-7868, the operator's direction of 2026-11-03): the server tests
  *  a pull request runs for that change (`selected`: select.mjs's selection and the `fast-plan` job), and no node floor
- *  or agent tests (docs cannot change runtime compatibility, and no agent test reads docs/). Every leg not named here
- *  runs as for any other group: the pwa suite renders docs/, so it runs whole; the browser leg is QUEUE_SKIPPABLE. */
+ *  or agent tests (docs cannot change runtime compatibility, and no agent test reads docs/ but the doc READS names, the
+ *  manual, whose change runs them). Every leg not named here runs as for any other group: the pwa suite renders docs/,
+ *  so it runs whole; the browser leg is QUEUE_SKIPPABLE. */
 export const QUEUE_DOCS_ONLY = { server: 'selected', 'node-floor': 'skip', agent: 'skip' };
 
 /**
  * A merge-queue group's scope for a package: `skip` for a QUEUE_SKIPPABLE leg when no file of the group's change can
- * reach its tests (`skipsTests`); for a docs-only group (`docsOnly`), the leg's QUEUE_DOCS_ONLY entry; otherwise
- * `all`. Never `changed`: the queue runs a leg whole, skips it or runs its pull-request selection. An empty change, a
- * mixed one, an unknown package and every other package answer `all`, the safe direction.
+ * reach its tests (`skipsTests`); for a docs-only group (`docsOnly`), the leg's QUEUE_DOCS_ONLY entry, unless that
+ * entry is `skip` and the leg's tests read a changed doc (READS), which runs them; otherwise `all`. Never `changed`:
+ * the queue runs a leg whole, skips it or runs its pull-request selection. An empty change, a mixed one, an unknown
+ * package and every other package answer `all`, the safe direction.
  * @param {string} pkg @param {string[]} changed @returns {'skip'|'selected'|'all'}
  */
 export function queueScope(pkg, changed) {
   if (QUEUE_SKIPPABLE.includes(pkg) && skipsTests(pkg, changed)) return 'skip';
-  if (Object.hasOwn(QUEUE_DOCS_ONLY, pkg) && docsOnly(changed)) return /** @type {'skip'|'selected'} */ (QUEUE_DOCS_ONLY[pkg]);
+  if (Object.hasOwn(QUEUE_DOCS_ONLY, pkg) && docsOnly(changed)) {
+    const scope = /** @type {'skip'|'selected'} */ (QUEUE_DOCS_ONLY[pkg]);
+    return scope === 'skip' && changed.some((f) => readsListed(pkg, f.trim())) ? 'all' : scope;
+  }
   return 'all';
 }
 

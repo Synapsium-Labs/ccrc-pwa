@@ -8,7 +8,7 @@
 # and the cross-context reference count may only shrink. A NEW FUNCTION NEEDS A ROW in the same change.
 # Rows are in definition order, ccd/ccd first and then its libraries in load order, ccd/lib/disk-retention.sh (D-6913)
 # ccd/lib/train-proof.sh (D-7463), ccd/lib/delegation-lease.sh (wave 5), ccd/lib/pool-set.sh (the Overlord's W1),
-# ccd/lib/long-lived.sh (the Overlord's W1 ccd arms), ccd/lib/door.sh (the Overlord's door process) and ccd/lib/model-aliases.sh (the model-class Anthropic arm), which ccd loads at its foot:
+# ccd/lib/long-lived.sh (the Overlord's W1 ccd arms), ccd/lib/door.sh (the Overlord's door process) and ccd/lib/model-aliases.sh (the model-class Anthropic arm) and ccd/lib/private-node.sh (the private Node), which ccd loads at its foot:
 # <function name><TAB><context>.
 _tmx_sock	C10
 _tmx_argv	C10
@@ -36,7 +36,9 @@ _plat_cgroup	K
 _plat_timeout	K
 _plat_timeout_capability	K
 _plat_timeout_strict	K
+_svc_label_to	C2
 _svc_label	C2
+_svc_plist_to	C2
 _svc_plist	C2
 _svc_domain	C2
 _have_systemctl	C2
@@ -63,6 +65,8 @@ _svc_have_user_manager	C2
 _svc_run_supervised	C2
 _launchd_class	C2
 die	K
+_ccd_proved_name	K
+_ccd_names	K
 _roster_fp_to	C1
 _rc_enabled	C2
 _lane_enabled	C1
@@ -106,6 +110,7 @@ _reg_claim	C1
 _usage_purge	C1
 _compact_lock_same	C3
 _compact_lock_vanished	C3
+_compact_lock_flock	C3
 _compact_lock_acquire	C3
 _compact_lock_release	C3
 _compact_lock_why_remedy	C3
@@ -161,6 +166,8 @@ _ws_project_valid	C4
 _ws_private_family	C4
 _ws_slug_free	C4
 _ws_slug_residue	C4
+_ws_slug_leftover	C4
+_ws_slug_tail	C4
 _ws_slug_new	C4
 _ws_lane_cannot_spawn	C1
 _ws_least_loaded	C1
@@ -208,6 +215,8 @@ cmd_pr_template	C4
 _gh_api	C4
 _pr_template_open	C4
 cmd_pr_state	C4
+_pr_local_origin	C4
+_pr_state_local	C4
 _gh_pr_landing_query	C4
 _pr_landing_py	C4
 _pr_landing_rules	C4
@@ -249,6 +258,8 @@ _ws_tombstone	C4
 _ws_tombstone_reclip	C4
 _ws_tomb_str	C4
 _ws_tomb_children	C4
+_reg_lock_drop	C4
+cmd_reg_lock_prune	C4
 _ws_reap_lock_run	C4
 cmd_ws_reap	C4
 _crumb_parse	C4
@@ -483,6 +494,7 @@ _kit_mint_ctx	C12
 _kit_pair_in	C12
 _kit_refused	C12
 _kit_live_journal	C12
+_kit_cred_mint	C12
 _kit_pin_read	C12
 _kit_unpinned_why	C12
 _kit_launch_ok	C12
@@ -539,6 +551,8 @@ _roster_reread_check	C1
 cmd_supervise	C2
 _sanitize_anthropic	C1
 _transcript_matches	C1
+_transcript_absent	C1
+_transcript_absent_all	C1
 _sidecar_matches	C1
 _swap_carry_jsonl	C1
 _carry_slot_take	C1
@@ -652,6 +666,7 @@ _ws_reclaim_ignored_fail	C4
 _ws_reclaim_stash_shas	C4
 _ws_reclaim_record	C4
 _ws_workdirid_read	C4
+_ws_this_host	C4
 _ws_held_by_put	C4
 _ws_held_by_doc	C4
 _ws_reclaim_workdir_shared	C4
@@ -713,6 +728,7 @@ _ws_reclaim_kept_json	C4
 _ws_tombstone_patch	C4
 _ws_reclaim_pin_absent	C4
 _ws_reclaim_pin_absent_contained	C4
+_ws_claude_tmpdir	C4
 _ws_reclaim_residue	C4
 _ws_reclaim_failed_json	C4
 _ws_reclaim_children_merge	C4
@@ -855,6 +871,7 @@ cmd_docs_tree	C9
 cmd_docs_show	C9
 cmd_docs_fetch	C9
 cmd_docs_log	C9
+cmd_docs_where	C9
 _docs_range_count_ok	C9
 _docs_range_nums_ok	C9
 cmd_docs_show_range	C9
@@ -864,8 +881,10 @@ cmd_docs_folder_read	C9
 cmd_kit_homes	C12
 cmd_kit_launches	C12
 cmd_kit_run	C12
+_kit_run_bash_ok	C12
 _kit_present	C12
 _kit_json	C12
+_kit_signins	C12
 _kit_names	C12
 _kit_settings	C12
 _kit_plugin_parts	C12
@@ -1057,3 +1076,21 @@ _route_model_record	C3
 _alias_model_observe	C3
 _alias_observe	C3
 _held_model_env_to	C3
+_pn_platform	K
+_pn_node_plat	K
+_pn_pin	K
+_pn_semver	K
+_pn_vercmp	K
+_pn_target	K
+_pn_sha256	K
+_pn_fetch	K
+_pn_tree_node	K
+_pn_on_disk	K
+_pn_use	K
+_pn_resolve	K
+_pn_floor	K
+_pn_write_node	K
+_pn_preflight	K
+_pn_inst_tree	K
+_pn_prune	K
+_pn_verdict	K

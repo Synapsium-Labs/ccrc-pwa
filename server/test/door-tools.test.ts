@@ -6,7 +6,9 @@ import path from 'node:path';
 import {
   DOOR_TOOLS, DOOR_TOOL_PREFIX as PROGRAM_PREFIX, DOOR_ONLY_TOOLS, ATTRIBUTION_FIELDS, CLAIM_RETRY_MIN_MS, CLAIM_RETRY_MAX_MS, DELTA_REFRESH_MS, DELTA_LEASE_MS, TEAM_KEY_SHAPE,
   SEQUENCE_PAGE_MAX as PROGRAM_PAGE_MAX, HISTORY_VERBS as PROGRAM_HISTORY_VERBS, readableDoorRow,
+  DOCS_VIEWS as PROGRAM_DOCS_VIEWS, FEED_LIMIT_DEFAULT as PROGRAM_FEED_DEFAULT, FEED_LIMIT_MAX as PROGRAM_FEED_MAX,
 } from '../../ccd/door-process.mjs';
+import { OVERLORD_DOCS_VIEWS, OVERLORD_FEED_DEFAULT_LIMIT, OVERLORD_FEED_MAX_LIMIT } from '../../shared/overlordReaders.js';
 import { HISTORY_VERBS, type OverlordHistoryVerb } from '../../shared/overlordHistory.js';
 import { OVERLORD_DOORS } from '../src/coord/overlordDoors.js';
 import { SEQUENCE_PAGE_MAX } from '../../shared/overlord-sequence.js';
@@ -61,10 +63,13 @@ const keysOf = (v: unknown): string[] => {
 };
 
 describe('DOOR_TOOLS', () => {
-  it('has eighteen uniquely named rows, the readers\' `read` last', () => {
+  it('has twenty-five uniquely named rows, the readers\' `read` last', () => {
     // D-8809: `link_team`, the Overlord's confirm of a team candidate. The inbox piece (Overlord W1): `inbox`, `messages`
-    // and `acknowledge`. Sequence C (Overlord W1): `sequence`, the cursor read. Board B2: `board` and `history`.
-    expect(ROWS.map((r) => r.name)).toEqual(['card', 'probe', 'probe_answer', 'note_add', 'note_close', 'note_list', 'note_handover', 'timer_set', 'timer_list', 'timer_cancel', 'inbox', 'messages', 'acknowledge', 'sequence', 'board', 'history', 'link_team', 'read']);
+    // and `acknowledge`. Sequence C (Overlord W1): `sequence`, the cursor read. Board B2: `board` and `history`. The reader
+    // doors (Overlord W2r PR 1, C94): `docs`, `item`, `programme_story`, `landing` and `feed`. The name pool (delegated rulings
+    // PR 13): `name_pool_read` and `name_pool`.
+    expect(ROWS.map((r) => r.name)).toEqual(['card', 'probe', 'probe_answer', 'note_add', 'note_close', 'note_list', 'note_handover', 'timer_set', 'timer_list', 'timer_cancel', 'inbox', 'messages', 'acknowledge', 'sequence', 'board', 'history', 'docs', 'item', 'programme_story', 'landing', 'feed', 'name_pool_read', 'name_pool', 'link_team', 'read']);
+    expect(new Set(ROWS.map((r) => r.name)).size).toBe(ROWS.length);
   });
 
   it('every name is a legal tool name after the hook\'s prefix, and the prefix is the L0 constant', () => {
@@ -102,7 +107,7 @@ describe('DOOR_TOOLS', () => {
     expect(TEAM_KEY_SHAPE.flags).toBe(LINEAR_TEAM_KEY_SHAPE.flags);
   });
 
-  it('the readers\' doors are board and history (question 9, slug history-and-board-reads-attributed-not-proven), and the read tool\'s enum names exactly them', () => {
+  it('the readers\' doors are board, history and the five reader doors (question 9, C94), and the read tool\'s enum names exactly them', () => {
     expect(ROWS.filter((r) => r.reader).map((r) => r.name)).toEqual([...READABLE_DOORS]);
     const read = ROWS.find((r) => r.name === 'read')!;
     expect([read.class, read.fenced, read.reader]).toEqual(['view', false, false]);
@@ -111,10 +116,10 @@ describe('DOOR_TOOLS', () => {
 
   // The fenced view rows are those whose Overlord door row is a write (`door-tools-argv.test.ts` derives it from the door
   // table): the card, whose recording page records a read, and the inbox piece's two fenced reads (its plan's question 15).
-  it('card, inbox and messages are the view rows that are fenced, and every operate row is fenced', () => {
-    expect(ROWS.filter((r) => r.class === 'view' && r.fenced).map((r) => r.name)).toEqual(['card', 'inbox', 'messages']);
+  it('card, inbox, messages and the name pool read are the view rows that are fenced, and every operate row is fenced', () => {
+    expect(ROWS.filter((r) => r.class === 'view' && r.fenced).map((r) => r.name)).toEqual(['card', 'inbox', 'messages', 'name_pool_read']);
     expect(ROWS.filter((r) => r.class === 'operate' && !r.fenced).map((r) => r.name)).toEqual([]);
-    expect(ROWS.filter((r) => r.class === 'view' && !r.fenced).map((r) => r.name).sort()).toEqual(['board', 'history', 'note_list', 'probe', 'read', 'sequence', 'timer_list']);
+    expect(ROWS.filter((r) => r.class === 'view' && !r.fenced).map((r) => r.name).sort()).toEqual(['board', 'docs', 'feed', 'history', 'item', 'landing', 'note_list', 'probe', 'programme_story', 'read', 'sequence', 'timer_list']);
   });
 
   it('the board row: a view, unfenced (its door row is not a write, slug history-and-board-reads-attributed-not-proven), a reader\'s door, no input', () => {
@@ -145,6 +150,37 @@ describe('DOOR_TOOLS', () => {
       properties: { after: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: SEQUENCE_PAGE_MAX } } });
   });
 
+  it('the reader doors (C94): five unfenced views, each a reader\'s door; their views and page are shared/overlordReaders.ts\'s', () => {
+    const verbs = { docs: 'overlord.docs', item: 'overlord.item', programme_story: 'overlord.story', landing: 'overlord.landing', feed: 'overlord.feed' };
+    for (const [name, verb] of Object.entries(verbs)) {
+      const r = ROWS.find((x) => x.name === name)!;
+      expect([r.verb, r.class, r.fenced, r.reader], name).toEqual([verb, 'view', false, true]);
+    }
+    expect([...PROGRAM_DOCS_VIEWS]).toEqual([...OVERLORD_DOCS_VIEWS]);
+    expect([PROGRAM_FEED_DEFAULT, PROGRAM_FEED_MAX]).toEqual([OVERLORD_FEED_DEFAULT_LIMIT, OVERLORD_FEED_MAX_LIMIT]);
+  });
+
+  it('the reader doors\' argv builders: the client verb, a value never read as a flag, the documents request on stdin', () => {
+    type Builder = { argv: (i: Record<string, unknown>) => string[]; body?: (i: Record<string, unknown>) => unknown };
+    const row = (n: string): Builder => ROWS.find((x) => x.name === n) as unknown as Builder;
+    expect(row('docs').argv({ view: 'file', project: 'project-a', section: 'specs', path: 'a.md' })).toEqual(['overlord', 'docs', '--json', '-']);
+    expect(row('docs').body!({ view: 'file', project: 'project-a', section: 'specs', path: 'a.md' })).toEqual({ view: 'file', project: 'project-a', section: 'specs', path: 'a.md' });
+    expect(row('docs').body!({ view: 'projects' })).toEqual({ view: 'projects' });
+    expect(() => row('docs').argv({ view: 'drafts' })).toThrow('view is one of projects, tree, file');
+    expect(() => row('docs').argv({ view: 'tree', project: '' })).toThrow('project is a non-empty string');
+    expect(row('item').argv({ id: 7 })).toEqual(['overlord', 'item', '7']);
+    expect(() => row('item').argv({ id: 0 })).toThrow('id is an item id');
+    expect(row('programme_story').argv({ slug: 'programme-a' })).toEqual(['overlord', 'story', 'programme-a']);
+    expect(() => row('programme_story').argv({ slug: '--all' })).toThrow('slug is a programme slug');
+    expect(row('landing').argv({ project: 'project-a' })).toEqual(['overlord', 'landing', '--project', 'project-a']);
+    expect(row('landing').argv({ project: 'project-a', pr: 12 })).toEqual(['overlord', 'landing', '--project', 'project-a', '--pr', '12']);
+    expect(() => row('landing').argv({ project: '-x' })).toThrow('project is a project name');
+    expect(() => row('landing').argv({ project: 'project-a', pr: -1 })).toThrow('pr is a pull request number');
+    expect(row('feed').argv({})).toEqual(['overlord', 'feed']);
+    expect(row('feed').argv({ program: 'programme-a', limit: 20 })).toEqual(['overlord', 'feed', '--program', 'programme-a', '--limit', '20']);
+    expect(() => row('feed').argv({ limit: OVERLORD_FEED_MAX_LIMIT + 1 })).toThrow(`limit is an integer from 1 to ${OVERLORD_FEED_MAX_LIMIT}`);
+  });
+
   it('no input schema names an attribution field, at any depth', () => {
     expect([...ATTRIBUTION_FIELDS].sort()).toEqual(['byId', 'byUuid', 'fromId', 'fromUuid']);
     for (const r of ROWS) {
@@ -172,7 +208,7 @@ describe('DOOR_TOOLS', () => {
 // tables read clean. Admission is asked of the door process's own `readableDoorRow`, never a copy of its conditions; the read
 // row's enum is read off the table as shipped and compared with the hand-kept `READABLE_DOORS`, never rebuilt through the
 // function that builds it (review 4010 A2).
-const READABLE_DOORS = ['board', 'history'] as const;
+const READABLE_DOORS = ['board', 'history', 'docs', 'item', 'programme_story', 'landing', 'feed'] as const;
 type DoorLike = { group: string; method: string; path: string; write: boolean };
 /** Each client row's method and path, from ccrc-api's ROUTES (`[key]='METHOD|/path|…'`). */
 function clientRoutes(): Map<string, { method: string; path: string }> {
@@ -188,7 +224,8 @@ function readerCensus(rows: readonly Row[], doors: readonly DoorLike[], routes: 
     if (r.class !== 'view') out.push(`${r.name}: a ${r.class} row marked reader`);
     if (!readableDoorRow(r)) out.push(`${r.name}: marked reader but the read tool does not admit it (a fenced row)`);
     const rt = r.verb === null ? undefined : routes.get(r.verb);
-    const ds = rt === undefined ? [] : doors.filter((d) => d.group === 'overlord' && d.method === rt.method && d.path === rt.path);
+    // A door's path parameter is named for its value (the story's `:slug`); the client's template names every one `{id}`.
+    const ds = rt === undefined ? [] : doors.filter((d) => d.group === 'overlord' && d.method === rt.method && d.path.replace(/:[A-Za-z]+/g, ':id') === rt.path);
     if (ds.length === 0) out.push(`${r.name}: marked reader but its route has no Overlord door row`);
     if (ds.some((d) => d.write)) out.push(`${r.name}: marked reader but its door row is a write`);
   }
@@ -223,11 +260,15 @@ describe('the readers\' census (board B2, slug history-and-board-reads-attribute
   });
   it('mutant: a read tool whose enum lists a door the readable list does not (the inbox) is named', () => {
     const read = ROWS.find((r) => r.name === 'read')! as unknown as { input: { properties: Record<string, unknown> } };
-    const widened = { ...read.input, properties: { ...read.input.properties, door: { type: 'string', enum: ['board', 'history', 'inbox'] } } };
+    const widened = { ...read.input, properties: { ...read.input.properties, door: { type: 'string', enum: [...READABLE_DOORS, 'inbox'] } } };
     expect(readerCensus(swap('read', { input: widened } as unknown as Partial<Row>), doors, routes)).toEqual(["the read tool's enum is not exactly the readable doors"]);
   });
   it('mutant: a readable door left unmarked (history) is named', () => {
-    expect(readerCensus(swap('history', { reader: false }), doors, routes)).toContain('the rows marked reader are board, not board, history');
+    expect(readerCensus(swap('history', { reader: false }), doors, routes)).toContain(`the rows marked reader are board, docs, item, programme_story, landing, feed, not ${READABLE_DOORS.join(', ')}`);
+  });
+  it('mutant: a reader door whose door row is a write (the documents door fenced) is named', () => {
+    const fencedDocs = doors.map((d) => (d.path === '/api/overlord/docs' ? { ...d, write: true } : d));
+    expect(readerCensus(ROWS, fencedDocs, routes)).toContain('docs: marked reader but its door row is a write');
   });
   it('mutant: a marked row the read tool would refuse (the history tool fenced) is named', () => {
     expect(readerCensus(swap('history', { fenced: true }), doors, routes)).toContain('history: marked reader but the read tool does not admit it (a fenced row)');

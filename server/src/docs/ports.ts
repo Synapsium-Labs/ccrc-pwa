@@ -12,9 +12,9 @@
 // The failure arm is the whole `DocsFailureBody`, not a narrower per-operation union (refinement (d)): ccd's per-verb
 // word set is not a checked contract, so a narrower static type would claim what the adapter cannot measure.
 import type {
-  DocFilePin, DocPin, DocsFailureBody, DocsFetchOk, DocsFolderAddOk, DocsFolderFrameOk, DocsFolderListOk, DocsFolderPreparedOk,
+  DocFilePin, DocPin, DocSectionSlug, DocsFailureBody, DocsFetchOk, DocsFolderAddOk, DocsFolderFrameOk, DocsFolderListOk, DocsFolderPreparedOk,
   DocsFolderRemoveOk, DocsFolderShowOk, DocsFolderTreeOk, DocsIndexOk, DocsLogAsk, DocsLogOk, DocsRangeFrameOk,
-  DocsRangePreparedOk, DocsRefSpec, DocsShowOk, DocsTreeOk,
+  DocsProgrammeFactsAnswer, DocsRangePreparedOk, DocsRefSpec, DocsSectionsAsk, DocsShowOk, DocsTreeOk, DocsWhereOk,
 } from '../../../shared/docs.js';
 import type { DocsFolderFileAsk, DocsFolderRangeTarget, DocsJob, DocsRangeFrameAsk, DocsRangeTarget } from './policy.js';
 
@@ -52,6 +52,9 @@ export type DocsFetchRun = { ok: true; answer: DocsFetchOk } | DocsFailureBody;
 
 /** `docs-log`'s answer, carried verbatim once it echoes the ask, or the failure (rich-docs spec G4). */
 export type DocsLogRead = { ok: true; answer: DocsLogOk } | DocsFailureBody;
+
+/** `docs-where`'s answer, carried verbatim once it echoes the ask and holds the shape, or the failure (W88). */
+export type DocsWhereRead = { ok: true; answer: DocsWhereOk } | DocsFailureBody;
 
 /** `docs-show-range --prepare`'s ok line (the snapshot's id, size and digest), carried verbatim, or the failure. */
 export type DocsRangePrepareRead = { ok: true; answer: DocsRangePreparedOk } | DocsFailureBody;
@@ -117,8 +120,9 @@ export interface DocsFolderRangeRead {
 export interface DocsFolderReader {
   /** Every registered folder: its label, its state and (state `ok` only) its path. */
   list(at: DocsNodeId): Promise<DocsFolderListRead>;
-  /** One folder's six sections, walked below the held descriptor. */
-  tree(src: DocsFolderId): Promise<DocsFolderTreeRead>;
+  /** One folder's docs sections, walked below the held descriptor: those `sections` names (spec 2026-12-03 section 3.2,
+   *  N10), the value the route keyed its flight with (D-9299). */
+  tree(src: DocsFolderId, sections: DocsSectionsAsk): Promise<DocsFolderTreeRead>;
   /** One leaf of a folder, read only while its bytes hash to `ask.fp`; `plan` carries the server's own facts (`maxBytes`,
    *  `job`), never taken from the request. */
   show(src: DocsFolderId, ask: DocsFolderFileAsk, plan: DocsFolderShowAsk): Promise<DocsFolderShowRead>;
@@ -139,15 +143,20 @@ export interface DocsFolderRegistry {
 /** The five reads. None of them writes anything on the fleet but the range prepare's private cache (section 2 (g)'s wall
  *  1: the read registration is built with this port alone and holds no fetcher). */
 export interface DocsReader {
-  /** Every project on the node (`docs-index --all`). */
-  index(at: DocsNodeId): Promise<DocsIndexRead>;
+  /** Every project on the node (`docs-index --all`), counted over the sections `sections` names (spec 2026-12-03 section
+   *  3.2, N13): the value the route keyed its flight and cache with (D-9299). */
+  index(at: DocsNodeId, sections: DocsSectionsAsk): Promise<DocsIndexRead>;
   /** One project's listing. `ref` is the request's ref in either grammar; `null` means the default view (ccd's
-   *  origin-default chain), sent as no `--ref` at all. */
-  tree(src: DocsSourceId, ref: DocsRefSpec | null): Promise<DocsTreeRead>;
+   *  origin-default chain), sent as no `--ref` at all. `sections` is as `index`'s. */
+  tree(src: DocsSourceId, ref: DocsRefSpec | null, sections: DocsSectionsAsk): Promise<DocsTreeRead>;
   /** One file at a pin from a tree answer: a committed pin, or a draft pin; `ask` carries the server's facts. */
   show(src: DocsSourceId, pin: DocFilePin, ask: DocsShowAsk): Promise<DocsShowRead>;
   /** One doc's history from `ask.commit` back (rich-docs spec G4); `ask` is what L1's history parser admitted. */
   log(src: DocsSourceId, ask: DocsLogAsk): Promise<DocsLogRead>;
+  /** Which branches carry `section/path` (W88, spec 2026-12-02 section 2.1). Its failure contract is `log`'s: a failure
+   *  body carries the word as it came (ccd's, or the adapter's own gate and link words), and an ok answer is carried
+   *  only once it echoes the ask and holds the L1 shape. `section` and `path` are what L1 admitted. */
+  where(src: DocsSourceId, section: DocSectionSlug, path: string): Promise<DocsWhereRead>;
   /** One file in frames (X2 spec 4.3), for a file above what `show` carries. */
   range: DocsRangeRead;
 }
@@ -156,4 +165,13 @@ export interface DocsReader {
 export interface DocsFetcher {
   /** Fetch `branch` (bare) from origin. `null` means the origin default branch, sent as no `--branch` at all. */
   fetch(src: DocsSourceId, branch: string | null): Promise<DocsFetchRun>;
+}
+
+/** A programme's facts as the coordination store records them (W96, design 2026-12-03 section 5.5, N4): its home project and
+ *  pinned spec, by slug. Declared here by its consumer, the programme read; the coordination side answers it
+ *  (`CoordStore#programmeDocFacts`), wired in by the composition root as the Docs settings are. Synchronous, as the store
+ *  is. Its failure contract: every answer is one of the four states, never a throw; `unrecorded` (no row) and a `recorded`
+ *  row with a null home are two answers, and `unavailable` means no store was wired at all. */
+export interface DocsProgrammeFacts {
+  read(slug: string): DocsProgrammeFactsAnswer;
 }

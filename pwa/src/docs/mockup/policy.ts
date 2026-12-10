@@ -99,7 +99,7 @@ export const MOCKUP_IMPORT_MAP_MAX_ENTRIES = 256;
 
 /** What a fetched sibling is answered as, by lowered extension (X2 P6.2, spec 4.8): a JSON file, a glTF model and its binary
  *  buffer; the type is always this table's, never a response's. Kept apart from `MOCKUP_ASSET_MIME`, so the prefixes
- *  `MOCKUP_MAX_SRCDOC_CHARS`'s derivation counts stay as they were: a fetched file is never a `data:` URL. Its bytes are
+ *  `MOCKUP_PAGE_SRCDOC_CHARS`'s derivation counts stay as they were: a fetched file is never a `data:` URL. Its bytes are
  *  written into the page all the same, as base64 in the fetch shim's table, and each addition is charged against the cap as
  *  it is made. The derivation counts the budget's bytes once and not the shim's own text (or a module written both as a
  *  page `src` and as a map entry), so a page within the budget can still pass the cap; with scripts run it is then told so,
@@ -166,14 +166,19 @@ export function mockupFetchMime(path: string): string | null {
 /** The frame's `sandbox` attribute in the static mode: present and empty (base 5.6.5). */
 export const MOCKUP_SANDBOX_STATIC = '';
 
-/** The frame's `sandbox` attribute with scripts run: exactly this one token and no other (base 5.6.5). The build's bytes
- *  do not depend on the mode; the sandbox carries it. */
+/** The frame's `sandbox` attribute with scripts run: exactly this one token and no other (base 5.6.5). The sandbox carries
+ *  the mode; the build's bytes depend on it in one way only, the memory helper a scripted opening is given (`load.ts`,
+ *  interactive pages M2a.3). The walls frame has one message port in a scripted opening that keeps memory, and no other
+ *  channel: `memoryPort.ts` opens it and `memoryPortWorker.ts` holds the console's end (D-9367, D-9369). Neither this token
+ *  nor `MOCKUP_CSP` moved for it. */
 export const MOCKUP_SANDBOX_SCRIPTED = 'allow-scripts';
 
-/** The base policy a mockup's frame is held to (base 5.6.4), verbatim. `connect-src`, `object-src` and `manifest-src` fall
- *  back to `default-src 'none'`, and `frame-src` reaches it through `child-src`. `worker-src` does not: under CSP3 it falls
- *  back through `child-src` to `script-src`, which allows `data:`, so this policy does not refuse a `data:` worker by that
- *  directive (corrected in fix round 1 of review 4066, A2; a comment only, the policy is unchanged). `'self'` never appears,
+/** The base policy a mockup's frame is held to (base 5.6.4), verbatim. `MOCKUP_CSP` has no `connect-src`, so it falls back
+ *  to `default-src 'none'`; a frame whose page loads three.js runs under `mockupCspWithThree`, whose `connect-src data: blob:`
+ *  lets `fetch` read bytes the page already holds; neither governs a peer connection (design 2026-12-04 §1.3, T18).
+ *  `object-src` and `manifest-src` fall back to `default-src 'none'` too, and `frame-src` reaches it through `child-src`.
+ *  `worker-src` does not: under CSP3 it falls back through `child-src` to `script-src`, which allows `data:`, so this policy
+ *  does not refuse a `data:` worker by that directive (corrected in fix round 1 of review 4066, A2; a comment only, the policy is unchanged). `'self'` never appears,
  *  because from a srcdoc it would mean the console's own origin. */
 export const MOCKUP_CSP = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'";
 
@@ -207,6 +212,16 @@ export function mockupCsp(extra: readonly HttpsOrigin[]): string {
   }).join('; ');
 }
 
+/** The policy of a frame whose page loads three.js (interactive pages plan, Task LIB.3; design 2026-12-04 §3.2, Q3):
+ *  `mockupCsp(extra)` with `connect-src data: blob:` appended, exactly, after `form-action 'none'`, so the two differ by one
+ *  suffix. three.js's loaders read a model's embedded buffers with `fetch` of a `data:` or `blob:` URL, which the base
+ *  policy's fallback to `default-src 'none'` refuses; this lets a page read bytes it already holds, and nothing else: no
+ *  origin is named, so no request leaves the frame. A separate builder, chosen by the build only when its plan holds a
+ *  listed three.js row, so every other page keeps `mockupCsp` byte for byte. THROWS where `mockupCsp` does. */
+export function mockupCspWithThree(extra: readonly HttpsOrigin[]): string {
+  return `${mockupCsp(extra)}; connect-src data: blob:`;
+}
+
 /** The click guard injected right after the CSP meta (base 5.6.6, E5), verbatim. In scripted mode it keeps the frame
  *  alive and makes fragment links scroll; it is UX, never the wall (the parent's `frame-src 'none'` is). */
 export const MOCKUP_CLICK_GUARD = "<script>document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href],area[href]');if(!a)return;e.preventDefault();var h=a.getAttribute('href')||'';if(h.charAt(0)==='#'&&h.length>1){var id=decodeURIComponent(h.slice(1));var t=document.getElementById(id)||document.getElementsByName(id)[0];if(t)t.scrollIntoView();}},true);</script>";
@@ -218,11 +233,12 @@ export function metaFor(csp: string): string {
   return `<meta http-equiv="Content-Security-Policy" content="${content}">`;
 }
 
-/** The most characters a built mockup page may have (D-8662): the spec's worst case (base 5.6.3's Budgets), which E4 measured
+/** The page and asset part of the frame's cap (D-8662): the spec's worst case (base 5.6.3's Budgets), which E4 measured
  *  to render at 11.2 M characters and above: a page at its 2 MiB source limit, the 5 MiB asset budget base64-encoded, one
  *  `data:<mime>;base64,` prefix per admitted asset at the longest the MIME table has, the CSP meta, the click guard and the
- *  doctype. Derived from those constants, never a second literal. `buildMockupSrcdoc` never returns more. */
-export const MOCKUP_MAX_SRCDOC_CHARS =
+ *  doctype. Derived from those constants, never a second literal. The cap itself, this and the terms other files derive, is
+ *  `frameCap.ts#MOCKUP_MAX_SRCDOC_CHARS` (interactive pages plan, LIB.7). */
+export const MOCKUP_PAGE_SRCDOC_CHARS =
   DOCS_MAX_DOC_BYTES
   + 4 * Math.ceil(MOCKUP_MAX_ASSET_BYTES / 3)
   + MOCKUP_MAX_ASSETS * Math.max(...Object.values(MOCKUP_ASSET_MIME).map((r) => `data:${r.mime};base64,`.length))

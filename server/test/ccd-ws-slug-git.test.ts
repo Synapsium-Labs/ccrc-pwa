@@ -329,17 +329,21 @@ describe('ws-add refuses a named slug git or the disk already holds, before anyt
   });
 });
 
+/** A generated slug's random tail, pinned in the test's own shell (`_ws_slug_tail`, plan 2026-12-02-unique-session-names.md). */
+const TAIL = '_ws_slug_tail() { _WS_TAIL=ab12; };';
+
 describe('_ws_slug_new consults git: the random loop and the CCD_WS_SLUG arm', () => {
   // DETERMINISTIC WITHOUT A PRODUCTION KNOB: the word lists are ordinary
-  // arrays in the sourced copy, so the test narrows them in its own shell.
+  // arrays in the sourced copy, and the tail an ordinary function, so the test
+  // narrows them in its own shell (`TAIL`: every draw's tail is `ab12`).
   it('the random loop never picks a slug whose branch exists', () => {
     const main = h.makeRepo('demo');
-    h.git(main, 'branch', 'ws/quiet-delta');
+    h.git(main, 'branch', 'ws/quiet-delta-ab12');
     // One candidate, taken: the loop must exhaust rather than hand it out.
-    expect(h.sh('WS_ADJ=(quiet); WS_NOUN=(delta); _ws_slug_new demo 2>/dev/null && echo PICKED || echo NONE'))
+    expect(h.sh(`${TAIL} WS_ADJ=(quiet); WS_NOUN=(delta); _ws_slug_new demo 2>/dev/null && echo PICKED || echo NONE`))
       .toBe('NONE');
     // Two candidates, one taken: sixty draws land on the free one.
-    expect(h.sh('WS_ADJ=(quiet); WS_NOUN=(delta mesa); _ws_slug_new demo 2>/dev/null')).toBe('quiet-mesa');
+    expect(h.sh(`${TAIL} WS_ADJ=(quiet); WS_NOUN=(delta mesa); _ws_slug_new demo 2>/dev/null`)).toBe('quiet-mesa-ab12');
   });
 
   it('the random loop stops at once on an unmeasurable repository and says why', () => {
@@ -377,7 +381,7 @@ describe('_ws_slug_new consults git: the random loop and the CCD_WS_SLUG arm', (
 
   it('CONTROL: a free slug still goes through on all three paths', () => {
     h.makeRepo('demo');
-    expect(h.sh('WS_ADJ=(quiet); WS_NOUN=(delta); _ws_slug_new demo')).toBe('quiet-delta');
+    expect(h.sh(`${TAIL} WS_ADJ=(quiet); WS_NOUN=(delta); _ws_slug_new demo`)).toBe('quiet-delta-ab12');
     expect(h.sh('_ws_slug_new demo', { CCD_WS_SLUG: 'quiet-delta' })).toBe('quiet-delta');
     const out = h.sh(`${WS_ADD} ( cmd_ws_add demo quiet-delta ) 2>&1 || echo REFUSED`);
     expect(out).not.toContain('REFUSED');

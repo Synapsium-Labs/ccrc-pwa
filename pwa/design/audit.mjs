@@ -920,6 +920,10 @@ export const INHERITED_GROUNDS = {
     under: ['var(--bg-surface)'],
     why: "child-reclamation wave 5's child-of-run label is a .sess-meta cell on an unselected .sess-line, whose ground is the project card, in the same ink-tertiary register as .sess-held next door. Its selector names no ancestor, so no route could ground it; without this entry it would join the uncovered census, which new rules may not do. The SELECTED row is answered by the achromatic group (--edge-strong), pinned separately in fleet-css.test.ts",
   },
+  '.sess-body > .sess-meta:not(.sess-meta--context) > .sess-state:not(:last-child)::after': {
+    under: ['var(--bg-surface)'],
+    why: "desktop polish wave 227's state-word middot: on the session row's status line the separator is the state word's own ::after (so a state word that drops whole takes its middot with it), in the ink-tertiary register of the .sess-meta middot it replaces there. It is a .sess-meta cell's pseudo-element on an unselected .sess-line, whose ground is the project card; its selector names no painted ancestor, so no route could ground it, and without this entry it would join the uncovered census, which new rules may not do. The SELECTED row is answered by the achromatic group (--edge-strong), pinned separately in fleet-css.test.ts",
+  },
   '.sess-restart': {
     under: ['var(--bg-surface)'],
     why: "D-5237's restart cell (\"restarted · out of memory · 3m ago\") is a .sess-meta cell on an unselected .sess-line, whose ground is the project card, in the same ink-tertiary register as .sess-held next door. Its selector names no ancestor, so no route could ground it; without this entry it would join the uncovered census, which new rules may not do. The SELECTED row is answered by the achromatic group (--edge-strong), pinned separately in fleet-css.test.ts",
@@ -1610,6 +1614,8 @@ export const KEYFRAME_TROUGHS = {
   'characters.css chr-up2 1': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
   'characters.css chr-z1 0': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
   'characters.css chr-z2 0': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
+  'overlord.css name-die-tumble 1': 'the name field\'s die glyph (.name-field-die[data-tumbling] > span), a one-shot rotation inside a button named "Roll a name"; the stops set no opacity. Reduced motion: animation none, the resting glyph',
+  'docs.css docs-arrival-mark 1': 'the Docs arrival mark (.doc-body [data-arrival-mark], native Docs reader wave 97), a one-shot fade of the accent-tint ground under the text over 1.9 s; the stops set no opacity, and the ink on the tint is measured above. Reduced motion: animation none, the tint stands until the mark is taken off',
 };
 
 /** Every @keyframes block, with the lowest opacity any of its stops sets. */

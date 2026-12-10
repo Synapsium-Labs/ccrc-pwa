@@ -259,7 +259,7 @@ describe('POST /api/programmes/:slug/items', () => {
       L.push(facts(w, 'items', 'SELECT id, program, raisedBy, kind, title FROM operator_items ORDER BY id'));
       return L.join('\n');
     })).toMatchInlineSnapshot(`
-      "claimant raises: 200 {"ok":true,"id":1} | operator_item_events+1 operator_items+1 push_outbox+1
+      "claimant raises: 200 {"ok":true,"id":1,"action":null} | operator_item_events+1 operator_items+1 push_outbox+1
       non-claimant (plain): 403 {"ok":false,"error":"not-your-programme","detail":"lane-a-plain is not the coordinator of programme prog-a"} | no rows changed
       worker: 403 {"ok":false,"error":"not-your-programme","detail":"lane-a-project-a-worker is not the coordinator of programme prog-a"} | no rows changed
       stale uuid: 403 {"ok":false,"error":"stale-uuid","detail":"byUuid does not match the registry — stale sender; re-read your own .uuid"} | no rows changed

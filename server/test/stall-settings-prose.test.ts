@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANUAL_PATH } from './manualText.js';
 import { CHECK_UNDELIVERED_MS, FAILED_REPEAT_MS, STALL_BACKOFF_CEILING_MS, STALL_MARKERS, STALL_QUIET_MS } from '../src/coord/stall.js';
 import { STALL_QUIET_MAX_MS, STALL_QUIET_MIN_MS } from '../src/coord/stallsettings.js';
 import { MAIL_GATE_BUSY_MARKER, MAIL_GATE_STRICT_MARKER } from '../src/turnidle.js';
@@ -59,7 +60,7 @@ const WHILE_FOLLOWING = 'while Settings follows the fleet box\'s files; otherwis
 /** The built-in quiet time, standing alone: not the tail of `12 h` or of `12.5 h`. */
 const BUILT_IN_ALONE = new RegExp(`(?<![\\d.])${hours(STALL_QUIET_MS)}\\b`, 'g');
 
-const README = read('README.md');
+const README = read(MANUAL_PATH);
 const STALL = passage('README, the stall watch', README, '**The stall watch.**', '**What the skills do with the watch');
 const GATE = passage('README, the mail gate', README, `\`touch $REG/${STRICT}\` on the fleet host`, '`/api/mail` (and its ack route)');
 const WAVE2 = passage('README, the stall watch wave 2', README, '**The stall watch, wave 2.**', '**The honest boundary.**');

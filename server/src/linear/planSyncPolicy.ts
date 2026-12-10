@@ -873,7 +873,30 @@ export function requeueVerdict(b: Pick<BindingRow, 'state' | 'failedAt' | 'faile
     ? b.failedInputs !== why.inputs
     : b.failedAt !== null && ((why.filledAt !== null && b.failedAt < why.filledAt) || b.failedAt < why.olderThan);
   if (!due) return 'stay';
-  return b.linearId === null ? 'to-pending' : 'to-bound';
+  return requeueTarget(b.linearId !== null);
+}
+
+/** C17's `to`, the one rule: a binding with a Linear object goes back to `bound`, one with none to `pending`. The migration's
+ *  cutover probe reads it too (`cutoverVerdict`), never a copy. */
+export const requeueTarget = (hasLinearId: boolean): 'to-pending' | 'to-bound' => (hasLinearId ? 'to-bound' : 'to-pending');
+
+/** The backoff steps a held step waits through (a deferral's n-th wait); also the migration's send budget. */
+export const PLAN_SYNC_BACKOFF_MS = [30_000, 120_000, 600_000, 1_800_000] as const;
+
+/** What the sync does with a failed op, by its word (D-9222, moved as is from the sync's `onFailure`): `hold` waits and tries again,
+ *  `outside-grammar` is Linear's answer outside the closed table (held, and failed `malformed` after the last backoff step),
+ *  `not-configured` sets the workspace aside, `unauthorised` refuses the key, and `fail` fails the binding with the word.
+ *  An outside-table `unreachable` is outside-grammar, so a binding's stored failed word is never one. */
+export type LinearFailureClass = 'hold' | 'outside-grammar' | 'not-configured' | 'unauthorised' | 'fail';
+export function linearFailureClass(out: { word: string; outsideTable?: true }): LinearFailureClass {
+  if (out.word === 'unreachable' && out.outsideTable === true) return 'outside-grammar';
+  switch (out.word) {
+    case 'rate-limited': case 'unreachable': case 'timeout': case 'policy-unavailable': case 'journal-unavailable': return 'hold';
+    case 'malformed': return 'outside-grammar';
+    case 'not-configured': return 'not-configured';
+    case 'linear-unauthorised': return 'unauthorised';
+    default: return 'fail';
+  }
 }
 
 // ── The initiatives-off item (Task 3.5, §5.2's "initiatives off") ──

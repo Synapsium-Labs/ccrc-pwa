@@ -19,7 +19,7 @@
 // while the Overlord's door is drawn and the home is not the Fleet (`deskPlacesFor`, ruled F5): the wordmark no longer leads
 // to the Fleet then. D25 stands otherwise.
 import type { IconName } from '@ccrc/ui';
-import { OVERLORD_DOOR, type DesignationState, type HomeAnswer } from '../overlord/homePlace';
+import { overlordDoorOf, type ConsentHome, type DesignationState, type HomeAnswer } from '../overlord/homePlace';
 import { matchRoute } from './routes';
 
 export interface Place {
@@ -54,20 +54,21 @@ export const OVERLORD_PLACE: Place = { id: 'overlord', icon: 'bot', short: 'Thro
 export const FLEET_PLACE = 'fleet';
 
 /** Every place, desk-only ones included: the Overlord first while its door is drawn (`shown` is `overlordShown`), then today's. */
-function allPlacesFor(shown: boolean, d: DesignationState): readonly Place[] {
-  return shown && OVERLORD_DOOR[d.kind] ? [OVERLORD_PLACE, ...BASE_PLACES] : BASE_PLACES;
+function allPlacesFor(shown: boolean, d: DesignationState, consent: ConsentHome): readonly Place[] {
+  return shown && overlordDoorOf(d, consent) ? [OVERLORD_PLACE, ...BASE_PLACES] : BASE_PLACES;
 }
 
 /** The places, in the phone's order: every place but a desk-only one (`phone: false`), the Overlord first while its door is
- *  drawn (`shown` is `overlordShown`), then today's. */
-export function placesFor(shown: boolean, d: DesignationState): readonly Place[] {
-  return allPlacesFor(shown, d).filter((p) => p.phone !== false);
+ *  drawn (`shown` is `overlordShown`; `overlordDoorOf` reads the designation and the start consent), then today's. */
+export function placesFor(shown: boolean, d: DesignationState, consent: ConsentHome): readonly Place[] {
+  return allPlacesFor(shown, d, consent).filter((p) => p.phone !== false);
 }
 
 /** The places a desk's navigation shows: every place but the fleet, in the same order, and the Fleet second, after the
- *  Overlord, only while the Overlord's door is drawn and the home is not the Fleet (ruled F5). */
-export function deskPlacesFor(shown: boolean, d: DesignationState, home: HomeAnswer): readonly Place[] {
-  const all = allPlacesFor(shown, d);
+ *  Overlord, only while the Overlord's door is drawn and the home is not the Fleet (ruled F5). With the consent on and nothing
+ *  bound the door is drawn and the home is the Throne Room, so the desk gains its Fleet door (§4, "Its door"). */
+export function deskPlacesFor(shown: boolean, d: DesignationState, home: HomeAnswer, consent: ConsentHome): readonly Place[] {
+  const all = allPlacesFor(shown, d, consent);
   const rest = all.filter((p) => p.id !== FLEET_PLACE);
   const fleet = all.find((p) => p.id === FLEET_PLACE);
   if (rest[0]?.id !== OVERLORD_PLACE.id || home.place === 'fleet' || fleet === undefined) return rest;

@@ -737,6 +737,8 @@ on you item 3; if the operator chose the palette, this edit is dropped).
     and leaves the stop and the session unchanged. In the plain view (the head's action), a fragment link moves neither
     the window nor the transcript.
   - **Escape and focus.** Escape's order: the external-link sheet first, then the drawer. Focus returns to the link.
+    A sheet a message of the reader frame opens gives the focus back to that frame when it closes, whichever the browser
+    reports first, the frame's focus or its message (wave 89, D-9277).
   - **Open in browser.** It opens one page whose first address is the drawer's document and place.
   - **The external-link sheet** is laid out over the viewport, not inside the drawer.
   - **Sign-in.** Open, then move focus into the drawer (press Expand, or click into the frame), then lose sign-in; wait
@@ -855,6 +857,9 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   plain word (the adapter exposes no address before the current one, so naming its target would widen the adapter). No row
   is drawn when there is nothing to go back to. When it leaves while it holds the focus, the dialog's own focus scope moves
   the focus to the drawer's panel (measured; no code of the drawer's), and a case pins it in jsdom and in real Chrome.
+  Also as built (2026-12-08, review 4643 m8): Previous's place runs through a new optional `arrival` prop on the Docs screen,
+  which `DocsDrawer.tsx` raises at each Previous and which makes `DocsScreen.tsx#honourIncoming` honour the fragment of the
+  entry stepped back to. `DocsScreen.tsx` is a file the task's list above does not name.
 
 ### Task 3.4: The browser proof and the hand-off
 
@@ -876,6 +881,122 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   itself as the first row of its body, directly under the bar and above the Docs head, and draws no row at all when there is
   nothing to go back to. Moving it into the bar needs a slot in the shared sheet, which is its owner's to add. The spec now
   says "directly under the drawer's bar" (Waiting on you, item 2; and §6.3's tab order and §7.1 name the row).
+- **D-9277** (wave 89) — the external-link sheet over the drawer sometimes gave the focus back to the drawer's panel, not the
+  reader frame whose link opened it. The shared sheet records its opener as the element active at its open, and a click in
+  the cross-process frame reaches the page as two reports in either order: the frame's focus and its link message. When the
+  message came first the opener was the panel. Measured: a case that fires the frame's link with no focus is red 20 of 20 at
+  390 and at 1280. Fixed in the reader, not the shared sheet: a frame message that opens a sheet at once (the link sheet, the
+  copy sheet) first gives the frame the page's focus, without scrolling, unless it holds it or a sheet is open
+  (`ReaderFrame`'s `askFromFrame`, the bridge's `focusIfAway`). Task note `programs/native-docs-reader/w89-drawer-sheet-focus.md`.
+- **D-9278** (wave 89) — measured, not changed: after the sheet of a link opened with the keyboard is cancelled, the frame
+  holds the page's focus but its own active element is its body, not the link. Chrome takes the frame's focus off the link
+  when the sheet opens (a focusout with no related target inside the frame), before any give-back. Today's behaviour,
+  measured with and without D-9277's change. Putting the link back is the reader library's to do, a follow-up of its own.
+- **D-9286** (wave 93) — the drawer's chrome took four rows above the document (the handle, the sheet's bar with the file name,
+  Expand and Close, the Docs head's row ending in the same name, the truth line) and a fifth for Previous: the frame stood 204 px
+  below the panel's top at 1280 and 900 (256 with Previous) and 156 px at 390 (208). The sheet's `stops` arm takes an additive
+  `bar: 'caller'`: it draws no visible bar, keeps the title as the dialog's name (visually hidden) and drops the padding around the
+  handle, whose 44 px hit area and third of the width stay; a stops sheet without the option is unchanged (pinned). The drawer
+  provides its bar (Previous, Expand or Collapse, Close) through `DrawerBarContext`, the one way a head learns it is in the drawer,
+  and each head form draws Previous first and Expand or Collapse and Close last in its first row; an address the reader refuses
+  draws no head, so the drawer draws that row itself (`drawerBarHome`). This closes D-9236's residual: Previous is in the bar.
+  Only the first row sticks to the Sheet body's top on the sheet's ground, including when a reader is drawn and whether
+  Page details is shut or open (fix rounds 3 and 4, reviews 4885 and 4989). The listing's name moves from the crumbs to line one.
+  The rest of the head stays in flow and scrolls under the pin. The measured first row sets the Sheet body's scroll padding,
+  so native focus and fragment scrolling can reveal a target below it; no focus handler is needed. Round 5 keeps the pin
+  and lets the reader's minimum give way: at most 20rem, no taller than the body viewport less the pin and trailing padding
+  when at least 8rem fits. In that band the frame top clears the pin at the end of body scrolling.
+  Residuals: below 8rem of room, the frame keeps its 8rem floor and the pin can cover its top at the end. With a 44 px pin,
+  8 px of padding and a 16 px root font, that means a body shorter than 180 px (172 px at 844×240 expanded). Separately,
+  only the open Page details panel is capped. The cap is a second derivation of the Sheet's rest body: it takes the Sheet's share of the dynamic viewport,
+  less the tap and safe-bottom, but does not take the keyboard inset the Sheet subtracts. It stays for now so details
+  remain reachable on short windows without widening the shared Sheet's API in this wave; the coordinator ticketed a
+  Sheet-provided value. Figures 1 and 2 still draw the sheet's bar row (§7.1's amendment holds where they differ).
+- **D-9287** (wave 93) — the drawer drew the head's whole truth line under its row, most of it saying nothing new beside the
+  branch and the commit. In the drawer only, line two draws the served branch, the short commit with its copy, the fresh chip, and
+  whenever true: a draft's or a version's mark (with Back to latest), `committed (view=committed)`, "nothing opened", the via
+  sentence when it says something (a default other than origin/HEAD, and `local` or `origin` when they do not agree), every
+  relation but "local and origin agree", the dangling-HEAD notice, a draft's entry mark and Open in browser at the row's last
+  stage. It leaves out "default branch (origin/HEAD)", "exactly the ref you asked for", `local`/`origin` when they agree, "local
+  and origin agree", a plain "committed", the size and the time a range was read. The whole line is one tap away in Page details:
+  first at a desk, after any moved icons and the path on a phone. `docsDrawerPolicy.ts`'s `drawerLineTwo` decides what to keep.
+  The branch-fallback notice and "Updated to" stay directly under the head. The Docs page is unchanged. The two lines' budgets
+  (`docsHeadBudgets.ts#DRAWER_FRAME_TOP_MAX`, two new numbers, none moved), the panel's top to the reader frame's top, Previous
+  drawn or not: at a desk the handle (44), line one (44), the 4 px gap, line two at the dense line's 28 and the screen's gap (12)
+  sum to 132, measured 132 at 900 and 1280, budget 136; on a phone line two is a whole tap tall (`--docs-line-h` is the tap floor
+  under a coarse pointer, its copy and refresh being taps) and the compact head's gap is 8, so 44 + 44 + 8 + 44 + 4 sum to 144,
+  measured 144 at 320, 360 and 390, budget 148. Fix round 2 (review 4866 F2, the coordinator's ruling) states the budgets by
+  form: 136 at a desk, and 148 on a phone for the plain committed state read fresh, measured 144 at 320, 360 and 390 again.
+  That first phone measure held one row only because line two cut the branch to nothing. Below 600 px line two now wraps
+  when its parts do not fit: a sentence part wraps between its words, the commit and copy stay whole, and the branch gives way
+  to an ellipsis no narrower than 12ch. The chip on line two is icon-only after a successful fetch younger than `DOCS_STALE_MS`,
+  named and titled by its words, with the visible age in Page details. At the threshold or older, a successful fetch shows its
+  age on line two (fix round 3); this is distinct from a stale lock, which stays a failure. A state with more to say takes further
+  lines under the same 343 px ceiling (`DRAWER_FRAME_TOP_WORDY_MAX`), the worst measured state plus 4. Residuals: wordy states
+  are taller than their equivalents on `main`; the note gives the measured heights. The coordinator's design-first follow-up
+  covers shorter marks for line two. With Page
+  details open, Copy commit and the fresh chip are each drawn twice, once on line two (the summary) and once in Page details'
+  whole line (the whole statement), and the second copy of each is a second Tab stop (review 4866 F6, accepted); the Docs page
+  outside the drawer keeps its whole truth line, though line two's rule would save words there too, a follow-up the
+  coordinator files if wanted.
+- **D-9288** (wave 93) — below 600 px the drawer's line one cannot hold Previous and Expand or Collapse in words beside the page's
+  label (measured at 390: the label kept 53 px). There they draw an icon, each with its word as its accessible name and its title;
+  at 600 px and wider the words stay. Three glyphs were vendored beside the set by its own script: `undo-2` for Previous (a step
+  back through the drawer's documents, never the head's back chevron, which goes up a level), `maximize-2` and `minimize-2`.
+  At the narrowest widths (the coordinator's 320 px ruling) two lines cannot hold everything at a whole tap: at 320 with Previous
+  the one bar's title kept 8 px (back, Previous, two tools, Expand and Close are six taps of a 296 px row), and line two needed 311
+  px of 272 (its fresh chip ran past the panel). So, in the drawer only: copy draws its icon below 600 px (`copy`, the fourth glyph
+  vendored), its word as its name and title, and its word is back at 600 and wider; and when the one bar's title or the phone row's
+  label would fall below its floor, the row's own icons (the reader's tools and Reader mode, or Share, Export and Reader mode) move
+  into Page details, last first, drawn at its top in the row's order. Back, the title or label, Page details and the drawer's three
+  never move. The order is `docsDrawerPolicy.ts`'s `drawerFold`; the head measures how many move, as the desk row measures its
+  stages. The floor is a whole tap (`--tap-min`): the budgets file states no floor of its own for a name on a phone form, and the
+  page's own one-bar check holds the title to "the title's tap width at least 44 px". The page's phone head is unchanged. The
+  title's measured widths at 320, 360 and 390 are in the wave's note. `useDrawerGiveWay` and `useRowStage` share one late-font
+  watch (fix round 3). The drawer probe stays separate: its predicate is the title's or label's width against a whole tap and
+  its state a count of icons moved, where the desk row's predicate is the row's overflow
+  and its state a place in the stage list, so one hook for both must first take the predicate and the state as parameters.
+  Residuals: that second probe, whose merge is a follow-up the coordinator files; at 320 with Previous an icon (Contents)
+  lives in Page details, one tap further than on the page; Previous pressed with the focus on it keeps the focus while it is
+  still drawn (fix round 2, review 4866 F5), and when it leaves, the focus rests on the panel, as D-9236 measured.
+  Amended 2026-12-08 (native Docs reader wave 116, review 4866 F8; the comments plan's D-9499): the first residual is closed.
+  One hook, `DocsHead.tsx#useWidthProbe`, runs both probes; each passes its own predicate and state as its probe, and its own
+  watch (the give-way's: the row's children). Cases pinning the give-way's watch were green before the move and after it. Review
+  5530 F6 dropped the watch's filter of the give-way's own icons: the hook takes a probe's own records back, so those moves start
+  nothing, and an icon replaced outside a probe starts one probe and settles (a case of its own, red with the filter).
+- **D-9506** (native Docs reader wave 122, review 5055's out-of-scope note and ticket `x6-fu-drawer-previous-refocus-resize`)
+  — D-9288's residual says Previous pressed with the focus on it keeps the focus while it is still drawn; the drawer kept that
+  ask for as long as the step's arrival count stood, so any later Previous drawn for the same step took the focus again.
+  Measured in Chrome on `main` with two steps of history: after Previous by Enter and a link followed inside the frame, the
+  focus was on the new page's Previous at 390 px and on the panel at 1280 px; after Previous by Enter and the focus moved to
+  Close, a resize from 1280 to 390 pulled it back to Previous (from 390 to 800 and back it stayed on Close). The rule stands;
+  the ask now lapses at the first follow to another address and at the first focusin on the page that lands anywhere but
+  Previous or the panel (`DocsDrawer.tsx`, the coordinator's call 4547). A click into the reader frame gives the page no
+  focusin, and a click on ordinary text of the panel focuses the panel, so neither lapses the ask: after Previous by Enter at
+  1280 and a click into the document, a resize to 390 still moves the focus onto Previous, as on `main` (measured on both,
+  review 5595 F1). A click on a heading or note the drawer makes focusable by script (`tabIndex` -1) focuses that element and
+  lapses the ask (read from the code, review 5615 F1; not measured). After the change a follow made from inside the frame,
+  with the page's focus on the frame, leaves the focus on the panel at both widths: at 1280 by the dialog's own focus scope
+  once the frame is gone, as on `main`, and at 390 because the lapse keeps the phone head's new Previous from taking it. A
+  follow that reaches the page while its focus is still on Previous (a script's click in the frame; a person's click and a
+  keyboard follow do not make that order) leaves it on Previous at 1280, where Previous is not drawn again, as on `main`, and
+  on the panel at 390, where `main` put it on the new Previous (measured on both, wave 122 fix round 2, the coordinator's call
+  4659). The resize with the focus on Close leaves it where it lands with no Previous at all: on Close from 390, and on the
+  panel from 1280, where the head is drawn in its phone form and Close is a new element (measured the same on `main` with no
+  Previous pressed). One landing is a loss against `main`: after Previous by Enter at 1280, Tab away and Shift+Tab back to
+  Previous, a resize to 390 leaves the focus on the panel, where `main` kept it on Previous, because the Tab away lapsed the
+  ask and nothing raises it again (measured on both, review 5595 F2; accepted for this wave by the coordinator's call 4614).
+  The click into the document's landing, the Tab away's loss and the follow's Previous at 1280 are pinned as today's, not as
+  the wanted end, and with the click on a script-focusable heading or note and the address arm's lapse at the Docs screen's
+  own redirect (review 5595 F3; read from the code, not measured) they are the ticket `close-fu-drawer-previous-focus-ask-gaps`.
+- **D-9507** (native Docs reader wave 122, ticket `x6-fu-drawer-details-cap-rest-height`) — closes D-9286's residual about the
+  open Page details cap, a second derivation of the Sheet's rest body that left out the keyboard inset. The stops arm now
+  provides that height once, with the caller's bar only: `--sheet-rest-body` on the panel, the rest height it computes
+  (keyboard inset included) less the handle's tap height and the safe bottom, at both stops. The drawer's stylesheet reads it,
+  and `--docs-drawer-rest-share` and `--docs-drawer-details-cap` are gone. The change is additive on the Sheet: under its own
+  bar nothing is provided, and no other screen uses the stops arm. Real-browser cases pinned the cap at the rest body's height
+  at 390x844 and 320x568, at rest and expanded, green before the move and after it; with the keyboard up the cap now shrinks
+  with the rest stop, as the Sheet does.
 
 One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
 of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation

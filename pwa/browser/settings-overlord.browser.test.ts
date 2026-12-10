@@ -4,10 +4,13 @@
 // billing fact and a continuity record on one account), the renewal backstop, the response retention and the account holds
 // (one hold, so Clear is drawn).
 //
+// Since Overlord wave 299 the section also draws its session's card (Start, Open, Rebind, Restart) and the autonomy ladder's (one
+// control per rung row and a latch's Clear), moved here from the Throne Room; the ladder's read answers four rungs and one latch.
+//
 // TWO STATES of the designation, and each pins the exact count of the controls it draws:
-// - `bound`: a bound Overlord (Retire, the place's link, the model class radios and Save, the account set's boxes, Save and Save
-//   again), with the backstop, the retention and the account facts;
-// - `none`: no designation (the place's Start link only on the designation cards), with the same three other cards.
+// - `bound`: a bound Overlord (Retire, the place's link, Open and Rebind, the ladder, the model class radios and Save, the account
+//   set's boxes, Save and Save again), with the backstop, the retention and the account facts;
+// - `none`: no designation (Start's form in the session card, the ladder), with the same three other cards.
 // Neither draws what only an answer or another read brings: the step-up's confirm, an answer or refusal line, Retire on a row
 // that only owes stops, the waiting-for-accounts line, or the absent and unread sentences. Those are the unit files' cases.
 // In both, the decision model's and the private-name list's reads answer `absent: true` (the card read's absent, as an older
@@ -25,7 +28,9 @@
 // - nothing scrolls sideways, and the page throws nothing;
 // - every control of the section starts and ends inside the page;
 // - every control is at least 44 px tall and 44 px wide at every phone width (a radio or a checkbox is measured by its label,
-//   the hit area), the account set's checkboxes included.
+//   the hit area), the account set's checkboxes and Start's inputs included.
+// And one flow, moved here with Rebind from the Throne Room's file (wave 299): Rebind answered `overlord-body-alive` (the route
+// is answered 409 for that case alone) draws "Rebind anyway" and its sentence in the session card, and they measure as the rest.
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/settings-overlord.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -45,17 +50,21 @@ const ROW = {
 };
 
 type State = 'bound' | 'none' | 'w2' | 'w2-refused';
-const W2_DRAWS = ['[data-settings-control="start-on-place"]', '[data-settings-control="decision-approve"]', '[data-settings-control="decision-resume"]',
+/** The ladder card's controls (wave 299), drawn in every state: one per rung row, and the latch's Clear. */
+const LADDER_DRAWS = ['[data-settings-card="ladder"] [data-rung="full"]', '[data-settings-card="ladder"] [data-latch] button'] as const;
+const START_DRAWS = ['[data-overlord-control="start"]', '[data-overlord-start-form] input[type="radio"]', '[data-overlord-account-set] input[type="checkbox"]'] as const;
+const W2_DRAWS = [...START_DRAWS, ...LADDER_DRAWS, '[data-settings-control="decision-approve"]', '[data-settings-control="decision-resume"]',
   '[data-settings-control="names-clear"]'] as const;
 /** What each state must draw before it is measured (a hook inside the section). */
 const DRAWS: Readonly<Record<State, readonly string[]>> = {
-  bound: ['[data-settings-control="retire"]', '[data-settings-control="model-save"]', '[data-settings-account-set] input[type="checkbox"]'],
-  none: ['[data-settings-control="start-on-place"]'],
+  bound: ['[data-settings-control="retire"]', '[data-overlord-control="rebind"]', ...LADDER_DRAWS, '[data-settings-control="model-save"]',
+    '[data-settings-account-set] input[type="checkbox"]'],
+  none: [...START_DRAWS, ...LADDER_DRAWS],
   w2: W2_DRAWS,
   'w2-refused': W2_DRAWS,
 };
 /** The cards each state draws, in order. */
-const W1_CARDS = ['designation', 'model', 'account-set', 'backstop', 'retention', 'accounts'] as const;
+const W1_CARDS = ['designation', 'session', 'ladder', 'model', 'account-set', 'backstop', 'retention', 'accounts'] as const;
 const W2_CARDS = [...W1_CARDS, 'decision-host', 'decision-rows', 'private-names'] as const;
 const CARDS: Readonly<Record<State, readonly string[]>> = { bound: W1_CARDS, none: W1_CARDS, w2: W2_CARDS, 'w2-refused': W2_CARDS };
 /** `w2-refused`'s upload answer: a refused row with the longest of the row sentences, drawn under the list's controls. */
@@ -90,12 +99,26 @@ const DECISION_VIEW = {
 
 const w2 = (state: State): boolean => state === 'w2' || state === 'w2-refused';
 
+/** The ladder's read (wave 299's ladder card): four rung rows, the two above `chat` unavailable, and one latch that holds the rung. */
+const LADDER = {
+  ok: true, operatorRung: 'chat', operatorRungSource: 'set', effectiveRung: 'chat',
+  binding: [{ cause: 'unwitnessed-third', kind: 'latch', cap: 'advise', reading: 'standing', known: true }],
+  latches: [{ cause: 'unwitnessed-third', cap: 'advise', raisedAt: NOW - 600_000, detail: '', known: true, narrowing: { state: 'done' } }],
+  conditions: [{ cause: 'shared-user', reading: 'standing', effect: { kind: 'cap', cap: 'advise' } }],
+  readBy: [], lastChange: null,
+  rungs: [
+    { rung: 'off', available: true, needs: null }, { rung: 'chat', available: true, needs: null },
+    { rung: 'advise', available: false, needs: 'overlord-route-v1' }, { rung: 'full', available: false, needs: 'overlord-answer-v1' },
+  ],
+};
+
 function fixtureFor(state: State): AppFixture {
   return {
     fleetFrames: [{ type: 'fleet', sessions: [] }],
     api: {
       '/health': { ok: true, build: null, caps: ['overlord-v1'] },
       '/api/overlord/designation': { ok: true, designation: state === 'bound' ? ROW : null },
+      '/api/overlord/ladder': LADDER,
       '/api/decision-model': w2(state) ? DECISION_VIEW : { absent: true },
       '/api/overlord/private-names': w2(state) ? { state: 'list', rows: 12, uploadedAt: NOW - 3_600_000 } : { absent: true },
       '/api/accounts': {
@@ -203,12 +226,14 @@ describe.each(SKINS)('Settings › Overlord in %s', (skin) => {
             expect(m.cards, 'the cards, in order').toEqual([...CARDS[state]]);
             // The controls drawn, exactly (review 4056 F10: a floor under them let a card lose a control and still pass). In every
             // state: the backstop's hour, zone and Save (3), the retention's days and Save (2), and two accounts with four fact
-            // controls each and one Clear (9). `bound` adds the place's link and Retire (2), the model class's two radios and Save
-            // (3), and the account set's three boxes, Save and Save again (5): 24. `none` adds the place's Start link (1): 15. `w2`
-            // is `none`'s 15, then the decision model's host (its kind, endpoint, model id, the key field and its Show, Save and
-            // Remove the key: 7), its seven rows (three radios, the ceiling and its Save each: 35, with Approve and Resume: 37), and
-            // the list (its box, Upload and Clear the list: 3): 62. `w2-refused` is `w2` with a refused row's line drawn: 62.
-            expect(m.controls.length, 'the section draws exactly its controls').toBe({ bound: 24, none: 15, w2: 62, 'w2-refused': 62 }[state]);
+            // controls each and one Clear (9), and (wave 299) the ladder card's four rung controls and its latch's Clear (5): 19.
+            // `bound` adds the place's link and Retire (2), Open and Rebind (2), the model class's two radios and Save (3), and the
+            // account set's three boxes, Save and Save again (5): 31. `none` adds Start's form in the session card (two model
+            // radios, three account boxes and Start: 6): 25. `w2` is `none`'s 25, then the decision model's host (its kind,
+            // endpoint, model id, the key field and its Show, Save and Remove the key: 7), its seven rows (three radios, the
+            // ceiling and its Save each: 35, with Approve and Resume: 37), and the list (its box, Upload and Clear the list: 3):
+            // 72. `w2-refused` is `w2` with a refused row's line drawn: 72.
+            expect(m.controls.length, 'the section draws exactly its controls').toBe({ bound: 31, none: 25, w2: 72, 'w2-refused': 72 }[state]);
             if (state === 'w2-refused') {
               const line = await page.$eval('[data-settings-refusal="private-names"]', (el) => {
                 const b = el.getBoundingClientRect();
@@ -221,6 +246,11 @@ describe.each(SKINS)('Settings › Overlord in %s', (skin) => {
             if (state === 'bound') {
               const boxes = await page.$$eval('[data-settings-account-set] label', (ls) => ls.map((l) => l.textContent?.trim() ?? ''));
               expect(boxes, 'the account set draws the saved pool first, the other long pool and untagged').toEqual([...LONG_POOLS, 'Untagged accounts']);
+            }
+            if (state === 'none') {
+              // Start's form, moved here from the Throne Room (wave 299): both long pool names wrap, with untagged after them.
+              const boxes = await page.$$eval('[data-overlord-account-set] label', (ls) => ls.map((l) => l.textContent?.trim() ?? ''));
+              expect(boxes, 'Start\'s account set draws both long pool names and untagged').toEqual([...LONG_POOLS, 'Untagged accounts']);
             }
             // Inside the page too: an overflow inside a clipped scroller widens no document, so the page-level check above cannot see it.
             for (const c of m.controls) {
@@ -239,6 +269,104 @@ describe.each(SKINS)('Settings › Overlord in %s', (skin) => {
           }
         }, 60_000);
       }
+    }
+  }
+});
+
+// Auto-start PR 4, Task 13: the session card's consent row and Start now's "Set these live too" box. The designation answer carries
+// the consent (off, with its record) beside the row; the Shadow lanes card's read answers three lanes in shadow and no baseline.
+function consentFixture(): AppFixture {
+  const base = fixtureFor('none');
+  const pools = { pools: [LONG_POOLS[0]], untagged: false };
+  return {
+    ...base,
+    api: {
+      ...base.api,
+      '/api/overlord/designation': {
+        ok: true, designation: null,
+        consent: {
+          read: { word: 'off', values: { model: 'opus', accountPools: pools, lanes: [] } },
+          proposal: { model: 'opus', accountPools: pools }, startsWith: { model: 'opus', accountPools: pools, from: 'proposal' },
+        },
+      },
+      '/api/coord/lane-arm': {
+        lanes: ['continuity', 'launch-profile', 'anchor-slot'].map((lane) => ({ lane, stored: 'shadow', detail: null, live: false, updatedAt: null, imported: null, marker: null })),
+        quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } },
+      },
+    },
+  };
+}
+
+describe.each(SKINS)('the consent row and Start now in %s', (skin) => {
+  for (const width of [390, 1280] as const) {
+    it(`at ${width}: the row, its confirm in the card and Start now's lanes box measure as the rest, and Start now posts the lanes`, async () => {
+      const { ctx, page, errors } = await openApp(browser!, { skin, theme: 'light', width }, consentFixture());
+      try {
+        await page.goto(server!.origin + '/settings/overlord');
+        await settle(page, ['[data-overlord-control="start"]']);
+        await page.waitForSelector('[data-settings-consent-row="off"] [data-consent-switch="turn-on"]', { timeout: 20_000 });
+        await page.waitForSelector('[data-overlord-start-form] [data-consent-set-live]', { timeout: 20_000 });
+        expect(await page.textContent('[data-overlord-control="start"]')).toBe('Start now');
+        expect(await page.$$eval('[data-overlord-start-form] [data-consent-lane]', (ls) => ls.map((l) => l.getAttribute('data-consent-lane')))).toEqual(
+          ['continuity', 'launch-profile', 'anchor-slot']);
+        const measureAll = async (): Promise<void> => {
+          expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
+          const m = await page.evaluate(measure, PHOSPHOR);
+          for (const c of m.controls) {
+            expect(c.left, `"${c.name}" starts inside the page`).toBeGreaterThanOrEqual(0);
+            expect(c.right, `"${c.name}" ends inside the page`).toBeLessThanOrEqual(m.vw + 0.5);
+            if (width < 900) { expect(c.h, `"${c.name}" is at the tap floor`).toBeGreaterThanOrEqual(44); expect(c.w).toBeGreaterThanOrEqual(44); }
+          }
+        };
+        await measureAll();
+        await page.click('[data-consent-switch="turn-on"]');
+        await page.waitForSelector('[data-settings-card="session"] [data-consent-confirm] [data-consent-control="confirm"]', { timeout: 20_000 });
+        await measureAll();
+        const posted = page.waitForRequest((r) => r.url().endsWith('/api/overlord/designate') && r.method() === 'POST', { timeout: 20_000 });
+        await page.click('[data-overlord-control="start"]');
+        expect((await posted).postDataJSON()).toEqual({
+          model: 'opus', accountPools: { pools: [...LONG_POOLS], untagged: false }, lanes: ['anchor-slot', 'continuity', 'launch-profile'],
+        });
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});
+
+// Moved here from the Throne Room's file with Rebind (wave 299): the offer and its sentence, in the session card, at every width.
+describe.each(SKINS)('"Rebind anyway" in %s', (skin) => {
+  for (const theme of PALETTES) {
+    for (const width of WIDTHS) {
+      it(`at ${width} (${theme}): a Rebind answered overlord-body-alive draws the offer and its sentence, and they measure as the rest`, async () => {
+        const { ctx, page, errors } = await open(skin, theme, width, 'bound');
+        try {
+          // This case alone answers Rebind with the door's refusal; a later route takes precedence over the harness's own.
+          await ctx.route('**/api/overlord/rebind', (route) => route.fulfill({
+            status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'overlord-body-alive', detail: 'it measures alive' }),
+          }));
+          await page.click('[data-overlord-control="rebind"]');
+          await page.waitForSelector('[data-settings-card="session"] [data-overlord-control="rebind-anyway"]', { timeout: 20_000 });
+          await page.waitForSelector('[data-settings-card="session"] [data-overlord-refusal]', { timeout: 20_000 });
+          expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
+          const m = await page.evaluate(measure, PHOSPHOR);
+          expect(m.theme, 'the palette the page stamped is the one asked for').toBe(theme);
+          for (const c of m.controls) {
+            expect(c.left, `"${c.name}" starts inside the page`).toBeGreaterThanOrEqual(0);
+            expect(c.right, `"${c.name}" ends inside the page`).toBeLessThanOrEqual(m.vw + 0.5);
+          }
+          if (width < 900) {
+            for (const c of m.controls) {
+              expect(c.h, `"${c.name}" is at the tap floor`).toBeGreaterThanOrEqual(44);
+              expect(c.w, `"${c.name}" is at the tap floor`).toBeGreaterThanOrEqual(44);
+            }
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await ctx.close();
+        }
+      }, 60_000);
     }
   }
 });

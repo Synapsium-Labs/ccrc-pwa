@@ -15,13 +15,13 @@ export interface LifecycleRowFacts {
   readonly open: number; readonly dispatched: boolean; readonly conflict: ProgrammeClaimConflict | null;
 }
 
-/** A row's lifecycle fields (spec §15). `coordinator` is named only when the line is `led`; `pausedOpenRuns` only on a
- *  Paused programme with open runs. */
+/** A row's lifecycle fields (spec §15). `coordinator` is named only when the line is `led`; `boundSession` always names the
+ *  stored binding's session (D-9495); `pausedOpenRuns` only on a Paused programme with open runs. */
 export function lifecycleFieldsOf(f: LifecycleRowFacts, reading: CoordinatorRegistryReading): ProgrammeLifecycleFields {
   const lifecycle = lifecycleOf(f.state, f.placeholder, { open: f.open, dispatched: f.dispatched });
   const line = coordinatorLineOf({ session: f.coordinator, uuid: f.coordinatorUuid }, reading);
   return {
-    lifecycle, coordinatorLine: line, coordinator: line === 'led' ? f.coordinator : null,
+    lifecycle, coordinatorLine: line, coordinator: line === 'led' ? f.coordinator : null, boundSession: f.coordinator,
     placeholder: f.placeholder as PlaceholderState | null,
     ...(lifecycle === 'paused' && f.open > 0 ? { pausedOpenRuns: f.open } : {}),
     claimConflict: f.conflict,

@@ -11,7 +11,9 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fastSelection, relatedFromVitestList, guardTests, parseUntraced, scanShape, scansSourceTree, treeScanners, GUARD_TESTS, HEAVY_TREE_READERS, PIN_MAP_CARRIED, SCANNER_MAX_MS, TREE_READER, SESSION_HOOK_TRIGGERS } from '../../.github/ci/fast-plan.mjs';
+import { fastSelection, relatedFromVitestList, guardTests, manualReaders, parseUntraced, scanShape, scansSourceTree, treeScanners, GUARD_TESTS, HEAVY_TREE_READERS, PIN_MAP_CARRIED, SCANNER_MAX_MS, TREE_READER, SESSION_HOOK_TRIGGERS } from '../../.github/ci/fast-plan.mjs';
+import { MANUAL } from '../../.github/ci/reach.mjs';
+import { MANUAL_PATH } from './manualText.js';
 import { liveTestFiles, selectIgnoringUncertainty, selectTests, vitestFollows } from '../../.github/ci/select-tests.mjs';
 import { untracedOutput, untracedSelection } from '../../.github/ci/select.mjs';
 import type { TestMap, TestRecord } from '../../.github/ci/testmap.mjs';
@@ -98,6 +100,33 @@ describe('fastSelection: the related tests, every guard suite, and the hook suit
     for (const other of ['ccd/ccd-lib.sh', 'ccd/lib/transcript.jq', 'ccd/lib/carry-dedupe.py', 'ccd/lib/nested/x.sh', 'xccd/lib/a.sh']) {
       expect(fastSelection({ live: LIVE, related: [], guards: GUARDS, changed: [other] }).hook, other).toBe(false);
     }
+  });
+
+  // The README's full text moved to the manual (spec 2026-12-09-readme-rewrite-design.md §2.1). A server test reads it
+  // through server/test/manualText.ts, which no import of the manual relates, and the map's untraced half reads records
+  // that named the root README until the readers are traced again; so a change to the manual runs every reader by rule.
+  it('runs every server test that reads the manual when docs/manual/README.md changed, and only then', () => {
+    expect(MANUAL).toBe(MANUAL_PATH);
+    const readers = ['server/test/a.test.ts', 'server/test/gone.test.ts'];
+    const sel = fastSelection({ live: LIVE, related: [], guards: GUARDS, changed: [MANUAL], manualReaders: readers });
+    expect(sel.manual).toBe(true);
+    expect(sel.files).toEqual([...GUARDS, 'server/test/a.test.ts'].sort());
+    for (const other of [['docs/x.md'], ['docs/manual/other.md'], ['README.md'], []]) {
+      const s = fastSelection({ live: LIVE, related: [], guards: GUARDS, changed: other, manualReaders: readers });
+      expect(s.manual, JSON.stringify(other)).toBe(false);
+      expect(s.files, JSON.stringify(other)).not.toContain('server/test/a.test.ts');
+    }
+  });
+
+  it('the manual\'s readers are the live server tests that import manualText, read off the tree', () => {
+    const live = liveTestFiles(ROOT);
+    const readers = manualReaders(live, (f) => readFileSync(path.join(ROOT, f), 'utf8'));
+    expect(readers.length, 'the scan found the manual\'s readers').toBeGreaterThan(30);
+    expect(readers).toContain('server/test/license.test.ts');
+    expect(readers).toContain('server/test/single-definition/docs-command-names.test.ts');
+    expect(readers).not.toContain('server/test/ccd-archive.test.ts');
+    expect(manualReaders(['server/test/x.test.ts', 'server/test/y.test.ts'], (f) => (f.endsWith('x.test.ts')
+      ? "import { readManual } from './manualText.js';" : "import { x } from './manualTextual.js';"))).toEqual(['server/test/x.test.ts']);
   });
 
   it('adds the map\'s untraced selection that is live, and counts it apart from vitest\'s', () => {

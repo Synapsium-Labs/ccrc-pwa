@@ -6,7 +6,7 @@
 // The ccd-* sweeps never source ccd/ccrc, so they read ~/.ccrc/ccrc.env through a library file. That file is a
 // GENERATED COPY, never a move and never a hand-kept second reader: ccd/ccrc keeps `_ccrc_knob` and the byte-wise model
 // it reads through exactly where they are (moving them would shift every line citation and slice that names them), and
-// this script copies the `CCD_OS` detection block, the `BOX_ENV_FILE=` line, the two test box overlay lines (`CCRC_TESTBOX_OVERLAY_FILE=`, `TB_OVERLAY_KEYS=(`), the `CCRC_SETTINGS=` line, the eight
+// this script copies the `CCD_OS` detection block, the `BOX_ENV_FILE=` line, the two test box overlay lines (`CCRC_TESTBOX_OVERLAY_FILE=`, `TB_OVERLAY_KEYS=(`), the two sized layer lines (`CCRC_SIZED_FILE=`, `SIZED_KEYS=(`), the `CCRC_SETTINGS=` line, the eight
 // functions of that closure and the checks two sweeps and ccd's spawn (D-8121) share with `ccrc settings`, each whole, out of it, in ccd/ccrc's order.
 // server/test/ccrc-settings-lib.test.ts holds the committed file equal to what this writes. Run it after any edit to that
 // block, to those two lines, to `_ccrc_knob`, to a `_box_*` function or to a check the library carries. It reads no environment.
@@ -28,6 +28,9 @@ export const SETTINGS_LIB_FUNCTIONS = Object.freeze([
   '_lr_ok', '_lr_says',
   // D-8124: ccd's admin-merge door reads its switch through this library, so its check rides it too.
   '_lnd_ok', '_lnd_says',
+  // Effortless install wave 2: ccd-cap-scopes reads the pane scope's three limits through this library and applies one only
+  // when the slice's own size check takes it, so a typo never becomes a ceiling of a few bytes on every pane.
+  '_slice_limit_ok',
 ]);
 
 const HEADER = [
@@ -79,6 +82,9 @@ export function settingsLibText(ccrcText) {
     // D-8166: the test box overlay's path and the sixteen keys that read it, so the sweeps read the overlay as ccrc does.
     oneLine(lines, /^CCRC_TESTBOX_OVERLAY_FILE=/, 'CCRC_TESTBOX_OVERLAY_FILE='),
     oneLine(lines, /^TB_OVERLAY_KEYS=\(/, 'TB_OVERLAY_KEYS=('),
+    // Effortless install wave 2: the sized layer's path and the keys that read it (eleven since wave 12), so the sweeps read sized.env as ccrc does.
+    oneLine(lines, /^CCRC_SIZED_FILE=/, 'CCRC_SIZED_FILE='),
+    oneLine(lines, /^SIZED_KEYS=\(/, 'SIZED_KEYS=('),
     '',
     oneLine(lines, /^CCRC_SETTINGS=\(/, 'CCRC_SETTINGS=('),
     '',

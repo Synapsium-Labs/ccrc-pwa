@@ -9,7 +9,9 @@ import * as restoreModule from '../src/coord/overlordRestore.js';
 import { tx } from '../src/coord/tx.js';
 import { OVERLORD_AUTHORITY_BASENAME, OVERLORD_AUTHORITY_TORN_DIR } from '../src/coord/overlordAuthority.js';
 import { OverlordRestoreState } from '../src/coord/overlordRestoreState.js';
-import { applyDesignationRestoreInTx, designationRead, retire } from '../src/coord/overlordDesignationStore.js';
+import { applyDesignationRestoreInTx, designatePending, designationRead, retire } from '../src/coord/overlordDesignationStore.js';
+import { consentRead, setConsent } from '../src/coord/overlordConsentStore.js';
+import { attributionIdentity } from '../src/auth/attributionIdentity.js';
 import { ladderRows, raiseLatchInTx } from '../src/coord/overlordLadderStore.js';
 import { insertStart, mintGeneration, type MintInput } from '../src/continuity/continuityStore.js';
 import { confirmRestorePlanCases, restoreStricterCases } from './sim/overlordRestoreSets.js';
@@ -488,6 +490,35 @@ describe('Confirm the restore: the transaction', () => {
     expect(a).toMatchObject({ ok: true, changed: true, binding: 'cleared', owed: [S1] });
     const d = designationRead(r.db);
     expect(d.kind !== 'unmeasured' && d.row).toMatchObject({ pastIds: [S1], stopsOwed: [S1], term: 2 });
+  });
+
+  it('the row Confirm inserts has designatedTerm 0, so a consent-actor designate on it is admitted at the consent\'s class and set only (review A7)', () => {
+    const r = rig();
+    const fresh = r.snapshot(false);
+    designateLive(r, S1, GEN1);
+    fresh();
+    expect(confirm(r)).toMatchObject({ ok: true, changed: true, binding: 'cleared' });
+    const inserted = designationRead(r.db);
+    expect(inserted.kind !== 'unmeasured' && inserted.row).toMatchObject({ designatedTerm: 0 });
+    const rowValues = inserted.kind !== 'unmeasured' && inserted.row ? { model: inserted.row.model, accountPools: inserted.row.accountPools } : null;
+    // Confirm turns the start consent off: a consent `on` is recorded after it, with a class and a set the row does not hold.
+    const consent = { opKey: 'op-consent-a7', model: 'opus' as const, accountPools: { pools: ['pool-c'], untagged: false }, lanes: [] };
+    expect(rowValues).not.toBeNull();
+    expect({ model: consent.model, accountPools: consent.accountPools }).not.toEqual(rowValues);
+    expect(setConsent(r.db, r.journal, { write: { act: 'write', state: 'on', values: consent }, actor: OPERATOR, at: NOW + 2 })).toMatchObject({ ok: true });
+    const actor = attributionIdentity({
+      attribute: async () => ({ ok: true }), incarnation: async () => ({ kind: 'unmeasured', reason: 'absent' }),
+      consent: () => ({ read: consentRead(r.db), authority: { kind: 'coherent' } }),
+    }).consent();
+    expect(actor).not.toBeNull();
+    const designate = (model: 'opus' | 'fable', accountPools: { readonly pools: readonly string[]; readonly untagged: boolean }, opKey: string) =>
+      designatePending(r.db, r.journal, { sessionId: S2, deadlineAt: NOW + 600_000, model, accountPools, actor: actor!, at: NOW + 3, opKey });
+    // The row's own values are refused: designatedTerm 0 is a row never designated, so the consent's values are the ones admitted.
+    expect(rowValues!.model === consent.model && JSON.stringify(rowValues!.accountPools) === JSON.stringify(consent.accountPools)).toBe(false);
+    expect(designate(rowValues!.model, rowValues!.accountPools, 'd-row')).toEqual({ ok: false, reason: 'actor' });
+    expect(designate(consent.model, consent.accountPools, 'd-consent')).toEqual({ ok: true, changed: true });
+    const after = designationRead(r.db);
+    expect(after.kind !== 'unmeasured' && after.row).toMatchObject({ model: 'opus', accountPools: { pools: ['pool-c'], untagged: false } });
   });
 });
 

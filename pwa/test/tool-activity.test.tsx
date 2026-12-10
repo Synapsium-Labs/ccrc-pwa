@@ -18,7 +18,7 @@ import { INSTRUMENT_SET } from '../src/skins/instrument/parts';
 import type { SkinSet } from '../src/skins/types';
 import { buildChatItems, type ChatItem } from '../src/session/chatItems';
 import { HEIGHT_BUCKETS } from '../src/session/itemHeight';
-import { activityWords, foldToolActivity, liveWaitOf, waitKey, type LiveWait, type ToolActivityItem } from '../src/session/toolActivity';
+import { activityWords, foldToolActivity, liveWaitOf, oneCall, waitKey, type LiveWait, type ToolActivityItem } from '../src/session/toolActivity';
 import { groupToolRun } from '../src/session/toolSummary';
 import { NO_RESULT_WORD } from '@overlord/ui';
 
@@ -149,7 +149,7 @@ const unfold = (items: readonly (ChatItem | ToolActivityItem)[]): ChatItem[] =>
 describe('foldToolActivity: one row per contiguous stretch of a turn\'s tool activity', () => {
   it('makes exactly one row per stretch the transcript wrote, each holding that stretch\'s calls in order', () => {
     const s = longSession();
-    const folded = foldToolActivity(buildChatItems(s.events, [], false), { runs: 'none', wait: NONE, busy: false });
+    const folded = foldToolActivity(buildChatItems(s.events, [], false), {wait: NONE, busy: false });
     const rows = activities(folded);
     expect(rows.map((r) => r.entries.map((e) => e.key))).toEqual(s.stretches);
     // A long session: many turns, more than one stretch per turn.
@@ -159,7 +159,7 @@ describe('foldToolActivity: one row per contiguous stretch of a turn\'s tool act
   it('never reorders the transcript: unfolded, it is exactly the list `buildChatItems` made', () => {
     const s = longSession();
     const items = buildChatItems(s.events, [], true);
-    const folded = foldToolActivity(items, { runs: 'tool-runs', wait: OTHER, busy: true });
+    const folded = foldToolActivity(items, {wait: OTHER, busy: true });
     expect(unfold(folded).map((i) => i.key)).toEqual(items.map((i) => i.key));
     // Every item that is not a tool entry stands outside every row, prose above all.
     expect(folded.filter((i) => i.kind === 'message').length).toBe(items.filter((i) => i.kind === 'message').length);
@@ -168,7 +168,7 @@ describe('foldToolActivity: one row per contiguous stretch of a turn\'s tool act
 
   it('keeps a failed call inside its stretch and surfaces it', () => {
     const s = longSession();
-    const rows = activities(foldToolActivity(buildChatItems(s.events, [], false), { runs: 'tool-runs', wait: NONE, busy: false }));
+    const rows = activities(foldToolActivity(buildChatItems(s.events, [], false), {wait: NONE, busy: false }));
     const withFailure = rows.filter((r) => r.attention.some((a) => a.kind === 'failed'));
     expect(withFailure).toHaveLength(1);
     const row = withFailure[0]!;
@@ -180,7 +180,7 @@ describe('foldToolActivity: one row per contiguous stretch of a turn\'s tool act
   it('surfaces the question the session is asking now, and never a stale one', () => {
     const s = longSession();
     const fold = (wait: LiveWait) =>
-      activities(foldToolActivity(buildChatItems(s.events, [], true), { runs: 'tool-runs', wait, busy: true }));
+      activities(foldToolActivity(buildChatItems(s.events, [], true), {wait, busy: true }));
     const rows = fold(asking('Ship it now?'));
     const last = rows[rows.length - 1]!;
     expect(last.attention.map((a) => [a.kind, a.entry.key])).toEqual([['question', s.question.toolId]]);
@@ -202,13 +202,13 @@ describe('foldToolActivity: one row per contiguous stretch of a turn\'s tool act
     t.user('Go.');
     t.call('Bash', { command: 'npm test' }, true);
     const ask = t.ask('Retry?');
-    const row = activities(foldToolActivity(buildChatItems(t.events, [], true), { runs: 'none', wait: asking('Retry?'), busy: true }))[0]!;
+    const row = activities(foldToolActivity(buildChatItems(t.events, [], true), {wait: asking('Retry?'), busy: true }))[0]!;
     expect(row.attention.map((a) => [a.kind, a.entry.key])).toEqual([['question', ask.toolId], ['failed', 't2']]);
   });
 
   it('names no call for a live wait the transcript does not single out: the current turn\'s newest row waits', () => {
     const fold = (t: ReturnType<typeof transcript>, wait: LiveWait = OTHER) =>
-      activities(foldToolActivity(buildChatItems(t.events, [], true), { runs: 'none', wait, busy: true }));
+      activities(foldToolActivity(buildChatItems(t.events, [], true), {wait, busy: true }));
     // An approval: it names a tool, never a call, so no card is inferred; the newest row of the turn says the session waits.
     const a = transcript();
     a.user('Publish.');
@@ -274,7 +274,7 @@ describe('foldToolActivity: one row per contiguous stretch of a turn\'s tool act
     t.live('Bash', { command: 'sleep 100' });
     t.ask('Old question?');
     t.user('Never mind, do this instead.');
-    const rows = activities(foldToolActivity(buildChatItems(t.events, [], true), { runs: 'none', wait: asking('Old question?'), busy: true }));
+    const rows = activities(foldToolActivity(buildChatItems(t.events, [], true), {wait: asking('Old question?'), busy: true }));
     expect(rows).toHaveLength(1);
     expect(rows[0]!.live, 'an earlier turn\'s resultless call reads as running').toBe(false);
     expect(rows[0]!.waiting, 'an earlier turn\'s row hosts the live wait').toBe(false);
@@ -284,7 +284,7 @@ describe('foldToolActivity: one row per contiguous stretch of a turn\'s tool act
     m.user('Go.');
     m.live('Bash', { command: 'npm test' });
     m.say('Still going.');
-    const [still] = activities(foldToolActivity(buildChatItems(m.events, [], true), { runs: 'none', wait: NONE, busy: true }));
+    const [still] = activities(foldToolActivity(buildChatItems(m.events, [], true), {wait: NONE, busy: true }));
     expect(still!.live, 'assistant prose ended the turn').toBe(true);
   });
 
@@ -293,7 +293,7 @@ describe('foldToolActivity: one row per contiguous stretch of a turn\'s tool act
     t.user('Go.');
     t.live('Bash', { command: 'npm test' });
     const fold = (busy: boolean): boolean =>
-      activities(foldToolActivity(buildChatItems(t.events, [], busy), { runs: 'none', wait: NONE, busy }))[0]!.live;
+      activities(foldToolActivity(buildChatItems(t.events, [], busy), {wait: NONE, busy }))[0]!.live;
     expect(fold(true)).toBe(true);
     expect(fold(false)).toBe(false);
   });
@@ -302,34 +302,72 @@ describe('foldToolActivity: one row per contiguous stretch of a turn\'s tool act
     const t = transcript();
     t.user('Go.');
     t.call('Read', { file_path: '/repo/a.ts' });
-    const before = activities(foldToolActivity(buildChatItems([...t.events], [], true), { runs: 'none', wait: NONE, busy: true }));
+    const before = activities(foldToolActivity(buildChatItems([...t.events], [], true), {wait: NONE, busy: true }));
     t.call('Read', { file_path: '/repo/b.ts' });
     t.live('Bash', { command: 'npm test' });
-    const after = activities(foldToolActivity(buildChatItems(t.events, [], true), { runs: 'none', wait: NONE, busy: true }));
+    const after = activities(foldToolActivity(buildChatItems(t.events, [], true), {wait: NONE, busy: true }));
     expect(after.map((r) => r.key)).toEqual(before.map((r) => r.key));
     expect(after[0]!.entries).toHaveLength(3);
     expect(after[0]!.latest).toBe('Ran npm');
   });
 
-  it('opens into the skin\'s own grouping, unchanged: the runs for a set that folds them, the entries otherwise', () => {
+  // Desktop polish wave 228 (spec 2026-12-01 §3.1, R2-B): an opened stretch is one row per call in every set, never a run
+  // group in between, which Refined's grouping drew as a second disclosure inside the first.
+  it('opens into one row per call, in every set: no run group inside a stretch', () => {
     const s = longSession();
     const items = buildChatItems(s.events, [], false);
-    for (const row of activities(foldToolActivity(items, { runs: 'tool-runs', wait: NONE, busy: false }))) {
-      expect(row.inner).toEqual(groupToolRun(row.entries));
-    }
-    for (const row of activities(foldToolActivity(items, { runs: 'none', wait: NONE, busy: false }))) {
+    const rows = activities(foldToolActivity(items, { wait: NONE, busy: false }));
+    expect(rows.length).toBeGreaterThan(2);
+    for (const row of rows) {
       expect(row.inner).toEqual(row.entries);
+      expect(row.inner.some((r) => r.kind === 'tool-group')).toBe(false);
     }
+    // Not vacuous: the same stretches folded as runs would have drawn a group.
+    expect(rows.some((row) => groupToolRun(row.entries).some((r) => r.kind === 'tool-group'))).toBe(true);
   });
 
-  it('says one call and many calls, and no running state once the stretch is done', () => {
+  it('says many calls, and no running state once the stretch is done', () => {
     const t = transcript();
     t.user('Go.');
     t.call('Read', { file_path: '/repo/a.ts' });
-    const one = activities(foldToolActivity(buildChatItems(t.events, [], false), { runs: 'none', wait: NONE, busy: false }))[0]!;
-    expect(activityWords(one)).toEqual({
-      title: 'Tool activity', calls: '1 call', messages: null, asks: null, state: null, latest: 'Read a.ts', attention: [],
+    t.call('Read', { file_path: '/repo/b.ts' });
+    const two = activities(foldToolActivity(buildChatItems(t.events, [], false), { wait: NONE, busy: false }))[0]!;
+    expect(activityWords(two)).toEqual({
+      title: 'Tool activity', calls: '2 calls', messages: null, asks: null, state: null, latest: 'Read b.ts', attention: [],
     });
+  });
+
+  // Wave 228: a stretch of one call is that call's own row. Its title is the call in plain words, with no count and no
+  // second summary, and its flags are the stretch's.
+  it('names a stretch of one call by the call itself', () => {
+    const t = transcript();
+    t.user('Go.');
+    t.call('Read', { file_path: '/repo/a.ts' });
+    const one = activities(foldToolActivity(buildChatItems(t.events, [], false), { wait: NONE, busy: false }))[0]!;
+    expect(oneCall(one)).toBe(true);
+    expect(activityWords(one)).toEqual({
+      title: 'Read a.ts', calls: null, messages: null, asks: null, state: null, latest: null, attention: [],
+    });
+    // A failed call: its row says failed once, as the flag, never "— failed" in the title as well.
+    const f = transcript();
+    f.user('Go.');
+    f.call('Bash', { command: 'npm test' }, true);
+    const failed = activities(foldToolActivity(buildChatItems(f.events, [], false), { wait: NONE, busy: false }))[0]!;
+    expect(activityWords(failed)).toMatchObject({ title: 'Ran npm', calls: null, latest: null, attention: ['1 failed'] });
+    // A running call says so.
+    const r = transcript();
+    r.user('Go.');
+    r.live('Bash', { command: 'npm test' });
+    const running = activities(foldToolActivity(buildChatItems(r.events, [], true), { wait: NONE, busy: true }))[0]!;
+    expect(activityWords(running)).toMatchObject({ title: 'Ran npm', state: 'running' });
+  });
+
+  it('a stretch of two calls is not a stretch of one call', () => {
+    const t = transcript();
+    t.user('Go.');
+    t.call('Read', { file_path: '/repo/a.ts' });
+    t.call('Read', { file_path: '/repo/b.ts' });
+    expect(oneCall(activities(foldToolActivity(buildChatItems(t.events, [], false), { wait: NONE, busy: false }))[0]!)).toBe(false);
   });
 });
 
@@ -442,23 +480,153 @@ describe.each(SETS)('%s draws one collapsed row per stretch', (_name, set) => {
     expect(rowsOf(container)[0]!.textContent).not.toContain('running');
   });
 
-  it('opens a row in place into what the transcript drew before the fold', () => {
+  it('opens a row in place into one row per call, with no run group between (wave 228)', () => {
     const s = longSession();
     const { container } = render(list(set, s.events));
     const row = rowsOf(container)[0]!;
     fireEvent.click(row);
     expect(row.getAttribute('aria-expanded')).toBe('true');
     const body = row.closest('.tool-activity')!.querySelector('.tool-activity-body')!;
-    if (set.transcriptGrouping === 'tool-runs') {
-      // Refined: its one grouped row for the three calls, itself collapsed, as before.
-      expect(body.querySelectorAll('.ref-tool-group')).toHaveLength(1);
-      expect(body.textContent).toContain('Read 2 files · Ran npm');
-    } else {
-      // Instrument: the three tool cards.
-      expect(body.querySelectorAll('.toolcard')).toHaveLength(3);
-    }
+    // Both skins: the three tool cards, each its own row, and no grouped row around them.
+    expect(body.querySelectorAll('.toolcard')).toHaveLength(3);
+    expect(body.querySelectorAll('.ref-tool-group')).toHaveLength(0);
     fireEvent.click(row);
     expect(row.closest('.tool-activity')!.querySelector('.tool-activity-body')).toBeNull();
+  });
+
+  // Wave 228 (spec 2026-12-01 §3.1, R2-B): a stretch of one call draws one row, the call's own, and one disclosure. Opened,
+  // the call's input and result are drawn in place, with no card of its own to open again.
+  it('draws a stretch of one call as one row with one disclosure, its output in place when opened', () => {
+    const t = transcript();
+    t.user('Check.');
+    t.say('Running the checks.');
+    t.call('Bash', { command: 'npm run check' });
+    t.say('Done.');
+    const { container } = render(list(set, t.events));
+    const box = container.querySelector<HTMLElement>('.tool-activity')!;
+    const toggles = (): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('[aria-expanded]')];
+    expect(toggles()).toHaveLength(1);
+    const row = rowsOf(container)[0]!;
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(row.textContent).toContain('Ran npm');
+    expect(row.textContent).not.toContain('Tool activity');
+    expect(row.textContent).not.toContain('1 call');
+    fireEvent.click(row);
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    // Still one disclosure: no tool card's own row, no grouped row.
+    expect(toggles()).toHaveLength(1);
+    expect(box.querySelector('.tool-row')).toBeNull();
+    expect(box.querySelector('.ref-tool-group')).toBeNull();
+    const body = box.querySelector<HTMLElement>('.tool-activity-body')!;
+    expect(body.textContent).toContain('npm run check');
+    expect(body.textContent).toContain('ok');
+    expect(row.getAttribute('aria-controls')).toBe(body.id);
+  });
+
+  it('a failed stretch of one call says so on its row and draws no second card under it', () => {
+    const t = transcript();
+    t.user('Check.');
+    t.call('Bash', { command: 'npm run check' }, true);
+    t.say('It failed.');
+    const { container } = render(list(set, t.events));
+    const box = container.querySelector<HTMLElement>('.tool-activity')!;
+    expect(box.querySelector('.tool-activity-first')).toBeNull();
+    expect(box.querySelectorAll('[aria-expanded]')).toHaveLength(1);
+    expect(rowsOf(container)[0]!.textContent).toContain('1 failed');
+    fireEvent.click(rowsOf(container)[0]!);
+    expect(box.querySelector('.tool-body .exit-badge')?.textContent).toBe('ERROR');
+  });
+
+  it('the question asked now, alone in its stretch, keeps its card and its Answer under the row', () => {
+    const onAnswer = vi.fn();
+    const t = transcript();
+    t.user('Ask me.');
+    t.ask('Ship it now?');
+    const { container } = render(list(set, t.events, { askPending: true, askWait: asking('Ship it now?'), onAnswer, busy: true }));
+    const question = container.querySelector<HTMLElement>('.tool-activity-first[data-attention="question"]');
+    expect(question, 'the open question is not surfaced').not.toBeNull();
+    fireEvent.click(within(question!).getByRole('button', { name: 'Answer' }));
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it('an answered question alone in its stretch opens into its ask card, never the call\'s input and result', () => {
+    const t = transcript();
+    t.user('Ask me.');
+    t.answered('Which colour reads best?');
+    t.say('Ink it is.');
+    const { container } = render(list(set, t.events));
+    const [row] = rowsOf(container);
+    fireEvent.click(row!);
+    const body = container.querySelector<HTMLElement>('.tool-activity-body')!;
+    expect(body.querySelector('.tool-ask-q')?.textContent, 'the ask card is not drawn').toBe('Which colour reads best?');
+    expect(body.querySelector('.tool-ask-a')?.textContent).toBe('Ink');
+    expect(body.querySelector('.toolcard--in-place'), 'the ask was drawn as a call\'s raw input and result').toBeNull();
+  });
+
+  it('a declined question alone in its stretch draws its outcome in place: no second disclosure inside the row (F5)', () => {
+    const t = transcript();
+    t.user('Ask me.');
+    t.call('AskUserQuestion', { questions: [{ question: 'Ship it now?', header: 'Pick', options: [{ label: 'Ink' }] }] }, true);
+    t.say('Not shipped.');
+    const { container } = render(list(set, t.events));
+    fireEvent.click(rowsOf(container)[0]!);
+    const body = container.querySelector<HTMLElement>('.tool-activity-body')!;
+    expect(body.querySelector('[aria-expanded]'), 'a second disclosure inside the row').toBeNull();
+    expect(body.textContent).toContain('no answer');
+    expect(body.querySelector('.tool-ask-well')?.textContent, 'the outcome is not drawn in place').toBe('ok');
+  });
+
+  it('an opened stretch of one call that gains a second call keeps the output the reader was reading, and its focus (F3)', () => {
+    const t = transcript();
+    t.user('Run it.');
+    t.call('Bash', { command: 'npm run check' });
+    const { container, rerender } = render(list(set, [...t.events], { busy: true }));
+    fireEvent.click(rowsOf(container)[0]!);
+    const wells = container.querySelectorAll<HTMLElement>('.tool-activity-body .well');
+    const output = wells[wells.length - 1]!;
+    expect(output.textContent).toBe('ok');
+    act(() => output.focus());
+    t.call('Read', { file_path: '/repo/a.ts' });
+    rerender(list(set, [...t.events], { busy: true }));
+    expect(rowsOf(container)[0]!.getAttribute('aria-expanded')).toBe('true');
+    const first = container.querySelector<HTMLElement>('.tool-activity-body .toolcard')!;
+    expect(first.querySelector('.tool-row')?.getAttribute('aria-expanded'), 'the first call\'s card opened closed').toBe('true');
+    expect(output.isConnected, 'the output the reader was reading was drawn again from scratch').toBe(true);
+    expect(document.activeElement, 'the focus in the output was lost').toBe(output);
+  });
+
+  it('a stretch of one call draws its output through the well renderer: colour, never escape bytes (F4)', () => {
+    const t = transcript();
+    t.user('Run it.');
+    const u = t.live('Bash', { command: 'npm test' });
+    t.events.push({ kind: 'tool_result', ts: TS, toolId: u.toolId, text: '\x1b[31mred\x1b[0m and \x1b[32mgreen\x1b[0m', isError: false });
+    t.say('Done.');
+    const { container } = render(list(set, t.events));
+    fireEvent.click(rowsOf(container)[0]!);
+    const wells = container.querySelectorAll<HTMLElement>('.tool-activity-body .well');
+    const output = wells[wells.length - 1]!;
+    expect(output.querySelector('.ansi-red')?.textContent).toBe('red');
+    expect(output.querySelector('.ansi-green')?.textContent).toBe('green');
+    expect(output.textContent).not.toContain('\x1b');
+  });
+
+  it('an opened earlier stretch of two calls draws its call with no result as settled, never running (F2)', () => {
+    const t = transcript();
+    t.user('Run it.');
+    t.call('Read', { file_path: '/repo/a.ts' });
+    t.live('Bash', { command: 'sleep 100' });
+    t.user('Do this instead.');
+    t.live('Bash', { command: 'npm test' });
+    const { container } = render(list(set, t.events, { busy: true }));
+    fireEvent.click(rowsOf(container)[0]!);
+    const past = container.querySelectorAll<HTMLElement>('.tool-activity')[0]!;
+    const card = [...past.querySelectorAll<HTMLElement>('.toolcard')].find((c) => (c.textContent ?? '').includes('sleep 100'))!;
+    expect(card, 'the resultless call is not drawn as a card').toBeDefined();
+    expect(card.querySelector('.tool-dot--run'), 'a breathing dot on a call whose turn is over').toBeNull();
+    expect(card.querySelector('.tool-dur'), 'a clock on a call whose turn is over').toBeNull();
+    fireEvent.click(card.querySelector('.tool-row')!);
+    expect(card.textContent).toContain(NO_RESULT_WORD);
+    expect(card.textContent).not.toContain('running…');
   });
 
   it('keeps a row open while it is scrolled out of reach and back', () => {
@@ -671,17 +839,16 @@ describe.each(SETS)('%s draws one live control, open or closed (review 3478 F1-F
     t.live('Bash', { command: 'npm test' });
     const { container } = render(list(set, t.events, { busy: true }));
     openAll(container);
+    // Each stretch is one call, so each opens into that call's input and result in place (wave 228).
     const [past, now] = [...container.querySelectorAll<HTMLElement>('.tool-activity')];
-    const card = past!.querySelector<HTMLElement>('.toolcard')!;
-    expect(card, 'the earlier turn\'s call is not drawn').not.toBeNull();
-    expect(card.querySelector('.tool-dot--run'), 'a breathing dot').toBeNull();
-    expect(card.querySelector('.tool-dur'), 'a ticking clock').toBeNull();
-    fireEvent.click(card.querySelector<HTMLElement>('.tool-row')!);
-    expect(card.textContent).not.toContain('running');
-    expect(card.textContent).toContain(NO_RESULT_WORD);
+    const body = past!.querySelector<HTMLElement>('.toolcard--in-place')!;
+    expect(body, 'the earlier turn\'s call is not drawn').not.toBeNull();
+    expect(past!.querySelector('.tool-activity-row')!.textContent).not.toContain('running');
+    expect(body.textContent).not.toContain('running');
+    expect(body.textContent).toContain(NO_RESULT_WORD);
     // The current turn's call still runs.
-    const live = now!.querySelector<HTMLElement>('.toolcard')!;
-    expect(live.querySelector('.tool-dot--run')).not.toBeNull();
+    expect(now!.querySelector('.tool-activity-row')!.textContent).toContain('running');
+    expect(now!.querySelector('.toolcard--in-place')!.textContent).toContain('running…');
   });
 });
 
@@ -711,7 +878,7 @@ describe('the live wait the fold reads (review 3478 F2)', () => {
       kind: 'tool_use', uuid: 'm', ts: TS, toolId: 'tm', name: 'AskUserQuestion',
       input: JSON.stringify({ questions: [{ question: 'A?', options: [] }, { question: 'B?', options: [] }] }),
     });
-    const fold = (wait: LiveWait) => activities(foldToolActivity(buildChatItems(t.events, [], true), { runs: 'none', wait, busy: true }))[0]!;
+    const fold = (wait: LiveWait) => activities(foldToolActivity(buildChatItems(t.events, [], true), {wait, busy: true }))[0]!;
     expect(fold(asking('A?', 'B?')).attention.map((a) => a.kind)).toEqual(['question']);
     expect(fold(asking('A?')).waiting, 'one of its two questions').toBe(true);
     expect(fold(asking('B?', 'A?')).waiting, 'its questions out of order').toBe(true);
@@ -719,7 +886,7 @@ describe('the live wait the fold reads (review 3478 F2)', () => {
     const one = transcript();
     one.user('Go.');
     one.ask('A?');
-    const [single] = activities(foldToolActivity(buildChatItems(one.events, [], true), { runs: 'none', wait: asking('A?', 'B?'), busy: true }));
+    const [single] = activities(foldToolActivity(buildChatItems(one.events, [], true), {wait: asking('A?', 'B?'), busy: true }));
     expect(single!.waiting, 'a call that asks only the first of the questions').toBe(true);
     expect(single!.attention).toEqual([]);
   });
@@ -742,7 +909,7 @@ describe('a stretch ends at anything that is not a tool entry (review 3478 A2)',
       { kind: 'pending', key: 'p', send: { key: 'p', text: 'hi' } },
     ] as unknown as ChatItem[];
     const items: ChatItem[] = tools.flatMap((tool, i) => (i < between.length ? [tool, between[i]!] : [tool]));
-    const folded = foldToolActivity(items, { runs: 'none', wait: NONE, busy: false });
+    const folded = foldToolActivity(items, {wait: NONE, busy: false });
     expect(activities(folded).map((r) => r.entries.length)).toEqual([1, 1, 1, 1, 1, 1]);
     expect(folded.map((i) => i.kind)).toEqual([
       'tool-activity', 'divider', 'tool-activity', 'mail', 'tool-activity', 'task', 'tool-activity', 'message',
@@ -772,7 +939,7 @@ describe('the jsdom renderer and the heights', () => {
   it('prices a row in its own bucket: one line, and the surfaced card\'s lines', () => {
     expect(HEIGHT_BUCKETS).toContain('activity');
     const s = longSession();
-    const rows = activities(foldToolActivity(buildChatItems(s.events, [], false), { runs: 'none', wait: NONE, busy: false }));
+    const rows = activities(foldToolActivity(buildChatItems(s.events, [], false), {wait: NONE, busy: false }));
     expect(shapeOf(rows[0]!)).toEqual({ bucket: 'activity', lines: 1 });
     const failed = rows.find((r) => r.attention.length > 0)!;
     expect(shapeOf(failed)).toEqual({ bucket: 'activity', lines: 2 });
@@ -780,9 +947,16 @@ describe('the jsdom renderer and the heights', () => {
     const t = transcript();
     t.user('Go.');
     t.live('Bash', { command: 'npm publish' });
-    const waiting = activities(foldToolActivity(buildChatItems(t.events, [], true), { runs: 'none', wait: OTHER, busy: true }))[0]!;
+    const waiting = activities(foldToolActivity(buildChatItems(t.events, [], true), {wait: OTHER, busy: true }))[0]!;
     expect(waiting.waiting).toBe(true);
     expect(shapeOf(waiting)).toEqual({ bucket: 'activity', lines: 2 });
+    // Wave 228: a failed stretch of one call draws no card under its row, so it is priced at its one line.
+    const f = transcript();
+    f.user('Go.');
+    f.call('Bash', { command: 'npm test' }, true);
+    const one = activities(foldToolActivity(buildChatItems(f.events, [], false), { wait: NONE, busy: false }))[0]!;
+    expect(one.attention).toHaveLength(1);
+    expect(shapeOf(one)).toEqual({ bucket: 'activity', lines: 1 });
   });
 
   it("names a row word by word, and points its aria-controls only at a body that is there", () => {

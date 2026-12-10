@@ -185,7 +185,8 @@ async function openView(view: View, tree = COMMITTED_TREE, leaf = NAME, contentC
 
 /** A context at `view` with the leaf open and the reader up. Throws when the reader fell back to the plain view or never
  *  came up: the figure is about the reader page. One re-open on a fallback, D-7958: the reader's start watchdog (2 s for a
- *  small document) can pass on a loaded runner, so a `fallback` re-navigates the same page once, and says so on the
+ *  small document then; 5 s since D-9512 added the frame's boot allowance, 2026-12-09) can pass on a loaded runner, so a
+ *  `fallback` re-navigates the same page once, and says so on the
  *  console; a second `fallback`, a timeout and every other outcome throw as before. */
 async function openLeaf(view: View, tree = COMMITTED_TREE, leaf = NAME, doc = DOC, origin = server!.origin, section: DocSectionSlug = SECTION): Promise<OpenedApp> {
   const app = await openView(view, tree, leaf, 'markdown', doc, section);
@@ -1028,7 +1029,7 @@ describe('the desk head (desk-nav Part B)', () => {
       const r = await rowFigure(page);
       console.log(`PHH-FIGURE ${skin} 1280x800 row ${JSON.stringify({ row: r.row, truth: r.truth, controls: r.controls.map((c) => [c.name, c.height]), words: r.words, readerWords: r.readerWords })}`);
       // X6 XR1.5 (on purpose): Reader mode leads the actions, after the crumbs and before GitHub. Open in browser is last (wave 73).
-      expect(r.controls.map((c) => c.name)).toEqual([DOCS_HEAD_TEXT.back, 'Docs', PROJECT, SECTION, READER_MODE_TEXT.enter, DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView, OPEN_NAME]);
+      expect(r.controls.map((c) => c.name)).toEqual([DOCS_HEAD_TEXT.back, 'Docs', PROJECT, SECTION, READER_MODE_TEXT.enter, DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView, OPEN_NAME, DOCS_HEAD_TEXT.more]);
       for (const c of [...r.controls, r.here!]) {
         expect(Math.abs(c.mid - r.back!.mid), `${'name' in c ? c.name : 'the page crumb'} on the row's line`).toBeLessThanOrEqual(1);
       }
@@ -1056,10 +1057,15 @@ describe('the desk head (desk-nav Part B)', () => {
       await readerEntryDrawn(page);
       const r = await rowFigure(page);
       console.log(`PHH-FIGURE ${skin} 600x960 deep-row ${JSON.stringify({ rowW: r.rowW, folded: r.folded, crumbCut: r.crumbCut, words: r.words, readerWords: r.readerWords })}`);
-      expect(r.words.length).toBe(3);
+      // A touch screen at 600 (wave 91, item 7): the row's fifth stage has taken View on GitHub out of the row, so its icons are Share's
+      // and Export's; View on GitHub keeps its name in the open Page details (the cases at 900 and below pin that move).
+      expect(r.words.length).toBe(2);
       expect(r.words.some((w) => w.shown), 'no word shows').toBe(false);
       expect(r.folded, 'the middle crumbs are folded').toBe(true);
-      expect(r.controls.map((c) => c.name)).toEqual(expect.arrayContaining([DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView]));
+      expect(r.controls.map((c) => c.name)).toEqual(expect.arrayContaining([DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView]));
+      expect(r.controls.map((c) => c.name), 'View on GitHub is not in the row').not.toContain(DOCS_HEAD_TEXT.github);
+      await page.locator('.docs-head-bar .docs-actions > .docs-more').click();
+      expect(await page.locator('.docs-more-panel').getByRole('link', { name: DOCS_HEAD_TEXT.github }).isVisible(), 'View on GitHub is in the open Page details').toBe(true);
       for (const c of r.controls) expect(Math.abs(c.mid - r.back!.mid), `${c.name} on the row's line`).toBeLessThanOrEqual(1);
       expect(r.here!.right - r.here!.left, "the page's name").toBeGreaterThanOrEqual(TAP);
       expect(r.scrollW, 'no sideways scroll').toBeLessThanOrEqual(r.innerW);
@@ -1067,10 +1073,10 @@ describe('the desk head (desk-nav Part B)', () => {
   }, 120_000);
 
   it.each(SKIN_IDS.flatMap((skin) => ([
-    [600, 960, true],
-    [768, 1024, true],
-    [1280, 800, false],
-  ] as const).map(([w, h, folded]) => [skin, w, h, folded] as const)))('%s, %i x %i: the full head, no sideways scroll; crumbs folded: %s', async (skin, width, height, folded) => {
+    [600, 960, true, false],
+    [768, 1024, true, true],
+    [1280, 800, false, true],
+  ] as const).map(([w, h, folded, github]) => [skin, w, h, folded, github] as const)))('%s, %i x %i: the full head, no sideways scroll; crumbs folded: %s; View on GitHub in the row: %s', async (skin, width, height, folded, githubInRow) => {
     await at({ width, height, skin }, async ({ page }) => {
       await readerEntryDrawn(page);
       const f = await measure(page);
@@ -1078,9 +1084,17 @@ describe('the desk head (desk-nav Part B)', () => {
       console.log(`PHH-FIGURE ${skin} ${width}x${height} ${JSON.stringify({ ...f, headH: r.truth!.bottom - r.head!.top, fine: r.fine })}`);
       expect(f.head).toBe('full');
       expect(f.frameBar, 'a frame mounted at a desk width keeps its own bar').toBe(true);
-      expect(await page.locator('.docs-more').count()).toBe(0);
+      // SC5.2: the desk row's Page details, exactly one, the last child of the row's actions, drawn whole inside the row.
+      expect(await page.locator('.docs-more').count()).toBe(1);
+      expect(await page.locator('.docs-head-bar .docs-actions > .docs-more:last-child').count(), 'the last child of the row\'s actions').toBe(1);
+      expect(await page.locator('.docs-more').isVisible(), 'Page details is drawn').toBe(true);
       expect(await page.locator('.docs-truth').isVisible()).toBe(true);
-      expect(await page.locator('.docs-head-bar .docs-actions').getByRole('link', { name: DOCS_HEAD_TEXT.github }).isVisible()).toBe(true);
+      // Wave 91, item 7: a touch screen at 600 is at the row's fifth stage, where View on GitHub is in Page details (open it to see it).
+      expect(await page.locator('.docs-head-bar .docs-actions').getByRole('link', { name: DOCS_HEAD_TEXT.github }).count(), 'View on GitHub in the row').toBe(githubInRow ? 1 : 0);
+      if (!githubInRow) {
+        await page.locator('.docs-head-bar .docs-actions > .docs-more').click();
+        expect(await page.locator('.docs-more-panel').getByRole('link', { name: DOCS_HEAD_TEXT.github }).isVisible(), 'View on GitHub in the open Page details').toBe(true);
+      }
       expect(r.folded).toBe(folded);
       expect(r.scrollW, 'no sideways scroll').toBeLessThanOrEqual(r.innerW);
     }, DEEP_TREE, DEEP);
@@ -1294,10 +1308,12 @@ describe('the desk head (desk-nav Part B)', () => {
     readonly scrollW: number; readonly innerW: number;
     /** Open in browser (wave 73): how many are drawn in the document, and where the one is ('row', 'truth' or 'none'). */
     readonly open: { readonly n: number; readonly at: 'row' | 'truth' | 'none' };
+    /** View on GitHub (wave 91, item 7): how many of its links the ROW draws. A coarse pointer's last stage moves it to Page details. */
+    readonly github: number;
   }
   /** The row as laid out now, two frames after any resize. */
   async function rowState(page: Page): Promise<RowState> {
-    return page.evaluate(async () => {
+    return page.evaluate(async (githubName) => {
       await document.fonts.ready;
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const row = document.querySelector('.docs-full > .docs-head-bar')!;
@@ -1326,8 +1342,9 @@ describe('the desk head (desk-nav Part B)', () => {
             : one.closest('.docs-full > .docs-truth') !== null ? 'truth' : 'none';
           return { n: all.length, at };
         })(),
+        github: [...row.querySelectorAll('a')].filter((a) => a.getAttribute('aria-label') === githubName).length,
       };
-    });
+    }, DOCS_HEAD_TEXT.github);
   }
   const SWEEP = Array.from({ length: (1480 - 900) / 20 + 1 }, (_, i) => 900 + 20 * i);
 
@@ -1360,6 +1377,7 @@ describe('the desk head (desk-nav Part B)', () => {
       expect(r.actionsOnLine, 'the actions share the crumbs\' line').toBe(true);
       expect(r.rowH, 'one row').toBeLessThanOrEqual(TAP + 0.5);
       expect(r.seen, "the page's name").toBeGreaterThanOrEqual(TAP);
+      expect(r.github, 'View on GitHub stays in the row under a mouse, at the narrowest desk widths too (wave 91, item 7)').toBe(1);
     } finally {
       await app.ctx.close();
     }
@@ -1373,15 +1391,53 @@ describe('the desk head (desk-nav Part B)', () => {
     try {
       const seen: [number, number, string][] = [];
       const opens: [number, number, string][] = [];
+      const githubsSeen: [number, number][] = [];
       for (const w of SWEEP) {
         await app.page.setViewportSize({ width: w, height: 800 });
         const r = await rowState(app.page);
+        githubsSeen.push([w, r.github]);
         seen.push([w, Math.round(r.seen * 10) / 10, `${r.words ? 'w' : 'i'}${r.folded ? 'f' : 'u'}${r.actionsOnLine ? '1' : '2'}`]);
         opens.push([w, r.open.n, r.open.at]);
+        // SC5.2: Page details is the row's last icon at every stage: drawn once, the last child of the row's actions, whole and
+        // inside the row, never folded, hidden or moved out of it.
+        const more = await app.page.evaluate(() => {
+          const row = document.querySelector('.docs-full > .docs-head-bar')!.getBoundingClientRect();
+          const all = document.querySelectorAll('.docs-more');
+          const el = document.querySelector('.docs-full > .docs-head-bar > .docs-actions > .docs-more:last-child');
+          if (el === null) return { n: all.length, last: false, visible: false, inside: false };
+          const b = el.getBoundingClientRect();
+          return {
+            n: all.length, last: true, visible: getComputedStyle(el).display !== 'none' && b.width > 0 && b.height > 0,
+            inside: b.left >= row.left - 0.5 && b.right <= row.right + 0.5 && b.top >= row.top - 0.5 && b.bottom <= row.bottom + 0.5,
+          };
+        });
+        expect(more, `Page details at ${w}`).toEqual({ n: 1, last: true, visible: true, inside: true });
       }
-      console.log(`PHH-FIGURE ${skin} ${pointer === 'a mouse' ? 'fine' : 'coarse'} sweep draft-name ${JSON.stringify(seen)} open ${JSON.stringify(opens)}`);
+      console.log(`PHH-FIGURE ${skin} ${pointer === 'a mouse' ? 'fine' : 'coarse'} sweep draft-name ${JSON.stringify(seen)} open ${JSON.stringify(opens)} github ${JSON.stringify(githubsSeen)}`);
+      // The name never shrinks as the window widens, from 900 on in every skin and under either pointer. Under a coarse pointer the
+      // row's fifth stage (wave 91, item 7) takes View on GitHub's tap out of the row, so the wrap seam that Page details' whole tap
+      // had moved up to between 900 and 920 (D-9266) is back below 900 and no pin holds a window apart from the rest.
       for (let i = 1; i < seen.length; i++) {
         expect(seen[i]![1], `the name at ${seen[i]![0]} against ${seen[i - 1]![0]}`).toBeGreaterThanOrEqual(seen[i - 1]![1] - 0.5);
+      }
+      // View on GitHub (wave 91, item 7): under a mouse it stays in the row at every width, the narrowest included (the stages are
+      // unchanged). Under a coarse pointer it leaves the row only at the last stage, after Open in browser has, and is back in the
+      // row at the widths where the row fits; at 900, the narrowest, it has left.
+      const githubs = githubsSeen;
+      if (pointer === 'a mouse') {
+        for (const [w, n] of githubs) expect(n, `View on GitHub is in the row at ${w}, under a mouse`).toBe(1);
+      } else {
+        expect(githubs[0], 'at 900 View on GitHub has left the row').toEqual([900, 0]);
+        // The seam at 900 (review 4775, advisory): one line, and the name at least its floor, a whole tap.
+        expect(seen[0]![2].endsWith('1'), `at 900 the actions share the crumbs' line (${seen[0]![2]})`).toBe(true);
+        expect(seen[0]![1], "at 900 the page's name keeps its floor").toBeGreaterThanOrEqual(TAP);
+        for (const [i, [w, n]] of githubs.entries()) {
+          if (n === 0) expect(opens[i]![2], `with View on GitHub out of the row at ${w}, Open in browser is on the truth line`).toBe('truth');
+        }
+        // The boundaries D-9282 states, measured: out of the row up to 1120 px in the instrument skin and 1100 in the refined one,
+        // and in the row from the next step on, so it leaves the row once and comes back once.
+        const lastOut = skin === INSTRUMENT ? 1120 : 1100;
+        for (const [w, n] of githubs) expect(n, `View on GitHub in the row at ${w} (out up to ${lastOut})`).toBe(w <= lastOut ? 0 : 1);
       }
       // Open in browser (wave 73, fix round 2): one anchor at every width, in the row or, at the row's last stage, at the end of the
       // truth line; never two, never none.
@@ -1393,6 +1449,77 @@ describe('the desk head (desk-nav Part B)', () => {
       await app.ctx.close();
     }
   }, 300_000);
+
+  // Wave 91, item 7: the row's fifth stage, under a coarse pointer alone. View on GitHub leaves the row and is drawn inside Page
+  // details, in the panel's own words, first in the open panel and one tap away; a closed panel draws none; and once the stage is
+  // settled nothing in the row is added or removed again (the probe does not oscillate over its own move).
+  it.each([INSTRUMENT, REFINED])('the modified draft, %s, under a coarse pointer at 900: View on GitHub is in the open Page details, first, one tap away, drawn nowhere while it is closed, and the row stays still', async (skin) => {
+    const app = await openRow({ width: 900, height: 800, skin, touch: true }, DRAFT_DEEP, 'main');
+    try {
+      const r = await rowState(app.page);
+      console.log(`PHH-FIGURE ${skin} coarse 900 github-moved ${JSON.stringify({ github: r.github, open: r.open, seen: Math.round(r.seen * 10) / 10, actionsOnLine: r.actionsOnLine, rowH: r.rowH })}`);
+      expect(r.github, 'not in the row').toBe(0);
+      expect(r.open, 'Open in browser moved first, to the truth line').toEqual({ n: 1, at: 'truth' });
+      const links = app.page.getByRole('link', { name: DOCS_HEAD_TEXT.github });
+      expect(await links.count(), 'closed: drawn nowhere').toBe(0);
+      // The probe has settled: the row's own children stay as they are while the page sits (a loop would add and remove View on GitHub).
+      const flapped = await app.page.evaluate(async () => {
+        const row = document.querySelector('.docs-full > .docs-head-bar')!;
+        let n = 0;
+        const watch = new MutationObserver((records) => { n += records.length; });
+        watch.observe(row, { childList: true, subtree: true, characterData: true });
+        await new Promise((res) => setTimeout(res, 600));
+        watch.disconnect();
+        return n;
+      });
+      expect(flapped, 'the row changes nothing while it sits').toBe(0);
+      const more = app.page.locator('.docs-full > .docs-head-bar .docs-actions > .docs-more');
+      await more.click();
+      expect(await links.count(), 'open: one link').toBe(1);
+      const link = links.first();
+      const figure = await link.evaluate((a) => {
+        const b = a.getBoundingClientRect();
+        const panel = a.closest('.docs-more-panel');
+        return {
+          text: a.textContent, inPanel: panel !== null, first: panel?.firstElementChild?.contains(a) === true,
+          w: b.width, h: b.height, row: a.closest('.docs-head-bar') !== null,
+        };
+      });
+      console.log(`PHH-FIGURE ${skin} coarse 900 github-in-panel ${JSON.stringify(figure)}`);
+      expect(figure).toMatchObject({ text: DOCS_HEAD_TEXT.github, inPanel: true, first: true, row: false });
+      expect(figure.h, 'a whole tap tall').toBeGreaterThanOrEqual(TAP - 0.5);
+      expect(figure.w, 'a whole tap wide').toBeGreaterThanOrEqual(TAP - 0.5);
+      expect(await link.isVisible(), 'visible').toBe(true);
+      // The keyboard: from Page details the next Tab lands on it, the first control in the panel.
+      await more.focus();
+      await app.page.keyboard.press('Tab');
+      expect(await app.page.evaluate((name) => document.activeElement?.getAttribute('href') !== null && document.activeElement?.textContent === name, DOCS_HEAD_TEXT.github), 'the next Tab after Page details lands on it').toBe(true);
+      await app.page.keyboard.press('Escape');
+      expect(await links.count(), 'closed again: drawn nowhere').toBe(0);
+      expect((await rowState(app.page)).github, 'and not back in the row').toBe(0);
+      expect(app.errors, 'no page error').toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 120_000);
+
+  // Item 3 of the same wave: the stages under a mouse are unchanged. At 900, the narrowest sweep width, View on GitHub stays in the
+  // row, and the open Page details holds none.
+  it.each([INSTRUMENT, REFINED])('the modified draft, %s, under a mouse at 900: View on GitHub stays in the row, and the open Page details holds none', async (skin) => {
+    const app = await openRow({ width: 900, height: 800, skin, pointer: 'fine' }, DRAFT_DEEP, 'main');
+    try {
+      expect((await rowState(app.page)).github, 'in the row').toBe(1);
+      const more = app.page.locator('.docs-full > .docs-head-bar .docs-actions > .docs-more');
+      await more.click();
+      // The panel is shown open before its links are counted, so a count of none is a count of an open panel.
+      expect(await more.getAttribute('aria-expanded'), 'Page details is open').toBe('true');
+      expect(await app.page.locator('.docs-more-panel').isVisible(), 'its panel is shown').toBe(true);
+      expect(await app.page.locator('.docs-more-panel').getByRole('link', { name: DOCS_HEAD_TEXT.github }).count(), 'none in the open panel').toBe(0);
+      expect(await app.page.getByRole('link', { name: DOCS_HEAD_TEXT.github }).count(), 'one link on the page').toBe(1);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 120_000);
 
   // Native Docs reader wave 73, fix round 2 (the coordinator's ruling): at the row's last stage Open in browser leaves the row for
   // the end of the truth line, in its words, so the name keeps its room. It is the same one anchor; the keyboard reaches it after
@@ -1417,7 +1544,10 @@ describe('the desk head (desk-nav Part B)', () => {
       expect(moved.focused, 'the focus moved with it').toBe(true);
       expect(moved).toMatchObject({ last: true, text: DOCS_HEAD_TEXT.openInBrowser + ' ↗', target: '_blank', rel: 'noopener noreferrer', name: OPEN_NAME });
       // The keyboard's order, by real Tabs from the row's last action: what follows is the truth line, and Open in browser comes.
+      // SC5.2: the row's last action is Page details, so the order is Page details, then (its panel being closed) the truth line's
+      // controls, then Open in browser.
       await app.page.locator('.docs-full > .docs-head-bar .docs-actions > :is(a, button)').last().focus();
+      expect(await app.page.evaluate(() => document.activeElement?.classList.contains('docs-more') === true), 'Page details is the row\'s last').toBe(true);
       const passed: string[] = [];
       for (let i = 0; i < 20; i++) {
         await app.page.keyboard.press('Tab');
@@ -1449,7 +1579,7 @@ describe('the desk head (desk-nav Part B)', () => {
       expect((await rowState(app.page)).open, 'wide again: in the row').toEqual({ n: 1, at: 'row' });
       expect(await app.page.evaluate(() => document.activeElement?.classList.contains('docs-open-in-browser') === true), 'the focus came back with it').toBe(true);
       // The row's glyph, reached by one Tab from the row's action before it, shows a focus ring too.
-      await app.page.locator('.docs-full > .docs-head-bar .docs-actions > :is(a, button):not(.docs-open-in-browser)').last().focus();
+      await app.page.locator('.docs-full > .docs-head-bar .docs-actions > :is(a, button):not(.docs-open-in-browser):not(.docs-more)').last().focus();
       await app.page.keyboard.press('Tab');
       const inRow = await ring();
       console.log(`PHH-FIGURE ${skin} coarse open-focus-ring ${JSON.stringify({ onLine, inRow })}`);
@@ -1460,6 +1590,36 @@ describe('the desk head (desk-nav Part B)', () => {
         expect(r.width, `${where}: the ring has a width`).toBeGreaterThan(0);
         expect(r.color, `${where}: the ring has a colour`).not.toBe('rgba(0, 0, 0, 0)');
       }
+      expect(app.errors, 'no page error').toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 120_000);
+
+  // SC5.2: at the row's last stage Open in browser is at the end of the truth line, and Page details' panel follows the row in the
+  // DOM, so with the panel OPEN the keyboard goes from Page details into the panel, and only after it to Open in browser.
+  it.each([INSTRUMENT, REFINED])("the modified draft, %s, under a coarse pointer, at the row's last stage: with Page details open, the next Tab after it lands inside the panel, not on Open in browser", async (skin) => {
+    const app = await openRow({ width: 920, height: 800, skin, touch: true }, DRAFT_DEEP, 'main');
+    try {
+      expect((await rowState(app.page)).open, 'short: on the truth line').toEqual({ n: 1, at: 'truth' });
+      const more = app.page.locator('.docs-full > .docs-head-bar .docs-actions > .docs-more');
+      await more.click();
+      expect(await more.getAttribute('aria-expanded'), 'open').toBe('true');
+      await app.page.waitForFunction(() => document.querySelector('.docs-full > .docs-more-panel :is(button:not([disabled]), select)') !== null);
+      await more.focus();
+      await app.page.keyboard.press('Tab');
+      const where = await app.page.evaluate(() => ({
+        inPanel: document.activeElement?.closest('.docs-more-panel') != null,
+        onOpen: document.activeElement?.classList.contains('docs-open-in-browser') === true,
+      }));
+      expect(where, 'the next Tab lands inside the panel').toEqual({ inPanel: true, onOpen: false });
+      // Escape from inside the panel closes it and returns the focus to Page details.
+      await app.page.keyboard.press('Escape');
+      expect(await more.getAttribute('aria-expanded'), 'closed').toBe('false');
+      expect(await app.page.evaluate(() => document.activeElement?.classList.contains('docs-more') === true), 'focus is back on Page details').toBe(true);
+      // Closed again, the panel is out of the Tab order: the next Tab goes on toward Open in browser.
+      await app.page.keyboard.press('Tab');
+      expect(await app.page.evaluate(() => document.activeElement?.closest('.docs-more-panel') == null), 'closed: nothing of the panel takes a Tab').toBe(true);
       expect(app.errors, 'no page error').toEqual([]);
     } finally {
       await app.ctx.close();
@@ -1510,16 +1670,23 @@ describe('the desk head (desk-nav Part B)', () => {
       for (const w of REFUSAL_SWEEP) {
         await app.page.setViewportSize({ width: w, height: 800 });
         const r = await rowState(app.page);
+        // Wave 91, item 7: under a coarse pointer the row's fifth stage moves the refusal into Page details, so the row holds none (`null`);
+        // a mouse never reaches that stage, so its row holds it at every width.
         const off = await app.page.evaluate(() => {
-          const e = document.querySelector('.docs-full .docs-action-off') as HTMLElement;
+          const e = document.querySelector('.docs-full > .docs-head-bar .docs-action-off') as HTMLElement | null;
+          if (e === null) return null;
           const t = document.createRange();
           t.selectNodeContents(e);
           return { shown: e.getBoundingClientRect().width, text: t.getBoundingClientRect().width };
         });
-        const offWhole = off.text <= off.shown + 0.01;
+        if (off === null) {
+          expect(pointer, `the refusal left the row at ${w}: only under a coarse pointer`).toBe('coarse');
+          expect(r.open.at, `with the refusal out of the row at ${w}, Open in browser is on the truth line`).toBe('truth');
+        }
+        const offWhole = off === null || off.text <= off.shown + 0.01;
         if (w === 768) whole768 = r.nameWhole;
-        seen.push([w, Math.round(r.seen * 10) / 10, `${r.words ? 'w' : 'i'}${r.folded ? 'f' : 'u'}${r.actionsOnLine ? '1' : '2'}`, Math.round(off.shown)]);
-        if (r.nameWhole && (r.words || !r.folded) && !offWhole) broken.push(`${w}: the sentence ${Math.round(off.shown)} of ${Math.round(off.text)} px`);
+        seen.push([w, Math.round(r.seen * 10) / 10, `${r.words ? 'w' : 'i'}${r.folded ? 'f' : 'u'}${r.actionsOnLine ? '1' : '2'}`, Math.round(off?.shown ?? 0)]);
+        if (r.nameWhole && (r.words || !r.folded) && !offWhole) broken.push(`${w}: the sentence ${Math.round(off?.shown ?? 0)} of ${Math.round(off?.text ?? 0)} px`);
         expect(r.scrollW, `no sideways scroll at ${w}`).toBeLessThanOrEqual(r.innerW);
       }
       console.log(`PHH-FIGURE ${skin} ${pointer} sweep refusal ${tree === REFUSED_DEEP ? 'long' : 'short'} ${JSON.stringify(seen)}`);
@@ -1529,7 +1696,7 @@ describe('the desk head (desk-nav Part B)', () => {
         expect(seen[i]![1], `the name at ${seen[i]![0]} against ${seen[i - 1]![0]}`).toBeGreaterThanOrEqual(seen[i - 1]![1] - 0.5);
       }
       const off = await app.page.evaluate(() => {
-        const e = document.querySelector('.docs-full .docs-action-off') as HTMLElement;
+        const e = document.querySelector('.docs-full > .docs-head-bar .docs-action-off') as HTMLElement;
         return { title: e.title, text: e.textContent ?? '' };
       });
       expect(off.title, 'the sentence keeps its whole words in its title').toBe(off.text);
@@ -1747,7 +1914,10 @@ describe('the desk head (desk-nav Part B)', () => {
       expect(gutter, 'a gutter at the left').toBeGreaterThan(0);
       expect(Math.abs(got.innerW - got.head!.right - gutter), `the same gutter at the right ${JSON.stringify(got)}`).toBeLessThanOrEqual(1);
       expect(Math.abs(got.head!.top - got.bar!.bottom - gutter), `the gap under the bar is the gutter ${JSON.stringify(got)}`).toBeLessThanOrEqual(1);
-      expect(r.words, 'the action words are shown: a Docs tab gives the head the whole window (ruled right)').toBe(true);
+      // SC5.2 (measured, both pointers, both skins): Page details' icon takes the room the last of the words had at 1280 here, so the
+      // row stands at its first stage, the action words hidden (each icon keeping its name), one stage earlier than before; the whole
+      // name, every crumb and one line (below) are unchanged.
+      expect(r.words, 'the action words fold one stage earlier: the row has no room for them beside Page details').toBe(false);
       expect(r.nameWhole, "the page's whole name").toBe(true);
       expect(r.folded, 'every crumb is drawn').toBe(false);
       expect(r.actionsOnLine, 'one row').toBe(true);
@@ -1904,13 +2074,13 @@ async function deskFigure(page: Page): Promise<DeskFigure> {
  *  (native Docs reader wave 73) is its glyph alone in the row at every width (fix round 2), so the four before it show what they
  *  showed before it was drawn. */
 const SHOWS: Readonly<Record<number, readonly ('word' | 'icon')[]>> = {
-  1280: ['word', 'icon', 'icon', 'icon', 'icon'],
-  1440: ['word', 'word', 'word', 'word', 'icon'],
-  1920: ['word', 'word', 'word', 'word', 'icon'],
+  1280: ['word', 'icon', 'icon', 'icon', 'icon', 'icon'],
+  1440: ['word', 'word', 'word', 'word', 'icon', 'icon'],
+  1920: ['word', 'word', 'word', 'word', 'icon', 'icon'],
 };
 
 describe('Reader mode on the desk head (X6 XR1.5)', () => {
-  const ACTIONS = [READER_MODE_TEXT.enter, DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView, OPEN_NAME];
+  const ACTIONS = [READER_MODE_TEXT.enter, DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView, OPEN_NAME, DOCS_HEAD_TEXT.more];
   it.each([INSTRUMENT, REFINED].flatMap((skin) => ([[1280, 800], [1920, 1080]] as const).map(([w, h]) => [skin, w, h] as const)))(
     '%s: desk head: with Reader mode the row stays one line and the head at most 80 px at 1280 by 800 and 1920 by 1080 (%i x %i)',
     async (skin, width, height) => {

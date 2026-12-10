@@ -52,16 +52,21 @@ env:
   # Its default is 10 minutes; a healthy restore here takes seconds.
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: '3'
 
-# A direct run (`github.workflow` is this file's name only then: a called run carries its caller's) shares one
-# group, never cancelled, so dispatches coalesce. A called run gets a group of its caller's run and its inputs.
+# A direct run (`github.workflow` is this file's name only then: a called run carries its caller's) is a dispatch,
+# and its group is keyed on its ref, never cancelled: dispatches on one branch coalesce, and a dispatch on another
+# branch never replaces a pending one. One group for every dispatch let parallel branches' dispatches cancel each
+# other's pending run, and a branch's run was lost. A called run (the daily run, release-stable's gate) gets a group
+# of its caller's run and its inputs, apart from every dispatch.
 concurrency:
-  group: ci-macos-${{ github.workflow == 'macos' && 'main' || format('{0}-{1}-{2}', github.run_id, inputs.tests, inputs.probe) }}
+  group: ci-macos-${{ github.workflow == 'macos' && format('dispatch-{0}', github.ref) || format('{0}-{1}-{2}', github.run_id, inputs.tests, inputs.probe) }}
   cancel-in-progress: false
 
 jobs:
   # A direct run's plan: the full macOS matrix, packed by the durations of the
   # newest trusted main run, through the same select.mjs ci.yml uses. A called
-  # run skips it and is handed select's matrix.
+  # run skips it and is handed select's matrix. It reads the macOS shards' own
+  # times (`testtimes-macos`, D-9360) beside the Linux ones: select packs a file
+  # by its macOS time where one is recorded, by its Linux time scaled otherwise.
   plan:
     name: plan macOS tests
     if: github.workflow == 'macos'
@@ -86,17 +91,20 @@ jobs:
           REPO_ID: ${{ github.repository_id }}
         run: |
           mkdir -p "$RUNNER_TEMP/ci-cache"
-          out=$(GITHUB_OUTPUT='' node .github/ci/main-artifact.mjs --repo "$REPO" --repo-id "$REPO_ID" --name testtimes)
-          printf '%s\n' "$out"
-          run_id=$(printf '%s\n' "$out" | sed -n 's/^run_id=//p')
-          if [ -n "$run_id" ]; then
-            gh run download "$run_id" --repo "$REPO" -n testtimes -D "$RUNNER_TEMP/ci-cache" || echo "::warning::could not download testtimes from run $run_id; planning without it"
-          fi
+          for name in testtimes testtimes-macos; do
+            out=$(GITHUB_OUTPUT='' node .github/ci/main-artifact.mjs --repo "$REPO" --repo-id "$REPO_ID" --name "$name")
+            printf '%s\n' "$out"
+            run_id=$(printf '%s\n' "$out" | sed -n 's/^run_id=//p')
+            if [ -n "$run_id" ]; then
+              gh run download "$run_id" --repo "$REPO" -n "$name" -D "$RUNNER_TEMP/ci-cache" || echo "::warning::could not download $name from run $run_id; planning without it"
+            fi
+          done
       - name: Select
         id: select
         run: |
           args=(--repo "$GITHUB_WORKSPACE" --event workflow_dispatch --input-mode full --selection enforce --full-green false)
           if [ -f "$RUNNER_TEMP/ci-cache/testtimes.json" ]; then args+=(--times "$RUNNER_TEMP/ci-cache/testtimes.json"); fi
+          if [ -f "$RUNNER_TEMP/ci-cache/testtimes-macos.json" ]; then args+=(--macos-times "$RUNNER_TEMP/ci-cache/testtimes-macos.json"); fi
           node .github/ci/select.mjs "${args[@]}"
 
   # The Darwin arms' standing mechanism (the macOS port's review, finding 3):
@@ -124,10 +132,24 @@ jobs:
   # critical-path improvement, then 12.44 and 12.25 minute repetitions, with
   # identical file, case, skip and failure identities. Up to 8 shards in full
   # (D-8265): at 4, every shard of the daily run ran 46-53 minutes of `Test`
-  # (2026-11-08 to 11-10) and most were cut at 55. 8 is more than the
-  # organisation's 5-job macOS cap, so the daily run's shards and `probe-macos`
-  # queue for slots: a job's timeout counts from its start, never its wait, so
-  # the queue costs wall-clock only, and the daily run starts at 03:17 UTC.
+  # (2026-11-08 to 11-10) and most were cut at 55. Up to 12 since D-9360: run
+  # 47343601094 (2026-12-04) measured a file's macOS time at 1.61 times its
+  # Linux time, with the suite at 531 Linux minutes, and five of its 8 shards
+  # were cut at 55; about 850 macOS minutes over 12 shards is about 35 minutes
+  # each. Up to 16 since run 47581060500 (2026-12-05), the first packed by the
+  # Mac's own times: its 12 Test steps ran 21 to 41 minutes and one was cut at
+  # its 45, 432.4 minutes in all, so 12 averaged about 36 and the longest ran
+  # 1.254 times that; 16 average about 27, the longest about 34. Up to 20
+  # since Overlord wave 349: the stable gate's run 47711271722 (attempt 1)
+  # cut a shard planned at 28.6 minutes at its 45, packed by a cancelled
+  # daily run's stale times on a runner 1.315 times slow; at the ratios
+  # measured there (shards.mjs's note), 16 shards of today's 888.6 macOS
+  # minutes reach about 46.6 and 20 about 37.2. 20 average about 22, in four
+  # waves of the cap as 16 were, so the run's wall-clock barely moves.
+  # Both are more than the organisation's 5-job macOS cap, so the daily
+  # run's shards and `probe-macos` queue for slots (about four waves): a job's
+  # timeout counts from its start, never its wait, so the queue costs
+  # wall-clock only, and the daily run starts at 03:17 UTC.
   test-macos:
     name: test-macos ${{ matrix.shard }}/${{ matrix.total }}
     needs: plan
@@ -143,8 +165,11 @@ jobs:
     # 55 is ~2x, which is the headroom a runner this variable needs before a
     # slow-but-healthy leg starts reading as a wedge. A shard carries a
     # fraction of that suite — but only while the shard count keeps up with
-    # it: at 4 shards the suite outgrew 55 (D-8265), and shards.mjs's
-    # `macosFull` now plans up to 8, about 28 minutes each on today's suite.
+    # it: at 4 shards the suite outgrew 55 (D-8265), at 8 it outgrew it again
+    # (D-9360), at 12 one shard passed the Test step's 45 (run 47581060500), at
+    # 16 another (run 47711271722, Overlord wave 349), and shards.mjs's
+    # `macosFull` now plans up to 20, packed by the times the macOS shards
+    # themselves record.
     #
     # It is also the leg that most needs a deadline at all: this suite has
     # already hung here once, on its first run, when a missing `gtimeout` left
@@ -174,15 +199,104 @@ jobs:
       - uses: ./.github/actions/server-deps
         with:
           platform: macos
+      - name: Runner memory
+        run: |
+          echo "runner memory: $(( $(sysctl -n hw.memsize) / 1048576 )) MiB; the Test step's heap ceiling is 4096 MiB a node"
+      # The file-times reporter records each file's whole wall time, as
+      # ci.yml's server-shard does, for the next macOS plan (D-9360). It
+      # rewrites its file after every finished file, and the step's deadline is
+      # below the job's 55 minutes: a shard that runs long fails this step, the
+      # job is not cancelled, and the next step still keeps the times of every
+      # file that finished. 45 leaves the setup above (about 5 minutes measured)
+      # and the upload inside 55.
+      #
+      # NODE_OPTIONS sets every node's heap ceiling at 4 GiB, the vitest workers and their children alike (overlord wave
+      # 343). Node sizes its default heap from the machine's memory, so the macOS runner's default is about 2 GB, and
+      # mutation-floors ran its worker out of heap there twice ("Reached heap limit", Mark-Compact at about 1941 MB, runs
+      # 47604201830 and 47628446721). Nothing else in this step sets a heap. It is a ceiling, not an allocation: the two
+      # workers stay well under it except for that one file. The step before it prints the runner's memory, so each run
+      # records what the ceiling sits under.
       - name: Test
         working-directory: server
+        timeout-minutes: 45
         env:
           FILES: ${{ matrix.files }}
           VITEST_SHARD: ${{ matrix.vitest_shard }}
           WORKERS: ${{ matrix.workers }}
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           echo "$FILES" | tr ' ' '\n' > "$RUNNER_TEMP/tests.txt"
-          CCRC_TEST_LIST="$RUNNER_TEMP/tests.txt" ./node_modules/.bin/vitest run --config vitest.select.config.ts ${VITEST_SHARD:+--shard=$VITEST_SHARD} --maxWorkers="$WORKERS"
+          CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" CCRC_TEST_LIST="$RUNNER_TEMP/tests.txt" ./node_modules/.bin/vitest run --config vitest.select.config.ts ${VITEST_SHARD:+--shard=$VITEST_SHARD} --maxWorkers="$WORKERS" --reporter=default --reporter=../.github/ci/file-times-reporter.mjs
+
+      # `macos-times-<shard>`, never `times-<shard>` (D-9361): a called run
+      # uploads onto its caller's run, and ci.yml's times-build downloads
+      # `times-*` into the Linux durations.
+      - name: Keep the durations
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-times-${{ matrix.shard }}
+          path: ${{ runner.temp }}/times.json
+          if-no-files-found: warn
+          retention-days: 3
+
+  # The per-file durations the macOS shards recorded, merged and published as
+  # `testtimes-macos` (14 days), which select packs the macOS plan by (D-9360),
+  # as ci.yml's times-build publishes `testtimes`. On a macOS runner: a report
+  # names each file by its absolute path on the Mac, and `shards.mjs times`
+  # makes those relative to the directory it runs in, which is the same
+  # checkout path only on a Mac. On any ref, whenever the tests ran:
+  # main-artifact.mjs reads only an artifact of a trusted ci.yml run on main
+  # (the daily run's call publishes onto that run), so a dispatch on a branch
+  # proves the merge without feeding any plan.
+  #
+  # Durations stay outside the gate (the coordinator's ruling, 2026-12-04):
+  # ci.yml's full-suite needs this whole call, so a failed merge would red it
+  # and block a promotion over a timing artifact. The merge warns and leaves no
+  # artifact instead of failing, and the job is set to continue on error, so no
+  # step of it (a checkout or a download included) can red the call. Without a
+  # fresh artifact the next plan reads the previous one, or Linux times scaled.
+  times-macos-build:
+    name: macOS durations
+    needs: test-macos
+    if: always() && (needs.test-macos.result == 'success' || needs.test-macos.result == 'failure')
+    runs-on: macos-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: macos-times-*
+          path: ${{ runner.temp }}/macos-times
+      - name: Merge the durations
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-cache"
+          # Both layouts, as times-build's (D-6740): one artifact lands straight
+          # in the path, several land one directory each.
+          shopt -s nullglob
+          reports=("$RUNNER_TEMP"/macos-times/*/times.json)
+          shopt -u nullglob
+          if [ "${#reports[@]}" -eq 0 ] && [ -f "$RUNNER_TEMP/macos-times/times.json" ]; then reports=("$RUNNER_TEMP/macos-times/times.json"); fi
+          if [ "${#reports[@]}" -eq 0 ]; then
+            echo "::warning::no macOS shard left a times.json; no macOS durations are published"
+            exit 0
+          fi
+          # shards.mjs writes its output only once every report merged, so a
+          # refused merge leaves nothing for the upload below to publish.
+          if ! node .github/ci/shards.mjs times --out "$RUNNER_TEMP/ci-cache/testtimes-macos.json" "${reports[@]}"; then
+            echo "::warning::the macOS durations could not be merged; none are published"
+          fi
+      - name: Keep the durations as an artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: testtimes-macos
+          path: ${{ runner.temp }}/ci-cache/testtimes-macos.json
+          if-no-files-found: warn
+          retention-days: 14
 
   # THE PROBE LEG — a platform CONTRACT check that is not hostage to the suite.
   #

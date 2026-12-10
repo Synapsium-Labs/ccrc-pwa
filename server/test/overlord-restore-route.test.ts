@@ -13,6 +13,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { OVERLORD_AUTHORITY_BASENAME } from '../src/coord/overlordAuthority.js';
 import { OverlordRestoreState } from '../src/coord/overlordRestoreState.js';
+import { consentRead, consentRowRead, setConsent } from '../src/coord/overlordConsentStore.js';
 import type { WitnessTuple } from '../../shared/authorityWitness.js';
 import { GEN1, GEN2, NOW, OPERATOR, S1, S2, designateLive, headRow, lastEntry, restoreRigHooks, rig, rung, type Rig } from './overlordRestoreRig.js';
 
@@ -217,5 +218,24 @@ describe('POST /api/overlord/restore/confirm', () => {
     const d = designationRead(r.db);
     expect(d.kind).toBe('not-designated');
     expect(d.kind !== 'unmeasured' && d.row?.stopsOwed).toEqual([]);
+  });
+
+  it('a restore of the store alone never brings back a consent the operator withdrew: Confirm writes it off (auto-start PR 1, D-9291, D-9295)', async () => {
+    const r = rig();
+    designateLive(r, S1, GEN1);
+    const values = { model: 'opus' as const, accountPools: { pools: ['pool-a'], untagged: false }, lanes: ['continuity' as const] };
+    expect(setConsent(r.db, r.journal, { write: { act: 'write', state: 'on', values: { opKey: 'consent-on', ...values } }, actor: OPERATOR, at: NOW }))
+      .toMatchObject({ ok: true, journalled: true });
+    const restore = r.snapshot(false);
+    expect(setConsent(r.db, r.journal, { write: { act: 'write', state: 'off', values: { opKey: 'consent-off', ...values } }, actor: OPERATOR, at: NOW }))
+      .toMatchObject({ ok: true, journalled: true });
+    restore();
+    expect(consentRead(r.db)).toMatchObject({ word: 'on' });
+    const res = await app(r, 'pass', []).inject({ method: 'POST', url: '/api/overlord/restore/confirm' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ ok: true, changed: true });
+    const entry = lastEntry(r) as unknown as { kind: string; opKey: string; consent?: unknown };
+    expect(entry).toMatchObject({ kind: 'authority-restore-confirmed', consent: { state: 'off' } });
+    expect(consentRowRead(r.db)).toMatchObject({ kind: 'row', state: 'off', values: { opKey: entry.opKey, ...values } });
   });
 });

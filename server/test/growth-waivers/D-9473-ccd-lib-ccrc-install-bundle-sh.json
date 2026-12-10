@@ -1,0 +1,8 @@
+{
+  "file": "ccd/lib/ccrc-install-bundle.sh",
+  "maxDelta": 85,
+  "d": "D-9473",
+  "reason": "effortless install wave 6 (bundles-2): the update's asset picker (_upd_pick_asset), the bundle's symlink check against MANIFEST.links (_upd_check_links) and the install's decision about a bundle's node_modules (_inst_bundle_prep, _inst_bundle_json, _inst_bundle_modules, _inst_kept_node) live in this new ccrc-only library to keep ccd/ccrc under its +40; the library measured +85 net code lines against the merge-base by the growth check's own function, and no other file is waived by this entry",
+  "added": "2026-12-07",
+  "createdAt": "2026-12-07"
+}

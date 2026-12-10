@@ -12,6 +12,7 @@ import { tl } from './compactCardFixtures.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { itLinux, IS_DARWIN } from './platformFixtures.js';
 import { CCD } from './ccdWsHelpers.js';
+import { MANUAL_PATH } from './manualText.js';
 import {
   STEER_FIRST_LINE, STEER_GENERIC_TEXT, STEER_FILE_MAX, BACKENDS, steerFileOf, composeSteerFile, makePairIndex, parseSpoolLine, cardLine,
 } from '../../ccd/history/lib.mjs';
@@ -703,7 +704,7 @@ describe('parity: the hook\'s copies equal lib\'s (D-8130 history-steer-hook-cop
 
 describe('the README\'s two sentences are narrowed with the code', () => {
   it('"PreCompact and PostCompact print nothing" now reads "unless armed and scope main", both times', () => {
-    const readme = fs.readFileSync(path.resolve(__dirname, '../../README.md'), 'utf8').replace(/\s+/g, ' ');
+    const readme = fs.readFileSync(path.resolve(__dirname, '../..', MANUAL_PATH), 'utf8').replace(/\s+/g, ' ');
     expect(readme.match(/`PreCompact` and `PostCompact` print nothing at all(?! unless armed and scope main)/g), 'an un-narrowed sentence').toBeNull();
     expect(readme.match(/`PreCompact` and `PostCompact` print nothing at all unless armed and scope main/g)).toHaveLength(2);
   });

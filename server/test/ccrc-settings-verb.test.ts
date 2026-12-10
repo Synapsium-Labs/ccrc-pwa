@@ -23,6 +23,7 @@ import { ccrcSettingsNames } from './ccrcSettingsLine.js';
 import { BOX_SETTINGS_SHOWN, BOX_SETTING_REFUSAL_WORDS, BOX_SETTING_SPECS } from '../../shared/api.js';
 import { NODE_FILE_CAP_BYTES } from '../src/update/inventory.js';
 import { CLAUDE_HEADROOM_GATE_BYTES } from '../../shared/claudeVersion.js';
+import { MANUAL_PATH } from './manualText.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CCRC = path.resolve(here, '..', '..', 'ccd', 'ccrc');
@@ -185,6 +186,19 @@ describe('ccrc settings: the 61 settings by display class, and where each came f
     expect(r.stderr).toBe('');
   });
 
+  it('a key only ~/.ccrc/sized.env names is read as `sized`; ccrc.env still wins over it (effortless install wave 2)', () => {
+    const home = boxWith('ccrc-sv-sized-', 'CCRC_SWEEP_BATCH=7\n');
+    writeFileSync(join(home, '.ccrc', 'sized.env'), 'CCRC_SWEEP_BATCH=9\nCCRC_TEST_HEAVY_SLOTS=3\n');
+    const d = json(home);
+    expect(rowOf(d, 'CCRC_TEST_HEAVY_SLOTS')).toEqual({ key: 'CCRC_TEST_HEAVY_SLOTS', state: 'ok', value: '3', from: 'sized' });
+    expect(rowOf(d, 'CCRC_SWEEP_BATCH')).toEqual({ key: 'CCRC_SWEEP_BATCH', state: 'ok', value: '7', from: 'file' });
+    // The human form names the file in an operator's words, never the token's own spelling.
+    const human = settings(home);
+    expect(human.code, human.stderr).toBe(0);
+    expect(human.stdout).toMatch(/^CCRC_TEST_HEAVY_SLOTS +3 {2}\(sized\.env, ok\)$/m);
+    expect(human.stdout).toMatch(/^CCRC_SWEEP_BATCH +7 {2}\(ccrc\.env, ok\)$/m);
+  });
+
   it('reads each source as itself: environment, file, empty and default', () => {
     const home = boxWith('ccrc-sv-src-', 'CCRC_BACKUP_DATA_KEEP=4\nCCRC_VERSIONS_KEEP=\n');
     const d = json(home, { CCRC_BACKUP_KEEP: '5' });
@@ -239,9 +253,9 @@ describe('ccrc settings: a refused row carries the check\'s words and its source
     return r.stdout.split('\n').filter(Boolean).map((l) => l.split(US) as [string, string]);
   };
 
-  it('V4: every key _set_says has words for (the 67) is written refused, with its words and its source, and the sample is nowhere', () => {
+  it('V4: every key _set_says has words for (the 70) is written refused, with its words and its source, and the sample is nowhere', () => {
     const keys = WITH_WORDS();
-    expect(keys).toHaveLength(67);
+    expect(keys, 'effortless install wave 2: the three pane-scope keys: 67 -> 70').toHaveLength(70);
     const sample = (k: string, i: number): string => REFUSED_SAMPLE[k] ?? `zz-refused-${i}`;
     const home = boxWith('ccrc-sv-v4-', keys.map(([k], i) => `${k}=${sample(k, i)}\n`).join(''));
     // The sample is a refused one, in this fixture, for every key: a sample a check accepts fails here, loudly.
@@ -259,7 +273,7 @@ describe('ccrc settings: a refused row carries the check\'s words and its source
     const needles = keys.flatMap(([k], i) => [...sample(k, i).split(/[\t/]/), sample(k, i)]).filter((t) => t.length >= 4);
     if (!MAC) {
       refusedRows(d, keys);
-      expect(d.settings.filter((r) => r.state === 'refused')).toHaveLength(67);
+      expect(d.settings.filter((r) => r.state === 'refused'), 'effortless install wave 2: the three pane-scope keys: 67 -> 70').toHaveLength(70);
       expect(BOX_SETTING_REFUSAL_WORDS.length).toBeGreaterThan(0);
       for (const r of d.settings.filter((x) => x.state === 'refused')) expect(BOX_SETTING_REFUSAL_WORDS, r.key).toContain(r.why);
     } else {
@@ -285,7 +299,7 @@ describe('ccrc settings: a refused row carries the check\'s words and its source
     ['CCRC_GRAPH_MAX_SHRINK_PCT', '150', 'a whole percentage from 0 to 100'],
     ['CCRC_GRAPH_SOURCE_REF', '../x', 'a ref name such as origin/HEAD'],
     ['CCRC_TEST_SLICE_CPU_QUOTA', '4', 'a whole percentage such as 400%'],
-    ['CCRC_SESSION_SLICE_MEMORY_MAX', '90', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G, or a whole percentage from 1% to 100%'],
+    ['CCRC_SESSION_SLICE_MEMORY_MAX', '90', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G and below 8E, or a whole percentage from 1% to 100%'],
     ['CCRC_KEEPALIVE_FRESH', '30m', 'a whole number of seconds from 0 to 9223372036854775807'],
     ['CCRC_USAGE_SWEEP_DAYS', '0', 'a whole number from 1 to 999'],
     ['CCRC_CARRY_COPY_WARN_BYTES', '10G', 'a whole number of bytes from 1 to 18 digits'],
@@ -909,12 +923,12 @@ describe('ccrc settings: the human form keeps its three formats (V8, review F4)'
     const r = settings(home, [], { CCRC_BACKUP_KEEP: 'abc', CCRC_UPDATE_HEALTH_S: '120' });
     expect(r.code, r.stderr).toBe(0);
     const lines = r.stdout.split('\n').filter(Boolean);
-    expect(lines.slice(0, 70).map((l) => l.split(/\s+/)[0])).toEqual([...BOX_SETTINGS_SHOWN]);
+    expect(lines.slice(0, 73).map((l) => l.split(/\s+/)[0])).toEqual([...BOX_SETTINGS_SHOWN]);   // 70 -> 73: effortless install wave 2: the three pane-scope keys
     expect(lines[0]).toBe('CCRC_BACKUP_KEEP               not shown  (environment, refused): a whole number from 0 to 9999');
     expect(lines[3]).toBe('CCRC_UPDATE_HEALTH_S           120  (environment, ok)');
-    expect(lines[70]).toBe('deadline: plain 900000 ms, min 900000 ms, max 900000 ms');
-    expect(lines[71]).toMatch(/^backups: /);
-    expect(lines[72]).toMatch(/^disk: /);
+    expect(lines[73]).toBe('deadline: plain 900000 ms, min 900000 ms, max 900000 ms');
+    expect(lines[74]).toMatch(/^backups: /);
+    expect(lines[75]).toMatch(/^disk: /);
     expect(existsSync(join(home, '.ccrc', 'box-settings.json')), 'the human form writes nothing').toBe(false);
   });
 });
@@ -1048,7 +1062,7 @@ describe('ccrc settings --write: the file', () => {
     if (got !== 'LAST-GOOD') {
       const doc = JSON.parse(got) as { v: number; settings: unknown[] };
       expect(doc.v).toBe(2);
-      expect(doc.settings).toHaveLength(70);
+      expect(doc.settings, 'effortless install wave 2: the three pane-scope keys: 70 -> 73').toHaveLength(73);
     }
   }, 60_000);
 });
@@ -1149,8 +1163,10 @@ describe('ccrc settings: the verb reads by literal calls, and its table of host 
       /_ccrc_knob CCRC_RESCUE_SOLO_JITTER_S 15 file;/, /_ccrc_knob CCRC_LIMIT_WATCHDOG_MIN 5 file;/,
       // D-8124: the admin-merge door's switch.
       /_ccrc_knob CCRC_ADMIN_MERGE auto file;/,
+      // Effortless install wave 2: the pane scope's three, at the defaults ccd-cap-scopes uses.
+      /_ccrc_knob CCRC_PANE_SCOPE_MEMORY_HIGH 8G file;/, /_ccrc_knob CCRC_PANE_SCOPE_MEMORY_MAX 12G file;/, /_ccrc_knob CCRC_PANE_SCOPE_SWAP_MAX 2G file;/,
     ]) expect(reads, String(re)).toMatch(re);
-    expect(reads.match(/_ccrc_knob /g), 'seventeen direct reads (D-8121 added the two browser reads, D-8122 the memory gate\'s four, D-8123 the limit rescue\'s two, D-8124 the admin-merge switch; D-8165 retired the coordinator lift\'s one); the two line readers are the owners\' own').toHaveLength(17);
+    expect(reads.match(/_ccrc_knob /g), 'twenty direct reads (D-8121 added the two browser reads, D-8122 the memory gate\'s four, D-8123 the limit rescue\'s two, D-8124 the admin-merge switch; D-8165 retired the coordinator lift\'s one; effortless install wave 2 the pane scope\'s three); the two line readers are the owners\' own').toHaveLength(20);
   });
 
   // D-8122: the headroom floor's default is CLAUDE_HEADROOM_GATE_BYTES (the server's WAKE_HEADROOM_MIN_GIB_DEFAULT is
@@ -1159,7 +1175,7 @@ describe('ccrc settings: the verb reads by literal calls, and its table of host 
     const gib = CLAUDE_HEADROOM_GATE_BYTES / 2 ** 30;
     expect(Number.isInteger(gib), 'the gate is a whole number of GiB').toBe(true);
     expect(bodyOf('_set_reads')).toContain(`_ccrc_knob CCRC_WAKE_HEADROOM_MIN_GIB ${gib} file;`);
-    const readme = readFileSync(join(path.dirname(CCRC), '..', 'README.md'), 'utf8');
+    const readme = readFileSync(join(path.dirname(CCRC), '..', MANUAL_PATH), 'utf8');
     expect(readme).toContain(`| \`CCRC_WAKE_HEADROOM_MIN_GIB\` | server | Whole GiB, default ${gib} (spec decision 6)`);
     const example = readFileSync(join(path.dirname(CCRC), '..', 'deploy', 'ccrc.env.example'), 'utf8');
     expect(example).toContain(`MemAvailable). Default ${gib},\n# spec decision 6's figure`);

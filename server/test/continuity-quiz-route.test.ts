@@ -199,6 +199,16 @@ describe('POST /api/continuity/quiz-runs (the record door, box token)', () => {
     expect(json(res)).toMatchObject({ ok: false, error: 'bad-request', field: 'report' });
   });
 
+  // run 4809, fix round 1, M1: the report names the mode step 0b started in; one from before it carries none
+  it('start_mode: a settings mode records, no field records, and any other value is refused on that field', async () => {
+    const r = await rig();
+    expect(json(await record(r, bodyOf(r, { start_mode: 'fallback', n_families: 31 })))).toMatchObject({ ok: true, state: 'pending' });
+    expect(json(await record(r, bodyOf(r, { n_families: 32 })))).toMatchObject({ ok: true, state: 'pending' });
+    for (const bad of ['sideways', null, 1]) {
+      expect(json(await record(r, bodyOf(r, { start_mode: bad, n_families: 30 }))), String(bad)).toMatchObject({ ok: false, field: 'start_mode' });
+    }
+  });
+
   it('the pending read carries the run id, when it was recorded, its report sha prefix and the trace (review 2442 F1)', async () => {
     const r = await rig();
     const body = bodyOf(r);

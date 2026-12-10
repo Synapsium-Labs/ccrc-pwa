@@ -18,10 +18,11 @@ import { fileURLToPath } from 'node:url';
 // `single-definition.test.ts` enforces it — import the constant, never re-spell
 // it here (this file's first draft did, and that guard caught it).
 import { ccdSource } from './ccdWsHelpers.js';
+import { MANUAL_PATH } from './manualText.js';
 import { CAPS_REFRESH_MS } from '../src/laneSchedule.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
+const readme = readFileSync(path.join(root, MANUAL_PATH), 'utf8');
 const ccd = ccdSource();
 
 /** The lifecycle list alone. The ordering assertion below is deliberately
