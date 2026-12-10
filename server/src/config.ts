@@ -75,12 +75,13 @@ const REJECTED_QUOTE_MAX = 40;
 const shapeAlters = (s: string): boolean => SHAPE_MASK.maskDeep(s) !== s;
 
 /** The one printer of a rejected value in a boot warning (wave 128, point 3). A value the shape mask
- *  would alter, judged on the whole value and on the cut that would print, is named by its key only (`MASKED_VALUE`).
+ *  would alter, judged on the whole value (no shape has an end, so a match inside the cut is one in the whole), is named
+ *  by its key only (`MASKED_VALUE`).
  *  Any other is quoted by `quotedForLog` (C0, DEL, C1 and direction marks escaped), cut at `max` characters; with
  *  `lengthWhenLong` a value over `max` is described by its length instead (the port: a credential no shape knows would
  *  otherwise print whole). */
 function shownRejected(raw: string, max: number = REJECTED_QUOTE_MAX, lengthWhenLong = false): string {
-  if (shapeAlters(raw) || shapeAlters(raw.slice(0, max))) return MASKED_VALUE;
+  if (shapeAlters(raw)) return MASKED_VALUE;
   if (raw.length <= max) return quotedForLog(raw);
   return lengthWhenLong ? `(a value of ${raw.length} characters, not shown)` : quotedForLog(raw.slice(0, max));
 }

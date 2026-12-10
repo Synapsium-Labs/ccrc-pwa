@@ -417,7 +417,7 @@ describe('loadConfig', () => {
       const cut = said(() => call(`${'9'.repeat(38)}-${shaped}`));
       expect(cut).toContain(`${key}=${MASKED_VALUE} `);
       expect(cut).not.toContain('9'.repeat(38));
-      // Judged on the cut that would print: the token's start is inside the first 40 characters, its end outside.
+      // A token that starts inside the first 40 characters and ends outside them is withheld too.
       const tail = said(() => call(`${'9'.repeat(30)}-${shaped}`));
       expect(tail).toContain(`${key}=${MASKED_VALUE} `);
       const split = splitToken();
