@@ -1,13 +1,14 @@
 # Fast merge: implementation plan
 
-**Plan** · 2026-12-10 · Spec: `docs/superpowers/specs/2026-12-10-fast-merge-design.md` · Status: ruled 2026-12-10 (the pool deferred, auto-revert approved)
+**Plan** · 2026-12-10 · Spec: `docs/superpowers/specs/2026-12-10-fast-merge-design.md` · Status: ruled 2026-12-10 (both tracks built now, auto-revert approved)
 
-**Goal.** On GitHub-hosted runners, cut last-enqueue-to-merge from a median of 36 minutes to about 18 to 22, the mean by
-about 60% and the tail by about 70% (spec §10). The queue runs a scoped check. The full suite runs after the merge, with
-automatic culprit-finding and a revert. Only verified heads are released, and flakes are retried once or quarantined. Then
-measure the runner wait that remains, which is the input to the operator's decision on the self-hosted pool. The pool was
-deferred by the operator on 2026-12-10, and its tasks are under "Deferred: self-hosted pool", out of the landing order.
-The spec has the design, the arithmetic and the risks. This plan has the order, the tests and the one operator step.
+**Goal.** Cut last-enqueue-to-merge from a median of 36 minutes to about 6 to 9, and the tail by about 90% (spec §10), in
+two parallel tracks. **Track A, hosted**, pays off first and on its own: the queue runs a scoped check; the full suite runs
+after the merge, with automatic culprit-finding and a revert; only verified heads are released; flakes are retried once
+or quarantined. That alone gives a median of about 18 to 22 minutes. **Track B, the pool**, builds warm self-hosted
+runners on the fleet box. They take the queue and the bisect behind one variable, `CI_POOL_EVENTS`, which stays `[]`
+until the operator's one session switches it on. The spec has the design, the arithmetic and the risks. This plan has
+the order, the tests and the operator's steps.
 
 **Conventions for every pull request below.**
 - Each one changes `.github/`, so its own pull-request run is the full suite (`infraTrigger`). Dispatch the full run
@@ -22,11 +23,14 @@ The spec has the design, the arithmetic and the risks. This plan has the order, 
 - Nothing here names a host, an address, a login or a private repository. Box-specific values are read on the box at
   install time.
 - **Never** run a destructive `ccd` verb, touch `claude-session@*`, tmux, `~/.cc-sessions` or `~/.cc-limits`, or read a
-  secret file. Nothing in the landing order runs on the fleet box.
+  secret file. The only acts on the fleet box are in the operator session (P2), operator-run, or by the orchestrator
+  with the operator's go-ahead for that act.
+- **The two tracks touch one file together**, `ci.yml`. Whichever of PR 8 (one `plan` job) and P3 (routing) lands
+  second puts the routing expression on the `plan` job too. Rebase; do not wait for the other track.
 
-## Landing order
+## Landing order: two tracks
 
-Everything runs on GitHub-hosted runners. The one operator step is O5, the auto-revert App, before PR 5.
+**Track A, hosted.** It lands in this order whatever track B does. The one operator step is O5, before PR 5.
 
 | # | Pull request | What it changes | Operator | Depends on |
 |---|---|---|---|---|
@@ -39,15 +43,21 @@ Everything runs on GitHub-hosted runners. The one operator step is O5, the auto-
 | 6 | Release only verified heads | `release-main.yml` on `workflow_run`, its gate | no (accepted 2026-12-10) | 3 |
 | 7 | The scoped queue | `decideMode`, `askFast`, `queueScope`, the inherited-failure check, `CCRC_QUEUE_SCOPE`, and the docs (the operator's reversal) | no; lands only past 7.1's replay gate | 3, 4, 5, 6 |
 | 8 | Hosted optimisations | one `plan` job in the queue; `linuxQueue` (90 s) | no | 7 |
-| 9 | Re-measure, and the runner wait that remains | the 60-merge window again; wait split by stage and hour; the input to the pool decision | no | 8 |
+| 9 | Re-measure the hosted track | the 60-merge window; runner wait by stage and hour, before the pool is switched on | no | 8 |
 
-Pull requests 1 and 2 cut ejections and queue time on today's pipeline at once, and need nothing else. Pull request 7
-lands only after verify, culprit, revert and release gating are live, so the full suite is never off the path to a
-release.
+**Track B, the pool**, built at the same time. It needs nothing from track A to merge, because its routing is inert at
+`[]`. Its switch (P2's last step) pays off once PR 7 has landed: before that, a full queue run stays hosted (P3.1's
+`weight` term).
 
-**Deferred, out of the landing order** (operator ruling 2026-12-10; see "Deferred: self-hosted pool" below): P1, the
-pool's code; P2, installing the pool; P3, routing the queue and the bisect to it; P4, the pool-only optimisations (a
-host-local dependency cache and a reference clone). These come back only on the operator's decision after task 9.
+| # | Pull request | What it changes | Operator | Depends on |
+|---|---|---|---|---|
+| P1 | The pool's code | `.github/ci/runner/` (policy, controller, hook, slot, units, image, nftables, installer, doctor), `ci-pool-canary.yml` | no (code only) | none |
+| P3 | Routing behind `CI_POOL_EVENTS` (default `[]`) | the `runs-on` expression on the queue's jobs and the bisect; `select`'s `weight` output | no (inert until set) | P1 (the canary workflow), and PR 4 for the bisect |
+| P2 | **The operator session**: install and switch on | O1 to O4, the canary, the negative test, one full run in containers, O6 | **yes**: one session, presented once P1 and P3 have merged | P1, P3 |
+| P4 | Pool-only optimisations | the host-local dependency cache, a reference clone | no | P2 |
+| P5 | Re-measure with the pool | the 60-merge window again, against task 9 | no | P4, 9 |
+
+P2 is numbered for its place in the design and runs after P3, because it ends by setting the variable P3 reads.
 
 ## Task 0: measurements (no pull request)
 
@@ -55,16 +65,6 @@ host-local dependency cache and a reference clone). These come back only on the 
   `created_at` to `started_at` gap: one `gh api .../actions/runs/<id>/jobs` listing per run, read once into a scratch
   file. Watch the REST budget, which is shared with the fleet. Split it by stage (plan jobs, shards, summaries) and by UTC
   hour. Task 9 compares against it.
-- [ ] **0.1-deferred Box capacity** (pool only; deferred with it). Operator-run, read-only, on the fleet box:
-  ```
-  nproc; free -g | sed -n 2p; cat /proc/pressure/cpu /proc/pressure/memory
-  stat -fc %T /sys/fs/cgroup; systemctl --version | head -1
-  podman --version 2>/dev/null || echo 'no podman'; grep -c . /etc/subuid; sysctl kernel.unprivileged_userns_clone 2>/dev/null
-  uptime
-  ```
-  From these, K = min(12, ⌊0.5 × nproc / 2⌋, ⌊0.35 × RAM GB / 8⌋) (spec §A.6). Record K and the caps in the operator's
-  gitignored reference file, not in the tree. Go or no-go: cgroup v2 (`cgroup2fs`), systemd ≥ 247, and either Podman ≥ 4.4
-  or the operator's consent to install it. If K < 4, re-read spec §10 at K: the median rises by about 1 to 2 minutes.
 - [ ] **0.2 Infrastructure merges.** Over the last 60 merged pull requests, count those whose files hit
   `select-tests.mjs#infraTrigger`, with one `node -e` over `gh pr view --json files`, GraphQL. Those keep a full queue run
   (spec §4.3). Record the share here.
@@ -175,7 +175,7 @@ no-secrets census).
   - `triage` (hosted, plus `actions: read`). Its job `if:` requires the triggering run's event to be `push`, its
     `head_branch` to be `main` and its repository id to be this one. Its step checks `verified --sha` gives `found=false`
     and downloads `verify-report`.
-  - `bisect` (hosted). A matrix over `batchCommits`. Each runs the failed files
+  - `bisect` (hosted until P3 routes it). A matrix over `batchCommits`. Each runs the failed files
     twice with `vitest.select.config.ts` and uploads `answer-<sha>`.
   - `decide` (hosted, read-only). It writes the verdict to the summary and as an artifact.
 
@@ -300,7 +300,7 @@ Files: `.github/workflows/release-main.yml`, `.github/workflows/ci.yml` (the com
   misses go to the operator first. Watch the first ten queue runs: each one's duration, against spec §10's 22 minutes on a
   quiet hour and 36 to 48 on a busy one.
 
-## PR 8: hosted optimisations (spec §10.1's last column)
+## PR 8: hosted optimisations (spec §10.1's "Hosted, with PR 8" column)
 
 - [ ] **8.1 One `plan` job in the queue.** Under `merge_group`, `select`, `deps` (node 22) and `fast-plan` run as one
   job, because one runner pickup and one restore serve all three. The pull request keeps the three jobs. The
@@ -311,46 +311,23 @@ Files: `.github/workflows/release-main.yml`, `.github/workflows/ci.yml` (the com
   Red-first in `ci-shards.test.ts`: a queue plan uses the queue profile.
 - [ ] **8.3 Measure** ten queue runs against spec §10's 18 minutes on a quiet hour.
 
-## Task 9: re-measure, and the runner wait that remains
+## Task 9: re-measure the hosted track
 
 - [ ] Over the 60 merges after PR 8: last-enqueue to merge (median, p90), first-enqueue to merge (median, p90),
   `failed_checks` removals, verify duration, the time `main` stayed red per break, reverts opened and landed, and the
   runner wait by stage and UTC hour against task 0.1's baseline. Record them here beside spec §10's estimates. Record any
   estimate missed by more than 30% as a deviation with its cause.
 
-- [ ] **The input to the pool decision.** Write, in one paragraph for the operator: the median and busy-hour minutes a
-  queue run spent waiting for runners, the minutes the plan stage spent on hosted setup, and what spec Appendix A.10
-  says the pool would save of each. The pool is the operator's decision from there.
+- [ ] **The hosted remainder.** Write, in one paragraph: the median and busy-hour minutes a queue run spent waiting for
+  runners, and the minutes the plan stage spent on hosted setup. These are what P5 compares the pool against (spec
+  §15.10).
 
-## Operator steps (exact commands)
+## Track B: the CI pool
 
-Run these from a shell of your own, never from a session. Replace `<owner>/<repo>` with your values. None of the values
-goes into the repository.
+The design is spec §15. Its deviations: D-TBD-pool-app-key, D-TBD-fork-groups-hosted, D-TBD-pool-workflow-run, and
+D-TBD-verify-on-hosted.
 
-**O5, the auto-revert App, its environment and its variables** (the one operator step; approved 2026-12-10). In the
-organisation's settings, go to Developer settings, then GitHub Apps, then New GitHub App: name `auto-revert` (any free
-name), untick Webhook → Active, "Only on this account", with repository permissions **Contents: Read and write**, **Pull requests: Read and write**, **Issues: Read and write**
-and **Metadata: Read-only**, and no organisation permission. Create it, note the App ID and generate a private key (a `.pem` download). Install it
-on this repository alone. Then:
-```
-gh api -X PUT repos/<owner>/<repo>/environments/auto-revert \
-  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
-gh api -X POST repos/<owner>/<repo>/environments/auto-revert/deployment-branch-policies -f name=main
-gh secret set AUTO_REVERT_APP_KEY --env auto-revert --repo <owner>/<repo> < <path to the auto-revert .pem>
-gh variable set AUTO_REVERT_APP_ID --repo <owner>/<repo> --body <app id>
-gh variable set AUTO_REVERT --repo <owner>/<repo> --body off
-```
-`AUTO_REVERT` becomes `on` at task 5.3. Delete the downloaded `.pem` afterwards, or keep it in your password manager.
-
-## Deferred: self-hosted pool
-
-**Deferred by the operator on 2026-12-10, out of the landing order.** Nothing here is built until the operator decides,
-after task 9, that the remaining runner wait justifies it. The design is spec Appendix A. If it is revived, record two
-deviations first: the App key in place of a registration token (spec §A.3), and fork groups never on the pool (spec
-§A.1). Each would get a `D-TBD-<slug>` and then an issued number at that time. They are not in this plan's ledger now.
-The box-capacity measurement (task 0.1-deferred) comes first.
-
-### P1: the CI pool's code (no routing)
+### P1: the pool's code (no routing)
 
 Files, all new: `.github/ci/runner/Containerfile`, `.github/ci/runner/pool-policy.mjs`, `.github/ci/runner/pool-ctl.mjs`,
 `.github/ci/runner/job-started.sh`, `.github/ci/runner/slot.sh`, `.github/ci/runner/systemd/` (`ccrc-ci.slice`,
@@ -360,7 +337,7 @@ Files, all new: `.github/ci/runner/Containerfile`, `.github/ci/runner/pool-polic
 `ci-pool-hook.test.ts`, `ci-pool-units.test.ts`, `ci-pool-preflight.test.ts`, `ci-pool-canary.test.ts`.
 
 - [ ] **P1.1 `pool-policy.mjs`.** Pure `mayRun({ event, ref, workflowRef, repoId, expectedRepoId, groupPrsFromThisRepo })`
-  returns `{ ok, why }` and encodes spec §A.1's table. The CLI has two arms: `ctl`, which the controller calls with the
+  returns `{ ok, why }` and encodes spec §15.1's table. The CLI has two arms: `ctl`, which the controller calls with the
   API's fields, and `hook`, which reads `GITHUB_*` and `GITHUB_EVENT_PATH`. Red-first, one case each: `pull_request`,
   `pull_request_target`, `push` to another branch, `workflow_dispatch` on a feature ref, a workflow file not on the list,
   another repository id, a merge group with a fork's pull request, and `workflow_run` of a file other than `culprit.yml`.
@@ -410,38 +387,50 @@ Files, all new: `.github/ci/runner/Containerfile`, `.github/ci/runner/pool-polic
   `capsh --print` shows no capabilities; a write outside `/work` and `/tmp` fails. It then runs `node-floor.test.ts` as a
   smoke test. The pin checks it has no other trigger.
 
-### P2: install the pool (operator-run, or by the orchestrator with the operator's go-ahead)
-
-All exact commands are under "Deferred operator steps", O1 to O4. In order: the runner group (O2), the `ci-pool` App and its key
-(O3), the install (O4), then the canary:
-
-- [ ] `gh workflow run ci-pool-canary.yml --ref main`: expect green. If it is red, uninstall (`sudo systemctl disable
-  --now ccrc-ci.slice ccrc-ci-ctl.service 'ccrc-ci-slot@*'`) and fix in a pull request.
-- [ ] **The negative test.** Open a draft pull request from a throwaway branch whose only change is a workflow job with
-  `runs-on: ccrc-ci`. Expect the job to stay queued and the controller's journal to show
-  `refused: event pull_request`. Close the pull request and delete the branch. Then dispatch the same job on that branch
-  (`workflow_dispatch` on a feature ref): it is refused the same way.
-
-### P3: route the queue and the bisect to the pool
+### P3: route the queue and the bisect to the pool, behind `CI_POOL_EVENTS` (default `[]`)
 
 Files: `.github/workflows/ci.yml`, `.github/workflows/culprit.yml`, `.github/ci/select.mjs` (the `weight` output),
 `server/test/ci-runner-pin.test.ts`, `server/test/ci-pool-routing.test.ts` (new).
 
-- [ ] **P3.1 The expression.** Spec §A.8's `runs-on` goes on every job that runs under `merge_group`: `select`, `deps`,
+- [ ] **P3.1 The expression.** Spec §15.8's `runs-on` goes on every job that runs under `merge_group`: `select`, `deps`,
   `fast-plan`, `server-shard`, `server-typecheck`, `server`, `test`, `pwa-shard`, `pwa-static`, `pwa`, `build-pwa`,
   `browser-pwa` and `node-floor`. It also goes on `culprit.yml`'s `bisect`. Jobs without a `select` need leave out the
-  `weight` term. `ledger-guard`, `storybook-a11y`, `macos`, `macos-probe`, `trace-shard`, `map-build`, `times-build`,
+  `weight` term. `select` answers `weight=full` only for a merge-queue group that runs the full suite (infrastructure),
+  so such a group stays hosted; a dispatch the operator routes to the pool (P2's full run) runs there whole. With
+  `CI_POOL_EVENTS` unset, the expression gives `ubuntu-24.04` for every job: red-first, a test evaluates the expression
+  with no variable and expects `ubuntu-24.04` for every event. `ledger-guard`, `storybook-a11y`, `macos`, `macos-probe`, `trace-shard`, `map-build`, `times-build`,
   `full-suite`, the perf legs and every job of the release workflows keep `ubuntu-24.04`.
   `ci-pool-routing.test.ts` checks that every `runs-on:` under `.github/workflows/` is exactly `ubuntu-24.04`, a macOS
   label, or the one expression (or its weight-less form), and that the expression excludes `pull_request` and reads
   `vars.CI_POOL_EVENTS`. It also checks that no job that can run on `pull_request` alone (`ledger-guard`) uses it, and
   that no release workflow uses it. `ci-runner-pin.test.ts`'s count of `ubuntu-24.04` pins counts the expression's
   fallback too. Red-first: a job with a bare `runs-on: ccrc-ci` reds.
-- [ ] **P3.2 One full run in containers, before the switch.** Set `CI_POOL_EVENTS` to `["workflow_dispatch"]` for one
-  dispatch (`gh workflow run ci.yml --ref main -f mode=full`) at a quiet hour. Fix any test that is red only in the
-  container, in its own pull request, before going on. Then set it to `[]`.
-- [ ] **P3.3 The switch (operator).** `gh variable set CI_POOL_EVENTS --body '["merge_group","workflow_run"]'`. Watch the
-  first ten queue runs and the box's CPU pressure. The way back is `gh variable set CI_POOL_EVENTS --body '[]'`.
+- [ ] **P3.2 The docs, in the same pull request.** In `CLAUDE.md`, add one sentence to "What CI runs": a merge-queue
+  run's jobs and the culprit's bisect run on the CI pool on the fleet box when `vars.CI_POOL_EVENTS` names their event
+  (`[]`, the default, keeps everything hosted), and a pull request never reaches it (spec §15.1). In the SAFETY section,
+  add: the `ccrc-ci*` users, units and slice on the fleet box are the CI pool's, installed and stopped by the operator
+  (`install.sh`, `systemctl disable --now …`), never by a session, and no session reads `/etc/ccrc-ci/`. Add the same
+  facts to the manual's two-box topology paragraph in neutral terms.
+
+### P2: the operator session (install, check, switch on)
+
+Presented to the operator once P1 and P3 have merged, as one session with the exact commands under "The operator
+session" below. Before it, the orchestrator opens the negative-test pull request: a draft from a throwaway branch whose
+only change is a workflow job with `runs-on: ccrc-ci`. In the session:
+
+- [ ] **P2.1** O1, measure the box: go or no-go, and K.
+- [ ] **P2.2** O2, the runner group.
+- [ ] **P2.3** O4, the install (`--check`, then `--slots K`). This creates the users O3 needs.
+- [ ] **P2.4** O3, the `ci-pool` App and its key.
+- [ ] **P2.5 The canary.** `ci-pool-canary.yml`, which must come back green. If it is red, stop everything and fix it in
+  a pull request.
+- [ ] **P2.6 The negative test.** The controller's journal shows `refused: event pull_request` for the throwaway pull
+  request's job, which stays queued. The orchestrator closes it and deletes its branch afterwards.
+- [ ] **P2.7 One full run in containers.** `CI_POOL_EVENTS=["workflow_dispatch"]` for one dispatched full run on `main`
+  (about 45 minutes). If it is green, go to P2.8. If not, set `[]` and stop: each test that is red only in the container
+  gets its own pull request, and P2.7 and P2.8 run again later as two commands.
+- [ ] **P2.8** O6, the switch: `CI_POOL_EVENTS=["merge_group","workflow_run"]`. The orchestrator then watches the first
+  ten queue runs and the box's CPU pressure (`ccrc-ci-doctor`), and reports. The way back is `[]`.
 
 ### P4: pool-only optimisations
 
@@ -452,11 +441,52 @@ Files: `.github/workflows/ci.yml`, `.github/workflows/culprit.yml`, `.github/ci/
 - [ ] **P4.2 A reference clone.** `/var/lib/ccrc-ci/git/` is a bare mirror fetched by the controller every 5 minutes and
   mounted read-only. Checkout uses `--reference`.
 
-### Deferred operator steps (O1 to O4, O6)
+### P5: re-measure with the pool
 
-**O1, measure the box (read-only).** Task 0.1's commands, on the fleet box.
+- [ ] Over the 60 merges after P4, take task 9's numbers again with the pool switched on, plus the box's CPU pressure in
+  queue hours against quiet hours. Record them beside spec §10's pool columns. Record any estimate missed by more than
+  30% as a deviation with its cause.
+
+## Operator steps (exact commands)
+
+Run these from a shell of your own, never from a session. Replace `<org>`, `<owner>/<repo>` and `<fleet-box>` with your
+values. None of the values goes into the repository. There are two moments: O5 for track A, and the one operator
+session for track B.
+
+### Track A: O5, before PR 5
+
+**O5, the auto-revert App, its environment and its variables** (the one operator step; approved 2026-12-10). In the
+organisation's settings, go to Developer settings, then GitHub Apps, then New GitHub App: name `auto-revert` (any free
+name), untick Webhook → Active, "Only on this account", with repository permissions **Contents: Read and write**, **Pull requests: Read and write**, **Issues: Read and write**
+and **Metadata: Read-only**, and no organisation permission. Create it, note the App ID and generate a private key (a `.pem` download). Install it
+on this repository alone. Then:
+```
+gh api -X PUT repos/<owner>/<repo>/environments/auto-revert \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST repos/<owner>/<repo>/environments/auto-revert/deployment-branch-policies -f name=main
+gh secret set AUTO_REVERT_APP_KEY --env auto-revert --repo <owner>/<repo> < <path to the auto-revert .pem>
+gh variable set AUTO_REVERT_APP_ID --repo <owner>/<repo> --body <app id>
+gh variable set AUTO_REVERT --repo <owner>/<repo> --body off
+```
+`AUTO_REVERT` becomes `on` at task 5.3. Delete the downloaded `.pem` afterwards, or keep it in your password manager.
+
+### Track B: the operator session (P2), once P1 and P3 have merged
+
+About an hour and a half, most of it waiting on P2.7's run. In order:
+
+**O1, measure the box (read-only).**
+```
+nproc; free -g | sed -n 2p; cat /proc/pressure/cpu /proc/pressure/memory
+stat -fc %T /sys/fs/cgroup; systemctl --version | head -1
+podman --version 2>/dev/null || echo 'no podman'; grep -c . /etc/subuid; sysctl kernel.unprivileged_userns_clone 2>/dev/null
+uptime
+```
+From these, K = min(12, ⌊0.5 × nproc / 2⌋, ⌊0.35 × RAM GB / 8⌋) (spec §15.6). Record K and the caps in the operator's
+gitignored reference file, not in the tree. Go or no-go: cgroup v2 (`cgroup2fs`), systemd ≥ 247, and either Podman ≥ 4.4
+or the operator's consent to install it. If K < 4, re-read spec §10 at K: the median rises by about 1 to 2 minutes.
 
 **O2, the runner group.**
+
 ```
 gh auth refresh -h github.com -s admin:org
 REPO_ID=$(gh api repos/<owner>/<repo> --jq .id)
@@ -465,6 +495,18 @@ gh api -X POST orgs/<org>/actions/runner-groups -f name=ccrc-ci -f visibility=se
 ```
 Keep the printed group id for O3. Check, in the organisation's Actions settings, that fork pull-request workflows still
 "Require approval for all external contributors".
+
+**O4, install the pool.** It comes before O3 because it creates the users that O3's key belongs to.
+
+```
+ssh <fleet-box>
+sudo git clone --filter=blob:none https://github.com/<owner>/<repo> /opt/ccrc-ci-src
+sudo git -C /opt/ccrc-ci-src checkout <the merge sha of P1>
+sudo bash /opt/ccrc-ci-src/.github/ci/runner/install.sh --check        # measures, changes nothing
+sudo bash /opt/ccrc-ci-src/.github/ci/runner/install.sh --slots <K from O1>
+```
+The clone is root's, so no session can change the script between the clone and the run. Stop everything with
+`sudo systemctl disable --now ccrc-ci-ctl.service 'ccrc-ci-slot@*' ccrc-ci.slice`.
 
 **O3, the `ci-pool` App and its key.** In the organisation's settings, go to Developer settings, then GitHub Apps, then
 New GitHub App:
@@ -492,8 +534,26 @@ sudo systemctl restart ccrc-ci-ctl.service
 ```
 Then delete the downloaded `.pem` from your machine, or keep it in your password manager.
 
+**Canary and the negative test.**
+```
+gh workflow run ci-pool-canary.yml --repo <owner>/<repo> --ref main
+gh run watch --repo <owner>/<repo> $(gh run list --repo <owner>/<repo> --workflow ci-pool-canary.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+ssh <fleet-box> 'sudo journalctl -u ccrc-ci-ctl.service --since -30min | grep refused'    # expect: refused: event pull_request
+```
+
+**One full run in containers, then O6, the switch.**
+```
+gh variable set CI_POOL_EVENTS --repo <owner>/<repo> --body '["workflow_dispatch"]'
+gh workflow run ci.yml --repo <owner>/<repo> --ref main -f mode=full
+gh run watch --repo <owner>/<repo> $(gh run list --repo <owner>/<repo> --workflow ci.yml --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
+# green:
+gh variable set CI_POOL_EVENTS --repo <owner>/<repo> --body '["merge_group","workflow_run"]'
+# red, or any time later, the way back:
+gh variable set CI_POOL_EVENTS --repo <owner>/<repo> --body '[]'
+```
+
 **O3-fallback, a registration token instead of an App** (weaker: persistent runners whose credentials sit inside the
-job's container, spec §A.3). For each slot n:
+job's container, spec §15.3). For each slot n:
 ```
 ssh <fleet-box>
 TOKEN=$(gh api -X POST orgs/<org>/actions/runners/registration-token --jq .token)
@@ -504,27 +564,10 @@ unset TOKEN
 ```
 The token is visible in the process list for the seconds `config.sh` runs. It expires within the hour.
 
-**O4, install the pool** (or the orchestrator, with your go-ahead for this act):
-```
-ssh <fleet-box>
-sudo git clone --filter=blob:none https://github.com/<owner>/<repo> /opt/ccrc-ci-src
-sudo git -C /opt/ccrc-ci-src checkout <the merge sha of P1>
-sudo bash /opt/ccrc-ci-src/.github/ci/runner/install.sh --check        # measures, changes nothing
-sudo bash /opt/ccrc-ci-src/.github/ci/runner/install.sh --slots <K from O1>
-```
-The clone is root's, so no session can change the script between the clone and the run. Stop everything with
-`sudo systemctl disable --now ccrc-ci-ctl.service 'ccrc-ci-slot@*' ccrc-ci.slice`.
-
-**O6, the pool's routing variable.** At P3.2 and then P3.3:
-```
-gh variable set CI_POOL_EVENTS --repo <owner>/<repo> --body '["merge_group","workflow_run"]'
-gh variable set CI_POOL_EVENTS --repo <owner>/<repo> --body '[]'     # the way back
-```
-
 ## Deviations found
 
 These numbers are not issued yet. The allocator (`POST /api/ledger/deviations`) mints them, and `dtbd.test.ts` keeps this
-pull request red until each placeholder is replaced. The pool's two decisions are not here: they are deferred with it.
+pull request red until each placeholder is replaced.
 
 - **D-TBD-queue-scoped** (`queue-scoped`): the operator's ruling of 2026-12-10 reverses 2026-10-25's "the queue runs
   every test", and 2026-11-02's browser exception (D-7870) becomes moot. `QUEUE_SKIPPABLE` and `QUEUE_DOCS_ONLY` are
@@ -543,3 +586,15 @@ pull request red until each placeholder is replaced. The pool's two decisions ar
   different because it measures another tree (the queue's base). It excuses only a failure that tree reproduces.
 - **D-TBD-push-verify-mode** (`push-verify-mode`): `decideMode`'s `push → refresh` row, which no trigger reached, becomes
   `push → verify`.
+- **D-TBD-pool-app-key** (`pool-app-key`): the operator asked for the registration token's step. A one-job runner needs a
+  registration for every job, so the pool's secret is a GitHub App key limited to "Self-hosted runners", placed by the
+  operator in the session (O3). The registration token remains as the fallback (O3-fallback).
+- **D-TBD-fork-groups-hosted** (`fork-groups-hosted`): a merge group that holds a fork's pull request is never minted a
+  pool runner, so its jobs wait. The fork's change lands from a branch of this repository. GitHub's Team plan has no
+  documented "Selected workflows" control to rely on instead (spec §15.1).
+- **D-TBD-pool-workflow-run** (`pool-workflow-run`): decision 3 lists `merge_group`, `push`, `schedule` and
+  `workflow_dispatch` for the pool. The culprit's bisect is a `workflow_run` job of `culprit.yml`, which runs `main`'s
+  own definition, and it may use the pool too: it is light and it decides how long `main` stays red (spec §15.1).
+- **D-TBD-verify-on-hosted** (`verify-on-hosted`): decision 3 allows the pool for `push`. The full post-merge suite stays
+  on hosted runners, at about 31 vCPU-hours a run (spec §15.7). Ruled on 2026-12-10 (orchestrator, under the operator's
+  "keep it simple"). `CI_POOL_EVENTS` would move `push` to the pool with one edit.
