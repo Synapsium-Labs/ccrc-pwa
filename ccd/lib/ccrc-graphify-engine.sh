@@ -81,6 +81,8 @@ _ge_job_env() {
 
 # _ge_start <venv> <pin> <marker> <log> <script> <spec>: write the marker, start the job. rc 1 (marker removed) when it cannot
 # start. <spec> is the pip spec, which ccd/ccrc alone spells (its one home, pinned by the vocabularies census).
+# Not `_svc_run_supervised`: a one-shot job, an inherited environment and a quoted values file are each "legitimately
+# different" from that function's restarting, `env -i`, plain-envfile contract (D-9473's amendment, wave 6 plan).
 _ge_start() {
   local venv="$1" pin="$2" marker="$3" log="$4" script="$5" spec="$6" unit pid envf="$HOME/.ccrc/graphify-venv.env"
   unit="ccrc-graphify-engine-$(date -u +%Y%m%dT%H%M%SZ)"
