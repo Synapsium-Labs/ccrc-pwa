@@ -7710,8 +7710,16 @@ _art_numeric() { local l=${1##*.}; [[ $l =~ ^[0-9]+$ || $l =~ ^0[xX][0-9a-fA-F]*
 # would alter in every refusal too.
 _ART_HIDDEN="(a value with a credential's shape, not shown)"
 _art_hidden() { local LC_ALL=C; [[ $1 =~ (^|[^A-Za-z0-9])(sk-|eyJ) || $1 == *[%\\\"[:cntrl:]]* ]]; }
-_art_shown() { if _art_hidden "$1"; then printf '%s' "$_ART_HIDDEN"; else printf '%s' "$1"; fi; }
-_art_q() { local s=$1; _art_hidden "$s" && { printf '%s' "$_ART_HIDDEN"; return 0; }; (( ${#s} > 80 )) && s="${s:0:80}..."; printf '"%s"' "$s"; }
+# The words for a withheld value, true for it (wave 128, point 7): a control character's only when the value has one and holds
+# no `sk-` or `eyJ` anywhere and no `%`, `\` or `"` (an escape before a token hides its start from the test above, and the
+# server's mask still finds it); else the shape's, so an unloaded or failing test keeps the shape's words.
+_art_words() {
+  local LC_ALL=C
+  if [[ $1 == *[[:cntrl:]]* && $1 != *sk-* && $1 != *eyJ* && $1 != *[%\\\"]* ]]; then printf '%s' "(a value with a control character, not shown)"
+  else printf '%s' "$_ART_HIDDEN"; fi
+}
+_art_shown() { if _art_hidden "$1"; then _art_words "$1"; else printf '%s' "$1"; fi; }
+_art_q() { local s=$1; _art_hidden "$s" && { _art_words "$s"; return 0; }; (( ${#s} > 80 )) && s="${s:0:80}..."; printf '"%s"' "$s"; }
 _art_https() {  # isExactHttpsOrigin
   local LC_ALL=C r=${1#https://} h="" l='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'   # LC_ALL: [a-z] is ASCII only
   [[ $1 == https://* ]] || return 1
@@ -8135,7 +8143,8 @@ _exp_console_port() {
 # rewrites that file with no CCRC_PORT line, so the port it names is not the console's after the next write, and
 # ccrc.env is the one file a port line is kept in (review 4202 F4: doctor judges as the arm does, and names that file).
 _exp_art_cport() {
-  local rc=0 m="" p="" l=()
+  # Both remedies that send a line to ccrc.env end in one clause (review 4266 L1-5): that file may name a port already.
+  local rc=0 m="" p="" l=() keep="after checking what CCRC_PORT that file already names (keep one line there)"
   EXP_CPORT="" EXP_CPORT_WHY="" EXP_CPORT_FIX=""
   _box_unit_env CCRC_PORT || rc=$?
   if [ "$rc" -ge 2 ]; then
@@ -8154,12 +8163,12 @@ _exp_art_cport() {
         # subshell, not the file's `local … LC_ALL=C`: only this match changes locale, and the rest keeps the caller's.
         ( LC_ALL=C; [[ ${l[0]-} =~ ^[[:blank:]]*(export[[:blank:]]+)?CCRC_PORT[[:blank:]]*= ]] ) && p=1 ;;
     esac
-    [ -z "$p" ] || EXP_CPORT_FIX="remove the CCRC_PORT line from $CCRC_EXPOSURE_FILE and write it in $BOX_ENV_FILE as KEY=value, digits only"
+    [ -z "$p" ] || EXP_CPORT_FIX="remove the CCRC_PORT line from $CCRC_EXPOSURE_FILE and write it in $BOX_ENV_FILE as KEY=value, digits only, $keep"
     return 1
   fi
   if [ -n "$BUE_SRC" ] && [ "$BUE_SRC" = "$CCRC_EXPOSURE_FILE" ]; then
     EXP_CPORT_WHY="$CCRC_EXPOSURE_FILE names CCRC_PORT, and every ccrc expose write rewrites that file without it, so the console's port after the next write is not that one"
-    EXP_CPORT_FIX="move the CCRC_PORT line to $BOX_ENV_FILE"
+    EXP_CPORT_FIX="move the CCRC_PORT line to $BOX_ENV_FILE, $keep"
     return 1
   fi
   [ "${CCD_OS:-linux}" != darwin ] || m=shell

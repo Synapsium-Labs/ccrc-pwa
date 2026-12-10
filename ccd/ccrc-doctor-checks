@@ -2526,8 +2526,9 @@ _check_cert() {
 # standing premise (`_box_env_value`, and every check's own loaded-guard).
 
 # A host of CCRC_DDNS_DOMAIN as `name` prints it (X5-FU2 item 2): one with a credential's shape is named by its key only, in
-# the artifacts arm's words (`_art_hidden`, `_ART_HIDDEN`, ccrc). Fails closed: a host is shown only on `_art_hidden`'s rc 1.
-_dr_host_shown() { local r=0; _art_hidden "$1" || r=$?; if [ "$r" -eq 1 ]; then printf '%s' "$1"; else printf 'a host of %s %s' "${2:-CCRC_DDNS_DOMAIN}" "${_ART_HIDDEN-}"; fi; }
+# the artifacts arm's words (`_art_hidden`, `_art_words`, ccrc). Fails closed: a host is shown only on `_art_hidden`'s rc 1, and
+# without `_art_words` the shape's words stand.
+_dr_host_shown() { local r=0; _art_hidden "$1" || r=$?; if [ "$r" -eq 1 ]; then printf '%s' "$1"; else printf 'a host of %s %s' "${2:-CCRC_DDNS_DOMAIN}" "$(_art_words "$1" 2>/dev/null || printf '%s' "${_ART_HIDDEN-}")"; fi; }
 # `$1=$2` for a shown value, the printer's phrase alone (it names the key) for a withheld one: every print of a console, artifact
 # or bind host in one run is decided by the one test above, so no run withholds a host in one line and prints it in another.
 _dr_kv_shown() { local r=0; _art_hidden "$2" || r=$?; if [ "$r" -eq 1 ]; then printf '%s=%s' "$1" "$2"; else _dr_host_shown "$2" "$1"; fi; }

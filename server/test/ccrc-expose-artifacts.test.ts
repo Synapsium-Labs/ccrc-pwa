@@ -1014,6 +1014,53 @@ describe('ccrc expose artifacts: a name the answer mask would alter (X5-FU item 
       'https://keyjar.example.invalid'], '_art_hidden')).toEqual([false, false, false, false]);
   });
 
+  // Wave 128, point 7 (review 4266's residuals): every refusal line of `_art_config` withholds a shaped value in the shape's
+  // words, and a value withheld only for a control character is named by that, never by a shape it does not have.
+  /** Each command's stdout, run in one bash with ccd/ccrc sourced; one line per command. */
+  const bashSays = (cmds: string[], args: string[]): string[] => {
+    const home = mkTmp('artsays-');
+    const r = spawnSync(BASH, ['-c', `source "$1"; shift; ${cmds.map((c) => `${c}; printf '\\n'`).join('; ')}`, '_', CCRC_SRC, ...args],
+      { env: { ...fixtureEnv(home), LC_ALL: 'C' }, cwd: home, encoding: 'utf8' });
+    expect(r.stderr, 'bash stderr').toBe('');
+    return r.stdout.split('\n').slice(0, cmds.length);
+  };
+  const SHAPE_WORDS = '(a value with a credential\'s shape, not shown)';
+  const CTRL_WORDS = '(a value with a control character, not shown)';
+
+  it('withheld: each refusal line of the artifacts config names the key and withholds a shaped value in the shape\'s words', () => {
+    const tok = `sk-${randomBytes(12).toString('hex')}`;
+    const con = 'https://ccrc.example.test', host = `https://${tok}.example.test`;
+    const said = bashSays([
+      '_art_config "$2" "$1" https://a.example.org https://b.example.net 7800; printf %s "$ART_DETAIL"',
+      '_art_config "$2" 7788 https://a.example.org https://b.example.net "$1"; printf %s "$ART_DETAIL"',
+      '_art_config "$1" 7788 https://a.example.org https://b.example.net 7800; printf %s "$ART_DETAIL"',
+      '_art_config "$3" 7788 "$3" https://b.example.net 7800; printf %s "$ART_DETAIL"',
+      '_art_config "$3" 7788 https://a.example.org "$3" 7800; printf %s "$ART_DETAIL"',
+      '_art_config "$2" 7788 "$3" "$3" 7800; printf %s "$ART_DETAIL"',
+      '_art_config http://localhost:7788 7788 "http://127.0.0.1:$1" http://127.0.0.1:7801 7800; printf %s "$ART_DETAIL"',
+    ], [tok, con, host]);
+    expect(said).toEqual([
+      `CCRC_PORT=${SHAPE_WORDS} is not a plain port number: write it as digits only (1 to 65535, no leading zero)`,
+      `CCRC_ARTIFACT_PORT=${SHAPE_WORDS} is not a port (digits only, no leading zero, 1 to 65535)`,
+      `CCRC_ORIGIN=${SHAPE_WORDS} is neither a bare https origin nor http://localhost:<port>`,
+      `CCRC_ARTIFACT_ORIGIN=${SHAPE_WORDS} is the console origin`,
+      `CCRC_ARTIFACT_CONTENT_ORIGIN=${SHAPE_WORDS} is the console origin`,
+      `CCRC_ARTIFACT_CONTENT_ORIGIN=${SHAPE_WORDS} is the same origin as CCRC_ARTIFACT_ORIGIN`,
+      `CCRC_ARTIFACT_ORIGIN=${SHAPE_WORDS}: beside a loopback console only http://127.0.0.1:<port> is accepted`,
+    ]);
+    for (const l of said) expect(l).not.toContain(tok.slice(3));
+  });
+
+  it('withheld: a value with a control character and no shape is named by the control character, in the quote and the shown form', () => {
+    const tok = `sk-${randomBytes(12).toString('hex')}`;
+    // Row 5: a token behind a terminal escape (`ESC[0m`, whose `m` hides the shape's start from the bash test, review 4266 A1)
+    // keeps the shape's words, since the server's mask still finds it; row 6: a shape and a control character, the shape's.
+    const said = bashSays(['_art_q "$1"', '_art_shown "$1"', '_art_q "$2"', '_art_shown "$2"', '_art_q "$3"', '_art_shown "$4"', '_art_q "$5"'],
+      ['https://a\u001b[0m.example.test', 'a\tb', `\u001b[0m${tok}`, `${tok}\u0007`, 'https://a.example.test']);
+    expect(said).toEqual([CTRL_WORDS, CTRL_WORDS, CTRL_WORDS, CTRL_WORDS, SHAPE_WORDS, SHAPE_WORDS, '"https://a.example.test"']);
+    for (const l of said) expect(l).not.toContain(tok.slice(3));
+  });
+
   it('expose: a name with sk- inside a word is refused in the server\'s own words, its value quoted', () => {
     const home = box('ccrc-art-mask-word-');
     seedFile(home, byoEnv('https://ccrc.example.test', 'example.test'));
@@ -1209,14 +1256,15 @@ describe('ccrc expose artifacts: the console port (X5-FU item 4)', () => {
     const r = runPiped(home, flags, AS_LINUX);
     expect(r.code, r.stderr).toBe(1);
     expect(r.stderr).toContain('names CCRC_PORT, and every ccrc expose write rewrites that file without it, so the console\'s port after the next '
-      + `write is not that one: move the CCRC_PORT line to ${join(home, '.ccrc', 'ccrc.env')}. Nothing was written.`);
+      + `write is not that one: move the CCRC_PORT line to ${join(home, '.ccrc', 'ccrc.env')}, after checking what CCRC_PORT that file `
+      + 'already names (keep one line there). Nothing was written.');
     expect(bytesAt(exposurePath(home))).toBe(base);
   });
 
   it('expose: an undecided CCRC_PORT line in the exposure file gets the one-step remedy on both platforms (X5-FU2 item 1)', () => {
     // Linux's unit reader and the Mac's shell reader word an undecided line otherwise; both remedies send it to ccrc.env.
     const fix = (home: string): string => `remove the CCRC_PORT line from ${exposurePath(home)} and write it in ${join(home, '.ccrc', 'ccrc.env')} `
-      + 'as KEY=value, digits only. Nothing was written.';
+      + 'as KEY=value, digits only, after checking what CCRC_PORT that file already names (keep one line there). Nothing was written.';
     // The last line's value has a credential's shape: the remedy names the line, never its bytes (the review of item 1).
     const shaped = `sk-${randomBytes(12).toString('hex')}`;
     for (const os of [FORCE_LINUX, FORCE_DARWIN]) {
@@ -1332,6 +1380,8 @@ const PORT_CLASSES: Array<[string, string | null, string, string]> = [
   ['decided, read otherwise (quoted, then a blank)', "CCRC_PORT='9999' \n", '9999', '9999'],
   ['decided, read otherwise (empty, then a blank)', 'CCRC_PORT= \n', '7788', '7788'],
   ['decided on a Mac only (export)', 'export CCRC_PORT=9999\n', '7788', '9999'],
+  // Review 4266 L3-2: a tab after `export` is the shell reader's too, a positive case on the Mac (wave 128, point 7).
+  ['decided on a Mac only (export, then a tab)', 'export\tCCRC_PORT=9999\n', '7788', '9999'],
   // A later export line wins, or empties the port, as the job's shell has it.
   ['decided on a Mac only (a later export line)', 'CCRC_PORT=9999\nexport CCRC_PORT=8888\n', '9999', '8888'],
   ['decided on a Mac only (a later export line, empty)', 'CCRC_PORT=9999\nexport CCRC_PORT=\n', '9999', '7788'],
