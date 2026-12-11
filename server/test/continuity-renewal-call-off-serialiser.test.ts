@@ -16,11 +16,11 @@ import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { Bus } from '../src/bus.js';
 import { KeyedQueue } from '../src/inject/queue.js';
-import { endOverlordGeneration, genExpectOf, type GenRow } from '../src/continuity/continuityStore.js';
+import { endOverlordGeneration, genExpectOf, restampOverlordGeneration, type GenRow } from '../src/continuity/continuityStore.js';
 import { GEN_ACTIVE } from '../src/continuity/generationMachine.js';
 import { generationsPass, type GenReadings, type GenerationsDeps, type PlannedAct, type RegistryFacts } from '../src/continuity/generationsLane.js';
 import { renewalActsOf } from '../src/continuity/renewalWiring.js';
-import { preCallVerdict, renewCallHoldsSerialiser, type PreCallClaims, type PreCallGeneration } from '../src/continuity/renewalPreCall.js';
+import { heldCallAnswer, heldCallFeeds, preCallVerdict, renewCallHoldsSerialiser, type HeldCall, type PreCallClaims, type PreCallGeneration } from '../src/continuity/renewalPreCall.js';
 import { FLEET_ROLE_NAMES } from '../../shared/fleetRoles.js';
 import type { DrainRead } from '../src/continuity/renewalDrain.js';
 import type { CcdResult } from '../src/coord/ports.js';
@@ -60,23 +60,41 @@ interface World {
   readonly serialHeld: () => boolean;
   readonly queue: KeyedQueue;
   readonly queueHeld: () => boolean;
-  /** Every ccd call the wiring made, with whether the serialiser and the session's queue were held when it was made. */
-  readonly calls: { readonly argv: readonly string[]; readonly serial: boolean; readonly queue: boolean }[];
+  /** The locks held now, in the order they were taken (fix round 1, F3). */
+  readonly held: () => readonly ('serial' | 'queue')[];
+  /** Every ccd call the wiring made, with whether the serialiser and the session's queue were held when it was made, and the
+   *  locks held then in the order they were taken. */
+  readonly calls: { readonly argv: readonly string[]; readonly serial: boolean; readonly queue: boolean; readonly held: readonly string[] }[];
+  /** ccd's answers for the calls to come, in order; once used up, a call rolls (`ROLLED`). */
+  readonly answers: CcdResult[];
+  /** The act's log lines (the wiring logs through `console.warn`). */
+  readonly logs: string[];
+  /** Called each time a turn asks the session's queue for its turn, with the count since the hook was set (1 = the first),
+   *  before that turn is queued: a task it queues runs first (fix round 1, F2). */
+  beforeQueueTurn: ((n: number) => void) | null;
   /** Answer the ccd call in flight. */
   answer(r: CcdResult): void;
   gen(): GenRow;
-  /** The renew a hard trigger owes the coordinator, planned as the lane plans it, for the role asked (only the act reads it). */
-  owedRenew(role: 'coordinator' | 'overlord'): PlannedAct[];
+  /** The renew a hard trigger owes the coordinator, planned as the lane plans it; `role` overrides the planned target's role
+   *  (only the act reads it), absent the stored row's role is kept (`targetOf`). */
+  owedRenew(role?: 'coordinator' | 'overlord'): PlannedAct[];
+  /** The renews the next lane pass plans (a retry's), with the stored row's role. */
+  renewsNow(): PlannedAct[];
   /** The planned acts through the real wiring, with this world's serialiser and queue. */
   run(planned: readonly PlannedAct[]): ReturnType<ReturnType<typeof renewalActsOf>['run']>;
   claims(): { try: number; answer: string | null }[];
 }
 
 /** A coordinator at rest and proven, with a run it claims (so the runs doors have a run to answer), its generation stepped to
- *  `active`; the ccd call is held open until `answer`, or answered at once when `held` is false. */
-function world(held = true): World {
+ *  `active`; the ccd call is held open until `answer`, or answered at once when `held` is false. With `designated`, the
+ *  session is the designated Overlord before its first generation is minted, so that generation's own role is `overlord`. */
+function world(held = true, designated = false): World {
   const home = mkTmp('ccrc-renew-off-serial-');
   const s = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
+  if (designated) {
+    s.db.exec(`INSERT INTO overlord_designation (id, sessionId, generation, term, designatedTerm, model, accountPools, actor, updatedAt)
+      VALUES (1, '${COORD}', 'generation-a', 1, 1, 'opus', '{"pools":["pool-a"],"untagged":false}', 'actor', 1)`);
+  }
   s.db.exec("INSERT INTO programs (slug, title, createdAt, state) VALUES ('prog-a', 'P', 1, 'active')");
   s.db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind) VALUES ('prog-a', 1, 2, 'project-a', 'working', ?, 1, 'work')").run(COORD);
   s.setLaneArm(CONTINUITY_LANE, 'live', 1);
@@ -111,18 +129,28 @@ function world(held = true): World {
   const app = Fastify();
   const handle = registerCoordRoutes(app, { ...base, coord: s, mailToken: TOKEN }, new Bus(), undefined,
     { tmux: base.tmux, queue: base.queue, readAsk: async () => null });
-  let serialDepth = 0;
-  const serial = <T>(fn: () => Promise<T>): Promise<T> =>
-    handle.serial(async () => { serialDepth += 1; try { return await fn(); } finally { serialDepth -= 1; } });
+  // The locks held, in the order taken: each wrapper adds its name when its turn begins and takes it out when it ends.
+  const heldNow: ('serial' | 'queue')[] = [];
+  const holding = async <T>(name: 'serial' | 'queue', fn: () => Promise<T>): Promise<T> => {
+    heldNow.push(name);
+    try { return await fn(); } finally { heldNow.splice(heldNow.lastIndexOf(name), 1); }
+  };
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => handle.serial(() => holding('serial', fn));
   const inner = new KeyedQueue();
-  let queueDepth = 0;
-  const queue = { run: <T>(id: string, fn: () => Promise<T>): Promise<T> =>
-    inner.run(id, async () => { queueDepth += 1; try { return await fn(); } finally { queueDepth -= 1; } }) } as unknown as KeyedQueue;
+  let turnsAsked = 0;
+  const queue = { run: <T>(id: string, fn: () => Promise<T>): Promise<T> => {
+    if (w.beforeQueueTurn !== null) w.beforeQueueTurn(++turnsAsked);
+    return inner.run(id, () => holding('queue', fn));
+  } } as unknown as KeyedQueue;
 
-  const calls: { argv: readonly string[]; serial: boolean; queue: boolean }[] = [];
+  const calls: { argv: readonly string[]; serial: boolean; queue: boolean; held: readonly string[] }[] = [];
+  const answers: CcdResult[] = [];
+  const logs: string[] = [];
   let answerCall: ((r: CcdResult) => void) | null = null;
   const runCcd = (argv: readonly string[]): Promise<CcdResult> => {
-    calls.push({ argv: [...argv], serial: serialDepth > 0, queue: queueDepth > 0 });
+    calls.push({ argv: [...argv], serial: heldNow.includes('serial'), queue: heldNow.includes('queue'), held: [...heldNow] });
+    const next = answers.shift();
+    if (next !== undefined) return Promise.resolve(next);
     if (!held) return Promise.resolve(ROLLED);
     return new Promise<CcdResult>((r) => { answerCall = r; });
   };
@@ -130,8 +158,10 @@ function world(held = true): World {
     io: {}, cfg: { registryDir: path.join(home, '.cc-sessions') }, tmux: {}, queue, runCcd,
     fleetState: { ccdVerbs: ['hibernate', 'hibernate-fresh'] }, time: t.ports,
   } as unknown as Parameters<typeof renewalActsOf>[0];
-  return {
-    s, t, app, handle, serial, serialHeld: () => serialDepth > 0, queue, queueHeld: () => queueDepth > 0, calls,
+  const w: World = {
+    s, t, app, handle, serial, serialHeld: () => heldNow.includes('serial'), queue, queueHeld: () => heldNow.includes('queue'),
+    held: () => [...heldNow], calls, answers, logs,
+    beforeQueueTurn: null,
     answer: (r) => { const a = answerCall; answerCall = null; a?.(r); },
     gen: () => liveRows()[0]!,
     owedRenew: (role) => {
@@ -140,17 +170,48 @@ function world(held = true): World {
       t.advance(PERIOD);
       const renews = pass(hardCap).planned.filter((p) => p.act.kind === 'renew');
       expect(renews.map((p) => p.act)).toEqual([{ kind: 'renew', try: 1 }]);
-      return renews.map((p) => ({ target: { ...p.target, role }, act: p.act }));
+      return renews.map((p) => ({ target: role === undefined ? p.target : { ...p.target, role }, act: p.act }));
     },
+    renewsNow: () => pass(hardCap).planned.filter((p) => p.act.kind === 'renew'),
     run: (planned) => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')); });
       const wiring = renewalActsOf(wiringDeps, s as never, [], {} as never, async () => ({ ok: false }), serial, new Set());
       return wiring.run(planned).finally(() => warn.mockRestore());
     },
     claims: () => (s.db.prepare('SELECT try, answer FROM continuity_renew_calls ORDER BY try').all() as { try: number; answer: string | null }[])
       .map((r) => ({ try: Number(r.try), answer: r.answer })),
   };
+  return w;
 }
+
+/** ccd's answer to a renewal whose old conversation came back (exit 7, `unproven`): fed as a failure after the first half, so
+ *  the machine retries at once with the next try. */
+const UNPROVEN: CcdResult = { ok: false, ran: true, exitCode: 7, stdout: '', stderr: 'unproven', killed: false, signal: null };
+
+/** Try 1 made and answered `unproven`, so the generation is `clearing` on try 2 with the first half taken: the planned try 2. */
+async function atTry2(w: World): Promise<PlannedAct[]> {
+  w.answers.push(UNPROVEN);
+  await w.run(w.owedRenew());
+  expect(w.gen()).toMatchObject({ state: 'clearing', attempts: 2, hostEnded: true });
+  w.t.advance(1_000);
+  const renews = w.renewsNow();
+  expect(renews.map((p) => p.act)).toEqual([{ kind: 'renew', try: 2 }]);
+  return renews;
+}
+
+/** A go-live's restamp of the same body, as the designation store runs it: identity becomes `overlord`, nothing else moves. */
+function restampGoLive(w: World): boolean {
+  w.s.db.exec('BEGIN IMMEDIATE');
+  try {
+    const r = restampOverlordGeneration(w.s.db, COORD, 2);
+    w.s.db.exec('COMMIT');
+    return r.changed;
+  } catch (e) { w.s.db.exec('ROLLBACK'); throw e; }
+}
+
+/** The checkpoint rows the act stored, by generation. */
+const checkpoints = (w: World): number[] =>
+  (w.s.db.prepare('SELECT generationId FROM continuity_checkpoints ORDER BY generationId').all() as { generationId: number }[]).map((r) => Number(r.generationId));
 
 /** Retire's writer, as the designation store runs it: inside its own transaction (`endOverlordGeneration` opens none). */
 function retireGeneration(w: World): boolean {
@@ -189,15 +250,17 @@ describe('the renewal\'s call is off the coordination serialiser (wave 360)', ()
     await w.app.close();
   });
 
-  it('the coordinator\'s claim and seal run on the serialiser and the session\'s queue', async () => {
+  it('the coordinator\'s claim and seal run on the serialiser and the session\'s queue, the serialiser taken first', async () => {
+    // Fix round 1, F3: the order every other holder takes them in (the sleep lanes, the deps-shed pass), so no inversion.
     const w = world(false);
-    const at: { what: string; serial: boolean; queue: boolean }[] = [];
+    const at: { what: string; held: readonly string[] }[] = [];
     const claim = w.s.claimRenewCall.bind(w.s);
     const put = w.s.putCheckpoint.bind(w.s);
-    vi.spyOn(w.s, 'claimRenewCall').mockImplementation((k, now) => { at.push({ what: 'claim', serial: w.serialHeld(), queue: w.queueHeld() }); return claim(k, now); });
-    vi.spyOn(w.s, 'putCheckpoint').mockImplementation((cp) => { at.push({ what: 'seal', serial: w.serialHeld(), queue: w.queueHeld() }); return put(cp); });
+    vi.spyOn(w.s, 'claimRenewCall').mockImplementation((k, now) => { at.push({ what: 'claim', held: w.held() }); return claim(k, now); });
+    vi.spyOn(w.s, 'putCheckpoint').mockImplementation((cp) => { at.push({ what: 'seal', held: w.held() }); return put(cp); });
     await w.run(w.owedRenew('coordinator'));
-    expect(at).toEqual([{ what: 'claim', serial: true, queue: true }, { what: 'seal', serial: true, queue: true }]);
+    expect(at).toEqual([{ what: 'claim', held: ['serial', 'queue'] }, { what: 'seal', held: ['serial', 'queue'] }]);
+    expect(w.calls.map((c) => c.held), 'the call: the queue alone').toEqual([['queue']]);
     await w.app.close();
   });
 
@@ -206,6 +269,7 @@ describe('the renewal\'s call is off the coordination serialiser (wave 360)', ()
     const acts = w.run(w.owedRenew('overlord'));
     await settle();
     expect(w.calls.map((c) => ({ verb: c.argv[0], serial: c.serial, queue: c.queue }))).toEqual([{ verb: 'hibernate', serial: true, queue: true }]);
+    expect(w.calls.map((c) => c.held), 'the serialiser taken before the queue (F3)').toEqual([['serial', 'queue']]);
     let settled = false;
     const door = openRunDoor(w).then((r) => { settled = true; return r; });
     await settle();
@@ -216,37 +280,49 @@ describe('the renewal\'s call is off the coordination serialiser (wave 360)', ()
     expect(settled).toBe(true);
     await w.app.close();
   });
+
+  it('control (F9): a designated Overlord\'s generation keeps the serialiser by its stored role, not an overridden target', async () => {
+    const w = world(false, true);
+    const planned = w.owedRenew();
+    expect(planned.map((p) => p.target.role), 'the role the lane read off the stored row (targetOf)').toEqual(['overlord']);
+    expect(await w.run(planned)).toMatchObject({ renewed: 1, failed: 0 });
+    expect(w.calls.map((c) => c.held)).toEqual([['serial', 'queue']]);
+    await w.app.close();
+  });
 });
 
 describe('the pre-call re-read (wave 360, D-7552\'s step for the renewal)', () => {
   it.each(['coordinator', 'overlord'] as const)('a %s generation retired while the act waited for the serialiser is not renewed, and its claim records refused', async (role) => {
     const w = world(false);
     const planned = w.owedRenew(role);
+    const genId = w.gen().id;
     // A door holds the serialiser when the act starts (as Retire does, which ends the body's generation on it).
     let release!: () => void;
     const door = w.handle.serial(async () => { await new Promise<void>((r) => { release = r; }); });
     const acts = w.run(planned);
     await settle();
     expect(retireGeneration(w), 'the door ended the generation').toBe(true);
+    const step = vi.spyOn(w.s, 'stepGeneration');
     release();
     await door;
     const r = await acts;
     expect(w.calls, 'no ccd call for a generation that is gone').toEqual([]);
     expect(r).toMatchObject({ renewed: 0, skipped: 1, failed: 0 });
     expect(w.claims()).toEqual([{ try: 1, answer: 'refused' }]);
+    // F1: a retired generation is never fed; F8: the claim turn re-reads nothing, so its claim and its checkpoint were written
+    // onto the row the door had ended (the seal moved after the wait; before wave 360 it ran before it).
+    expect(step, 'nothing fed to an ended generation').not.toHaveBeenCalled();
+    expect(checkpoints(w), 'the checkpoint stored on the ended row').toEqual([genId]);
     await w.app.close();
   });
 
-  it('a coordinator generation moved by a task queued on its session during the act\'s claim is not renewed', async () => {
-    // No door writes a coordinator's generation today: the task below stands in for a second writer, and pins that what runs on
-    // the session's queue between the claim and the call is seen by the call's own turn.
+  it('a coordinator generation moved by a task queued on its session between the claim\'s turn and the call\'s is not renewed', async () => {
+    // Fix round 1, F2: the task is queued once the claim's turn has ended, just before the call's turn is queued, so only a
+    // re-read inside the call's own turn sees it (a verdict taken before that turn would call). No door writes a coordinator's
+    // generation today: the task stands in for a second writer on the session's queue.
     const w = world(false);
     const planned = w.owedRenew('coordinator');
-    const claim = w.s.claimRenewCall.bind(w.s);
-    vi.spyOn(w.s, 'claimRenewCall').mockImplementation((k, now) => {
-      void w.queue.run(COORD, async () => { retireGeneration(w); });
-      return claim(k, now);
-    });
+    w.beforeQueueTurn = (n) => { if (n === 2) void w.queue.run(COORD, async () => { retireGeneration(w); }); };
     const r = await w.run(planned);
     expect(w.calls).toEqual([]);
     expect(r).toMatchObject({ renewed: 0, skipped: 1 });
@@ -258,13 +334,58 @@ describe('the pre-call re-read (wave 360, D-7552\'s step for the renewal)', () =
     const w = world(false);
     const planned = w.owedRenew('coordinator');
     // Once the try is claimed, the generations read fails: the claim and the seal read no live row, so the read that fails is
-    // the pre-call re-read.
+    // the pre-call re-read (and the feed's re-read after it).
     const live = w.s.liveGenerations.bind(w.s);
     vi.spyOn(w.s, 'liveGenerations').mockImplementation(() => (w.claims().length === 1 ? { ok: false, detail: 'store busy' } : live()));
     const r = await w.run(planned);
     expect(w.calls).toEqual([]);
     expect(r).toMatchObject({ renewed: 0, skipped: 0, failed: 1 });
     expect(w.claims()).toEqual([{ try: 1, answer: 'refused' }]);
+    await w.app.close();
+  });
+
+  it('F1: a one-off unreadable store on try 2 holds the call and the try is retried at once, not degraded', async () => {
+    const w = world(false);
+    const planned = await atTry2(w);
+    // The pre-call re-read of try 2 fails once; the feed's re-read after it reads the row.
+    const live = w.s.liveGenerations.bind(w.s);
+    let blinded = false;
+    vi.spyOn(w.s, 'liveGenerations').mockImplementation(() => {
+      if (w.claims().length === 2 && !blinded) { blinded = true; return { ok: false, detail: 'store busy' }; }
+      return live();
+    });
+    const r = await w.run(planned);
+    expect(w.calls.map((c) => c.argv[0]), 'try 1 only: try 2 was held').toEqual(['hibernate']);
+    expect(r).toMatchObject({ renewed: 0, skipped: 0, failed: 1 });
+    expect(w.claims()).toEqual([{ try: 1, answer: 'unproven' }, { try: 2, answer: 'refused' }]);
+    expect(w.gen(), 'fed as a ccd refusal is: the next try owed now').toMatchObject({ state: 'clearing', attempts: 3, hostEnded: true });
+    expect(w.renewsNow().map((p) => p.act)).toEqual([{ kind: 'renew', try: 3 }]);
+    await w.app.close();
+  });
+
+  it('F1 and F6: a go-live restamp of the same body between the turns holds try 2, and the try is retried at once', async () => {
+    const w = world(false);
+    const planned = await atTry2(w);
+    // Try 2's claim turn is the run's first queue turn, its call turn the second.
+    w.beforeQueueTurn = (n) => { if (n === 2) void w.queue.run(COORD, async () => { expect(restampGoLive(w)).toBe(true); }); };
+    const r = await w.run(planned);
+    expect(w.calls.map((c) => c.argv[0])).toEqual(['hibernate']);
+    expect(r).toMatchObject({ renewed: 0, skipped: 1, failed: 0 });
+    expect(w.claims()).toEqual([{ try: 1, answer: 'unproven' }, { try: 2, answer: 'refused' }]);
+    expect(w.gen()).toMatchObject({ identity: 'overlord', state: 'clearing', attempts: 3, hostEnded: true });
+    await w.app.close();
+  });
+
+  it('F4: a held call whose claim answer cannot be written is counted failed and logged', async () => {
+    const w = world(false);
+    const planned = w.owedRenew('coordinator');
+    w.beforeQueueTurn = (n) => { if (n === 2) void w.queue.run(COORD, async () => { retireGeneration(w); }); };
+    vi.spyOn(w.s, 'answerRenewCall').mockReturnValue({ ok: false });
+    const r = await w.run(planned);
+    expect(w.calls).toEqual([]);
+    expect(r).toMatchObject({ renewed: 0, skipped: 0, failed: 1 });
+    expect(w.claims()).toEqual([{ try: 1, answer: null }]);
+    expect(w.logs.some((l) => l.includes("try 1's claim could not be answered"))).toBe(true);
     await w.app.close();
   });
 
@@ -303,5 +424,16 @@ describe('the call\'s two rules (L1, `renewalPreCall.ts`)', () => {
   ];
   it.each(rows)('%s', (_name, gen, claims, want) => {
     expect(preCallVerdict(T, gen, claims)).toEqual(want);
+  });
+
+  it('a held call is fed when a read failed or the row moved, never when it is gone or the claim is not its own (F1)', () => {
+    const held = (why: HeldCall['why']): HeldCall => ({ go: false, why, detail: 'd' });
+    expect(Object.fromEntries((['unread', 'moved', 'gone', 'claim'] as const).map((why) => [why, heldCallFeeds(held(why))])))
+      .toEqual({ unread: true, moved: true, gone: false, claim: false });
+  });
+
+  it('a held call answers `refused`, its reason saying it was held (F5)', () => {
+    expect(heldCallAnswer({ go: false, why: 'gone', detail: 'the generation is no longer live' }))
+      .toEqual({ kind: 'refused', reason: 'held before the call: the generation is no longer live' });
   });
 });

@@ -25,7 +25,8 @@ export interface CcdSessionHostDeps {
   readonly log?: (line: string) => void;
   /** Runs the renewal's ccd call inside a caller's lock. The server passes none since wave 360: the renewal act calls `renew`
    *  inside the turn it took itself (`renewalActs.ts`'s `RenewTurns`: the session's queue, and the serialiser for the
-   *  Overlord), so a lock here would wait on the queue the act already holds. Absent, the call runs as it is. */
+   *  Overlord), so a lock here would wait on the queue the act already holds. Absent, the call runs as it is. Kept for its own
+   *  test (`continuity-ccd-session-host.test.ts`) and the consolidation census's pin of the call line. */
   readonly around?: <T>(sessionId: string, fn: () => Promise<T>) => Promise<T>;
 }
 

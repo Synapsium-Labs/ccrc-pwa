@@ -61,3 +61,25 @@ export function preCallVerdict(t: PreCallTarget, gen: PreCallGeneration, claims:
   if (mine.answer !== null) return { go: false, why: 'claim', detail: `try ${t.try} was already answered (${mine.answer})` };
   return { go: true };
 }
+
+/** A call the rule held. */
+export type HeldCall = Extract<PreCallVerdict, { go: false }>;
+
+/**
+ * The answer a held call records on its claim and feeds the machine: `renew`'s own `refused` ("nothing was touched", the
+ * word ccd's exit 3 gives), so the claim never reads as a call whose answer was lost, and the try is fed as a refusal is,
+ * `host-failed` before the first half (`renewAnswerEvent`). The word also covers "held before the call, no call made"
+ * (wave 360 fix round 1, F5); the reason says which.
+ */
+export function heldCallAnswer(v: HeldCall): { readonly kind: 'refused'; readonly reason: string } {
+  return { kind: 'refused', reason: `held before the call: ${v.detail}` };
+}
+
+/**
+ * Is a held call's try fed to the machine (wave 360 fix round 1, F1, the coordinator's ruling (a))? A read that could not
+ * be made and a row that moved are: the feed re-reads the generation and feeds only the same live try (`clearing`, the
+ * episode and the try the claim was made on), so a hold costs the try no more than a ccd refusal does, and a generation that
+ * ended or moved to another try is left alone there. A generation gone from the live rows (retired, ended) is never fed, and
+ * neither is a claim that is not this try's unanswered one: that try's answer is not this act's to give.
+ */
+export const heldCallFeeds = (v: HeldCall): boolean => v.why === 'unread' || v.why === 'moved';

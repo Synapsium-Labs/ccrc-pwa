@@ -3264,7 +3264,9 @@ export const MIGRATIONS: readonly string[] = [
   // array), and the handover note's JSON or NULL (a hard trigger carries none). The card reads the row of the generation
   // that ended last. `continuity_renew_calls` holds one row per `SessionHost.renew` call the lane makes for a try of one
   // renewal (an episode: a generation that went back to active may renew again), inserted BEFORE the call (a crash then
-  // never repeats a try) and given its answer word after. `continuity_soft_renewals` holds one row per soft due the lane fed,
+  // never repeats a try) and given its answer word after (since Overlord wave 360, `refused` also answers a try the act held
+  // before the call, its pre-call re-read, and made no call for: `renewalPreCall.ts#heldCallAnswer`; a comment only, the
+  // SQL below is unchanged). `continuity_soft_renewals` holds one row per soft due the lane fed,
   // the soft budget's count across generations.
   //
   // NEW TABLES, nothing on an existing table: an older build opening a file at `user_version 78` takes rule 3 (it warns,
