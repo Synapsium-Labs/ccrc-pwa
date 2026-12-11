@@ -249,7 +249,7 @@ describe('a hung renew delays every deadline judged after it (wave 359, today\'s
     await runTo(w, base, RENEWAL_LANE_PERIOD_MS + HUNG_CALL_MS + 4 * TICK_MS);
     const mine = w.steps.filter((x) => x.id === a.id && x.at > base + RENEWAL_LANE_PERIOD_MS);
     // The call ends 215 s past the deadline and the act feeds its answer at the 336 s tick, 216 s past it (the act's compare-and-set reads state, episode and try, and no
-    // deadline): `unreachable` is a failure after the first half, so clearing again with try 2 owed. The pass at the next tick
+    // deadline): `unreachable` is a failure after the first half, so clearing again with try 2 owed. The pass at the same tick
     // then judges the deadline: the half stands (no process reading here), so it degrades rather than going back.
     expect(mine.map((x) => [x.from, x.to, x.at - base])).toEqual([
       ['clearing', 'clearing', RENEWAL_LANE_PERIOD_MS + HUNG_CALL_MS + 1_000],
