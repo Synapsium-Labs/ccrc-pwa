@@ -629,8 +629,12 @@ your diff must substitute consistently.
 git tag v0.0.1 && git push origin v0.0.1
 ```
 
-Watch the `release` workflow run. When it is green, the tag's GitHub Release holds exactly two
-assets: `ccrc-v0.0.1.tar.gz` and `SHA256SUMS`. The workflow is thin by design — `deploy/
+Watch the `release` workflow run. When it is green, the tag's GitHub Release holds eleven
+assets: the platform-free tarball `ccrc-v0.0.1.tar.gz`, `SHA256SUMS`, `install.sh`, the three
+platform bundles (`ccrc-v0.0.1-darwin-arm64.tar.gz`, `ccrc-v0.0.1-linux-amd64.tar.gz` and
+`ccrc-v0.0.1-linux-arm64.tar.gz`) and five `.sigstore.json` provenance bundles, one named for the
+tarball, each platform bundle and `install.sh`. `SHA256SUMS` has five lines: the tarball's, the
+three platform bundles' in that order, then `install.sh`'s. The workflow is thin by design — `deploy/
 build-release.sh` owns the whole build (it runs locally too), refuses a dirty tree and refuses an
 untagged HEAD — so a red run here prints the script's own refusal, not YAML archaeology.
 
@@ -642,12 +646,18 @@ bash install.sh --release v0.0.1
 ```
 
 (The clone is only a way of having `install.sh`; release mode never builds on the box — the
-prebuilt dists ship in the tarball, checked against their `SHA256SUMS` line before a single file
-is extracted.) The script surveys the box, prints its plan and asks once (add `--yes` to skip the
-question). Expect two `install.sh: fetching …` lines, then, in this order:
+prebuilt dists ship in the release asset the script picks, checked against its `SHA256SUMS` line
+before a single file is extracted.) The script surveys the box, prints its plan and asks once (add
+`--yes` to skip the question). A fresh VM prints three `install.sh: fetching …` lines: the
+release's `SHA256SUMS`, the asset the script picks from it, and, after the verify line, Claude
+Code's installer (the private Node's download prints no `fetching` line of its own). The picker
+takes the bundle built for this machine's platform, so on an x86-64 Linux VM these three lines
+print in this order (the `asset:` line falls between the first two `fetching` lines; an Arm VM
+names `ccrc-v0.0.1-linux-arm64.tar.gz` instead):
 
 ```
-install.sh: verified ccrc-v0.0.1.tar.gz against its SHA256SUMS line
+install.sh: asset: ccrc-v0.0.1-linux-amd64.tar.gz (the linux-amd64 bundle; this box runs the private Node)
+install.sh: verified ccrc-v0.0.1-linux-amd64.tar.gz against its SHA256SUMS line
 install.sh: handing off to the staged 'ccrc install'
 ```
 

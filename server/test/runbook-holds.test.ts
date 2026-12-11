@@ -40,6 +40,8 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ccrcContainedEnv } from './ccrcContainment.js';
 import { assertNoRealTool } from './containedTools.js';
+import { mkTmp } from './tmpHelpers.js';
+import { ccdFunctionDefinition } from '../../shared/hook-helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CCRC = join(root, 'ccd/ccrc');
@@ -49,6 +51,9 @@ const runbook = readFileSync(runbookPath, 'utf8');
 const ccrcSrc = readFileSync(CCRC, 'utf8');
 const doctorChecksSrc = readFileSync(DOCTOR_CHECKS, 'utf8');
 const installShSrc = readFileSync(join(root, 'install.sh'), 'utf8');
+const releaseArtifactSrc = readFileSync(join(root, 'deploy/release-artifact.sh'), 'utf8');
+const releaseWorkflowSrc = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+const privateNodeSrc = readFileSync(join(root, 'ccd/lib/private-node.sh'), 'utf8');
 
 /** Step 2's own subsection — from its heading to the next `### ` heading —
  *  so a fence search below cannot wander into Step 5's or Step 7's blocks. */
@@ -418,7 +423,56 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
     expect(s).toContain('v0.0.2');
   });
 
-  it("install.sh --release's handoff line is derived from install.sh's own template", () => {
+  /** One of step 12's `#### 12x.` sub-sections, whitespace folded to single spaces so a sentence the runbook wraps
+   *  across lines still reads as one. */
+  const step12Sub = (from: string, to: string): string => {
+    const s = step12Section();
+    const a = s.indexOf(from);
+    const b = s.indexOf(to, a);
+    expect(a, `${from} not found in step 12`).toBeGreaterThan(-1);
+    expect(b, `${to} not found after ${from}`).toBeGreaterThan(a);
+    return s.slice(a, b).replace(/\s+/g, ' ');
+  };
+
+  const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven',
+    'twelve', 'thirteen'];
+
+  /** The release's platform bundles, in the order `deploy/release-artifact.sh` composes them into SHA256SUMS. */
+  const releasePlatforms = (): string[] => {
+    const m = /^PLATFORMS=\(([^)\n]*)\)/m.exec(releaseArtifactSrc);
+    expect(m, 'release-artifact.sh names no PLATFORMS').not.toBeNull();
+    return m![1]!.trim().split(/\s+/);
+  };
+
+  const TAG = 'v0.0.1';
+
+  /** install.sh's own `_inst_pick_asset`, its text cut out of the script and run under bash for `BS_OS=linux` and the
+   *  given `BS_ARCH`, over a SHA256SUMS shaped like the release's (the tarball, each platform bundle, install.sh; one
+   *  distinct 64-hex digest a line). Returns the asset it picked (`ASSET_NAME`) and the line it printed. */
+  const pickAsset = (bsArch: string): { name: string; said: string } => {
+    const def = ccdFunctionDefinition(installShSrc, '_inst_pick_asset');
+    expect(def, 'install.sh has no _inst_pick_asset').not.toBeNull();
+    const work = mkTmp('runbook-holds-pick-');
+    const files = [`ccrc-${TAG}.tar.gz`, ...releasePlatforms().map((p) => `ccrc-${TAG}-${p}.tar.gz`), 'install.sh'];
+    const digestOf = (i: number): string => '0123456789abcdef'[i]!.repeat(64);
+    writeFileSync(join(work, 'SHA256SUMS'), files.map((f, i) => `${digestOf(i)}  ${f}\n`).join(''));
+    writeFileSync(join(work, 'picker.sh'), `${def!}\n`);
+    writeFileSync(join(work, 'driver.sh'), [
+      '. "$1"', '_inst_pick_asset "$2" "$3" "$4" "$5"', "printf 'NAME=%s\\n' \"$ASSET_NAME\"", '',
+    ].join('\n'));
+    const r = spawnSync('bash', ['--noprofile', '--norc', join(work, 'driver.sh'), join(work, 'picker.sh'),
+      join(work, 'SHA256SUMS'), TAG, files[0]!, digestOf(0)],
+    { env: { HOME: work, PATH: process.env['PATH'] ?? '', BS_OS: 'linux', BS_ARCH: bsArch }, encoding: 'utf8' });
+    expect(r.status, `the picker failed: ${r.stderr}`).toBe(0);
+    const out = r.stdout.split('\n');
+    const name = out.find((l) => l.startsWith('NAME='));
+    const said = out.find((l) => l.startsWith('install.sh: asset: '));
+    expect(name, `the picker set no ASSET_NAME: ${r.stdout}`).toBeDefined();
+    expect(said, `the picker printed no asset line: ${r.stdout}`).toBeDefined();
+    return { name: name!.slice('NAME='.length), said: said! };
+  };
+
+  it("install.sh --release's asset, verify and hand-off lines are derived from install.sh's own picker and templates", () => {
     // The two templates, verbatim from install.sh — if the wording in either changes,
     // this red says the runbook's quoted transcript is now stale. They are no longer one line: the verify line
     // prints after the extract and the hand-off line after the private Node, Claude Code and the profile line.
@@ -427,11 +481,73 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
     expect(installShSrc).toContain(verified);
     expect(installShSrc).toContain(handoff);
     expect(installShSrc.indexOf(verified), 'the verify line comes first').toBeLessThan(installShSrc.indexOf(handoff));
-    // The worked example installs v0.0.1, so $TARNAME = ccrc-v0.0.1.tar.gz.
+    // $TARNAME in the verify line is the PICKED asset, not line 1 of SHA256SUMS: the picker's name is assigned to it
+    // before the line prints.
+    const adopt = 'TARNAME="$ASSET_NAME"';
+    expect(installShSrc, 'the picked asset is no longer what TARNAME holds').toContain(adopt);
+    expect(installShSrc.indexOf(adopt)).toBeLessThan(installShSrc.indexOf(verified));
+    // The picker itself, run: an x86-64 Linux box takes the linux-amd64 bundle, and says so in one line. The worked
+    // example installs v0.0.1, so the names below come out of the picker, not out of this file.
+    const amd = pickAsset('amd64');
+    expect(amd.said, 'the fixture must reach the bundle arm, not the fallback').toContain('the linux-amd64 bundle');
+    expect(amd.name, 'the picker took line 1 (the platform-free tarball)').not.toBe(`ccrc-${TAG}.tar.gz`);
     const s = step12Section();
-    expect(s).toContain('install.sh: verified ccrc-v0.0.1.tar.gz against its SHA256SUMS line');
-    expect(s).toContain("install.sh: handing off to the staged 'ccrc install'");
-    expect(s.indexOf('install.sh: verified ccrc-v0.0.1.tar.gz')).toBeLessThan(s.indexOf("install.sh: handing off to the staged 'ccrc install'"));
+    const assetLine = amd.said;
+    const verifiedLine = `install.sh: verified ${amd.name} against its SHA256SUMS line`;
+    const handoffLine = "install.sh: handing off to the staged 'ccrc install'";
+    expect(s).toContain(assetLine);
+    expect(s).toContain(verifiedLine);
+    expect(s).toContain(handoffLine);
+    expect(s.indexOf(assetLine), 'the asset line comes first').toBeLessThan(s.indexOf(verifiedLine));
+    expect(s.indexOf(verifiedLine), 'the verify line comes before the hand-off').toBeLessThan(s.indexOf(handoffLine));
+    // The one clause for an Arm VM names its own bundle, as the picker does for BS_ARCH=arm64.
+    expect(s).toContain(pickAsset('arm64').name);
+  });
+
+  it('step 12b counts the install.sh: fetching lines a fresh Linux VM prints, in the order the script prints them', () => {
+    // Every `echo "install.sh: fetching …"` in install.sh, less Homebrew's (macOS only): the SHA256SUMS, the asset and
+    // Claude Code's installer. The private Node's download is the staged library's `curl -fsSL` and says nothing of its own.
+    const fetching = installShSrc.match(/^\s*echo "install\.sh: fetching [^\n]*$/gm) ?? [];
+    const linux = fetching.filter((l) => !l.includes("Homebrew's installer"));
+    expect(fetching.length, 'Homebrew\'s fetching line is gone or a new one was added; recount').toBe(linux.length + 1);
+    expect(privateNodeSrc).not.toContain('install.sh: fetching');
+    const sub = step12Sub('#### 12b.', '#### 12c.');
+    expect(sub).toContain(`A fresh VM prints ${NUMBER_WORDS[linux.length]} \`install.sh: fetching …\` lines`);
+    // The order the runbook gives: SHA256SUMS fetched, the asset picked, the asset fetched, verified, Claude Code's
+    // installer fetched, the hand-off.
+    const at = (needle: string): number => {
+      const i = installShSrc.indexOf(needle);
+      expect(i, `install.sh no longer holds: ${needle}`).toBeGreaterThan(-1);
+      return i;
+    };
+    const order = [
+      at('echo "install.sh: fetching $URL_SAFE/SHA256SUMS …"'),
+      at('_inst_pick_asset "$STAGING/SHA256SUMS"'),
+      at('echo "install.sh: fetching $URL_SAFE/$TARNAME …"'),
+      at('echo "install.sh: verified $TARNAME against its SHA256SUMS line"'),
+      at(`echo "install.sh: fetching Claude Code's installer $(_inst_redact "$CLAUDE_URL") …"`),
+      at('echo "install.sh: handing off to the staged \'ccrc install\'"'),
+    ];
+    expect(order, 'install.sh prints these in another order').toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("step 12a names the assets and the SHA256SUMS lines release.yml publishes, counted off the release's own platform list", () => {
+    // The platforms release.yml builds bundles for are the ones release-artifact.sh composes into SHA256SUMS.
+    const platforms = releasePlatforms();
+    const matrix = [...releaseWorkflowSrc.matchAll(/^\s*- platform: (\S+)\s*$/gm)].map((m) => m[1]!);
+    expect([...matrix].sort(), 'release.yml builds bundles for other platforms than release-artifact.sh composes')
+      .toEqual([...platforms].sort());
+    // SHA256SUMS: the tarball, each bundle, install.sh. Assets: those, SHA256SUMS itself, and one .sigstore.json for
+    // the tarball, each bundle and install.sh.
+    const lines = platforms.length + 2;
+    const assets = lines + 1 + lines;
+    const a = step12Sub('#### 12a.', '#### 12b.');
+    expect(a).toContain(`holds ${NUMBER_WORDS[assets]} assets`);
+    expect(a).toContain(`\`SHA256SUMS\` has ${NUMBER_WORDS[lines]} lines`);
+    expect(a).toContain(`${NUMBER_WORDS[lines]} \`.sigstore.json\` provenance bundles`);
+    for (const f of [`ccrc-${TAG}.tar.gz`, ...platforms.map((p) => `ccrc-${TAG}-${p}.tar.gz`), 'SHA256SUMS', 'install.sh']) {
+      expect(a, `step 12a does not name ${f}`).toContain(f);
+    }
   });
 
   it("`ccrc version`'s tag line is quoted for both tags, off the one echo that prints it", () => {
