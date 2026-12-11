@@ -17,9 +17,11 @@
 #     never asks for a password, and a terminal is asked once. On macOS
 #     `brew install` runs after the grant has ended, as the person (D-9470).
 #     With no grant it goes on with everything that needs none and prints the
-#     administrator's commands; when packages or Homebrew are missing it then
-#     exits 5 before `ccrc install`, and when only linger is missing it goes
-#     on, prints the linger command and can exit 0. On a Mac with Homebrew and
+#     administrator's commands; on Linux with packages missing, or on a Mac
+#     without Homebrew, it then exits 5 before `ccrc install`. On Linux with
+#     only linger missing it goes on, prints the linger command and can exit 0.
+#     On a Mac with Homebrew no grant is asked, and a missing package is
+#     installed as the person (in mode `root` it exits 5). On a Mac with Homebrew and
 #     no Command Line Tools it exits
 #     5 right after consent, before anything is fetched, printing
 #     `xcode-select --install`. The rest: Homebrew's environment and bash on
@@ -45,7 +47,8 @@
 # in this run and no floor write died (a release from before the exit 3 ends a
 # completed install under a failing doctor with 1).
 # CHECKOUT mode touches nothing outside the checkout but what the verb
-# installs. RELEASE mode writes more itself: ~/.ccrc/node (the private Node),
+# installs; a re-run repeats `npm ci` and the builds, and the verb converges.
+# RELEASE mode writes more itself: ~/.ccrc/node (the private Node),
 # the profile line and ~/projects, and it runs the package manager and Claude
 # Code's installer; the staged verb does the rest. Re-running is safe: the
 # private Node and Claude Code are reused when already placed, SHA256SUMS and
@@ -850,9 +853,10 @@ _bs_brew_install() {
 # that one, and ~/.profile never when one exists), else an existing ~/.profile (a new ~/.bash_profile would shadow it),
 # else ~/.bash_profile on macOS and ~/.profile on Linux; any other shell ~/.profile. A login shell other than bash, zsh,
 # sh, dash or ksh (fish, say) may not read ~/.profile: PROFILE_UNREAD names it, and the plan and the run say so. The
-# marker line is looked for first. Only when it is present are the block's lines matched as whole lines, so a re-run adds
-# only the lines missing under that marker. A profile that holds one of the lines WITHOUT the marker (the PATH line a
-# person wrote by hand, say) gets the marker and both lines appended, so that line then stands twice; it is harmless.
+# marker line is looked for first. Only when it is present are the lines it wants matched as whole lines, anywhere in the
+# file, so a re-run adds only the wanted lines the file lacks. The lines it wants are the PATH line, and on a Mac with
+# Homebrew the `shellenv` line before it. A profile that holds one of them WITHOUT the marker (the PATH line a person
+# wrote by hand, say) gets the marker and every line it wants appended, so that line then stands twice; it is harmless.
 # Compared with a `read` loop: a bare box may have no grep.
 _bs_profile_file() {
   local base="${SHELL:-}" f="" rest

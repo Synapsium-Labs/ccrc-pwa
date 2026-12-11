@@ -40,9 +40,10 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
    `~/.bash_profile`, `~/.bash_login` and `~/.profile`, else `~/.bash_profile` on macOS and `~/.profile` on Linux; other
    shells get `~/.profile`, and a shell other than bash, zsh, sh, dash or ksh (fish, say) is told it may not read that file
    and should add `~/.local/bin` to its own PATH. The marker is looked for first, and only when it is present are the
-   lines matched, so a re-run appends only what is missing under it; a profile that holds the PATH line without the
-   marker gets the marker and both lines appended, and that line then stands twice (harmless). An unwritable profile prints the file and
-   the lines to add, and the run goes on. `~/projects` is made when absent.
+   wanted lines matched, anywhere in the file, so a re-run appends only the wanted lines the file lacks (the PATH line,
+   and on a Mac with Homebrew the `shellenv` line before it); a profile that holds the PATH line without the marker gets
+   the marker and every wanted line appended, and that line then stands twice (harmless). An unwritable profile prints
+   the file and the lines to add, and the run goes on. `~/projects` is made when absent.
 8. **The no-sudo stop** (exit 5) comes after all that, so the private Node and Claude Code are in place when an
    administrator is needed (the bundle is fetched again on the re-run, D-9568); it prints the package command and the
    linger command. When Homebrew is not on PATH, the macOS stop prints Homebrew's `shellenv` line between its installer
