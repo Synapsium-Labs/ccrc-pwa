@@ -204,7 +204,10 @@ done`);
     // line tells the derivation from a second spelling.
     const defs = ccdSource().split('\n').filter((l) => l.startsWith('_ws_tmproot_id_ok() {'));
     expect(defs).toHaveLength(1);
-    expect(defs[0]).toContain('_ws_tmproot_id_ok() { _reg_id_ok "${1-}" && [[ "${1-}" != .* ]]; }');
+    // Incarnation roots (temp-root cleanup §5, D-9545): the id part before `+` goes through `_reg_id_ok`, and only the
+    // dot rule and the 4-character inc are spelled here, never a dash.
+    expect(defs[0]).toContain('_reg_id_ok "${n%+*}"');
+    expect(defs[0]).not.toMatch(/!= \[?[.]?-|"-\*"|!= -/);
   });
 
   it('the collect audit dies "bad session id" for -x-y before anything is read, with no .reap-* lock', () => {
