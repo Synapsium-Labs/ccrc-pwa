@@ -3,7 +3,7 @@
 // and writes nothing; read, write and remove round-trip; and the injectable instance (`memoryStorage`, the one
 // `test/setup.ts` installs when the page's storage is unusable) is a working store.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { memoryStorage, pageStorage, readKey, removeKey, rewritingWrites, UNREADABLE, writeKey, type PortWrite, type StoragePort, type StoredRead } from '../src/lib/storage';
+import { memoryStorage, pageStorage, readKey, removeKey, rewritingWrites, UNREADABLE, writeKey, writesWhile, type PortWrite, type StoragePort, type StoredRead } from '../src/lib/storage';
 
 const throwing: StoragePort = {
   getItem: () => { throw new Error('blocked'); },
@@ -160,5 +160,31 @@ describe('rewritingWrites', () => {
     reads.throwing = false;
     port.setItem('key-a', 'w');
     expect(seen[2]).toEqual([{ kind: 'set', value: 'w' }, { kind: 'absent' }]);
+  });
+});
+
+// Wave 126 (point 8): the reader mount hands the library a port that writes only while its frame is on the page, so a frame the
+// drawer has already taken away cannot remove the reading position with the save it makes as it goes.
+describe('writesWhile', () => {
+  it('writes and removes while open, drops both once closed, and reads and enumerates either way', () => {
+    const mem = memoryStorage();
+    mem.setItem('key-a', 'a0');
+    const gate = { open: true };
+    const port = writesWhile(mem, () => gate.open);
+    port.setItem('key-b', 'b0');
+    expect(mem.getItem('key-b')).toBe('b0');
+    port.removeItem('key-b');
+    expect(mem.getItem('key-b'), 'a removal while open removes').toBeNull();
+    gate.open = false;
+    port.setItem('key-a', 'a1');
+    expect(mem.getItem('key-a'), 'a write once closed is dropped').toBe('a0');
+    port.removeItem('key-a');
+    expect(mem.getItem('key-a'), 'a removal once closed is dropped').toBe('a0');
+    expect(port.getItem('key-a'), 'a read once closed still reads').toBe('a0');
+    expect(port.length).toBe(1);
+    expect(port.key(0)).toBe('key-a');
+    gate.open = true;
+    port.setItem('key-a', 'a2');
+    expect(mem.getItem('key-a'), 'the gate is asked at each write').toBe('a2');
   });
 });

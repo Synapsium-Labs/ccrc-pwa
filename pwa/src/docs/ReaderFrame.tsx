@@ -309,11 +309,22 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
   useEffect(() => {
     if (overGate) return undefined;
     const ac = new AbortController();
+    /** The reader's last place, for a frame that reports ready and then fails (wave 126): what the frame's `ready` spent (the
+     *  opening's fragment, or the anchor a same-page link reopened it at), then each place the reader chose after it (a pushed
+     *  jump, a Back or Forward; `null` for the top, or for a place no link can name). The fallback hands it back to the visit, so
+     *  the plain view opens where the reader last was, as it does for a fallback before ready (review 5663 F2). */
+    let keptPlace: string | null = null;
     // The visit's places (D-8763): started before the frame mounts, for the doc this body shows, and ended with the body.
     const places = live.current.docsHost.openVisit({
       doc: live.current.docsHost.here(), scope: p.bodyKey,
-      // The places the reader chose (a pushed jump, the Back or Forward to one) are the screen's explicit place for this doc.
-      onExplicit: (fragment) => live.current.explicit?.(fragment, live.current.docsHost.here()),
+      // The places the reader chose (a pushed jump, the Back or Forward to one) are the screen's explicit place for this doc, and the
+      // place a fallback after ready hands back.
+      onExplicit: (fragment) => {
+        keptPlace = fragment;
+        live.current.explicit?.(fragment, live.current.docsHost.here());
+      },
+      // The place the frame opens at, the visit's first explicit place: a Back onto the doc's own entry reports it (wave 126).
+      opening: live.current.props.pendingFragment,
     });
     let mount: ReaderMount | null = null;
     let landed = false;
@@ -431,6 +442,9 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
       // The rich view is gone: reader mode, if it is on, ends and gives its place back (X6.24).
       live.current.readerMode?.setFallback();
       dispatch({ e: 'fallback', reason });
+      // The reader's last place goes back to the visit, unless the visit holds a newer anchor: a same-page link's, for a frame
+      // that has not reported ready (review 5663 F1). The plain view then opens at that anchor, as it did before wave 126.
+      if (keptPlace !== null && reopened === null) live.current.link.onFragment(keptPlace, live.current.docsHost.here());
     };
     /** G4 and G5: the plain view, decided before any mount. */
     const goPlain = (why: string, budgetMs?: number): void => {
@@ -856,9 +870,11 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
           // resolved included, keeps it for the plain view's scroll.
           if (!spent && handedFragment !== null) {
             spent = true;
+            keptPlace = handedFragment;
             live.current.props.onFragmentConsumed();
           } else if (reopened !== null) {
             // The frame opened at a same-page link's anchor is up: the visit no longer holds the anchor for the plain view.
+            keptPlace = reopened;
             reopened = null;
             live.current.props.onFragmentConsumed();
           }
