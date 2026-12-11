@@ -706,10 +706,13 @@ _bs_packages() {
       if [ -n "$BS_MISSING_PKGS" ]; then
         # shellcheck disable=SC2086  # $SUDO is a word or nothing; the package list is words
         _bs_pkg_run apt-get $SUDO apt-get update
-        # `env NAME=value cmd`, not `sudo NAME=value cmd`: sudoers without SETENV refuses a variable on sudo's own line.
-        echo "install.sh: running: ${SUDO:+$SUDO }env DEBIAN_FRONTEND=noninteractive apt-get install -y $BS_MISSING_PKGS"
+        # No DEBIAN_FRONTEND: `-y` answers apt's own prompt, and with stdin from /dev/null and no terminal for debconf its
+        # frontend falls back to one that takes each question's default, so the install does not wait. Setting the variable
+        # costs a command: `sudo NAME=value` is refused by sudoers without SETENV, `sudo env NAME=value` by a command-limited
+        # rule that lists apt-get and not env, and a variable set before `sudo` is dropped by its env_reset.
+        echo "install.sh: running: ${SUDO:+$SUDO }apt-get install -y $BS_MISSING_PKGS"
         # shellcheck disable=SC2086
-        $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y $BS_MISSING_PKGS </dev/null || _bs_pkg_fail apt-get "$?"
+        $SUDO apt-get install -y $BS_MISSING_PKGS </dev/null || _bs_pkg_fail apt-get "$?"
       fi ;;
     dnf)
       if [ -n "$BS_MISSING_PKGS" ]; then

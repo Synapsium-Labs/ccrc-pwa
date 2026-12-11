@@ -1210,7 +1210,7 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(r.stdout).toContain('install.sh: the packages and linger need an administrator — sudo asks for your password once');
       expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y jq']);
       expect(sudoArgv(m)).toContain('loginctl enable-linger user-a');
-      expect(sudoArgv(m)).toContain('env DEBIAN_FRONTEND=noninteractive apt-get install -y jq');
+      expect(sudoArgv(m)).toContain('apt-get install -y jq');
       expect(order(m)).toEqual(['install --private-node', 'setup', 'doctor']);
     }, 45_000);
 
@@ -1243,7 +1243,7 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       const r = runFile(m, ['--yes']);
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
       expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y util-linux']);
-      expect(sudoArgv(m)).toContain('env DEBIAN_FRONTEND=noninteractive apt-get install -y util-linux');
+      expect(sudoArgv(m)).toContain('apt-get install -y util-linux');
       expect(sudoArgv(m)).toContain('apt-get update');
       expect(sudoCalls(m)).not.toContain('-v');
       expect(order(m)).toEqual(FULL);
@@ -1277,7 +1277,7 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       fixtureRelease(m);
       const r = runFile(m, ['--yes']);
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
-      expect(r.stdout).toContain('install.sh: running: env DEBIAN_FRONTEND=noninteractive apt-get install -y jq');
+      expect(r.stdout).toContain('install.sh: running: apt-get install -y jq');
       expect(recLines(m, 'apt-get-argv')).toEqual(['update', 'install -y jq']);
       expect(existsSync(join(m.rec, 'sudo-calls'))).toBe(false);
       expect(order(m)).toEqual(FULL);
