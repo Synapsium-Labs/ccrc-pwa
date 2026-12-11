@@ -18197,7 +18197,7 @@ cmd_install() {
     local _bv; _bv="${BASH_VERSINFO[0]:-0}.${BASH_VERSINFO[1]:-0}"
     if [ "${BASH_VERSINFO[0]:-0}" -lt 5 ] \
        && { [ "${BASH_VERSINFO[0]:-0}" -lt 4 ] || [ "${BASH_VERSINFO[1]:-0}" -lt 4 ]; }; then
-      _ccrc_die "bash $_bv is too old for ccrc — ccd needs 4.4 or newer (associative arrays, \`[[ -v \]]\`, BASHPID — and empty-array expansions under set -u, fatal before 4.4) and macOS ships 3.2.57 as /bin/bash for licensing reasons. Run the one install command (bash install.sh — it installs Homebrew's bash for you), or install a current bash yourself: brew install bash, then put Homebrew's bin directory (/opt/homebrew/bin on Apple silicon, /usr/local/bin on Intel) before /bin on PATH and run this again. Nothing on this box was written or changed."
+      _ccrc_die "bash $_bv is too old for ccrc — ccd needs 4.4 or newer (associative arrays, \`[[ -v \]]\`, BASHPID — and empty-array expansions under set -u, fatal before 4.4) and macOS ships 3.2.57 as /bin/bash for licensing reasons. Run the one install command (bash install.sh --release — it installs Homebrew's bash for you), or install a current bash yourself: brew install bash, then put Homebrew's bin directory (/opt/homebrew/bin on Apple silicon, /usr/local/bin on Intel) before /bin on PATH and run '$NAME_CCRC install' again. Nothing on this box was written or changed."
     fi
     # tmux IS THE SUBSTRATE, not an optional nicety: every ccd session is a
     # tmux session, and a box without it installs cleanly and then cannot

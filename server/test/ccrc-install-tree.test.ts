@@ -1969,7 +1969,10 @@ describe('ccrc install: the bash-too-old refusal on macOS', () => {
     const src = read(join(REPO, 'ccd', 'ccrc'));
     const line = src.split('\n').find((l) => l.includes('is too old for ccrc'));
     expect(line, 'the bash-too-old refusal is gone').toBeDefined();
-    expect(line).toContain("Run the one install command (bash install.sh — it installs Homebrew's bash for you), or install a current bash yourself: brew install bash, then put Homebrew's bin directory");
-    expect(line!.indexOf('bash install.sh')).toBeLessThan(line!.indexOf('brew install bash'));
+    // `--release` is what installs Homebrew's bash: plain `bash install.sh` in a checkout is checkout mode, which refuses
+    // bash 3.2 and installs nothing. The last clause names the command to run again, not "this".
+    expect(line).toContain("Run the one install command (bash install.sh --release — it installs Homebrew's bash for you), or install a current bash yourself: brew install bash, then put Homebrew's bin directory");
+    expect(line).toContain("before /bin on PATH and run '$NAME_CCRC install' again.");
+    expect(line!.indexOf('bash install.sh --release')).toBeLessThan(line!.indexOf('brew install bash'));
   });
 });

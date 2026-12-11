@@ -590,7 +590,7 @@ describe('ccrc update: fetch + verify, then back up, then install, then report',
     // W1 minor M1. `_inst_installed` places the completed-install record and
     // THEN raises the floor; a floor write that fails dies there — after the
     // record, before the trailing doctor ever ran — and the record's
-    // presence alone read that death as "its trailing doctor exited 3".
+    // presence alone read that death as "its trailing doctor exited 1".
     // Task 4's step marker tells the two apart: `_inst_installed` removes it
     // only on its completed returns, so a death inside its floor block
     // leaves it naming `_inst_installed`.
