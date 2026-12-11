@@ -639,7 +639,7 @@ describe('the renewal act, live (Task 4)', () => {
     expect(cp?.handover ?? '').toContain('late beat');
   });
 
-  it('wave 357 fix round 1, departure 4 (call 4627), the residual pinned: an earlier walk that claimed no renew call leaves no episode, so a later walk with no note seals the earlier note', async () => {
+  it('wave 358, departure 4\'s residual closed: an earlier walk that claimed no renew call leaves no episode, and a later walk with no note seals none', async () => {
     const f = await atRest();
     const g = f.gen();
     const soft = (): void => { f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall()); };
@@ -666,10 +666,181 @@ describe('the renewal act, live (Task 4)', () => {
     f.t.advance(STATE_DEADLINE_S.checkpointed * 1000);
     await f.cycle(() => hardCap());
     expect(f.host.renews).toHaveLength(1);
-    // What the seal does today: no earlier episode, so the earlier walk's note is sealed. A stored checkpointed entry would
-    // refuse it (the follow-up departure 4 names); a change to this answer must show here.
+    // Wave 357 sealed the earlier walk's note here (no earlier episode); the stored entry of this walk refuses it (wave 358).
     const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { handover: string | null } | undefined;
-    expect(cp?.handover ?? '').toContain('unclaimed walk');
+    expect(cp).toBeDefined();
+    expect(cp!.handover ?? '').not.toContain('unclaimed walk');
+  });
+
+  // Wave 358 (ticket renewal-checkpointed-entry-column): the residual's two other shapes (review 5622 F1, call 4671), pinned at
+  // wave 357's answer first (T1) and closed by the stored entry (T3): the later walk with no note seals none.
+  /** One soft walk into `checkpointed`, live. */
+  const enterCheckpointed = async (f: Fx): Promise<void> => {
+    f.s.stepGeneration(f.gen().id, genExpectOf(f.gen()), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, true, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(f.gen().state).toBe('checkpointed');
+  };
+  /** The session writes its handover note 5 s into `checkpointed`. */
+  const writeNote = (f: Fx, tone: string): number => {
+    f.t.advance(5_000);
+    const at = f.t.ports.clock.wall();
+    expect(f.s.putHandover({ generationId: f.gen().id, note: { threads: [], cautions: [], tone }, dropped: 0, at,
+      since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+    return at;
+  };
+  /** The hold-off runs out, as the cases above let it. */
+  const holdOffOut = (f: Fx): void => {
+    f.t.advance(HOLD_OFF_MS);
+    f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(f.gen().id);
+  };
+  /** The row is switched off in `checkpointed`: the walk is disarmed and goes back to active before any renew call is claimed. */
+  const disarmUnclaimed = async (f: Fx): Promise<void> => {
+    f.s.setLaneArm(CONTINUITY_LANE, 'shadow', f.t.ports.clock.wall());
+    f.t.advance(1_000);
+    await f.cycle(() => hardCap(HELD));
+    expect(f.gen().state).toBe('active');
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', f.t.ports.clock.wall());
+    holdOffOut(f);
+  };
+  /** `checkpointed`'s deadline passes with no note fed: the walk enters clearing and claims its renew call. */
+  const deadlineRenews = async (f: Fx): Promise<void> => {
+    f.t.advance(STATE_DEADLINE_S.checkpointed * 1000);
+    await f.cycle(() => hardCap());
+  };
+  const sealed = (f: Fx, id: number): string => {
+    const cp = f.s.db.prepare('SELECT handover FROM continuity_checkpoints WHERE generationId = ?').get(id) as { handover: string | null } | undefined;
+    expect(cp).toBeDefined();
+    return cp!.handover ?? '';
+  };
+
+  it('wave 358, the residual closed: an unclaimed walk after an older claimed one leaves the earlier episode older than its note, and a later walk with no note seals none', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    // Walk A claims a renew call, which is refused: an episode is written, and the generation goes back to active.
+    await enterCheckpointed(f);
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
+    await deadlineRenews(f);
+    expect(f.gen().state).toBe('active');
+    expect(f.host.renews).toHaveLength(1);
+    const episodeA = f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER);
+    expect(episodeA).toMatchObject({ ok: true });
+    holdOffOut(f);
+    // Walk B writes its note and is disarmed before it claims anything: the newest episode is still walk A's.
+    await enterCheckpointed(f);
+    const noteAt = writeNote(f, 'unclaimed after a claimed walk');
+    await disarmUnclaimed(f);
+    expect(f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER)).toEqual(episodeA);
+    expect(episodeA.ok && episodeA.episode !== null && noteAt > episodeA.episode).toBe(true);
+    // Walk C writes no note and leaves checkpointed at its deadline.
+    await enterCheckpointed(f);
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(2);
+    expect(sealed(f, g.id)).not.toContain('unclaimed after a claimed walk');
+  });
+
+  it('wave 358, the residual closed: repeated unclaimed walks leave no episode, and walk 3 seals none of walk 1\'s note', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    // Walk 1 writes its note and claims nothing; walk 2 writes none and claims nothing.
+    await enterCheckpointed(f);
+    writeNote(f, 'walk one');
+    await disarmUnclaimed(f);
+    await enterCheckpointed(f);
+    await disarmUnclaimed(f);
+    expect(f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER)).toEqual({ ok: true, episode: null });
+    // Walk 3 writes no note and leaves checkpointed at its deadline.
+    await enterCheckpointed(f);
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(1);
+    expect(sealed(f, g.id)).not.toContain('walk one');
+  });
+
+  it('wave 358 (amendment 59256), the residual closed: a note written in a shadow walk\'s checkpointed is not sealed by a later live walk with no note', async () => {
+    const f = await atRest(false);
+    const g = f.gen();
+    // The lane is in shadow: a shadow walk reaches checkpointed (shadowState), no handover ask is sent, and the notes door, which
+    // reads the effective state, accepts a note.
+    f.s.stepGeneration(g.id, genExpectOf(g), { ...GEN_ACTIVE, state: 'draining', cls: 'soft' }, false, f.t.ports.clock.wall());
+    await f.cycle(() => hardCap());
+    expect(state(f)).toEqual({ state: 'active', shadowState: 'checkpointed' });
+    expect(f.mails).toEqual([]);
+    writeNote(f, 'shadow walk');
+    // The lane goes live: the shadow walk's residue is cleared, and no renew call is claimed.
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', f.t.ports.clock.wall());
+    f.t.advance(PERIOD);
+    await f.cycle();
+    expect(state(f)).toEqual({ state: 'active', shadowState: null });
+    expect(f.s.renewEpisodeBefore(g.id, Number.MAX_SAFE_INTEGER)).toEqual({ ok: true, episode: null });
+    holdOffOut(f);
+    // A live walk writes no note and leaves checkpointed at its deadline.
+    await enterCheckpointed(f);
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(1);
+    expect(sealed(f, g.id)).not.toContain('shadow walk');
+  });
+
+  it('wave 358, the stored entry\'s edge (review 5665 A1): a note written at exactly the walk\'s stored entry is sealed, and one written 1 ms before it is not', async () => {
+    // One generation per note (a generation holds one handover note). The entry is read back from the store, so this pins the
+    // acts' wiring of the stored entry into the seal's window, beside the decider's own edge (F25 in the decider set).
+    const renewWithNoteAt = async (offset: number, tone: string): Promise<string> => {
+      const f = await atRest();
+      const g = f.gen();
+      await enterCheckpointed(f);
+      const entry = f.s.checkpointedEntryOf(g.id);
+      if (!entry.ok || entry.at === null) throw new Error(`no stored entry: ${JSON.stringify(entry)}`);
+      expect(f.s.putHandover({ generationId: g.id, note: { threads: [], cautions: [], tone }, dropped: 0, at: entry.at + offset,
+        since: f.gen().enteredAt })).toMatchObject({ fresh: true });
+      await deadlineRenews(f);
+      expect(f.host.renews).toHaveLength(1);
+      return sealed(f, g.id);
+    };
+    expect(await renewWithNoteAt(0, 'at the entry')).toContain('at the entry');
+    expect(await renewWithNoteAt(-1, 'just before the entry')).not.toContain('just before the entry');
+  });
+
+  it('wave 358, the fallback: a walk whose entry into checkpointed was not stored (before migration 170) is sealed in wave 357\'s episode form', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    // Two walks: walk 1 writes its note and claims nothing (no episode); walk 2 writes no note, and its stored entry is set
+    // back to NULL, as for a walk that entered checkpointed before the column existed.
+    await enterCheckpointed(f);
+    writeNote(f, 'walk one');
+    await disarmUnclaimed(f);
+    await enterCheckpointed(f);
+    f.s.db.prepare('UPDATE continuity_generations SET checkpointedAt = NULL WHERE id = ?').run(g.id);
+    expect(f.s.checkpointedEntryOf(g.id)).toEqual({ ok: true, at: null });
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(1);
+    // No earlier episode: the episode form seals the earlier walk's note, as wave 357 did, and never a narrower window.
+    expect(sealed(f, g.id)).toContain('walk one');
+  });
+
+  it('wave 358, the fallback keeps wave 357\'s window: an in-flight walk with no stored entry seals its own note, never one older than an earlier claimed episode', async () => {
+    const f = await atRest();
+    const g = f.gen();
+    await enterCheckpointed(f);
+    writeNote(f, 'first walk');
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
+    await deadlineRenews(f);
+    expect(f.gen().state).toBe('active');
+    holdOffOut(f);
+    // Walk B has no stored entry and writes no note: walk A's note is older than walk A's episode, so it is not sealed.
+    const unstored = async (): Promise<void> => {
+      await enterCheckpointed(f);
+      f.s.db.prepare('UPDATE continuity_generations SET checkpointedAt = NULL WHERE id = ?').run(g.id);
+    };
+    await unstored();
+    f.host.answers = [{ kind: 'refused', reason: 'turn' }];
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(2);
+    expect(sealed(f, g.id)).not.toContain('first walk');
+    holdOffOut(f);
+    // Walk C has no stored entry and writes its note: the note is newer than every earlier episode, so it is sealed.
+    await unstored();
+    writeNote(f, 'in-flight walk');
+    await deadlineRenews(f);
+    expect(f.host.renews).toHaveLength(3);
+    expect(sealed(f, g.id)).toContain('in-flight walk');
   });
 
   it('wave 357, fix H: the gather reads the drain of a checkpointed generation', async () => {
@@ -1342,6 +1513,64 @@ describe('wave 357, fix B: the first prompt is typed once', () => {
     expect(counts).toMatchObject({ failed: 1, skipped: 0 });
     expect(f.logs.some((l) => l.includes('could not be read') && l.includes('disk gone'))).toBe(true);
     expect(f.logs.some((l) => l.includes('no longer the live carded one'))).toBe(false);
+  });
+
+  /** The acts' store with its live read failing (F4's): the generation is still live, only the read failed. */
+  const blindOf = (f: Fx): CoordStore => Object.assign(Object.create(f.s) as CoordStore, { liveGenerations: () => ({ ok: false as const, detail: 'disk gone' }) });
+  const runBlind = (f: Fx, planned: readonly PlannedAct[]) => runRenewalActs({ coord: blindOf(f), host: f.host, now: () => f.t.ports.clock.wall(),
+    log: (l) => f.logs.push(l), memo: new Set(), mail: () => true }, planned);
+
+  it('wave 358 (review 5622 F2): an unreadable store at the hold-off act is logged as the read and counted failed, never as a generation gone', async () => {
+    const f = await atRest();
+    f.start('startup', U2);
+    const target = f.pass().planned[0]!.target;
+    const counts = await runBlind(f, [{ target, act: { kind: 'set-hold-off' } }]);
+    expect(counts).toMatchObject({ failed: 1, skipped: 0 });
+    expect(f.logs.some((l) => l.includes('the hold-off could not be set: the generation could not be read (disk gone)'))).toBe(true);
+    expect(f.logs.some((l) => l.includes('no longer live'))).toBe(false);
+  });
+
+  it('wave 358 (review 5622 F2): an unreadable store at the renew answer\'s feed is logged as the read and counted failed, never folded into "moved on"', async () => {
+    const f = await atRest();
+    // A hard due drains the generation, and the next pass clears it: one `renew` planned, its acts not yet taken.
+    f.pass(() => hardCap());
+    f.t.advance(PERIOD);
+    const planned = f.pass(() => hardCap()).planned.filter((p) => p.act.kind === 'renew');
+    expect(planned).toHaveLength(1);
+    expect(f.gen().state).toBe('clearing');
+    const counts = await runBlind(f, planned);
+    expect(f.host.renews).toHaveLength(1);
+    expect(counts).toMatchObject({ renewed: 1, failed: 1 });
+    expect(f.logs.some((l) => l.includes('try 1\'s answer was not fed: the generation could not be read (disk gone)'))).toBe(true);
+    expect(f.logs.some((l) => l.includes('moved on'))).toBe(false);
+  });
+
+  it('wave 358 (review 5622 F3): a seal whose window cannot be read logs the read with its detail, never a failed write, at both callers', async () => {
+    const f = await atRest();
+    const run = (over: Partial<CoordStore>, planned: readonly PlannedAct[]) => runRenewalActs({
+      coord: Object.assign(Object.create(f.s) as CoordStore, over), host: f.host, now: () => f.t.ports.clock.wall(),
+      log: (l) => f.logs.push(l), memo: new Set(), mail: () => true }, planned);
+    const columnGone = { checkpointedEntryOf: () => ({ ok: false as const, detail: 'column gone' }) };
+    const episodeGone = { checkpointedEntryOf: () => ({ ok: true as const, at: null }), renewEpisodeBefore: () => ({ ok: false as const, detail: 'episode gone' }) };
+    const assemble = (): PlannedAct[] => [{ target: { genId: f.gen().id, identity: COORD, sessionId: COORD, role: 'coordinator', n: f.gen().n,
+      startId: f.gen().startId, cls: 'soft', episode: f.t.ports.clock.wall() }, act: { kind: 'assemble-checkpoint' } }];
+    // The act at the step into checkpointed: the stored entry's read fails, then (no entry stored) the episode's.
+    expect(await run(columnGone, assemble())).toMatchObject({ failed: 1 });
+    expect(await run(episodeGone, assemble())).toMatchObject({ failed: 1 });
+    expect(f.logs).toEqual([
+      `ccrc-server: renewal: ${COORD} n=1: the checkpoint was not sealed: its window could not be read (column gone)`,
+      `ccrc-server: renewal: ${COORD} n=1: the checkpoint was not sealed: its window could not be read (episode gone)`,
+    ]);
+    expect(f.s.db.prepare('SELECT COUNT(*) AS n FROM continuity_checkpoints').get()).toEqual({ n: 0 });
+    // The renew's seal: the renewal goes on, and the line says the read failed.
+    f.logs.length = 0;
+    f.pass(() => hardCap());
+    f.t.advance(PERIOD);
+    const renew = f.pass(() => hardCap()).planned.filter((p) => p.act.kind === 'renew');
+    expect(await run(columnGone, renew)).toMatchObject({ renewed: 1 });
+    expect(f.logs.filter((l) => l.includes('checkpoint'))).toEqual([
+      `ccrc-server: renewal: ${COORD} n=1: the checkpoint was not sealed before the renewal: its window could not be read (column gone)`,
+    ]);
   });
 
   it('the act re-reads: a generation that left carded before the act gets no first prompt', async () => {

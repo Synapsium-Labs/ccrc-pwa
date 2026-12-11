@@ -594,12 +594,13 @@ describe(TABLES_PIN, () => {
       check(f);
     } finally { rmSync(d, { recursive: true, force: true }); }
   };
-  // Renewal readings C, Task 5: count statements that write the class, not readers or other columns' writers.
-  const designatedClassWrites = (files: readonly string[]): string[] => {
+  // Renewal readings C, Task 5: count statements that write the class, not readers or other columns' writers. Wave 358 asks
+  // the same of `checkpointedAt`, so the column is a parameter.
+  const generationColumnWrites = (name: string) => (files: readonly string[]): string[] => {
     const table = 'continuity_generations';
     const insert = new RegExp(`\\b(INSERT|REPLACE)(?:\\s+OR\\s+\\w+)?\\s+INTO\\s+${tableRefSource(table)}\\s*(?:\\(([^)]*)\\))?`, 'i');
-    const column = /^["`\[]?designatedClass["`\]]?$/i;
-    const assignment = /(?:\bSET\s+|,\s*)["`\[]?designatedClass["`\]]?\s*=/i;
+    const column = new RegExp(`^["\`\\[]?${name}["\`\\]]?$`, 'i');
+    const assignment = new RegExp(`(?:\\bSET\\s+|,\\s*)["\`\\[]?${name}["\`\\]]?\\s*=`, 'i');
     return sqlWrites(files, [table]).flatMap(({ writer, sql }) => {
       const m = insert.exec(sql);
       const sites: string[] = [];
@@ -610,6 +611,21 @@ describe(TABLES_PIN, () => {
       return sites;
     }).sort();
   };
+  const designatedClassWrites = generationColumnWrites('designatedClass');
+  const checkpointedAtWrites = generationColumnWrites('checkpointedAt');
+  it('CONTROL: the checkpointedAt census finds the step\'s assignment and a second writer, not a read, a filter or another column', async () => {
+    await plant('a.ts', [
+      "export function step() { db.prepare(`UPDATE continuity_generations SET ${col} = ?, checkpointedAt = COALESCE(?, checkpointedAt) WHERE id = ?`); }",
+      "export function other() { db.prepare('UPDATE continuity_generations SET term = ?, [checkpointedAt] = ? WHERE id = ?'); }",
+      "export function filter() { db.prepare('UPDATE continuity_generations SET term = ? WHERE checkpointedAt = ?'); }",
+      "export function read() { db.prepare('SELECT checkpointedAt FROM continuity_generations'); }",
+      "export function mint() { db.prepare('INSERT INTO continuity_generations (id, designatedClass) VALUES (?, ?)'); }",
+    ].join('\n'), (f) => expect(checkpointedAtWrites([f]).map((s) => s.replace(/^.*#/, ''))).toEqual(['other SET', 'step SET']));
+  });
+  it('the checkpointedAt column (wave 358, migration 170) is written by the step\'s UPDATE alone', () => {
+    expect(checkpointedAtWrites(ALL.filter((f) => !rel(f).startsWith('pwa/'))))
+      .toEqual(['server/src/continuity/continuityStore.ts#stepGeneration SET']);
+  });
   it('CONTROL: the designatedClass census finds an insert and a second writer, not a read or an unrelated update', async () => {
     await plant('a.ts', [
       "export function mint() { db.prepare('INSERT INTO continuity_generations (id, designatedClass) VALUES (?, ?)'); }",
