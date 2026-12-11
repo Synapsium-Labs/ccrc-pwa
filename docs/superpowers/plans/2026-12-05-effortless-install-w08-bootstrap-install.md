@@ -42,21 +42,26 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   4. Fetch `SHA256SUMS`. Pick `ccrc-<tag>-<plat>.tar.gz` when the platform has a bundle line, otherwise line 1. A fresh box
      always takes the private Node, so this is the updater's rule with `INST_PRIVATE_NODE` true. Download the asset, verify
      it and extract it into staging.
-  5. Source `staging/ccd/lib/private-node.sh`, run `_pn_fetch staging/deploy/node-pin.env ~/.ccrc/node`, and export
-     `CCRC_NODE=~/.ccrc/node/<ver>/bin/node` and `CCRC_NODE_PATH_PREFIX=~/.ccrc/node/<ver>/bin:` for every child the
-     bootstrap runs from here on. `_pn_resolve` lets a preset `CCRC_NODE` win, so the install child uses it before any tree
-     has a `.node`.
+  5. Source `staging/ccd/lib/private-node.sh`, run `_pn_fetch staging/deploy/node-pin.conf ~/.ccrc/node` (the pin is
+     `node-pin.conf`, D-9566), and export `CCRC_NODE=~/.ccrc/node/<ver>/bin/node` and
+     `CCRC_NODE_PATH_PREFIX=~/.ccrc/node/<ver>/bin:` for every child the bootstrap runs from here on. `_pn_resolve`
+     drops a preset `CCRC_NODE` that points into the store when `~/ccrc/.node` does not name that version, which is a
+     fresh box's case; the install child's own `--private-node` preflight then finds the Node already placed and its
+     fetch is a no-op (D-9567).
   6. When `~/.local/bin/claude` is absent, run Claude Code's official installer (`CCRC_CLAUDE_INSTALLER_URL`, default
      `https://claude.ai/install.sh`).
-  7. Write the profile line once. It goes after a marker comment `# added by the Overlord installer`, into the login shell's
-     profile: `~/.zprofile` for zsh, `~/.bash_profile` for bash on darwin, `~/.profile` otherwise. Linux gets
-     `export PATH="$HOME/.local/bin:$PATH"`. darwin gets Homebrew's `shellenv` line and the same `PATH` line. The script
-     prints a sentence naming the file.
+  7. Write the profile line once. It goes after a marker comment `# added by the Overlord installer`, into the login
+     shell's profile, chosen in an order (D-9571): `~/.zprofile` for zsh; for bash the first of `~/.bash_profile`,
+     `~/.bash_login` and `~/.profile` that exists, else `~/.bash_profile` on darwin and `~/.profile` on Linux;
+     `~/.profile` for any other shell. Linux gets `export PATH="$HOME/.local/bin:$PATH"`. darwin gets Homebrew's
+     `shellenv` line and the same `PATH` line. The script prints a sentence naming the file.
   8. Run `"$BS_BASH" staging/ccd/ccrc install --private-node [--role r]` (no longer `exec`). Exit 0 (healthy) or 3 (every
      step done, doctor failed) goes on to step 9. Any other exit stops the bootstrap before setup with exit 1, printing
      the install's own exit: the bootstrap's codes stay wave 7's list, so an install usage error (2) never reads as "no
      terminal without `--yes`".
-  9. Run `"$BS_BASH" ~/.local/bin/ccrc setup [--yes]`. Its exit does not stop the bootstrap.
+  9. Run `"$BS_BASH" ~/.local/bin/ccrc setup [--yes]`. Its exit does not stop the bootstrap. When the staged tree has
+     no `ccd/ccrc-setup` (an older release) the finish is skipped with one printed line and the run goes on to step 10
+     (D-9571).
   10. Run `"$BS_BASH" ~/.local/bin/ccrc doctor`. Its exit is the bootstrap's exit, so a clean box whose finish set the git
       identity exits 0 with only the WARNs the person chose, plus `WARN linger` on a box set up without `sudo` (wave 10).
 - **No `sudo`** (not root, `sudo -n true` fails, and the person declines the prompt or has no `sudo`):
@@ -70,13 +75,16 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   The profile edit is part of the consent.
 - **The asset name grammar** is held equal to `_upd_pick_asset`'s by `install-sh.test.ts`'s sentence-parity block (a new
   sentence each side).
-- **Exit codes** are wave 7's list (0, 1, 2, 5), and nothing else: 5 replaces the old "waiting for the packages" 3, so
-  the bootstrap's 3 never exists, and step 8 maps every install exit other than 0 and 3 to 1.
+- **Exit codes** in release mode are wave 7's list (0, 1, 2, 5), and nothing else: 5 replaces the old "waiting for the
+  packages" 3, so the release-mode bootstrap's 3 never exists, and step 8 maps every install exit other than 0 and 3 to
+  1. In checkout mode `install.sh` `exec`s `ccrc install`, so the verb's own 3 (every step done, the doctor failed) is
+  the script's exit there (D-9572).
 
 ## Steps
 
-- [x] **Step 1: Red test — `ccrc install`'s exit codes** (`ccrc-install-tree.test.ts`): a fixture box whose spine completes and
-  whose doctor FAILs (no git identity) exits 3; a box whose step fails exits 1; a healthy box exits 0.
+- [x] **Step 1: Red test — `ccrc install`'s exit codes** (`ccrc-install-tree.test.ts`): a fixture box whose spine
+  completes and whose doctor FAILs (an exposure file at mode 0644, D-9570) exits 3; a box whose step fails exits 1; a
+  healthy box exits 0.
 - [x] **Step 2: Red tests** (`install-bootstrap.test.ts`, with stub recorders for `sudo`, `apt-get`, `dnf`, `brew`,
   `loginctl`, the Claude installer, the Node dist, `ccrc install`, `ccrc setup` and `ccrc doctor`, and a local release
   directory served through `CCRC_RELEASE_BASE_URL`):
@@ -91,8 +99,8 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
     the install child and setup run under the prefix's bash, and `PATH` starts with the prefix's `bin`.
   - **Claude installer.** It runs only when `claude` is absent.
   - **Profile.** The line is written once. A second run adds nothing, and a fresh `bash -l` resolves `ccrc`.
-  - **No `sudo`, a package missing.** Exit 5 with the command. Node, bundle and Claude Code are in place. A re-run with
-    `sudo` available finishes.
+  - **No `sudo`, a package missing.** Exit 5 with the command. The private Node and Claude Code are in place; the bundle
+    is not kept, a re-run downloads it again (D-9568). A re-run with `sudo` available finishes.
   - **No `sudo`, nothing missing, linger off.** The install, setup and doctor run, the linger command is printed, and the
     bootstrap exits 0.
   - **The final doctor is the real one** (one case; the others keep the doctor stub). The fixture box is a healthy
@@ -105,8 +113,9 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
     10's step 4 does.
   - **`--yes` without passwordless `sudo`.** It takes the no-`sudo` path.
   - **`rerun after interrupt converges`.** Kill the run after the package step and again after a `.partial` Node download.
-    The re-run finishes. An asset that finished downloading before the kill is not downloaded again; the one the kill cut
-    off is downloaded once more.
+    The re-run finishes. The private Node a finished run placed is not downloaded again, and Claude Code's installer
+    does not run again; the Node download the kill cut off is downloaded once more. The release's `SHA256SUMS` and
+    bundle are downloaded again on every run that reaches step 4 (D-9568).
   - **Hand-off and finish.** `ccrc install`, then `ccrc setup`, then `ccrc doctor`, in that order (recorder), for an install
     exit of 0 and of 3. An install exit of 1, and one of 2, run neither setup nor doctor, and the bootstrap exits 1 in
     both. The bootstrap's exit equals the doctor stub's.
@@ -123,5 +132,43 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   telling an administrator to run a command the script could run itself. On macOS the grant is asked only when Homebrew
   is absent, for its installer; `brew install <missing>` runs after the grant has ended and Homebrew's environment is
   exported, as the person, in modes `sudo` and `none`; in mode `root` the bootstrap stops with exit 5 and prints the
-  `brew install` line. The no-sudo stop on macOS fires only when Homebrew is absent. Linux is unchanged. Found by the
-  whole-branch review; the task note `docs/superpowers/programs/effortless-install/bootstrap-2.md` has the detail.
+  `brew install` line. The no-sudo stop on macOS fires only when Homebrew is absent. The restructuring keeps the Tools
+  stop: on a Mac with Homebrew present and no Command Line Tools, the bootstrap still stops with exit 5 right after
+  consent, before anything is fetched or written, printing `xcode-select --install` and nothing else. Linux is
+  unchanged. Found by the whole-branch review; the task note
+  `docs/superpowers/programs/effortless-install/bootstrap-2.md` has the detail.
+- **D-9566** (`node-pin-conf`) - The Interfaces section's step 5 fetches the Node against `staging/deploy/node-pin.env`.
+  The pin the tree carries, and the one `_pn_fetch` and the doctor's node check read, is `deploy/node-pin.conf`, so the
+  bootstrap names that file. The plan's name is amended in place (the coordinator's correction).
+- **D-9567** (`pn-resolve-drops-preset`) - The Interfaces section's step 5 says `_pn_resolve` lets a preset `CCRC_NODE`
+  win, so the install child uses the bootstrap's export before any tree has a `.node`. `_pn_resolve` keeps a preset that
+  points into the store only when `~/ccrc/.node` names that version, and a fresh box has no `.node` yet, so it drops
+  the preset and resolves afresh. The install's own `--private-node` preflight then finds the pinned Node already
+  placed under `~/.ccrc/node/<ver>` and its fetch is a no-op, so the outcome is the plan's (one download, the pinned
+  Node used). Measured, not changed.
+- **D-9568** (`asset-fetched-every-run`) - The plan says an asset that finished downloading before a kill is not
+  downloaded again, and that after the no-sudo stop the Node, the bundle and Claude Code are in place. Staging is per
+  run and the EXIT trap removes it, so nothing of it is reused: `SHA256SUMS` and the bundle are downloaded again on
+  every run that reaches step 4, and only the private Node (`~/.ccrc/node/<ver>`) and Claude Code
+  (`~/.local/bin/claude`) are reused. The coordinator accepted this (call 4898), and `rerun after interrupt converges`
+  pins it: the bundle URL is fetched 0, 1, 2 and 3 times over its four runs.
+- **D-9569** (`finish-stdin-dev-null`) - The coordinator's brief for this wave has the finish verb read `/dev/tty` when
+  it opens, and the wave file says nothing of the staged install's or the doctor's stdin. With a terminal the finish
+  verb, the staged install and the final doctor all read `/dev/tty`; under a pipe with no terminal all three read
+  `/dev/null`. Before this wave the install and the doctor read what was left of the piped script, which a child that
+  reads its stdin would eat, so the plan has no sentence to amend and this entry records it.
+- **D-9570** (`step1-doctor-fail-exposure`) - Step 1 makes the failing doctor a missing git identity. The install-tree
+  harness makes a different row the one FAIL with the least change: an exposure file at mode 0644, which doctor's
+  exposure check refuses. The case also checks that the install printed its `done` line, so the 3 cannot come from a
+  step that died. Step 1's text is amended to say so.
+- **D-9571** (`profile-order-setup-skip`) - The plan fixes the profile file by shell (`~/.zprofile`, `~/.bash_profile`
+  on darwin, `~/.profile` otherwise). A login bash reads only the first of `~/.bash_profile`, `~/.bash_login` and
+  `~/.profile` that exists, so the build chooses in an order: zsh, `~/.zprofile`; bash, the first of those that exists,
+  else `~/.bash_profile` on macOS and `~/.profile` on Linux; any other shell, `~/.profile`. The finish is also skipped,
+  with one printed line (`install.sh: this release has no setup step (an older release), so going on to the final
+  doctor`), when the staged tree has no `ccd/ccrc-setup`; the final doctor still runs. Interfaces steps 7 and 9 are
+  amended.
+- **D-9572** (`checkout-mode-exits-3`) - The Exit codes line says the bootstrap's 3 never exists. In checkout mode
+  `install.sh` `exec`s `ccrc install`, so the script exits 3 there when every step completed and the doctor failed; only
+  release mode goes on past that 3, to the finish and the final doctor. The line is amended to say it holds for release
+  mode, and `install.sh`'s header says the same.

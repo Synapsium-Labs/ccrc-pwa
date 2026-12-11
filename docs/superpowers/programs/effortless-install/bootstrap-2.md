@@ -3,7 +3,8 @@
 Plan: `docs/superpowers/plans/2026-12-05-effortless-install-w08-bootstrap-install.md` (index
 `docs/superpowers/plans/2026-12-05-effortless-install.md`). Spec: `docs/superpowers/specs/2026-12-05-effortless-install-design.md`
 §2.4, §2.5 (doctor) and D13. This note records what was built, where the build departs from the plan and why, and the
-measurements behind each new guard. It defines one deviation, D-9470.
+measurements behind each new guard. It records eight deviations, D-9470 and D-9566 to D-9572; the wave file's
+`## Deviations found` section defines them.
 
 ## What was built
 
@@ -15,10 +16,11 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
    holds the grant through the privileged block, and `_bs_grant_end` ends it right after that block (the keep-alive is
    killed and its pid cleared, then `sudo -k`), so Claude Code's installer, the staged install and everything after run
    with no live grant. The EXIT trap calls the same `_bs_grant_end`, so a failed step or a Ctrl-C clears the timestamp too.
-2. **Packages and linger in the grant.** apt runs `sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y <missing>`
-   (`env`, because sudoers without SETENV refuses `sudo VAR=value cmd`); dnf runs wave 7's repository steps first; root
-   runs the same commands without sudo. `loginctl enable-linger <user>` runs in the same grant on Linux. On macOS the grant
-   is asked only for Homebrew's installer (D-9470, below).
+2. **Packages and linger in the grant.** apt runs `sudo apt-get install -y <missing>`, with no
+   `env DEBIAN_FRONTEND=noninteractive` before it (`sudo env NAME=value` is refused by a sudoers rule that lists
+   `apt-get` and not `env`, and with no terminal apt takes each question's default anyway); dnf runs wave 7's repository
+   steps first; root runs the same commands without sudo. `loginctl enable-linger <user>` runs in the same grant on
+   Linux. On macOS the grant is asked only for Homebrew's installer (D-9470, below).
 3. **Homebrew's environment** (macOS): `brew shellenv` is evaluated, and the bash the install and the finish run under
    becomes the prefix's bash when that file is executable. Then `brew install <missing>` runs as the person (D-9470).
 4. **The asset.** `_inst_pick_asset` is `_upd_pick_asset`'s rule (`ccd/lib/ccrc-install-bundle.sh`) in the bootstrap's
@@ -39,9 +41,16 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
    shells get `~/.profile`, and a shell other than bash, zsh, sh, dash or ksh (fish, say) is told it may not read that file
    and should add `~/.local/bin` to its own PATH. Only missing lines are appended. An unwritable profile prints the file and
    the lines to add, and the run goes on. `~/projects` is made when absent.
-8. **The no-sudo stop** (exit 5) comes after all that, so the Node, the asset and Claude Code are in place when an
-   administrator is needed; it prints the package command and the linger command. With nothing missing and linger off, the
-   linger command is printed and the run goes on.
+8. **The no-sudo stop** (exit 5) comes after all that, so the private Node and Claude Code are in place when an
+   administrator is needed (the bundle is fetched again on the re-run, D-9568); it prints the package command and the
+   linger command. When Homebrew is not on PATH, the macOS stop prints Homebrew's `shellenv` line between its installer
+   and `brew install`, with the prefix whose `brew` exists, else `/opt/homebrew` on an arm64 Mac and `/usr/local` on any
+   other (`_bs_brew_prefix_printed`). Every printed linger command (the plan line, the stop and the closing line) names
+   the user in single quotes, an embedded single quote written `'\''`, and prints `"$(id -un)"` in double quotes when
+   the user is unknown (`_bs_linger_cmd`). With nothing missing and linger off, the linger command is printed and the
+   run goes on. One stop comes earlier than all of these: on macOS with Homebrew present and no Command Line Tools,
+   `_bs_tools_stop` ends the run at exit 5 right after consent, before anything is fetched or written, and prints
+   `xcode-select --install` alone (D-9470).
 9. **The hand-off, without `exec`.** The staged `ccrc install [--private-node]` runs as a child. Exit 0 or 3 goes on; any
    other exit stops the bootstrap with exit 1 before the finish and the doctor. Then the placed `~/.local/bin/ccrc`'s finish
    verb (wave 9; skipped with one line when the staged tree has no `ccd/ccrc-setup`, an older release), whose failure only
@@ -72,46 +81,127 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
    when Homebrew is absent, for its installer; `brew install <missing>` runs after the grant has ended and Homebrew's
    environment is exported, as the person, in modes `sudo` and `none`. In mode `root` it does not run: the bootstrap stops
    with exit 5 and prints the `brew install` line for a user who is not root. The no-sudo stop on macOS fires only when
-   Homebrew is absent. Linux is unchanged. Found by the whole-branch review.
-2. **The Node pin is `deploy/node-pin.conf`**, not the wave file's `node-pin.env` (the coordinator's correction).
-3. **`_pn_resolve` drops a preset `CCRC_NODE`** that points into the store when `~/ccrc/.node` does not name that version,
-   which is a fresh box's case. So the `CCRC_NODE` the bootstrap exports is not what the install child resolves; the
-   install's own `--private-node` preflight then finds the Node already placed under `~/.ccrc/node/<ver>` and its fetch is a
-   no-op. The outcome is the one the plan wants (one download, the pinned Node used); the export is what setup and the doctor
-   see before `.node` exists. Measured, not changed.
-4. **The release asset is downloaded again on every run.** Staging is per run, and the coordinator ruled that a re-run
-   reuses only the Node and Claude Code. `rerun after interrupt converges` pins it: the bundle URL is fetched 0, 1, 2 and 3
-   times over its four runs (the first died before the fetch).
-5. **The finish verb's stdin.** The brief says `/dev/tty` when it opens; under a pipe with no terminal it reads `/dev/null`,
-   and so do the install and the doctor, which before this wave read the rest of the piped script.
-6. **Step 1's failing doctor is an exposure file at mode 0644**, not the plan's missing git identity: the install-tree
-   harness makes that the one FAIL with the least change, and the case also checks that the install printed its `done` line,
-   so the 3 cannot come from a step that died.
+   Homebrew is absent. The Tools stop is kept: on a Mac with Homebrew present and no Command Line Tools, the bootstrap
+   still stops with exit 5 right after consent, before anything is fetched or written, printing
+   `xcode-select --install` (the restructuring first dropped it; fix round 1 restored it, `_bs_tools_stop`). Linux is
+   unchanged. Found by the whole-branch review.
+2. **D-9566** (`node-pin-conf`). The Node pin is `deploy/node-pin.conf`, not the wave file's `node-pin.env` (the
+   coordinator's correction).
+3. **D-9567** (`pn-resolve-drops-preset`). `_pn_resolve` drops a preset `CCRC_NODE` that points into the store when
+   `~/ccrc/.node` does not name that version, which is a fresh box's case. So the `CCRC_NODE` the bootstrap exports is
+   not what the install child resolves; the install's own `--private-node` preflight then finds the Node already placed
+   under `~/.ccrc/node/<ver>` and its fetch is a no-op. The outcome is the one the plan wants (one download, the pinned
+   Node used); the export is what setup and the doctor see before `.node` exists. Measured, not changed.
+4. **D-9568** (`asset-fetched-every-run`). The release asset is downloaded again on every run. Staging is per run, and
+   the coordinator ruled that a re-run reuses only the Node and Claude Code (call 4898). The case
+   `rerun after interrupt converges` pins it: the bundle URL is fetched 0, 1, 2 and 3 times over its four runs (the
+   first died before the fetch). The wave file's re-run and no-sudo sentences are amended to say so.
+5. **D-9569** (`finish-stdin-dev-null`). The finish verb's stdin. The brief says `/dev/tty` when it opens; with a
+   terminal the finish verb, the install and the doctor read it, and under a pipe with no terminal all three read
+   `/dev/null`, which before this wave left the install and the doctor reading the rest of the piped script. The wave
+   file has no sentence about it, so the entry alone records it.
+6. **D-9570** (`step1-doctor-fail-exposure`). Step 1's failing doctor is an exposure file at mode 0644, not the plan's
+   missing git identity: the install-tree harness makes that the one FAIL with the least change, and the case also
+   checks that the install printed its `done` line, so the 3 cannot come from a step that died.
+7. **D-9571** (`profile-order-setup-skip`). The profile file is chosen in an order, not the plan's fixed files: zsh,
+   `~/.zprofile`; bash, the first existing of `~/.bash_profile`, `~/.bash_login` and `~/.profile`, else
+   `~/.bash_profile` on macOS and `~/.profile` on Linux; any other shell, `~/.profile`. A login bash reads only the
+   first of those that exists, so a fixed file would miss a box that already has an earlier one. The finish is also
+   skipped, with one line (`this release has no setup step (an older release), so going on to the final doctor`), when
+   the staged tree has no `ccd/ccrc-setup`; the final doctor still runs.
+8. **D-9572** (`checkout-mode-exits-3`). In checkout mode `install.sh` `exec`s `ccrc install`, so the script exits 3
+   there when every step completed and the doctor failed; only release mode goes on past a 3, to the finish and the
+   final doctor. The plan's "the bootstrap's 3 never exists" is amended to say it holds for release mode.
 
 ## Parked (not fixed here)
 
-- On a Mac with Homebrew present but no Command Line Tools, the plan prints "install the Xcode Command Line Tools" and
-  nothing runs it (wave 7's survey line).
-- A Linux box without `loginctl` reads linger as `no` (wave 7's survey, pinned by its test), so an interactive run there
-  asks for a password for a linger that cannot succeed.
+- A Linux box without `loginctl` reads linger as `no` (wave 7's survey, pinned by its test). The reading is wave 7's.
+  The password prompt it leads to on an interactive run, for a linger that cannot succeed, is new with this branch (the
+  merge base never asked for `sudo`).
 - On macOS in mode `root`, Homebrew's installer refuses root, so that run ends in a failed step; Overlord does not run as
   root on macOS.
 - A linger line printed while `USER` and `id -un` are both empty shows a literal `$(id -un)`.
 
+## Residuals (carried to the follow-up)
+
+- On an installed box with no private Node, the asset line's "this box runs the private Node" is false and the larger
+  platform bundle is fetched (not a regression; D8 and D12 hold).
+- Root mode: `curl … | sudo bash` runs Claude Code's installer, the finish verb and the doctor as root with no warning,
+  and nothing reads `SUDO_USER` (hardening, not a defect of this diff).
+- The Node download in `ccd/lib/private-node.sh` has no connect or stall bound.
+- `--yes` privileged calls use `sudo`, not `sudo -n`.
+- A non-login desktop terminal does not read the profile file the bootstrap writes.
+- On a Mac with Homebrew, the stop reached through a missing `curl` still lists `brew install <missing>` for formulas
+  that `_bs_brew_install` has already installed (from before this wave; two test comments name it).
+- The VM-gate runbook's later `ccrc update` paragraph in step 12 quotes `update: verified ccrc-v0.0.2.tar.gz`, while on
+  a box with the private Node the updater picks the platform bundle and prints an `update: asset:` line first.
+- The `logs` verb's help entry in `ccd/ccrc` carries the install's "Exit 3" sentence (on `origin/main` before this
+  wave).
+
 ## Measurements behind the guards
 
-- Every case was written red first. The counts, from the four rounds: the asset, Node and hand-off cases 24 red in
-  `install-bootstrap` and 1 in `install-sh`; the privilege half 26; its fix round 11; the whole-branch fixes 19. Each case
-  that passed at once (the re-run, the real doctor, a refused `sudo -v`) was shown to go red under a mutation: skipping
-  `_pn_fetch`'s stale-partial cleanup leaves a `<ver>.partial.*` entry; breaking the profile's "already there" test changes
-  the fourth run's profile; dropping `~/ccrc/.node` makes the real doctor print `FAIL node: not on PATH`.
+- The earlier rounds' red-first counts (the asset, Node and hand-off cases, the privilege half, its fix round and the
+  whole-branch fixes) were measured in the working tree before each commit. They cannot be reproduced from the tree,
+  because each round's tests landed in one commit with its code, so no commit holds those tests red. Three guards were
+  shown by mutation at the time, for the cases that passed at once (the re-run, the real doctor, a refused `sudo -v`):
+  skipping `_pn_fetch`'s stale-partial cleanup leaves a `<ver>.partial.*` entry; breaking the profile's "already there"
+  test changes the fourth run's profile; dropping `~/ccrc/.node` makes the real doctor print `FAIL node: not on PATH`.
+- Fix round 1 keeps the red commit of each red-first case (the Tools stop, the `shellenv` line, the linger quoting)
+  apart from its fix commit, so a reader can check out the red commit and run the case. The other changes either moved
+  existing pins or passed at once, and are shown by mutation. Line numbers are the test file's as the reports measured
+  them at the commit named; later commits shift them. Every mutation was made in the working tree only and restored.
+  - **A Tools-only stop on macOS.** Red 67bdf795ec, the two rows of "present, the Command Line Tools absent, --yes[,
+    tmux missing]: exit 5 printing xcode-select --install alone, before anything is fetched or written". First failing
+    assertion `:1493`, `expected +0 to be 5` (the run went on and exited 0). Fix 933ba0f46e. The control "absent and
+    the Command Line Tools absent, a passwordless sudo: no Tools stop, Homebrew's installer runs and the run finishes"
+    passed at once. Dropping `[ "$BS_HAVE_brew" != yes ] ||` from `_bs_tools_stop` turns it red at `:1520`,
+    `expected 5 to be +0`.
+  - **Homebrew's `shellenv` line in the stop.** Red 9afae0343e: "absent, no grant, tmux missing" for arm64 and amd64,
+    and "present at /usr/local only and off PATH on an arm64 Mac". First failing assertions `:1537` for the two
+    architectures (`expected [ …(2) ] to deeply equal [ …(3) ]`) and `:1551` for the Intel case
+    (`expected [ '  brew install tmux' ] to deeply equal [ …(2) ]`). Fix 36c921bd85. The control "present and on PATH"
+    adds no line; printing the line unconditionally turns it red at `:1560`. Deleting the `/usr/local` arm of
+    `_bs_brew_prefix_printed` turns the Intel case red at `:1551`. The mirror case "present at /opt/homebrew only and
+    off PATH on an amd64 Mac" (6fee366aa3) passed at once; deleting the `/opt/homebrew` arm turns it red at `:1590`.
+  - **The linger command quotes the user name.** Red b47e5e17f1: "a user name that needs quoting" for `DOMAIN\user-a`
+    and `o'brien`. First failing assertion `:1358`, the plan line (`expected [ …(21) ] to include` the quoted plan
+    line). Fix a31cc735c4. The changed pins, each by one mutation: the plan line back to an unquoted name reds `:753`,
+    `:758`, `:787` and `:1358`; the stop's line unquoted reds `:1346` and `:1359`; the closing line unquoted reds
+    `:1389` and `:1364`; the placeholder single-quoted instead of double-quoted reds `:787`.
+  - **apt without `env DEBIAN_FRONTEND=noninteractive`** (1c98551827, three changed pins, no red commit). Putting the
+    `env` form back on the echoed line and the command reds all three: `:1213`, `:1246` and `:1280`.
+  - **The escape helper** (cd4b245504). Cutting the partial directory's name in `ccd/lib/private-node.sh` from
+    `<ver>.partial.$$.$RANDOM` to `<ver>.partial.$$` turns `rerun after interrupt converges` red at `:1848`
+    (`expected '22.23.5.partial.<pid>'` fails the pattern for a name ending in two numbers). The test file's `env` link
+    (6fee366aa3): with `'env'` taken out of the link list the whole file stayed green (397 of 397), so nothing reads it.
+  - **The runbook's step 12a and 12b** (90b3f0ed1f and da88dae875; `runbook-holds.test.ts`, no red commit). In
+    install.sh, changing the picker's name `ccrc-$ver-$plat.tar.gz` to `ccrc-$ver.$plat.tar.gz` reds at `:492:81` (the
+    picker falls back to line 1, so the quoted bundle name is held to the picker), and changing the asset line's
+    "runs the private Node" to "runs its private Node" reds at `:498:15`. In the runbook, the verify line's bundle name
+    back to `ccrc-v0.0.1.tar.gz` reds at `:499:15`; "three" fetching lines to "two" reds at `:515:17`; "eleven assets"
+    to "exactly two assets" reds at `:545:15`. After the review: deleting the Arm clause from 12b reds at `:505:49`;
+    adding "from" to install.sh's Claude Code fetching line reds at `:555:50`; swapping the `verified` and Claude Code
+    lines in 12b reds at `:558:92`.
+  - **The doctor's display lines** (3696eb6fa2; seven changed pins, a mutation per pin). The update line's three
+    positive pins (`ccrc-update-fetch.test.ts:569`, and `ccrc-update-phases.test.ts:2312` and `:2356` for the detached
+    log) go red with the update line back to "doctor exited $inst_rc". The rollback line's pin
+    (`ccrc-update-kept.test.ts:630`) goes red with that line back to "doctor exited $doctor_rc", and the flip line's
+    (`:628`) with it back to "doctor exited $src". The two negative pins (`ccrc-update-fetch.test.ts:616` and
+    `ccrc-update-kept.test.ts:646`) were rewritten to the new words, because left on the old words they would pass
+    against any output; an extra print of the new wording where it must not appear reds each.
+  - The install verb's help entry (081ae4615a) has no pin to mutate: no test reads its words. The manual (1f18241d0c) is
+    read by existing tests, and the command-names guard reddened a first draft that used the old names.
 - `rerun after interrupt converges` kills the run with SIGKILL to its process group after the package step, and again in
   the middle of the Node download. The third run finishes with the Node URL fetched twice in all, no `.partial` left, and
   the profile block once; a fourth run fetches no Node, runs no installer and leaves the profile byte-equal.
-- The real final doctor, on the shared `healthy()` box with no Node on PATH, the private Node placed by the bootstrap and
-  named by `.node`, `sized.env` written by the real `deploy/sizing-op.mjs`, linger off and `gh` signed out, measured 85
-  checks (27 skipped), 58 verdicts: 56 passed, 2 warned (`gh_auth`, `linger`), 0 failed. The first measurement also showed
-  `WARN second-names`, because the recorder install never places the `overlord` link; the fixture places it as
-  `ccrc-second-names place` does (a relative symlink beside `ccrc`), and no doctor row changed.
+- The real final doctor case runs on the shared `healthy()` box with no Node on PATH, the private Node placed by the
+  bootstrap and named by `.node`, `sized.env` written by the real `deploy/sizing-op.mjs`, linger off and `gh` signed
+  out. It asserts: the bootstrap exits 0; the recorded calls are `install --private-node`, `setup --yes` and `doctor`,
+  in that order; the doctor's own summary line ends `2 warned, 0 failed`; the only WARN or FAIL lines are `WARN gh_auth`
+  and `WARN linger`; there is no FAIL line and no line saying Node is not on PATH. It does not assert how many checks
+  ran, were skipped or passed: one measurement read 85 checks (27 skipped) and 58 verdicts, 56 passed, and that is a
+  measurement, not a pin. The first measurement also showed `WARN second-names`, because the recorder install never
+  places the `overlord` link; the fixture places it as `ccrc-second-names place` does (a relative symlink beside
+  `ccrc`), and no doctor row changed.
 - An appended profile under `if ! { …; } >> "$f"` reads a failed redirection as success on bash 5.3, so the append uses
   the positive `if { …; } >> "$f"; then … else … fi` form, with a comment at the code.
