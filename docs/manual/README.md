@@ -79,7 +79,7 @@ spec  →  plan  →  waves of subagents  →  per-PR review lenses  →  whole-
 | **One whitelisted socket** | Split across two boxes, the server never SSHes the fleet host. It drives it through a closed set of whitelisted operations, and nothing else. |
 | **Signed releases, updates that undo themselves** | Every merge to `main` that changes what ships becomes a provenance-attested `dev` release (a merge that changes only `docs/` or the root's Markdown starts no release run, and one whose build comes out identical, a tests-only merge for one, cuts none), and `stable` is a promotion behind a full-suite gate. A box moves with one verb or one tap in Settings, behind a health gate that restores the previous build when it fails. |
 | **Public in one verb** | `overlord expose` writes the Caddy config for a DuckDNS name, your own domain or a bare IP, arms the session gate, and prints the root steps instead of running them. |
-| **A doctor that names the fix** | `overlord doctor` prints one verdict per check, with a remedy under every WARN and FAIL, and the install's own exit code is doctor's. |
+| **A doctor that names the fix** | `overlord doctor` prints one verdict per check, with a remedy under every WARN and FAIL, and `overlord install` ends with it: exit 0 when it passes, 3 when it FAILs. |
 
 ## Quickstart
 
@@ -98,7 +98,8 @@ seeds `~/.ccrc` (the roster, `ccrc.env`, a node id), places the tree under
 LaunchAgent) — one timer, the telemetry keepalive, spends a little account usage on
 purpose ([Privacy](#privacy)) —
 registers the session hook and Overlord's skills in every account home the roster names,
-and ends by running `ccrc doctor`, whose exit code is the install's. The server comes up
+and ends by running `ccrc doctor`: the install exits 0 when it passes and 3 when it FAILs (every
+step ran, so the box is installed and the FAIL lines are its health). A step that failed exits 1. The server comes up
 on `127.0.0.1:7788`. Keep the checkout out of `~/ccrc`: that is where the installed tree's
 link goes, and a real directory there is moved aside and removed after a green install.
 
@@ -198,7 +199,7 @@ Download it, or use `bash <(curl -fsSL …)`.
   with it). **`openssl`** only mints the agent token by hand (`openssl rand -hex 32`).
 - **`gh`** (the GitHub CLI, authenticated with `repo` scope: `gh auth login --scopes repo`)
   — PR state, opening a PR and the merges your sessions make go through it. Doctor FAILs
-  without it, or with a token that lacks `repo`, so the install's own exit code does too.
+  without it, or with a token that lacks `repo`, so the install then exits 3.
 - **`jq`**, **`python3`**, **`flock`** — `jq` reads the box's small JSON files and is what
   the session hook parses its events with; `python3` is what `~/.local/bin/ccd` itself
   starts under — a standard-library launcher in front of the Bash body, which
@@ -494,7 +495,8 @@ or `launchctl` (macOS), and without a `python3` that runs in isolated mode (`-IS
 Mid-install it dies by name on `rsync` (placing the tree), on `npm ci --omit=dev` (no registry, or
 on Linux no compiler for `node-pty`) and — on every role but `server` — on `python3 -m venv`/`pip`
 for the pinned graph engine and on `diff`, which all seven skill installers need. Everything else is
-measured by the `ccrc doctor` run the install ends with, whose exit code is the install's. The full
+measured by the `ccrc doctor` run the install ends with: a FAIL there makes the install exit 3, the
+box is installed and the FAIL lines are its health. The full
 list, with the macOS additions, is "Requirements", above.
 
 Past those refusals `install.sh` builds the server, the PWA and the agent (checkout mode; `--release`
@@ -503,7 +505,9 @@ skips the build and hands off to the staged tree — "Releases" below) and hands
 `~/ccrc-versions/<name>/`, and points the `~/ccrc` symlink at it ("Versioned installs", below),
 installs the systemd user units, converges the wrappers your roster declares (the seeded default
 roster declares one `upstream`-kind account, so a fresh install writes none), and ends by running
-`ccrc doctor` — the install's own exit code is doctor's. **Green means the box is ready**; the PWA
+`ccrc doctor`. The install exits 0 when doctor passes, 3 when every step ran and doctor FAILs (the box
+is installed; the FAIL lines are its health, as `overlord update` reads it), and 1 when a step failed.
+**Green means the box is ready**; the PWA
 answers at `http://127.0.0.1:7788/`. Re-running either script converges rather than damaging an
 existing install. `rsync` and `diff` are hard by-name dependencies of `overlord install` — `rsync` places
 the tree, and `diff` is what all seven skill installers (coordinator, worker, reviewer, history, linear,
@@ -636,8 +640,8 @@ under "Attention, notifications and answering" below.
 
 **What `overlord doctor` measures.** Each check prints a verdict line — `PASS`, `WARN`, `FAIL`, or
 `SKIP` when there is nothing to measure — every WARN and FAIL followed by its `remedy:`, then one
-summary line; it exits 1 when anything FAILs (a WARN does not), which is the exit code `overlord install`
-ends with. A `server`-role box SKIPs the checks that measure per-account or per-session state — `wrappers`,
+summary line; it exits 1 when anything FAILs (a WARN does not). `overlord install` ends with it and exits 3
+on that FAIL, 0 on a pass. A `server`-role box SKIPs the checks that measure per-account or per-session state — `wrappers`,
 `skills`, `accounts`, `pools`, `memory`, `routing`, `codex`, `graphify`, `graphify-path` (D-3111), `playwright`,
 `timeout`, `model-default`, `history`, `transcripts`, `transcript_work`, `auto-memory`, `model-advance-held-back`,
 `model-held-behind`, `model-sessions-behind`, `model-advance-blocked`, and `jq_regex` (no session hook runs there).
@@ -3688,7 +3692,7 @@ fleet), leaving a non-empty directory or a link pointing elsewhere exactly as fo
 conditions it never collapses into one, each its own severity: **forked** pairs are a
 **WARN** (remedy: `overlord memory --apply`) — a fork is the expected state of every multi-home
 box before its one-time migration, not a misconfiguration, and FAILing it would end every
-`overlord install` at exit 1 and every `ccrc update` that installs at exit 3 (D-3114), coercing an
+`overlord install` and every `ccrc update` that installs at exit 3 (D-3114), coercing an
 unrelated verb into demanding that migration; homes the hook **cannot reach at all** are a **FAIL**, because
 `install-session-hooks.sh` builds its default list from the roster (remedy: add the account to
 the roster, or register `session-hook.sh` in that home's `settings.json` by hand) — nothing
