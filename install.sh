@@ -780,8 +780,8 @@ _bs_brew_env() {
 # itself is absent (its installer needs an administrator; the Tools stop, `_bs_tools_stop`, is kept ahead of it). The
 # missing formulas are installed HERE, after the grant has ended and Homebrew's environment is exported, as the person, in
 # modes `sudo` and `none`. In mode `root` it does not run (brew refuses root): the run stops with exit 5 and the line for a
-# non-root user. With Homebrew absent and no grant, the no-sudo stop (below) has already printed the installer line and
-# this line, so nothing runs here.
+# non-root user. With Homebrew absent and no grant, the no-sudo stop (below) prints the installer line and this line
+# later, after the Node, Claude Code and the profile line, so nothing runs here.
 _bs_brew_install() {
   local p
   if [ "$BS_OS" != darwin ] || [ -z "$BS_MISSING_PKGS" ]; then return 0; fi
