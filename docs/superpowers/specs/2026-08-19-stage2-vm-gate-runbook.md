@@ -67,13 +67,16 @@ git clone <this repo> ccrc && cd ccrc
 bash install.sh
 ```
 
-**Expected result: exit 1.** This is not a failure of the run — it is the first measurement. A
+**Expected result: exit 3.** This is not a failure of the run — it is the first measurement. Exit 3
+means every install step converged and only the closing doctor failed (`ccrc install` maps a failing
+doctor after a completed install to 3, never to the doctor's own 1). A
 truly fresh VM has a roster (the seeded default, one `upstream` account named `claude`) but no
 Claude Code binary yet, so the closing `ccrc doctor` inside the install finds nothing at
 `$HOME/.local/bin/claude` and fails on it. Confirm the transcript reads exactly this, with either
 spelling of the doctor command it names (see the paragraph after the quote)
-(the sentence is quoted verbatim from `ccd/ccrc-doctor-checks:1568`;
-`server/test/ccrc-install.test.ts`'s A2-NEW case pins the `FAIL wrappers: ` prefix, the
+(the sentence is built in `ccd/ccrc-doctor-checks#_check_wrappers` and quoted verbatim from it;
+`server/test/ccrc-doctor-fleet-wrappers.test.ts`'s A2-NEW case ("fails when the upstream account has no
+executable at all") pins the `FAIL wrappers: ` prefix, the
 `claude has no executable at $HOME/.local/bin/claude` substring, and that the remedy names
 `install Claude Code` and not `ccrc adopt` — not the full remedy sentence byte-for-byte):
 
@@ -115,7 +118,7 @@ Also confirm, further up the same transcript, the RC line:
 PASS rc: off
 ```
 
-**PASS is correct here even though the run exits 1 overall** — `rc` is its own check (D-101) and it
+**PASS is correct here even though the run exits 3 overall** — `rc` is its own check (D-101) and it
 is *always* PASS: a fresh box that has never been told to run `--remote-control` is not a defect, it
 is the shipped default (D-99's whole point). **Bare `off`, not `off (default)`** — by the time doctor
 runs, `_inst_rc` has already written `off\n` to the flag file (`cmd_install` runs `_inst_rc` before
@@ -736,11 +739,18 @@ does not yet write). On VM2:
 ccrc update
 ```
 
-(`ccrc update --to v0.0.2` pins the same thing explicitly.) Expect, in order: two
-`update: fetching …` lines, then
+(`ccrc update --to v0.0.2` pins the same thing explicitly.) This box was installed from the release in 12c,
+so it runs the private Node, and the update takes the platform's bundle, as 12b's install did. On an x86-64
+Linux VM (`<release URL>` is the release's download directory; an Arm VM names `ccrc-v0.0.2-linux-arm64.tar.gz`
+instead) expect, in order: three `update: fetching …` lines (SHA256SUMS, the bundle, and the bundle's
+provenance file), with the line naming the picked asset after the first:
 
 ```
-update: verified ccrc-v0.0.2.tar.gz (transport checksum, provenance, then the per-file MANIFEST)
+update: fetching <release URL>/SHA256SUMS …
+update: asset: ccrc-v0.0.2-linux-amd64.tar.gz (the linux-amd64 bundle; this box runs the private Node)
+update: fetching <release URL>/ccrc-v0.0.2-linux-amd64.tar.gz …
+update: fetching <release URL>/ccrc-v0.0.2-linux-amd64.tar.gz.sigstore.json …
+update: verified ccrc-v0.0.2-linux-amd64.tar.gz (transport checksum, provenance, then the per-file MANIFEST)
 ```
 
 then `update: backup: ~/ccrc-backups/<ts> …` — the backup is complete BEFORE any install write —

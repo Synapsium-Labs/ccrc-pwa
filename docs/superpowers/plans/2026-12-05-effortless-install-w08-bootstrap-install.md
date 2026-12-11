@@ -177,7 +177,8 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
 - **D-9572** (`checkout-mode-exits-3`) - The Exit codes line says the bootstrap's 3 never exists. In checkout mode
   `install.sh` `exec`s `ccrc install`, so the script exits 3 there when every step completed and the doctor failed; only
   release mode goes on past that 3, to the finish and the final doctor. The line is amended to say it holds for release
-  mode, and `install.sh`'s header says the same.
+  mode, and `install.sh`'s header says the same. The VM-gate runbook (its step 2) is an amended reader: it now expects
+  exit 3, and a runbook-holds pin reads the number off `_inst_doctor_tail`.
 - **D-9573** (`older-tree-install-record`) - The plan's step 8, its Exit codes line and Step 2's hand-off test say every
   install exit other than 0 and 3 stops the bootstrap with exit 1. A release from before this wave ends a completed
   install under a failing doctor with 1 (its doctor's own code), so the documented command, which stages the newest

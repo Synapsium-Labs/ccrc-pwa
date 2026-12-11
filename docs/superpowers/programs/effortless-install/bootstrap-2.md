@@ -116,7 +116,9 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
    the staged tree has no `ccd/ccrc-setup`; the final doctor still runs.
 8. **D-9572** (`checkout-mode-exits-3`). In checkout mode `install.sh` `exec`s `ccrc install`, so the script exits 3
    there when every step completed and the doctor failed; only release mode goes on past a 3, to the finish and the
-   final doctor. The plan's "the bootstrap's 3 never exists" is amended to say it holds for release mode.
+   final doctor. The plan's "the bootstrap's 3 never exists" is amended to say it holds for release mode. The VM-gate
+   runbook's step 2 ("Expected result: exit 1", and the "run exits 1 overall" sentence) read the old exit and now say 3;
+   a pin in `runbook-holds.test.ts` holds both to the number `_inst_doctor_tail` maps a failing doctor to.
 9. **D-9573** (`older-tree-install-record`). Step 8 does not stop on every install exit other than 0 and 3. A release from
    before this wave ends a completed install under a failing doctor with 1 (its doctor's own code), and the documented
    command stages the newest stable, so on a fresh box (which fails the git identity check until the finish verb runs)
