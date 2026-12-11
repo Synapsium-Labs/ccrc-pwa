@@ -623,6 +623,104 @@ describe('fleetTicketPass', () => {
   });
 });
 
+// Linear-hierarchy wave 9 (D-9206's limits, D-9208): `ccd pr-state --pr` now asks GitHub for the pull request's title, head
+// branch and creation time and prints them last on its line. These lines are that form's exact shape, key order included; the
+// older one is the line an older ccd prints, which must keep today's behaviour (additive wire, absence permits).
+describe('a run-less landing entry, read through the line that carries the three facts', () => {
+  const LINE_HEAD = (pr: number) => ({
+    number: pr, state: 'open', reason: null, headRefOid: HEAD, baseRefName: 'main', isCrossRepository: false, mergedAt: null,
+    mergeCommit: null, landedInTrain: false, trainUnproven: false, trainUnread: false, train: null, trainMergeCommit: null,
+  });
+  const ccdLine = (pr: number, title: string | null, headRefName: string | null, createdAt: string | null = '2026-11-30T09:00:00Z'): string =>
+    `${JSON.stringify({ ...LINE_HEAD(pr), title, headRefName, createdAt })}\n`;
+  const olderCcdLine = (pr: number): string => `${JSON.stringify(LINE_HEAD(pr))}\n`;
+  const privately = (deps: FleetTicketLaneDeps): void => {
+    deps.coord.linkingOf = (() => ({ teamKey: 'AAA', mode: 'private', measured: { state: 'measured', slug: 'owner/repo' } })) as unknown as typeof deps.coord.linkingOf;
+  };
+
+  it('public: files under the pull request\'s real title', async () => {
+    const { r, pass } = rig();
+    r.entries = [entry(7)];
+    r.answer = (pr) => ran(ccdLine(pr, 'Make the widget faster', 'ws/widget-speed'));
+    await pass();
+    expect(r.calls).toEqual(['pr-state 7']);
+    expect(tickets()).toMatchObject([{ state: 'started', source: 'fleet', pr: 7, title: 'Make the widget faster' }]);
+  });
+
+  it('public: a title that fails the public-text check files under "Pull request #<n>"', async () => {
+    const { r, pass } = rig();
+    r.entries = [entry(7)];
+    r.answer = (pr) => ran(ccdLine(pr, 'AAA-12 make the widget faster', 'ws/widget-speed'));
+    await pass();
+    expect(tickets()).toMatchObject([{ pr: 7, title: 'Pull request #7' }]);
+  });
+
+  it('public: a null or blank title files under "Pull request #<n>"', async () => {
+    const { r, pass } = rig();
+    r.entries = [entry(7), entry(8)];
+    r.answer = (pr) => ran(ccdLine(pr, pr === 7 ? null : '   ', 'ws/widget-speed'));
+    await pass();
+    expect(tickets()).toMatchObject([{ pr: 7, title: 'Pull request #7' }, { pr: 8, title: 'Pull request #8' }]);
+  });
+
+  it('private: a head branch that names no issue files, under the real title', async () => {
+    const { r, deps, pass } = rig();
+    privately(deps);
+    r.entries = [entry(7)];
+    r.answer = (pr) => ran(ccdLine(pr, 'Make the widget faster', 'ws/widget-speed'));
+    await pass();
+    expect(tickets()).toMatchObject([{ state: 'started', source: 'fleet', pr: 7, title: 'Make the widget faster' }]);
+  });
+
+  it.each([['ws/aaa-12-widget-speed'], ['AAA-12'], ['aaa-12-widget']])(
+    'private: a head branch that names an issue of the team\'s key (%s) files nothing, on any pass', async (branch) => {
+      const { r, deps, pass } = rig();
+      privately(deps);
+      r.entries = [entry(7)];
+      r.answer = (pr) => ran(ccdLine(pr, 'Make the widget faster', branch));
+      await pass();
+      r.clock += FLEET_READ_FRESH_MS + 1;
+      await pass();
+      expect(r.calls).toEqual(['pr-state 7', 'pr-state 7']);
+      expect(tickets()).toHaveLength(0);
+    });
+
+  it('private: an empty head branch reads as none, so the entry waits and files nothing', async () => {
+    const { r, deps, pass } = rig();
+    privately(deps);
+    r.entries = [entry(7)];
+    r.answer = (pr) => ran(ccdLine(pr, 'Make the widget faster', ''));
+    await pass();
+    expect(tickets()).toHaveLength(0);
+  });
+
+  it('an older ccd that omits the three facts keeps today\'s behaviour in public: files under "Pull request #<n>"', async () => {
+    const { r, pass } = rig();
+    r.entries = [entry(7)];
+    r.answer = (pr) => ran(olderCcdLine(pr));
+    await pass();
+    expect(tickets()).toMatchObject([{ pr: 7, title: 'Pull request #7' }]);
+  });
+
+  it('an older ccd that omits the three facts keeps today\'s behaviour in private: the entry is read and files nothing', async () => {
+    const { r, deps, pass } = rig();
+    privately(deps);
+    r.entries = [entry(8)];
+    r.answer = (pr) => ran(olderCcdLine(pr));
+    await pass();
+    expect(r.calls).toEqual(['pr-state 8']);
+    expect(tickets()).toHaveLength(0);
+  });
+
+  it('a line whose createdAt is malformed still files: a landing sight is first seen at its pin, not at the creation time', async () => {
+    const { r, pass } = rig();
+    r.entries = [entry(7)];
+    r.answer = (pr) => ran(ccdLine(pr, 'Make the widget faster', 'ws/widget-speed', 'yesterday'));
+    await pass();
+    expect(tickets()).toMatchObject([{ pr: 7, title: 'Make the widget faster' }]);
+  });
+});
+
 describe('the closed review\'s note (D-9208)', () => {
   const TIP = 'abcdef012345'.padEnd(40, '9');
   /** A programme with one ticketed work run and one review run of it closed `done` at `closedAt`, its done mail naming `TIP`. */
