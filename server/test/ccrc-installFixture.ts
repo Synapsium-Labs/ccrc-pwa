@@ -619,6 +619,13 @@ export function ccrcEnv(home: string, omit: string[] = []): NodeJS.ProcessEnv {
     // that stayed up); `fixture-mainpid-drift` makes the SECOND sample differ,
     // which is exactly how a crash loop shows itself.
     '  show)',
+    // sizing-4 F1: before a lower sized MemoryMax moves, `_slice_use` asks the session slice's state and use. A fixture
+    // box runs no sessions, so its slice is inactive (idle, counted as 0), and the value moves as it did before the guard.
+    // `<home>/fixture-slice-show` is printed instead when a case plants an active slice.
+    '    if [ "$2" = \'app-claude\\x2dsession.slice\' ]; then',
+    '      if [ -f "$HOME/fixture-slice-show" ]; then cat "$HOME/fixture-slice-show"; else printf \'ActiveState=inactive\\nControlGroup=\\n\'; fi',
+    '      exit 0',
+    '    fi',
     // D-7298: the closing doctor's `test-slice` check asks `show ccrctests.slice -p …` through
     // `ccrc test --status`. The slice is loaded once `_inst_units` has placed its file (the causal chain a real
     // `daemon-reload` gives), at the shipped defaults; before that the manager does not know it.
@@ -947,6 +954,12 @@ export const countInstallerRun = (args: readonly string[]): void => {
  *  take about 1.6 times as long, so 1.7 × 1.6 × 21.3 s ≈ 58 s, rounded up. The pin in `ccrc-install-tree.test.ts` holds
  *  it there. */
 export const LANDING_TWO_INSTALL_MS = 60_000;
+/** The personal-tmux.conf case's bound (follow-up bundles-3, T1), passed to `itInstalls(1)` as `atLeastMs`. One install,
+ *  but a loaded merge-queue shard killed it at the 20 s default (20,192 ms, ci run 48407731518, server 4/12, 2026-12-09),
+ *  while that shard's other single-install cases of the file ran 10 to 13 s; the count's formula gives 30 s, 1.5 times that
+ *  floor. 45 s is at least twice the measured floor, the family's convention. The pin in `ccrc-install-tree.test.ts` holds
+ *  it there. */
+export const PERSONAL_TMUX_CONF_MS = 45_000;
 /** `it` for a case that runs `ccrc install` exactly `runs` times: the bound is `installBudgetMs(runs)`, and the case
  *  ends by measuring the count, so a budget never goes stale silently. The body is synchronous, as these cases are.
  *  `runner` is `it`, or `itLinux` for a case the macOS leg skips. `atLeastMs` (unscaled) raises one case's bound when its

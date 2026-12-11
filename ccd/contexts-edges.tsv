@@ -419,6 +419,7 @@ _ws_reclaim_tail -> _tmux_t
 _ws_reclaim_tail -> _tmx
 _ws_reclaim_tail -> _ws_unsupervise
 _ws_reclaim_workdir_shared -> _reg_read
+_ws_reclaim_workdir_shared -> _session_probe
 _ws_shed_asleep_why -> _session_probe
 _ws_shed_asleep_why -> _svc_is_active
 _ws_shed_failed -> _lc_fail

@@ -27,7 +27,7 @@ import path from 'node:path';
 import { CCD } from './ccdWsHelpers.js';
 import { makePrHarness, type PrHarness } from './ccdPrHelpers.js';
 import { inheritedEnv } from './gitEnvStrip.js';
-import { AGED, collectAudit, collectOf, makeOrphan } from './collectFixture.js';
+import { AGED, COL_ID, collectAudit, collectOf, leafOf, makeOrphan, secondsAgoNs, walkAt } from './collectFixture.js';
 
 let h: PrHarness;
 let restore: [string, number][] = [];
@@ -237,6 +237,26 @@ describe('_ws_collect_floor_s / _ws_collect_floor_held — max(24 h, the knob); 
     expect(held(NEWEST + DAY_NS)).toBe('0');
   });
 
+  // Under the box's own pressure the floor is 6 h (temp-root cleanup spec 2026-12-02 §4.2, the operator's ruling: 24 h,
+  // 6 h at 92%), asked of `~/.cc-tmp` through `_disk_pressure`, the loose arm's seam. The knob still only raises it.
+  const PRESSURE = '_disk_pressure() { return 0; };';
+  const NO_PRESSURE = '_disk_pressure() { return 1; };';
+  it('under pressure on ~/.cc-tmp the floor is 6 h; without it, 24 h', () => {
+    expect(h.sh(`${PRESSURE} _ws_collect_floor_s`)).toBe('21600');
+    expect(h.sh(`${NO_PRESSURE} _ws_collect_floor_s`), 'the CONTROL').toBe('86400');
+    expect(h.sh('_disk_pressure() { printf %s "$1" > "$HOME/asked"; return 0; }; _ws_collect_floor_s >/dev/null; cat "$HOME/asked"'),
+      'the box’s own temp root is what is asked').toBe(`${h.home}/.cc-tmp`);
+    expect(held(NEWEST + 21_600n * 1_000_000_000n - 1n, PRESSURE), 'six hours less one ns is not idle').toBe('1');
+    expect(held(NEWEST + 21_600n * 1_000_000_000n, PRESSURE), 'six hours is').toBe('0');
+  });
+
+  it('under pressure the knob still only raises: below 6 h it is 6 h, above it is honoured, unreadable is 2', () => {
+    for (const [k, want] of [['', '21600'], ['3600', '21600'], ['21600', '21600'], ['30000', '30000'], ['9999999999', '999999999']]) {
+      expect(h.sh(`${PRESSURE} WS_COLLECT_IDLE_FLOOR_S='${k}'; _ws_collect_floor_s`), `knob ${JSON.stringify(k)}`).toBe(want);
+    }
+    expect(h.sh(`${PRESSURE} WS_COLLECT_IDLE_FLOOR_S=6h; _ws_collect_floor_s; echo "rc=$?"`)).toBe('rc=2');
+  });
+
   it('the floor is read through `_ws_collect_floor_s`, the ONE test-only seam that lowers it (ruling G4)', () => {
     const FLOOR0 = '_ws_collect_floor_s() { echo 0; };';
     expect(held(NEWEST, FLOOR0), 'redefined to 0: the newest instant itself is idle').toBe('0');
@@ -276,7 +296,7 @@ describe('_ws_collect_floor_s / _ws_collect_floor_held — max(24 h, the knob); 
 
   it.skipIf(!LINUX).each(PADDED.slice(0, 3))('the audit document prints `floorS` for the knob %j as %s', (k, want) => {
     makeOrphan(h);
-    const a = collectAudit(h, { pre: `WS_COLLECT_IDLE_FLOOR_S='${k}'; ${AGED}` });
+    const a = collectAudit(h, { pre: `_disk_pressure() { return 1; }; WS_COLLECT_IDLE_FLOOR_S='${k}'; ${AGED}` });
     expect(collectOf(a)['floorS'], a.stderr).toBe(Number(want));
     expect(collectOf(a)['unmeasured'], a.stderr).toBeNull();
   }, 60_000);
@@ -390,4 +410,23 @@ describe('the walk’s bound fits ws-audit’s runner row (departure idle-walk-b
     expect((Number(idle) + Number(probe) + Number(scan)) * 1000, 'the bounds the fresh audit spends in sequence, in ms')
       .toBeLessThan(Number(row![1]!.replace(/_/g, '')));
   });
+});
+
+describe.skipIf(!LINUX)('the verb re-decides the floor in its own lock (temp-root cleanup spec 2026-12-02 §4.2)', () => {
+  // The token binds the witness and the walk, never the floor: the verb's evaluation, in its lock, reads the floor in
+  // force at the act. A token minted under pressure is refused once the pressure is gone, and nothing moves.
+  const SEVEN_H = walkAt(secondsAgoNs(7 * 3600));
+  const verb = (token: string, pre: string): Record<string, unknown> =>
+    JSON.parse(h.run(`${pre} ${SEVEN_H} cmd_ws_collect --expect ${token} --session ${COL_ID}`).stdout.trim().split('\n').pop() || '{}');
+  it('7 h quiet: collectable under pressure; the act refuses changed-recently without it, and collects with it', () => {
+    makeOrphan(h);
+    const a = collectAudit(h, { pre: `_disk_pressure() { return 0; }; ${SEVEN_H}` });
+    expect(a.doc?.['verdict'], a.stdout + a.stderr).toBe('collectable');
+    expect(collectOf(a)['floorS']).toBe(21_600);
+    const token = String(a.doc?.['token']);
+    expect(verb(token, '_disk_pressure() { return 1; };')['refused']).toBe('changed-recently');
+    expect(fs.existsSync(leafOf(h)), 'nothing moved').toBe(true);
+    expect(verb(token, '_disk_pressure() { return 0; };')).toMatchObject({ collected: COL_ID });
+    expect(fs.existsSync(leafOf(h))).toBe(false);
+  }, 120_000);
 });

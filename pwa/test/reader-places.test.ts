@@ -294,6 +294,22 @@ describe('places: the dispatcher over real history', () => {
     expect(host.goto).not.toHaveBeenCalled();
   });
 
+  it('places: a Back of several entries below the visit\'s base runs the router and sends the frame nothing (wave 126, A1)', () => {
+    const host = { closeOverlay: vi.fn(), goto: vi.fn(), gotoTop: vi.fn() };
+    setPlaceHost(host);
+    const m = mountEverything();
+    // The doc's own entry is 4, a jump of the visit is 5, and the pop lands on 2: the previous screen's entry.
+    writePlaces(rec({
+      visit: 'now', doc: '/docs/a', places: [{ seq: 1, kind: 'jump', idx: 5, id: 'j1', from: 'f1' }], seq: 1, lastIdx: 5, next: 6,
+      baseIdx: 4,
+    }));
+    at(entry(2), '/runs');
+    firePop();
+    expect(m.ran, 'the screen landed on is routed').toHaveBeenCalledTimes(1);
+    expect(host.goto, 'the frame is sent no jump undo').not.toHaveBeenCalled();
+    expect(host.gotoTop).not.toHaveBeenCalled();
+  });
+
   it('places: router synthetic popstate not consumed', () => {
     const m = mountEverything();
     // A pending back is set; the router's own `navigate` pops on a fresh unnumbered entry, and every listener runs.
@@ -585,6 +601,12 @@ const TABLE: Row[] = [
   { name: '7: no place of the visit left, landing on a place of the visit: consumed', popped: entry(1, here('v', 1)), tab: { places: [OVL], lastIdx: 5 }, want: CONSUME },
   { name: '7: no place of the visit left (the visit\'s places are above), landing on the base: the router\'s', popped: entry(0), tab: { places: [{ seq: 1, kind: 'overlay', idx: 6 }], lastIdx: 5 }, want: ROUTER },
   { name: '7: no places at all, landing on the base: the router\'s', popped: entry(0), tab: { places: [], lastIdx: 1 }, want: ROUTER },
+  // 7 below the visit's base (wave 126, review 4425 A1): a Back of several entries that lands under the doc's own entry (the
+  // previous screen, from the browser's long-press menu) leaves every place of the visit, so it is the router's, as rule 9 says
+  // of a base entry, and never a frame command; a landing ON the base entry is still the frame's.
+  { name: '7: Back of several entries landing below the visit\'s base entry: the router\'s, not the jump\'s from', popped: entry(0), tab: { places: [{ seq: 1, kind: 'jump', idx: 2, id: 'j1', from: 'f1' }], lastIdx: 2, baseIdx: 1 }, want: ROUTER },
+  { name: '7: Back of several entries landing below the base over an overlay: the router\'s, not a close', popped: entry(0), tab: { places: [{ seq: 1, kind: 'overlay', idx: 2 }], lastIdx: 2, baseIdx: 1 }, want: ROUTER },
+  { name: '7: Back landing on the base entry itself, the base known: the jump\'s from', popped: entry(1), tab: { places: [{ seq: 1, kind: 'jump', idx: 2, id: 'j1', from: 'f1' }], lastIdx: 2, baseIdx: 1 }, want: { kind: 'goto', id: 'j1', from: 'f1' } },
   // 8: Forward inside the visit
   { name: '8: Forward onto a jump place: go to its id again, with no from', popped: entry(2, here('v', 2, 'jump')), tab: { lastIdx: 0 }, want: { kind: 'goto', id: 'j2' } },
   { name: '8: Forward onto an overlay place: consumed, nothing reopens it', popped: entry(1, here('v', 1)), tab: { lastIdx: 0 }, want: CONSUME },

@@ -5425,8 +5425,12 @@ stands: a child whose tree has vanished asks the table for those devices alone. 
 its session starts. Still held after a move, by design: a tree copied within one file system (its recorded device is
 mounted here), an anonymous device (a btrfs subvolume or an overlay, which a mount table need not list), a row whose
 recorded path is gone or no longer resolves to its workdir, a row whose field reads `pending`, and every row on Darwin,
-which has no table. The refusal's detail names those rows and its remedy: stop each session and start it again, which
-writes a fresh field, or purge the row once its session has ended. The next reclaim pass then places it. One hold
+which has no table. A row whose recorded path is gone or no longer resolves to its workdir holds only while its
+session's pane runs, or while tmux cannot say the pane is gone: a stopped session's row is placed by its workdir, because
+a start enters that workdir and writes a fresh field. A process left inside the child is the reclaim tail's
+working-directory probe's, and a checkout inside the child that is the directory the row entered still holds. That
+refusal's remedy: stop each session, or start it again. A `pending` row keeps its own remedy: stop and start that
+session, or purge its row once its session has ended. The next reclaim pass then places it. One hold
 weakens until then: a gone row's recorded identity still names the old host's device, so the check that holds a child
 when a checkout inside it is that row's moved tree matches no checkout; git's record of the tree still holds it.
 

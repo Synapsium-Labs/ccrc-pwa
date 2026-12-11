@@ -278,7 +278,7 @@ import {
   type ChildReclaimLaneNow, type ChildReclaimMintingRunRead,
   type ChildReclaimReviewedRunRead, type ChildReclaimSiblingsRead, type ChildReclaimSweepEntry,
   type ChildReclaimSweepOutcome, type ChildReclaimSweepSkip, type ChildReclaimSweepVerdict,
-  childReclaimAttentionWithLeaves, childReclaimLeafKept, childReclaimLeafKeptSince, type ChildReclaimLeafKept,
+  childReclaimAttentionWithLeaves, childReclaimLeafEndIds, childReclaimLeafKept, childReclaimLeafKeptSince, type ChildReclaimLeafKept,
   CHILD_RECLAIM_SWEEP_REJECTED, childReclaimTierSeed, type ChildReclaimSweepInput, type ChildStaleAsk,
 } from './childReclaimSweep.js';
 import { ChildStaleArm, childReclaimReviewedRun, readStaleHoldAt, readStaleHoldBytes, staleHoldWanted, type StaleHoldRead } from './coord/childReclaimStale.js';
@@ -356,10 +356,10 @@ import {
   type CollectClock, type CollectControlDeps, type CollectGenerations, type CollectJobOutcome, type CollectLanePort,
   collectRetireLatch,
 } from './coord/collectTempRoot.js';
-import { CollectNewClassStopLane } from './collectNewClassStopLane.js';
 import {
   COLLECT_KEPT_ACT, COLLECT_KEPT_RETRY_MS, COLLECT_KEPT_ROWS_MAX, collectKeptEntry, collectKeptWaits, type CollectKeptRow,
 } from './collectKeptPace.js';
+import { CollectNewClassStopLane } from './collectNewClassStopLane.js';
 
 import { OrphanTreeBeat } from './orphanTreeBeat.js';
 import type { DiskOrphanTrees } from '../../shared/disk.js';
@@ -4888,7 +4888,7 @@ export class FleetWatcher {
     try {
       const rows = coord.lifecycleReclaimRowsSince(childReclaimLeafKeptSince(now));
       this.childReclaimLeaves = childReclaimLeafKept({
-        rows, ends: coord.lifecycleLeafEndsFor(rows.map((r) => r.sessionId)), nowMs: now });
+        rows, ends: coord.lifecycleLeafEndsFor(childReclaimLeafEndIds(rows)), nowMs: now });
     } catch (err) {
       console.warn(`ccrc-server: sweepChildReclaim could not read the kept leaves (${err instanceof Error ? err.message : String(err)}) — the last kept-leaf items stand, and no reclaim decision reads them`);
     }

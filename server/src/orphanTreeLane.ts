@@ -21,10 +21,12 @@ export const ORPHAN_RETRY_MS = 15 * 60 * 1000;
 /** One lane-wide `KeyedQueue` key: every audit and act of the lane runs one at a time. */
 export const ORPHAN_QUEUE_KEY = 'orphan-tree-lane';
 
-/** The census's classes, as ccd prints them. `other` and `not-a-worktree` are reported and never audited. */
-export const ORPHAN_CLASSES = ['ccd-root', 'claude', 'superpowers', 'other', 'not-a-worktree'] as const;
+/** The census's classes, as ccd prints them. `other` and `not-a-worktree` are reported and never audited. `tmproot` (temp-root
+ *  cleanup spec 2026-12-02 §4.3) is a tree inside a standing child's temp root; a ccd ahead of an older server reads as an
+ *  unreadable census there until the server catches up, which keeps every tree. */
+export const ORPHAN_CLASSES = ['ccd-root', 'claude', 'superpowers', 'tmproot', 'other', 'not-a-worktree'] as const;
 export type OrphanClass = (typeof ORPHAN_CLASSES)[number];
-export const ORPHAN_AUDITED_CLASSES = ['ccd-root', 'claude', 'superpowers'] as const;
+export const ORPHAN_AUDITED_CLASSES = ['ccd-root', 'claude', 'superpowers', 'tmproot'] as const;
 export type OrphanAuditedClass = (typeof ORPHAN_AUDITED_CLASSES)[number];
 export const isAuditedClass = (c: OrphanClass): c is OrphanAuditedClass => (ORPHAN_AUDITED_CLASSES as readonly string[]).includes(c);
 
@@ -306,7 +308,7 @@ export function orphanGoesWithRow(hex: string, cls: OrphanClass): { readonly tit
 export function orphanTreesHealth(
   rows: readonly OrphanRow[], memory: OrphanMemory, removed: number, leaseUnready: number,
 ): DiskOrphanTrees {
-  const byClass = { 'ccd-root': 0, claude: 0, superpowers: 0, other: 0, 'not-a-worktree': 0 };
+  const byClass = { 'ccd-root': 0, claude: 0, superpowers: 0, tmproot: 0, other: 0, 'not-a-worktree': 0 };
   for (const r of rows) byClass[r.cls] += 1;
   const byOutcome = { pending: 0, would: 0, left: 0, removed };
   for (const m of memory.values()) {

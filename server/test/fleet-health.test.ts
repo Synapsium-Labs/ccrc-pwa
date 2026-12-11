@@ -936,7 +936,7 @@ describe('the orphan lane\'s counts in the watcher', () => {
       expect(watcher.orphanTreesHealth()).toBeNull();
       await watcher.sweepOrphanTrees();
       expect(watcher.orphanTreesHealth()).toEqual({
-        byClass: { 'ccd-root': 0, claude: 1, superpowers: 0, other: 1, 'not-a-worktree': 0 },
+        byClass: { 'ccd-root': 0, claude: 1, superpowers: 0, tmproot: 0, other: 1, 'not-a-worktree': 0 },
         byOutcome: { pending: 0, would: 0, left: 1, removed: 0 },
       });
     } finally { /* nothing was built that needs closing */ }

@@ -183,8 +183,13 @@ failed on the reviewed code and passes now.
   takes the session's own older note; it never drops a note written in this walk. Call 4671 accepted this width as a
   known limit; the stored `checkpointed` entry below closes it.
 - **The follow-up that would close it (calls 4627 and 4671; ticket `renewal-checkpointed-entry-column`).** A stored
-  `checkpointed` entry: a column on the generation row that the step into `checkpointed` writes and the seal reads as its
-  window's start. It takes a schema slot. It closes every shape of the residual above.
+  `checkpointed` entry: a column on the generation row that the step into `checkpointed` writes and the seal reads as
+  its window's start. It takes a schema slot. It closes every shape of the residual above. **Closed by #4687** (overlord
+  wave 358, run 5662; note `renewal-checkpointed-entry-column`): the column is `continuity_generations.checkpointedAt`,
+  migration 170. A walk that entered `checkpointed` before that migration still reads the episode form above. One walked
+  on an older build after a rollback below it writes no entry, so an earlier walk's stored entry, where one stands,
+  opens its window, wider than the walk: it can take that walk's note and never drops one of its own (review 5673's A-3,
+  accepted as disclosed, call 4802). With no entry standing, it reads the episode form.
 - **What stands (F3).** The door cannot name the generation its start mints, because the start is reported later, by the
   hook. So the record binds to the first generation that asks. If the lane's first prompt for the door's generation ran
   before the door's line was sent, the record is bound to the next generation that asks inside the window. That generation

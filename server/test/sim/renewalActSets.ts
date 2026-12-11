@@ -201,14 +201,19 @@ export function feedCases(m: FeedModule): Record<string, SuiteCase> {
         expect(feed(m, { state: s, deadlineAt: T0 + 1 }).some((e) => e.kind === 'deadline'), s).toBe(false);
       }
     },
-    'a handover counts for the walk only when written since checkpointed began, and for a seal only after the earlier renewal': () => {
+    'a handover counts for the walk only when written since checkpointed began, and for a seal only from the walk\'s stored entry': () => {
       expect(m.handoverSince(T0, T0)).toBe(T0);
       expect(m.handoverSince(T0 - 1, T0)).toBeNull();
       expect(m.handoverSince(null, T0)).toBeNull();
-      // Wave 357 fix round 1, F2: the seal's window opens at the newest earlier episode, never at a fixed span before its own.
-      expect(m.handoverInRenewal(T0 + 1, T0)).toBe(true);
-      expect(m.handoverInRenewal(T0, T0)).toBe(false);
-      expect(m.handoverInRenewal(T0 - 3_600_000, null)).toBe(true);
+      // Wave 358: the seal's window opens at the walk's stored entry into checkpointed, a note at the entry itself included, and
+      // it has no end, so a late deadline beat never drops a note of this walk.
+      expect(m.handoverInRenewal(T0, { kind: 'entry', at: T0 })).toBe(true);
+      expect(m.handoverInRenewal(T0 - 1, { kind: 'entry', at: T0 })).toBe(false);
+      expect(m.handoverInRenewal(T0 + 3_600_000, { kind: 'entry', at: T0 })).toBe(true);
+      // With no stored entry, wave 357 fix round 1's episode form (F2): the window opens after the newest earlier episode.
+      expect(m.handoverInRenewal(T0 + 1, { kind: 'episode', earlier: T0 })).toBe(true);
+      expect(m.handoverInRenewal(T0, { kind: 'episode', earlier: T0 })).toBe(false);
+      expect(m.handoverInRenewal(T0 - 3_600_000, { kind: 'episode', earlier: null })).toBe(true);
     },
     'beforeDeadline: strictly before, and a state with no deadline takes every fact': () => {
       expect(m.beforeDeadline(T0 - 1, T0)).toBe(true);
@@ -597,7 +602,7 @@ const FEED_SET: MutantSet<FeedModule> = {
     { id: 'F7 the deadline one tick late', old: 'if (f.deadlineAt !== null && f.now >= f.deadlineAt) events.push', new: 'if (f.deadlineAt !== null && f.now > f.deadlineAt) events.push' },
     { id: 'F8 drained outside draining', old: "if (f.state === 'draining' && f.drained)", new: 'if (f.drained)' },
     { id: 'F9 an earlier renewal\'s handover counts', old: 'return handoverAt !== null && handoverAt >= checkpointedSince ? handoverAt : null;', new: 'return handoverAt;' },
-    { id: 'F10 the seal takes any note', old: 'return earlierEpisode === null || handoverAt > earlierEpisode;', new: 'return true;' },
+    { id: 'F10 the seal takes any note', old: 'return window.earlier === null || handoverAt > window.earlier;', new: 'return true;' },
     { id: 'F12 a nudge at the deadline', old: ' && f.now < f.deadlineAt) {', new: ') {' },
     { id: 'F13 an unanswered try read as before the first half', old: "event: { kind: 'host-failed', afterEnd: true } });", new: "event: { kind: 'host-failed', afterEnd: false } });" },
     { id: 'F14 an unanswered try ignored', old: "  if (f.state === 'clearing' && f.unansweredClaimAt !== null", new: "  if (false && f.state === 'clearing' && f.unansweredClaimAt !== null" },
@@ -613,8 +618,11 @@ const FEED_SET: MutantSet<FeedModule> = {
     { id: 'F23 no margin on the marker', old: 'hibernatedAt.value < episodeFrom - RENEWAL_LANE_PERIOD_MS', new: 'hibernatedAt.value < episodeFrom' },
     { id: 'F20 the re-measure in every state', old: "if (f.state === 'clearing' && f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(", new: "if (f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(" },
     // Wave 357 fix round 1 (F2): the seal's window opens at the newest earlier renewal episode.
-    { id: 'F11 the seal window takes a note of the earlier episode itself', old: 'return earlierEpisode === null || handoverAt > earlierEpisode;', new: 'return earlierEpisode === null || handoverAt >= earlierEpisode;' },
-    { id: 'F24 no earlier renewal seals no note', old: 'return earlierEpisode === null || handoverAt > earlierEpisode;', new: 'return earlierEpisode !== null && handoverAt > earlierEpisode;' },
+    { id: 'F11 the seal window takes a note of the earlier episode itself', old: 'return window.earlier === null || handoverAt > window.earlier;', new: 'return window.earlier === null || handoverAt >= window.earlier;' },
+    { id: 'F24 no earlier renewal seals no note', old: 'return window.earlier === null || handoverAt > window.earlier;', new: 'return window.earlier !== null && handoverAt > window.earlier;' },
+    // Wave 358: the stored entry opens the window when there is one.
+    { id: 'F25 a note at the stored entry itself refused', old: "if (window.kind === 'entry') return handoverAt >= window.at;", new: "if (window.kind === 'entry') return handoverAt > window.at;" },
+    { id: 'F26 the stored entry ignored: any note', old: "if (window.kind === 'entry') return handoverAt >= window.at;", new: "if (window.kind === 'entry') return true;" },
   ],
   suite: allFeed,
 };

@@ -51,8 +51,9 @@ const SLICE_SWAP_BUILT_IN_GIB = 6;
 /** The built-in defaults of the test slice's two keys (a pinned copy of ccd/ccrc's `_test_knobs`, as above); neither is
  *  ever sized below it. The slice's CPU weight is never sized. */
 export const TEST_BUILT_INS = Object.freeze({ CCRC_TEST_SLICE_MEMORY_MAX: '6G', CCRC_TEST_SLICE_CPU_QUOTA: '400%' });
-const TEST_MEMORY_BUILT_IN_GIB = 6;
-const TEST_CPU_BUILT_IN_PERCENT = 400;
+/** The two as numbers, read from those strings, so the copy is written once ('6G' is 6 GiB, '400%' is 400). */
+const TEST_MEMORY_BUILT_IN_GIB = Number.parseInt(TEST_BUILT_INS.CCRC_TEST_SLICE_MEMORY_MAX, 10);
+const TEST_CPU_BUILT_IN_PERCENT = Number.parseInt(TEST_BUILT_INS.CCRC_TEST_SLICE_CPU_QUOTA, 10);
 /** The session slice's floor: one run's budget. Under it the slice is unsized. */
 const SLICE_FLOOR_GIB = 3;
 /** The largest slice the small-machine rule keeps (D-9529): a slice of `avail` that could not also leave the test runs
@@ -208,4 +209,21 @@ export function sizedEnvText(s) {
     lines.push(`# term ${k} ${v.term}`, `${k}=${v.value}`);
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** What a rewrite moved (sizing-4 F1): one `KEY: from <old> to <new>` line per sized key whose `KEY=` line in `oldText`
+ *  (the sized.env body before the rewrite, or null) differs from `s`'s value, in SIZED_KEYS order; a key with no line,
+ *  on either side, reads `none`. Empty when nothing moved. `deploy/sizing-op.mjs write` prints them, and `_inst_sizing`
+ *  relays them on a rewrite: the one owner of the comparison, beside the format it reads (D-9531). */
+export function sizedEnvMoves(oldText, s) {
+  const was = new Map();
+  for (const line of (oldText ?? '').split('\n')) {
+    const eq = line.indexOf('=');
+    if (eq > 0 && !line.startsWith('#')) was.set(line.slice(0, eq), line.slice(eq + 1));
+  }
+  return SIZED_KEYS.flatMap((k) => {
+    const from = was.get(k) ?? 'none';
+    const to = s.values[k].value ?? 'none';
+    return from === to ? [] : [`${k}: from ${from} to ${to}`];
+  });
 }

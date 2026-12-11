@@ -141,7 +141,16 @@ resolves physically inside the leaf. It refuses when the target is outside, as t
 - A token whose bound inode changed: refused.
 - The shipped cap value is pinned (update the D-6860 test).
 
-**Growth:** about +25.
+**As built (smaller than the plan above):** no `dev:ino` list is bound and no `find -inum` is run.
+- The audit reads a directory this uid owns and cannot search as opaque (`_WS_WALK_OPAQUE`, in the collector's idle
+  walk and its two checkout questions): its own entry and ctime count, nothing under it is walked, and no mode changes.
+  The token already binds those ctimes and the entry count, so a chmod or an entry made or removed in one mints another
+  token. One it can search but not list stays unmeasured: a write by name under it would stamp no ctime the walk sees.
+- `_ws_leaf_remove` unlocks (`u+rx`, pre-order, this uid's directories only) after its identity checks and before its
+  checkout question, for every caller. The collector reaches it at step 6, after every token compare, and the tail
+  after its kill and users probe. What the opaque read could not see is asked there, with full sight.
+
+**Growth:** about +25 (as built: +5).
 
 ## PR 4 — the collector's pressure floor (spec §4.2)
 
@@ -150,7 +159,12 @@ knob stays raise-only.
 
 **Tests:** under a pressure seam, 6 h; without it, 24 h; the token binds the floor it used.
 
-**Growth:** about +3.
+**As built:** the token does not bind the floor, and never did: it binds the witness and the walk. The verb's evaluation,
+in its own lock, reads the floor in force at the act, so a token minted under pressure is refused (`changed-recently`)
+once the pressure is gone, and nothing moves. That is pinned instead. L0's `ws-collect-witnessed-floor` row becomes
+86400/21600, and ccd's two numbers twin it (`disk-twins.test.ts`).
+
+**Growth:** about +3 (as built: +1).
 
 ## PR 5 — incarnation roots, readers first (spec §5)
 
@@ -242,9 +256,15 @@ updates. The fleet box deploys first, then the server box.
 ## Deviations found
 
 - **D-9254** — `ccd/lib/disk-retention.sh#cmd_scratch_rescue` says it is "called ONLY by `ccd-tmp-sweep`", but nothing calls it. The sweep keeps an unpushed scratch repository as `git-work-unrescued` instead (disk-retention §2.1.1 planned the call). §4.1.1 calls its rescue (`_ws_nested_rescue`) from the removal helper, and class F, an outside-pointing `.git`, stays refused for now.
+- **D-9539** — Spec §4.1 binds each unreadable folder by `dev:ino` and restores its mode with `find -inum`. As built, only a folder this uid cannot *search* is opaque: nothing under it is reachable by path, so a writer there must hold a working directory or an open file, which the holder probe catches. A folder it can search but not list stays unmeasured, because a write by name under it changes no ctime the idle walk can see, so a root with recent work there was collectable. Residual: a folder whose owner lacks the search bit but whose group or others can write; negligible in single-uid temp roots.
+- **D-9540** — PR 4's audit document reports the floor it read (`floorS`), while the decision re-reads the floor inside the verb's lock. Under a pressure flip between the two the document can name the other floor. Harmless: the decision always takes the floor it read under the lock.
 - **D-9255** — Disk-retention §2.1 says the live arm walks each witnessed child root "whose row is live". `ccd/ccd-tmp-sweep#_ts_add_root`'s child loop adds every witnessed root without checking the row. That is harmless, because the arm's candidates need a live uuid, but the prose and the code disagree.
 - **D-9256** — The generated-names change and the spec both read "an id's temp leftovers". One ccd reader owns the answer, and both consumers call it.
+- **D-9550** — Two server readers composed `~/.cc-tmp/<id>` from the row id: `server/src/coord/approvalguard.ts#rootsForChild` and `server/src/childReclaimSweep.ts#childReclaimLeafKept`. By the operator's ruling of 2026-12-10 the server learns incarnation roots first, in a change of its own off main: the registry reads `$REG/<id>.tmpinc` (`registry.ts#tmpIncOf`), one composer names the root (`childTmpRootName`), and the kept-leaf item takes the incarnation from the reclaim line's `meas.tmpInc`. It must reach the server box before PR 6 reaches the fleet box.
+- **D-9551** — `meas.tmpInc` is declared on the server before ccd emits it (`ccd-lifecycle-contain`'s key count 42 to 43); PR 6 adds the emit. The meas key map's last seven single-key lines are joined into one to keep `shared/api.ts` under its line cap.
 - **D-9257** — The worker, coordinator and reviewer skills' container sentence (spec §4.5) is a pinned-clause change. The coordinator's contract ended 12 bytes under the restore budget (`skill-size-ratchet.test.ts`'s `CONTRACT_BUDGET_BYTES`, 16,750), too little for the 206-byte clause, so the operator raised the budget to 16,950 bytes on 2026-12-10 rather than shorten an existing clause.
 - **D-9258** — `_ws_leaf_checkout_one` refuses every absent relative spelling, citing a moved-in tree. Only a spelling that climbs out with `..` can be one (spec §4.1, class D).
 - **D-9543** — Plan PR 8 ends a kept slot's daily wait "at once when the slot's listing changes". As built the wait ends when ccd journals anything newer for the id, or when its record leaves the population. A change inside the slot (root removing files) is not observable without a ccd change, because the resume token binds the record, not the slot's contents. Deferred: ccd would print the slot leaf's entry count on a `moved` resume, and the lane would compare it.
 - **D-9259** — The operator's ruling of 2026-12-02: the widening ships live, with an automatic stop, and no shadow-only phase (spec §7).
+- **D-9541** — PR 7 says the dead pass reads the tombstones (`$REG/.reaped/*.json`, `uuid`) itself. `server/test/single-definition/writers-map.test.ts` holds that no shell outside ccd names that path, so the tombstone's grammar has one reader. The sweep asks ccd instead: `ccd ws-audit --retired-uuids` (`ccd/lib/disk-retention.sh#_ws_retired_uuids`), once a pass, under the live arm's marker. It is a read-only mode of an existing verb, so no new verb or capability word.
+- **D-9542** — `server/src/orphanTreeLane.ts#parseOrphanCensus` reads a census row of a class it does not know as an unreadable census. So a fleet box whose ccd prints `tmproot` before its server knows the class pauses the orphan lane, which keeps every tree, until the server updates. That is the safe direction, but the gap is a full stop of the lane. `ccrc rollout --server-first` avoids it for the release that carries PR 7.

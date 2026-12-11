@@ -301,7 +301,8 @@ export function DocsScreen(p: {
   arrival?: number;
   /** Called with `programmePageOf`'s answer for the page shown, at each new one (W98, design 4.2): `null` when the page is no path
    *  page or its listing is not held; otherwise the programme (with its name) or the reason it is the ordinary directory page. The
-   *  drawer hands it to its bar's `drawerTitle`. `at` is the address it is for (the screen's `path + search`), and the call is made
+   *  drawer hands it to `drawerTitle`, which names its sheet's hidden dialog title (the bar the reader sees is the drawer's own,
+   *  not this). `at` is the address it is for (the screen's `path + search`), and the call is made
    *  again whenever the address or the answer changes, so a ref-only move with the same answer still names its new address.
    *  Absent: nobody asks. */
   onProgrammePage?: (answer: ProgrammePage | null, at: string) => void;
@@ -402,6 +403,8 @@ export function DocsScreen(p: {
   // follows ordinary scrolling. One receiver, stable, handed to the links and the reader through `ExplicitPlaceContext`, and one
   // piece of state, private to this screen. It is held for the address it was given for and read only while that is the address
   // shown; the effect on `here` drops it once it is not, so a document that was left never gets its place back on a later visit.
+  // A return is a new arrival, not that place coming back: a Back or Forward reports the place its entry names, and the drawer's
+  // Previous (`arrival`) honours its entry's fragment again, as a link with that fragment would.
   const [place, setPlace] = useState<ExplicitPlace | null>(null);
   const receivePlace = useCallback<ExplicitPlaceReceiver>((fragment, forHref) => setPlace({ fragment, at: forHref }), []);
   useEffect(() => { setPlace((p) => placeFor(p, here)); }, [here]);
@@ -670,7 +673,8 @@ export function DocsScreen(p: {
     }
   }
   // The line under today's not-found body or failure view (W88): the lookup could not say whether another branch has the
-  // page, or (W90) the page a fallback landed on in this visit lacks it: the landed line, or the configured-default line.
+  // page, or (W90) the page a fallback landed on in this visit lacks it: the landed lines (landed on the default branch, landed on
+  // a branch, or a configured default branch that is gone).
   if (fb.answer === 'line' && page !== null && page.kind !== 'index' && !viaRef) {
     const failed = whereSlot.failed;
     let sentence: string;

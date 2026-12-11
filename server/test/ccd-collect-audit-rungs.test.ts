@@ -432,7 +432,7 @@ describe.skipIf(!LINUX)('changed-recently: the newest CTIME under the leaf, agai
 
   it.each(['60', '0', ''])('the knob %j never LOWERS it', (k) => {
     makeOrphan(h);
-    const a = collectAudit(h, { pre: `WS_COLLECT_IDLE_FLOOR_S='${k}'; ${walkAt(secondsAgoNs(3600))}` });
+    const a = collectAudit(h, { pre: `_disk_pressure() { return 1; }; WS_COLLECT_IDLE_FLOOR_S='${k}'; ${walkAt(secondsAgoNs(3600))}` });
     expect(verdictOf(a)).toBe('changed-recently');
     expect(collectOf(a)['floorS']).toBe(86_400);
   }, 60_000);
