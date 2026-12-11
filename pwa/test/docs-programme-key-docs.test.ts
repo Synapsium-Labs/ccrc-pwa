@@ -12,6 +12,8 @@
 //   W101-M7 `programmeKeyDocs` takes every entry, key or not: "a ledger or a task note is never key" and the keyFrom cases
 //   W101-M8 `programmeKeyDocs` makes an empty success of a failure: "a failure word comes back whole"
 //   W101-M9 `programmeKeyDocs` writes See all with no trailing slash: "See all is the programme's folder page"
+//   W126-M3 `programmeEntryOpensAt` opens a branch that cannot be a link at the view's ref: "under ?ref=, a branch opens at its own
+//           branch" (the only red over this file and the list's two)
 import { describe, expect, it } from 'vitest';
 import {
   DOC_SECTION_SLUGS, DOC_SECTION_WORDS, parseDocsPage, programmeEntryOpensAt, programmeEntryTitle, programmeKeyDocs,
@@ -79,6 +81,13 @@ describe('programmeEntryOpensAt: where an entry opens, by its where word', () =>
 
   it('a branch name that cannot be a link opens the default address, where the fallback decides at open', () => {
     expect(opens({ word: 'branch', branch: 'refs/heads/ws/b' }, null)).toEqual({ opens: true, ref: null });
+  });
+
+  // Wave 126 (review 5051 F6): the branch word in both views. Under `?ref=` an addressable branch opens at its own branch, never at
+  // the view's ref, and one that cannot be a link opens the default address, never the view's ref either.
+  it('under ?ref=, a branch opens at its own branch, and one that cannot be a link at the default address', () => {
+    expect(opens({ word: 'branch', branch: 'ws/b' }, VIEW)).toEqual({ opens: true, ref: { kind: 'bare', name: 'ws/b' } });
+    expect(opens({ word: 'branch', branch: 'refs/heads/ws/b' }, VIEW)).toEqual({ opens: true, ref: null });
   });
 
   it('nowhere opens nothing, an arm of its own, never the default address', () => {
@@ -159,6 +168,13 @@ describe('programmeKeyDocs: what the card receives (design 7)', () => {
   it('keyFrom none: no key, and the word kept, so the card draws its own empty state', () => {
     const got = okOf(answer([pe(), LEDGER], { keyFrom: 'none' }));
     expect([got.keys, got.keyFrom, got.count]).toEqual([[], 'none', 2]);
+  });
+
+  // Wave 126 (review 5051 F2): a key heading that names no document the list keeps answers ok with no key under `heading`, so the
+  // card's empty state reads the empty keys, never the word.
+  it('keyFrom heading with no key: an ok arm with empty keys, the word kept', () => {
+    const got = okOf(answer([pe(), LEDGER], { keyFrom: 'heading' }));
+    expect([got.keys, got.keyFrom, got.count]).toEqual([[], 'heading', 2]);
   });
 
   it('keyFrom unmeasured: no key, and the word kept apart from none', () => {

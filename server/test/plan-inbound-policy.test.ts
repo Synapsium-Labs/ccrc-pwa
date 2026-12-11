@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   INBOUND_RECHECK_MAX_PER_PASS, INBOUND_RECHECK_MS, inboundDoorVerdict, inboundRecheckDue, inboundRecheckOf, inboundRecheckStops, inboundReopenedMail, inboundRetireVerdict, upkeepLookupOf,
-  closeRefusedCommentBody, closeTextRefusedMail, closeIdOf, closeTimeOf, reasonDigestOf, closeCommentSeedOf,
+  closeRefusedCommentBody, closeTextRefusedMail, closeIdOf, closeTimeOf, reasonDigestOf, closeCommentSeedOf, settledLeftIds,
 } from '../src/linear/inboundPolicy.js';
 import { handedRowOf } from '../src/coord/planPolicy.js';
 import { RETIRE_WHYS, inboundRetirable, retireWhyOf } from '../src/linear/inboundRetire.js';
@@ -180,5 +180,15 @@ describe('the close identity (review 2834 A1, A2)', () => {
     expect(closeCommentSeedOf('L', 'fallback', row('one', 9))).not.toContain(reasonDigestOf('one'));
     expect(closeCommentSeedOf('L', 'reason', row('one', 9))).not.toBe(closeCommentSeedOf('L', 'reason', row('two', 9)));
     expect(closeCommentSeedOf('L', 'reason', row('one', 9))).not.toBe(closeCommentSeedOf('L', 'fallback', row('one', 9)));
+  });
+});
+
+describe('settledLeftIds (D-9537)', () => {
+  it('settles a held issue read completed or canceled, and nothing open or not held', () => {
+    const facts = [
+      { linearId: 'a', stateType: 'completed' }, { linearId: 'b', stateType: 'canceled' }, { linearId: 'c', stateType: 'started' },
+      { linearId: 'd', stateType: 'completed' },
+    ];
+    expect(settledLeftIds(facts, new Set(['a', 'b', 'c']))).toEqual(['a', 'b']);
   });
 });

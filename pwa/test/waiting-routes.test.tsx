@@ -365,7 +365,7 @@ describe('the routes\' own paths', () => {
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
   });
 
-  // Put back on a settled report only while its migration reads applied (D-9492, P13).
+  // Put back on a settled report only while its migration reads `applied` or `failed` (D-9492, D-9518, P13).
   const settledReport = (id: number, over: Record<string, unknown> = {}) => itemView({ id, state: 'done', action: { verb: 'linear-report', migrationId: 4 }, ...over });
   const showReport = async (item: ReturnType<typeof itemView>, read: Promise<MigrationView>, settle: () => Promise<void>) => {
     const store = mk();
@@ -387,7 +387,14 @@ describe('the routes\' own paths', () => {
     expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
   });
 
-  it('a settled report whose migration read failed draws no Put back', async () => {
+  it('a settled report whose migration reads failed draws Put back and not Done (D-9518)', async () => {
+    // A read that SUCCEEDS and answers state `failed` (the cutover failed): not the refused read of the next case.
+    await showReport(settledReport(36), Promise.resolve(migrationView({ id: 4, state: 'failed' as MigrationView['state'] })),
+      async () => { await screen.findByRole('button', { name: 'Put back' }); });
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+  });
+
+  it('a settled report whose migration read is refused draws no Put back', async () => {
     await showReport(settledReport(33), Promise.reject(new ApiError(404, { ok: false, error: 'not-found' })),
       async () => { await screen.findByText(MIGRATION_BODY_TEXT.unread); });
     expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
@@ -399,7 +406,7 @@ describe('the routes\' own paths', () => {
     expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
   });
 
-  it('an open report whose migration read failed still draws Put back and Done', async () => {
+  it('an open report whose migration read is refused still draws Put back and Done', async () => {
     await showReport(itemView({ id: 35, action: { verb: 'linear-report', migrationId: 4 } }), Promise.reject(new ApiError(404, { ok: false, error: 'not-found' })),
       async () => { await screen.findByText(MIGRATION_BODY_TEXT.unread); });
     expect(screen.getByRole('button', { name: 'Put back' })).toBeTruthy();

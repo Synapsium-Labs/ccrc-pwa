@@ -831,9 +831,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[165] (flow_outcomes.entry and .clientKey, and the flows-engine row, seeded shadow, Kit W15),
     // and MIGRATIONS[166] (run_tip_seen and the stall-produced row, seeded shadow, collaboration 6.1 A),
     // and MIGRATIONS[167] (linear_rollout, linear_rollout_shares and linear_migrations.startedBy, the automatic rollout, D-9221),
-    // and MIGRATIONS[168] (project_linking.ticketDone, a project's done-ticket word, D-9537).
-    expect(COORD_SCHEMA_VERSION).toBe(169);
-    expect(MIGRATIONS.length).toBe(169);
+    // and MIGRATIONS[168] (project_linking.ticketDone, a project's done-ticket word, D-9537),
+    // and MIGRATIONS[169] (continuity_generations.checkpointedAt, the renewal seal's window, overlord wave 358).
+    expect(COORD_SCHEMA_VERSION).toBe(170);
+    expect(MIGRATIONS.length).toBe(170);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1064,8 +1065,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[165] (the flow entry columns and the flows-engine row, Kit W15),
     // and MIGRATIONS[166] (the tip row and the stall-produced row, collaboration 6.1 A),
     // and MIGRATIONS[167] (the automatic rollout's two tables and startedBy),
-    // and MIGRATIONS[168] (the done-ticket word); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(169);
+    // and MIGRATIONS[168] (the done-ticket word),
+    // and MIGRATIONS[169] (the stored checkpointed entry, overlord wave 358); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(170);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();

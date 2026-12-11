@@ -5726,7 +5726,7 @@ _check_graphify() {
     ${gfx_repo_warn[@]+"${gfx_repo_warn[@]}"}
   _gfx_v WARN "the sweep tries one full build when the wait ends; if the last outcome is refused-shrink because main really lost that much code, set CCRC_GRAPH_MAX_SHRINK_PCT=100 in ~/.ccrc/ccrc.env until the next rebuilt row, then remove the line" \
     ${gfx_backoff_warn[@]+"${gfx_backoff_warn[@]}"}
-  _gfx_v WARN "raise the tests slice's cap (CCRC_TEST_SLICE_MEMORY_MAX in ~/.ccrc/ccrc.env, then $DR_CCRC update) or lower CCRC_GRAPH_MAX_WORKERS; a peak that is never measured needs the build's cgroup memory.peak (cgroup v2)" \
+  _gfx_v WARN "raise the tests slice's cap ($DR_CCRC sizing shows what this machine derives; to pin it, set both CCRC_TEST_SLICE_MEMORY_MAX and CCRC_SESSION_SLICE_MEMORY_MAX in ~/.ccrc/ccrc.env, so the two still fit the machine, then $DR_CCRC update) or lower CCRC_GRAPH_MAX_WORKERS; a peak that is never measured needs the build's cgroup memory.peak (cgroup v2)" \
     ${gfx_sizing_warn[@]+"${gfx_sizing_warn[@]}"}
   _gfx_v WARN "$DR_CCRC update (or $DR_CCRC install) places ~/.config/systemd/user/ccrctests.slice; then systemctl --user daemon-reload" \
     ${gfx_slice_warn[@]+"${gfx_slice_warn[@]}"}

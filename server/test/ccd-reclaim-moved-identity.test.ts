@@ -80,7 +80,7 @@ const movedCheck = (nested: string, gdirs: string, ids: string, pre = ''): strin
   h.sh(`${pre} _WS_RECORDED_GDIRS="$T_GDIRS"; _WS_RECORDED_IDS="$T_IDS"; _ws_reclaim_moved_check "$T_NESTED";`
     + ' printf \'[rc=%s] %s\' "$?" "$_WS_MOVED_WHY"', { T_GDIRS: gdirs, T_IDS: ids, T_NESTED: nested });
 const MOVED_WHY = (p: string, o: string = OTHER): string =>
-  `the checkout at ${p} is the directory registry row ${o} entered, whose workdir is gone — that row's tree was moved`
+  `the checkout at ${p} is the directory registry row ${o} entered, whose workdir is gone or whose pane is gone — that row's tree was moved`
   + ' inside this child, so ccd cannot prove the tree is this child\'s own';
 
 interface Other { tree: string; w: string; moved: string; ident: string }
@@ -296,7 +296,7 @@ describe('_ws_reclaim_moved_check, asked directly', () => {
     expect(movedCheck(p1, gdirs, ''), 'the CONTROL: p1’s git directory reads, resolves, and is not the one recorded').toBe('[rc=0]');
     expect(movedCheck(p1, '', ids, IDENT_FAILS(p1)), 'the CONTROL: the stub fails p1’s measure').toBe(`[rc=2] ${why(p1)}`);
     expect(movedCheck(`${p1}\n${p2}`, gdirs, ids, IDENT_FAILS(p1))).toBe(`[rc=1] the checkout at ${p2} uses the git directory`
-      + ' git records for registry row demo-g, whose workdir is gone — that row\'s tree was moved inside this child, so ccd'
+      + ' git records for registry row demo-g, whose workdir is gone or whose pane is gone — that row\'s tree was moved inside this child, so ccd'
       + ' cannot prove the tree is this child\'s own');
     expect(movedCheck(`${p1}\n${gone}`, '', ids, IDENT_FAILS(p1)), 'with nothing proving, the first failure stands')
       .toBe(`[rc=2] ${why(p1)}`);
@@ -326,7 +326,10 @@ describe('the source', () => {
     expect(mc.match(/\b_ws_ident_eq\b/g) ?? [], 'one rule').toHaveLength(1);
     expect(mc, 'no second spelling of the measure or the rule').not.toMatch(/_ws_collect_ident|_plat_devino|_plat_btime/);
     const rung = code('_ws_reclaim_workdir_shared');
-    expect(rung.match(/_WS_RECORDED_IDS\+=/g) ?? [], 'one recording site').toHaveLength(1);
+    // Two recording sites, each of a valid field only: a gone row a recovery arm placed, and a standing row rule (d)
+    // placed because its pane is gone (`efo` holds valid fields alone).
+    expect(rung.match(/_WS_RECORDED_IDS\+=/g) ?? [], 'two recording sites').toHaveLength(2);
     expect(rung).toContain(`[[ "$efst" != valid ]] || _WS_RECORDED_IDS+="$o"$'\\t'"$efid"$'\\n'`);
+    expect(rung).toContain(`(( efstand != 4 )) || _WS_RECORDED_IDS+="\${efo[eff]}"$'\\t'"$efr1"$'\\n'`);
   });
 });

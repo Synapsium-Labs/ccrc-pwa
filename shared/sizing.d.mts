@@ -20,3 +20,6 @@ export type Sizing =
 export function deriveSizing(m: SizingMachine): Sizing;
 /** The sized.env body: a generated header, a `# machine …` line, then per applicable key a `# term <KEY> <words>` line and `KEY=value`. */
 export function sizedEnvText(s: Extract<Sizing, { kind: 'measured' }>): string;
+/** One line per sized key whose value in `oldText` (a sized.env body, or null when there was none) differs from `s`'s,
+ *  `KEY: from <old> to <new>` in SIZED_KEYS order, a key with no line reading `none`. Empty when nothing moved. */
+export function sizedEnvMoves(oldText: string | null, s: Extract<Sizing, { kind: 'measured' }>): string[];

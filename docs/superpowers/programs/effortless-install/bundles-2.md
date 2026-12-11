@@ -200,7 +200,8 @@ to create by hand."
   now prints each set variable of its one list as `NAME='value'` (a `'` in a value rides in double quotes, `'"'"'`, which
   systemd joins to the quoted runs beside it); `_ge_start` writes them to `~/.ccrc/graphify-venv.env` in a subshell with
   umask 077 and noclobber, so the file is new and 0600 when it is created; `systemd-run` gets `-p EnvironmentFile=<file>`
-  (systemd 239 and later). The marker carries `env=<file>`; the job (`ccd/graphify-engine-build.sh`) removes the file as
+  (systemd 241 and later: a transient unit takes `EnvironmentFile=` from 228, and a backslash inside quotes reads literally
+  from 241, so every byte reads back; this read "239" until follow-up `bundles-3`). The marker carries `env=<file>`; the job (`ccd/graphify-engine-build.sh`) removes the file as
   soon as it starts, since systemd has read it by then; `_ge_start` removes it when `systemd-run` refuses; and every start
   first removes one a dead start left. `PATH` still rides argv. This is an amendment of D-9473 (the wave file).
   Cases, against a `systemd-run` stub that behaves as systemd 249 (it refuses a name-only `--setenv=NAME` and copies the
@@ -256,6 +257,10 @@ to create by hand."
   case plants the darwin `spawn-helper` in a checkout fixture and places it through `rsync -a`; the update's `tar -xzf` of a
   bundle is never run with a helper. No box-side code changes modes, and `tar` keeps the bit for a non-root user, so this
   is a thin proof, not a failure today.
+- Review 5596's G (follow-up `bundles-3`): a rollback to a build before this wave leaves `~/.ccrc/graphify-venv.env` where a
+  start left it (a unit that never started, or a start the rollback overtook). That build does not know the file, so nothing
+  removes it: it stays 0600, holding the proxy, pip and CA values of that start, until a build with this wave's code starts
+  the engine again and removes it first.
 - Review 5580's F6': the three job cases in `ccrc-install-graphify.test.ts` (the built venv, the wrong version, the failed
   build) are `skipIf(!haveVenv)`, and the test box's Python has no `ensurepip`, so they skip there silently; whether CI's
   runner has it is not measured. They ran under `ccrc test --local`.

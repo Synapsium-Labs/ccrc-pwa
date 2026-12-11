@@ -771,8 +771,24 @@ describe('what the frame reports (spec 4.1, M8.7, M8.19)', () => {
     act(() => { input.onLink({ kind: 'relative', path: 'a.md', fragment: 'sec' }); });
     act(() => { input.onFallback('timeout'); });
     expect(await screen.findByText(READER_FALLBACK_NOTE)).toBeInTheDocument();
-    expect(h.onFragment).toHaveBeenCalledWith('sec', location.pathname + location.search);
+    // The last call: a later call would replace the anchor the visit holds (review 5663 F1).
+    expect(h.onFragment).toHaveBeenLastCalledWith('sec', location.pathname + location.search);
     expect(h.consumed).not.toHaveBeenCalled();
+  });
+
+  it('a frame opened at a fragment, ready, then reopened at a same-page anchor that falls back: the visit keeps the anchor (review 5663 F1)', async () => {
+    const h = harness();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(frame(h, { pending: 'opening' }));
+    const input = await ready(h);
+    await settled();
+    act(() => { input.onReady(); });
+    expect(h.consumed, 'the opening is spent').toHaveBeenCalledTimes(1);
+    act(() => { input.onLink({ kind: 'relative', path: 'a.md', fragment: 'sec' }); });
+    act(() => { input.onFallback('timeout'); });
+    expect(await screen.findByText(READER_FALLBACK_NOTE)).toBeInTheDocument();
+    expect(h.onFragment, 'the opening is not handed back over the newer anchor')
+      .toHaveBeenLastCalledWith('sec', location.pathname + location.search);
   });
 
   it('a same-page link that arrives after the body fell back, or ended, opens nothing', async () => {
