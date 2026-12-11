@@ -7,7 +7,8 @@ Home project: `ccrc-pwa`   Coordinator: the claimant of the programme's runs (`c
 Workspace: **a fresh child per wave** (one PR per child; every wave builds on the previous wave's merged code)
 Deviation blocks: numbers 8672 to 8681 (allocated 2026-11-16 at run-open; D-8672..D-8674 defined in the plan, the rest issued
 by this coordinator in briefs), 8699 to 8708 (2026-11-16), 8720 to 8725 (2026-11-17) and 8733 to 8742 (2026-11-18, for the
-wave 4 follow-ups and waves 5 to 7), and 9515 to 9518 (2026-12-09, for run 5575). The waves' own numbers stay D-8182..D-8186.
+wave 4 follow-ups and waves 5 to 7), 9515 to 9518 (2026-12-09, for run 5575), 9554 and 9555 (2026-12-10, for run 5674; unused) and 9564 and 9565 (2026-12-11,
+for run 5718). The waves' own numbers stay D-8182..D-8186.
 
 **What this programme is.** ccrc's plan gains epics, checkpoints and tickets, and ccrc keeps a matching Linear
 hierarchy itself: product = team, programme = initiative, epic = project, checkpoint = project milestone, ticket =
@@ -75,6 +76,8 @@ They decide every question the plan leaves open.
 | 9 tickets | `w9-auto-ticket`: switch, unticketed pull requests and review notes | D-9205 to D-9208 | #3917 | **merged** 2026-12-01 as `8169ea24d3` at reviewed head `5045b3b715`; run 4388 closed done, `auto-ticket-landed` met; migration slot **146**, after Flows at **145** |
 | 9 rollout | `w9-auto-rollout`: automate the other teams after the pilot report | — | #3952 | **merged** 2026-12-08 as `25877693ad` (head `17a34661b4`; run 4498 closed done 2026-12-09); `auto-rollout-landed` stays open until a team migrates live (call 4543). History: review 4530 returned five findings; review 4544 accepted the fix with a reporting limit (call 2563). Review 4557 accepted the merge resolution at `d656242351` (call 2595). The first queue run failed `test (pwa)`; the one guarded retry (call 2599) passed PWA and failed `test (server)`. Server investigation found the identical assertion on an earlier queue run without rollout code. #3961 and #3970 landed first, taking schema slots 148 and 149. The unchanged draft still has six measured conflicts with main. Item 825 authorized one scoped repair and an independent review. The repair landed at `17a34661b4` (migration slot 168, the summary raised as O8, three test fixtures; green on CI run 48096166179). Review 5444 accepted it with D-9492 to D-9494 (call 4326). Follow-ups D-9492 to D-9494: run 5575 (`w9-rollout-followups`), merged as #4633 (row below) |
 | 9 rollout follow-ups | `w9-rollout-followups`: Put back only on an applied or failed migration (D-9492, D-9518), the O8 note (D-9493), the 0.2 edited-by-hand bound (D-9494) | D-9515 to D-9518 | #4633 | **merged** 2026-12-09 as `13e5d40fba` (head `15a10289b9`, by the merge queue after one flake ejection; run 5575 closed done): reviews 5599, 5611 and 5618; landed at the cap with five minors, four carried as follow-ups. [Task note](linear-hierarchy/w9-rollout-followups.md) |
+| 9 review minors | `w9-review-minors`: review 5618's F1, F2, F4 and F5 on #4633, words and tests only | D-9554 and D-9555 issued, unused | #4697 | **merged** 2026-12-11 as `31048cbd72` (head `a750e514c4`, by the merge queue after one flake ejection; run 5674 closed done): review 5685 not accepted (no panel), panel review 5687 accepted with advisories (call 4814) |
+| 9 PR facts | `w9-pr-facts`: ccd's per-pull-request line carries title, head branch and creation time | D-9564 and D-9565 | — | run 5718 dispatched 2026-12-11 |
 
 ## Decisions & deviations
 
@@ -231,6 +234,32 @@ They decide every question the plan leaves open.
   - The merge queue ejected #4633 once: its queue run failed one browser timing test of the Docs reader frame, which the
     PR does not touch, while every server test passed. Call 4663 re-enqueued it at the same head, and the next queue run
     passed. #4633 merged as `13e5d40fba` at `15a10289b9`; run 5575 closed done after the PR read MERGED at that head.
+- **2026-12-09 — the ledger PR #4655 (calls 4688 and 4696).** Its first queue run failed one 5 s timeout in the PWA
+  desk navigation shell test, which a Markdown-only change cannot reach. Call 4688 accepted the re-enqueue at the same
+  head, and the second queue run passed. Modifications 126 and 131 were recorded with no PR, so `goals merged` for #4655
+  marked none. Call 4696 leaves them unmarked: the merged door matches only a recorded PR, no door adds one later, and
+  their spec text is on main through #3887 and #4632.
+- **2026-12-10 to 2026-12-11 — review 5618's minors landed (calls 4791, 4811, 4814 and 4876).** Call 4791 opened run 5674
+  (ticket `w9-review-minors`, D-9554 and D-9555 issued and unused) for F1, F2, F4 and F5, words and tests with no
+  behaviour change; F3 stays as call 4654 ruled. The worker built them on #4697 at `a750e514c4`.
+  - Review 5685 read the diff by hand, without the held-out panel. Call 4811 closed it unaccepted: lenses that never ran
+    are unverified, never approval. Panel review 5687 read the same head: no confirmed finding, eight advisory and one
+    refuted (correctness 3, spec 4, reproduce 2); its refuters refuted each of review 5685's three findings. Every brief
+    point measured true at the tip.
+  - Call 4814 landed #4697 with the advisories. This ledger PR fixes the task note's words: the six order cases' reason
+    (F1), "a refused read" for a rejected read (F2) and the missing revert record of the `waiting-routes` D-9518 case
+    (F4). Known limits: the plan's matching F1 and F2 sentences, and the comment in `LinearItemControls.tsx` that calls
+    a settled report "Done by the lane" though the `failed` arm is settled by the operator's Done (F3).
+  - The merge queue ejected #4697 once. Its queue run failed one server test, `ccrc-update-flip-backups`, which timed out
+    at 24.5 s against its 20 s bound in shard 10 of 12 while 7,848 passed; a PWA and docs change cannot reach that suite,
+    and the same file failed two other queue groups that day. Call 4876 re-enqueued it at the same head; #4697 merged as
+    `31048cbd72` at `a750e514c4`, and run 5674 closed done after the PR read MERGED at that head.
+- **2026-12-11 — `w9-pr-facts` dispatched (call 4880).** The plan's one ticket that waits on nobody. Run 5718 was
+  opened planned before 5674 closed, so the programme stayed active, and was dispatched with D-9564 and D-9565 at the
+  worker row (Opus at high, Sonnet subagents). ccd's per-pull-request line (`ccd pr-state --project --pr`) gains
+  `title`, `headRefName` and `createdAt`, which the server's reader already takes (D-9206, D-9208), so a landing-line
+  ticket gets the pull request's title and a private project's run-less landing entry can file. A correction to this
+  ledger: `w8-attached-wire` has no planned run; run 3498 is its last failed run, and the ticket is open with none.
 - **2026-12-02 — keep Linear write attribution at the Kit gateway boundary (call 2780).** The shared proxy entry is
   the right seam, but the packet moved attribution outside the existing HTTP deadline. Asked for a revised packet
   that preserves that deadline and the route contract. Keep the write policy and journal unchanged; recommend verified
@@ -624,15 +653,15 @@ Reviewers of every wave get these.
 
 ## Next-wave brief
 
-No run is open. Run 5575 (`w9-rollout-followups`) landed as #4633 on 2026-12-09 and closed done. Waves left: 2 to 4
-(the pilot and the rollout, each with its review rounds), and both wait on the operator's go in the console.
+Run 5718 (`w9-pr-facts`) is open and dispatched; its wave-done goes to a held-out panel review as usual. Run 5674
+(`w9-review-minors`) landed as #4697 on 2026-12-11 and closed done. Waves left: 2 to 4 (the pilot and the rollout, each
+with its review rounds), and both wait on the operator's go in the console.
 
-The next run in the rollout epic also takes review 5618's four carried minors: F1 (reword the three comments and one test
-sentence that still say Put back draws only at `applied`), F2 (an item-page route case with a `failed` migration, and a
-"draws nothing" loop over every migration state other than `applied` and `failed`), F4 (the task note's D-9492 "Pinned
-by" cell) and F5 (the note's and D-9516's "two order cases"). They are words and tests, with no behaviour change. F3 is
-ruled left as it is. Call 4598 and call 2497 are to be read together, as before: an unmeasured share keeps a team
-eligible; it does not place that team after a hand-edited one.
+Known limits carried from review 5687: the plan `2026-12-09-linear-automation-w9-rollout-followups.md` still gives the
+six order cases' old reason and says "a failed read" (F1, F2), and the comment in `LinearItemControls.tsx` says a settled
+report is "Done by the lane" for the `failed` arm too (F3). A wave that touches either file fixes them. Call 4598 and
+call 2497 are to be read together, as before: an unmeasured share keeps a team eligible; it does not place that team
+after a hand-edited one.
 
 The rollout itself is merged but has not migrated a team live. No other team starts until the pilot report reaches the
 operator and is marked done, and the pilot waits on the operator's go in the console. After that, the server's
@@ -645,6 +674,6 @@ Wave 8's follow-ups are merged: #3242 (`w8-linking-measurement-record`), #3245 (
 door's `team-ambiguous` lead, a ninth or later holder counted but not named, the omitted-workspace changed-key unreadable
 case without a separating test, and one no-op prose case in the pair pins.
 
-Remaining: `w8-attached-wire` (run 3498, planned) needs the one live read-only capture item 498 allows and a scrubbed
+Remaining: `w8-attached-wire` (no run; run 3498 was its last, failed) needs the one live read-only capture item 498 allows and a scrubbed
 fixture from it, using only the central key ccrc already holds. How that capture is taken is decided before the run is
 dispatched; nothing else reads Linear live.
