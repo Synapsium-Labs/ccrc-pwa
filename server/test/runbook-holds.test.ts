@@ -419,13 +419,19 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
   });
 
   it("install.sh --release's handoff line is derived from install.sh's own template", () => {
-    // The template, verbatim from install.sh — if the wording there changes,
-    // this red says the runbook's quoted transcript is now stale.
-    const template = 'echo "install.sh: verified $TARNAME — handing off to the staged \'ccrc install\'"';
-    expect(installShSrc).toContain(template);
+    // The two templates, verbatim from install.sh — if the wording in either changes,
+    // this red says the runbook's quoted transcript is now stale. They are no longer one line: the verify line
+    // prints after the extract and the hand-off line after the private Node, Claude Code and the profile line.
+    const verified = 'echo "install.sh: verified $TARNAME against its SHA256SUMS line"';
+    const handoff = 'echo "install.sh: handing off to the staged \'ccrc install\'"';
+    expect(installShSrc).toContain(verified);
+    expect(installShSrc).toContain(handoff);
+    expect(installShSrc.indexOf(verified), 'the verify line comes first').toBeLessThan(installShSrc.indexOf(handoff));
     // The worked example installs v0.0.1, so $TARNAME = ccrc-v0.0.1.tar.gz.
-    expect(step12Section()).toContain(
-      "install.sh: verified ccrc-v0.0.1.tar.gz — handing off to the staged 'ccrc install'");
+    const s = step12Section();
+    expect(s).toContain('install.sh: verified ccrc-v0.0.1.tar.gz against its SHA256SUMS line');
+    expect(s).toContain("install.sh: handing off to the staged 'ccrc install'");
+    expect(s.indexOf('install.sh: verified ccrc-v0.0.1.tar.gz')).toBeLessThan(s.indexOf("install.sh: handing off to the staged 'ccrc install'"));
   });
 
   it("`ccrc version`'s tag line is quoted for both tags, off the one echo that prints it", () => {

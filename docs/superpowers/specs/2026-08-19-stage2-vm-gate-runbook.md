@@ -642,17 +642,22 @@ bash install.sh --release v0.0.1
 ```
 
 (The clone is only a way of having `install.sh`; release mode never builds on the box — the
-prebuilt dists ship in the tarball, verified by `sha256sum -c` before a single file is extracted.)
-Expect two `install.sh: fetching …` lines, then exactly:
+prebuilt dists ship in the tarball, checked against their `SHA256SUMS` line before a single file
+is extracted.) The script surveys the box, prints its plan and asks once (add `--yes` to skip the
+question). Expect two `install.sh: fetching …` lines, then, in this order:
 
 ```
-install.sh: verified ccrc-v0.0.1.tar.gz — handing off to the staged 'ccrc install'
+install.sh: verified ccrc-v0.0.1.tar.gz against its SHA256SUMS line
+install.sh: handing off to the staged 'ccrc install'
 ```
 
-then the staged install's own transcript — the same steps as step 2, closing with
-`install: done — every step above converged` and its doctor. On a truly fresh VM1 the doctor FAILs
-on `wrappers` exactly as step 2 documents, until you repeat step 3 (install Claude Code) on this
-box. Then prove the installed identity:
+Between them come the lines for what the bootstrap does first: the trust-on-first-use note, the
+private Node, Claude Code's installer (when `~/.local/bin/claude` is absent) and the profile
+line. After the hand-off comes the staged install's own transcript — the same steps as step 2,
+closing with `install: done — every step above converged` and its doctor — then the terminal
+finish and a final doctor, whose exit is the script's. On a fresh VM1 Claude Code is installed
+for you, so the doctor no longer FAILs on `wrappers` as step 2 documents for a checkout install.
+Then prove the installed identity:
 
 ```bash
 ccrc version
