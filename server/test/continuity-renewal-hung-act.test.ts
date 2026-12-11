@@ -9,8 +9,11 @@
 // over it (the agent usually answers at the bound itself, 5 s sooner; see `HUNG_CALL_MS`).
 // What can wait ahead of the call (the coordination serialiser and the session's queue, `renewalWiring.ts#renewalHostOf`'s
 // `around`) adds to it in the live lane and is not modelled here; the task note
-// (`docs/superpowers/programs/overlord/renewal-hung-act-deadline.md`) sums the chain. Green on today's code: a change to the
-// lane that judges deadlines apart from its acts turns the late rows red, which is the point.
+// (`docs/superpowers/programs/overlord/renewal-hung-act-deadline.md`) sums the chain. Green on today's code. What this suite
+// guards is the row's one-flight rule: a row whose flights may overlap (`flight: 'none'`) turns the late rows red. Its
+// `flight` is the pass and then the acts, as `sweepGenerations` composes them; it does not run `sweepGenerations` itself, so a
+// change that splits judgement from the acts there (a second row, an act queue) leaves this suite green until its flight is
+// rewritten to drive the real sweep.
 // A real coord.db, the fake time ports, a fake registry and a fake port; nothing here reaches the fleet.
 import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';
@@ -24,7 +27,7 @@ import type { DeliverResult, ReceiptRead, RenewalPrompt, RenewResult, SessionHos
 import type { DrainRead } from '../src/continuity/renewalDrain.js';
 import type { UsageRead } from '../src/usage.js';
 import { LaneRunner } from '../src/laneRunner.js';
-import { timeoutMsFor } from '../src/remote/runner.js';
+import { CLIENT_TIMEOUT_SLACK_MS, timeoutMsFor } from '../src/remote/runner.js';
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
 import { RENEWAL_LANE_PERIOD_MS, STATE_DEADLINE_S } from '../../shared/continuity.js';
 import { fakeTime, FAKE_T0 } from './fakeTime.js';
@@ -38,14 +41,12 @@ const UA = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222
 const UB = '33333333-3333-4333-8333-333333333333';
 /** The watcher's tick (`FleetWatcher`'s default `intervalMs`): the lane runner is asked on every tick and runs when due. */
 const TICK_MS = 2_000;
-/** The client's wait over the agent's own exec bound (`remote/runner.ts`'s `CLIENT_TIMEOUT_SLACK_MS`, module-private). */
-const CLIENT_SLACK_MS = 5_000;
 /** One renewal call's worst bound over the agent link. The runner keys `hibernate --roll` to its own row (300 s), and the agent
  *  clamps its exec there too: when its `execFile` kills ccd and the pipes close, the agent answers at about 300 s (`killed`,
  *  which the adapter reads as `unreachable`). When that answer does not come (ccd outlives the SIGTERM, or a child of it holds
  *  its pipes open), the server gives up on the request at the row plus the slack, answering `ran: false` (`timeout`), which
  *  the adapter reads as `unreachable` too. The hang here is that worst case, 305 s. */
-const HUNG_CALL_MS = timeoutMsFor('ccd', ['hibernate', A, '--roll', '--fresh']) + CLIENT_SLACK_MS;
+const HUNG_CALL_MS = timeoutMsFor('ccd', ['hibernate', A, '--roll', '--fresh']) + CLIENT_TIMEOUT_SLACK_MS;
 
 const usage = (ctxTokens: number, ctxWindow: number): UsageRead => ({ kind: 'reading', uuid: null, usage: {
   ts: 1, model: 'claude-opus-5-5', class: null, effort: null, ctxPct: null, ctxTokens, ctxWindow, cost: null, cacheExpiresAt: null, stale: false,
@@ -53,7 +54,7 @@ const usage = (ctxTokens: number, ctxWindow: number): UsageRead => ({ kind: 'rea
 const FREE: DrainRead = { held: false };
 /** A coordinator past its hard cap (260k of a 1M window) and drained: its walk goes active, draining, clearing. */
 const hardCap: GenReadings = {
-  usage: usage(260_000, 1_000_000), compactions: { kind: 'absent' }, turn: { ok: false, reason: 'absent' } as never,
+  usage: usage(260_000, 1_000_000), compactions: { kind: 'absent' }, turn: { ok: false, reason: 'absent' },
   behind: { kind: 'measured', value: false }, drain: FREE,
 };
 
@@ -206,11 +207,12 @@ describe('a hung renew delays every deadline judged after it (wave 359, today\'s
     ['draining', 'active'], ['checkpointed', 'clearing'], ['clearing', 'degraded'], ['carded', 'degraded'], ['probing', 'degraded'],
   ];
   for (const [state, to] of ROWS) {
-    it(`${state} (${STATE_DEADLINE_S[state]} s): judged one lane period late with no hang, and 305 s and one tick late behind the hung call`, async () => {
+    it(`${state} (${STATE_DEADLINE_S[state]} s): judged one lane period late with no hang, and 305 s plus up to one tick late behind the hung call (1 s on this grid)`, async () => {
       const calm = await lateness(state, false);
       expect(calm).toMatchObject({ to, late: RENEWAL_LANE_PERIOD_MS - 1, judgedAt: 2 * RENEWAL_LANE_PERIOD_MS, renewAt: RENEWAL_LANE_PERIOD_MS });
       const hung = await lateness(state, true);
-      // The call starts at P2 (30 s) and answers at 335 s; the tick at 336 s finds the flight over and the lane due.
+      // The call starts at P2 (30 s) and answers at 335 s; the tick at 336 s finds the flight over and the lane due. The 1 s
+      // past the answer is this grid's phase (the answer falls between ticks); live it is anywhere below one tick.
       expect(hung).toMatchObject({ to, judgedAt: RENEWAL_LANE_PERIOD_MS + HUNG_CALL_MS + 1_000, renewAt: RENEWAL_LANE_PERIOD_MS });
       expect(hung.late).toBe(HUNG_CALL_MS + 1_000 - 1);
       // Whatever the state's own seconds, the lateness is the hang's, not the state's: draining's 120 s and carded's 45 s alike.
@@ -246,7 +248,7 @@ describe('a hung renew delays every deadline judged after it (wave 359, today\'s
     expect(w.genOf(A)).toMatchObject({ state: 'clearing', attempts: 1, hostEnded: false });
     await runTo(w, base, RENEWAL_LANE_PERIOD_MS + HUNG_CALL_MS + 4 * TICK_MS);
     const mine = w.steps.filter((x) => x.id === a.id && x.at > base + RENEWAL_LANE_PERIOD_MS);
-    // The answer is fed by the act itself, 215 s past the deadline (the act's compare-and-set reads state, episode and try, and no
+    // The call ends 215 s past the deadline and the act feeds its answer at the 336 s tick, 216 s past it (the act's compare-and-set reads state, episode and try, and no
     // deadline): `unreachable` is a failure after the first half, so clearing again with try 2 owed. The pass at the next tick
     // then judges the deadline: the half stands (no process reading here), so it degrades rather than going back.
     expect(mine.map((x) => [x.from, x.to, x.at - base])).toEqual([
@@ -266,7 +268,7 @@ describe('a hung renew delays every deadline judged after it (wave 359, today\'s
     await runTo(w, base, RENEWAL_LANE_PERIOD_MS);
     const a = w.genOf(A);
     await runTo(w, base, RENEWAL_LANE_PERIOD_MS + HUNG_CALL_MS + 4 * TICK_MS);
-    // `started` is fed as the first half (host-ended) 215 s past the deadline; the start it landed then mints n=2 at the next pass,
+    // `started` is fed as the first half (host-ended) at the 336 s tick, 216 s past the deadline; the start it landed then mints n=2 at the next pass,
     // which ends n=1 as renewed before its deadline is read.
     expect(w.s.db.prepare('SELECT outcome FROM continuity_generations WHERE id = ?').get(a.id)).toEqual({ outcome: 'renewed' });
     expect(w.genOf(A)).toMatchObject({ n: 2, state: 'carded' });
