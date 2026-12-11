@@ -1538,7 +1538,12 @@ describe('wave 357, fix B: the first prompt is typed once', () => {
     const planned = f.pass(() => hardCap()).planned.filter((p) => p.act.kind === 'renew');
     expect(planned).toHaveLength(1);
     expect(f.gen().state).toBe('clearing');
-    const counts = await runBlind(f, planned);
+    // Blind only once the call is made (wave 360): a store unreadable at the pre-call re-read makes no call at all, which
+    // `continuity-renewal-call-off-serialiser.test.ts` pins; this case pins the feed after the call.
+    const blindAfterCall = Object.assign(Object.create(f.s) as CoordStore, {
+      liveGenerations: () => (f.host.renews.length > 0 ? { ok: false as const, detail: 'disk gone' } : f.s.liveGenerations()) });
+    const counts = await runRenewalActs({ coord: blindAfterCall, host: f.host, now: () => f.t.ports.clock.wall(),
+      log: (l) => f.logs.push(l), memo: new Set(), mail: () => true }, planned);
     expect(f.host.renews).toHaveLength(1);
     expect(counts).toMatchObject({ renewed: 1, failed: 1 });
     expect(f.logs.some((l) => l.includes('try 1\'s answer was not fed: the generation could not be read (disk gone)'))).toBe(true);
