@@ -2751,15 +2751,15 @@ already running).
             Refused on a server-role box
   install   converge this box from the shipped tree: seed ~/.ccrc config
             (never overwriting yours), install executables, units and hooks,
-            generate wrappers, then run doctor. Single-box, localhost.
-            Re-running converges; it never damages an existing install.
-            [--role server|fleet|both] (default both, today's single box).
-            fleet: prompts (tty-only) for the server URL and agent token,
-            writes ~/.ccrc/agent.env 0600 seed-once, and runs
-            ccrc-agent.service instead of ccrc.service. server: today's
-            spine minus nothing — the difference from 'both' is reserved
-            for later stages. A first install arms the cleanup lanes
-            (--cleanup=shadow leaves them in shadow; a re-install never)
+            generate wrappers, then run doctor: exit 3 when every step ran and
+            doctor failed. Single-box, localhost. Re-running converges; it
+            never damages an existing install. [--role server|fleet|both]
+            (default both, today's single box). fleet: prompts (tty-only) for
+            the server URL and agent token, writes ~/.ccrc/agent.env 0600
+            seed-once, and runs ccrc-agent.service instead of ccrc.service.
+            server: today's spine minus nothing — the difference from 'both'
+            is reserved for later stages. A first install arms the cleanup
+            lanes (--cleanup=shadow leaves them in shadow; a re-install never)
             [--private-node] is for an install with no completed-install
             record (an installed box opts in with update --private-node)
   update    fetch a published release and move this box onto it: verify the
