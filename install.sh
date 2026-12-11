@@ -16,16 +16,19 @@
 #     passwordless `sudo` is used as it is, `--yes` never asks for a password,
 #     and a terminal is asked once. With no grant it goes on with everything
 #     that needs none, prints the administrator's commands and exits 5 before
-#     `ccrc install`. The rest: Homebrew's environment and bash on macOS, the
-#     SHA256SUMS download from GitHub Releases (latest, or the named tag), the
-#     asset pick (this platform's bundle when the release holds exactly one for
-#     it, else the platform-free tarball), its check against its own SHA256SUMS
-#     line, the extract to a staging dir, the private Node the staged tree pins
-#     (~/.ccrc/node, checked against the pin's digest), Claude Code's own
-#     installer when ~/.local/bin/claude is absent, one PATH line in the login
-#     shell's profile, the STAGED `ccrc install`, then the placed `ccrc setup`
-#     and a final `ccrc doctor`, whose exit code is the bootstrap's own. No
-#     build step on the box: prebuilt dists ship in the tarball.
+#     `ccrc install`. On a Mac with Homebrew and no Command Line Tools it exits
+#     5 right after consent, before anything is fetched, printing
+#     `xcode-select --install`. The rest: Homebrew's environment and bash on
+#     macOS, the SHA256SUMS download from GitHub Releases (latest, or the
+#     named tag), the asset pick (this platform's bundle when the release holds
+#     exactly one for it, else the platform-free tarball), its check against
+#     its own SHA256SUMS line, the extract to a staging dir, the private Node
+#     the staged tree pins (~/.ccrc/node, checked against the pin's digest),
+#     Claude Code's own installer when ~/.local/bin/claude is absent, one PATH
+#     line in the login shell's profile, the STAGED `ccrc install`, then the
+#     placed `ccrc setup` and a final `ccrc doctor`, whose exit code is the
+#     bootstrap's own. No build step on the box: prebuilt dists ship in the
+#     tarball.
 # Flags: `-h|--help`; `--yes` (consent, consumed anywhere, never passed on to
 # `ccrc install`; passed to `ccrc setup`); `--role <r>` (passed on, both modes);
 # `--release [tag]`, after which every other argument passes through to the
@@ -717,10 +720,12 @@ _bs_packages() {
       if [ -n "$BS_MISSING_PKGS" ]; then
         # shellcheck disable=SC2086  # $SUDO is a word or nothing; the package list is words
         _bs_pkg_run apt-get $SUDO apt-get update
-        # No DEBIAN_FRONTEND: `-y` answers apt's own prompt, and with stdin from /dev/null and no terminal for debconf its
-        # frontend falls back to one that takes each question's default, so the install does not wait. Setting the variable
-        # costs a command: `sudo NAME=value` is refused by sudoers without SETENV, `sudo env NAME=value` by a command-limited
-        # rule that lists apt-get and not env, and a variable set before `sudo` is dropped by its env_reset.
+        # No DEBIAN_FRONTEND: `-y` answers apt's own prompt. With no terminal, `-y` and stdin from /dev/null leave debconf
+        # nothing to ask on, so each question takes its default and the install does not wait. On a run from a terminal, a
+        # package question (debconf's, or Ubuntu's needrestart) would show on that terminal and wait for the person, which
+        # the dropped variable used to suppress. Setting the variable costs a command: `sudo NAME=value` is refused by
+        # sudoers without SETENV, `sudo env NAME=value` by a command-limited rule that lists apt-get and not env, and a
+        # variable set before `sudo` is dropped by its env_reset.
         echo "install.sh: running: ${SUDO:+$SUDO }apt-get install -y $BS_MISSING_PKGS"
         # shellcheck disable=SC2086
         $SUDO apt-get install -y $BS_MISSING_PKGS </dev/null || _bs_pkg_fail apt-get "$?"

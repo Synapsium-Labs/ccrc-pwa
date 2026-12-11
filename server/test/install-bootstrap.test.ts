@@ -1568,7 +1568,10 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
     // ships curl, so only a fixture gets here). On that missing-curl path the stop still lists `brew install` for formulas
     // `_bs_brew_install` already ran. That comes with D-9470, not from before it: this branch runs `brew install` before the
     // curl check, where the merge base's stop ran right after consent with nothing installed. The pinned
-    // `'  brew install tmux'` line is not an intent.
+    // `'  brew install tmux'` line is not an intent. The case pins a fixture-only path: on a real Mac `_bs_brew_env` has
+    // already evaluated Homebrew's shellenv before the missing-curl stop, so brew is on the script's PATH there and no line
+    // prints, and the no-sudo stop sees Homebrew absent. The stub's `shellenv` prints nothing, which is what lets the case
+    // reach the arm.
     it('present at /usr/local only and off PATH on an arm64 Mac: the line names /usr/local, the prefix whose brew exists', () => {
       const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, missing: ['tmux', 'curl'], sudo: 'none' });
       const intel = join(m.root, 'usr', 'local', 'bin');
@@ -1581,7 +1584,10 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
 
     // The mirror: an Apple-silicon prefix on an amd64 machine. The architecture's fallback would say /usr/local, so only the
     // arm of `_bs_brew_prefix_printed` that finds `/opt/homebrew/bin/brew` can print /opt/homebrew here. The same missing-curl
-    // path as above, with the same stale `brew install` line (D-9470's, as above; not an intent).
+    // path as above, with the same stale `brew install` line (D-9470's, as above; not an intent). It pins a fixture-only
+    // path too: on a real Mac `_bs_brew_env` has already evaluated Homebrew's shellenv before the missing-curl stop, so brew
+    // is on the script's PATH there and no line prints, and the no-sudo stop sees Homebrew absent. The stub's `shellenv`
+    // prints nothing, which is what lets the case reach the arm.
     it('present at /opt/homebrew only and off PATH on an amd64 Mac: the line names /opt/homebrew, the prefix whose brew exists', () => {
       const m = machine({ os: 'macos', arch: 'x86_64', noBrew: true, missing: ['tmux', 'curl'], sudo: 'none' });
       const apple = join(m.root, 'opt', 'homebrew', 'bin');

@@ -154,7 +154,8 @@ box with no install yet, the box's own Node: `install.sh` places the private Nod
 `ccrc install` it hands off to runs `npm ci --omit=dev` for the server's runtime dependencies (and
 the agent's on a fleet box), and on every role but `server` builds the graph engine's venv from PyPI.
 So the box needs network access to the npm registry and PyPI, and the tools in "Requirements" below,
-most of which `install.sh` installs behind one administrator grant. It surveys the box, prints a
+most of which `install.sh` installs (on Linux its packages and linger go behind one administrator
+grant; on macOS only Homebrew's own installer needs one). It surveys the box, prints a
 plan and asks once ("Install from a release", below). It then fetches `SHA256SUMS` first, then this
 platform's tarball, and verifies it against the digest on the tarball's own `SHA256SUMS` line
 (`sha256sum`; `shasum -a 256` on macOS; never `-c`, which would open every path the file names,
@@ -493,8 +494,9 @@ tag, which is how a `dev` prerelease is taken ("Channels", below). To build an a
 **What the box needs first.** Three layers refuse, in order. In checkout mode `install.sh` refuses
 when `node` is missing or below the floor `server/package.json`'s `engines.node` declares (naming
 both versions) and, on macOS, before any build, on a bash older than 4.4 or no `tmux` or `flock`.
-In `--release` mode it installs what is missing instead (behind one administrator grant; with none it
-prints the administrator's commands and exits 5), and refuses by name a machine it does not support
+In `--release` mode it installs what is missing instead (on Linux the packages and linger behind one
+administrator grant, on macOS only Homebrew's own installer; with no grant it prints the
+administrator's commands and exits 5), and refuses by name a machine it does not support
 or one with under 3 GiB free, and a download or checksum it cannot verify.
 `overlord install` then refuses, before it writes anything, without `node`, without `systemctl` (Linux)
 or `launchctl` (macOS), and without a `python3` that runs in isolated mode (`-IS`) —

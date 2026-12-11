@@ -59,7 +59,7 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
 10. **The plan lists every act** before consent: the private Node, Claude Code (or that it is left alone), the profile file
     by name, `~/projects` when absent, and the install, finish and final doctor. `--yes` is consent to that plan.
 
-The bootstrap's exit codes stay wave 7's: 0 done, 1 declined, refused or a step failed, 2 usage error or no terminal without
+In release mode, the bootstrap's exit codes stay wave 7's: 0 done, 1 declined, refused or a step failed, 2 usage error or no terminal without
 `--yes`, 5 waiting for an administrator; after the hand-off, the final doctor's exit.
 
 `ccrc install` itself (Step 1) now exits 0 when every step completed and the doctor passed, 3 when every step completed and
@@ -123,7 +123,9 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
   merge base never asked for `sudo`).
 - On macOS in mode `root`, Homebrew's installer refuses root, so that run ends in a failed step; Overlord does not run as
   root on macOS.
-- A linger line printed while `USER` and `id -un` are both empty shows a literal `$(id -un)`.
+- A linger line printed while `USER` and `id -un` are both empty carries the double-quoted placeholder `"$(id -un)"` on
+  purpose (A2), so it expands when pasted, to whoever pastes it. For the administrator's stop that is the administrator,
+  who may not be the user the line is for.
 
 ## Residuals (carried to the follow-up)
 
@@ -192,8 +194,9 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
     log) go red with the update line back to "doctor exited $inst_rc". The rollback line's pin
     (`ccrc-update-kept.test.ts:630`) goes red with that line back to "doctor exited $doctor_rc", and the flip line's
     (`:628`) with it back to "doctor exited $src". The two negative pins (`ccrc-update-fetch.test.ts:616` and
-    `ccrc-update-kept.test.ts:646`) were rewritten to the new words, because left on the old words they would pass
-    against any output; an extra print of the new wording where it must not appear reds each.
+    `ccrc-update-kept.test.ts:646`) now match both wordings (`/trailing doctor (failed|exited)/`), because left on the
+    old words alone they would pass against any output; an extra print of either wording where it must not appear
+    reds each.
   - The install verb's help entry (081ae4615a) has no pin to mutate: no test reads its words. The manual (1f18241d0c) is
     read by existing tests, and the command-names guard reddened a first draft that used the old names.
 - `rerun after interrupt converges` kills the run with SIGKILL to its process group after the package step, and again in

@@ -651,7 +651,10 @@ before a single file is extracted.) The script surveys the box, prints its plan 
 `--yes` to skip the question). It then fetches the release's `SHA256SUMS`, picks the bundle built
 for this machine's platform from it, fetches that bundle and verifies it. On a fresh x86-64 Linux
 VM the lines that matter print in this order (`<release URL>` is
-`https://github.com/<owner>/<repo>/releases/download/v0.0.1` for your fork; an Arm VM names
+`https://github.com/<owner>/<repo>/releases/download/v0.0.1`, with `<owner>/<repo>` the two
+constants in `install.sh` (`CCRC_RELEASE_OWNER`, `CCRC_RELEASE_REPO`), so a fork's clone fetches
+that release; to fetch the fork's own, run the script with `CCRC_RELEASE_BASE_URL` set to
+`https://github.com/<fork owner>/<fork repo>/releases`; an Arm VM names
 `ccrc-v0.0.1-linux-arm64.tar.gz` instead):
 
 ```
