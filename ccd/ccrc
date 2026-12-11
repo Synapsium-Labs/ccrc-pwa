@@ -23580,7 +23580,7 @@ cmd_update() {
         done_detail="the floor write died inside _inst_installed — the box moved; its floor was not raised"
         echo "update: the staged install placed its completed-install record, then died inside _inst_installed (writing ~/.ccrc/floor — read its line above); this box IS on $UPD_VERSION and its floor was not raised"
       else
-        echo "update: the staged install completed (the record is written) but its trailing doctor exited $inst_rc — this box IS on $UPD_VERSION; the FAIL lines above are the box's health, not the update's, and '$NAME_CCRC doctor' re-reads them"
+        echo "update: the staged install completed (the record is written) but its trailing doctor failed (the install exited $inst_rc) — this box IS on $UPD_VERSION; the FAIL lines above are the box's health, not the update's, and '$NAME_CCRC doctor' re-reads them"
       fi
     else
       # THE SPINE DIED BEFORE ITS RECORD (design §11). `install-step` names the
@@ -24305,7 +24305,7 @@ cmd_rollback() {
         fi
         echo "rollback: this box runs $to again — flipped back to \$HOME/ccrc-versions/$to, no download"
         if [ "$doctor_rc" -ne 0 ]; then
-          echo "rollback: the kept spine completed (its record is written) but its trailing doctor exited $doctor_rc — this box IS on $to; the FAIL lines above are the box's health, not the rollback's"
+          echo "rollback: the kept spine completed (its record is written) but its trailing doctor failed (the install exited $doctor_rc) — this box IS on $to; the FAIL lines above are the box's health, not the rollback's"
           return 3
         fi
         return 0 ;;
@@ -27712,7 +27712,7 @@ _ver_flip_back() {   # <name> <role> <prefix>
     VER_WHY="its own spine exited $src without writing its completed-install record"
     return 2
   fi
-  [ "$src" -eq 0 ] || echo "$say: flip: $name's spine completed (its record is written) but its trailing doctor exited $src — the FAIL lines above are the box's health; the gate decides"
+  [ "$src" -eq 0 ] || echo "$say: flip: $name's spine completed (its record is written) but its trailing doctor failed (the install exited $src) — the FAIL lines above are the box's health; the gate decides"
   echo "$say: flip: \$HOME/ccrc -> \$HOME/ccrc-versions/$name; its stamp and install record restored; its own spine re-placed the executables, hooks and units (no release download)"
   return 0
 }

@@ -566,7 +566,7 @@ describe('ccrc update: fetch + verify, then back up, then install, then report',
     // staged `_inst_env` wrote ccrc.env's address, `_inst_stamp` the version.
     expect(r.stdout).toMatch(/^update: gate: both answers on v2\.0\.0 \(ccrc\.service up, \/health at 127\.0\.0\.1:7788 answers v2\.0\.0\)$/m);
     expect(r.stdout).toMatch(/^FAIL git_email: /m);
-    expect(r.stdout).toMatch(/^update: the staged install completed \(the record is written\) but its trailing doctor exited 3 — this box IS on v2\.0\.0; the FAIL lines above are the box's health, not the update's/m);
+    expect(r.stdout).toMatch(/^update: the staged install completed \(the record is written\) but its trailing doctor failed \(the install exited 3\) — this box IS on v2\.0\.0; the FAIL lines above are the box's health, not the update's/m);
     // Line 2 (design 2026-09-20 §5, D-3117): a verified bundle (packRelease's
     // default) makes `cmd_update` assert CCRC_UPDATE_VERIFIED=1 for this
     // spine, so the marker is ONE line — verified, not `unsigned` (Task 12).
@@ -613,7 +613,7 @@ describe('ccrc update: fetch + verify, then back up, then install, then report',
     // that pass (a failed gate here would be Task 6's restore).
     expect(r.stdout).toMatch(/^update: gate: both answers on v2\.0\.0 /m);
     expect(r.stdout).toMatch(/^update: the staged install placed its completed-install record, then died inside _inst_installed \(writing ~\/\.ccrc\/floor — read its line above\); this box IS on v2\.0\.0 and its floor was not raised$/m);
-    expect(r.stdout).not.toMatch(/trailing doctor exited/);
+    expect(r.stdout).not.toMatch(/trailing doctor failed/);
     expect(readFileSync(join(home, '.ccrc', 'installed'), 'utf8')).toBe('newsha0000000000000000000000000000000000\n');
     expect(existsSync(join(home, '.ccrc', 'floor'))).toBe(false);
     expect(readFileSync(join(home, '.ccrc', 'install-step'), 'utf8')).toBe('_inst_installed\n');

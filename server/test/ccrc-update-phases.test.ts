@@ -2309,7 +2309,7 @@ describe('ccrc update: the health gate (per OS, exit 3 vs 4 — design §11)', (
     writeFileSync(join(home, 'fixture-stub-installed'), 'yes\n');
     const r = runUpdate(home);
     expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(3);
-    expect(r.stdout).toMatch(/^update: the staged install completed \(the record is written\) but its trailing doctor exited 1/m);
+    expect(r.stdout).toMatch(/^update: the staged install completed \(the record is written\) but its trailing doctor failed \(the install exited 1\)/m);
     expect(r.stdout).toMatch(/^update: gate: server answers on v2\.0\.0 /m);
     expect(reportOf(home)['phase']).toBe('done');
     const both = gateBox('ccrc-update-gate-doctor-and-gate-', 'server', 1);
@@ -2353,7 +2353,7 @@ describe('ccrc update: the health gate (per OS, exit 3 vs 4 — design §11)', (
     expect(final, `the detached run did not end on done\n${detachedLog()}`).toMatchObject({
       phase: 'done', target: 'v2.0.0', from: 'pwa', detail: "doctor exited 1 - the box moved; its health is ccrc doctor's",
     });
-    expect(detachedLog()).toMatch(/^update: the staged install completed \(the record is written\) but its trailing doctor exited 1/m);
+    expect(detachedLog()).toMatch(/^update: the staged install completed \(the record is written\) but its trailing doctor failed \(the install exited 1\)/m);
   }, scaled(60_000));
 
   itLinux('fleet: ccrc-agent.service active AND staying up (verify-service.sh\'s two samples) passes with no /health asked; a MainPID that churns behind `active` fails', () => {
