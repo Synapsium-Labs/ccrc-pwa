@@ -74,7 +74,8 @@ truly fresh VM has a roster (the seeded default, one `upstream` account named `c
 Claude Code binary yet, so the closing `ccrc doctor` inside the install finds nothing at
 `$HOME/.local/bin/claude` and fails on it. Confirm the transcript reads exactly this, with either
 spelling of the doctor command it names (see the paragraph after the quote)
-(the sentence is built in `ccd/ccrc-doctor-checks#_check_wrappers` and quoted verbatim from it;
+(the sentence is built in `ccd/ccrc-doctor-checks#_check_wrappers`, whose detail clause comes from
+`ccd/ccrc-doctor-checks#_dr_wr_present`, and quoted verbatim from them;
 `server/test/ccrc-doctor-fleet-wrappers.test.ts`'s A2-NEW case ("fails when the upstream account has no
 executable at all") pins the `FAIL wrappers: ` prefix, the
 `claude has no executable at $HOME/.local/bin/claude` substring, and that the remedy names
@@ -743,13 +744,18 @@ ccrc update
 so it runs the private Node, and the update takes the platform's bundle, as 12b's install did. On an x86-64
 Linux VM (`<release URL>` is the release's download directory; an Arm VM names `ccrc-v0.0.2-linux-arm64.tar.gz`
 instead) expect, in order: three `update: fetching …` lines (SHA256SUMS, the bundle, and the bundle's
-provenance file), with the line naming the picked asset after the first:
+provenance file), with the line naming the picked asset after the first, and the provenance verifier's own
+line (its output is passed through unchanged) between the provenance file's fetching line and the
+`update: verified …` line. `<digest>` is the bundle's 64-hex SHA-256 and `<workflow identity>` is the release
+workflow's identity the bundle verified against; a box that verifies through `gh` prints `(gh)` in place of
+`(sigstore)`:
 
 ```
 update: fetching <release URL>/SHA256SUMS …
 update: asset: ccrc-v0.0.2-linux-amd64.tar.gz (the linux-amd64 bundle; this box runs the private Node)
 update: fetching <release URL>/ccrc-v0.0.2-linux-amd64.tar.gz …
 update: fetching <release URL>/ccrc-v0.0.2-linux-amd64.tar.gz.sigstore.json …
+verified ccrc-v0.0.2-linux-amd64.tar.gz sha256:<digest> as <workflow identity> (sigstore)
 update: verified ccrc-v0.0.2-linux-amd64.tar.gz (transport checksum, provenance, then the per-file MANIFEST)
 ```
 

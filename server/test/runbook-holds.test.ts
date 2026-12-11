@@ -695,8 +695,24 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
     const sub = step12Sub('#### 12e.', '#### 12f.');
     expect(sub, 'step 12e states another count of fetching lines than the updater prints').toContain(
       `${NUMBER_WORDS[fetching.length]} \`update: fetching …\` lines`);
-    // The runbook quotes them with the asset line and the verified line, in the order the updater prints them.
-    const quoted = [sumsFetch!, picked.said, assetFetch!, provenanceFetch!,
+    // Between the provenance file's fetching line and the verified line, the updater prints one more: the installed
+    // verifier's own stdout (`_upd_fetch` leaves it inherited), `verified <subject> sha256:<digest> as <identity> (<how>)`.
+    // For a bundle the subject is the picked asset's name (`--subject "$UPD_TARNAME"`). Its templates are read from the
+    // verifier's source (the sigstore backend's and the gh backend's), so a reworded line reds here.
+    expect(ccrcSrc, 'the verifier is no longer told the bundle as its subject').toContain('${UPD_ASSET_PLATFORM:+--subject "$UPD_TARNAME"}');
+    expect(ccrcSrc, "the verifier's stdout is no longer left inherited").toContain('Its stdout (the one `verified …` line) stays inherited.');
+    const verifierSrc = readFileSync(join(root, 'deploy/verify-provenance.mjs'), 'utf8');
+    const verifierLine = (how: string): string => {
+      const m = new RegExp('process\\.stdout\\.write\\(`(verified \\$\\{expectSubject\\} sha256:\\$\\{digest\\} as \\$\\{[A-Za-z.]+\\} \\(' + how + '\\))\\\\n`\\)').exec(verifierSrc);
+      expect(m, `verify-provenance.mjs no longer prints its (${how}) verified line in this shape`).not.toBeNull();
+      return m![1]!.replace('${expectSubject}', picked.name).replace('${digest}', '<digest>').replace(/\$\{[A-Za-z.]+\}/, '<workflow identity>');
+    };
+    const verifierSigstore = verifierLine('sigstore');
+    const verifierGh = verifierLine('gh');
+    expect(sub, 'step 12e names no gh-backend variant of the verifier line').toContain(`\`(gh)\` in place of \`(sigstore)\``);
+    expect(verifierGh).toBe(verifierSigstore.replace('(sigstore)', '(gh)'));
+    // The runbook quotes them with the asset line, the verifier's line and the verified line, in the order the updater prints them.
+    const quoted = [sumsFetch!, picked.said, assetFetch!, provenanceFetch!, verifierSigstore,
       `update: verified ${picked.name} (transport checksum, provenance, then the per-file MANIFEST)`];
     const raw = step12Sub('#### 12e.', '#### 12f.', false);
     const seen = quoted.map((l) => {
@@ -716,6 +732,7 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
       at('_upd_pick_asset   # a bundle'),
       at(fetching.find((l) => l.includes('/$UPD_TARNAME …'))!.trim()),
       at(fetching.find((l) => l.includes('.sigstore.json'))!.trim()),
+      at('verifier="$CCRC_HERE/../deploy/verify-provenance.mjs"'),
       at('echo "update: verified $UPD_TARNAME (transport checksum, provenance, then the per-file MANIFEST)"'),
     ];
     expect(order, 'ccrc prints these in another order').toEqual([...order].sort((a, b) => a - b));

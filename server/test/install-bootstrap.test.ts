@@ -946,18 +946,26 @@ describe('install.sh bootstrap: flags and probes', () => {
     const p = spawnSync('bash', ['-c', 'command -v python3'], { encoding: 'utf8' }).stdout.trim();
     return p === '' ? null : p;
   })();
-  // Skipped on a box with no python3 of its own: there is no real interpreter to put on the fixture PATH. The argv pin
-  // above still runs there.
-  it.skipIf(REAL_PYTHON3 === null)('linux: a venv.py planted in the run directory is never imported by the survey', () => {
+  // Skipped on a box with no python3 of its own (there is no real interpreter to put on the fixture PATH) and on macOS
+  // (a Mac without the developer tools has Apple's shim as python3, and running it opens the install dialog this very
+  // script avoids before consent). The argv pin above still runs there.
+  // A positive control keeps the case from passing for nothing: the fixture `python3` is a wrapper that records its
+  // arguments and then execs the real interpreter, and the real interpreter is run once under the fixture's own
+  // environment first, so an unrunnable shim (no import, no proof file, whatever install.sh does) skips the claim loudly.
+  it.skipIf(REAL_PYTHON3 === null || process.platform === 'darwin')('linux: a venv.py planted in the run directory is never imported by the survey', () => {
     const m = machine();
+    const alive = spawnSync(REAL_PYTHON3!, ['-I', '-c', 'import sys'], { env: { HOME: m.home, PATH: m.bin }, encoding: 'utf8' });
+    expect(alive.status, `the real python3 does not run from the fixture PATH: ${alive.stderr}`).toBe(0);
     rmSync(join(m.bin, 'python3'));
-    symlinkSync(REAL_PYTHON3!, join(m.bin, 'python3'));
+    stub(m.bin, 'python3', `printf '%s\\n' "$*" >> "$CCRC_TEST_REC/python3-argv"\nexec ${q(REAL_PYTHON3!)} "$@"`);
     const runDir = join(m.base, 'run-dir');
     mkdirSync(runDir, { recursive: true });
     const proof = join(m.rec, 'planted-venv-ran');
     writeFileSync(join(runDir, 'venv.py'), `open(${JSON.stringify(proof)}, 'w').write('ran')\n`);
     const r = runShell(m, `cd ${q(runDir)} && bash ${q(m.script)}`);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    // (which flags it was given is the argv pin's claim, above; here it is only that the probe ran, once, through the wrapper)
+    expect(recLines(m, 'python3-argv'), 'the survey never ran the real interpreter through the fixture PATH').toHaveLength(1);
     expect(existsSync(proof), 'the survey imported a venv.py from the run directory').toBe(false);
   });
 
