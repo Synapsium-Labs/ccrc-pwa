@@ -36,7 +36,10 @@
 # failed, 2 usage error or no terminal without `--yes`, 5 waiting for an
 # administrator; once the install has run, the final doctor's exit. 3 is
 # `ccrc install`'s own "every step done, the closing doctor failed": CHECKOUT
-# mode passes it through, RELEASE mode goes on past it to setup and its final doctor.
+# mode passes it through, RELEASE mode goes on past it to setup and its final doctor,
+# and past any other exit when the staged install wrote its completed-install record
+# in this run and no floor write died (a release from before the exit 3 ends a
+# completed install under a failing doctor with 1).
 # CHECKOUT mode touches nothing outside the checkout but what the verb
 # installs. RELEASE mode writes ~/.ccrc/node (the private Node) itself and the
 # staged verb does the rest. Re-running is safe: the fetches check what is
@@ -240,6 +243,35 @@ _bs_have() { command -v "$1" >/dev/null 2>&1; }
 # keeps the Node it runs and opts in with the update verb's `--private-node`.
 BS_INSTALLED_FILE="${HOME:-}/.ccrc/installed"
 _bs_installed() { [ -e "$BS_INSTALLED_FILE" ] || [ -L "$BS_INSTALLED_FILE" ]; }
+# The record's FILE IDENTITY (D-9573): `absent` (neither `-e` nor a symlink), else its inode number, read with `ls -di`
+# (first field; the same on Linux and macOS). Every tree that writes the record writes a temp file and `mv`s it into place,
+# so each write is a new inode. rc 1 and no output when the identity cannot be read (ls fails, an empty or non-numeric
+# field): the caller then does NOT treat the record as written. This script only reads the record, never writes it.
+_bs_record_id() {
+  local out="" id=""
+  if ! _bs_installed; then echo absent; return 0; fi
+  out="$(ls -di -- "$BS_INSTALLED_FILE" 2>/dev/null)" || return 1
+  id="${out#"${out%%[![:space:]]*}"}"
+  id="${id%%[[:space:]]*}"
+  case "$id" in ''|*[!0-9]*) return 1 ;; esac
+  echo "$id"
+}
+# Whether the record was written BY THIS RUN, from its identity before the staged install ($1) and after it ($2): present
+# now, and absent before or a different inode. An identity that could not be read, either time, is never "written".
+_bs_record_written() {
+  case "$1:$2" in
+    unreadable:*|*:unreadable|*:absent) return 1 ;;
+  esac
+  [ "$1" = absent ] || [ "$1" != "$2" ]
+}
+# The step marker's first line (`_upd_spine_step` in ccd/ccrc, minus its validation): the step a dead spine was in, or empty.
+# `_inst_installed` writes the record first and the floor second, so a marker naming it beside a record is a floor write that died.
+BS_STEP_FILE="${HOME:-}/.ccrc/install-step"
+_bs_install_step() {
+  local s=""
+  if [ -e "$BS_STEP_FILE" ]; then { IFS= read -r s < "$BS_STEP_FILE"; } 2>/dev/null || :; fi
+  printf '%s\n' "$s"
+}
 # Whether this process is root: one reader for the grant and for macOS's brew step.
 _bs_is_root() {
   local uid=""
@@ -1147,13 +1179,22 @@ if [ "$MODE" = release ]; then
   CHILD_IN=/dev/null
   if { true < /dev/tty; } 2>/dev/null; then CHILD_IN=/dev/tty; fi
   echo "install.sh: handing off to the staged 'ccrc install'"
+  RECORD_BEFORE="$(_bs_record_id)" || RECORD_BEFORE=unreadable
   RC=0
   "$BS_BASH" "$STAGING/tree/ccd/ccrc" install ${PRIVATE_NODE_ARGS[@]+"${PRIVATE_NODE_ARGS[@]}"} ${PASS[@]+"${PASS[@]}"} < "$CHILD_IN" || RC=$?
-  # 0 is done and 3 is done under a failing doctor (the install's own word); any other exit stops here, as this
-  # script's 1, so a usage error (2) of the verb never reads as the bootstrap's own.
+  # 0 is done and 3 is done under a failing doctor (the install's own word). Any other exit stops here, as this script's 1,
+  # so a usage error (2) of the verb never reads as the bootstrap's own, UNLESS the staged install wrote its completed-install
+  # record in this run (a new file identity) and its step marker does not name `_inst_installed`: then every step completed
+  # and the closing doctor failed, which a release from before the exit 3 reports as 1 (D-9573; `cmd_update` tells them apart
+  # the same way, D-3114). A marker naming `_inst_installed` is the floor write that died after the record: that stops.
   if [ "$RC" -ne 0 ] && [ "$RC" -ne 3 ]; then
-    echo "install.sh: ccrc install exited $RC — stopping before the setup and the final doctor" >&2
-    exit 1
+    RECORD_AFTER="$(_bs_record_id)" || RECORD_AFTER=unreadable
+    if _bs_record_written "$RECORD_BEFORE" "$RECORD_AFTER" && [ "$(_bs_install_step)" != _inst_installed ]; then
+      echo "install.sh: ccrc install exited $RC but wrote its completed-install record in this run, so every step completed and its closing doctor failed (a release from before the install's exit 3) — going on to the setup and the final doctor"
+    else
+      echo "install.sh: ccrc install exited $RC — stopping before the setup and the final doctor" >&2
+      exit 1
+    fi
   fi
 
   # ── STEP 9: THE FINISH. The placed `ccrc setup` (with --yes when this run was given it), stdin as above. Its exit never
