@@ -1761,18 +1761,28 @@ Only the fence is the Overlord's alone.
     renewal act ships, and the Shadow lanes door refuses Live with `lane-gated`.
   - **Deadlines are durable.** Each is a stored column, read through the `Clock` port (§11.5), never a timer that lives
     in one process. After a server restart, the lane resumes the machine where it stood.
-  - **A deadline is judged late by the time acts hold the lane** (overlord wave 357, calls 4573 and 4620; a known
-    limit). The lane runs its acts one after another, and judges deadlines only on a pass, so a hung host act delays
-    every deadline judged after it. The generation-day simulation's G6 allows one lane period past a state's deadline
-    plus the part of each act-held span that lies past it, each span's part capped at the host's longest hang. Whether
-    the live lane separates deadline judgement from its acts is an open follow-up
-    (`renewal-hung-act-deadline`).
+  - **A deadline is judged late by the time acts hold the lane** (overlord waves 357 and 359, calls 4573, 4620 and 4897;
+    a known limit). The lane runs its acts one after another and judges deadlines only on a pass, so a hung host act
+    delays every deadline judged after it. One renewal's call is bounded at 300 s over the agent link (the runner's row
+    for `hibernate --roll`, which the agent enforces), 305 s with the client's slack when the agent's answer does not
+    come; before it, it waits for the coordination serialiser and the session's queue, which no constant bounds, and in
+    local mode nothing bounds the call. Measured on today's lane, a deadline is judged about 300 s behind one call when
+    the agent answers at its own bound (299.999 s on the test's grid), and about 305 s when its answer does not come
+    (305.999 s on the test's grid), for a deadline that falls just after the pass that starts the call, plus the acts
+    before the call in the round, the rest of the flight after it, the next flight's gather and up to one tick (about 10
+    s at fleet scale), whatever the state's own seconds; a deadline falling during the call is judged late by less;
+    every lateness grows by the waits ahead of the call and by each further renewal in the same round. The
+    generation-day simulation's G6 allows one lane period past a state's deadline plus the part of each act-held span
+    past it, each span's part capped at the scenario's longest hang (40 s), so it does not model the live bound. The
+    coordinator's ruling (call 4897, big): take the call off the coordination serialiser next
+    (`renewal-call-off-serialiser`), state this limit now, and choose between judging deadlines apart from the acts and
+    a tighter bound for the call once the live renew calls' durations are read.
 
 | State | What happens | Seconds, and what follows a timeout |
 |---|---|---|
 | `active` | It works. A renewal may be due | none |
 | `draining` | No new hold is taken (the readiness word reads `renewing`). Standing holds are kept or released by the retention table (§6.7). The mail gate holds deliveries, and delivered but unacknowledged ones are queued again. The lane waits until no reader is running | 120, then `active` with a hold-off if the generation was proven (it read its card and passed its probes), or `degraded` if it was not (plan-driven consistency, the W1a plans: the A2 ruling). Outside the budget |
-| `checkpointed` | The server assembles the checkpoint and asks for the handover note. The note is taken only once the session is drained again, so a note that comes mid-turn waits for the turn to end (overlord wave 357). The note taken is one written at or after the walk's own entry into `checkpointed`, which the generation row stores (`checkpointedAt`, migration 170, overlord wave 358); a walk with no stored entry (it entered `checkpointed` on an older build) takes one written after the generation's newest earlier renewal episode. With a stored entry, a later walk that writes no note never takes an earlier walk's note | 180 (overlord wave 357, call 4558; it was 60, too short for a busy coordinator, which reads its card and any open probe round before it answers), then `clearing` without the note; skipped on a hard trigger |
+| `checkpointed` | The server assembles the checkpoint and asks for the handover note. The note is taken only once the session is drained again, so a note that comes mid-turn waits for the turn to end (overlord wave 357). The note taken is one written at or after the walk's own entry into `checkpointed`, which the generation row stores (`checkpointedAt`, migration 170, overlord wave 358); a walk with no stored entry (it entered `checkpointed` on an older build) takes one written after the generation's newest earlier renewal episode. With a stored entry, a later walk that writes no note never takes an earlier walk's note, save across a rollback: a walk on an older build writes no entry, so an earlier walk's stored entry still stands and opens its window, wider than the walk, which can take that earlier walk's note and never drops one of its own (overlord wave 358, accepted as disclosed, call 4802) | 180 (overlord wave 357, call 4558; it was 60, too short for a busy coordinator, which reads its card and any open probe round before it answers), then `clearing` without the note; skipped on a hard trigger |
 | `clearing` | The session's host ends the conversation and starts a fresh one | 90, for all tries. At the timeout the first half is measured again: a session whose process started at least one lane period before this `clearing` began was not ended by any try (the fresh start always replaces the process), so the timeout is a failure before the first half, whatever answer was lost (overlord wave 356). Not when the session's hibernated marker was written in this `clearing`, or within one lane period before it began: ccd writes it before it stops the unit, so the roll began and stopped part-way, and the timeout degrades with its item. From one lane period before the timeout, the marker is read again after the process start, so a marker written between the pass's registry listing and its process read is not missed (overlord wave 357). A process start or a marker that was not measured proves nothing; the marker is unmeasured when the session has no registry row, when its stop stamp did not read (the marker's time can be borrowed from it), or when a listed field of the row did not read (a marker whose read failed, with no stop stamp, leaves no other trace; the flag is the row's, so it is broader than the marker, but only toward keeping the degrade). Both are the fleet box's times, compared with the server's start of the `clearing`, and the lane period's margin assumes the two clocks agree to well within it |
 | `carded` | The anchor is injected, the card is read, and the server sees the served hash come back. The first prompt, which sends the session to its card, is sent at every live mint, whoever started the conversation (overlord wave 356) | 45, with one re-nudge |
 | `probing` | The probes run | 165, two rounds at most |

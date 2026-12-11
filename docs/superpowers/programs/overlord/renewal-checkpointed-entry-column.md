@@ -112,9 +112,11 @@ Each was applied to the source alone, the named test file run, and the file rest
 ## 5. For the ledger and the spec (the coordinator's pull request)
 
 - The residual of wave 357's departure 4 (calls 4627 and 4671; `renewal-follow-ups.md` section 8, "What stands (F2)" and
-  "The residual's measured width") is closed for every walk that entered `checkpointed` after migration 170: a later walk
-  that writes no note seals none of an earlier walk's note, claimed or not, live or shadow. Only a walk that entered
-  `checkpointed` before the migration, or a rollback below it, still reads the episode form.
+  "The residual's measured width") is closed for every walk that entered `checkpointed` after migration 170: a later
+  walk that writes no note seals none of an earlier walk's note, claimed or not, live or shadow. Only a walk that
+  entered `checkpointed` before the migration still reads the episode form; one walked by an older build after a
+  rollback reads an earlier walk's stored entry where one stands (section 1, "Why the fallback cannot narrow the
+  window"), and the episode form where none does.
 - §3.3.11 and Table 3.3.11a's `checkpointed` row: the checkpoint takes the handover note only when it was written at or
   after the walk's stored entry into `checkpointed` (`continuity_generations.checkpointedAt`, migration 170); with no
   stored entry, after the generation's newest earlier renew episode.
