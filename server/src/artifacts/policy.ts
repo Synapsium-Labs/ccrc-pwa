@@ -63,7 +63,25 @@ export function siteRuleProblem(consoleHost: string, artifactHost: string): stri
 /** A value as the operator wrote it, bounded, for a detail line. A detail asks it through its own `shown`, which withholds what
  *  the answer mask would alter. */
 function quoted(v: string): string {
-  return JSON.stringify(v.length > 80 ? v.slice(0, 80) + '...' : v);
+  return quotedForLog(v.length > 80 ? v.slice(0, 80) + '...' : v);
+}
+
+/** DEL, the C1 controls and the bidirectional marks: what `JSON.stringify` prints raw, and a terminal either acts on (a C1 control
+ *  is a one-character escape introducer on some) or lets reorder the line (a direction mark). Named by code point, so this
+ *  source holds none of them itself. */
+const rawInLog = (c: number): boolean => (c >= 0x7f && c <= 0x9f) || c === 0x61c || c === 0x200e || c === 0x200f
+  || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
+
+/** A value as a boot warning quotes it (wave 128, point 3): `JSON.stringify` (quotes, C0 controls and lone surrogates escaped), then
+ *  each character `rawInLog` names as `\uXXXX`, so a terminal shows every one and acts on none. The one quoter of a value in
+ *  a boot warning; the caller bounds the value and decides, before this, whether it may be printed at all. */
+export function quotedForLog(v: string): string {
+  let out = '';
+  for (const ch of JSON.stringify(v)) {
+    const c = ch.charCodeAt(0);
+    out += rawInLog(c) ? '\\u' + c.toString(16).padStart(4, '0') : ch;
+  }
+  return out;
 }
 
 /** A port written the one way a browser serializes it: digits with no leading zero, 1 to 65535. `0443` or `07790` would

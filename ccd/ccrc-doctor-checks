@@ -196,6 +196,17 @@ _dr_ask_names() { _ccrc_ask_names; DR_CCRC="$NAME_CCRC"; DR_CCD="$NAME_CCD"; }
 # server/src/ccdargv.ts's DOCS_LOG_CAP, DOCS_SECTIONS_CAP, DOCS_RANGE_CAP, DOCS_FOLDERS_CAP and DOCS_SECTIONS_V3_CAP by
 # server/test/docs-parity.test.ts.
 CCRC_DOCTOR_DOCS_CAPS='docs-log-v1 docs-sections-v2 docs-range-v1 docs-folders-v1 docs-sections-v3'
+# What Docs lacks without each word above, as the docs check names a missing one (wave 128, point 8): one row a word.
+_dr_docs_lacks() {
+  case $1 in
+    docs-log-v1) printf '%s' 'per-doc history' ;;
+    docs-sections-v2) printf '%s' 'the vision and promise sections' ;;
+    docs-range-v1) printf '%s' 'large-file reads' ;;
+    docs-folders-v1) printf '%s' 'outside folders' ;;
+    docs-sections-v3) printf '%s' 'the programme documents' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 
 # How long `playwright` watches one browser build (D-8047). A loader failure is
 # immediate and a healthy chromium exits inside a second, so this is only the time a
@@ -2061,7 +2072,7 @@ _check_exposure() {
     # dotted-quad, or anything carrying a ':' (an IPv6 literal, bracketed or
     # not) — the two spellings an address arrives in.
     [0-9]*.[0-9]*.[0-9]*.[0-9]*|*:*|'['*)
-      gaps+=("$bindsrc binds the server to CCRC_HOST=$bindhost, which is not loopback and not a wildcard — caddy proxies to 127.0.0.1 and will answer every public request with 502") ;;
+      gaps+=("$bindsrc binds the server to $(_dr_kv_shown CCRC_HOST "$bindhost"), which is not loopback and not a wildcard — caddy proxies to 127.0.0.1 and will answer every public request with 502") ;;
   esac
   if [ "${#gaps[@]}" -gt 0 ]; then
     _dr_fail exposure "$CCRC_EXPOSURE_FILE is present but $(_dr_join ${gaps[@]+"${gaps[@]}"})" \
@@ -2069,9 +2080,9 @@ _check_exposure() {
     return 1
   fi
   if [ "$expmode" = ip ]; then
-    _dr_pass exposure "configured — CCRC_ORIGIN=$origin (mode ip: no rp id — passphrase login only)$modesaid"
+    _dr_pass exposure "configured — $(_dr_kv_shown CCRC_ORIGIN "$origin") (mode ip: no rp id — passphrase login only)$modesaid"
   else
-    _dr_pass exposure "configured — CCRC_ORIGIN=$origin (rp id: $rpid)$modesaid"
+    _dr_pass exposure "configured — $(_dr_kv_shown CCRC_ORIGIN "$origin") (rp id: $(_dr_host_shown "$rpid" CCRC_RP_ID))$modesaid"
   fi
 }
 
@@ -2194,6 +2205,9 @@ _check_update-exposure() {
   _box_reach "$CCRC_UNIT_DIR"
   local bindhost="$BRE_HOST" hostrc="$BRE_HOSTRC" hostwhy="$BRE_HOSTWHY" hostfix="$BRE_HOSTFIX"
   local -a reach=("${BRE_REASONS[@]}")
+  # The bind host is reason 0 when it counts; one test decides every print of a run (wave 128, point 2), fail-closed.
+  local hr=0; _art_hidden "$bindhost" || hr=$?
+  [ "$BRE_HOSTOUT" != 1 ] || [ "$hr" -eq 1 ] || reach[0]="$(_dr_host_shown "$bindhost" CCRC_HOST) in $BRE_HOSTSRC"
 
   if [ "$expunread" -eq 1 ]; then
     _dr_warn update-exposure "$CCRC_EXPOSURE_FILE is there and cannot be read, so whether CCRC_AUTH is on — and so whether the update routes are gated — was not measured" \
@@ -2330,9 +2344,9 @@ _check_caddy() {
 # symlink and mtimes compare without either file being readable.
 _check_caddyfile() {
   local sys="${CCRC_CADDY_SYSTEM_FILE:-}"
-  if [ -z "${CCRC_EXPOSURE_FILE:-}" ] || [ -z "${CCRC_CADDYFILE:-}" ] || [ -z "$sys" ]; then
+  if [ -z "${CCRC_EXPOSURE_FILE:-}" ] || [ -z "${CCRC_CADDYFILE:-}" ] || [ -z "$sys" ] || ! declare -F _exp_cport_served >/dev/null 2>&1; then
     _dr_fail caddyfile "ccrc's own exposure constants are not loaded, so the Caddyfile caddy actually reads was never compared with the one ccrc generates" \
-      "this is a bug in ccrc, not a fact about your box — _check_caddyfile reads CCRC_EXPOSURE_FILE and CCRC_CADDYFILE, both declared once in ccrc itself, and this check table was sourced by something that is not ccrc"
+      "this is a bug in ccrc, not a fact about your box — _check_caddyfile reads CCRC_EXPOSURE_FILE and CCRC_CADDYFILE and calls _exp_cport_served, all declared once in ccrc itself, and this check table was sourced by something that is not ccrc"
     return 1
   fi
   if [ ! -e "$CCRC_EXPOSURE_FILE" ]; then
@@ -2364,6 +2378,17 @@ _check_caddyfile() {
       "copy it across and reload: sudo install -m 0644 $CCRC_CADDYFILE $sys && sudo systemctl reload caddy"
     return 1
   fi
+  # Wave 128, point 4: the console port, asked as the Caddyfile writer asks it (`_exp_cport_served`), the exposure file read as
+  # the server reads it. A WARN: a box whose server reads the value (07790, say) may work, and a FAIL would fail its update.
+  local prc=0 pwhy pfix
+  _exp_cport_served || prc=$?
+  if [ "$prc" -ne 0 ]; then
+    pwhy=$EXP_CPORT_WHY pfix=$EXP_CPORT_FIX
+    [ "$prc" -eq 1 ] || { pwhy="$(_art_port_why "$EXP_CPORT")" pfix="$(_dr_port_fix)"; }
+    _dr_warn caddyfile "$pwhy — so $CCRC_CADDYFILE may proxy to a port the server does not listen on (whether caddy loaded that line was not measured)" \
+      "$pfix, then restart: $(_svc_restart_hint ccrc.service); then re-run the arm this box was exposed with ($DR_CCRC expose duckdns, $DR_CCRC expose byo or $DR_CCRC expose ip) and copy it across: sudo install -m 0644 $CCRC_CADDYFILE $sys && sudo systemctl reload caddy"
+    return 2
+  fi
   _dr_pass caddyfile "$sys is a regular file no older than $CCRC_CADDYFILE — the copy caddy reads is current with what ccrc generated"
 }
 
@@ -2388,6 +2413,7 @@ _check_cert() {
   origin="$(_box_env_value "$CCRC_EXPOSURE_FILE" CCRC_ORIGIN)"
   host="${origin#https://}"
   expmode="$(_box_env_value "$CCRC_EXPOSURE_FILE" CCRC_EXPOSE_MODE)"
+  local shost; shost="$(_dr_host_shown "$host" CCRC_ORIGIN)"   # every print of the host below goes through the one printer
   if [ -z "$host" ] || [ "$host" = "$origin" ]; then
     # No https:// origin means no name to put in SNI. The exposure check owns
     # that finding (it FAILs on the missing key); a second verdict here would
@@ -2430,7 +2456,7 @@ _check_cert() {
       _dr_fail cert "something holds $cert_timed_out:443 but did not finish a TLS handshake within ${CCRC_DOCTOR_GH_TIMEOUT}s" \
         "whatever is on :443 is wedged — see the caddy check above, and read its log: journalctl -u caddy -n 50"
     else
-      _dr_fail cert "nothing answered a TLS handshake for $host on :443 at any of this box's addresses (${cert_cands[*]})" \
+      _dr_fail cert "nothing answered a TLS handshake for $shost on :443 at any of this box's addresses (${cert_cands[*]})" \
         "caddy is not serving — see the caddy check above; once its unit is active, stock caddy fetches the certificate itself (and if THAT fails, the usual cause is ports 80/443 not forwarded to this box)"
     fi
     return 1
@@ -2454,7 +2480,7 @@ _check_cert() {
   # HOURS, so the floor would cry "renewal is failing" forever on a box
   # working exactly as built.
   if [ "$expmode" = ip ]; then
-    _dr_warn cert "$addr:443 serves a certificate for $host from caddy's internal CA (mode ip) — the chain is not publicly trusted, by design: a local root signs it and nothing leaves the box" \
+    _dr_warn cert "$addr:443 serves a certificate for $shost from caddy's internal CA (mode ip) — the chain is not publicly trusted, by design: a local root signs it and nothing leaves the box" \
       "the trust ceremony, once per device: on this box run 'sudo caddy trust'; for phones, install $CCRC_CADDY_ROOT_CA (iOS: Settings > General > VPN & Device Management, then General > About > Certificate Trust Settings; Android: Settings > Security > Encryption & credentials > Install a certificate > CA certificate)"
     return 2
   fi
@@ -2462,12 +2488,13 @@ _check_cert() {
   # like every other external tool this file cannot do without. A cert that IS
   # being served but cannot be dated is a WARN, not a FAIL — nothing measured
   # says it is bad, and the remedy is the by-hand form of this same probe.
-  local end_s now_s days
+  local end_s now_s days by_sni="$shost"
   if ! command -v date >/dev/null 2>&1 \
      || ! end_s="$(_plat_date_to_epoch "${enddate#notAfter=}")" \
      || ! now_s="$(date +%s 2>/dev/null)"; then
-    _dr_warn cert "a certificate is served for $host but its expiry (\"${enddate#notAfter=}\") could not be turned into a date on this box" \
-      "check it by hand: openssl s_client -connect $addr:443 -servername $host </dev/null | openssl x509 -noout -enddate"
+    [ "$shost" = "$host" ] || by_sni="<the host CCRC_ORIGIN names>"   # a withheld host is never spliced into a command (review 5703 F5)
+    _dr_warn cert "a certificate is served for $shost but its expiry (\"${enddate#notAfter=}\") could not be turned into a date on this box" \
+      "check it by hand: openssl s_client -connect $addr:443 -servername $by_sni </dev/null | openssl x509 -noout -enddate"
     return 2
   fi
   days=$(( (end_s - now_s) / 86400 ))
@@ -2476,11 +2503,11 @@ _check_cert() {
   # warning, not an emergency (`_check_disk`'s two-floors reasoning; here the
   # hard floor is the handshake itself failing, which the FAIL arms above own).
   if [ "$days" -lt 14 ]; then
-    _dr_warn cert "the certificate served for $host expires in $days days — under the 14-day floor (caddy renews ~30 days out, so renewal is failing)" \
+    _dr_warn cert "the certificate served for $shost expires in $days days — under the 14-day floor (caddy renews ~30 days out, so renewal is failing)" \
       "read caddy's renewal error: journalctl -u caddy -n 50 — the usual cause is ports 80/443 no longer reaching this box"
     return 2
   fi
-  _dr_pass cert "$addr:443 serves a certificate for $host, valid another $days days"
+  _dr_pass cert "$addr:443 serves a certificate for $shost, valid another $days days"
 }
 
 # ── name: the DDNS record, and where it points ────────────────────────────
@@ -2500,8 +2527,18 @@ _check_cert() {
 # standing premise (`_box_env_value`, and every check's own loaded-guard).
 
 # A host of CCRC_DDNS_DOMAIN as `name` prints it (X5-FU2 item 2): one with a credential's shape is named by its key only, in
-# the artifacts arm's words (`_art_hidden`, `_ART_HIDDEN`, ccrc). Fails closed: a host is shown only on `_art_hidden`'s rc 1.
-_dr_host_shown() { local r=0; _art_hidden "$1" || r=$?; if [ "$r" -eq 1 ]; then printf '%s' "$1"; else printf 'a host of CCRC_DDNS_DOMAIN %s' "${_ART_HIDDEN-}"; fi; }
+# the artifacts arm's words (`_art_hidden`, `_art_words`, ccrc). Fails closed: a host is shown only on `_art_hidden`'s rc 1, and
+# without `_art_words` the shape's words stand.
+_dr_host_shown() { local r=0; _art_hidden "$1" || r=$?; if [ "$r" -eq 1 ]; then printf '%s' "$1"; else printf 'a host of %s %s' "${2:-CCRC_DDNS_DOMAIN}" "$(_art_words "$1" 2>/dev/null || printf '%s' "${_ART_HIDDEN-}")"; fi; }
+# `$1=$2` for a shown value, the printer's phrase alone (it names the key) for a withheld one: every print of a console, artifact
+# or bind host is decided by the one test above, on the value its check read. The two bind-host prints read CCRC_HOST through
+# different readers (_check_exposure the plain one, _check_update-exposure the unit's), so a hand-edited value they read apart,
+# such as `10.0.0.5 x` or one ending in a tab, can print in one line and be withheld in the other (review 5703 F7).
+_dr_kv_shown() { local r=0; _art_hidden "$2" || r=$?; if [ "$r" -eq 1 ]; then printf '%s=%s' "$1" "$2"; else _dr_host_shown "$2" "$1"; fi; }
+# The remedy for a console port the port test refuses, the artifacts check's and the caddyfile check's (one owner).
+_dr_port_fix() { printf 'write CCRC_PORT in %s as digits only (1 to 65535, no leading zero), or remove the line for 7788' "$BOX_ENV_FILE"; }
+# The server address `build` and `fleet` dial (`_box_server_addr`: CCRC_ADDR, else ccrc.env's CCRC_HOST and CCRC_PORT), as printed.
+_dr_addr_shown() { if [ -n "${CCRC_ADDR:-}" ]; then _dr_host_shown "$1" CCRC_ADDR; else _dr_host_shown "$1" CCRC_HOST; fi; }
 _check_name() {
   if [ -z "${CCRC_EXPOSURE_FILE:-}" ] || [ -z "${CCRC_DDNS_UNIT:-}" ] || ! declare -F _box_env_value >/dev/null 2>&1; then
     _dr_fail name "ccrc's own exposure constants are not loaded, so whether this box's name resolves was never asked" \
@@ -2669,7 +2706,7 @@ _check_artifacts() {
     *)
       local fix="re-run: $DR_CCRC expose artifacts — it writes all three keys together and checks them as the server does"
       case "$ART_DETAIL" in
-        CCRC_PORT=*) fix="write CCRC_PORT in $BOX_ENV_FILE as digits only (1 to 65535, no leading zero), or remove the line for 7788, then restart: $(_svc_restart_hint ccrc.service)" ;;
+        CCRC_PORT=*) fix="$(_dr_port_fix), then restart: $(_svc_restart_hint ccrc.service)" ;;
         CCRC_ARTIFACT_PORT=*)
           fix="$DR_CCRC expose artifacts --off, then $DR_CCRC expose artifacts — a bare re-run keeps the stored port"
           # Unless the console itself listens on the port the arm writes: --off and a re-run would clash again (X5-FU item 4).
@@ -2679,6 +2716,8 @@ _check_artifacts() {
       _dr_fail artifacts "$ART_DETAIL" "$fix"
       return 1 ;;
   esac
+  local ahost chost hs   # the two hosts as printed: `_art_config` accepts what `_art_masked` does not match, `_art_hidden` may still withhold
+  ahost="$(_dr_host_shown "$ART_HOST" CCRC_ARTIFACT_ORIGIN)" chost="$(_dr_host_shown "$ART_CONTENT_HOST" CCRC_ARTIFACT_CONTENT_ORIGIN)"
   local line="" inblk=0 proxied=0
   if [ -r "$CCRC_CADDYFILE" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
@@ -2690,7 +2729,7 @@ _check_artifacts() {
     done < "$CCRC_CADDYFILE"
   fi
   if [ "$proxied" -ne 1 ]; then
-    _dr_fail artifacts "the generated Caddyfile ($CCRC_CADDYFILE) has no site block for $ART_HOST and $ART_CONTENT_HOST proxying to 127.0.0.1:$port" \
+    _dr_fail artifacts "the generated Caddyfile ($CCRC_CADDYFILE) has no site block for $ahost and $chost proxying to 127.0.0.1:$port" \
       "$DR_CCRC expose artifacts"
     return 1
   fi
@@ -2702,7 +2741,7 @@ _check_artifacts() {
   local h out rc code body
   # Both names: a listener started before a name changed fences the new one with 421 while the other still answers.
   for h in "$ART_HOST" "$ART_CONTENT_HOST"; do
-    rc=0
+    rc=0 hs="$ahost"; [ "$h" = "$ART_HOST" ] || hs="$chost"
     # -q and --noproxy: the operator's ~/.curlrc (a --fail there turns the expected 404 into exit 22) and a proxy stay out
     out="$(curl -q -s --noproxy '*' --max-time "$CCRC_HEALTH_TIMEOUT" -H "Host: $h" \
       -w '\n%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null)" || rc=$?
@@ -2711,19 +2750,19 @@ _check_artifacts() {
         "free 127.0.0.1:$port, then restart the server: $(_svc_restart_hint ccrc.service)"
       return 1
     elif [ "$rc" -ne 0 ]; then
-      _dr_fail artifacts "the artifact listener on 127.0.0.1:$port did not answer for $h (curl exited $rc)" \
+      _dr_fail artifacts "the artifact listener on 127.0.0.1:$port did not answer for $hs (curl exited $rc)" \
         "restart the server: $(_svc_restart_hint ccrc.service)"
       return 1
     fi
     code="${out##*$'\n'}" body="${out%$'\n'*}"
     if [ "$code" != 404 ] || [[ "$body" != *"$_DR_ARTIFACT_FIXED"* ]]; then
       body="${body//[[:cntrl:]]/ }"
-      _dr_fail artifacts "the listener on 127.0.0.1:$port answered $code for $h (${body:0:60}), not the artifact tier's fixed 404 page" \
+      _dr_fail artifacts "the listener on 127.0.0.1:$port answered $code for $hs (${body:0:60}), not the artifact tier's fixed 404 page" \
         "something other than ccrc's artifact listener answers on that port, or the server has not restarted since ccrc expose artifacts set these names: check what listens on 127.0.0.1:$port, then restart the server"
       return 1
     fi
   done
-  _dr_pass artifacts "$ART_HOST and $ART_CONTENT_HOST are set, the Caddyfile routes both to 127.0.0.1:$port, and the listener there answers its fixed page for each"
+  _dr_pass artifacts "$ahost and $chost are set, the Caddyfile routes both to 127.0.0.1:$port, and the listener there answers its fixed page for each"
 }
 
 # ── room on every filesystem the fleet's work lives on ────────────────────
@@ -5950,10 +5989,11 @@ _check_build() {
     _dr_skip build "this box's server address cannot be used (${af[0]:-$BOX_ENV_FILE}), so no running server was asked what build it is on"
     return 3
   fi
-  local addr="${af[0]}"
+  local addr="${af[0]}" saddr
+  saddr="$(_dr_addr_shown "$addr")"
 
   if ! command -v curl >/dev/null 2>&1; then
-    _dr_warn build "curl is not on PATH, so the server at $addr could not be asked what build it is running" \
+    _dr_warn build "curl is not on PATH, so the server at ${saddr} could not be asked what build it is running" \
       "install it: sudo apt install curl — the fleet host's own swap hook already needs it (deploy/notify.sh)"
     return 2
   fi
@@ -5962,13 +6002,13 @@ _check_build() {
   out="$(curl -s --max-time "$CCRC_HEALTH_TIMEOUT" -H 'accept: application/json' \
     -w '\n%{http_code}' "http://$addr/health" 2>/dev/null)" || rc=$?
   if [ "$rc" -ne 0 ]; then
-    _dr_skip build "no server answered /health at $addr (curl exited $rc), so there is no RUNNING build to compare the stamp against — whether one SHOULD be running is the 'services' check's finding"
+    _dr_skip build "no server answered /health at ${saddr} (curl exited $rc), so there is no RUNNING build to compare the stamp against — whether one SHOULD be running is the 'services' check's finding"
     return 3
   fi
   case "$out" in
     *$'\n'*) ;;
     *)
-      _dr_warn build "whatever is listening at $addr answered /health with something this check could not read" \
+      _dr_warn build "whatever is listening at ${saddr} answered /health with something this check could not read" \
         "check what that address really is — a ccrc server answers /health with its build stamp as JSON"
       return 2 ;;
   esac
@@ -5977,7 +6017,7 @@ _check_build() {
     if [ "$code" = 401 ] \
        && [[ "$body" =~ \"error\"[[:space:]]*:[[:space:]]*\"unauthenticated\" ]] \
        && [[ "$body" =~ \"verdict\"[[:space:]]*:[[:space:]]*\" ]]; then
-      _dr_skip build "the session gate answered /health at $addr, not the build (D-150) — GET /health is exempt on this build, so whatever refused it predates the exemption or sits in front of the port; either way the running build was not measured, and '$DR_CCRC version' still names what is installed"
+      _dr_skip build "the session gate answered /health at $saddr, not the build (D-150) — GET /health is exempt on this build, so whatever refused it predates the exemption or sits in front of the port; either way the running build was not measured, and '$DR_CCRC version' still names what is installed"
       return 3
     fi
     local why
@@ -5985,7 +6025,7 @@ _check_build() {
       [0-9][0-9][0-9]) why="HTTP $code" ;;
       *) why="a status this check could not read" ;;
     esac
-    _dr_warn build "the server at $addr answered $why when asked for /health, so it never said what build it is running" \
+    _dr_warn build "the server at ${saddr} answered $why when asked for /health, so it never said what build it is running" \
       "read the server's own log: $(_dr_log_hint ccrc.service)"
     return 2
   fi
@@ -6009,20 +6049,20 @@ _check_build() {
     if (typeof b !== "object" || Array.isArray(b) || typeof b.sha !== "string" || b.sha.length === 0) process.exit(3);
     process.stdout.write(b.sha);
   ' 2>/dev/null)" || {
-    _dr_warn build "whatever answered /health at $addr did not answer with the health JSON, so the running build is unknown" \
+    _dr_warn build "whatever answered /health at ${saddr} did not answer with the health JSON, so the running build is unknown" \
       "check what that address really is (a reverse proxy or a captive portal answers exactly this way), and that CCRC_HOST/CCRC_PORT name this box's own server"
     return 2
   }
   if [ "$running" = unstamped ]; then
-    _dr_fail build "the server at $addr reports NO build stamp while this box's $BOX_STAMP_FILE names ${stamped:0:12} — the running process predates the stamp on disk" \
+    _dr_fail build "the server at ${saddr} reports NO build stamp while this box's $BOX_STAMP_FILE names ${stamped:0:12} — the running process predates the stamp on disk" \
       "restart it onto the installed build: $(_dr_restart_hint ccrc.service)"
     return 1
   fi
   if [ "$running" = "$stamped" ]; then
-    _dr_pass build "the running server at $addr reports the sha the stamp names (${stamped:0:12})"
+    _dr_pass build "the running server at ${saddr} reports the sha the stamp names (${stamped:0:12})"
     return 0
   fi
-  _dr_fail build "the running server at $addr reports a DIFFERENT sha than $BOX_STAMP_FILE (${stamped:0:12} is installed) — the process is still on the build it booted with" \
+  _dr_fail build "the running server at ${saddr} reports a DIFFERENT sha than $BOX_STAMP_FILE (${stamped:0:12} is installed) — the process is still on the build it booted with" \
     "restart it onto the installed build: $(_dr_restart_hint ccrc.service)"
   return 1
 }
@@ -6255,25 +6295,26 @@ _check_fleet() {
     _dr_skip fleet "this box's server address cannot be used (${af[0]:-$BOX_ENV_FILE}), so nothing was asked — set CCRC_ADDR=host:port, or declare both CCRC_HOST and CCRC_PORT"
     return 3
   fi
-  local addr="${af[0]}"
+  local addr="${af[0]}" saddr
+  saddr="$(_dr_addr_shown "$addr")"
 
   local h_rc=0
   _box_health "$addr" || h_rc=$?
   case "$h_rc" in
     4)
-      _dr_warn fleet "curl is not on PATH, so the server at $addr could not be asked whether the two boxes agree" \
+      _dr_warn fleet "curl is not on PATH, so the server at ${saddr} could not be asked whether the two boxes agree" \
         "install it: sudo apt install curl — the fleet host's own swap hook already needs it (deploy/notify.sh)"
       return 2 ;;
     5)
-      _dr_warn fleet "the server at $addr did not answer (curl exited $BOX_HEALTH_WHY) — a server this box cannot reach is a different problem from two boxes that disagree" \
+      _dr_warn fleet "the server at ${saddr} did not answer (curl exited $BOX_HEALTH_WHY) — a server this box cannot reach is a different problem from two boxes that disagree" \
         "check the server is up and listening there: on the server box, systemctl --user is-active ccrc.service and journalctl --user -u ccrc.service -n 50"
       return 2 ;;
     6)
-      _dr_warn fleet "the server at $addr answered $BOX_HEALTH_WHY when asked for /api/fleet/health, so it never said whether the two boxes agree" \
+      _dr_warn fleet "the server at ${saddr} answered $BOX_HEALTH_WHY when asked for /api/fleet/health, so it never said whether the two boxes agree" \
         "read the server's own log: on the server box, journalctl --user -u ccrc.service -n 50"
       return 2 ;;
     7)
-      _dr_warn fleet "whatever is listening at $addr answered /api/fleet/health with something that is not the health JSON, so it is probably not a ccrc server" \
+      _dr_warn fleet "whatever is listening at ${saddr} answered /api/fleet/health with something that is not the health JSON, so it is probably not a ccrc server" \
         "check what that address really is (a reverse proxy or a captive portal answers exactly this way), and that CCRC_HOST/CCRC_PORT name this box's own server"
       return 2 ;;
     8)
@@ -6303,7 +6344,7 @@ _check_fleet() {
       # saying the gate is armed, and a human reading two adjacent lines can put
       # them together. (`ccrc version` on each box still compares the shas by
       # hand, which is why the sentence names it.)
-      _dr_skip fleet "the server at $addr refused this check because its session gate is ARMED and /api/fleet/health is behind it (see the 'auth' check) — nothing is wrong at either end, but the two boxes cannot be compared from outside the gate, so build skew and roster divergence are NOT being measured on this box; compare by hand with 'ccrc version' on each"
+      _dr_skip fleet "the server at ${saddr} refused this check because its session gate is ARMED and /api/fleet/health is behind it (see the 'auth' check) — nothing is wrong at either end, but the two boxes cannot be compared from outside the gate, so build skew and roster divergence are NOT being measured on this box; compare by hand with 'ccrc version' on each"
       return 3 ;;
   esac
 
@@ -6311,14 +6352,16 @@ _check_fleet() {
   local build="${BOX_HEALTH[2]}" roster="${BOX_HEALTH[3]}"
 
   if [ "$mode" = local ]; then
-    _dr_skip fleet "the server at $addr runs in local mode — it drives the fleet on its own box, so there is no second box to disagree with and nothing to compare"
+    _dr_skip fleet "the server at ${saddr} runs in local mode — it drives the fleet on its own box, so there is no second box to disagree with and nothing to compare"
     return 3
   fi
   if [ "$mode" != remote ]; then
     # Absent and unrecognised collapse HERE and only here, because an operator
     # does the same thing about both: look at what is answering.
-    _dr_warn fleet "the server at $addr did not say which mode it is in, so this check cannot tell whether there are two boxes to compare" \
-      "check the build running there — 'curl -s http://$addr/api/fleet/health' should answer with a mode of local or remote"
+    local dial="$saddr"   # a withheld host is never spliced into a command (review 5703 F5)
+    [ "$saddr" = "$addr" ] || dial="<the address in $( [ -n "${CCRC_ADDR:-}" ] && printf CCRC_ADDR || printf 'CCRC_HOST and CCRC_PORT' )>"
+    _dr_warn fleet "the server at ${saddr} did not say which mode it is in, so this check cannot tell whether there are two boxes to compare" \
+      "check the build running there — 'curl -s http://$dial/api/fleet/health' should answer with a mode of local or remote"
     return 2
   fi
 
@@ -6327,12 +6370,12 @@ _check_fleet() {
     # A remedy run on ANOTHER machine names the old commands: the ask proves a name for this box only, and the other
     # box may be below the build that places the second names (the note's lagging-box rule). So do 'on each' above,
     # 'on the fleet host' below and the server's 'on the fleet box' arms.
-    _dr_fail fleet "the two boxes are running different builds (the server at $addr answers build: skewed — the shas differ, or one of them is dirty and is therefore not the commit it names)" \
+    _dr_fail fleet "the two boxes are running different builds (the server at ${saddr} answers build: skewed — the shas differ, or one of them is dirty and is therefore not the commit it names)" \
       "run 'ccrc rollout' from the deploying machine (release/rollout design §4), or 'ccrc update' on the lagging box — fleet box first, then the server box: the server reads what the fleet host's hook writes and the agent caches 'ccd caps' at boot, so the other order runs a server that reads fields the fleet host does not yet write. 'ccrc version' on each box names the sha it is running"
     rc=1
   fi
   if [ "$roster" = divergent ]; then
-    _dr_fail fleet "the two boxes would run different ~/.ccrc/accounts.sh (the server at $addr answers roster: divergent), so ccd on the fleet host can behave differently from what the server assumes" \
+    _dr_fail fleet "the two boxes would run different ~/.ccrc/accounts.sh (the server at ${saddr} answers roster: divergent), so ccd on the fleet host can behave differently from what the server assumes" \
       "REDEPLOY BOTH boxes first, agent first — the projection is a function of shared/generate.mjs as well as of the roster, so an emitter change that landed on one box only lands here with both accounts.json identical — and reconcile the two hand-owned ~/.ccrc/accounts.json second, which is the order the PWA's own banner states"
     rc=1
   fi
@@ -6378,19 +6421,19 @@ _check_fleet() {
   case "$connected" in
     true) ;;
     false)
-      _dr_warn fleet "the server at $addr is not currently connected to the fleet host, so its build and roster answers describe the last contact rather than now" \
+      _dr_warn fleet "the server at ${saddr} is not currently connected to the fleet host, so its build and roster answers describe the last contact rather than now" \
         "bring the link back up: on the fleet host, systemctl --user is-active ccrc-agent.service, then re-run this check"
       [ "$rc" -eq 1 ] || rc=2 ;;
     *)
-      _dr_warn fleet "the server at $addr did not say whether it is in contact with the fleet host, so its build and roster answers cannot be trusted to describe now" \
-        "check what is answering at $addr — /api/fleet/health states 'connected' as a JSON boolean (shared/api.ts declares it required), so a missing or non-boolean one means a proxy, an older build, or something that is not a ccrc server"
+      _dr_warn fleet "the server at ${saddr} did not say whether it is in contact with the fleet host, so its build and roster answers cannot be trusted to describe now" \
+        "check what is answering at ${saddr} — /api/fleet/health states 'connected' as a JSON boolean (shared/api.ts declares it required), so a missing or non-boolean one means a proxy, an older build, or something that is not a ccrc server"
       [ "$rc" -eq 1 ] || rc=2 ;;
   esac
 
   if [ "$rc" -ne 0 ]; then
     return "$rc"
   fi
-  _dr_pass fleet "the two boxes agree — same build, and the same generated ~/.ccrc/accounts.sh (measured by the server at $addr, in remote mode, connected)"
+  _dr_pass fleet "the two boxes agree — same build, and the same generated ~/.ccrc/accounts.sh (measured by the server at $saddr, in remote mode, connected)"
 }
 
 # A scratch project slug (a temp directory's), skipped by both memory checks. THE PATTERN LIST IS SPELLED HERE, and that is
@@ -7469,11 +7512,15 @@ _check_docs() {
           "$(_dr_ccd_caps_fix)"
         return 2
       fi
+      local lacks="" last=""
       for tok in $CCRC_DOCTOR_DOCS_CAPS; do
-        _dr_ccd_lists "$tok" || missing="$missing $tok"
+        _dr_ccd_lists "$tok" && continue
+        missing="$missing $tok"
+        [ -z "$last" ] || lacks="${lacks:+$lacks, }$last"
+        last="$(_dr_docs_lacks "$tok")"
       done
       if [ -n "$missing" ]; then
-        _dr_warn docs "$line; this ccd does not list$missing, so Docs here lacks per-doc history, the vision and promise sections, large-file reads or outside folders" \
+        _dr_warn docs "$line; this ccd does not list$missing, so Docs here lacks ${lacks:+$lacks or }$last" \
           "$DR_CCRC update"
         return 2
       fi

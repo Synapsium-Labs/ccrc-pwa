@@ -303,16 +303,40 @@ describe("step 11 quotes what the exposure doctor checks actually print", () => 
   it("the cert PASS line matches _check_cert's template, with the worked host and SOME day count", () => {
     // The template, pinned in the source it is printed from… ($addr since the
     // probe walks the box's addresses — loopback is candidate ONE, so the
-    // worked line below is what the typical all-interfaces Caddy prints.)
+    // worked line below is what the typical all-interfaces Caddy prints. $shost is
+    // the host as the check's one printer shows it: the host itself, or words in
+    // its place when it has a credential's shape, which the worked host has not.)
     expect(doctorChecksSrc).toMatch(
-      /_dr_pass cert "\$addr:443 serves a certificate for \$host, valid another \$days days"/,
+      /_dr_pass cert "\$addr:443 serves a certificate for \$shost, valid another \$days days"/,
     );
+    expect(doctorChecksSrc).toMatch(/local shost; shost="\$\(_dr_host_shown "\$host" CCRC_ORIGIN\)"/);
     // …and the runbook's quoted line is that template with the worked host and
     // worked address substituted and a day count (the parts the runbook's own
     // prose says vary box to box).
     expect(step11Section()).toMatch(
       new RegExp(`^PASS cert: 127\\.0\\.0\\.1:443 serves a certificate for ${EXAMPLE_HOST.replace(/\./g, '\\.')}, valid another \\d+ days$`, 'm'),
     );
+  });
+
+  it("the cert PASS line is the REAL _check_cert's answer for the worked host, word for word", () => {
+    // BEHAVIOUR: real function, stubbed TLS probe. The handshake answers on
+    // loopback (candidate one) and the certificate ends 90 days and an hour
+    // out, in openssl's own `notAfter=` spelling, so the day count is 90. The
+    // worked host is an ordinary name, so the check's printer shows it as it is.
+    const end = new Date(Date.now() + 90 * 86400_000 + 3600_000);
+    const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][end.getUTCMonth()];
+    const two = (n: number): string => String(n).padStart(2, '0');
+    const notAfter = `${mon} ${String(end.getUTCDate()).padStart(2, ' ')} ${two(end.getUTCHours())}:${two(end.getUTCMinutes())}:`
+      + `${two(end.getUTCSeconds())} ${end.getUTCFullYear()} GMT`;
+    const out = runExposureCheck('_check_cert', {
+      openssl: `case "$1" in s_client) echo 'a served certificate' ;; x509) echo 'notAfter=${notAfter}' ;; *) exit 1 ;; esac`,
+      hostname: 'exit 0',
+    });
+    const line = `PASS cert: 127.0.0.1:443 serves a certificate for ${EXAMPLE_HOST}, valid another 90 days`;
+    expect(out).toBe(`${line}\n`);
+    // Every metacharacter escaped, not only the dots, then the day count freed.
+    const escaped = line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    expect(step11Section()).toMatch(new RegExp(`^${escaped.replace(/90 days$/, '\\d+ days')}$`, 'm'));
   });
 
   it("the name PASS line is the REAL _check_name's answer when the record points at this box", () => {

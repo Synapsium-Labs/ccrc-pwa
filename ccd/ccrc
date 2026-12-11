@@ -7529,10 +7529,14 @@ cmd_expose() {
       printf '\n' >&2
       _ccrc_die "no subdomain was entered — nothing was written"
     fi
-    case "$subdomain" in
-      ''|*[!a-zA-Z0-9-]*)
-        _ccrc_die "\"$subdomain\" is not a bare DuckDNS subdomain — one label: letters, digits and hyphens only (mybox, not mybox.duckdns.org). Nothing was written." ;;
-    esac
+    # Wave 128, point 1: ONE DNS label (1-63 ASCII letters/digits/hyphen, no hyphen first or last), judged in the C locale
+    # (a subshell, so the rest of the verb keeps the caller's); this step only judges it, and the refusal never quotes the value.
+    ( LC_ALL=C; [[ $subdomain =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] ) ||
+      _ccrc_die "the DuckDNS subdomain (the console's host in CCRC_DDNS_DOMAIN) is not a bare DuckDNS subdomain — one DNS label: 1 to 63 letters, digits and hyphens, with no hyphen first or last (mybox, not mybox.duckdns.org). Nothing was written."
+    # The one credential this step asks for is the service's token: a label with its shape (8-4-4-4-12 hex) is a paste
+    # error, refused by key and rule. No other credential shape is refused here: prints withhold those (wave 128's ruling).
+    ( LC_ALL=C; [[ $subdomain =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] ) &&
+      _ccrc_die "the DuckDNS subdomain (the console's host in CCRC_DDNS_DOMAIN) has the shape of a DuckDNS token (8-4-4-4-12 hex digits), not of a label: enter the subdomain at this prompt and the token at the next one. Nothing was written."
     if ! IFS= read -rsp "DuckDNS token (from duckdns.org; not echoed): " token; then
       printf '\n' >&2
       unset token
@@ -7694,6 +7698,20 @@ _ART_MASK_SHAPES='genericSk anthropic openrouter codexGateway'
 _ART_MASK_NEVER='jwt codexTokenField'
 _art_masked() { local LC_ALL=C; [[ $1 =~ (^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{8,} ]]; }
 _art_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 <= 65535 )); }
+# The words for a console port `_art_port` refuses, `_art_config`'s and doctor's caddyfile check's (one owner).
+_art_port_why() { printf 'CCRC_PORT=%s is not a plain port number: write it as digits only (1 to 65535, no leading zero)' "$(_art_port_q "$1")"; }
+# A refused CCRC_PORT as the server's boot warning shows it (config.ts shownRejected with PORT_QUOTE_MAX, review 5703 F1): a
+# shaped value in the shape's words; one holding a C1 control or a direction mark (policy.ts rawInLog, which this printer
+# cannot escape) withheld; one over 8 characters (UTF-8 continuation bytes not counted) by its length, since a credential no
+# shape knows would print whole; else quoted.
+_art_port_q() {
+  local LC_ALL=C s=$1 t
+  _art_hidden "$s" && { _art_words "$s"; return 0; }
+  if [[ $s == *$'\xc2'[$'\x80'-$'\x9f']* || $s == *$'\xd8\x9c'* || $s == *$'\xe2\x80'[$'\x8e\x8f\xaa'-$'\xae']* \
+    || $s == *$'\xe2\x81'[$'\xa6'-$'\xa9']* ]]; then printf '%s' "(a value with a control or direction character, not shown)"; return 0; fi
+  t=${s//[$'\x80'-$'\xbf']/}
+  if (( ${#t} > 8 )); then printf '(a value of %d characters, not shown)' "${#t}"; else printf '"%s"' "$s"; fi
+}
 _art_numeric() { local l=${1##*.}; [[ $l =~ ^[0-9]+$ || $l =~ ^0[xX][0-9a-fA-F]*$ ]]; }
 # What a refusal prints in place of a value that may hold a credential (X5-FU item 3). Wider than `_art_masked` on purpose:
 # it covers values the grammar refused too, where an `eyJ` token, an `sk-` after a percent-escape or a backslash escape, or a
@@ -7704,8 +7722,16 @@ _art_numeric() { local l=${1##*.}; [[ $l =~ ^[0-9]+$ || $l =~ ^0[xX][0-9a-fA-F]*
 # would alter in every refusal too.
 _ART_HIDDEN="(a value with a credential's shape, not shown)"
 _art_hidden() { local LC_ALL=C; [[ $1 =~ (^|[^A-Za-z0-9])(sk-|eyJ) || $1 == *[%\\\"[:cntrl:]]* ]]; }
-_art_shown() { if _art_hidden "$1"; then printf '%s' "$_ART_HIDDEN"; else printf '%s' "$1"; fi; }
-_art_q() { local s=$1; _art_hidden "$s" && { printf '%s' "$_ART_HIDDEN"; return 0; }; (( ${#s} > 80 )) && s="${s:0:80}..."; printf '"%s"' "$s"; }
+# The words for a withheld value, true for it (wave 128, point 7): a control character's only when the value has one and holds
+# no `sk-` or `eyJ` anywhere, no `%`, `\` or `"`, and no escape or newline (the server's mask reads past an escape, inside a
+# token too, and masks a block's rows one by one); else the shape's, so an unloaded or failing test keeps the shape's words.
+_art_words() {
+  local LC_ALL=C
+  if [[ $1 == *[[:cntrl:]]* && $1 != *sk-* && $1 != *eyJ* && $1 != *[%\\\"$'\e\n']* ]]; then printf '%s' "(a value with a control character, not shown)"
+  else printf '%s' "$_ART_HIDDEN"; fi
+}
+_art_shown() { if _art_hidden "$1"; then _art_words "$1"; else printf '%s' "$1"; fi; }
+_art_q() { local s=$1; _art_hidden "$s" && { _art_words "$s"; return 0; }; (( ${#s} > 80 )) && s="${s:0:80}..."; printf '"%s"' "$s"; }
 _art_https() {  # isExactHttpsOrigin
   local LC_ALL=C r=${1#https://} h="" l='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'   # LC_ALL: [a-z] is ASCII only
   [[ $1 == https://* ]] || return 1
@@ -7780,7 +7806,7 @@ _art_config() {
   ART_STATE=invalid
   # A CCRC_PORT that is set and not plain digits is refused, never read: config.ts's Number() takes 07790 or 0x1e6e as a
   # port bash would read otherwise, and teaching bash that parse is a second reader (review 4022 F1, the coordinator's rule).
-  _art_port "$cp" || { ART_DETAIL="CCRC_PORT=$(_art_q "$cp") is not a plain port number: write it as digits only (1 to 65535, no leading zero)"; return 0; }
+  _art_port "$cp" || { ART_DETAIL="$(_art_port_why "$cp")"; return 0; }
   _art_port "$pr" || { ART_DETAIL="CCRC_ARTIFACT_PORT=$(_art_q "$pr") is not a port (digits only, no leading zero, 1 to 65535)"; return 0; }
   (( pr == cp )) && { ART_DETAIL="CCRC_ARTIFACT_PORT=$(_art_q "$pr") is the console's own port"; return 0; }
   if [[ $co =~ ^http://localhost:([0-9]+)$ ]] && _art_port "${BASH_REMATCH[1]}"; then lo=1; ch=localhost
@@ -8110,10 +8136,10 @@ _exp_env_write() {   # <arm> <origin> <rpid> <host> <token> <bind> [<artifact-or
 # console arm. The plan's Results (Follow-up wave X5-FU2, item 4) list the shapes it still answers, a NUL byte among them.
 _exp_console_port() {
   local port=""
-  # Only a port `_art_port` passes (the tier's one port test): any other value keeps the old answer, which is 7788 for an
-  # `export` line the old plain read does not match, and the value as it stands for the plain spelling, as before the wave
-  # (review 4266 F1, review 4285 A3). printf: a value of -n is printed (review 4266 A3).
-  if CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_art_cport && _art_port "$EXP_CPORT"; then printf '%s\n' "$EXP_CPORT"; return; fi
+  # Only a port `_exp_cport_served` passes: any other value keeps the old answer, which is 7788 for an `export` line the old
+  # plain read does not match, and the value as it stands for the plain spelling, as before the wave (review 4266 F1,
+  # review 4285 A3). printf: a value of -n is printed (review 4266 A3).
+  if CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_cport_served; then printf '%s\n' "$EXP_CPORT"; return; fi
   if [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ]; then
     port="$(_box_env_value "$BOX_ENV_FILE" CCRC_PORT)"
   fi
@@ -8129,7 +8155,8 @@ _exp_console_port() {
 # rewrites that file with no CCRC_PORT line, so the port it names is not the console's after the next write, and
 # ccrc.env is the one file a port line is kept in (review 4202 F4: doctor judges as the arm does, and names that file).
 _exp_art_cport() {
-  local rc=0 m="" p="" l=()
+  # Both remedies that send a line to ccrc.env end in one clause (review 4266 L1-5): that file may name a port already.
+  local rc=0 m="" p="" l=() keep="after checking what CCRC_PORT that file already names: keep one line there"
   EXP_CPORT="" EXP_CPORT_WHY="" EXP_CPORT_FIX=""
   _box_unit_env CCRC_PORT || rc=$?
   if [ "$rc" -ge 2 ]; then
@@ -8144,19 +8171,32 @@ _exp_art_cport() {
     case "$BUE_WHY" in
       "$CCRC_EXPOSURE_FILE names CCRC_PORT "*) p=1 ;;
       "$CCRC_EXPOSURE_FILE line $BEP_LINE is not a plain "*) mapfile -t -s "$((BEP_LINE - 1))" -n 1 l 2>/dev/null < "$CCRC_EXPOSURE_FILE"
-        [[ ${l[0]-} =~ ^[[:blank:]]*(export[[:blank:]]+)?CCRC_PORT[[:blank:]]*= ]] && p=1 ;;
+        # In the C locale (D-9557): a UTF-8 locale reads a Unicode space (U+3000, U+2003 …) as a blank, and C does not. A
+        # subshell, not the file's `local … LC_ALL=C`: only this match changes locale, and the rest keeps the caller's.
+        ( LC_ALL=C; [[ ${l[0]-} =~ ^[[:blank:]]*(export[[:blank:]]+)?CCRC_PORT[[:blank:]]*= ]] ) && p=1 ;;
     esac
-    [ -z "$p" ] || EXP_CPORT_FIX="remove the CCRC_PORT line from $CCRC_EXPOSURE_FILE and write it in $BOX_ENV_FILE as KEY=value, digits only"
+    [ -z "$p" ] || EXP_CPORT_FIX="remove the CCRC_PORT line from $CCRC_EXPOSURE_FILE and write it in $BOX_ENV_FILE as KEY=value, digits only, $keep"
     return 1
   fi
   if [ -n "$BUE_SRC" ] && [ "$BUE_SRC" = "$CCRC_EXPOSURE_FILE" ]; then
     EXP_CPORT_WHY="$CCRC_EXPOSURE_FILE names CCRC_PORT, and every ccrc expose write rewrites that file without it, so the console's port after the next write is not that one"
-    EXP_CPORT_FIX="move the CCRC_PORT line to $BOX_ENV_FILE"
+    EXP_CPORT_FIX="move the CCRC_PORT line to $BOX_ENV_FILE, $keep"
     return 1
   fi
   [ "${CCD_OS:-linux}" != darwin ] || m=shell
   [ -z "$BUE_SRC" ] || EXP_CPORT="$(_box_env_value "$BUE_SRC" CCRC_PORT "$m")"
   EXP_CPORT=${EXP_CPORT:-7788}
+}
+
+# The console port the server receives, as the Caddyfile writer and doctor's caddyfile check ask it (wave 128, point 4): rc 0
+# with EXP_CPORT when `_exp_art_cport` decides a port `_art_port` passes, or on Linux when what systemd hands the server
+# (blanks trimmed; empty is the default) passes it, while the tier's readers still judge the value as written; rc 1 when
+# the reader does not decide (its EXP_CPORT_WHY and EXP_CPORT_FIX); rc 2 when the port test refuses the decided value.
+_exp_cport_served() {
+  _exp_art_cport || return 1
+  _art_port "$EXP_CPORT" && return 0
+  [ "${CCD_OS:-linux}" != darwin ] && _art_port "${BUE_VAL:-7788}" && { EXP_CPORT=${BUE_VAL:-7788}; return 0; }
+  return 2
 }
 
 # The complete Caddyfile (spec D1): the host, a loopback reverse_proxy, and

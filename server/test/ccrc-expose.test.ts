@@ -23,6 +23,7 @@
 //     only writes the file caddy will read once the OPERATOR has armed it.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, statSync,
 } from 'node:fs';
@@ -359,6 +360,62 @@ describe('ccrc expose duckdns', () => {
     expect(r.stdout).toMatch(/not a bare DuckDNS subdomain/);
     expect(ccrcDirEntries(home)).toEqual([]);
   });
+
+  // Wave 128, point 1: the label must be ONE DNS label (1-63, no hyphen first or last),
+  // and the refusal names the rule, never the typed value.
+  const BAD_LABELS: Array<[string, string]> = [
+    ['a dot', 'my.box'],
+    ['64 characters', 'a'.repeat(64)],
+    ['a hyphen first', '-edgelabel'],
+    ['a hyphen last', 'edgelabel-'],
+  ];
+  for (const [what, label] of BAD_LABELS) {
+    it(`refuses a label with ${what}, writes nothing and never echoes the value in the refusal`, async () => {
+      const home = box('ccrc-expose-duck-badlabel-');
+      const r = await runExposeTty(home, ['duckdns'], [label]);
+      expect(r.code).toBe(1);
+      const line = r.stdout.split(/\r?\n/).find((l) => /not a bare DuckDNS subdomain/.test(l));
+      expect(line, r.stdout).toBeDefined();
+      expect(line).not.toContain(label);
+      expect(ccrcDirEntries(home)).toEqual([]);
+    });
+  }
+
+  // Wave 128, point 1 (the coordinator's ruling): a label with the service's own token shape (8-4-4-4-12 hex, either
+  // case) is the one paste error this step can make, so it is refused, naming the key and the rule, never the value.
+  for (const [what, label] of [
+    ['the token shape, lower case', randomUUID()],
+    ['the token shape, upper case', randomUUID().toUpperCase()],
+  ] as Array<[string, string]>) {
+    it(`refuses a label with ${what}, writes nothing and never echoes the value in the refusal`, async () => {
+      const home = box('ccrc-expose-duck-tokenlabel-');
+      const r = await runExposeTty(home, ['duckdns'], [label, TOKEN, '']);
+      expect(r.code, r.stdout).toBe(1);
+      const line = r.stdout.split(/\r?\n/).find((l) => /the shape of a DuckDNS token/.test(l));
+      expect(line, r.stdout).toBeDefined();
+      expect(line).not.toContain(label);
+      expect(line).not.toContain(label.slice(0, 8));
+      expect(ccrcDirEntries(home)).toEqual([]);
+    });
+  }
+
+  for (const [what, label] of [
+    // A pin (wave 128's ruling): `sk-` then eight or more letters or digits can be an ordinary working name, so this step accepts it;
+    // prints withhold it through the wider test instead. Widening the refusal to it needs a ruling.
+    ['sk- then eight letters and digits', `sk-${randomBytes(4).toString('hex')}`],
+    ['a token shape whose first group is one hex digit short', randomUUID().slice(1)],
+    ['63 characters', 'a'.repeat(63)],
+    ['one character', 'x'],
+    ['an inner hyphen run', 'my--box-1'],
+  ] as Array<[string, string]>) {
+    it(`accepts a label of ${what}`, async () => {
+      const home = box('ccrc-expose-duck-goodlabel-');
+      const r = await runExposeTty(home, ['duckdns'], [label, TOKEN, '']);
+      expect(r.code, r.stdout).toBe(0);
+      expect(bytesAt(exposurePath(home))).toBe(duckdnsEnv(label, TOKEN));
+      expect(bytesAt(caddyfilePath(home))).toBe(caddyfile(`${label}.duckdns.org`, 7788));
+    });
+  }
 
   it('is idempotent: a second run with the same answers is byte-identical', async () => {
     const home = box('ccrc-expose-duck-idem-');

@@ -42,10 +42,21 @@ function check(home: string, name: string, extra: NodeJS.ProcessEnv = {}): { lin
 const N = DOCS_INDEX_READY.projects.length;
 const K = DOCS_INDEX_READY.projects.filter((p) => p.state === 'ready').length;
 const DOCS_LINE = `${N} projects under ccd's projects root, ${K} served by Docs`;
-const DOCS_TAIL = 'so Docs here lacks per-doc history, the vision and promise sections, large-file reads or outside folders';
 // The five `ccd caps` words the docs check names (X2 P2.1 Step 0 adds P1's range word and P2's folders word; the
-// programmes section's word, `docs-sections-v3`, comes last).
+// programmes section's word, `docs-sections-v3`, comes last), each with what Docs lacks without it (wave 128, point 8).
 const DOCS_WORDS = ['docs-log-v1', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3'] as const;
+const DOCS_LACKS: Record<(typeof DOCS_WORDS)[number], string> = {
+  'docs-log-v1': 'per-doc history',
+  'docs-sections-v2': 'the vision and promise sections',
+  'docs-range-v1': 'large-file reads',
+  'docs-folders-v1': 'outside folders',
+  'docs-sections-v3': 'the programme documents',
+};
+/** The tail for the missing words, in list order: one phrase, `a or b`, or `a, b or c`. */
+const docsTail = (missing: readonly (typeof DOCS_WORDS)[number][]): string => {
+  const p = missing.map((w) => DOCS_LACKS[w]);
+  return `so Docs here lacks ${p.length > 1 ? `${p.slice(0, -1).join(', ')} or ${p[p.length - 1]}` : p[0]}`;
+};
 
 describe('docs: what the caps read measured', () => {
   it('a measured list holding every word: PASS', () => {
@@ -60,7 +71,8 @@ describe('docs: what the caps read measured', () => {
     const home = healthy('ccrc-caps-docs-norange-');
     plantCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-log-v1', 'docs-sections-v2']));
     const r = check(home, 'docs');
-    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-range-v1 docs-folders-v1 docs-sections-v3, ${DOCS_TAIL}`);
+    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-range-v1 docs-folders-v1 docs-sections-v3, `
+      + 'so Docs here lacks large-file reads, outside folders or the programme documents');
     expect(r.next).toBe('  remedy: ccrc update');
     expect(r.code).toBe(2);
   });
@@ -69,7 +81,7 @@ describe('docs: what the caps read measured', () => {
     const home = healthy('ccrc-caps-docs-nov3-');
     plantCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-log-v1', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1']));
     const r = check(home, 'docs');
-    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-sections-v3, ${DOCS_TAIL}`);
+    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-sections-v3, so Docs here lacks the programme documents`);
     expect(r.next).toBe('  remedy: ccrc update');
     expect(r.code).toBe(2);
   });
@@ -78,7 +90,7 @@ describe('docs: what the caps read measured', () => {
     const home = healthy('ccrc-caps-docs-nolog-');
     plantCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3']));
     const r = check(home, 'docs');
-    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-log-v1, ${DOCS_TAIL}`);
+    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-log-v1, so Docs here lacks per-doc history`);
     expect(r.next).toBe('  remedy: ccrc update');
     expect(r.code).toBe(2);
   });
@@ -87,9 +99,36 @@ describe('docs: what the caps read measured', () => {
     const home = healthy('ccrc-caps-docs-neither-');
     plantCcd(home, docsCcd(`printf '%s\\n' caps ws-add`));
     const r = check(home, 'docs');
-    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list ${DOCS_WORDS.join(' ')}, ${DOCS_TAIL}`);
+    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list ${DOCS_WORDS.join(' ')}, `
+      + 'so Docs here lacks per-doc history, the vision and promise sections, large-file reads, outside folders or the programme documents');
     expect(r.next).toBe('  remedy: ccrc update');
     expect(r.code).toBe(2);
+  });
+
+  // Wave 128, point 8: a box that lacks exactly one capability is told that one's gap, and no other.
+  it.each(DOCS_WORDS.map((w) => [w]))('a measured list lacking only %s: WARN naming that word and its gap alone', (word) => {
+    const home = healthy('ccrc-caps-docs-one-');
+    plantCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), DOCS_WORDS.filter((w) => w !== word)));
+    const r = check(home, 'docs');
+    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list ${word}, ${docsTail([word])}`);
+    for (const other of DOCS_WORDS.filter((w) => w !== word)) expect(r.line).not.toContain(DOCS_LACKS[other]);
+    expect(r.code).toBe(2);
+  });
+
+  it('two missing words are joined with or', () => {
+    const home = healthy('ccrc-caps-docs-two-');
+    plantCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-log-v1', 'docs-range-v1', 'docs-sections-v3']));
+    const r = check(home, 'docs');
+    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-sections-v2 docs-folders-v1, `
+      + 'so Docs here lacks the vision and promise sections or outside folders');
+  });
+
+  it('every word the docs check asks for has its own phrase in the check (none falls back to the word itself)', () => {
+    const src = readFileSync(CHECKS_SRC, 'utf8');
+    const list = /^CCRC_DOCTOR_DOCS_CAPS='([^']*)'$/m.exec(src)?.[1].split(' ');
+    expect(list).toEqual([...DOCS_WORDS]);
+    const body = /^_dr_docs_lacks\(\) \{\n([\s\S]*?)\n\}$/m.exec(src)?.[1] ?? '';
+    for (const w of DOCS_WORDS) expect(body, `_dr_docs_lacks has a row for ${w}`).toMatch(new RegExp(`^\\s*${w}\\) .*'${DOCS_LACKS[w]}'`, 'm'));
   });
 
   // An unmeasured read is a WARN that says nothing was measured, never "does not list" (doctor-caps-one-reader).

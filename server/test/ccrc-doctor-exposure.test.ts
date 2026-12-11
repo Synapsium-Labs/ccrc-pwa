@@ -2,6 +2,7 @@
 // here unchanged, and the fixtures they share are in `ccrc-doctorFixture.ts`.
 import { describe, it, expect, afterEach } from 'vitest';
 import { spawnSync, execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { writeFileSync, readFileSync, mkdirSync, symlinkSync, rmSync, chmodSync, existsSync, utimesSync, appendFileSync, statSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
@@ -330,6 +331,77 @@ describe('ccrc doctor: caddyfile', () => {
     expect(failLine(r.stdout), r.stdout).toContain('NEWER');
     expect(remedyFor(r.stdout, 'caddyfile')).toContain('reload caddy');
     expect(r.code).toBe(1);
+  });
+
+  // Wave 128, point 4: the console port the Caddyfile was written with, asked as the writer asks it. Each class the setup
+  // command keeps the old answer for may leave the Caddyfile proxying to a port the server does not listen on: a WARN, on a
+  // box with no artifact keys too (the artifacts check FAILs the same classes only where those keys stand).
+  const portEnv = (line: string): string => `CCRC_FLEET=local\nCCRC_HOST=ccrc-fixture.invalid\n${line}`;
+  const warnLine = (out: string): string => out.split('\n').find((l) => l.startsWith('WARN caddyfile: ')) ?? '';
+  it.each([
+    ['A, the reader does not decide (a space before =)', 'CCRC_PORT =9999\n', 'names CCRC_PORT in a shape this reader does not decide'],
+    ['B, the port test refuses a value the server rejects', 'CCRC_PORT=abc\n', 'CCRC_PORT="abc" is not a plain port number'],
+    ['C, the port test refuses a value the server reads', 'CCRC_PORT=07790\n', 'CCRC_PORT="07790" is not a plain port number'],
+    ['D, the plain blank-and-brace spelling', 'CCRC_PORT=7790 } x {\n', 'CCRC_PORT=(a value of 10 characters, not shown) is not a plain port number'],
+  ])('WARNs for class %s, with no artifact keys', (_cls, line, says) => {
+    const home = healthy('ccrc-doctor-caddyfile-port-');
+    writeCcrcEnv(home, portEnv(line));
+    const r = runDoctor(home);
+    expect(readFileSync(join(home, '.ccrc', 'exposure.env'), 'utf8')).not.toMatch(/CCRC_ARTIFACT_/);
+    expect(warnLine(r.stdout), r.stdout).toContain(says);
+    expect(warnLine(r.stdout)).toContain('may proxy to a port the server does not listen on (whether caddy loaded that line was not measured)');
+    expect(remedyFor(r.stdout, 'caddyfile')).toContain('install -m 0644');
+    // The refused value's remedy is the artifacts check's own; the undecided line's is the reader's.
+    expect(remedyFor(r.stdout, 'caddyfile')).toContain(says.startsWith('names') ? 'restart' : 'as digits only (1 to 65535, no leading zero), or remove the line for 7788');
+    expect(r.stdout).not.toMatch(/^(PASS|FAIL) caddyfile: /m);
+  });
+
+  it('WARNs when the exposure file names CCRC_PORT, with the remedy that moves the line to ccrc.env', () => {
+    const home = healthy('ccrc-doctor-caddyfile-portexp-');
+    appendFileSync(join(home, '.ccrc', 'exposure.env'), 'CCRC_PORT=7790\n');
+    const r = runDoctor(home);
+    expect(warnLine(r.stdout), r.stdout).toContain('names CCRC_PORT, and every ccrc expose write rewrites that file without it');
+    expect(remedyFor(r.stdout, 'caddyfile')).toMatch(/move the CCRC_PORT line to .*\/\.ccrc\/ccrc\.env, after checking what CCRC_PORT that file already names: keep one line there/);
+  });
+
+  it.each([['a plain port', 'CCRC_PORT=7790\n'], ['no port line', ''], ['a port with a blank systemd trims', 'CCRC_PORT=7790 \n']])(
+    'PASSES with %s: the Caddyfile names the port the server listens on', (_what, line) => {
+      const home = healthy('ccrc-doctor-caddyfile-portok-');
+      writeCcrcEnv(home, portEnv(line));
+      const r = runDoctor(home);
+      expect(r.stdout).toMatch(/^PASS caddyfile: /m);
+      expect(warnLine(r.stdout)).toBe('');
+    });
+
+  it('withholds a refused port value with a credential\'s shape, in the name check\'s words', () => {
+    const shaped = `sk-${randomBytes(6).toString('hex')}`;
+    const home = healthy('ccrc-doctor-caddyfile-portshaped-');
+    writeCcrcEnv(home, portEnv(`CCRC_PORT=${shaped}\n`));
+    const r = runDoctor(home);
+    expect(warnLine(r.stdout), r.stdout).toContain('CCRC_PORT=(a value with a credential\'s shape, not shown) is not a plain port number');
+    expect(r.stdout).not.toContain(shaped.slice(3));
+  });
+
+  it('quotes a refused port by the server\'s rule for that key: a value longer than a port, with no known shape, by its length', () => {
+    // Review 5703 F1: every exposed box prints this line, so a long unshaped value (a credential no shape knows) is never
+    // printed, as the server's boot warning never prints it. The printer's C1 and direction rows are pinned on the function
+    // (the setup command's withheld cases): a non-ASCII byte in ccrc.env never reaches it here, since the reader stops at it.
+    const long = `${'a'.repeat(39)}b`;
+    const home = healthy('ccrc-doctor-caddyfile-portlong-');
+    writeCcrcEnv(home, portEnv(`CCRC_PORT=${long}\n`));
+    const r = runDoctor(home);
+    expect(warnLine(r.stdout), r.stdout).toContain('CCRC_PORT=(a value of 40 characters, not shown) is not a plain port number');
+    expect(r.stdout).not.toContain(long.slice(-9));
+  });
+
+  it('a C1 or direction byte in the port line stops at the reader, which names the line and never the value', () => {
+    for (const mark of ['\u0085', '‮']) {
+      const home = healthy('ccrc-doctor-caddyfile-portmark-');
+      writeCcrcEnv(home, portEnv(`CCRC_PORT=a${mark}b\n`));
+      const r = runDoctor(home);
+      expect(warnLine(r.stdout), r.stdout).toMatch(/line 3 has a non-ASCII byte in a NAME=value line/);
+      expect(r.stdout).not.toContain(mark);
+    }
   });
 
   it('does NOT fail when the copy is newer than its source — that is what a copy looks like', () => {
@@ -982,6 +1054,17 @@ describe('ccrc doctor: update-exposure (design §12 — armed and reachable, eac
     const home = unexposed('ccrc-doctor-upx-hostname-',
       'CCRC_FLEET=local\nCCRC_HOST=ccrc-fixture.invalid\nCCRC_PORT=7788\n');
     expect(line(runDoctor(home).stdout)).toContain('CCRC_HOST=ccrc-fixture.invalid in ');
+  });
+
+  // Wave 128, point 2: one test decides every print of a run, so a bind host with a credential's shape is named by its key here
+  // too, in the name check's words, and appears in no line of the run.
+  it('a hostname bind with a credential\'s shape is named by its key only, in no line of the run', () => {
+    const label = `sk-${randomBytes(3).toString('hex')}`;
+    const home = unexposed('ccrc-doctor-upx-shaped-', `CCRC_FLEET=local\nCCRC_HOST=${label}.invalid\nCCRC_PORT=7788\n`);
+    const r = runDoctor(home);
+    expect(line(r.stdout)).toMatch(/^FAIL update-exposure: /);
+    expect(line(r.stdout)).toContain('a host of CCRC_HOST (a value with a credential\'s shape, not shown) in ');
+    expect(r.stdout).not.toContain(label.slice(3));
   });
 
   // Wave 181 (review 3934 A2): loopback is an address, 127.0.0.1 to 127.255.255.254, never any text that begins 127.
@@ -2820,7 +2903,7 @@ describe('ccrc doctor: docs', () => {
     const v = docsVerdict(r.stdout);
     expect(v.line, r.stdout).toBe(
       `WARN docs: ${n} projects under ccd's projects root, ${k} served by Docs; this ccd does not list docs-log-v1, `
-      + 'so Docs here lacks per-doc history, the vision and promise sections, large-file reads or outside folders');
+      + 'so Docs here lacks per-doc history');
     expect(v.line).not.toContain('docs-sections-v2');
     expect(v.next).toBe('  remedy: ccrc update');
     expect(r.stdout).not.toMatch(/^FAIL docs: /m);
@@ -2836,7 +2919,7 @@ describe('ccrc doctor: docs', () => {
     const v = docsVerdict(r.stdout);
     expect(v.line, r.stdout).toBe(
       `WARN docs: ${n} projects under ccd's projects root, ${k} served by Docs; this ccd does not list docs-log-v1, `
-      + 'so Docs here lacks per-doc history, the vision and promise sections, large-file reads or outside folders');
+      + 'so Docs here lacks per-doc history');
     expect(v.next).toBe('  remedy: ccrc update');
   });
 
