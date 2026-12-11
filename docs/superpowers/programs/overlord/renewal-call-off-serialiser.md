@@ -89,8 +89,10 @@ they cannot run while the Overlord's renew call runs. After the change they can:
 - **Rebind** stops the old body the same way.
 - **Restart** runs `ensure` and `keep-awake` on the body while ccd rolls it.
 
-This is the question put to the coordinator before any code (section 5). The ruling: split by role. The Overlord's call
-keeps the serialiser; every other role's call comes off it.
+This is the question put to the coordinator before any code (section 5). The ruling (call 4909): split by role. The
+Overlord's call keeps the serialiser, because a race that can wake a retired body is not acceptable; every other role's call
+comes off it. Moving the designation doors onto the body's queue is a lock-order change and a design call of its own, not
+built here.
 
 ## 2. The change (T3)
 
@@ -160,7 +162,7 @@ Each made by hand in the source, the new suite run against it, then put back (th
 |---|---|---|
 | The call back under the serialiser (`call` always takes both) | `renewalWiring.ts#renewalActsOf` | 2: the runs door while a coordinator's call hangs; the coordinator's call off the serialiser |
 | The pre-call re-read dropped (its refusal never taken) | `renewalActs.ts#renew` | 4: both retired-generation cases, the task queued during the claim, the unreadable generation |
-| (extra) The Overlord's call off the serialiser too | `renewalPreCall.ts#renewCallHoldsSerialiser` | 2: the Overlord control, the per-role table |
+| The Overlord's call off the serialiser too (the ruling's mutant for the Overlord arm) | `renewalPreCall.ts#renewCallHoldsSerialiser` | 2: the Overlord control, the per-role table |
 
 ## 5. Departures and rulings
 
@@ -181,9 +183,16 @@ Each made by hand in the source, the new suite run against it, then put back (th
 - **The serialiser wait moves, it does not vanish.** The act still queues on the serialiser for its claim-and-seal turn, behind
   whatever chain holds it (a dispatch, the Overlord's Start doors), so the call can still start late; but nothing waits on
   the call itself. The session's queue still serialises the call with that session's sends, swap and roll.
-- **The Overlord's renewal still stalls the mutex doors** for its call. The follow-up that ends that: the designation's acts on
-  a body (`overlordBody.ts`: stop, ensure, keep-awake, route writes) take the body's session queue inside the serialiser, the
-  stop-done lane's order; then `renewCallHoldsSerialiser` answers false for the Overlord too, and its control case flips.
+- **Known limit: the Overlord's renewal still stalls the mutex doors** for its call, up to the runner's 300 s (305 s at worst),
+  so a coordinator's runs or landing write queued behind it can still time out at the 30 s client cap. It stays because of
+  the race section 1 found: with the Overlord's call off the serialiser, a Retire that lands mid-call ends the generation
+  and stops the body while ccd rolls it, the roll's wake can start a fresh conversation on that retired body, and no owed
+  stop undoes it (the drain carries only stops that failed). Rebind's stop of the old body and Restart's `ensure` race the
+  same way.
+- **Proposed follow-up, for the coordinator's ledger PR** (a design call of its own, as the ruling says): the designation's
+  acts on a body (`overlordBody.ts`: stop, ensure, keep-awake, route writes) take that body's session queue inside the
+  serialiser, the order the stop-done lane takes them in, so the queue, not the serialiser, keeps them out of the body's
+  renew call. Then `renewCallHoldsSerialiser` answers false for the Overlord too, and this suite's Overlord control flips.
 
 ## 7. For the ledger and the spec
 
