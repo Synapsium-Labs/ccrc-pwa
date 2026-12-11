@@ -344,11 +344,13 @@ const FIXTURES: Record<string, { catches: string[]; passes: string[] }> = {
     // The browser-version rows (X3 R2, the coordinator's ruling of 2026-11-25): a quad of the form N.0.0.0 directly
     // after a browser product token and its slash is the reduced user agent's version, decided at the token; the
     // same token with a non-zero part, a bare N.0.0.0, and a real address on the same line as a user agent are caught.
-    catches: ['1.2.3.4', '100.200.0.1', '172.32.0.1',
+    catches: ['1.2.3.4', '100.200.0.1', '172.32.0.1', '169.253.0.1', '169.255.0.1',
       'Chrome/130.0.0.7', 'Chrome/130.1.0.0', '130.0.0.0', 'Chrome /130.0.0.0', 'XChrome/130.0.0.0',
       'Chrome/130.0.0.0 Safari/537.36 from 1.2.3.4'],
     passes: ['203.0.113.7', '198.51.100.7', '192.0.2.1', '10.1.2.3', '127.0.0.1',
       '192.168.7.7', '172.31.255.1', '100.100.1.1', '0.0.0.0',
+      // RFC 3927 link-local (the CI pool's egress rule and canary name it): never routed, so nobody's box.
+      '169.254.0.0', '169.254.169.254',
       'Chrome/130.0.0.0', 'HeadlessChrome/130.0.0.0', 'Chromium/130.0.0.0', 'Edg/130.0.0.0',
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0'],
   },
@@ -359,8 +361,10 @@ const FIXTURES: Record<string, { catches: string[]; passes: string[] }> = {
     passes: [EXAMPLE_SESSION_ID],
   },
   'CGNAT tailnet IP': {
-    catches: ['100.64.7.7', '100.127.3.4', '100.100.1.2'],
-    passes: ['100.100.1.1', '100.63.0.1', '100.128.0.1', '203.0.113.7', '10.64.0.1'],
+    // The range's own base address (the CI pool's egress rule drops `100.64.0.0/10`) is not a host; any other
+    // address in the range still scores.
+    catches: ['100.64.7.7', '100.127.3.4', '100.100.1.2', '100.64.0.1', '100.64.0.00'],
+    passes: ['100.100.1.1', '100.63.0.1', '100.128.0.1', '203.0.113.7', '10.64.0.1', '100.64.0.0'],
   },
   'tailnet name': {
     // The glued row (X3 R2): a name right behind another's `.ts.net`. A liveness token only: this class has no allowed

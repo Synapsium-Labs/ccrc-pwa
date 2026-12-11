@@ -100,7 +100,9 @@ export const PUBLIC_TEXT_CLASSES: readonly PublicTextClass[] = [
     // loopback (127/8), CGNAT (100.64/10 — Task 3 adds that range as its own
     // class; this one deliberately leaves it), the RFC 5737 documentation
     // ranges (192.0.2/24, 198.51.100/24, 203.0.113/24 — the ONLY ranges a
-    // doc example may speak), and 0/8. A public address in this tree is
+    // doc example may speak), 0/8, and RFC 3927 link-local (169.254/16: never
+    // routed, so nobody's box; the CI pool's egress rule and canary name it,
+    // the cloud metadata address among it). A public address in this tree is
     // somebody's real box.
     //
     // One more exclusion, decided at the token (X3 R2, 2026-11-25): a quad of the form N.0.0.0 directly after a
@@ -108,7 +110,7 @@ export const PUBLIC_TEXT_CLASSES: readonly PublicTextClass[] = [
     // because the reduced user agent spells its major that way (`Chrome/130.0.0.0`). Only that match is let through:
     // the rest of the line is still read, so a real address beside a user agent still scores, and so does the same
     // token with any non-zero part. A private host is never N.0.0.0 behind a browser name.
-    pattern: /\b(?!(?:10|127|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|203\.0\.113|198\.51\.100|192\.0\.2|0)\.)(?!(?<=\b(?:HeadlessChrome|Chromium|Chrome|Edg)\/)\d{1,3}\.0\.0\.0\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g,
+    pattern: /\b(?!(?:10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|203\.0\.113|198\.51\.100|192\.0\.2|0)\.)(?!(?<=\b(?:HeadlessChrome|Chromium|Chrome|Edg)\/)\d{1,3}\.0\.0\.0\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g,
     why: 'a public IP names a reachable machine — examples speak RFC 5737, fixtures speak RFC 1918',
     // package-lock.json's "version"/"resolved" lines carry npm's own dotted
     // strings, none of them addresses; nothing else gets the line skip.
@@ -144,7 +146,9 @@ export const PUBLIC_TEXT_CLASSES: readonly PublicTextClass[] = [
     // obviously-synthetic placeholder instead. It is nobody's box: CGNAT
     // addresses are not publicly routable, so the leak this class prevents
     // is fleet topology, which a fixed placeholder does not carry.
-    allowed: (token) => token === '100.100.1.1',
+    // And the range's own base address, `100.64.0.0`, which names the range (the CI pool's egress rule drops
+    // `100.64.0.0/10`) and is never a host.
+    allowed: (token) => token === '100.100.1.1' || token === '100.64.0.0',
   },
   {
     name: 'tailnet name',

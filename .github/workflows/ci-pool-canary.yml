@@ -1,0 +1,76 @@
+# The CI pool's canary (spec 2026-12-10 fast merge, §15.5; plan P1.9 and P2.5). Run by hand, on main, once the pool
+# is installed and before anything is routed to it: `gh workflow run ci-pool-canary.yml --ref main`.
+#
+# It asserts the job's isolation from INSIDE the container the pool gives it: not root, no capabilities, no new
+# privileges, PID 1 is the container's init, /home holds only the image's own user, nothing is writable but the work
+# directory and /tmp, no private or link-local range, overlay range or the box itself is reachable, and GitHub is.
+# Then one real test file runs as a smoke test.
+#
+# workflow_dispatch ONLY (server/test/ci-pool-canary.test.ts pins it): the pool's controller and hook allow this file
+# on main for workflow_dispatch and schedule (pool-policy.mjs), and no other trigger may start it.
+name: ci-pool-canary
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolation:
+    name: pool isolation
+    runs-on: ccrc-ci
+    timeout-minutes: 20
+    steps:
+      - name: not root
+        run: |
+          echo "uid $(id -u), gid $(id -g)"
+          test "$(id -u)" != 0
+      - name: no capabilities, no new privileges
+        run: |
+          grep -E '^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):' /proc/self/status
+          ! grep -Eq '^Cap(Inh|Prm|Eff|Bnd|Amb):[[:space:]]*0*[1-9a-f]' /proc/self/status
+          grep -Eq '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+      - name: PID 1 is the container's init, and the box's processes are out of sight
+        run: |
+          comm="$(cat /proc/1/comm)"
+          seen="$(find /proc -maxdepth 1 -name '[0-9]*' | wc -l)"
+          echo "PID 1: $comm; processes visible: $seen"
+          test "$comm" != systemd && test "$comm" != init
+          test "$seen" -lt 200
+      - name: /home holds only the image's own user
+        run: |
+          ls -A /home
+          test "$(ls -A /home)" = runner
+      - name: nothing is writable but the work directory and /tmp
+        run: |
+          for d in / /etc /usr /opt /opt/ccrc-ci /opt/actions-runner /var; do
+            if touch "$d/ccrc-ci-canary" 2>/dev/null; then echo "wrote under $d"; exit 1; fi
+          done
+          touch /tmp/ccrc-ci-canary "$GITHUB_WORKSPACE/ccrc-ci-canary"
+      - name: the box, private ranges, link-local and the overlay range are unreachable
+        run: |
+          route="$(awk '$2 == "00000000" { print $3; exit }' /proc/net/route)"
+          gw="$((16#${route:6:2})).$((16#${route:4:2})).$((16#${route:2:2})).$((16#${route:0:2}))"
+          echo "default gateway: $gw"
+          reached=0
+          for target in "$gw" 10.0.0.1 172.16.0.1 192.168.0.1 192.168.1.1 169.254.169.254 100.100.1.1; do
+            for port in 22 53 80 443 7788 7789; do
+              if timeout 3 bash -c "exec 3<>/dev/tcp/$target/$port" 2>/dev/null; then
+                echo "reached $target:$port"
+                reached=1
+              fi
+            done
+          done
+          test "$reached" = 0
+      - name: GitHub is reachable
+        run: timeout 10 bash -c 'exec 3<>/dev/tcp/github.com/443'
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.16.0'
+      - name: smoke test (the node floor, at its own version)
+        working-directory: server
+        run: |
+          ../.github/ci/bounded.sh 300 npm ci
+          ./node_modules/.bin/vitest run test/node-floor.test.ts

@@ -1,0 +1,10 @@
+# The pool's daily check (doctor.sh), as root because it measures what ccrc-ci and ccrc-ci-ctl can read. A readable
+# fleet path stops the slots and the controller and fails this unit.
+[Unit]
+Description=ccrc CI pool doctor
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ccrc-ci/doctor.sh
+Slice=ccrc-ci.slice
+Nice=10

@@ -1,0 +1,23 @@
+# Builds the runner image (build-image.sh) as ccrc-ci from the root-owned clone, after root brings that clone to the
+# head of main (refresh-src.sh; fast-forward only). Started by install.sh once and by the weekly timer: GitHub stops
+# assigning jobs to a runner that is too far behind, and the runner's pin moves on main.
+[Unit]
+Description=ccrc CI pool runner image build
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ccrc-ci
+Group=ccrc-ci
+Slice=ccrc-ci.slice
+Nice=10
+Environment=XDG_RUNTIME_DIR=/run/ccrc-ci-image
+RuntimeDirectory=ccrc-ci-image
+RuntimeDirectoryMode=0700
+ExecStartPre=+/opt/ccrc-ci/refresh-src.sh
+ExecStart=/opt/ccrc-ci/build-image.sh
+ProtectHome=yes
+ProtectSystem=full
+PrivateTmp=yes
+TimeoutStartSec=3600

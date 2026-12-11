@@ -1,0 +1,36 @@
+# One pool slot (slot.sh): waits for a grant, runs one job in one throwaway rootless container, exits; restarted for
+# the next. ProtectHome makes /home, /root and /run/user empty to this unit and everything it starts, on top of the
+# file modes install.sh and the doctor measure. Rootless podman needs newuidmap (setuid), so NoNewPrivileges is set on
+# the container (--security-opt=no-new-privileges), not here. Delegate= lets podman put the container in a child
+# cgroup of this unit with its own limits; this unit's own limits bound the container, conmon and pasta together.
+[Unit]
+Description=ccrc CI pool slot %i
+After=network-online.target ccrc-ci-nft.service
+Wants=network-online.target
+Requires=ccrc-ci-nft.service
+PartOf=ccrc-ci-nft.service
+
+[Service]
+User=ccrc-ci
+Group=ccrc-ci
+Slice=ccrc-ci.slice
+Nice=10
+Environment=XDG_RUNTIME_DIR=/run/ccrc-ci-slot-%i
+RuntimeDirectory=ccrc-ci-slot-%i
+RuntimeDirectoryMode=0700
+ExecStart=/opt/ccrc-ci/slot.sh %i
+Restart=always
+RestartSec=1
+Delegate=cpu memory pids io
+CPUQuota=220%
+MemoryMax=9G
+MemorySwapMax=0
+TasksMax=4500
+ProtectHome=yes
+ProtectSystem=full
+PrivateTmp=yes
+KillMode=control-group
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

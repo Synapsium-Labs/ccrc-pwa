@@ -1,0 +1,79 @@
+# The CI pool's runner image (spec 2026-12-10 fast merge, §15.5). build-image.sh builds it, as the user ccrc-ci, from
+# the root-owned clone of main, and passes every pin from pins.env; nothing here has a default, so a missing pin fails
+# the build. One container per job, from this image, removed at exit (slot.sh).
+ARG UBUNTU_IMAGE
+FROM ${UBUNTU_IMAGE}
+
+ARG APT_PACKAGES
+ARG NODE_LTS_VERSION
+ARG NODE_LTS_SHA256
+ARG NODE_FLOOR_VERSION
+ARG NODE_FLOOR_SHA256
+ARG RUNNER_VERSION
+ARG RUNNER_SHA256
+ARG GH_VERSION
+ARG GH_SHA256
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
+
+RUN for v in APT_PACKAGES NODE_LTS_VERSION NODE_LTS_SHA256 NODE_FLOOR_VERSION NODE_FLOOR_SHA256 \
+      RUNNER_VERSION RUNNER_SHA256 GH_VERSION GH_SHA256; do \
+      if [ -z "${!v}" ]; then echo "Containerfile: build argument $v is empty" >&2; exit 1; fi; \
+    done
+
+# The packages server-deps installs on a hosted runner (APT_PACKAGES, read from that action), and what a hosted image
+# carries that the workflows' steps use. No sudo: a step that needs root fails here, visibly.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils zstd unzip procps psmisc libcap2-bin \
+      ${APT_PACKAGES} \
+ && rm -rf /var/lib/apt/lists/*
+
+# Node, in the tool cache setup-node reads (RUNNER_TOOL_CACHE below), so no job downloads one; every tarball is checked
+# against its pinned sha256.
+RUN for pair in "${NODE_LTS_VERSION}:${NODE_LTS_SHA256}" "${NODE_FLOOR_VERSION}:${NODE_FLOOR_SHA256}"; do \
+      v="${pair%%:*}"; sum="${pair#*:}"; \
+      curl -fsSLo /tmp/node.tar.xz "https://nodejs.org/dist/v${v}/node-v${v}-linux-x64.tar.xz"; \
+      echo "${sum}  /tmp/node.tar.xz" | sha256sum -c -; \
+      mkdir -p "/opt/hostedtoolcache/node/${v}/x64"; \
+      tar -xJf /tmp/node.tar.xz -C "/opt/hostedtoolcache/node/${v}/x64" --strip-components=1; \
+      touch "/opt/hostedtoolcache/node/${v}/x64.complete"; \
+      rm /tmp/node.tar.xz; \
+    done
+
+# The Actions runner, at a pinned version, checked against its sha256.
+RUN curl -fsSLo /tmp/runner.tar.gz \
+      "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz" \
+ && echo "${RUNNER_SHA256}  /tmp/runner.tar.gz" | sha256sum -c - \
+ && mkdir /opt/actions-runner \
+ && tar -xzf /tmp/runner.tar.gz -C /opt/actions-runner \
+ && rm /tmp/runner.tar.gz \
+ && apt-get update && /opt/actions-runner/bin/installdependencies.sh && rm -rf /var/lib/apt/lists/*
+
+# The GitHub CLI, checked against its sha256.
+RUN curl -fsSLo /tmp/gh.tar.gz \
+      "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
+ && echo "${GH_SHA256}  /tmp/gh.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/gh.tar.gz -C /tmp \
+ && install -m 0755 "/tmp/gh_${GH_VERSION}_linux_amd64/bin/gh" /usr/local/bin/gh \
+ && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_amd64"
+
+# The unprivileged user every job runs as (uid 1000; the base image's own uid-1000 user is removed first).
+RUN if id ubuntu >/dev/null 2>&1; then userdel -r ubuntu; fi \
+ && useradd --uid 1000 --user-group --create-home --shell /bin/bash runner
+
+# The hook and the rule it asks, from main: the job's checkout never reaches these paths.
+COPY pool-policy.mjs job-started.sh entry.sh /opt/ccrc-ci/
+RUN chown -R root:root /opt/ccrc-ci /opt/actions-runner \
+ && chmod 0444 /opt/ccrc-ci/pool-policy.mjs \
+ && chmod 0555 /opt/ccrc-ci/job-started.sh /opt/ccrc-ci/entry.sh \
+ && ln -s "/opt/hostedtoolcache/node/${NODE_LTS_VERSION}/x64" /opt/ccrc-ci/node
+
+ENV RUNNER_TOOL_CACHE=/opt/hostedtoolcache \
+    AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
+    ImageOS=ccrc-ci-ubuntu24 \
+    ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/ccrc-ci/job-started.sh
+
+USER runner
+WORKDIR /work
+ENTRYPOINT ["/opt/ccrc-ci/entry.sh"]

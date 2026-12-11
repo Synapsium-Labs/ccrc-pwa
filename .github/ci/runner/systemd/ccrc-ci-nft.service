@@ -1,0 +1,16 @@
+# Loads the pool's egress rule (nftables.conf). Every slot Requires= this unit, so no job runs
+# while the rule is absent, and stopping it stops the slots.
+[Unit]
+Description=ccrc CI pool egress rule
+Before=ccrc-ci-ctl.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /opt/ccrc-ci/nftables.conf
+ExecStop=/usr/sbin/nft delete table inet ccrc_ci
+Slice=ccrc-ci.slice
+
+[Install]
+WantedBy=multi-user.target

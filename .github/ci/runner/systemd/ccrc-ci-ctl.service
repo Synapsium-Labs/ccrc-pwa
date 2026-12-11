@@ -1,0 +1,36 @@
+# The pool's controller (pool-ctl.mjs). The App key is handed over by systemd from the root-owned 0400 file; this user
+# cannot read /etc/ccrc-ci, and nothing else holds the key. It starts only once the operator has placed the key and
+# pool.env (plan step O3).
+[Unit]
+Description=ccrc CI pool controller
+After=network-online.target ccrc-ci-nft.service
+Wants=network-online.target
+Requires=ccrc-ci-nft.service
+ConditionPathExists=/etc/ccrc-ci/app.pem
+ConditionPathExists=/etc/ccrc-ci/pool.env
+
+[Service]
+User=ccrc-ci-ctl
+Group=ccrc-ci-ctl
+Slice=ccrc-ci.slice
+Nice=10
+EnvironmentFile=/etc/ccrc-ci/pool.env
+EnvironmentFile=/etc/ccrc-ci/slots.env
+LoadCredential=app.pem:/etc/ccrc-ci/app.pem
+ExecStart=/opt/ccrc-ci/node/bin/node /opt/ccrc-ci/pool-ctl.mjs
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/run/ccrc-ci
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

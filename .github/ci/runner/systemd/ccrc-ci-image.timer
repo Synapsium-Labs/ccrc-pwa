@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly rebuild of the ccrc CI pool runner image
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

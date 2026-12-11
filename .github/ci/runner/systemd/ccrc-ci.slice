@@ -1,0 +1,14 @@
+# The CI pool's slice (spec 2026-12-10 fast merge, §15.6): every pool unit runs in it, so CI takes idle cores freely
+# and yields under contention (CPUWeight 20 against the default 100: the sessions get about five times CI's share).
+# install.sh writes CPUQuota from the box it measured (half its cores); memory is a share of the box's RAM.
+[Unit]
+Description=ccrc CI pool (resource caps)
+Before=slices.target
+
+[Slice]
+CPUWeight=20
+CPUQuota=@CPU_QUOTA@
+MemoryHigh=30%
+MemoryMax=35%
+IOWeight=20
+TasksMax=16384
