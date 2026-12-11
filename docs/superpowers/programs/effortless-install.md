@@ -14,8 +14,8 @@ number from this block when it records a deviation; a wave that needs more asks 
 A second block, 9467 to 9476, was issued on 2026-12-06 for waves 3, 5, 6, 8, 10 and 11. Waves 8 and 11 may define 9470
 and 9472, which are still free; wave 6 defines 9469 and 9473, and the wave 3 follow-up defines 9476. A third block,
 9529 to 9532, was issued on 2026-12-09 once the second had no number left for wave 12: wave 12 defines 9529 (ask 1080,
-call 4713), and 9530 to 9532 are free for the follow-up `bundles-3` and later waves. A wave that needs another number
-asks the coordinator.
+call 4713). The follow-up `bundles-3` was issued 9530 and found no deviation, so its plan and note define none and 9530
+is unused; 9531 is the follow-up sizing-4's; 9532 is free. A wave that needs another number asks the coordinator.
 
 ## Goals and definition of done
 
@@ -44,13 +44,13 @@ Definition of done (spec §5, copied verbatim in meaning):
 | 3 | `overlord sizing` and `sizing apply`; installed boxes unchanged until apply (ticket `sizing-2`) | #4468, #4529 | done: merged 2026-12-07 at c242965dd0; follow-up `guards-fix-1` (run 5327: the session hook and the guard corpus learn the two operator-only verbs this programme added) merged 2026-12-09 at 0da16ca9ba (head 8bc92a7cd3) after review runs 5564, 5574 and 5587; its carry, follow-up `guards-fix-2` (run 5621, #4657), merged 2026-12-09 at 1cd7979a6c (head cf3c04e1d9) after review run 5633, whose minor points ride follow-up `bundles-3` (below) | sizing |
 | 4 | The release builds, checksums and attests the three bundles; the Node pin (run 5121, ticket `bundles-1`) | #4424 | done: merged 2026-12-06 at b0be3c89df | bundles |
 | 5 | The private Node: fetcher, resolver, shim, every call site, `update --private-node` (ticket `bootstrap-3`) | #4469 | done: merged 2026-12-07 at 97f1deb57d | bootstrap |
-| 6 | The updater picks its own bundle; the code-map venv off the install path (ticket `bundles-2`) | #4522 | done: merged 2026-12-09 at dc0acc8d64 (head 423a73fc37) after review runs 5563, 5580 and 5596 and two fix rounds (run 5320), and four merge-queue ejections on unrelated timing bounds; ticket `defaults-1` rode it; review 5596's minor points ride follow-up `bundles-3` (below) | bundles |
+| 6 | The updater picks its own bundle; the code-map venv off the install path (ticket `bundles-2`) | #4522, #4678 | done: merged 2026-12-09 at dc0acc8d64 (head 423a73fc37) after review runs 5563, 5580 and 5596 and two fix rounds (run 5320), and four merge-queue ejections on unrelated timing bounds; ticket `defaults-1` rode it; review 5596's minor points rode follow-up `bundles-3` (run 5649, #4678), merged 2026-12-10 at 1a844f87c5 (head 5ba2f2730d) after review run 5659 and three queue removals | bundles |
 | 7 | The pipe-safe bootstrap, the survey, the one plan, the one consent, `--yes`; the bash 3.2 scan (run 5122, ticket `bootstrap-1`) | #4426 | done: merged 2026-12-06 at 83dc5c50fc | bootstrap |
-| 8 | Packages, linger, profile line, Node and bundle fetch, Claude Code, the hand-off and the final doctor (ticket `bootstrap-2`) | | planned, after 5, 6, 7, 9 and 10 | bootstrap |
+| 8 | Packages, linger, profile line, Node and bundle fetch, Claude Code, the hand-off and the final doctor (ticket `bootstrap-2`) | | building: run 5657, dispatched 2026-12-10 (call 4744); Step 1 waits for sizing-4 to land (call 4751) | bootstrap |
 | 9 | `overlord setup`: Claude, GitHub, git identity, the first project, the first session, the address (run 5123, ticket `finish-1`) | #4429 | done: merged 2026-12-06 at 92eb934af1 | finish |
 | 10 | The first-run screen and its server read; doctor's first-session WARNs and linger (ticket `finish-2`) | #4473 | done: merged 2026-12-07 at 4a35fe6f48 | finish |
 | 11 | The end-to-end install jobs and the timed runs recorded with the release (ticket `proof-1`) | | planned, after 3, 8 and 10 | proof |
-| 12 | Rightsizing derives the test slice's memory cap and CPU quota, `CCRC_TEST_SLICE_MEMORY_MAX` and `CCRC_TEST_SLICE_CPU_QUOTA` (ticket `sizing-3`, plan `2026-12-08-effortless-install-w12-test-slice-sizing.md`) | | building: run 5566, dispatched 2026-12-09 once #4522 merged (call 4712) | sizing |
+| 12 | Rightsizing derives the test slice's memory cap and CPU quota, `CCRC_TEST_SLICE_MEMORY_MAX` and `CCRC_TEST_SLICE_CPU_QUOTA` (ticket `sizing-3`, plan `2026-12-08-effortless-install-w12-test-slice-sizing.md`) | #4668, #4680 | done: #4668 merged 2026-12-10 at c59608fa9d (head 364cecd5be) after review run 5651; follow-up sizing-4 (run 5656, #4680) reviewed (runs 5660, 5666), at merging, waits in the landing line | sizing |
 
 ## Decisions & deviations
 
@@ -159,6 +159,44 @@ Definition of done (spec §5, copied verbatim in meaning):
   3 GiB floor. Ruled: there the test key stays unsized and the session slice keeps today's derived value, because
   unsizing it would apply its built-in 24G and leave those boxes worse than today. The joint cap holds only above that
   size, recorded as D-9529 (call 4713).
+- 2026-12-10, wave 12, the plateau (call 4729, big): the session slice never shrinks as memory grows, so a bigger machine
+  never gets a smaller slice; the joint cap with the test key holds from 16 GiB, and D-9529 is amended. Fix round 1 came
+  back at 364cecd5be and went to review run 5651 (call 4732).
+- 2026-12-10, wave 12, review 5651: it can land, so #4668 merged and its five important findings F1 to F5 and minors m1
+  to m8 are carried into follow-up sizing-4 (call 4735). F3: a 1 to 6 GiB smaller session slice on an opted-in box of 11
+  to 16 GiB is intended by call 4729; "no box worse than today" holds on the excess only, and sizing-4 rewords it
+  (call 4736).
+- 2026-12-10, follow-up `bundles-3` dispatched now, with the held files last, each once its claim frees; D-9530 was
+  issued to it in case it found a deviation (call 4730). It waited for the claim on `ccrc-install-tree.test.ts` only and
+  carried the session hook's comment twin of `guards-fix-2`'s F1 and F2, because another programme's run held that file
+  (call 4737). Wave-done at 5ba2f2730d went to review run 5659 (call 4749).
+- 2026-12-10, follow-up `bundles-3`, review 5659: it can land. The classifier change is comment-only (1100 of 1100 corpus
+  rows unchanged) and the ten findings F1 to F10 are comment, note or test-gate wording that changes no behaviour, so they
+  are carried (call 4768). It found no deviation, so D-9530 is unused.
+- 2026-12-10, #4678 left the merge queue three times before it merged, and went back in at the same head each time: at
+  12:02Z and 13:04Z on `checks_timed_out`, when the server shards got runners 28 and then 37 to 53 minutes late and
+  nothing failed, and at 15:00Z on a browser long-task budget (201 ms against 200 ms) in a Runs tab test it does not
+  touch (calls 4782, 4794, 4815). Merged 2026-12-10 at 1a844f87c5.
+- 2026-12-10, item 1097 (decide, open): the operator is asked to raise the merge queue's status-check timeout from 60 to
+  120 minutes. It waits on them; no run is re-queued in a loop on its account.
+- 2026-12-10, wave 8 opened and dispatched now, `install.sh` first and the held files last once their claims free;
+  D-9470 is its (call 4744). It is built except Step 1, whose files `ccd/ccrc` (held by sizing-4) and
+  `ccrc-install-tree.test.ts` (held by `bundles-3`) it waits for: the install half must not land alone, because a fresh
+  box would stop before the finish (call 4751). `bundles-3` has landed; sizing-4 has not.
+- 2026-12-10, follow-up sizing-4 (run 5656, #4680), the guard's rules: guard only a lower sized value, keep it when the
+  slice's use plus the larger of 1G and a tenth exceeds it or the use is unmeasured, and never guard a pin (call 4743).
+  The use is anonymous plus shared memory from the slice's `memory.stat`, never `MemoryCurrent`, whose page cache is
+  reclaimable; the guard covers install, update, deploy and `sizing apply`, and a pin always moves. This supersedes the
+  use reader of call 4743 (call 4745).
+- 2026-12-10, sizing-4, review 5660 (head b4b3419083): sent back for fix round 1 (call 4763). In scope: F1, a FIFO hang
+  regression in `deploy/sizing-op.mjs`; F2 and F3, guards without red tests; C1; and the words S1, C5, S4, S5, S7, R3 and
+  S3. Carried: S6, C4, S2, C3's narrower mutant and R4 to R7. C1 (call 4764): "every unmeasured shape keeps" covers the
+  installed value too, so an unparseable installed `MemoryMax` under a sized value keeps and WARNs, within `ccd/ccrc`'s
+  growth cap. One extra test-only push was allowed in that round, because its own new test driver tripped the
+  spawn-group pin (call 4774).
+- 2026-12-10, sizing-4's fix round came back at 8edef9d901 and its wave-done named the one red fast leg, `pwa`'s
+  "every route says where you are" at 5103 ms against 5000, the main-red issue #4622 (call 4779). Review 5666: it can
+  land, and no important finding survived the refute pass; its minors are carried (call 4784).
 
 ## Carried constraints
 
@@ -169,24 +207,9 @@ Definition of done (spec §5, copied verbatim in meaning):
   `install-session-hooks.sh` and `deploy/deploy.sh`. A wave that edits those files says so in its PR body, so the merge
   with the Go core is visible.
 
-- Follow-up `bundles-3` (epic `bundles`), owned by this programme's coordinator, who opens it as its own run once this
-  ledger lands. It carries the minor points of the two reviews that ended in a landing, and two test budgets:
-  - review 5596 on #4522 (call 4656): A, `_ge_job_env` returns 0 on a failed `printf`, and its `|| return 1` path leaves
-    the values file behind; B, the noclobber comment; C, `~/.ccrc` follows the umask; D, `bash -x` traces the job's
-    values; E, non-UTF-8 values are not measured; F, the 0600 test's timing; G, a rollback leaves the values file, so
-    `bundles-2.md` gains a "Left over" line; H, the "legitimately different" reason beside `_svc_run_supervised` goes into
-    D-9473's amendment; I, the census row's wording for the code-map venv's values file; J, "systemd 239" reads 241; K, a
-    test for a failing marker write; L, a `COLUMNS` case for `ps -ww`;
-  - review 5633 on #4657 (call 4708): F1, the wrapper trade names the `source -p PATH --` form before the sizing script,
-    and the positional-parameter class moves out from under setup, alike in the hook, the classifier and
-    `guards-fix-1.md`; F2, "five groups" holds for `{` only, "the merge base" names its commit, "since a final review"
-    points at one, and `guards-fix-1.md`'s closed-in-round-1 bullet gains the `--` clause; F3, the hook's added cost is
-    worded as a dated measurement (8 to 12 ms re-measured against the stated 17.6 ms); F4, name the commit where the plan
-    asks; F5, the PR body's two overstatements; F6, the first red fast run is mentioned; F7, the plan's `timeout 1m`
-    example and its unticked checkboxes;
-  - the budgets two queue ejections of #4522 met on `main` (calls 4694 and 4700): `ccrc-install-tree`'s case that keeps a
-    personal `~/.tmux.conf` aside (20 s) and `pwa/test/instrument-shell.test.tsx`'s "every route says where you are"
-    (5 s), each raised to what a loaded queue shard measures, with the measurement in the commit.
+- Landed: follow-up `bundles-3` (#4678, merged 2026-12-10): it carried the minor points of reviews 5596 (A to L) and 5633
+  (F1 to F7) and the two test budgets of #4522's queue ejections (`ccrc-install-tree`'s personal-tmux case and
+  `instrument-shell`'s route case), and found no deviation (D-9530 unused).
 - Landed: follow-up `guards-fix-2` (#4657, merged 2026-12-09), which carried review 5587's points on #4529 (call 4604):
   - F1: drop "complete by construction" from the task note and both copies' comment blocks (the hook's and the
     classifier's), and name the open classes alike in all three (a redirection word between a wrapper and the program
@@ -198,8 +221,40 @@ Definition of done (spec §5, copied verbatim in meaning):
     six callers not two, the kit-find cost comment, CPU time not wall time, the 64 KB account ratio);
   - the trade that a wrapper followed by a redirection now reads differently from `main`, named in the residual list
     beside `ssh -t` and `runuser`.
+- Still carried, riding the next follow-up the coordinator names (not yet opened):
+  - review 5659 on #4678 (call 4768), comment, note, test-gate and PR-body wording only, no behaviour: F1, the non-UTF-8
+    residual's mechanism: the start fails each install and `_ge_start` removes the marker and the values file (comment,
+    note and plan sentence); F2, the `~/.ccrc` residual is understated: under a group- or world-writable `~/.ccrc` another
+    user can plant a FIFO or a symlink to one between the `rm` and the write, and noclobber does not refuse it, so the
+    reader gets the values; F3, systemd's journal logs such a value in clear (one clause in the same residual comment);
+    F4, "net two code lines" is a miscount, it is two code lines changed and net 0; F5, the values file is also removed
+    when its write fails, the noclobber refusal included, which the comments and the census row do not say; F6, the
+    `/dev/full` case needs `itLinux`, as macOS has no `/dev/full`; F7, the plan's F1 and F2 boxes are ticked "alike in the
+    hook" while the hook is carried; F8, `bundles-2.md`'s "a unit that never started" example leaves the file only on an
+    interrupted install or an overtaking rollback; F9, #4678's body says "the merge base's classifier" where it means
+    4a35fe6f48, guards-fix-1's merge base; F10, the 20,192 ms is the case's whole run time in that shard, not a "floor";
+    and the session hook's comment twin of `guards-fix-2`'s F1 and F2, which `bundles-3` left because another programme's
+    run held the file (call 4737; the task note `bundles-3.md` lists the four word changes to mirror from the classifier);
+  - review 5651 on #4668 (call 4735): F1 to F5 and m1 to m8 now ride sizing-4 (#4680) and its task note's residuals;
+  - review 5660 on #4680 (call 4763), carried in sizing-4's note: S6, the bounded `systemctl show` is the plan's guard,
+    with no D-number; C4, a moved-key line prints while a keep holds and for a pinned key (words); S2, plan rule 3 rules
+    that wording; C3's narrower mutant (`!= file`); R4, the percentage case reads the real `/proc/meminfo`; R5 to R7,
+    minors;
+  - review 5666 on #4680 (call 4784), minors: F1, call 4764 is cited in neither the plan's nor the note's header, and S6's
+    ruling is unnumbered; F2, with a malformed sized value and a refused installed drop-in, the existing "keeps 24G" WARN
+    and the new "left as it stands" WARN disagree; the drop-in residual, removing the drop-in and then updating while the
+    slice's use is above the new cap renders the sized value unguarded; nit A, the brief and test names say "lower" where
+    the C1 arm keeps in either direction; nit B, `ccrc.env.example`'s swap paragraph does not say a swap pin waits behind a
+    stood drop-in; nit C, "so the two were not compared" is loose for a below-floor value; M2, `lstatSync` reads a
+    symlinked `sized.env` as no before, so no moved-key lines (`statSync` is polish); M3, the F2 case has only an upper
+    bound, so a `timeout 15` mutant passes (add a 9 s lower bound); M5, the C1 comment should point at
+    `slice-limits-config.test.ts`'s two pin cases.
 
 ## Next-wave brief
+
+State on 2026-12-10: wave 8 (run 5657) resumes Step 1 once sizing-4 (#4680) lands and `ccd/ccrc` is free; since sizing-4
+released it, another programme's run claims that file (claim 10635). Wave 11 is next after wave 8. The merge-queue
+timeout (item 1097) waits on the operator.
 
 Waves 2, 4, 7 and 9 were dispatched together on 2026-12-06, each on a fresh workspace, routed as the matrix's
 "worker executing a spec'd plan" row (Opus · high, Sonnet · high subagents, no workflow, compact at 40). Each brief
