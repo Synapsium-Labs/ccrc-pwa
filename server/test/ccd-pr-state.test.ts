@@ -6,7 +6,7 @@ import path from 'node:path';
 import { CCD, WS_ADD, ghContainedEnv, ccdSource, harnessBin } from './ccdWsHelpers.js';
 import { GH_HTTP_502, GH_RATE_LIMITED, GH_STUB, RESET_B1, RESET_B2, RESET_ID, bindOnResetB1, makePrHarness, mergedRow, notAPullRequest,
   resetLedgerPath, resetToB2, trainBlock, trainComment, trainRow, type PrHarness } from './ccdPrHelpers.js';
-import { isFullLine, parsePrLines, phaseFor } from '../src/prstate.js';
+import { isFullLine, parsePrLines, phaseFor, readPrStatePrRow } from '../src/prstate.js';
 import { plantGitRecorder, type RecordedGitCall } from './ccdDocsHelpers.js';
 import { createHash } from 'node:crypto';
 import { inheritedEnv } from './gitEnvStrip.js';
@@ -2633,14 +2633,16 @@ describe('the PR-keyed form: pr-state --project <p> --pr <n> (landing order wave
   const MERGE = 'b'.repeat(40);
   const TRAIN_MERGE = 'e'.repeat(40);
   const AT = '2026-07-20T10:00:00Z';
-  const FIELDS = 'number,state,headRefOid,baseRefName,isCrossRepository,mergedAt,mergeCommit,labels';
+  const FIELDS = 'number,state,headRefOid,baseRefName,isCrossRepository,mergedAt,mergeCommit,labels,title,headRefName,createdAt';
   const viewRow = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
     number: 42, state: 'OPEN', headRefOid: HEAD, baseRefName: 'main', isCrossRepository: false,
     mergedAt: null, mergeCommit: null, labels: [], ...over });
+  /** The three facts a ticket reads (linear-hierarchy wave 9, D-9206, D-9208): last on every line, null unless the line is a row. */
+  const NO_FACTS = { title: null, headRefName: null, createdAt: null };
   const NULLS = { headRefOid: null, baseRefName: null, isCrossRepository: null, mergedAt: null, mergeCommit: null,
-    landedInTrain: false, trainUnproven: false, trainUnread: false, train: null, trainMergeCommit: null };
+    landedInTrain: false, trainUnproven: false, trainUnread: false, train: null, trainMergeCommit: null, ...NO_FACTS };
   const ECHO = { headRefOid: HEAD, baseRefName: 'main', isCrossRepository: false, mergedAt: null, mergeCommit: null,
-    landedInTrain: false, trainUnproven: false, trainUnread: false, train: null, trainMergeCommit: null };
+    landedInTrain: false, trainUnproven: false, trainUnread: false, train: null, trainMergeCommit: null, ...NO_FACTS };
   /** The line, key order included: `_pr_py by-pr` prints compact JSON in exactly this order (`h.sh` trims the newline). */
   const lineOf = (state: string, reason: string | null, rest: Record<string, unknown>): string =>
     JSON.stringify({ number: 42, state, reason, ...rest });
@@ -2782,6 +2784,83 @@ describe('the PR-keyed form: pr-state --project <p> --pr <n> (landing order wave
       h.ghView(42, claimed());
       expect(byPr('CCD_LANDED_LABEL=')).toBe(lineOf('closed', null, CLAIM_ECHO));
       expect(viewed()).toEqual(['42']);
+    });
+  });
+
+  describe('the three facts a ticket reads: title, head branch, creation time (linear-hierarchy wave 9)', () => {
+    const FACTS = { title: 'Fix the widget', headRefName: 'ws/fix-widget', createdAt: '2026-07-19T08:30:00Z' };
+
+    it.each([
+      ['open', viewRow(FACTS), 'open', {}],
+      ['merged', viewRow({ ...FACTS, state: 'MERGED', mergedAt: AT, mergeCommit: { oid: MERGE } }), 'merged',
+        { mergedAt: AT, mergeCommit: MERGE }],
+      ['closed', viewRow({ ...FACTS, state: 'CLOSED' }), 'closed', {}],
+    ])('%s: a row carrying all three prints them, last, and the server reads them back', (_n, row, state, over) => {
+      h.ghView(42, row);
+      const out = byPr();
+      expect(out).toBe(lineOf(state as string, null, { ...ECHO, ...(over as object), ...FACTS }));
+      expect(readPrStatePrRow(out, 42)).toEqual({ kind: 'row', phase: state, title: FACTS.title,
+        branch: FACTS.headRefName, createdAt: Date.parse(FACTS.createdAt) });
+    });
+
+    it('a fractional-second createdAt is the same ISO shape mergedAt accepts', () => {
+      h.ghView(42, viewRow({ ...FACTS, createdAt: '2026-07-19T08:30:00.125Z' }));
+      expect(JSON.parse(byPr()).createdAt).toBe('2026-07-19T08:30:00.125Z');
+    });
+
+    it.each([
+      ['all three missing', {}, NO_FACTS],
+      ['createdAt not UTC', { ...FACTS, createdAt: '2026-07-19T08:30:00+02:00' }, { ...FACTS, createdAt: null }],
+      ['createdAt a date only', { ...FACTS, createdAt: '2026-07-19' }, { ...FACTS, createdAt: null }],
+      ['createdAt a number', { ...FACTS, createdAt: 1784449800 }, { ...FACTS, createdAt: null }],
+      ['an empty headRefName', { ...FACTS, headRefName: '' }, { ...FACTS, headRefName: null }],
+      ['headRefName not a string', { ...FACTS, headRefName: ['ws/x'] }, { ...FACTS, headRefName: null }],
+      ['title not a string', { ...FACTS, title: { text: 'x' } }, { ...FACTS, title: null }],
+      ['title null', { ...FACTS, title: null }, { ...FACTS, title: null }],
+    ])('%s: null for that fact only, the same open line otherwise, never missing-field', (_n, facts, printed) => {
+      h.ghView(42, viewRow(facts as Record<string, unknown>));
+      expect(byPr()).toBe(lineOf('open', null, { ...ECHO, ...(printed as object) }));
+    });
+
+    it('an empty title is a string, so it is printed as one', () => {
+      h.ghView(42, viewRow({ ...FACTS, title: '' }));
+      expect(JSON.parse(byPr()).title).toBe('');
+    });
+
+    it('a title with quotes, a newline and a command substitution stays JSON data on the one line', () => {
+      const title = 'say "hi"\n$(touch pwned) `touch pwned2`';
+      h.ghView(42, viewRow({ ...FACTS, title }));
+      const out = byPr();
+      expect(out.split('\n')).toHaveLength(1);
+      expect(JSON.parse(out).title).toBe(title);
+      expect(fs.existsSync(path.join(h.home, 'pwned'))).toBe(false);
+      expect(fs.existsSync(path.join(h.home, 'pwned2'))).toBe(false);
+    });
+
+    it.each([
+      ['missing-field', () => h.ghView(42, viewRow({ ...FACTS, headRefOid: 'abc1234' })), 'missing-field'],
+      ['unreadable', () => h.ghView(42, viewRow({ ...FACTS, number: 43 })), 'unreadable'],
+    ])('an unmeasured %s line prints all three null, whatever the body carried', (_n, plant, reason) => {
+      (plant as () => void)();
+      expect(byPr()).toBe(lineOf('unmeasured', reason as string, NULLS));
+    });
+
+    it('an absent line prints all three null', () => {
+      h.ghViewFail(42);
+      expect(byPr()).toBe(lineOf('absent', null, NULLS));
+    });
+
+    it('a train-unproven line keeps its echo and prints all three null: it is unmeasured', () => {
+      h.ghView(42, { ...viewRow({ ...FACTS, state: 'CLOSED', labels: [{ name: 'landed-in-train' }] }), comments: [] });
+      h.ghSearch([]);
+      expect(byPr()).toBe(lineOf('unmeasured', 'train-unproven', { ...ECHO, trainUnproven: true }));
+    });
+
+    it('a train-proved line is a row, so it carries all three', () => {
+      h.ghView(42, { ...viewRow({ ...FACTS, state: 'CLOSED', labels: [{ name: 'landed-in-train' }] }), ...trainComment(50) });
+      h.ghView(50, trainRow(50, TRAIN_MERGE, [[42, HEAD]]));
+      expect(byPr()).toBe(lineOf('merged', null,
+        { ...ECHO, landedInTrain: true, train: 50, trainMergeCommit: TRAIN_MERGE, ...FACTS }));
     });
   });
 

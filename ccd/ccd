@@ -6981,10 +6981,16 @@ elif mode == 'by-pr-cand':
 
 elif mode == 'by-pr':
     # `pr-state --pr`'s ONE line: a verdict ('absent' or a reason) reads no stdin, '' parses the view body.
+    # The last three keys are facts a ticket reads (linear-hierarchy wave 9, D-9206, D-9208): `title` (a string),
+    # `headRefName` (a non-empty string) and `createdAt` (`ISO_AT`, mergedAt's shape), each null otherwise and null on
+    # every line that is not a row. None of them decides `state`, `reason` or a train field, and none is `missing-field`.
+    # They leave as JSON data on stdout only, never in an argv or a shell.
+    ISO_AT = r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z'
     n, verdict = int(sys.argv[2]), sys.argv[3]
     line = {'number': n, 'state': 'unmeasured', 'reason': None, 'headRefOid': None, 'baseRefName': None,
             'isCrossRepository': None, 'mergedAt': None, 'mergeCommit': None, 'landedInTrain': False,
-            'trainUnproven': False, 'trainUnread': False, 'train': None, 'trainMergeCommit': None}
+            'trainUnproven': False, 'trainUnread': False, 'train': None, 'trainMergeCommit': None,
+            'title': None, 'headRefName': None, 'createdAt': None}
     r = view_in() if verdict == '' else None
     if verdict == 'absent':
         line['state'] = 'absent'
@@ -6998,7 +7004,7 @@ elif mode == 'by-pr':
         if not (st in ('OPEN', 'MERGED', 'CLOSED') and isinstance(head, str) and re.fullmatch(r'[0-9a-f]{40}', head)
                 and base_ok(r.get('baseRefName')) and isinstance(r.get('isCrossRepository'), bool)
                 and isinstance(r.get('labels'), list)
-                and (at is None or (isinstance(at, str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z', at)))
+                and (at is None or (isinstance(at, str) and re.fullmatch(ISO_AT, at)))
                 and (mc is None or (isinstance(oid, str) and re.fullmatch(r'[0-9a-f]{40}', oid)))
                 and (st != 'MERGED' or (at is not None and oid is not None))):
             line['reason'] = 'missing-field'
@@ -7013,6 +7019,11 @@ elif mode == 'by-pr':
             elif unproven or unread:
                 line.update(reason='train-unproven' if unproven else 'train-unread', state='unmeasured',
                             trainUnproven=unproven, trainUnread=unread)
+            if line['state'] != 'unmeasured':
+                ti, hb, ca = r.get('title'), r.get('headRefName'), r.get('createdAt')
+                line.update(title=ti if isinstance(ti, str) else None,
+                            headRefName=hb if isinstance(hb, str) and hb != '' else None,
+                            createdAt=ca if isinstance(ca, str) and re.fullmatch(ISO_AT, ca) else None)
     sys.stdout.write(json.dumps(line, separators=(',', ':')) + '\n')
 
 elif mode == 'bind':
@@ -46111,7 +46122,7 @@ PY
 # `is not a pull request` included (which `_ws_train_record` also accepts), reads `unmeasured` with `_gh_fail_reason`'s
 # word (`error` for that text).
 PR_GH_VIEW_TIMEOUT=6
-PR_VIEW_FIELDS=number,state,headRefOid,baseRefName,isCrossRepository,mergedAt,mergeCommit,labels
+PR_VIEW_FIELDS=number,state,headRefOid,baseRefName,isCrossRepository,mergedAt,mergeCommit,labels,title,headRefName,createdAt
 
 _pr_state_by_pr() {   # project number -> ONE JSON line: one PR by number, no workspace (landing order wave 5c)
   local project="$1" n="$2" main repo out rc errf err="" h="" b="" trc
