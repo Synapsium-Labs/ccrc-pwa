@@ -219,7 +219,8 @@ not change the lane's hold, so it pairs with A or B rather than replacing them.
 - A fresh-context check of this note against the code (before the push) found no wrong claim; it sharpened row 8 (the agent
   answers at 300 s when it can kill ccd; 305 s is the case where that answer does not come), and added the boot window of
   row 6, the facts read of row 5 and option A's compare-and-set key.
-- No deviation number was used. The block D-9560 to D-9563 is unspent.
+- No deviation number was used. The four-number block issued for this wave is unspent, and the note does not name
+  it, because a tracked mention of an undefined number would raise the ledger's floor.
 
 ## 6. For the ledger and the spec
 
