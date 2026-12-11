@@ -151,6 +151,7 @@ describe('collectOpenRunHold — clear only when no run could still need the tem
       const coord: HoldCoord = withBindingsOf({
         run: (id: number) => s.coord.run(id),
         openRunsForSession: (...a: Parameters<CoordStore['openRunsForSession']>) => s.coord.openRunsForSession(...a),
+        collectNewClassStopRead: () => s.coord.collectNewClassStopRead(),
         ...over(s),
       });
       return collectOpenRunHold(coord, ID, fresh(run, AT));

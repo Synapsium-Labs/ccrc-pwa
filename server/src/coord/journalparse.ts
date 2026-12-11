@@ -221,6 +221,8 @@ export function reviveMeas(v: unknown): LifecycleMeas | null {
     staleLock: s(o, 'staleLock'),
     // Account organization PR C (#2909) — a `swap` row's organization relation and a rescue's near miss (`LifecycleMeas.org`).
     org: s(o, 'org'), orgnear: s(o, 'orgnear'),
+    // Temp-root cleanup (spec 2026-12-02 §5.1) — the incarnation of the temp root a reclaim or expiry tail acted on (`LifecycleMeas.tmpInc`).
+    tmpInc: s(o, 'tmpInc'),
   };
 }
 

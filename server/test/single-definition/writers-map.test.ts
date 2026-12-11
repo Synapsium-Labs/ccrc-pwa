@@ -594,12 +594,13 @@ describe(TABLES_PIN, () => {
       check(f);
     } finally { rmSync(d, { recursive: true, force: true }); }
   };
-  // Renewal readings C, Task 5: count statements that write the class, not readers or other columns' writers.
-  const designatedClassWrites = (files: readonly string[]): string[] => {
+  // Renewal readings C, Task 5: count statements that write the class, not readers or other columns' writers. Wave 358 asks
+  // the same of `checkpointedAt`, so the column is a parameter.
+  const generationColumnWrites = (name: string) => (files: readonly string[]): string[] => {
     const table = 'continuity_generations';
     const insert = new RegExp(`\\b(INSERT|REPLACE)(?:\\s+OR\\s+\\w+)?\\s+INTO\\s+${tableRefSource(table)}\\s*(?:\\(([^)]*)\\))?`, 'i');
-    const column = /^["`\[]?designatedClass["`\]]?$/i;
-    const assignment = /(?:\bSET\s+|,\s*)["`\[]?designatedClass["`\]]?\s*=/i;
+    const column = new RegExp(`^["\`\\[]?${name}["\`\\]]?$`, 'i');
+    const assignment = new RegExp(`(?:\\bSET\\s+|,\\s*)["\`\\[]?${name}["\`\\]]?\\s*=`, 'i');
     return sqlWrites(files, [table]).flatMap(({ writer, sql }) => {
       const m = insert.exec(sql);
       const sites: string[] = [];
@@ -610,6 +611,21 @@ describe(TABLES_PIN, () => {
       return sites;
     }).sort();
   };
+  const designatedClassWrites = generationColumnWrites('designatedClass');
+  const checkpointedAtWrites = generationColumnWrites('checkpointedAt');
+  it('CONTROL: the checkpointedAt census finds the step\'s assignment and a second writer, not a read, a filter or another column', async () => {
+    await plant('a.ts', [
+      "export function step() { db.prepare(`UPDATE continuity_generations SET ${col} = ?, checkpointedAt = COALESCE(?, checkpointedAt) WHERE id = ?`); }",
+      "export function other() { db.prepare('UPDATE continuity_generations SET term = ?, [checkpointedAt] = ? WHERE id = ?'); }",
+      "export function filter() { db.prepare('UPDATE continuity_generations SET term = ? WHERE checkpointedAt = ?'); }",
+      "export function read() { db.prepare('SELECT checkpointedAt FROM continuity_generations'); }",
+      "export function mint() { db.prepare('INSERT INTO continuity_generations (id, designatedClass) VALUES (?, ?)'); }",
+    ].join('\n'), (f) => expect(checkpointedAtWrites([f]).map((s) => s.replace(/^.*#/, ''))).toEqual(['other SET', 'step SET']));
+  });
+  it('the checkpointedAt column (wave 358, migration 170) is written by the step\'s UPDATE alone', () => {
+    expect(checkpointedAtWrites(ALL.filter((f) => !rel(f).startsWith('pwa/'))))
+      .toEqual(['server/src/continuity/continuityStore.ts#stepGeneration SET']);
+  });
   it('CONTROL: the designatedClass census finds an insert and a second writer, not a read or an unrelated update', async () => {
     await plant('a.ts', [
       "export function mint() { db.prepare('INSERT INTO continuity_generations (id, designatedClass) VALUES (?, ?)'); }",
@@ -785,7 +801,9 @@ describe(TABLES_PIN, () => {
 // `_ws_tomb_children`, a `-s` test or a `sed -n`), and no line writes through `$tomb`. MAY ONLY SHRINK: a new function
 // naming the path reds until it is classified. KNOWN WIDTH: a path handed to a Python writer through a reader's
 // variable is a read here. `_ws_collect_rescue_of` (D-9254) joined as a read: the collector's rescue reads the project
-// and run from the tombstone through a `tomb=` binding.
+// and run from the tombstone through a `tomb=` binding. `_ws_retired_uuids` (temp-root cleanup PR 7, spec 2026-12-02 §4.4)
+// joined as a read: `ccd ws-audit --retired-uuids` hands the folder to one Python reader through a `tomb=` binding, so the
+// temp sweep's dead pass asks ccd and never names the path itself (the last pin below still holds it to that).
 const TOMB_WRITERS = ['_ws_tombstone', '_ws_tombstone_patch', '_ws_tombstone_reclip'];
 const TOMB_READ = /\btomb=|_ws_tomb_str |_ws_tomb_children |\[\[ ! -s |\bsed -n /;
 
@@ -805,7 +823,7 @@ describe(TOMB_PIN, () => {
   it('the ccd functions naming the tombstone path, may only shrink', () => {
     expect([...new Set(sites().map((s) => s.fn))].sort()).toEqual([
       '_attic_project', '_ws_collect_rescue_of', '_ws_expire_locked', '_ws_expire_resume_eval', '_ws_reap_eval', '_ws_reap_locked', '_ws_reap_tail',
-      '_ws_reclaim_locked', '_ws_reclaim_recorded_crumb', '_ws_reclaim_resume_eval', '_ws_reclaim_tail',
+      '_ws_reclaim_locked', '_ws_reclaim_recorded_crumb', '_ws_reclaim_resume_eval', '_ws_reclaim_tail', '_ws_retired_uuids',
       // A generated slug's leftover check: whether an earlier session of the id left its tombstone (plan
       // 2026-12-02-unique-session-names.md). An existence test, a read.
       '_ws_slug_leftover',

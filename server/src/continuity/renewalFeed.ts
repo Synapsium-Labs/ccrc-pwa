@@ -525,12 +525,20 @@ export function handoverSince(handoverAt: number | null, checkpointedSince: numb
   return handoverAt !== null && handoverAt >= checkpointedSince ? handoverAt : null;
 }
 
-/** The checkpoint an act seals takes the note only when it was written in this walk: after the generation's newest earlier
- *  renewal episode (`earlierEpisode`, the time an earlier walk entered `clearing`; null when no earlier walk claimed a call).
- *  A note is written only in `checkpointed`, so an earlier walk's note is older than its own episode, and this walk entered
- *  `checkpointed` after that episode, so every note of this walk is newer than it, however late the deadline beat that left
- *  `checkpointed` came (wave 357 fix round 1, F2, call 4621: a window of `checkpointed`'s deadline and one lane period before
- *  the episode dropped a note when that beat came more than 40 s late). */
-export function handoverInRenewal(handoverAt: number, earlierEpisode: number | null): boolean {
-  return earlierEpisode === null || handoverAt > earlierEpisode;
+/** Where the seal's window opens: at the walk's stored entry into `checkpointed` (`entry`, `continuity_generations.checkpointedAt`,
+ *  migration 170), or, when the generation entered it before that column existed, after its newest earlier renewal episode
+ *  (`episode`, the time an earlier walk entered `clearing`; `earlier` null when no earlier walk claimed a call). */
+export type SealWindow = { readonly kind: 'entry'; readonly at: number } | { readonly kind: 'episode'; readonly earlier: number | null };
+
+/** The checkpoint an act seals takes the note only when it was written in this walk. The window opens at the walk's own entry
+ *  into `checkpointed`, which the notes door's `since` reads too, so a note of an earlier walk, claimed or not, is outside it
+ *  (wave 358: the episode form sealed an earlier walk's note when no walk since had claimed a renew call). The window has no
+ *  end: a note is written only in `checkpointed`, so every note of this walk is at or after its entry, however late the
+ *  deadline beat that left `checkpointed` came (wave 357 fix round 1, F2, call 4621).
+ *  The fallback, for a walk that entered `checkpointed` before migration 170 and so has no stored entry: wave 357's episode
+ *  form. An earlier walk's note is older than its own episode, and this walk entered `checkpointed` after that episode, so it
+ *  still never drops a note of this walk; it can seal an earlier walk's note when no walk since claimed a call, as before. */
+export function handoverInRenewal(handoverAt: number, window: SealWindow): boolean {
+  if (window.kind === 'entry') return handoverAt >= window.at;
+  return window.earlier === null || handoverAt > window.earlier;
 }

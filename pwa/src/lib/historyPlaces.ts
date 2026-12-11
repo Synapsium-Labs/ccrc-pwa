@@ -342,7 +342,8 @@ function countingReader(places: readonly Place[], lastIdx: number): Place | null
  *     several entries at once lands where the first of them left; a jump with no `from` was left from the very top, so
  *     it goes to the top), and with no host the pop is consumed. A jump answer also closes the figure first (`close`)
  *     when an overlay place of the visit is in the span too. When no place of the visit is left and the landing is a
- *     place, consumed.
+ *     place, consumed. A landing with no place below the visit's base entry (`baseIdx`, when known) is the router's, whatever
+ *     the span holds: it is another screen's entry (wave 126, review 4425 A1).
  *  8. Forward onto a place of this visit that the record holds: a jump goes to its id again (no `from`), an overlay is
  *     consumed (nothing reopens it). A place the record does not hold is stale, as 5.
  *  9. Anything else (a base entry, no place): the router's.
@@ -421,6 +422,10 @@ export function decidePop(popped: unknown, tab: PopTab, readerOn = false): PopDe
   };
   if (place !== null && (tab.visit === null || place.visit !== tab.visit)) return stale();
   if (place !== null && !tab.host) return stale();
+  // Below the visit's base entry (wave 126, review 4425 A1): a Back of several entries onto an entry with no place under the doc's
+  // own entry (another screen's) leaves every place of the visit, so it is the router's, as a base entry is (rule 9). An unknown
+  // base (an older record) keeps rule 7 below.
+  if (dir === 'back' && place === null && tab.baseIdx != null && idx < tab.baseIdx) return { kind: 'router' };
   if (dir === 'back') {
     let left: Place | undefined;
     for (const p of frames) {

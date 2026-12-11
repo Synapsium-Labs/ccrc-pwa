@@ -78,10 +78,10 @@ Files: `.github/ci/retry.mjs` (new), `.github/ci/file-times-reporter.mjs`, `.git
 `server/test/ci-retry.test.ts` (new), `server/test/ci-quarantine.test.ts` (new), `server/test/ci-pipeline.test.ts`,
 `server/test/ci-flake-ledger.test.ts`.
 
-- [x] **1.1 The reporter records state.** `file-times-reporter.mjs` adds `state: 'pass'|'fail'|'skip'` per file, from
+- [ ] **1.1 The reporter records state.** `file-times-reporter.mjs` adds `state: 'pass'|'fail'|'skip'` per file, from
   `testModule.state()`. Older readers ignore the new field, and `durationsFromVitestJson` is unchanged. Red first: a
   test feeds a failing module to the reporter and expects `state: 'fail'` (red before the field exists).
-- [x] **1.2 `retry.mjs`.** Pure exports:
+- [ ] **1.2 `retry.mjs`.** Pure exports:
   - `mayRetry(event)`: true for `merge_group`, `push`, `schedule` and `workflow_dispatch`, and false for `pull_request` and
     anything unknown.
   - `retryPlan({ results, quarantine, today })`: returns `{ retry: string[], quarantined: string[], refuse: string | null }`.
@@ -92,31 +92,21 @@ Files: `.github/ci/retry.mjs` (new), `.github/ci/file-times-reporter.mjs`, `.git
   The CLI reads the reporter's file and writes `retry=<files>` and the flake list to `$GITHUB_OUTPUT`, plus a summary.
   Red-first cases: `pull_request` never retries (red when `mayRetry` returns true for it); the cap refuses at 11 files; an
   expired quarantine entry blocks again.
-- [x] **1.3 `quarantine.json`.** Its shape is `[{ file, test?, issue: "#n", added: "YYYY-MM-DD", expires: "YYYY-MM-DD",
+- [ ] **1.3 `quarantine.json`.** Its shape is `[{ file, test?, issue: "#n", added: "YYYY-MM-DD", expires: "YYYY-MM-DD",
   reason }]`. `ci-quarantine.test.ts` checks that every file exists, the issue is `#<digits>`, `expires` is no more than
   14 days after `added`, there are at most 10 entries, and nothing is duplicated. Red-first: a 15-day entry, a missing
   file and an 11th entry each red. Seed it with the two measured flakes, pwa `test/instrument-shell.test.tsx`
   ("every route says where you are") and server `test/ccrc-account-auth-start.test.ts` (the code relay; confirm the file
   name from task 0.3), after filing a public issue for each that describes the failure in neutral terms.
-- [x] **1.4 The shard steps.** In `server-shard`, `pwa-shard` and `browser-pwa`, the Test step runs non-quarantined files
+- [ ] **1.4 The shard steps.** In `server-shard`, `pwa-shard` and `browser-pwa`, the Test step runs non-quarantined files
   and writes the reporter's file. A `Retry failed files once` step runs when the Test step failed and `retry.mjs` allows a
   retry; it runs `vitest run <files> --maxWorkers=1 --no-file-parallelism`. Quarantined files run in a
   `continue-on-error: true` step. An `Upload flakes` step uploads `flakes-<job>-<shard>`. The job's result is the retry
   verdict. `ci-pipeline.test.ts` pins that each of the three jobs carries the retry step, guarded on the event list from
   `retry.mjs` (one spelling), and that the quarantine step is the only `continue-on-error` in a shard. Red-first: delete
   the retry step's event guard and the pin reds.
-- [x] **1.5 The ledger reads the flake artifacts.** `flake-ledger.mjs` gains `--artifacts` (the `flakes-*` of a run) as a
+- [ ] **1.5 The ledger reads the flake artifacts.** `flake-ledger.mjs` gains `--artifacts` (the `flakes-*` of a run) as a
   second source of rows with `signatureSource: 'retry'`. Red-first: a fixture artifact gives one row.
-- **Built (PR 1), where this plan was silent.** The Test step records vitest's exit (`exit=<rc>`) and fails nothing;
-  `Plan the retry` (`retry.mjs plan`) is the shard's verdict and is red at once on a pull request, past the cap, or on a
-  non-zero exit with no failed file recorded. `Judge the retry` runs whenever the plan asked for a retry, so a retry step
-  that did not run is red. A quarantine entry holds through its `expires` day; its `test` names the case for the reader
-  and the whole file is quarantined. Quarantine `file`s are repo-relative; a `pwa/browser/` file is the browser leg's.
-  The server shards' retry and quarantined steps carry `QUEUE_BASE` too (the growth check measures against the same
-  parent), so `ci-merge-queue.test.ts` pins it on the three vitest steps, and allows the retry guard's line once in
-  each test shard. A quarantined file's time is not in that shard's `times.json`. Artifacts are
-  `flakes-server-shard-<n>`, `flakes-pwa-shard-<n>` and `flakes-browser-pwa-<n>`, kept 14 days. The quarantine holds
-  pwa `test/instrument-shell.test.tsx` (#4622); the server code-relay flake has no public issue yet, so it is not listed.
 - [ ] **1.6 Measure.** After merge, count `failed_checks` removals over the next 30 merges against the baseline of 0.52 a
   merge.
 
@@ -334,8 +324,8 @@ Files: `.github/workflows/release-main.yml`, `.github/workflows/ci.yml` (the com
 
 ## Track B: the CI pool
 
-The design is spec §15. Its deviations: D-TBD-pool-app-key, D-TBD-fork-groups-hosted, D-TBD-pool-workflow-run, and
-D-TBD-verify-on-hosted.
+The design is spec §15. Its deviations: D-9579, D-9580, D-9582, and
+D-9581.
 
 ### P1: the pool's code (no routing)
 
@@ -579,32 +569,32 @@ The token is visible in the process list for the seconds `config.sh` runs. It ex
 These numbers are not issued yet. The allocator (`POST /api/ledger/deviations`) mints them, and `dtbd.test.ts` keeps this
 pull request red until each placeholder is replaced.
 
-- **D-TBD-queue-scoped** (`queue-scoped`): the operator's ruling of 2026-12-10 reverses 2026-10-25's "the queue runs
+- **D-9574** (`queue-scoped`): the operator's ruling of 2026-12-10 reverses 2026-10-25's "the queue runs
   every test", and 2026-11-02's browser exception (D-7870) becomes moot. `QUEUE_SKIPPABLE` and `QUEUE_DOCS_ONLY` are
   retired, and `queueScope` gives the pull request's scope. Recorded so the `ci-merge-queue` pins that are reversed in
   PR 7 cite it.
-- **D-TBD-revert-app-secret** (`revert-app-secret`): the first `secrets.` reference in this repository's workflows,
+- **D-9575** (`revert-app-secret`): the first `secrets.` reference in this repository's workflows,
   needed because a pull request opened with `GITHUB_TOKEN` starts no `pull_request` run. It is confined to one job in an
   environment limited to `main`, and pinned as the only one. **Approved by the operator on 2026-12-10**, with the small
   GitHub App (O5).
-- **D-TBD-release-after-verify** (`release-after-verify`): `release-main` moves from `push` to `workflow_run` gated on
+- **D-9576** (`release-after-verify`): `release-main` moves from `push` to `workflow_run` gated on
   `post-merge verify`. A `dev` prerelease arrives about 25 to 45 minutes after a merge, one per verified batch, where
   `release-main.yml`'s header said one per merge within about a minute (spec 2026-09-18 §2, decision 4). **Accepted on
   2026-12-10** (orchestrator, under the operator's "keep it simple"): fleet updates are operator taps, and `stable`
   already needs a verified head.
-- **D-TBD-inherited-failure** (`inherited-failure`): a second judgment beside the shard's verdict, legitimately
+- **D-9577** (`inherited-failure`): a second judgment beside the shard's verdict, legitimately
   different because it measures another tree (the queue's base). It excuses only a failure that tree reproduces.
-- **D-TBD-push-verify-mode** (`push-verify-mode`): `decideMode`'s `push → refresh` row, which no trigger reached, becomes
+- **D-9578** (`push-verify-mode`): `decideMode`'s `push → refresh` row, which no trigger reached, becomes
   `push → verify`.
-- **D-TBD-pool-app-key** (`pool-app-key`): the operator asked for the registration token's step. A one-job runner needs a
+- **D-9579** (`pool-app-key`): the operator asked for the registration token's step. A one-job runner needs a
   registration for every job, so the pool's secret is a GitHub App key limited to "Self-hosted runners", placed by the
   operator in the session (O3). The registration token remains as the fallback (O3-fallback).
-- **D-TBD-fork-groups-hosted** (`fork-groups-hosted`): a merge group that holds a fork's pull request is never minted a
+- **D-9580** (`fork-groups-hosted`): a merge group that holds a fork's pull request is never minted a
   pool runner, so its jobs wait. The fork's change lands from a branch of this repository. GitHub's Team plan has no
   documented "Selected workflows" control to rely on instead (spec §15.1).
-- **D-TBD-pool-workflow-run** (`pool-workflow-run`): decision 3 lists `merge_group`, `push`, `schedule` and
+- **D-9582** (`pool-workflow-run`): decision 3 lists `merge_group`, `push`, `schedule` and
   `workflow_dispatch` for the pool. The culprit's bisect is a `workflow_run` job of `culprit.yml`, which runs `main`'s
   own definition, and it may use the pool too: it is light and it decides how long `main` stays red (spec §15.1).
-- **D-TBD-verify-on-hosted** (`verify-on-hosted`): decision 3 allows the pool for `push`. The full post-merge suite stays
+- **D-9581** (`verify-on-hosted`): decision 3 allows the pool for `push`. The full post-merge suite stays
   on hosted runners, at about 31 vCPU-hours a run (spec §15.7). Ruled on 2026-12-10 (orchestrator, under the operator's
   "keep it simple"). `CI_POOL_EVENTS` would move `push` to the pool with one edit.

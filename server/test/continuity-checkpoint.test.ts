@@ -233,6 +233,16 @@ describe('continuity_checkpoints and continuity_renew_calls', () => {
     expect(c.renewEpisodeBefore(2, 900)).toEqual({ ok: true, episode: 800 });
   });
 
+  it('renewEpisodeBefore: an episode that does not read is a failed read with its detail, never null (wave 358, review 5622 F3)', async () => {
+    const { renewEpisodeBefore } = await import('../src/continuity/continuityStore.js');
+    // SQLite orders every TEXT value above every number, so a stored text episode never passes `episode < ?`: the branch is
+    // reached only through the statement's answer, so the database here answers one.
+    const answering = (episode: unknown) => ({ prepare: () => ({ get: () => ({ episode }) }) }) as unknown as Parameters<typeof renewEpisodeBefore>[0];
+    expect(renewEpisodeBefore(answering('not a time'), 1, 900)).toEqual({ ok: false, detail: 'continuity_renew_calls episode not a time does not read' });
+    expect(renewEpisodeBefore(answering(null), 1, 900)).toEqual({ ok: true, episode: null });
+    expect(renewEpisodeBefore(answering(500), 1, 900)).toEqual({ ok: true, episode: 500 });
+  });
+
   it('answerRenewCall records the word once; a try never claimed has no row to answer', () => {
     const c = store();
     const k = (t: number, episode = 100) => ({ generationId: 3, episode, try: t });

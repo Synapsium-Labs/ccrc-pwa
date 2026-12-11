@@ -62,6 +62,11 @@
 #       misleading (an old dir with a task `.output` still being appended to).
 #       A unit find cannot fully read is skipped as `unreadable`, never assumed
 #       old.
+#       A RETIRED session's unit (temp-root cleanup spec 2026-12-02 §4.4) is held
+#       to 6 hours of ctime quiet instead: its uuid is one `ccd ws-audit
+#       --retired-uuids` answers (a tombstone names it and no row, archived
+#       included, carries it), asked once a pass while the live arm's marker
+#       stands. A ccd that cannot answer leaves every unit on the 7 days.
 # (a), (b) and (c) are ALL RE-CHECKED immediately before each `rm -rf`: the
 # scan over hundreds of thousands of files takes minutes, and a session can
 # resume, or a task start writing, inside that window.
@@ -153,6 +158,8 @@ TS_AGES_BUDGET_GRACE="86400 0"
 TS_AGES_BUDGET_UNTOUCHED_FLOOR="172800 172800"
 TS_AGES_LIVE_CADENCE="21600 0"
 TS_AGES_TEST_RUN_QUIET="21600 3600"
+# shellcheck disable=SC2034  # read by name, through _ts_age_s
+TS_AGES_RETIRED_UNITS="21600 21600"
 # The size budget, in GiB, raise-only. TEST SEAM: CCD_TMP_BUDGET_UNIT_BYTES is what one "GiB" is.
 : "${CCD_TMP_BUDGET_GB:=20}"
 : "${CCD_TMP_BUDGET_TARGET_GB:=15}"
@@ -275,7 +282,7 @@ _ts_add_root tmp "$_ts_tmp" "$(realpath -e -- "$_ts_tmp" 2>/dev/null)"
 _ts_cctmp="$(realpath -e -- "$HOME/.cc-tmp" 2>/dev/null)"
 if [ -n "$_ts_cctmp" ]; then
   for _w in "$HOME/.cc-sessions/tmproots"/*; do
-    _id="${_w##*/}"; [[ "$_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ -f "$_w" ] && [ ! -L "$_w" ] || continue
+    _id="${_w##*/}"; [[ "$_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(\+[0-9a-z]{4})?$ ]] && [ -f "$_w" ] && [ ! -L "$_w" ] || continue
     _ts_add_root child "$HOME/.cc-tmp/$_id/claude-$(id -u)" "$_ts_cctmp/$_id/claude-$(id -u)"
   done
 fi
@@ -391,9 +398,10 @@ _ts_holder() {    # rel -> prints the first /proc link that points at or under i
 }
 
 # ── (c) recent ──────────────────────────────────────────────────────────────
-_ts_age() {       # rel -> recent | unreadable | stale
-  local out rc
-  out="$(find "./$1" -xdev -mmin "-$MAX_MIN" -print -quit 2>/dev/null)"; rc=$?
+_ts_age() {       # rel [retired] -> recent | unreadable | stale; a retired unit by its ctime since RETIRED_SINCE
+  local out rc t=(-mmin "-$MAX_MIN")
+  [ -n "${2:-}" ] && t=(-newerct "@$RETIRED_SINCE")
+  out="$(find "./$1" -xdev "${t[@]}" -print -quit 2>/dev/null)"; rc=$?
   if [ -n "$out" ]; then echo recent
   elif [ "$rc" -ne 0 ]; then echo unreadable
   else echo stale
@@ -402,6 +410,15 @@ _ts_age() {       # rel -> recent | unreadable | stale
 
 # ── the scan ────────────────────────────────────────────────────────────────
 _ts_collect_live || _ts_die "$REFUSE"
+
+# The retired uuids (see (c) in the header): ccd is the one reader of the tombstones, asked once, its lock fd closed.
+# TEST SEAM: CCD_TMP_SWEEP_NOW moves this clock, as it moves the live arm's.
+declare -A RETIRED=()
+TS_NOW="${CCD_TMP_SWEEP_NOW:-}"; TS_NOW="${TS_NOW%%.*}"; [[ "$TS_NOW" =~ ^[0-9]+$ ]] || TS_NOW="$(date +%s)"
+RETIRED_SINCE=$((TS_NOW - $(_ts_age_s RETIRED_UNITS)))
+if [ -e "$LIVE_ARM" ] && _ts_ret="$("${CCD_TMP_SWEEP_CCD:-$HOME/.local/bin/ccd}" ws-audit --retired-uuids 2>/dev/null 9>&-)"; then
+  while IFS= read -r _u; do [[ "$_u" =~ $UUID_RE ]] && RETIRED[$_u]=1; done <<<"$_ts_ret"
+fi
 
 UNITS=(); KINDS=(); PROJECTS=()
 for e in ./*; do
@@ -441,7 +458,8 @@ for i in "${!UNITS[@]}"; do
   [ -e "./$rel" ] || [ -L "./$rel" ] || continue
   if _ts_is_live "$rel"; then sk_live=$((sk_live + 1)); continue; fi
   if [ -n "${INUSE[$rel]+x}" ]; then sk_inuse=$((sk_inuse + 1)); continue; fi
-  case "$(_ts_age "$rel")" in
+  ret=""; [ "$kind" = session ] && [ -n "${RETIRED[${rel##*/}]+x}" ] && ret=1
+  case "$(_ts_age "$rel" "$ret")" in
     recent) sk_recent=$((sk_recent + 1)); continue ;;
     unreadable) sk_unreadable=$((sk_unreadable + 1)); continue ;;
   esac
@@ -453,7 +471,7 @@ for i in "${!UNITS[@]}"; do
     _ts_collect_live || { aborted="$REFUSE"; break; }
     if _ts_is_live "$rel"; then sk_live=$((sk_live + 1)); continue; fi
     if [ -n "$(_ts_holder "$rel")" ]; then sk_inuse=$((sk_inuse + 1)); continue; fi
-    case "$(_ts_age "$rel")" in
+    case "$(_ts_age "$rel" "$ret")" in
       recent) sk_recent=$((sk_recent + 1)); continue ;;
       unreadable) sk_unreadable=$((sk_unreadable + 1)); continue ;;
     esac
@@ -1152,8 +1170,8 @@ _ts_add_trbase() {   # dir
 _ts_add_trbase "${TMPDIR:-/tmp}"
 if [ -n "$_ts_cctmp" ]; then
   for _w in "$HOME/.cc-sessions/tmproots"/*; do
-    _id="${_w##*/}"; [[ "$_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ -f "$_w" ] && [ ! -L "$_w" ] || continue
-    [ -e "$HOME/.cc-sessions/$_id.child" ] || [ -e "$HOME/.cc-sessions/$_id.uuid" ] || continue
+    _id="${_w##*/}"; [[ "$_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(\+[0-9a-z]{4})?$ ]] && [ -f "$_w" ] && [ ! -L "$_w" ] || continue
+    [ -e "$HOME/.cc-sessions/${_id%+*}.child" ] || [ -e "$HOME/.cc-sessions/${_id%+*}.uuid" ] || continue   # an incarnation root's row is its id's
     [ -L "$HOME/.cc-tmp/$_id" ] || _ts_add_trbase "$_ts_cctmp/$_id"
   done
 fi

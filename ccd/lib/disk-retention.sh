@@ -55,14 +55,21 @@ _ws_orphan_stanzas() {   # main -> one line per worktree git lists: path<TAB>hea
   done < <(git -C "$1" worktree list --porcelain 2>/dev/null; echo)
 }
 
-_ws_orphan_class() {   # tree mainreal wsroot project [checkouts] -> echoes ccd-root | claude | superpowers | other (LOCATION only)
+_ws_orphan_class() {   # tree mainreal wsroot project [checkouts] -> echoes ccd-root | claude | superpowers | tmproot | other (LOCATION only)
   #   `checkouts` (DR-22, G4): every checkout of the repository, one per line; a `.claude`/`.superpowers` directory of ANY of them counts
+  #   `tmproot` (temp-root cleanup spec 2026-12-02 §4.3): INSIDE the temp root `~/.cc-tmp/<id>` of a STANDING child row (`.uuid`
+  #   and `.child`), by its literal or physical spelling. The row owns the root, not the tree; rung 4 still refuses a row that
+  #   names the tree. A rowless root's trees stay `other`, the collector's whole with their leaf.
   local t="$1" m="$2" w="$3" pj="$4" rel k x
   rel="${t#$w/$pj/}";            [[ "$t" == "$w/$pj/"* && -n "$rel" && "$rel" != */* ]] && { echo ccd-root; return 0; }
   for k in claude superpowers; do
     [[ "$t" == */."$k"/worktrees/* && "${t##*/."$k"/worktrees/}" != */* && -n "${t##*/."$k"/worktrees/}" ]] || continue
     x="${t%/."$k"/worktrees/*}"
     [[ "$x" == "$m" || $'\n'"${5-}"$'\n' == *$'\n'"$x"$'\n'* ]] && { echo "$k"; return 0; }
+  done
+  for x in "$HOME/.cc-tmp" "$(cd "$HOME/.cc-tmp" >/dev/null 2>&1 && pwd -P)"; do
+    k="${t#"$x"/}"; k="${k%%/*}"
+    [[ -n "$x" && "$t" == "$x/$k/"?* ]] && _ws_tmproot_id_ok "$k" && [[ -f "$REG/$k.uuid" && -f "$REG/$k.child" ]] && { echo tmproot; return 0; }
   done
   echo other
 }
@@ -220,7 +227,7 @@ _ws_orphan_ladder() {   # path -> 0 with _WS_ORPHAN_TOKEN (and _WS_ORPHAN_VERDIC
   slug=$(basename "$sp"); _WS_ORPHAN_TREE="$sp"
   # 2: scope
   cls=$(_ws_orphan_class "$sp" "$_WS_ORPHAN_MAIN" "$wsroot" "$pj" "$(_ws_orphan_stanzas "$_WS_ORPHAN_MAIN" | cut -f1)"); _WS_ORPHAN_CLASS="$cls"
-  [[ "$cls" != other ]] || { _ws_orphan_refuse out-of-scope "$sp is neither under the ccd worktree root nor a claude or superpowers worktree"; return 1; }
+  [[ "$cls" != other ]] || { _ws_orphan_refuse out-of-scope "$sp is not under the ccd worktree root, not a claude or superpowers worktree, and not inside a standing child's temp root"; return 1; }
   # 3: not the main checkout under any spelling
   if [[ "$smain" == 1 ]]; then _ws_orphan_refuse not-a-workspace "$sp is a main checkout"; return 1; fi
   for m in "$PROJECTS_ROOT"/*; do
@@ -681,6 +688,34 @@ cmd_scratch_rescue() {   # ccd scratch-rescue --session <id> <path> — keep a s
   _ws_reclaim_contained _ws_scratch_rescue_run "$2" "$PROJECTS_ROOT/$project" "$3"
 }
 
+# RETIRED UUIDS (temp-root cleanup spec 2026-12-02 §4.4, D-9541). `ccd ws-audit --retired-uuids`,
+# READ-ONLY: the Claude Code uuids a tombstone names (the reap, reclaim and expire tails' record) that no current row
+# carries, an archived row's included (`ws-restore` resumes the same uuid), one per line. `ccd-tmp-sweep`'s dead pass is
+# its one caller, so the tombstone's grammar keeps its one owner here and the sweep never reads a tombstone. A tombstone
+# that is a link or will not parse names nothing (doubt keeps the scratch); a row whose uuid cannot be read answers
+# nothing at rc 1, because that row may carry any of them.
+_ws_retired_uuids() {
+  local f u tomb="$REG/.reaped"; local -a rows=()
+  (( $# == 0 )) || die "usage: ccd ws-audit --retired-uuids"
+  for f in "$REG"/*.uuid; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    if [[ ! -f "$f" || -L "$f" ]] || ! _file_read_to u "$f"; then echo "ccd: ws-audit --retired-uuids: $f could not be read" >&2; return 1; fi
+    rows+=("$u")
+  done
+  [[ -d "$tomb" ]] || return 0
+  python3 -c 'import json, os, sys
+d, rows, out = sys.argv[1], set(sys.argv[2:]), set()
+for n in os.listdir(d):
+    p = os.path.join(d, n)
+    if not n.endswith(".json") or os.path.islink(p) or not os.path.isfile(p): continue
+    try:
+        with open(p, encoding="utf-8") as fh: doc = json.load(fh)
+    except (OSError, ValueError): continue
+    u = doc.get("uuid") if isinstance(doc, dict) else None
+    if isinstance(u, str) and u and u not in rows: out.add(u)
+sys.stdout.write("".join(x + "\n" for x in sorted(out)))' "$tomb" ${rows[@]+"${rows[@]}"}
+}
+
 # @ccd-lib:stale
 # THE STALE ARM (DR-26, D-6638; spec §2.7.3). A kept child is reclaimed after seven idle days, and the server names
 # WHY it was kept: `--stale held|run-absent|review|terminal`. Only `held` moves a rung (rung 4, by the hold's digest);
@@ -746,7 +781,7 @@ _ws_reclaim_stale_idle() {   # id transcript probe-verdict pane-activity -> 0 (t
 _DISK_CRITICAL_PCT=92   # equal to L0's DISK_CRITICAL_PCT; server/test/disk-twins.test.ts reads this line
 WS_LOOSE_CENSUS_MAX=1024
 WS_LOOSE_FLOOR_S=172800            # 48 h: twice the witnessed floor
-WS_LOOSE_PRESSURE_FLOOR_S=86400    # 24 h under pressure, never below the witnessed 24 h floor
+WS_LOOSE_PRESSURE_FLOOR_S=86400    # 24 h under pressure, never below the witnessed arm's floor (24 h, 6 h under pressure)
 _WS_LOOSE_NAME=''; _WS_LOOSE_CLASS=''; _WS_LOOSE_WHY=''; _WS_LOOSE_SHA=''; _WS_LOOSE_FLOOR=''; _WS_LOOSE_PRESSURE=0
 _WS_LOOSE_DEV=''; _WS_LOOSE_INO=''; _WS_LOOSE_BT=''; _WS_LOOSE_TYPE=''; _WS_LOOSE_UID=''; _WS_LOOSE_ACCEPTED=''
 _WS_LOOSE_RECORD=''; _WS_LOOSE_PHASE=''; _WS_LOOSE_RECS=(); _WS_LOOSE_SLOTS=()
@@ -787,7 +822,7 @@ _ws_loose_class() {   # name -> 0 with _WS_LOOSE_CLASS = quarantine | refused | 
   [[ "$n" != .ccd-quarantine ]] || { _WS_LOOSE_CLASS=quarantine; return 0; }
   _ws_loose_name_ok "$n" || { _WS_LOOSE_CLASS=refused; return 0; }
   [[ ! -L "$REG/tmproots" ]] || { _WS_LOOSE_WHY="$REG/tmproots is a link, which ccd never follows, so whether the entry is witnessed was never asked"; return 2; }
-  for f in "tmproots/$n" "$n.child" "$n.uuid"; do
+  for f in "tmproots/$n" "${n%+*}.child" "${n%+*}.uuid"; do   # an incarnation root `<id>+<inc>` is its id's row's (spec 2026-12-02 §5.2)
     _ws_reclaim_absent "$REG/$f"; rc=$?
     (( rc != 2 )) || { _WS_LOOSE_WHY="${_WS_ABSENT_WHY:-whether $REG/$f stands could not be asked}"; return 2; }
     (( rc != 1 )) || { [[ "$f" == tmproots/* ]] && _WS_LOOSE_CLASS=witnessed || _WS_LOOSE_CLASS=registered; return 0; }
@@ -824,14 +859,14 @@ _ws_loose_census_records() {   # -> _WS_CREC_JSON (the records' rows) and _WS_CR
 }
 _ws_loose_census() {   # ccd ws-audit --collect-census — READ-ONLY: the top-level entries of `~/.cc-tmp`, classed, as hex
   local LC_ALL=C root outf errf err rc n name hex cls out='' first=1 seen=0 trunc=false
-  local -A cnt=([quarantine]=0 [witnessed]=0 [registered]=0 [refused]=0 [loose]=0 [absent]=0)
+  local -A cnt=([quarantine]=0 [witnessed]=0 [current]=0 [superseded]=0 [registered]=0 [refused]=0 [loose]=0 [absent]=0)
   [[ "$CCD_OS" != darwin ]] || { _ws_loose_unmeasured_doc "the loose census runs on Linux only"; return; }
   _json_str probe >/dev/null 2>&1 || die "python3 unavailable — cannot quote the census safely"
   _ws_reclaim_absent "$HOME/.cc-tmp"; rc=$?
   (( rc != 2 )) || { _ws_loose_unmeasured_doc "${_WS_ABSENT_WHY:-whether ~/.cc-tmp stands could not be asked}"; return; }
   if (( rc == 0 )); then
     _ws_loose_census_records
-    printf '{"mode":"collect-census","truncated":false,"max":%s,"counts":{"quarantine":0,"witnessed":0,"registered":0,"refused":0,"loose":0},"entries":[],"records":[%s],"recordsUnmeasured":%s}\n' "$WS_LOOSE_CENSUS_MAX" "$_WS_CREC_JSON" "$_WS_CREC_BAD"; return 0
+    printf '{"mode":"collect-census","truncated":false,"max":%s,"counts":{"quarantine":0,"witnessed":0,"current":0,"superseded":0,"registered":0,"refused":0,"loose":0},"entries":[],"records":[%s],"recordsUnmeasured":%s}\n' "$WS_LOOSE_CENSUS_MAX" "$_WS_CREC_JSON" "$_WS_CREC_BAD"; return 0
   fi
   _ws_collect_qpath || { _ws_loose_unmeasured_doc "$_WS_QPATH_WHY"; return; }
   root="${_WS_QPATH%/.ccd-quarantine}"
@@ -845,13 +880,17 @@ _ws_loose_census() {   # ccd ws-audit --collect-census — READ-ONLY: the top-le
     seen=$(( seen + 1 ))
     _ws_loose_class "$name" || { rm -f "$outf"; _ws_loose_unmeasured_doc "$_WS_LOOSE_WHY"; return; }
     cls="$_WS_LOOSE_CLASS"; [[ "$cls" != absent ]] || cls=refused   # gone between the listing and the class: the operator's, never loose
+    # A WITNESSED root beside its id's row (the `.child` or `.uuid` the lane's pre-filter reads) is `current`, or
+    # `superseded` when ccd proves it is not that row's (spec 2026-12-02 §5.2): the lane lifts its pre-filter for that
+    # class alone, so the decision of whose root it is stays here, on the box. Doubt is `current`, kept.
+    if [[ "$cls" == witnessed && ( -e "$REG/${name%+*}.child" || -e "$REG/${name%+*}.uuid" ) ]]; then cls=current; _ws_tmproot_superseded "$name" && cls=superseded; fi
     cnt[$cls]=$(( cnt[$cls] + 1 ))
     hex=$(_ws_loose_hex "$name")
     (( first )) || out+=','; first=0; out+="{\"hex\":\"$hex\",\"class\":\"$cls\"}"
   done < "$outf"
   rm -f "$outf"; _ws_loose_census_records
-  printf '{"mode":"collect-census","truncated":%s,"max":%s,"counts":{"quarantine":%s,"witnessed":%s,"registered":%s,"refused":%s,"loose":%s},"entries":[%s],"records":[%s],"recordsUnmeasured":%s}\n' \
-    "$trunc" "$WS_LOOSE_CENSUS_MAX" "${cnt[quarantine]}" "${cnt[witnessed]}" "${cnt[registered]}" "${cnt[refused]}" "${cnt[loose]}" "$out" "$_WS_CREC_JSON" "$_WS_CREC_BAD"
+  printf '{"mode":"collect-census","truncated":%s,"max":%s,"counts":{"quarantine":%s,"witnessed":%s,"current":%s,"superseded":%s,"registered":%s,"refused":%s,"loose":%s},"entries":[%s],"records":[%s],"recordsUnmeasured":%s}\n' \
+    "$trunc" "$WS_LOOSE_CENSUS_MAX" "${cnt[quarantine]}" "${cnt[witnessed]}" "${cnt[current]}" "${cnt[superseded]}" "${cnt[registered]}" "${cnt[refused]}" "${cnt[loose]}" "$out" "$_WS_CREC_JSON" "$_WS_CREC_BAD"
 }
 
 _ws_loose_ident() {   # path dev:ino btime type -> 0 path is that entry (an lstat: a link is never followed); 1 something
@@ -881,7 +920,8 @@ _ws_loose_idle() {   # path type -> 0 with _WS_IDLE_NEWEST_NS and _WS_IDLE_COUNT
 _ws_loose_floor() {   # -> 0 with _WS_LOOSE_FLOOR (whole seconds) and _WS_LOOSE_PRESSURE (1 under _disk_pressure);
   #                      2 with _WS_FLOOR_WHY when the raise knob WS_COLLECT_LOOSE_FLOOR_S is set and not a whole number
   # max(base, knob): the knob only raises. The base is 48 h; under pressure on the box's own file system it is 24 h, never
-  # lower: the witnessed arm's floor is the lowest any collector keeps (spec §2.5.3).
+  # lower: the witnessed arm's floor is the lowest any collector keeps (spec §2.5.3; 6 h under pressure since temp-root
+  # cleanup spec 2026-12-02 §4.2).
   local b="$WS_LOOSE_FLOOR_S" o="${WS_COLLECT_LOOSE_FLOOR_S-}"
   _WS_FLOOR_WHY=''; _WS_LOOSE_FLOOR=''; _WS_LOOSE_PRESSURE=0
   if _disk_pressure "$HOME/.cc-tmp"; then _WS_LOOSE_PRESSURE=1; b="$WS_LOOSE_PRESSURE_FLOOR_S"; fi
@@ -896,7 +936,7 @@ _ws_loose_floor() {   # -> 0 with _WS_LOOSE_FLOOR (whole seconds) and _WS_LOOSE_
 _ws_loose_registered() {   # name -> 0 when no witness and no `.child`/`.uuid` row names it; 1 when one does; 2 unmeasured
   local n="${1-}" f rc
   _WS_LOOSE_WHY=''
-  for f in "tmproots/$n" "$n.child" "$n.uuid"; do
+  for f in "tmproots/$n" "${n%+*}.child" "${n%+*}.uuid"; do
     _ws_reclaim_absent "$REG/$f"; rc=$?
     (( rc != 2 )) || { _WS_LOOSE_WHY="${_WS_ABSENT_WHY:-whether $REG/$f stands could not be asked}"; return 2; }
     (( rc != 1 )) || { _WS_LOOSE_WHY="$REG/$f stands — the entry is no longer loose"; return 1; }
@@ -909,7 +949,7 @@ _ws_loose_registered() {   # name -> 0 when no witness and no `.child`/`.uuid` r
 _ws_loose_slug_held() {   # name -> 0 free (or not slug-shaped); 1 a registry file of that id stands; 2 unmeasured (_WS_LOOSE_WHY).
   #                          `_ws_collect_prelock`'s listing control: the one name a wildcard of `$REG` must find is `tmproots`
   local n="${1-}" ctl=()
-  _WS_LOOSE_WHY=''
+  _WS_LOOSE_WHY=''; n="${n%+*}"   # the id an incarnation root is for: its row's residue holds it
   [[ "$n" == *-* ]] || return 0
   ctl=("$REG"/tmproot[s])
   [[ ${#ctl[@]} -eq 1 && "${ctl[0]}" == "$REG/tmproots" ]] || { _WS_LOOSE_WHY="$REG could not be listed as the witness directory is read, so whether a registry file names the entry was never asked"; return 2; }

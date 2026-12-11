@@ -81,7 +81,7 @@ response said. The refusals you will actually meet are
 
 - `plan-missing`: the programme has no plan. Declare one with `plan put` (with
   `home`), then open again. Start at `references/plan.md`.
-- `wave-epic-mismatch`: the named `ticket` is not in a live epic that lists no waves
+- `wave-epic-mismatch`: the named `ticket` is a ticket of the plan that is not in a live epic that lists no waves
   (such a ticket opens at any wave), and either no live epic lists this wave or the ticket
   is in another epic than the one that lists it; or no `ticket` was named, no live epic
   lists this wave, and every live epic lists waves. Revise the plan so the wave and the
@@ -89,7 +89,8 @@ response said. The refusals you will actually meet are
   Both cases need a live epic: with none, the run is refused `plan-missing` when the
   programme needs a plan, else `ticket-unavailable` when it names a ticket, else it opens
   with no ticket; and at a wave a live epic lists, a named ticket that is unavailable
-  (below) answers `ticket-unavailable` first.
+  (below) answers `ticket-unavailable` first. A ticket the plan does not hold, by key or
+  Linear identifier, answers `ticket-unavailable` before any epic is chosen, at any wave.
 - `ticket-required`: no `ticket` was named, and either the plan has phases and the epic
   that lists this wave still has an open ticket with no run attached that is not an auto
   ticket, or no live epic lists this wave and a live epic lists no waves. Open again naming that ticket (in the
@@ -97,7 +98,10 @@ response said. The refusals you will actually meet are
 - `ticket-unavailable`: the ticket is done, dropped, held by another run (started, or open
   with a run attached, a planned run included), or an Upkeep ticket. A key that is not in this
   programme's plan is refused the same way. Name another, or open with none unless
-  `ticket-required` refuses that.
+  `ticket-required` refuses that. A run that works an existing Linear issue never opens
+  with none (that files a new ticket): name the issue's identifier (`"ticket":"AAA-12"`, any
+  letter case) once the issue is in the plan, and take it in first if it is not (`plan
+  triage` with `hand`, or `plan take`, in `references/plan.md`).
 - `plan-closed`: the programme has ended (Done or Abandoned, a decision: `plan close`, or the operator's end). Nothing opens
   under it until the operator or the Overlord reopens it.
 - `reserved-programme`: `linear-sync` is ccrc's own. Use your programme's slug.

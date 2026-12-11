@@ -12,11 +12,11 @@
 // programme's rows; a programme visited again keeps its own carry, whatever was read in between.
 //
 // An auto-class word (`docsRetryPlan`'s `auto`) is read once more after its wait, once per key and visit, as the tree's is
-// (`useDocsVisit`), when its key is still the one asked then; the second failure stays and shows Retry. The slot machinery
-// (entries keyed by the read, one ask per key, a sign-in that comes back drops the `auth` entries) is as the where ask's is
-// (`useDocsWhere`). A request starts from an effect or a handler, never from render. A loader never rejects for a docs word, only
-// for a defect: such a rejection ends the one ask as an `unreachable` answer (so it is never a loop) and surfaces, as the where
-// slot's does. Ring L4 delivery: it asks and holds, and decides no word (`programmeList.ts` says what an answer means).
+// (`useDocsVisit`), when its key is still the one asked then, and otherwise at once when that key is shown again (wave 126); the
+// second failure stays and shows Retry. The slot machinery (entries keyed by the read, one ask per key, a sign-in that comes back
+// drops the `auth` entries) is as the where ask's is (`useDocsWhere`). A request starts from an effect or a handler, never from
+// render. A loader never rejects for a docs word, only for a defect: such a rejection ends the one ask as an `unreachable` answer
+// (so it is never a loop) and surfaces, as the where slot's does. Ring L4 delivery: it asks and holds, and decides no word (`programmeList.ts` says what an answer means).
 import { useEffect, useReducer, useRef } from 'react';
 import { docsRefText, type DocsPageLocation, type DocsProgrammeOk } from '../../../shared/docs';
 import { onAuthRegained } from '../lib/auth';
@@ -58,6 +58,8 @@ export function useProgrammeRead(
   const entries = useRef(new Map<string, ProgrammeReadState>());
   const inflight = useRef(new Set<string>());
   const retried = useRef(new Set<string>());
+  /** A key whose automatic re-read was skipped (its timer fired while another key was shown), with the failure it was set for. */
+  const skipped = useRef(new Map<string, ProgrammeReadState>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const alive = useRef(false);
   const carries = useRef(new Map<string, Carried>());
@@ -98,10 +100,10 @@ export function useProgrammeRead(
             // Only the failure this timer was set for: a Retry since then has put another state in its place.
             if (!alive.current || entries.current.get(key) !== state) return;
             // Only the key still shown (build 4, review 5036 H1): a key a Refresh replaced is not read again, since its answer
-            // would be the programme's newest settled request and so move the carry under the key on screen. Its retried mark is
-            // let go, so a later read of that key, after a return to it, still gets its one automatic re-read.
+            // would be the programme's newest settled request and so move the carry under the key on screen. The re-read is
+            // skipped, not spent: the failure it was set for is marked, and a return to that key reads it at once (below).
             if (currentKey() !== key) {
-              retried.current.delete(key);
+              skipped.current.set(key, state);
               return;
             }
             entries.current.set(key, { s: 'loading' });
@@ -144,9 +146,18 @@ export function useProgrammeRead(
 
   const key = currentKey();
   const held = key !== null && entries.current.has(key);
-  // An entry the sign-in dropped is asked again here, and so is a key not asked yet.
+  // An entry the sign-in dropped is asked again here, and so is a key not asked yet. So is a key shown again whose automatic
+  // re-read was skipped while it was not shown (wave 126, the ruling on review 5051 F3): the return itself reads, one time, and
+  // that read is the key's automatic re-read, so its `retried` mark stays and a failure it answers waits for Retry. It reads only
+  // the key now shown, so its answer moves the programme's carry exactly as a first read of that key would (review 5036 H1).
   useEffect(() => {
-    if (key === null || held) return;
+    if (key === null) return;
+    if (held) {
+      const was = skipped.current.get(key);
+      if (was === undefined) return;
+      skipped.current.delete(key);
+      if (entries.current.get(key) !== was) return;
+    }
     entries.current.set(key, { s: 'loading' });
     fetchNow(key);
     bump();

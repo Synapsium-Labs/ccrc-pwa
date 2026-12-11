@@ -91,9 +91,12 @@ describe('the migration (the plan\'s F15)', () => {
     // the research seed (163, W2r PR 3), the stale arm's four activity indexes (164, #4434), the work state's table
     // and row (165, collaboration section 3), the Flows entry columns, partial index and flows-engine row (166, Kit
     // W15), the produced clock's tip table and its stall-produced row (167, collaboration 6.1 A), and the automatic
-    // rollout's two tables and startedBy column (168), and the done-ticket word (169), undone newest first. The rows are deleted, as cap-adaptive's
-    // is, and read back after the reopen, so the replay's INSERT OR IGNORE cannot hide a missing seed. The reopen
-    // replays all forty-four from the version before limit samples.
+    // rollout's two tables and startedBy column (168), the done-ticket word (169), and the stored checkpointed entry (170,
+    // overlord wave 358), and the temp-root cleanup stop's latch (171), undone newest first. The rows are deleted, as cap-adaptive's is, and read back after the
+    // reopen, so the replay's INSERT OR IGNORE cannot hide a missing seed. The reopen replays all forty-six from the
+    // version before limit samples.
+    first.exec('DROP TABLE collect_new_class_stop;');
+    first.exec('ALTER TABLE continuity_generations DROP COLUMN checkpointedAt;');
     first.exec('ALTER TABLE project_linking DROP COLUMN ticketDone;');
     first.exec('DROP TABLE linear_rollout_shares; DROP TABLE linear_rollout; ALTER TABLE linear_migrations DROP COLUMN startedBy;');
     first.exec("DROP TABLE run_tip_seen; DELETE FROM lane_arm_settings WHERE lane = 'stall-produced'");
@@ -142,7 +145,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 44);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 46);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);

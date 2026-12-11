@@ -256,6 +256,71 @@ describe('stepGeneration: deadlines are set once, on entry (ruling I2)', () => {
   });
 });
 
+describe('checkpointedAt: the walk\'s stored entry into checkpointed (wave 358, migration 170)', () => {
+  const entry = (s: CoordStore): unknown => s.checkpointedEntryOf(only(s).id);
+  /** One step of the live row to `state`, at `at`. */
+  const step = (s: CoordStore, over: Partial<GenView>, at: number, liveStep = true): void => {
+    const r = only(s);
+    expect(s.stepGeneration(r.id, genExpectOf(r), view(over), liveStep, at).changed).toBe(true);
+  };
+
+  it('the newest slot adds the nullable column, and a minted generation reads null', () => {
+    expect(MIGRATIONS[169]).toContain('ALTER TABLE continuity_generations ADD COLUMN checkpointedAt INTEGER;');
+    const s = store();
+    s.mintGeneration(mintIn(startOf(s)), null, true);
+    expect(entry(s)).toEqual({ ok: true, at: null });
+  });
+
+  it('the step into checkpointed writes it with the state; a stay, clearing, a retry and the way back keep it; the next walk overwrites it', () => {
+    const s = store();
+    s.mintGeneration(mintIn(startOf(s)), null, true);
+    step(s, {}, NOW + 1_000);
+    step(s, { state: 'draining', cls: 'soft' }, NOW + 2_000);
+    expect(entry(s)).toEqual({ ok: true, at: null });
+    step(s, { state: 'checkpointed', cls: 'soft' }, NOW + 3_000);
+    expect(only(s)).toMatchObject({ state: 'checkpointed', enteredAt: NOW + 3_000 });
+    expect(entry(s)).toEqual({ ok: true, at: NOW + 3_000 });
+    step(s, { state: 'checkpointed', cls: 'soft', renudged: true }, NOW + 4_000);
+    step(s, { state: 'clearing', cls: 'soft', tries: 1 }, NOW + 5_000);
+    step(s, { state: 'clearing', cls: 'soft', tries: 2, hostEnded: true }, NOW + 6_000);
+    expect(entry(s)).toEqual({ ok: true, at: NOW + 3_000 });
+    step(s, {}, NOW + 7_000);
+    expect(entry(s)).toEqual({ ok: true, at: NOW + 3_000 });
+    step(s, { state: 'draining', cls: 'soft' }, NOW + 8_000);
+    step(s, { state: 'checkpointed', cls: 'soft' }, NOW + 9_000);
+    expect(entry(s)).toEqual({ ok: true, at: NOW + 9_000 });
+  });
+
+  it('a shadow walk\'s step into checkpointed writes it too; a refused step writes nothing', () => {
+    const s = store();
+    s.mintGeneration(mintIn(startOf(s)), null, false);
+    step(s, { state: 'draining', cls: 'soft' }, NOW + 1_000, false);
+    step(s, { state: 'checkpointed', cls: 'soft' }, NOW + 2_000, false);
+    expect(only(s)).toMatchObject({ state: 'active', shadowState: 'checkpointed' });
+    expect(entry(s)).toEqual({ ok: true, at: NOW + 2_000 });
+    const r = only(s);
+    expect(s.stepGeneration(r.id, { ...genExpectOf(r), n: 99 }, view({ state: 'checkpointed', cls: 'soft' }), false, NOW + 5_000).changed).toBe(false);
+    s.db.prepare('UPDATE continuity_generations SET shadowState = \'draining\' WHERE id = ?').run(r.id);
+    const d = only(s);
+    expect(s.stepGeneration(d.id, { ...genExpectOf(d), term: 99 }, view({ state: 'checkpointed', cls: 'soft' }), false, NOW + 6_000).changed).toBe(false);
+    expect(entry(s)).toEqual({ ok: true, at: NOW + 2_000 });
+  });
+
+  it('a row that is not there, a value that is not an integer and a closed database are failed reads, never null', () => {
+    const s = store();
+    s.mintGeneration(mintIn(startOf(s)), null, true);
+    const id = only(s).id;
+    expect(s.checkpointedEntryOf(id + 1)).toMatchObject({ ok: false, detail: expect.stringContaining('no row') });
+    s.db.prepare("UPDATE continuity_generations SET checkpointedAt = 'soon' WHERE id = ?").run(id);
+    expect(s.checkpointedEntryOf(id)).toMatchObject({ ok: false, detail: expect.stringContaining('soon does not read') });
+    // A REAL keeps its fraction in the INTEGER column (review 5665 A2): a number that is not an integer is a failed read too.
+    s.db.prepare('UPDATE continuity_generations SET checkpointedAt = 1.5 WHERE id = ?').run(id);
+    expect(s.checkpointedEntryOf(id)).toMatchObject({ ok: false, detail: expect.stringContaining('1.5 does not read') });
+    s.db.close();
+    expect(s.checkpointedEntryOf(id)).toMatchObject({ ok: false, detail: expect.stringContaining('read failed') });
+  });
+});
+
 describe('the due columns, the accumulator and the hold-off', () => {
   it('a due generation keeps the time it became due; not due clears it; `blind` is always written', () => {
     const s = store();

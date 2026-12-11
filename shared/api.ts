@@ -9423,6 +9423,10 @@ export interface LifecycleMeas {
   /** A rescue's organization near miss (#2909): the lowest score of a `same` candidate that lost to a lower-scored
    *  `other` landing, as digits. Null: none, a move that was not a rescue, an older ccd, or another act. */
   readonly orgnear: string | null;
+  /** A `reclaim` or `expire` row's temp root (temp-root cleanup spec 2026-12-02 §5.1): the `<inc>` of the root
+   *  `~/.cc-tmp/<id>+<inc>` the tail acted on, as `$REG/<id>.tmpinc` named it; `-` when the field named no root. Null: the
+   *  flat `~/.cc-tmp/<id>` of a row made before incarnations, an older ccd, or another act. `childTmpRootName` reads it. */
+  readonly tmpInc: string | null;
 }
 
 /** Derived from the interface, never restated beside it — `LIFECYCLE_ACT_MAP`'s
@@ -9445,13 +9449,7 @@ const LIFECYCLE_MEAS_KEY_MAP: Record<keyof LifecycleMeas, true> = {
   from: true, dropped: true, registered: true, state: true, bytes: true,
   resumed: true, tombstone: true, home: true, pool: true, reason: true,
   unremoved: true, childOf: true, wip: true, residueBytes: true, tmpRootKept: true, clipsKept: true, leaf: true,
-  childRun: true,
-  startpoint: true,
-  witness: true,
-  heldBy: true,
-  staleLock: true,
-  org: true,
-  orgnear: true,
+  childRun: true, startpoint: true, witness: true, heldBy: true, staleLock: true, org: true, orgnear: true, tmpInc: true,
 };
 /** The one list `server/test/ccd-lifecycle-contain.test.ts` checks ccd's
  *  emitted keys against — imported, not re-typed, so the two sides cannot
@@ -12060,14 +12058,16 @@ export function isRegistryId(id: unknown): id is string {
 export const TMPROOT_ID_MAX_CHARS = REGISTRY_ID_MAX_CHARS;
 
 /** THE ONE PREDICATE of a temp-root id (spec 2026-09-22 §5.10) is the registry id predicate, so the dash, dot and length clauses
- *  are written once (spec 2026-10-12 §2.3) and the accepted set is unchanged.
+ *  are written once (spec 2026-10-12 §2.3).
+ *  - OR AN INCARNATION OF ONE (temp-root cleanup spec 2026-12-02 §5.1): `<id>+<inc>`, `<inc>` 4 base36 characters, ccd's
+ *    `_ws_tmproot_id_ok`. `+` is outside the id shape, so the name splits at its one `+`, and no id is another's incarnation.
  *  - The collector asks it of every listed name before any argv, and again of a job's id before its audit or its act.
  *  - The kept-leaf reader asks it before it names a leaf, so an id the collector never audits is not listed there
  *    either.
  *  - It stays a `function` declaration that calls `isRegistryId`, never a `const` alias of it, so the temp-root name
  *    keeps its one function definer. */
 export function isTmpRootId(id: unknown): id is string {
-  return isRegistryId(id);
+  return typeof id === 'string' && isRegistryId(id.replace(/\+[0-9a-z]{4}$/, ''));
 }
 
 declare const collectTokenBrand: unique symbol;

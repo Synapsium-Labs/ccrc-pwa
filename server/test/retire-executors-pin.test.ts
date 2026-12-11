@@ -1156,6 +1156,7 @@ const traced = (r: CollectRig) => {
     coord: {
       run: (n) => { calls.push('coord.run'); return d.coord.run(n); },
       bindingsOf: (id) => { calls.push('coord.bindingsOf'); return d.coord.bindingsOf(id); },
+      collectNewClassStopRead: () => { calls.push('coord.collectNewClassStopRead'); return d.coord.collectNewClassStopRead(); },
     },
     io: { readdirMeasured: async (p, t, s) => {
       calls.push('listing');
@@ -1492,7 +1493,7 @@ describe('temp-orphan (collectTempRoot): the tail, the order, effects, argv, rej
     act.deps.runCcd = async (argv) => { if (argv[0] === 'ws-collect') throw new Error('link lost'); return runCcd(argv); };
     expect(await collectTempRoot(act.deps, act.job())).toMatchObject({ kind: 'acted', result: { kind: 'no-document', stderr: 'link lost' } });
     // The hold folds a store throw (`store-unreadable`).
-    const hold = collectRigOf({ coord: (real) => ({ run: (n) => real.run(n), bindingsOf: () => { throw new Error('locked'); } }) });
+    const hold = collectRigOf({ coord: (real) => ({ run: (n) => real.run(n), bindingsOf: () => { throw new Error('locked'); }, collectNewClassStopRead: () => real.collectNewClassStopRead() }) });
     expect(await collectTempRoot(hold.deps, hold.job())).toMatchObject({ kind: 'held', step: 4,
       hold: { why: 'store-unreadable', detail: 'the coordination database could not be read (locked)' } });
   });
@@ -2401,7 +2402,7 @@ describe('decideRetire: temp-orphan over C4h\'s matrix (C4i; D-7166)', () => {
   it('temp-orphan: the judged audit answers no-document, and the hold folds a store throw', async () => {
     const audit = await collectRow(() => { const r = collectRigOf(); r.deps.runCcd = async () => { throw new Error('link lost'); }; return r; }, (r) => r.job());
     expect(audit.outcome).toMatchObject({ kind: 'answered', step: 4, why: 'not-collectable', detail: 'ws-audit answered no-document' });
-    const hold = await collectRow(() => collectRigOf({ coord: (real) => ({ run: (n) => real.run(n), bindingsOf: () => { throw new Error('locked'); } }) }), (r) => r.job());
+    const hold = await collectRow(() => collectRigOf({ coord: (real) => ({ run: (n) => real.run(n), bindingsOf: () => { throw new Error('locked'); }, collectNewClassStopRead: () => real.collectNewClassStopRead() }) }), (r) => r.job());
     expect(hold.outcome).toMatchObject({ kind: 'held', step: 4, hold: { why: 'store-unreadable' } });
   });
 });

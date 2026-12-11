@@ -49,7 +49,7 @@ import {
   hierarchyStateOfRow, issueVerdict, mapItemInput, MIGRATION_SEND_BUDGET, parseMapProposal, resolveMapProposal,
   definitiveRefusal, terminalWord, programmeOfEntry, proposeMail, putBackInability, putBackRefusalVerdict, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
   reportItemInput, returnMail, shedTaken, startVerdict, NO_TEAM_KEY, ticketKeyOf, ticketKindOf,
-  snapshotHolds, migrationOfProject, type CloserRelation, type IssueAfter, type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
+  snapshotHolds, stateLeft, migrationOfProject, type CloserRelation, type IssueAfter, type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from './migrationPolicy.js';
 
 /** How long one apply tick lets a key's pass run when it waits for it (the sync's own budget is its own). */
@@ -1149,10 +1149,10 @@ export class LinearMigration {
   ): Promise<void> {
     const { plan, coord } = this.deps;
     const state = String((row.after['expect'] as Record<string, unknown> | undefined)?.['state'] ?? 'canceled');
-    const stateLeft = row.after['stateLeft'] === true;
-    const status = stateLeft ? null : statusOfType(entries, 'issue', state, m.teamKey);
+    const left = stateLeft(row);
+    const status = left ? null : statusOfType(entries, 'issue', state, m.teamKey);
     // No directory state to send: the close holds with its reason and sends nothing (D-9222), never silently.
-    if (status === null && !stateLeft) { this.turn.why.set(e.identifier, 'no-state'); return; }
+    if (status === null && !left) { this.turn.why.set(e.identifier, 'no-state'); return; }
     const base = { pass: 'migration', lane: 'migration', slot: slot.ref, workspaceId: m.workspaceId, teamKey: m.teamKey, target: e.identifier } as const;
     // A live binding that comes to hold the issue ends the close before the next write: it goes to `taken`, its row stays unapplied
     // (review 2998 F1). The one window left is a binding made while a single write is already in flight.
@@ -1188,7 +1188,7 @@ export class LinearMigration {
       const home = this.homeTitle(e);
       const linking = coord.linkingOf(m.project ?? '');
       const repo = linking.measured.state === 'measured' ? linking.measured.slug : null;
-      const text = e.class === 'finished' ? finishedComment(e.target ?? {}, { teamKey: m.teamKey, mode: linking.mode }, repo, this.deps.privateTrackerKeys ?? [], stateLeft)
+      const text = e.class === 'finished' ? finishedComment(e.target ?? {}, { teamKey: m.teamKey, mode: linking.mode }, repo, this.deps.privateTrackerKeys ?? [], left)
         : e.class === 'stale' ? 'ccrc\'s migration closed this issue as stale, as the approved map says; nothing was deleted.'
           : e.class === 'superseded' ? 'ccrc\'s migration closed this issue as superseded by the related issue; nothing was deleted.'
             : replacementComment(home, linking.mode, null);
@@ -1217,7 +1217,7 @@ export class LinearMigration {
         if (budget.stopped) return;
       }
       if (heldNow()) return;
-      if (stateLeft || status === null) { stampClosed(); return; }   // `status` is null only when the state is left
+      if (left || status === null) { stampClosed(); return; }   // `status` is null only when the state is left
       const n = num(after['stateSends']);
       if (n >= MIGRATION_SEND_BUDGET) { this.turn.why.set(e.identifier, 'write-uncertain'); return; }
       // Review fix round 1, F2: no state goes before a 429's retry time, also after a restart (the in-process rest is lost with it).
@@ -1314,14 +1314,14 @@ export class LinearMigration {
       // closer's row can be taken.
       const held = (): boolean => typeof row.after['bindingId'] !== 'number' && this.heldIdentifier(m, row.identifier ?? row.linearId!);
       if (held()) { this.putBackTaken(m, report, movedSince, row, now); continue; }
+      // D-9537: a close that left the state has nothing to restore: its row is handled with no read, no write and no listing.
+      if (stateLeft(row)) { plan.setMove(row.id, { revertedAt: now }); continue; }
       const seen = await this.readIssue(m, slot, row.linearId!);
       // An issue found moved since earlier in this tick is saved before any early return (review 2892 F2): its row is already
       // marked handled, so no later tick would list it.
       if (seen === 'unread') { this.saveMovedSince(m, report, movedSince, now); return; }
       if (held()) { this.putBackTaken(m, report, movedSince, row, now); continue; }
-      const { steps, moved, left } = putBackSteps([asMoveRow(row)], seen === 'gone' ? new Map() : new Map([[row.linearId!, seen]]));
-      // D-9537: a close that left the state has nothing to restore: its row is handled with no write and no listing.
-      if (left.length > 0) { plan.setMove(row.id, { revertedAt: this.deps.now() }); continue; }
+      const { steps, moved } = putBackSteps([asMoveRow(row)], seen === 'gone' ? new Map() : new Map([[row.linearId!, seen]]));
       // An issue moved since (or gone) is listed and never touched; its row is marked handled so the next tick goes on.
       if (moved.length > 0 || steps.length === 0) { movedSince.add(row.identifier ?? row.linearId!); plan.setMove(row.id, { revertedAt: this.deps.now() }); continue; }
       const stepped = await this.putBackStep(m, steps[0]!, row, slot, entries, held);

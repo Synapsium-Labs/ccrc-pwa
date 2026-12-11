@@ -117,10 +117,27 @@ request body names `ccd/ccrc` as a Go core and Windows port collision.
   transient unit through a values file, never argv. `_ge_job_env` writes the set variables of its one list (the proxy
   names in both cases, every `PIP_*`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`) in systemd's
   EnvironmentFile syntax, single-quoted so every byte reads back, to `~/.ccrc/graphify-venv.env`, created 0600;
-  `systemd-run` reads it as `-p EnvironmentFile=` (systemd 239 and later), one code path on every systemd, with no version
-  gate. The marker names the file (`env=`), the job removes it once it starts, `_ge_start` removes it when the unit does
-  not start, and the next start removes one a dead start left. This replaces fix round 1's `--setenv=NAME`, which systemd
-  before 250 (Ubuntu 22.04 ships 249) refuses. With it the engine library is +88 net, and its waiver's `maxDelta` is 88.
+  `systemd-run` reads it as `-p EnvironmentFile=` (systemd 241 and later: a transient unit takes `EnvironmentFile=` from
+  228, and a backslash inside quotes reads literally from 241, so every byte reads back; this read "239" until follow-up
+  `bundles-3`), one code path on every systemd the install supports, with no version gate. The marker names the file
+  (`env=`), the job removes it once it starts, `_ge_start` removes it when the unit does not start, and the next start
+  removes one a dead start left. This replaces fix round 1's `--setenv=NAME`, which systemd before 250 (Ubuntu 22.04 ships
+  249) refuses. With it the engine library is +88 net, and its waiver's `maxDelta` is 88.
+
+  Amended by review 5596 (follow-up `bundles-3`, H): why `_ge_start` starts its own transient unit instead of calling
+  `_svc_run_supervised` (`ccd/ccrc`), the owner of "start a supervised process as a transient user unit, or a nohup child
+  where there is no manager". CLAUDE.md's consolidation rule asks for a recorded "legitimately different" reason before a
+  second mechanism; these are it. First, the job is one-shot: it must run once and end, and `_svc_run_supervised` sets
+  `Restart=always` with a start-limit burst on every unit it starts, which would rebuild the venv in a loop after a failed
+  build; the build's own failure must stand, read through the marker. Second, the nohup arm must inherit the caller's
+  environment (the proxy, pip and CA variables the build needs), and `_svc_run_supervised`'s nohup arm starts from `env -i`
+  on purpose, so that a session's variables never reach a long-lived tier. Third, the values need quoting (a proxy password
+  can hold any byte), and `_svc_run_supervised`'s envfile is read by two parsers, systemd's and the shell's, so its lines
+  must be plain `NAME=value` with nothing to quote; the single-quoted form here is systemd's syntax alone. Fourth, the start
+  is identified by a marker the install, doctor and the graph sweep read (`unit=` or `pid=`, `log=`, `env=`), not by the
+  one-line answer `_svc_run_supervised` prints. Bending that function to take a one-shot, inheriting, quoting mode would grow
+  a parallel mode inside it for one caller, which the same rule forbids. The two share `_svc_have_user_manager`, the one
+  answer to "is there a user manager", and nothing else.
 
   Two departures from the steps are recorded under this entry too (review 5563), beside D-9469 in the task note
   `docs/superpowers/programs/effortless-install/bundles-2.md`. First, `_ver_kept` and `server/test/ccrc-update-kept.test.ts`

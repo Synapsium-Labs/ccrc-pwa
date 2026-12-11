@@ -109,7 +109,9 @@ function mk(name: string, o: MkOpts): string {
 }
 
 const stubDir = (): string => path.join(h.home, 'stub');
-/** `ccd`'s path-users entry as a stub: it sources ccd's body (as the suite's harness does) and answers the verb. */
+/** `ccd`'s path-users entry as a stub: it sources ccd's body (as the suite's harness does) and answers the verb. The delay is
+ *  the holder probe's alone: the dead pass's one ask before the live arm (`ws-audit --retired-uuids`, temp-root cleanup PR 7)
+ *  answers at once, so "seconds into the pass" still means the probe's seconds. */
 function ccdStub(fail = false, delayS = 0): string {
   fs.mkdirSync(stubDir(), { recursive: true });
   const f = path.join(stubDir(), fail ? 'ccd-fail' : delayS ? 'ccd-slow' : 'ccd-real');
@@ -463,6 +465,20 @@ describe('the live arm, in shadow and armed', () => {
     expect(exists(e2)).toBe(false);
     expect(exists(e3), 'a leaf with no witness is not a root').toBe(true);
     expect(fs.readdirSync(path.join(leaf, '.ccd-tmp-quarantine', U.live)).length).toBe(1);
+  }, 120_000);
+
+  it('a witnessed incarnation leaf `<id>+<inc>` is a child root as a flat one is (spec 2026-12-02 §5.5)', () => {
+    liveSession();
+    const leaf = path.join(h.home, '.cc-tmp', 'child-a+a1b2', `claude-${UID_}`);
+    fs.mkdirSync(leaf, { recursive: true });
+    fs.mkdirSync(path.join(reg(), 'tmproots'), { recursive: true });
+    fs.writeFileSync(path.join(reg(), 'tmproots', 'child-a+a1b2'), 'v=2 id=child-a inc=a1b2\n');
+    const e = mk('in-leaf', { ageS: 20 * DAY, unitDir: path.join(leaf, PROJ, U.live) });
+    arm();
+    const r = sweep();
+    expect(r.code, r.err).toBe(0);
+    expect(census().roots.map((x) => x.arm)).toEqual(['primary', 'child']);
+    expect(exists(e)).toBe(false);
   }, 120_000);
 
   it('pressure is per root: a leaf on a full filesystem shortens the ages for its own entries only', () => {
