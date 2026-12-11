@@ -133,7 +133,7 @@ const HELD_BY_SENTENCE: Record<HeldByWord, SentenceParts> = {
   },
   'entry-moved': {
     found: 'This row\'s session entered a directory other than the one its workdir names now, and where it entered can no longer be placed.',
-    remedy: () => 'Stop and start that session. ' + RECHECK_TAIL,
+    remedy: () => 'Stop that session: once its pane is gone, the row is placed by its workdir and no longer holds. ' + RECHECK_TAIL,
   },
 };
 

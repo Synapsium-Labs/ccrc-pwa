@@ -940,6 +940,7 @@ _ws_scratch_rescue_run	C4
 _ws_leaf_rescue	C4
 _ws_collect_rescue_of	C4
 cmd_scratch_rescue	C4
+_ws_retired_uuids	C4
 _ws_stale_argv	C4
 _ws_reclaim_hold_released	C4
 _ws_reclaim_stale_idle	C4

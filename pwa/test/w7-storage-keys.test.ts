@@ -303,7 +303,9 @@ describe('W8a: the reader\'s keys stay under its own prefix (M8.15)', () => {
     const { mountReader } = await import('../src/docs/reader/bridge');
     const port = spyStorage().port;
     const mount = vi.fn(() => ({ update: vi.fn(), setPrefs: vi.fn(), destroy: vi.fn() }));
-    await mountReader(document.createElement('div'), {
+    // The store writes only while the mount's element is on the page (wave 126, point 8), so the element is put on the page.
+    const el = document.body.appendChild(document.createElement('div'));
+    await mountReader(el, {
       document: { result: { outcome: 'rendered', html: '<p>x</p>', meta: { title: null, frontList: null } } },
       bytes: 10, docKey: 'demo:sec:a.md', title: 'a.md', prefs: { theme: 'auto' },
       onLink: vi.fn(), onHash: vi.fn(), copy: vi.fn(), onReady: vi.fn(), onFallback: vi.fn(),
@@ -321,6 +323,36 @@ describe('W8a: the reader\'s keys stay under its own prefix (M8.15)', () => {
     store.removeItem(`${READER_STORE_PREFIX}doc:demo:sec:a.md:seen`);
     expect(port.removeItem).toHaveBeenCalledWith(`${READER_STORE_PREFIX}doc:demo:sec:a.md:seen`);
     expect(calls[0]![1].adapters.storePrefix).toBe(READER_STORE_PREFIX);
+    el.remove();
+  });
+
+  // Wave 126 (point 8): the Docs drawer takes a frame's element away while its library mount is still live, and that frame's last
+  // save finds no place and removes the reading position. Once the mount's element has left the page the store writes nothing.
+  it('once the mount\'s element has left the page, a write and a removal reach no store; a read still does', async () => {
+    const { mountReader } = await import('../src/docs/reader/bridge');
+    const port = spyStorage().port;
+    const mount = vi.fn(() => ({ update: vi.fn(), setPrefs: vi.fn(), destroy: vi.fn() }));
+    const el = document.body.appendChild(document.createElement('div'));
+    await mountReader(el, {
+      document: { result: { outcome: 'rendered', html: '<p>x</p>', meta: { title: null, frontList: null } } },
+      bytes: 10, docKey: 'demo:sec:a.md', title: 'a.md', prefs: { theme: 'auto' },
+      onLink: vi.fn(), onHash: vi.fn(), copy: vi.fn(), onReady: vi.fn(), onFallback: vi.fn(),
+    }, {
+      mount: mount as never, store: () => port as never,
+      assets: () => Promise.resolve({ guard: 'g', bootstrap: 'b', enhance: 'e', css: 'c' }),
+    });
+    const calls = mount.mock.calls as unknown as Array<[HTMLElement, { adapters: { store: HostStorage } }]>;
+    const store = calls[0]![1].adapters.store;
+    const pos = `${READER_STORE_PREFIX}doc:demo:sec:a.md:pos`;
+    store.setItem(pos, '"part-25"');
+    expect(port.setItem, 'on the page, the write reaches the store').toHaveBeenCalledWith(pos, '"part-25"');
+    el.remove();
+    vi.mocked(port.setItem).mockClear();
+    store.setItem(pos, '"elsewhere"');
+    store.removeItem(pos);
+    expect(port.setItem, 'off the page, no write').not.toHaveBeenCalled();
+    expect(port.removeItem, 'off the page, no removal').not.toHaveBeenCalled();
+    expect(store.getItem(pos), 'the position is still there to read').toBe('"part-25"');
   });
 
   it('a store.set flood past 1 MiB evicts the oldest other documents, only ccrc:reader:v1: keys, stays within the budget and leaves ccrc.fleet-snapshot.v1 writable', async () => {

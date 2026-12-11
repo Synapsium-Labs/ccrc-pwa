@@ -402,3 +402,9 @@ export function upkeepLookupOf(c: { home: string | null; homeTeamKey: string | n
   if (c.homeWorkspace === null) return { kind: 'refuse', word: 'unreachable', detail: 'the workspace of the programme\'s home could not be measured, so an Upkeep ticket cannot be looked up: either the Linear store could not be read (a retry helps) or no slot routes the home\'s team (a retry does not help: the project\'s linking needs a slot for the team)' };
   return { kind: 'lookup', workspace: c.homeWorkspace };
 }
+
+/** D-9537: the issues a migration closed with their state left that this read finds completed or canceled: the project's own
+ *  automation has closed them, so they are held no longer and a later reopen is inbound. */
+export function settledLeftIds(facts: readonly { linearId: string; stateType: string }[], left: ReadonlySet<string>): string[] {
+  return facts.filter((f) => left.has(f.linearId) && (f.stateType === 'completed' || f.stateType === 'canceled')).map((f) => f.linearId);
+}

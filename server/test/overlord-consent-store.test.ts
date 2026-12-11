@@ -263,9 +263,11 @@ describe('applyConsentRestoreInTx (Task 16, D-9295)', () => {
 describe('the migrations from a database at the face-names version (review 4869 A9)', () => {
   it('a database at version 154 migrates through the consent tables to the newest, with every start-lane column', () => {
     const { dir, db } = openDb();
-    // Rewind to the face-names version, newest first. Undo 170's stop latch (temp-root cleanup), then 169's done-ticket word,
-    // then 168's rollout tables and starter column.
+    // Rewind to the face-names version, newest first. Undo 171's stop latch (temp-root cleanup), then 170's stored
+    // checkpointed entry (overlord wave 358).
     db.exec('DROP TABLE collect_new_class_stop');
+    db.exec('ALTER TABLE continuity_generations DROP COLUMN checkpointedAt;');
+    // Undo 169's done-ticket word, then 168's rollout tables and starter column.
     db.exec('ALTER TABLE project_linking DROP COLUMN ticketDone;');
     db.exec('DROP TABLE linear_rollout_shares; DROP TABLE linear_rollout; ALTER TABLE linear_migrations DROP COLUMN startedBy;');
     // Undo the produced clock's tip table (167, collaboration 6.1 A); its `stall-produced` row may stay (INSERT OR IGNORE).

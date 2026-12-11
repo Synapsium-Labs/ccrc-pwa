@@ -109,7 +109,9 @@ function mk(name: string, o: MkOpts): string {
 }
 
 const stubDir = (): string => path.join(h.home, 'stub');
-/** `ccd`'s path-users entry as a stub: it sources ccd's body (as the suite's harness does) and answers the verb. */
+/** `ccd`'s path-users entry as a stub: it sources ccd's body (as the suite's harness does) and answers the verb. The delay is
+ *  the holder probe's alone: the dead pass's one ask before the live arm (`ws-audit --retired-uuids`, temp-root cleanup PR 7)
+ *  answers at once, so "seconds into the pass" still means the probe's seconds. */
 function ccdStub(fail = false, delayS = 0): string {
   fs.mkdirSync(stubDir(), { recursive: true });
   const f = path.join(stubDir(), fail ? 'ccd-fail' : delayS ? 'ccd-slow' : 'ccd-real');

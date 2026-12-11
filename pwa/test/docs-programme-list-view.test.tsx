@@ -16,8 +16,11 @@
 //           own carry"
 //   W101-M1 the automatic re-read's timer drops its current-key check (a superseded key is read again): the two direction cases
 //           of "the automatic re-read is for the key still shown", and the third at its no-stray-read check
-//   W101-M2 the timer skips a superseded key but keeps its retried mark: "a key whose re-read was skipped keeps its one
-//           automatic re-read"
+//   W101-M2 (as wave 126 rewrote it) the timer skips a superseded key and marks nothing for the return: "a key whose re-read was
+//           skipped is read at once on a return to it"
+//   W126-M1 a return reads any held failure, spent or not: "a return reads nothing for a key whose automatic re-read was spent"
+//   W126-M2 the read on a return leaves its automatic re-read unspent: "a key whose re-read was skipped is read at once ..." at its
+//           one-time check
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
@@ -786,7 +789,10 @@ describe('the automatic re-read is for the key still shown (build 4, task 4.0: r
     expect(reads).toHaveLength(3);
   });
 
-  it('a key whose re-read was skipped keeps its one automatic re-read: back on it, a Retry that fails the same way is read once more', async () => {
+  // Wave 126 (the coordinator's ruling on review 5051 F3): the return itself reads. A key whose automatic re-read was skipped (its
+  // timer fired while another key was shown) is read at once when it is the one shown again, one time: that read is its automatic
+  // re-read, so a failure it answers stays held until Retry, and a later return reads nothing.
+  it('a key whose re-read was skipped is read at once on a return to it, one time, and that read is its automatic re-read', async () => {
     const { reads, hook, count } = slot();
     await waitFor(() => expect(reads).toHaveLength(1));
     await act(async () => { reads[0]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
@@ -797,15 +803,44 @@ describe('the automatic re-read is for the key still shown (build 4, task 4.0: r
     await tick();
     expect(reads).toHaveLength(2);
     hook.rerender({ tk: 't1' });
-    expect(count()).toBe('failed');
-    act(() => { hook.result.current.retry(); });
     await waitFor(() => expect(reads).toHaveLength(3));
     await act(async () => { reads[2]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
+    await tick();
+    await tick();
+    expect(reads).toHaveLength(3);
+    expect(count()).toBe('failed');
+    hook.rerender({ tk: 't2' });
+    hook.rerender({ tk: 't1' });
+    await tick();
+    expect(reads).toHaveLength(3);
+    expect(count()).toBe('failed');
+    act(() => { hook.result.current.retry(); });
     await waitFor(() => expect(reads).toHaveLength(4));
     await act(async () => { reads[3]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
     await tick();
     await tick();
     expect(reads).toHaveLength(4);
+    expect(count()).toBe('failed');
+  });
+
+  it('a return reads nothing for a key whose automatic re-read was spent, or whose failure has no automatic re-read', async () => {
+    const { reads, hook, count } = slot();
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await act(async () => { reads[0]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[1]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
+    hook.rerender({ tk: 't2' });
+    await waitFor(() => expect(reads).toHaveLength(3));
+    await act(async () => { reads[2]!.resolve(failure('git-failed')); });
+    hook.rerender({ tk: 't1' });
+    await tick();
+    await tick();
+    expect(reads).toHaveLength(3);
+    expect(count()).toBe('failed');
+    hook.rerender({ tk: 't2' });
+    await tick();
+    await tick();
+    expect(reads).toHaveLength(3);
     expect(count()).toBe('failed');
   });
 });

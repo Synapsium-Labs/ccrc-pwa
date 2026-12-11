@@ -775,6 +775,10 @@ describe('the desk top bar (desk-nav Task A)', () => {
   // The walk reads each page's heading, so it reads it once the page has drawn: a lazy screen's chunk can still be loading
   // at the first read (#2780, the `/digest` row on a loaded runner), and the loading line says nothing. `settled()` waits
   // for the pane to leave it; the assertion below is as strict as it was.
+  // ITS OWN BUDGET, 20 s (follow-up bundles-3, T2): the walk mounts every route, and vitest's 5 s default is what a loaded
+  // shard measures. Measured in CI's pwa shard 1/3 on 2026-12-10: 3692 ms and 4975 ms (two merge-queue runs, green) and
+  // killed at the 5 s default once (5147 ms, a pull request's fast run); it also left #4522 from the merge queue on
+  // 2026-12-09. 20 s is four times the slowest green reading and lies above one `settled()` wait's own 15 s.
   it('every route says where you are', async () => {
     stubAt(1280);
     // A server without `overlord-v1` (Overlord W1 home): the home, `/`, lands on the Fleet and `/overlord` replaces to it.
@@ -805,7 +809,7 @@ describe('the desk top bar (desk-nav Task A)', () => {
     mount('/nope');
     expect(topBar().querySelectorAll('[aria-current="page"]'), '/nope: no current door').toHaveLength(0);
     expect(document.querySelector('main.shell-detail .shell-placeholder-copy')?.textContent, '/nope').toBe('Select a session');
-  });
+  }, 20_000);
 
   it('the chords reach their places from a bar door', () => {
     stubAt(1280);

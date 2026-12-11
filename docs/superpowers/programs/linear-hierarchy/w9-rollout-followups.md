@@ -9,7 +9,7 @@ cited here. The spec is `docs/superpowers/specs/2026-11-30-linear-automation-des
 
 | Finding | Change | Pinned by |
 |---|---|---|
-| D-9492 | The console draws Put back on a settled `linear-report` only while its migration reads `applied` or, since review fix round 2, `failed` (D-9518). `linearOf` is the one decider and takes the migration's state; it moved to `pwa/src/ledgers/linearItemPolicy.ts` so the controls and `ItemActs.tsx` do not import each other (D-9515). `ItemView` carries `migration.state` from the read it already makes. No request was added, and the server's `putBackVerdict` is unchanged. A read that failed or has not answered draws no Put back on a settled report; an open report is unchanged. | `pwa/test/linear-item-controls.test.tsx` ("a settled report draws nothing unless its migration reads applied", "linearOf admits a settled report only while its migration is applied…"); `pwa/test/waiting-routes.test.tsx` (settled report with an applied, put-back, failed and pending read; an open report with a failed read) |
+| D-9492 | The console draws Put back on a settled `linear-report` only while its migration reads `applied` or, since review fix round 2, `failed` (D-9518). `linearOf` is the one decider and takes the migration's state; it moved to `pwa/src/ledgers/linearItemPolicy.ts` so the controls and `ItemActs.tsx` do not import each other (D-9515). `ItemView` carries `migration.state` from the read it already makes. No request was added, and the server's `putBackVerdict` is unchanged. A read that failed or has not answered draws no Put back on a settled report; an open report is unchanged. | `pwa/test/linear-item-controls.test.tsx` ("a settled report draws nothing unless its migration reads applied or failed (D-9492, D-9518)", which loops over every state of `MIGRATION_STATES` other than `applied` and `failed` plus the two absent cases; "a settled report with a failed migration shows Put back and not Done, and sends put-back (D-9518)", the D-9518 component case; "linearOf admits a settled report only while its migration is applied or failed…"); `pwa/test/waiting-routes.test.tsx` (a settled report with an applied, a put-back and a pending read; "a settled report whose migration reads failed draws Put back and not Done (D-9518)", a read that succeeds and answers state `failed`; "a settled report whose migration read is refused draws no Put back" and "an open report whose migration read is refused still draws Put back and Done", which are rejected reads (404), not a `failed` migration state) |
 | D-9493 | The doc comment above `SERVER_ITEM_CLASS` says no server item is O7, and one is O8: the rollout summary (`rolloutSummaryInput`), whose proof is a fixed citation of the operator's ruling of 2026-11-30. The ask-list plan gets two dated amendment lines; its sentences are left as written. | No behaviour change. `deviation-refs`, `anchors` and `citations` pass. |
 | D-9494 | `HAND_EDITED_BOUND = 0.2` and one predicate, `handEdited`, beside `RANK` in `rolloutPolicy.ts`. In `rolloutOrder`, a measured team above the bound ranks after every other ready team in its workspace (too-many and unmeasured included). While a ready peer there still waits for a deferred share read, that workspace yields no pick (D-9516) and is passed over, so later workspaces go on (D-9517). At exactly 0.2 a team is ordinary. `TeamOutcome.handEdited` is set by the lane from the shares it already holds, and the summary line says `edited by hand`. | `server/test/rollout-policy.test.ts` (exactly 0.2; after too-many and unmeasured; two above by ratio then key; pilot workspace first; measure first; the hold and the next workspace; the predicate); `server/test/migration-rollout.test.ts` (the summary names only the team above 0.2) |
 
@@ -43,10 +43,12 @@ The full-suite word in the wave-done mail is the pull request's own fast run on 
 
 ## Fixtures changed in existing tests
 
-`share()` in `rollout-policy.test.ts` defaults to 5 of 10 open issues unmarked, which is above the bound. Two existing
-order cases used that default for the team they expect picked as an ordinary measured team: "an unmeasured share ranks
-last and is still picked" and "a deferred team not yet due is skipped…". Each now gives that team `unmarked: 1`, and
-neither assertion changed.
+`share()` in `rollout-policy.test.ts` defaults to 5 of 10 open issues unmarked, which is above the bound. Six `rolloutOrder`
+cases used that default for the team they expect picked as an ordinary measured team. The first two to change were "an
+unmeasured share ranks last and is still picked" and "a deferred team not yet due is skipped…"; review fix round 2 gave
+four more the same fixture: "pilot workspace first", "due again: measured before pick", "a workspace whose only ready team
+waits for its share does not hold the next" and "ties by key". Each now gives its picked team `unmarked: 1`, and no
+assertion changed.
 
 ## For the ledger
 

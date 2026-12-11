@@ -107,6 +107,8 @@ async function bridge(o: { hash?: string; onPlace?: boolean; layout?: ReaderLayo
     m, frames,
     /** Each frame's opening hash, in mount order (`null` for none). */
     hashes: (): (string | null)[] => opened.map((x) => x.document.initialHash ?? null),
+    /** Each frame's layout texts, in mount order: the enhance text it was mounted with (`e` for default, `e:<layout>` else). */
+    texts: (): (string | undefined)[] => opened.map((x) => x.adapters.assets?.enhance),
     ready: (n: number): void => { opened[n]!.adapters.onReady!(); },
     release: (l: ReaderLayout): void => { held.get(l)!.resolve(); },
     fail: (l: ReaderLayout): void => { held.get(l)!.reject(); },
@@ -147,12 +149,25 @@ describe('the bridge\'s arrival: where a frame opens and what it flashes (the re
     expect(b.frames[0]!.goto).not.toHaveBeenCalled();
   });
 
-  it('a Back held before ready does not replace the flash: the flash, then the Back', async () => {
+  // Wave 126 (D-9533): a command held before ready moves the reader away from the arrival, so flashing the arrival first would mark
+  // the place being left. The held command replaces the flash.
+  it('a Back held before ready replaces the flash: the Back alone', async () => {
     const b = await bridge({ hash: 'g-2' });
     b.m.goto!('goal-one', 'token');
     expect(b.frames[0]!.goto).not.toHaveBeenCalled();
     b.ready(0);
-    expect(b.frames[0]!.goto.mock.calls).toEqual([['goal-two'], ['goal-one', 'token']]);
+    expect(b.frames[0]!.goto.mock.calls, 'no flash of the place being left').toEqual([['goal-one', 'token']]);
+  });
+
+  // Review 5663 F3: a held command the frame refuses moves nothing, so the frame stands at its arrival, which is marked as it is with
+  // nothing held.
+  it('a held Back the frame refuses: the arrival is flashed after it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const b = await bridge({ hash: 'g-2' });
+    b.frames[0]!.goto.mockImplementation((_id: string, from?: string) => { if (from !== undefined) throw new Error('refused'); });
+    b.m.goto!('goal-one', 'token');
+    b.ready(0);
+    expect(b.frames[0]!.goto.mock.calls, 'the refused Back, then the flash of the arrival').toEqual([['goal-one', 'token'], ['goal-two']]);
   });
 
   it('a frame replaced before its ready hands its opening and its flash to the frame that replaces it', async () => {
@@ -218,7 +233,10 @@ describe('the bridge\'s arrival: where a frame opens and what it flashes (the re
     const kept = vi.fn();
     dropped.m.remount!({ layout: 'review', onKept: kept });
     expect(kept).toHaveBeenCalledTimes(1);
-    expect(dropped.frames, 'the anchor opens now, in the live layout').toHaveLength(2);
+    expect(dropped.frames, 'the anchor opens now').toHaveLength(2);
+    // Review 5017 B2 (wave 126): the layout the new frame is mounted in is read, not only promised by the title.
+    expect(dropped.m.layout, 'the live layout stays the one the frame carries').toBe('review');
+    expect(dropped.texts()[1], 'the new frame is mounted with the live layout\'s texts').toBe('e:review');
     expect(dropped.frames[0]!.goto, 'the frame that went is sent nothing').not.toHaveBeenCalled();
     expect(dropped.hashes()[1]).toBe('goal-two');
     expect(dropped.frames[1]!.goto, 'nothing before its ready').not.toHaveBeenCalled();
@@ -232,6 +250,8 @@ describe('the bridge\'s arrival: where a frame opens and what it flashes (the re
     failed.fail('default');
     await vi.waitFor(() => { expect(failed.frames).toHaveLength(2); });
     expect(warn).toHaveBeenCalledTimes(1);
+    expect(failed.m.layout, 'texts that did not load leave the live layout as it was').toBe('review');
+    expect(failed.texts()[1], 'the new frame is mounted with the live layout\'s texts').toBe('e:review');
     expect(failed.frames[0]!.goto).not.toHaveBeenCalled();
     expect(failed.hashes()[1]).toBe('goal-one');
     expect(failed.frames[1]!.goto).not.toHaveBeenCalled();

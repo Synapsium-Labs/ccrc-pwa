@@ -15453,7 +15453,7 @@ cmd_ws_audit() {   # ccd ws-audit --session <id> — read-only about the WORKSPA
   # against a default the remote had deleted (measured, git 2.43).
   # `--reclaim` is the one exception to that: see "WS-AUDIT --RECLAIM" in the RECLAIM region.
   local mode=reap defer=0 _WS_STALE_WORD="" _WS_STALE_DIGEST=""
-  case "${1-}" in --orphans) shift; _ws_orphan_census "$@"; return ;; --orphan-hex) shift; _ws_orphan_audit "$@"; return ;; esac   # DR-16 (D-6628): the orphan census and ladder, read-only
+  case "${1-}" in --orphans) shift; _ws_orphan_census "$@"; return ;; --orphan-hex) shift; _ws_orphan_audit "$@"; return ;; --retired-uuids) shift; _ws_retired_uuids "$@"; return ;; esac   # DR-16 (D-6628): the orphan census and ladder; temp-root cleanup §4.4: the retired uuids, ccd/lib/disk-retention.sh. All read-only
   [[ ( $# -ge 2 && $# -le 8 ) && $1 == --session ]] \
     || { _ws_loose_route "$@"; _WS_LR=$?; (( _WS_LR == 99 )) || return "$_WS_LR"; die "usage: ccd ws-audit --session <id> [--reclaim [--defer-expired] | --expire | --collect]"; }   # the loose arm's two forms ride this line
   if (( $# >= 3 )); then [[ $3 != --expire || ( $# -ne 3 && ( $# -ne 5 || $4 != --child-of ) ) ]] || { local EXPIRE_CHILDOF=''; (( $# == 3 )) || { _child_runid_valid "$5" || die "bad run id"; EXPIRE_CHILDOF=$5; }; _ws_expire_audit "$2"; return; }; [[ $3 != --collect || $# -ne 3 ]] || { _ws_collect_audit "$2"; return; }   # "WS-AUDIT --EXPIRE" and "WS-AUDIT --COLLECT", in their regions
@@ -35537,7 +35537,9 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   # same proof is asked at every seam that reaches this helper: the audit's
   # evaluation, the verb's locked recomputation, and `_ws_reclaim_owned` on the
   # fresh and the resumed tail. Liveness is no input here: a modelled pane, up
-  # or gone or unaskable, never makes a projection evidence. The CHILD's own
+  # or gone or unaskable, never makes a projection evidence. (Rule (d) below
+  # asks tmux, and only to release a lost ENTRY of a row whose spelling resolved
+  # `complete`.) The CHILD's own
   # `mine` is not held to it: its vanished worktree is R19's arm, decided by
   # the eval's vanished fork (`_ws_reclaim_absent`), which the eval asks right
   # AFTER this helper (review 214, F8), and a row literally at or below it
@@ -35569,7 +35571,8 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   # lines, reset on every call), and, for a row either arm places whose entry
   # field is valid, the identity of the directory it entered is kept in
   # _WS_RECORDED_IDS (`id<TAB>identity` lines, reset beside it; path-identity
-  # spec §4.5, step 4); the ladder after its nested scan, and
+  # spec §4.5, step 4), as is that of a standing row rule (d) places because
+  # its pane is gone; the ladder after its nested scan, and
   # `_ws_reclaim_owned`, ask `_ws_reclaim_moved_check` of both.
   #
   # NOR AT, INSIDE OR THROUGH A LEAF THE TAIL REMOVES WITH IT (spec §5.5,
@@ -35623,7 +35626,10 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   #       move: a recorded device this host does not mount, or a field another
   #       host recorded (#4394), with the recorded
   #       path standing where the row's workdir resolves now, places the row by
-  #       that path (the release's own comment says what it needs).
+  #       that path (the release's own comment says what it needs); and save a
+  #       row whose pane tmux measures gone (`_session_probe`, asked once per such
+  #       row per call), placed by its current spelling, its recorded identity
+  #       kept for `_ws_reclaim_moved_check`. A tmux that does not answer holds.
   # A BIRTH TIME THE WALK COULD NOT READ IS NEVER "NONE KEPT". `-` (a file
   # system that keeps none) compares device and inode alone (`_ws_ident_eq`);
   # a birth time that could not be read leaves rule (a) or (d) unasked, and
@@ -36023,6 +36029,16 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
                 done
               fi
             fi
+            # OR ITS PANE IS GONE: the field records where a PANE entered, and only that pane's process sat there. tmux
+            # measuring its session gone (`_session_probe`'s one death word) means that process is no more; a start
+            # writes `pending` and then enters the current `.workdir`, which every arm above has placed; and a process
+            # that outlived the pane is the tail's working-directory probe's (`_ws_cwd_users`), asked before every
+            # forced removal. `live` and `unknown` still hold. Liveness never makes a PROJECTION evidence (above): this
+            # releases only a lost entry, never a spelling the row cannot be placed by. Unlike a box move, which proves
+            # the entered directory is nowhere here, a gone pane proves only that its process left, so the identity
+            # joins _WS_RECORDED_IDS, as a gone row's does: a checkout in the child that IS that directory still holds.
+            if (( efstand == 0 )); then _session_probe "${efo[eff]}"; [[ "$PROBE_VERDICT" != gone ]] || efstand=4; fi
+            (( efstand != 4 )) || _WS_RECORDED_IDS+="${efo[eff]}"$'\t'"$efr1"$'\n'
             (( efstand != 0 )) || { unrec+="${unrec:+, }${efo[eff]}"; _ws_held_by_put entry-moved "${efo[eff]}"; }
           fi
         fi
@@ -36056,7 +36072,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   [[ -z "$unfield" ]] \
     || { _ccd_names; _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unfield have an entry-identity field that is not a regular file or cannot be read, so ccd cannot place them against this child — remove what stands at that field, then stop and start that session ($CN_CCD stop <id>, then $CN_CCD start <id>)"; }
   [[ -z "$unrec" ]] \
-    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unrec entered a directory other than the one their workdir names now, and where they entered can no longer be placed, so ccd cannot place them against this child — stop each session and start it again, or purge the row once its session has ended"
+    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unrec entered a directory other than the one their workdir names now, and where they entered can no longer be placed, so ccd cannot place them against this child while their pane runs or tmux cannot say it is gone — stop each session (a stopped one no longer holds), or start it again"
   [[ -z "$_WS_SHARED_WHY" ]] || return 2
   _WS_HELD_BY_RC=0; return 0
 }
@@ -36360,7 +36376,7 @@ _ws_reclaim_moved_check() {   # nested -> rc 0 when no checkout in nested (resol
       pg="$_WS_RESOLVED"
       while IFS=$'\t' read -r o g; do
         [[ -n "$o" && "$pg" == "$g" ]] || continue
-        _WS_MOVED_WHY="the checkout at $p uses the git directory git records for registry row $o, whose workdir is gone — that row's tree was moved inside this child, so ccd cannot prove the tree is this child's own"
+        _WS_MOVED_WHY="the checkout at $p uses the git directory git records for registry row $o, whose workdir is gone or whose pane is gone — that row's tree was moved inside this child, so ccd cannot prove the tree is this child's own"
         return 1
       done <<< "$_WS_RECORDED_GDIRS"
     fi
@@ -36372,7 +36388,7 @@ _ws_reclaim_moved_check() {   # nested -> rc 0 when no checkout in nested (resol
       _ws_ident_eq "$r" "$_WS_IDENT"; erc=$?
       case "$erc" in
         1) : ;;   # another directory: no match
-        0) _WS_MOVED_WHY="the checkout at $p is the directory registry row $o entered, whose workdir is gone — that row's tree was moved inside this child, so ccd cannot prove the tree is this child's own"
+        0) _WS_MOVED_WHY="the checkout at $p is the directory registry row $o entered, whose workdir is gone or whose pane is gone — that row's tree was moved inside this child, so ccd cannot prove the tree is this child's own"
            return 1 ;;
         *) [[ -n "$uwhy" ]] || uwhy="the identity registry row $o recorded for the directory it entered could not be compared with the checkout at $p (the identity rule answered $erc), so whether that checkout is the row's moved tree was never asked" ;;
       esac
@@ -40481,10 +40497,11 @@ _ws_leaf_uid() {   # path -> the uid that owns the path ITSELF (`ls -dn`: numeri
   printf '%s' "$u"
 }
 # ── does a leaf hold a checkout git records ELSEWHERE (child reclamation wave 6, spec §5.5, §5.6) ──
-WS_LEAF_CHECKOUTS_CAP=1024   # the most `.git` entries one leaf's scan examines (a directory is not one: it needs no examination); more is
-#                                unmeasured. Measured (D-6860): ~20 ms an entry on the worst path (an outside admin directory with its
-#                                back-link), so 1024 is ~21 s; the examination is bounded by REAP_SCAN_SECONDS as well, so a slower box
-#                                stops unmeasured rather than overrunning it
+WS_LEAF_CHECKOUTS_CAP=16384  # the most `.git` entries one leaf's scan examines (a directory is not one: it needs no examination); more is
+#                                unmeasured. Raised from 1024 (temp-root cleanup spec 2026-12-02 §4.1, class H): a fixture-heavy temp root
+#                                held more. Measured (D-6860): ~20 ms an entry on the worst path (an outside admin directory with its
+#                                back-link); the examination is bounded by REAP_SCAN_SECONDS as well, and that time bound, not this cap,
+#                                is what stops a slow one (unmeasured rather than overrunning); the cap bounds the list a scan holds
 _WS_CHECKOUTS_CAPPED=''     # '1' when `_ws_leaf_checkouts` answered 2 because of that cap (a fixed fact of the leaf), else ''
 _WS_SMALL=''; _WS_SMALL_NUL=''
 _ws_leaf_read_small() {   # file -> 0 with _WS_SMALL = its bytes, each NUL read as a newline, and _WS_SMALL_NUL
@@ -40722,8 +40739,14 @@ _ws_leaf_checkouts() {   # leaf [alias accepted] -> 0 when no checkout in it is 
   # absolutely inside the pre-move leaf is read at the leaf's new place while
   # nothing stands at that spelling. Every other caller passes neither, and
   # nothing it is answered changes.
+  # THE OPAQUE READ (the collector's alone, temp-root cleanup spec §4.1): with
+  # `_WS_WALK_OPAQUE` set, a directory this uid owns and cannot SEARCH is
+  # pruned, unread and unchanged, so nothing under it is examined (one it can
+  # search but not list is not: a name under it stays reachable, D-9539). The
+  # removal helper unlocks such directories and asks again with full sight
+  # before anything is removed (its UNLOCK says why that is safe).
   local lp outf errf err rc f why='' n=0 deadline alias="${2-}" accepted="${3-}"
-  local -a gits=()
+  local -a gits=() opq=()
   _WS_CHECKOUTS_WHY=''; _WS_CHECKOUTS_ACCEPTED=''; _WS_CHECKOUTS_CAPPED=''; _WS_CHECKOUTS_NEWCLASS=()
   if [[ -n "$alias" ]]; then
     [[ "$alias" == /* && "$alias" != *$'\n'* ]] \
@@ -40736,7 +40759,8 @@ _ws_leaf_checkouts() {   # leaf [alias accepted] -> 0 when no checkout in it is 
   lp="$_WS_PHYS"
   outf=$(_plat_mktemp) || { _WS_CHECKOUTS_WHY="could not make a scratch file to walk $lp for checkouts"; return 2; }
   errf=$(_plat_mktemp) || { rm -f "$outf"; _WS_CHECKOUTS_WHY="could not make a scratch file to walk $lp for checkouts"; return 2; }
-  _plat_timeout "$REAP_SCAN_SECONDS" find -P "$lp" -xdev -mindepth 1 -name .git -print0 >"$outf" 2>"$errf"; rc=$?
+  [[ -z "${_WS_WALK_OPAQUE-}" ]] || opq=(-type d -user "$(id -u)" ! -perm -u=x -prune -o)
+  _plat_timeout "$REAP_SCAN_SECONDS" find -P "$lp" -xdev -mindepth 1 ${opq[@]+"${opq[@]}"} -name .git -print0 >"$outf" 2>"$errf"; rc=$?
   err=$(cat "$errf" 2>/dev/null); rm -f "$errf"
   if (( rc == 124 )); then
     rm -f "$outf"
@@ -40939,10 +40963,11 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
   #   DIRECTORY leaf is asked `_ws_leaf_checkouts` after the identity checks
   #   above (owner, dev:ino, mount, physical path) — and so after the
   #   owner-bits pass, which must run before the leaf is entered for its
-  #   physical path. That pass is the ONE write before the question: it sets
-  #   the owner bits of the leaf ITSELF, never of anything under it, so a
-  #   foreign tree moved in AS the leaf has its root's owner bits set (555
-  #   reads 755 afterwards) even when it is then refused. The question comes
+  #   physical path. That pass and the UNLOCK below are the only writes before
+  #   the question, both owner bits of this uid's own directories: a foreign
+  #   tree moved in AS the leaf has its root's owner bits set (555 reads 755
+  #   afterwards), and its unreadable directories read and search, even when
+  #   it is then refused. The question comes
   #   before the permission pass and the `rm`, which reach the whole tree:
   #   1 refused, 2 unmeasured, `_WS_LEAF_WHY` naming the checkout, and
   #   NOTHING more is touched. A caller keeps and records such a
@@ -40955,6 +40980,26 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
   #   (iii) a clone, a submodule of one, or a worktree of one inside the leaf
   #   is the leaf's own, and goes with it; (iv) a bind-mount alias spelling of
   #   the leaf is not compared.
+  # - THE UNLOCK (temp-root cleanup spec 2026-12-02 §4.1, unreadable folders):
+  #   after the identity checks and before the checkout question, every
+  #   directory under the leaf that this uid owns and cannot read or search
+  #   gets `u+rx`, and nothing else (no file, no write bit, no other owner's
+  #   directory: that one stays unreadable, so the question stays unmeasured,
+  #   as before). Pre-order, one `chmod` per directory (`\;`, as
+  #   `_ws_reclaim_normalise` says), so a nested one is unlocked before it is
+  #   entered; find's rc 1 (what it still could not read) is the question's to
+  #   measure, and a pass that timed out is unmeasured. SAFE WHERE IT RUNS: every
+  #   caller has proven the leaf no live session's before calling (the tail
+  #   after its kill and its users probe; the collector after its move into a
+  #   slot and its re-prove, under the lock), and owner bits lose no content. The
+  #   collector's audit changed no mode: it read the ones it cannot SEARCH as
+  #   opaque (`_WS_WALK_OPAQUE`; one it can search but not list stayed
+  #   unmeasured there). Nothing under an unsearchable one is reachable by a
+  #   path, so a writer there holds a cwd or an fd, which the holder probe
+  #   answers for; its token binds their own ctimes and the entry count (a
+  #   chmod or an entry made or removed in one is another token). So this
+  #   chmod, which stamps ctime, runs after every token compare, and what the
+  #   opaque read could not see is asked here.
   # - THE COLLECTOR'S ALIAS (spec §5.10): `alias` and `accepted`, passed by the
   #   collector alone, with the witness's dev:ino, for a leaf in a quarantine
   #   slot (`<slot>/leaf`), and handed to the checkout question unchanged
@@ -41005,6 +41050,8 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
       || { _WS_LEAF_WHY="$leaf cannot be entered, so where it resolves was never asked"; return 2; }
     [[ "$lreal" == "$leaf" ]] \
       || { _WS_LEAF_WHY="$leaf resolves to $lreal — ccd never removes a tree it would reach through another path"; return 1; }
+    _plat_timeout "$REAP_SCAN_SECONDS" find -P "$leaf" -xdev -type d -user "$me" ! -perm -u=rx -exec chmod u+rx {} \; 2>/dev/null; rc=$?
+    (( rc <= 1 )) || { _WS_LEAF_WHY="the directories under $leaf could not be unlocked (find exit $rc), so nothing under it was removed"; return 2; }
     if [[ -n "$alias" ]]; then _ws_leaf_checkouts "$leaf" "$alias" "$accepted"; rc=$?
     else _ws_leaf_checkouts "$leaf"; rc=$?; fi
     (( rc == 0 )) || { _WS_LEAF_WHY="$_WS_CHECKOUTS_WHY — nothing under $leaf was removed"; (( rc == 1 )) && return 1; return 2; }
@@ -43630,7 +43677,12 @@ _ws_collect_idle() {   # leaf -> 0 with _WS_IDLE_NEWEST_NS = the newest CTIME un
   # leaf spelt ending in `/`, `/.` or `/..` — which names what a link before it
   # points at — is refused unwalked. It never crosses a file system. No pass
   # before it makes anything readable, so an unreadable entry is unmeasured,
-  # said in its own word, and never normalised here. It writes nothing inside
+  # said in its own word, and never normalised here; with `_WS_WALK_OPAQUE` set
+  # (the collector's eval), a directory this uid owns and cannot SEARCH is
+  # opaque instead: its own entry and ctime count, nothing under it is walked
+  # (`_ws_leaf_remove`'s UNLOCK says why that is safe). One it can search but
+  # not list stays unreadable: a write by name under it stamps no ctime the
+  # walk could see (D-9539). It writes nothing inside
   # the leaf UNLESS `$TMPDIR` is at or under it: its one write is the stderr
   # scratch file `_plat_mktemp` makes in `$TMPDIR` before `find` starts, so the
   # walk then counts that file with a ctime of now and the leaf reads busy —
@@ -43638,6 +43690,7 @@ _ws_collect_idle() {   # leaf -> 0 with _WS_IDLE_NEWEST_NS = the newest CTIME un
   # `WS_COLLECT_IDLE_SCAN_S` and `WS_COLLECT_IDLE_CAP`. The newest value is
   # kept as two exact integers, seconds then nanoseconds, never one float.
   local LC_ALL=C leaf="${1-}" errf res tail err frc arc
+  local -a opq=()
   _WS_IDLE_NEWEST_NS=''; _WS_IDLE_COUNT=''; _WS_IDLE_WHY=''; _WS_IDLE_DETAIL=''; _WS_IDLE_LEAF=''
   if [[ "$CCD_OS" == darwin ]]; then
     _WS_IDLE_WHY=walk-failed; _WS_IDLE_DETAIL="the idle walk is GNU find's, and this box is Darwin"; return 2
@@ -43648,7 +43701,8 @@ _ws_collect_idle() {   # leaf -> 0 with _WS_IDLE_NEWEST_NS = the newest CTIME un
   [[ -d "$leaf" && ! -L "$leaf" ]] \
     || { _WS_IDLE_WHY=walk-failed; _WS_IDLE_DETAIL="$leaf is not a real directory, so it was not walked"; return 2; }
   errf=$(_plat_mktemp) || { _WS_IDLE_WHY=walk-failed; _WS_IDLE_DETAIL="could not make a scratch file to walk $leaf"; return 2; }
-  res=$(LC_ALL=C _plat_timeout "$WS_COLLECT_IDLE_SCAN_S" find -P "$leaf" -xdev -printf '%C@\n' 2>"$errf" \
+  [[ -z "${_WS_WALK_OPAQUE-}" ]] || opq=(-type d -user "$(id -u)" ! -perm -u=x -prune -printf '%C@\n' -o)
+  res=$(LC_ALL=C _plat_timeout "$WS_COLLECT_IDLE_SCAN_S" find -P "$leaf" -xdev ${opq[@]+"${opq[@]}"} -printf '%C@\n' 2>"$errf" \
         | LC_ALL=C awk -v cap="$WS_COLLECT_IDLE_CAP" '
             { if (++n > cap) { over = 1; exit }
               if ($0 !~ /^[0-9]+[.][0-9]+$/) { bad = 1; exit }
@@ -43692,9 +43746,14 @@ _ws_collect_floor_s() {   # -> rc 0 and the idle floor on stdout, whole seconds:
   #                          (`172800s`, `48h`, `172800 `): a raise asked for unreadably is unmeasured, never folded to
   #                          24 h. The knob only RAISES the floor. This is the floor's ONE definition (ruling G4): the
   #                          only test-only seam that lowers it is a sourced harness redefining this function
-  #                          (`_ws_collect_floor_s() { echo 0; };`), never the knob
+  #                          (`_ws_collect_floor_s() { echo 0; };`), never the knob. UNDER THE BOX'S OWN PRESSURE
+  #                          (`_disk_pressure` of ~/.cc-tmp, critical at 92%) the base is 21600 (6 h, temp-root cleanup
+  #                          spec 2026-12-02 §4.2, the operator's ruling), the way `_ws_loose_floor`'s halves; the knob
+  #                          still only raises it. The token never binds the floor: the verb's evaluation, in its lock,
+  #                          reads the floor in force at the act. Both numbers twin L0's `ws-collect-witnessed-floor`
   local b=86400 o="${WS_COLLECT_IDLE_FLOOR_S-}"
   _WS_FLOOR_WHY=''
+  if _disk_pressure "$HOME/.cc-tmp"; then b=21600; fi
   if [[ -n "$o" ]]; then
     [[ "$o" =~ ^[0-9]+$ ]] \
       || { _WS_FLOOR_WHY="WS_COLLECT_IDLE_FLOOR_S is set and is not a whole number of seconds, so the raised floor it asks for was never read"; return 2; }
@@ -44242,7 +44301,7 @@ _ws_collect_eval() {   # id -> the FRESH rungs: REAP_VERDICT `collectable` (REAP
   owner="00$mode"; owner="${owner: -3:1}"
   (( (owner & 2) != 0 )) \
     || { _ws_collect_unmeasured mode "$leaf is mode $mode: without owner write it cannot be renamed into the quarantine, so it is not licensed to move — the collector never changes a leaf's mode, and it stays listed as it is"; return 1; }
-  _ws_collect_idle "$leaf"; rc=$?
+  _WS_WALK_OPAQUE=1 _ws_collect_idle "$leaf"; rc=$?
   if (( rc != 0 )) || [[ ! "${_WS_IDLE_NEWEST_NS-}" =~ ^[0-9]{1,19}$ || ! "${_WS_IDLE_COUNT-}" =~ ^[0-9]{1,9}$ ]]; then
     if (( rc != 0 )); then case "${_WS_IDLE_WHY-}" in timeout|unreadable|cap) why="$_WS_IDLE_WHY" ;; esac; fi
     _ws_collect_unmeasured "idle:$why" "the walk of $leaf for its newest change did not finish ($why), so how long it has been idle is unknown"
@@ -44259,7 +44318,7 @@ _ws_collect_eval() {   # id -> the FRESH rungs: REAP_VERDICT `collectable` (REAP
   _ws_path_users "$leaf"; rc=$?
   (( rc != 2 )) || { _ws_collect_unmeasured in-use "${_WS_PATH_USERS_WHY-}"; return 1; }
   (( rc != 1 )) || { _ws_refuse in-use "a process of this uid still uses $leaf (pid ${_WS_PATH_USERS_PIDS-}: ${_WS_PATH_USERS_WHY-})"; return 1; }
-  _ws_leaf_checkouts "$leaf"; rc=$?
+  _WS_WALK_OPAQUE=1 _ws_leaf_checkouts "$leaf"; rc=$?   # opaque, as the idle walk: the removal asks again unlocked
   (( rc != 2 )) || { [[ -z "${_WS_CHECKOUTS_CAPPED-}" ]] || { _ws_collect_unmeasured checkouts-cap "${_WS_CHECKOUTS_WHY-}"; return 1; }; _ws_collect_unmeasured checkouts "${_WS_CHECKOUTS_WHY-}"; return 1; }
   (( rc != 1 )) || { _ws_refuse containment-unproven "${_WS_CHECKOUTS_WHY-}"; return 1; }
   # Temp-root cleanup spec 2026-12-02 §7: the document names a leaf the relaxed checkout rule (classes D and E) released,
@@ -45233,8 +45292,8 @@ _ws_collect_fresh() {   # id q orig lctx surface actor reason — steps 2 to 4 o
   # 3a — THE CHECKOUT QUESTION, of the ORIGINAL path, before anything moves.
   # Anything but 0 stops here; on 0 the accepted pairs it leaves (each outside
   # admin directory a back-link let pass) ride the record into step 6's alias,
-  # which accepts no other.
-  _ws_leaf_checkouts "$orig"; rc=$?
+  # which accepts no other. Opaque, as the evaluation's (`_ws_leaf_checkouts`).
+  _WS_WALK_OPAQUE=1 _ws_leaf_checkouts "$orig"; rc=$?
   case "$rc" in
     0) : ;;
     1) _ws_collect_refused "$id" "" containment-unproven "nothing was moved: ${_WS_CHECKOUTS_WHY-}" "$surface" "$actor" "$reason"

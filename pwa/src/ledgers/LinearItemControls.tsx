@@ -19,7 +19,7 @@ type Body = { act: LinearItemAct; note?: string; owner?: string };
 
 export function LinearItemControls({ item, handWords, enabled = true, onActed, migrationState = null }: {
   item: ItemView; handWords: string; enabled?: boolean; onActed?: (() => void) | undefined;
-  /** The report's migration state as read (`null`: not read, or the read failed); a settled report draws Put back only at `applied`. */
+  /** The report's migration state as read (`null`: not read, or the read failed); a settled report draws Put back while it reads `applied` or `failed` (D-9492, D-9518). */
   migrationState?: MigrationState | null;
 }): ReactNode {
   const action: LinearItemAction | null = isLinearItemAction(item.action ?? null) ? item.action as LinearItemAction : null;
@@ -39,7 +39,7 @@ export function LinearItemControls({ item, handWords, enabled = true, onActed, m
     return () => { on = false; };
   }, [action?.verb]);
   // Open items draw their controls; a settled report (Done by the lane) keeps Put back alone, and only while its migration
-  // is applied (D-9223, D-9492, P13): `linearOf` is the one decider.
+  // reads `applied` or `failed` (D-9223, D-9492, D-9518, P13): `linearOf` is the one decider.
   const settledReport = item.state === 'done' && action?.verb === 'linear-report';
   if (action === null || linearOf(item, 'item', migrationState) === null) return null;
 

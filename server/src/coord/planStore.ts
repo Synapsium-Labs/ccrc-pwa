@@ -1259,12 +1259,22 @@ export function boundLinearIdsOf(db: DatabaseSync, workspaceId: string): string[
   return (db.prepare("SELECT DISTINCT linearId FROM linear_bindings WHERE workspaceId = ? AND linearId IS NOT NULL AND state <> 'retired' ORDER BY linearId").all(workspaceId) as Raw[])
     .map((r) => r.linearId as string);
 }
-/** D-9537: the Linear ids of the finished issues a migration of this workspace closed with their state left (`stateLeft` on an
- *  applied move row not put back): mapped work that stays open, so neither inbound nor mappable again. */
-export function finishedLeftIdsOf(db: DatabaseSync, workspaceId: string): string[] {
-  return (db.prepare(`SELECT DISTINCT mv.linearId FROM linear_migration_moves mv JOIN linear_migrations m ON m.id = mv.migrationId
+/** The move rows of finished issues a migration of this workspace closed with their state left (`stateLeft`), applied, not put
+ *  back and not yet read closed (`stateSettledAt`). */
+const FINISHED_LEFT_SQL = `FROM linear_migration_moves mv JOIN linear_migrations m ON m.id = mv.migrationId
     WHERE m.workspaceId = ? AND mv.linearId IS NOT NULL AND mv.appliedAt IS NOT NULL AND mv.revertedAt IS NULL
-      AND json_extract(mv.after, '$.stateLeft') = 1 ORDER BY mv.linearId`).all(workspaceId) as Raw[]).map((r) => r.linearId as string);
+      AND json_extract(mv.after, '$.stateLeft') = 1 AND json_extract(mv.after, '$.stateSettledAt') IS NULL`;
+/** D-9537: the Linear ids of those rows: mapped work the project's automation has not closed yet, so neither inbound nor mappable
+ *  again. Once a pass reads one closed (`settleFinishedLeft`) it leaves the list, so a later reopen is inbound, as under `close`. */
+export function finishedLeftIdsOf(db: DatabaseSync, workspaceId: string): string[] {
+  return (db.prepare(`SELECT DISTINCT mv.linearId ${FINISHED_LEFT_SQL} ORDER BY mv.linearId`).all(workspaceId) as Raw[]).map((r) => r.linearId as string);
+}
+/** D-9537: stamp `stateSettledAt` on the workspace's held rows of these issues, which a pass read completed or canceled. The one
+ *  writer of that key; `after`'s other keys are kept. */
+export function settleFinishedLeft(db: DatabaseSync, workspaceId: string, linearIds: readonly string[], at: number): void {
+  const st = db.prepare(`UPDATE linear_migration_moves SET after = json_set(after, '$.stateSettledAt', ?)
+    WHERE id IN (SELECT mv.id ${FINISHED_LEFT_SQL} AND mv.linearId = ?)`);
+  for (const id of linearIds) st.run(at, workspaceId, id);
 }
 /** The projects that have an Upkeep epic, in order: the sweeps that walk every programme walk these keys too. */
 export function upkeepProjectsOf(db: DatabaseSync): string[] {
@@ -1725,7 +1735,7 @@ const PORT_FUNCTIONS = {
   setDriftSince, setDriftItem, upsertInbound, inboundOf, setInboundState, retireInboundInTx, retireInbound, inboundByState, inboundWaiting, streaksOf, setStreak,
   settledProbes, addSettledProbe, clearSettledProbes, bindingByLinearId, bindingsInWorkspace, dueKeyOfBinding, managedSince,
   upkeepEpicOf, upkeepPlanOf, ensureUpkeepEpicInTx, inboundTicketInTx, adoptIssueBindingInTx, moveTicketToProgrammeInTx, inboundByIdentifier, handedInboundByIdentifier,
-  upkeepTicketByIdentifier, setInboundNote, inboundNoteOf, clearInboundNote, placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, boundLinearIdsOf, finishedLeftIdsOf, upkeepProjectsOf, inTransaction,
+  upkeepTicketByIdentifier, setInboundNote, inboundNoteOf, clearInboundNote, placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, boundLinearIdsOf, finishedLeftIdsOf, settleFinishedLeft, upkeepProjectsOf, inTransaction,
   migrationById, migrationsOf, insertMigration, setMigration, insertMove, movesOf, setMove, adoptIssueAsTicketInTx, declareMapStructure,
   rolloutSetting, setRolloutChoice, adoptRolloutPilot, recordRolloutSummaryInTx, recordRolloutCompleteInTx, teamSharesOf, writeTeamShare,
   setPlanRequired, dropPutBack, migratingLocals, setAsideAdopted, setAsideAdoptedInTx,

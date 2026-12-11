@@ -9423,6 +9423,10 @@ export interface LifecycleMeas {
   /** A rescue's organization near miss (#2909): the lowest score of a `same` candidate that lost to a lower-scored
    *  `other` landing, as digits. Null: none, a move that was not a rescue, an older ccd, or another act. */
   readonly orgnear: string | null;
+  /** A `reclaim` or `expire` row's temp root (temp-root cleanup spec 2026-12-02 §5.1): the `<inc>` of the root
+   *  `~/.cc-tmp/<id>+<inc>` the tail acted on, as `$REG/<id>.tmpinc` named it; `-` when the field named no root. Null: the
+   *  flat `~/.cc-tmp/<id>` of a row made before incarnations, an older ccd, or another act. `childTmpRootName` reads it. */
+  readonly tmpInc: string | null;
 }
 
 /** Derived from the interface, never restated beside it — `LIFECYCLE_ACT_MAP`'s
@@ -9445,13 +9449,7 @@ const LIFECYCLE_MEAS_KEY_MAP: Record<keyof LifecycleMeas, true> = {
   from: true, dropped: true, registered: true, state: true, bytes: true,
   resumed: true, tombstone: true, home: true, pool: true, reason: true,
   unremoved: true, childOf: true, wip: true, residueBytes: true, tmpRootKept: true, clipsKept: true, leaf: true,
-  childRun: true,
-  startpoint: true,
-  witness: true,
-  heldBy: true,
-  staleLock: true,
-  org: true,
-  orgnear: true,
+  childRun: true, startpoint: true, witness: true, heldBy: true, staleLock: true, org: true, orgnear: true, tmpInc: true,
 };
 /** The one list `server/test/ccd-lifecycle-contain.test.ts` checks ccd's
  *  emitted keys against — imported, not re-typed, so the two sides cannot

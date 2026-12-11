@@ -23,7 +23,7 @@ import {
 import {
   ADOPTED_FINGERPRINT, adoptIssueBindingInTx, bindingsOf, ensureUpkeepEpicInTx, inboundByIdentifier, inboundTicketInTx, moveTicketToProgrammeInTx,
   placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, upkeepEpicOf, upkeepPlanOf, upkeepTicketByIdentifier,
-  boundLinearIdsOf, upkeepProjectsOf, ticketOfRun, dropPutBack, retireBindingInTx, MIGRATION_PLAN_BY,
+  boundLinearIdsOf, upkeepProjectsOf, ticketOfRun, dropPutBack, retireBindingInTx, MIGRATION_PLAN_BY, finishedLeftIdsOf, settleFinishedLeft,
 } from '../src/coord/planStore.js';
 import { LINEAR_SYNC_PROGRAMME, PLAN_BOUNDS, UPKEEP_EPIC_KEY, UPKEEP_EPIC_TITLE } from '../../shared/plan.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -784,6 +784,27 @@ describe('the Upkeep epic (D-8183)', () => {
     const mine = planOf(db, 'prog-a').epics[0]!.tickets.find((x) => x.key === 'inbound-aaa-13')!;
     expect(mine).toMatchObject({ source: 'inbound', title: 'Second', body: '', kind: 'task', project: 'project-a' });
     expect(bindingsOf(db, 'prog-a').find((b) => b.localKind === 'ticket' && b.localId === mine.id)).toMatchObject({ linearId: 'L13', fingerprint: ADOPTED_FINGERPRINT, identifier: 'AAA-13' });
+  });
+  it("D-9537: finishedLeftIdsOf answers only applied, unreverted, unsettled stateLeft rows of the workspace; settleFinishedLeft lifts one", () => {
+    const mig = db.prepare('INSERT INTO linear_migrations (workspaceId, teamKey, state, createdAt, updatedAt) VALUES (?, ?, ?, 1, 1)');
+    const a = Number(mig.run('ws-a', 'AAA', 'applied').lastInsertRowid);
+    const b = Number(mig.run('ws-b', 'BBB', 'applied').lastInsertRowid);
+    const mv = db.prepare("INSERT INTO linear_migration_moves (migrationId, subject, kind, linearId, after, appliedAt, revertedAt) VALUES (?, ?, 'issue', ?, ?, ?, ?)");
+    const left = JSON.stringify({ close: 'finished', stateLeft: true });
+    mv.run(a, 's-left', 'lin-left', left, 5, null);
+    mv.run(a, 's-left-2', 'lin-left-2', left, 5, null);
+    mv.run(a, 's-close', 'lin-close', JSON.stringify({ close: 'finished' }), 5, null);   // the default word: state sent, never held
+    mv.run(a, 's-reverted', 'lin-reverted', left, 5, 9);
+    mv.run(a, 's-unapplied', 'lin-unapplied', left, null, null);
+    mv.run(b, 's-other', 'lin-other', left, 5, null);                                     // another workspace's
+    expect(finishedLeftIdsOf(db, 'ws-a')).toEqual(['lin-left', 'lin-left-2']);
+    expect(finishedLeftIdsOf(db, 'ws-b')).toEqual(['lin-other']);
+    settleFinishedLeft(db, 'ws-b', ['lin-left'], 20);                                    // another workspace's settle lifts nothing here
+    expect(finishedLeftIdsOf(db, 'ws-a')).toEqual(['lin-left', 'lin-left-2']);
+    settleFinishedLeft(db, 'ws-a', ['lin-left'], 20);
+    expect(finishedLeftIdsOf(db, 'ws-a')).toEqual(['lin-left-2']);
+    expect(JSON.parse((db.prepare("SELECT after FROM linear_migration_moves WHERE subject = 's-left'").get() as { after: string }).after))
+      .toEqual({ close: 'finished', stateLeft: true, stateSettledAt: 20 });
   });
   it('boundLinearIdsOf lists the workspace\'s bound Linear ids, and upkeepProjectsOf the projects with an Upkeep epic', () => {
     declare('prog-a');

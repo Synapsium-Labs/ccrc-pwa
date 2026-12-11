@@ -97,7 +97,11 @@ export function ProgrammeListView(p: ProgrammeListViewProps): ReactNode {
     const hrefs = groups.flatMap((g) => g.rows.flatMap((r) => (r.kind === 'link' ? [r.href] : [])));
     const target = programmeListFocus(host.entryState()[PROGRAMME_FOCUS_KEY], hrefs, surface);
     if (target.kind === 'heading') {
-      headingRef.current?.focus();
+      // In view as well as focused (wave 126, review 5010 A5): a phone's Back restores the window's scroll far down the list after
+      // the page is drawn, so the heading focus would sit out of sight. It is brought into view after that restore.
+      const h = headingRef.current;
+      h?.focus();
+      if (h !== null) requestAnimationFrame(() => { if (document.activeElement === h) h.scrollIntoView({ block: 'nearest' }); });
     } else if (target.kind === 'row') {
       const links = listRef.current?.querySelectorAll<HTMLAnchorElement>('a.docs-row') ?? [];
       for (const a of links) {
