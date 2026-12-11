@@ -118,11 +118,17 @@ answer is logged and counted `failed` (F4): the claim then stays unanswered, and
 answer, as it would any. Then, when `heldCallFeeds` (L1) says so, the try is fed to the machine as a ccd refusal is
 (`host-failed`, before the first half), keyed to the held try: the feed reads the generation again and steps only the same
 live try (`clearing`, its episode, its try), the after-call feed's own test. So a hold costs the try no more than a ccd
-refusal does: try 1 goes back, and try 2 on retries at once with the next try. Fed: an unreadable generation or claim, and a
-row that moved (a go-live restamp of the same body, F6, is retried this way). Never fed: a generation gone from the live
-rows (retired, ended), and a claim that is not this try's unanswered one. The act counts one per held call: `failed` when a
-read or a write failed on the way, else `skipped`. That is what the lane sees, and it differs from the pre-wave act only for
-a call that would otherwise have been made on a moved or unreadable row.
+refusal does: try 1 goes back, and try 2 on retries at once with the next try. Offered to the feed: a call held because the
+generation or the claim could not be read, or because the row moved (a go-live restamp of the same body, F6, is retried this
+way). The feed then decides on its own re-read, made a moment later in the same act (fix round 2, F2): a row that is still
+the same live try takes the event; a row now on another try, in another episode or out of `clearing` takes nothing (logged
+`the generation moved on`); and if the store is still unreadable at that second read, nothing is fed, the act logs `the
+generation could not be read` and counts `failed`, and the try, its claim answered `refused` so no pass owes it again, waits
+for the clearing deadline: back on try 1, degraded on try 2 and later (the half is taken). That is the same outcome a ccd
+refusal gets when the store goes away during its feed. Never offered: a generation gone from the live rows (retired, ended),
+and a claim that is not this try's unanswered one. The act counts one per held call: `failed` when a read or a write failed
+on the way (the pre-call read, the claim answer, the feed's re-read or its step), else `skipped`. That is what the lane
+sees, and it differs from the pre-wave act only for a call that would otherwise have been made on a moved or unreadable row.
 
 **What the claim turn does not re-read (F8).** The claim turn reads nothing again before it writes, so a generation a door
 ended while the act waited for the serialiser still gets its claim row and its checkpoint, written onto the ended row; the
@@ -168,10 +174,13 @@ timer.
 | control (F9): a designated Overlord's generation keeps the serialiser by its stored role | the split read off the stored row's role through the lane's `targetOf`, not an overridden target | (fix round 1) |
 | a coordinator / an overlord generation retired while the act waited for the serialiser is not renewed, and its claim records refused | the pre-call re-read against a door on the serialiser (retire's own writer, `endOverlordGeneration`); nothing fed to the ended row (F1); its checkpoint written onto the ended row (F8) | red, both: the call is made |
 | a coordinator generation moved by a task queued on its session between the claim's turn and the call's is not renewed | the re-read is in the call's own turn (F2: the task is queued after the claim's turn ends, just before the call's turn is queued) | red: the call is made (as first written, queued during the claim) |
-| a generation that cannot be read in the call's turn is not renewed, and the act counts it failed | unread is never "unchanged" | (added with the change) |
+| a generation that cannot be read in the call's turn is not renewed, and the act counts it failed | unread is never "unchanged"; and (fix round 2, F2) with the feed's re-read unreadable too, nothing is fed: the generation stays on try 1, no try is owed, and its deadline goes back | (added with the change) |
 | F1: a one-off unreadable store on try 2 holds the call and the try is retried at once, not degraded | ruling (a): the held try is fed as a ccd refusal; try 3 owed | (fix round 1) |
 | F1 and F6: a go-live restamp of the same body between the turns holds try 2, and the try is retried at once | an identity-only restamp costs no try | (fix round 1) |
 | F4: a held call whose claim answer cannot be written is counted failed and logged | the answer write's result is read | (fix round 1) |
+| F1 (round 2): a held try 2 whose generation moved to another try / to a new episode / to a state other than clearing between the turns is not fed (three cases) | the held feed's three keys, each alone: no step written, the generation as the task left it, `skipped`, and the log line `the generation moved on`. Another try is a real machine step (another try's failure); no writer moves only the episode or only the state today, so a direct update stands in for one | (fix round 2) |
+| F1 (round 2): a held try whose feed cannot write its step is counted failed and logged | the feed's `unwritten` arm in the held count | (fix round 2) |
+| F1 (round 2): a held `moved` try whose feed re-read cannot read the generation is counted failed, nothing fed | the feed's `unread` arm in the held count | (fix round 2) |
 | control: an unmoved generation is renewed, its claim answered started | the go path | green |
 | the call's rules (L1): one row per role, one per verdict, which held calls are fed, the held answer | `renewCallHoldsSerialiser`, `preCallVerdict`, `heldCallFeeds`, `heldCallAnswer` | (added with the change and in fix round 1) |
 
@@ -191,17 +200,23 @@ lane's hold does not change.
 ## 4. The mutants (T4)
 
 Each made by hand in the source, the new suite run against it, then put back (the suite green again after each). The first
-two rows were measured before fix round 1 added its cases:
+two rows were measured again in fix round 2, on its 33 cases (they read 2 and 4 when first measured, on the first round's
+cases):
 
 | Mutant | Where | Red |
 |---|---|---|
-| The call back under the serialiser (`call` always takes both) | `renewalWiring.ts#renewalActsOf` | 2: the runs door while a coordinator's call hangs; the coordinator's call off the serialiser |
-| The pre-call re-read dropped (its refusal never taken) | `renewalActs.ts#renew` | 4: both retired-generation cases, the task queued during the claim, the unreadable generation |
+| The call back under the serialiser (`call` always takes both) | `renewalWiring.ts#renewalActsOf` | 3: the runs door while a coordinator's call hangs; the coordinator's call off the serialiser; the claim and seal case, which also checks the call held the queue alone |
+| The pre-call re-read dropped (its refusal never taken) | `renewalActs.ts#renew` | 12: every held case (both retired-generation cases, the task queued between the turns, the unreadable generation, the unreadable store on try 2, the restamp, the F4 case, and fix round 2's five) |
 | The Overlord's call off the serialiser too (the ruling's mutant for the Overlord arm) | `renewalPreCall.ts#renewCallHoldsSerialiser` | 2 before fix round 1: the Overlord control, the per-role table; 3 after it, with the F9 control |
 | Fix round 1, F2: the verdict computed before `turns.call`, outside the call's turn | `renewalActs.ts#renew` | 3: the task queued between the turns, the restamp between the turns, the F4 case |
 | Fix round 1, F3: both turns' locks inverted, the queue taken before the serialiser | `renewalWiring.ts#renewalActsOf` | 3: the claim turn's order, the Overlord control, the F9 control |
 | Fix round 1, F1: a held try never fed (the act as first built) | `renewalActs.ts#renew` | 2: the one-off unreadable store on try 2, the restamp between the turns |
 | Fix round 1, F4: the held answer write's result not counted | `renewalActs.ts#renew` | 1: the F4 case |
+| Fix round 2, F1: the feed's try key dropped | `renewalActs.ts#feedAnswer` | 1: the generation moved to another try (it is fed, and steps to try 4) |
+| Fix round 2, F1: the feed's episode key dropped | `renewalActs.ts#feedAnswer` | 1: the generation moved to a new episode (it is fed, and steps to try 3) |
+| Fix round 2, F1: the feed's state key dropped | `renewalActs.ts#feedAnswer` | 1: the generation moved out of clearing, on its log line only. Outside `clearing` the machine takes no step on any event `renewAnswerEvent` gives, so without the key nothing is written either: the key is a second guard, and its one observable difference is the line `the generation moved on` |
+| Fix round 2, F1: the feed's `unread` not counted on the held path | `renewalActs.ts#renew` | 1: the held `moved` try whose feed re-read cannot read the generation |
+| Fix round 2, F1: the feed's `unwritten` not counted on the held path | `renewalActs.ts#renew` | 1: the held try whose feed cannot write its step |
 
 ## 5. Departures and rulings
 
@@ -259,6 +274,17 @@ two rows were measured before fix round 1 added its cases:
   this try's, feeds that try the event a ccd refusal gives, so the try is retried as after a refusal."
 
 ## 8. Tests run
+
+Fix round 2 (tests and this note only; no source change: every new case was green on the code as it stood, and each mutant
+of section 4's fix round 2 rows red), all through `ccrc test --`:
+- The new suite: 33 of 33 green; the seven mutants measured this round, each red as its row says and the suite green again
+  after it.
+- 159 files in one run, 4676 tests green (4 skipped): every `continuity-*` file (wave 359's suite unedited among them),
+  `sim/generation-day`, every `single-definition` and `rings` file, `run-session-census`, `consolidation-census`, `dtbd`,
+  `deviation-refs` (after `git fetch origin main`), `anchors`, `citations`, `growth-check`, `growth-caps` and `ownership`.
+  Two `single-definition` cases (`advance-switches`, `relay-callers`) timed out at 20 s in that run, which fell back to
+  this box under load; both files are whole-tree scans this round does not touch, and both ran green alone (64 of 64).
+- The tests' typecheck: clean for every server file; its only errors are the agent package's eight, as before.
 
 Fix round 1, all through `ccrc test --`:
 - The new suite: 28 of 28 green; the mutants of section 4, each red as its row says and the suite green again after it.
