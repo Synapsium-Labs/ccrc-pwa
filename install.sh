@@ -552,6 +552,22 @@ _bs_consent() {
   exit 1
 }
 
+# The header of a stop that hands the person commands to run (exit 5): one shape for every such stop.
+_bs_stop_header() {
+  echo "install.sh: waiting for an administrator to install the packages — run this, then run the install command again:" >&2
+}
+
+# F1: a Mac that has Homebrew and not the Command Line Tools stops here, right after consent, before the staging directory
+# and before any fetch. Homebrew's own installer installs the Tools when Homebrew is absent (that path is the one below);
+# with Homebrew present nothing below does, and `xcode-select --install` opens a dialog only the person can answer. It
+# prints that one line and no `brew install`: the re-run installs the missing formulas, as the person. One decision.
+_bs_tools_stop() {
+  if [ "$BS_OS" != darwin ] || [ "$BS_HAVE_brew" != yes ] || [ "$BS_HAVE_clt" = yes ]; then return 0; fi
+  _bs_stop_header
+  echo "  xcode-select --install" >&2
+  exit 5
+}
+
 # Packages need an administrator: print the commands and stop (exit 5), nothing
 # changed. The person runs them, then runs the install command again.
 _bs_admin_stop() {
@@ -580,7 +596,7 @@ _bs_admin_stop() {
     [ -n "$who" ] || who='$(id -un)'
     cmds+=("sudo loginctl enable-linger $who")
   fi
-  echo "install.sh: waiting for an administrator to install the packages — run this, then run the install command again:" >&2
+  _bs_stop_header
   local c
   for c in "${cmds[@]}"; do echo "  $c" >&2; done
   exit 5
@@ -731,10 +747,11 @@ _bs_brew_env() {
 }
 
 # D-9470: on macOS `brew install` needs no privilege (brew refuses root), so the sudo grant is asked for only when Homebrew
-# itself is absent (its installer needs an administrator). The missing formulas are installed HERE, after the grant has
-# ended and Homebrew's environment is exported, as the person, in modes `sudo` and `none`. In mode `root` it does not run
-# (brew refuses root): the run stops with exit 5 and the line for a non-root user. With Homebrew absent and no grant, the
-# no-sudo stop (below) has already printed the installer line and this line, so nothing runs here.
+# itself is absent (its installer needs an administrator; the Tools stop, `_bs_tools_stop`, is kept ahead of it). The
+# missing formulas are installed HERE, after the grant has ended and Homebrew's environment is exported, as the person, in
+# modes `sudo` and `none`. In mode `root` it does not run (brew refuses root): the run stops with exit 5 and the line for a
+# non-root user. With Homebrew absent and no grant, the no-sudo stop (below) has already printed the installer line and
+# this line, so nothing runs here.
 _bs_brew_install() {
   local p
   if [ "$BS_OS" != darwin ] || [ -z "$BS_MISSING_PKGS" ]; then return 0; fi
@@ -873,6 +890,7 @@ if [ "$MODE" = release ]; then
   _bs_refuse
   _bs_plan
   _bs_consent
+  _bs_tools_stop
 
   BASE="${CCRC_RELEASE_BASE_URL:-https://github.com/$CCRC_RELEASE_OWNER/$CCRC_RELEASE_REPO/releases}"
   # The release paths are appended to the base, so a query or a fragment swallows
@@ -916,7 +934,8 @@ if [ "$MODE" = release ]; then
   # ── STEPS 1 TO 3: PRIVILEGE. Only a run that needs it asks: missing packages, linger off (Linux), or macOS without
   # Homebrew (its installer needs an administrator). One decision, then the work inside that grant.
   # D-9470: on macOS the grant is needed only when Homebrew is absent (its installer needs an administrator); `brew
-  # install` needs none, so it runs below as the person. Linux needs it for missing packages or linger off.
+  # install` needs none, so it runs below as the person. Linux needs it for missing packages or linger off. The Tools
+  # stop is kept: a Mac with Homebrew and no Command Line Tools never gets here, `_bs_tools_stop` ended the run at consent.
   NEED_PRIV=false
   if [ "$BS_OS" = darwin ]; then
     if [ "$BS_HAVE_brew" != yes ]; then NEED_PRIV=true; fi

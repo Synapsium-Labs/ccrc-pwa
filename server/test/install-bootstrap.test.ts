@@ -1509,6 +1509,19 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
         expect(trees(m)).toEqual(before);
       });
     }
+
+    // The control of F1: with Homebrew ABSENT the Tools are not a stop of their own (Homebrew's installer installs them), so
+    // the run goes on to the grant and Homebrew's installer exactly as before. Green on both sides of the F1 fix; it reds
+    // when the stop forgets that Homebrew must be present.
+    it('absent and the Command Line Tools absent, a passwordless sudo: no Tools stop, Homebrew\'s installer runs and the run finishes', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, noClt: true, sudo: 'passwordless' });
+      fixtureRelease(m);
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+      expect(r.stderr).not.toContain('xcode-select --install');
+      expect(recLines(m, 'brew-installer-ran')).toEqual(['NONINTERACTIVE=1']);
+      expect(order(m)).toEqual(FULL);
+    });
   });
 
   describe('Claude Code', () => {
