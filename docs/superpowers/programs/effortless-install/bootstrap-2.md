@@ -52,7 +52,9 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
    `_bs_tools_stop` ends the run at exit 5 right after consent, before anything is fetched or written, and lists
    `xcode-select --install` and no other command (D-9470).
 9. **The hand-off, without `exec`.** The staged `ccrc install [--private-node]` runs as a child. Exit 0 or 3 goes on; any
-   other exit stops the bootstrap with exit 1 before the finish and the doctor. Then the placed `~/.local/bin/ccrc`'s finish
+   other exit stops the bootstrap with exit 1 before the finish and the doctor, unless the install wrote its
+   completed-install record in this run and no floor write died (an older release's completed install under a failing
+   doctor, D-9573). Then the placed `~/.local/bin/ccrc`'s finish
    verb (wave 9; skipped with one line when the staged tree has no `ccd/ccrc-setup`, an older release), whose failure only
    warns, then the placed `ccrc doctor`, whose exit is the bootstrap's. The three children read `/dev/tty` when it opens,
    else `/dev/null`, never the piped script. The EXIT trap stays armed and removes staging.

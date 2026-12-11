@@ -353,6 +353,7 @@ function fixtureRelease(m: Machine, opts: ReleaseOpts = {}): void {
       // inode each time), and does so whatever it exits; CCRC_TEST_RECORD_MV models that. CCRC_TEST_INSTALL_STEP is the
       // step marker's line, as a tree from update management W4 on leaves it after a death (`~/.ccrc/install-step`).
       'if [ -n "${CCRC_TEST_INSTALL_STEP:-}" ]; then mkdir -p "$HOME/.ccrc"; printf \'%s\\n\' "$CCRC_TEST_INSTALL_STEP" > "$HOME/.ccrc/install-step"; fi',
+      'if [ -n "${CCRC_TEST_LS_HEAL:-}" ]; then : > "$CCRC_TEST_REC/ls-ok"; fi',
       'if [ -n "${CCRC_TEST_RECORD_MV:-}" ]; then mkdir -p "$HOME/.ccrc"; printf \'%s\\n\' "${CCRC_TEST_INSTALLED_BODY:-fixture}" > "$marker.tmp.$$"; mv -f "$marker.tmp.$$" "$marker"',
       'elif [ "$rc" = 0 ] || [ "$rc" = 3 ]; then mkdir -p "$HOME/.ccrc"; printf \'%s\\n\' "${CCRC_TEST_INSTALLED_BODY:-fixture}" > "$marker"; fi',
       'exit "$rc"',
@@ -1211,6 +1212,29 @@ describe('install.sh bootstrap: the asset, the private Node, the install and the
         expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(4);
         expect(order(m)).toEqual(['install --private-node', 'setup --yes', 'doctor']);
       });
+
+      // An identity that cannot be read, either time, never counts as "written" (the `unreadable` arm of
+      // `_bs_record_written`). The fixture's `ls` is replaced by one that misbehaves until the staged install has run (the
+      // install stub makes `<rec>/ls-ok` when CCRC_TEST_LS_HEAL is set) and then reads for real, so the BEFORE read is
+      // unreadable and the AFTER read is a good number: without the guard the new inode would read as a write.
+      for (const [how, body] of [
+        ['ls fails', 'exit 1'],
+        ['ls prints a non-numeric first field', 'echo "ls?: not-a-number x"; exit 0'],
+      ] as const) {
+        it(`the identity unreadable before the install (${how}) and readable after, the record written anew: stop, exit 1`, () => {
+          const m = machine();
+          fixtureRelease(m);
+          rmSync(join(m.bin, 'ls'));
+          stub(m.bin, 'ls', `if [ -e "$CCRC_TEST_REC/ls-ok" ]; then exec ${q(REAL.ls)} "$@"; fi\n${body}`);
+          mkdirSync(join(m.home, '.ccrc'), { recursive: true });
+          writeFileSync(join(m.home, '.ccrc', 'installed'), 'sha-a\n');
+          const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: '1', CCRC_TEST_RECORD_MV: '1', CCRC_TEST_LS_HEAL: '1', CCRC_TEST_DOCTOR_RC: '4' });
+          expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+          expect(r.stderr).toContain(stopped(1));
+          expect(r.stdout).not.toMatch(WENT_ON);
+          expect(order(m)).toEqual(['install']);
+        });
+      }
 
       it('install exits 1 and no record stands after it: stop, exit 1, no setup, no doctor', () => {
         const m = machine();
