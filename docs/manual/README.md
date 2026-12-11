@@ -148,16 +148,19 @@ install does not create it. In the app, the floating **+** starts a session
 <details>
 <summary><b>Installing from a release artifact instead of a checkout</b></summary>
 
-Release mode skips the clone and the build of Overlord itself — the dists ship prebuilt — but
-not the runtime: the staged `ccrc install` it hands off to refuses without `node`, runs
-`npm ci --omit=dev` for the server's runtime dependencies (and the agent's on a fleet box),
-and on every role but `server` builds the graph engine's venv from PyPI. So the box needs
-everything in "Requirements" below, network access to the npm registry and PyPI included.
-`install.sh` fetches `SHA256SUMS` first, then the tarball, and verifies it against the digest on the
-tarball's own `SHA256SUMS` line (`sha256sum`; `shasum -a 256` on macOS; never `-c`, which would open
-every path the file names, D-8390) **before extracting a single file** — that checksum, from the
-same origin as the tarball, is the whole of the first install's verification; every
-`ccrc update` after it also verifies the provenance attestation ("Releases"):
+Release mode skips the clone and the build of Overlord itself — the dists ship prebuilt — and, on a
+box with no install yet, the box's own Node: `install.sh` places the private Node the release pins in
+`~/.ccrc/node` (an installed box keeps the Node it runs). The runtime is not skipped: the staged
+`ccrc install` it hands off to runs `npm ci --omit=dev` for the server's runtime dependencies (and
+the agent's on a fleet box), and on every role but `server` builds the graph engine's venv from PyPI.
+So the box needs network access to the npm registry and PyPI, and the tools in "Requirements" below,
+most of which `install.sh` installs behind one administrator grant. It surveys the box, prints a
+plan and asks once ("Install from a release", below). It then fetches `SHA256SUMS` first, then this
+platform's tarball, and verifies it against the digest on the tarball's own `SHA256SUMS` line
+(`sha256sum`; `shasum -a 256` on macOS; never `-c`, which would open every path the file names,
+D-8390) **before extracting a single file** — that checksum, from the same origin as the tarball,
+is the whole of the first install's verification; every `ccrc update` after it also verifies the
+provenance attestation ("Releases"):
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/Synapsium-Labs/overlord/main/install.sh
@@ -183,9 +186,10 @@ channels. This README describes `main`, so a stable install can predate parts of
 `ccrc version` names what a box runs. To build an artifact yourself:
 `bash deploy/build-release.sh --untagged --out release-out`.
 
-Note that `curl … | bash` (piping the script into a shell) does **not** work: read from
-stdin, `BASH_SOURCE` is unset and the script dies under `set -u` before its argument loop.
-Download it, or use `bash <(curl -fsSL …)`.
+Piping the script into a shell works too, as release mode: `curl -fsSL … | bash -s -- [--yes] [--role <role>]`.
+Read from stdin, `BASH_SOURCE` is unset, so there is no checkout beside the script and it takes release
+mode. It asks its one question on the terminal (`/dev/tty`); with no terminal and no `--yes` it exits 2,
+having changed nothing.
 
 </details>
 
@@ -198,8 +202,9 @@ Download it, or use `bash <(curl -fsSL …)`.
   name without `rsync` (it places the tree) or `diff` (every skill installer compares
   with it). **`openssl`** only mints the agent token by hand (`openssl rand -hex 32`).
 - **`gh`** (the GitHub CLI, authenticated with `repo` scope: `gh auth login --scopes repo`)
-  — PR state, opening a PR and the merges your sessions make go through it. Doctor FAILs
-  without it, or with a token that lacks `repo`, so the install then exits 3.
+  — PR state, opening a PR and the merges your sessions make go through it. Doctor's `gh`
+  check FAILs without it, so the install then exits 3; a `gh` that is not signed in, or whose
+  token lacks `repo`, is only a `gh_auth` WARN, and the install exits 0.
 - **`jq`**, **`python3`**, **`flock`** — `jq` reads the box's small JSON files and is what
   the session hook parses its events with; `python3` is what `~/.local/bin/ccd` itself
   starts under — a standard-library launcher in front of the Bash body, which
@@ -254,7 +259,8 @@ brew install bash tmux flock gh jq coreutils
   `[[ -v arr[k] ]]`, `mapfile`, `BASHPID` — and empty-array `"${a[@]}"` expansions under
   `set -u`, which bash treated as fatal until 4.4 — and macOS ships **3.2.57** as `/bin/bash`
   for licensing reasons. Make sure Homebrew's `bin` comes before `/bin` on your `PATH`.
-  `install.sh` refuses by version before it builds anything.
+  In checkout mode `install.sh` refuses by version before it builds anything; in `--release`
+  mode it installs Homebrew's bash for you.
 - **tmux** and **flock**, neither of which macOS ships. Homebrew's `flock` formula is the
   portable implementation and takes the flags ccd passes.
 - **GNU coreutils** (`gtimeout`). macOS ships no `timeout`, and the session hook and the status
@@ -390,7 +396,7 @@ release tag their only variable. The agent refuses to bind `0.0.0.0` or `::`; `C
 | `ccd/` | The bash layer: `ccd` (the fleet host's sessions), `ccrc` (install, update, doctor and every box's other lifecycle verbs), the Claude Code hook that reports each session's state and its installer, the five skills (coordinator, worker, reviewer, history and linear) and the Overlord's own skill, and the helpers the timers run. |
 | `shared/` | The wire vocabulary — server↔agent and server↔PWA types — imported by the server, the agent and the PWA alike. |
 | `deploy/` | systemd units and env templates, the release builders (`build-release.sh`, `release-main.sh`, `release-stable.sh`), the provenance verifier with its vendored Sigstore root, the read-only program instruments (`measure-*.py`), and `deploy.sh`, the fallback that pushes a working tree onto an already-installed box. |
-| `install.sh` | The bootstrap: build a checkout, or fetch and verify a release, then hand off to `ccrc install`. |
+| `install.sh` | The bootstrap: build a checkout, or survey the box, fetch and verify a release and prepare the box (packages, private Node, Claude Code, `PATH`), then hand off to `ccrc install`. |
 
 ccd's flat files stay the fleet's own authority for sessions, workspaces and PRs: the
 database re-measures them and holds what coordination adds *on top*, never replacing them.
@@ -484,10 +490,12 @@ instead (the server's own release catalogue reads the GitHub API at `CCRC_RELEAS
 tag, which is how a `dev` prerelease is taken ("Channels", below). To build an artifact yourself:
 `bash deploy/build-release.sh --untagged --out release-out`, or take the checkout lane.
 
-**What the box needs first.** Three layers refuse, in order. `install.sh` refuses when `node` is
-missing or below the floor `server/package.json`'s `engines.node` declares (naming both versions)
-and, on macOS, before any build, on a bash older than 4.4 or no `tmux` or `flock` — in checkout
-mode; in `--release` mode it refuses only on `curl` and on a download or checksum it cannot verify.
+**What the box needs first.** Three layers refuse, in order. In checkout mode `install.sh` refuses
+when `node` is missing or below the floor `server/package.json`'s `engines.node` declares (naming
+both versions) and, on macOS, before any build, on a bash older than 4.4 or no `tmux` or `flock`.
+In `--release` mode it installs what is missing instead (behind one administrator grant; with none it
+prints the administrator's commands and exits 5), and refuses by name a machine it does not support
+or one with under 3 GiB free, and a download or checksum it cannot verify.
 `overlord install` then refuses, before it writes anything, without `node`, without `systemctl` (Linux)
 or `launchctl` (macOS), and without a `python3` that runs in isolated mode (`-IS`) —
 `~/.local/bin/ccd` is a standard-library Python launcher (D-3696); on macOS it repeats the bash,
@@ -860,14 +868,25 @@ someone runs `ccrc update` — and that update refuses a step backwards on its o
 version floor (design §9), unless `--downgrade` is typed.
 
 **Install from a release.** `bash install.sh --release [vX.Y.Z]` (default: the newest stable release —
-`latest/download` never serves a prerelease, so a `dev` build needs its tag) downloads the
-tarball and `SHA256SUMS`, verifies it against the digest on the tarball's own `SHA256SUMS` line (`sha256sum`;
-`shasum -a 256` on macOS; the updater does the same, D-8390) **before extracting a single file**, extracts to a
-staging dir and hands off to the STAGED `ccrc install` — no build of Overlord on the box, though its runtime
-dependencies are still fetched (`npm ci --omit=dev`, which compiles `node-pty` on Linux) and, on every role but `server`, the graph engine is installed from PyPI into `~/.ccrc/graphify-venv`
-("Requirements" and "What the box needs first", above, list the toolchain, `python3 -m venv` and the registry
-access this takes). The first install trusts the transport checksum only and says so; every update from
-then on verifies provenance. Everything after `--release [tag]` passes through to that verb; `--role` rides here. Checkout mode
+`latest/download` never serves a prerelease, so a `dev` build needs its tag) surveys the box, prints a
+plan and asks once (`--yes` answers for a run with no terminal and never asks for a password). The
+missing packages and linger go behind one administrator grant (on macOS only Homebrew's own installer
+needs it; `brew install` runs as you). With no grant it does what needs none, prints the administrator's
+commands and exits 5; a missing linger alone only prints its command and goes on. It downloads
+`SHA256SUMS` and this platform's tarball, verifies it against the digest on the tarball's own
+`SHA256SUMS` line (`sha256sum`; `shasum -a 256` on macOS; the updater does the same, D-8390)
+**before extracting a single file**, and extracts to a staging dir. It places the private Node the
+release pins in `~/.ccrc/node` on a box with no install yet (an installed box keeps its Node),
+installs Claude Code with its official installer when `~/.local/bin/claude` is absent, and writes one
+`PATH` line in the login shell's profile. Then it hands off to the STAGED `ccrc install` — no build of
+Overlord on the box, though its runtime dependencies are still fetched (`npm ci --omit=dev`, which
+compiles `node-pty` on Linux) and, on every role but `server`, the graph engine is installed from PyPI
+into `~/.ccrc/graphify-venv` ("Requirements" and "What the box needs first", above, list the toolchain,
+`python3 -m venv` and the registry access this takes) — then the terminal finish (`overlord setup`)
+and a final `overlord doctor`, whose exit is the script's. A staged install that exits 3 (every step ran, doctor
+FAILed) does not stop the run; any other failure does, as exit 1. The first install trusts the transport
+checksum only and says so; every update from then on verifies provenance. Everything after
+`--release [tag]` passes through to that verb; `--role` rides here. Checkout mode
 (`bash install.sh` from a clone, as in "Install" above) is unchanged.
 
 **Roles.** `overlord install --role server|fleet|both` (default `both` = the single-box shape above;
