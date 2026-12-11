@@ -1,6 +1,8 @@
 # Effortless install wave 8: the bootstrap installs (`bootstrap-2`)
 
-Bound by the [index's global constraints](2026-12-05-effortless-install.md#global-constraints); deviations live in the index only.
+Bound by the [index's global constraints](2026-12-05-effortless-install.md#global-constraints). The programme's
+deviations live in the index; those found while building this wave are defined in this file's `## Deviations found`
+(the coordinator's ruling, call 4898).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this wave task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -134,7 +136,7 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   exported, as the person, in modes `sudo` and `none`; in mode `root` the bootstrap stops with exit 5 and prints the
   `brew install` line. The no-sudo stop on macOS fires only when Homebrew is absent. The restructuring keeps the Tools
   stop: on a Mac with Homebrew present and no Command Line Tools, the bootstrap still stops with exit 5 right after
-  consent, before anything is fetched or written, printing `xcode-select --install` and nothing else. Linux is
+  consent, before anything is fetched or written, printing `xcode-select --install` and no other command. Linux is
   unchanged. Found by the whole-branch review; the task note
   `docs/superpowers/programs/effortless-install/bootstrap-2.md` has the detail.
 - **D-9566** (`node-pin-conf`) - The Interfaces section's step 5 fetches the Node against `staging/deploy/node-pin.env`.
@@ -153,10 +155,11 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   (`~/.local/bin/claude`) are reused. The coordinator accepted this (call 4898), and `rerun after interrupt converges`
   pins it: the bundle URL is fetched 0, 1, 2 and 3 times over its four runs.
 - **D-9569** (`finish-stdin-dev-null`) - The coordinator's brief for this wave has the finish verb read `/dev/tty` when
-  it opens, and the wave file says nothing of the staged install's or the doctor's stdin. With a terminal the finish
-  verb, the staged install and the final doctor all read `/dev/tty`; under a pipe with no terminal all three read
-  `/dev/null`. Before this wave the install and the doctor read what was left of the piped script, which a child that
-  reads its stdin would eat, so the plan has no sentence to amend and this entry records it.
+  it opens, and the wave file says nothing of the staged install's or the doctor's stdin. The staged install, the finish
+  verb and the final doctor read `/dev/tty` when it opens and `/dev/null` when it does not (a pipe with no terminal,
+  say), never the script's own stdin. At the merge base the script `exec`ed the install with its own stdin, which under
+  a pipe is the rest of the script, so the install and the doctor it runs at its end inherited it, and a child that
+  reads its stdin would eat it. The plan has no sentence to amend, so this entry records it.
 - **D-9570** (`step1-doctor-fail-exposure`) - Step 1 makes the failing doctor a missing git identity. The install-tree
   harness makes a different row the one FAIL with the least change: an exposure file at mode 0644, which doctor's
   exposure check refuses. The case also checks that the install printed its `done` line, so the 3 cannot come from a

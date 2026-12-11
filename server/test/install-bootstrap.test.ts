@@ -1564,9 +1564,11 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
 
     // Present at a prefix but not on PATH: the line names the prefix whose own brew exists, not the architecture's. An Intel
     // Homebrew on an Apple-silicon Mac is the case that tells the two apart. Its shellenv puts nothing on PATH, so brew is
-    // still off PATH when the stop is reached (curl is missing, which is what reaches the stop with Homebrew present). On
-    // that missing-curl path the stop still lists `brew install` for formulas `_bs_brew_install` already ran: a behaviour from
-    // before this wave and out of this round's scope, so the pinned `'  brew install tmux'` line is not an intent.
+    // still off PATH when the stop is reached (curl is missing, which is what reaches the stop with Homebrew present; macOS
+    // ships curl, so only a fixture gets here). On that missing-curl path the stop still lists `brew install` for formulas
+    // `_bs_brew_install` already ran. That comes with D-9470, not from before it: this branch runs `brew install` before the
+    // curl check, where the merge base's stop ran right after consent with nothing installed. The pinned
+    // `'  brew install tmux'` line is not an intent.
     it('present at /usr/local only and off PATH on an arm64 Mac: the line names /usr/local, the prefix whose brew exists', () => {
       const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, missing: ['tmux', 'curl'], sudo: 'none' });
       const intel = join(m.root, 'usr', 'local', 'bin');
@@ -1579,7 +1581,7 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
 
     // The mirror: an Apple-silicon prefix on an amd64 machine. The architecture's fallback would say /usr/local, so only the
     // arm of `_bs_brew_prefix_printed` that finds `/opt/homebrew/bin/brew` can print /opt/homebrew here. The same missing-curl
-    // path as above, with the same stale `brew install` line (not an intent).
+    // path as above, with the same stale `brew install` line (D-9470's, as above; not an intent).
     it('present at /opt/homebrew only and off PATH on an amd64 Mac: the line names /opt/homebrew, the prefix whose brew exists', () => {
       const m = machine({ os: 'macos', arch: 'x86_64', noBrew: true, missing: ['tmux', 'curl'], sudo: 'none' });
       const apple = join(m.root, 'opt', 'homebrew', 'bin');
@@ -1591,9 +1593,9 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
     });
 
     // The control of A1: with brew on PATH nothing is added. Green on both sides of the A1 fix; it reds when the line is
-    // printed whether or not brew is on PATH. On the missing-curl path the stop still lists `brew install` for formulas
-    // `_bs_brew_install` already ran: a behaviour from before this wave and out of this round's scope, so the pinned
-    // `'  brew install tmux'` line is not an intent.
+    // printed whether or not brew is on PATH. On the missing-curl path (only a fixture reaches it: macOS ships curl) the
+    // stop still lists `brew install` for formulas `_bs_brew_install` already ran. That comes with D-9470, not from before
+    // it, as the first case above says, so the pinned `'  brew install tmux'` line is not an intent.
     it('present and on PATH (curl missing, tmux missing): the stop adds no shellenv line', () => {
       const m = machine({ os: 'macos', arch: 'arm64', missing: ['tmux', 'curl'], sudo: 'none' });
       const r = runFile(m, ['--yes']);

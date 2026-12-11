@@ -49,8 +49,8 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
    the user in single quotes, an embedded single quote written `'\''`, and prints `"$(id -un)"` in double quotes when
    the user is unknown (`_bs_linger_cmd`). With nothing missing and linger off, the linger command is printed and the
    run goes on. One stop comes earlier than all of these: on macOS with Homebrew present and no Command Line Tools,
-   `_bs_tools_stop` ends the run at exit 5 right after consent, before anything is fetched or written, and prints
-   `xcode-select --install` alone (D-9470).
+   `_bs_tools_stop` ends the run at exit 5 right after consent, before anything is fetched or written, and lists
+   `xcode-select --install` and no other command (D-9470).
 9. **The hand-off, without `exec`.** The staged `ccrc install [--private-node]` runs as a child. Exit 0 or 3 goes on; any
    other exit stops the bootstrap with exit 1 before the finish and the doctor. Then the placed `~/.local/bin/ccrc`'s finish
    verb (wave 9; skipped with one line when the staged tree has no `ccd/ccrc-setup`, an older release), whose failure only
@@ -67,8 +67,10 @@ the doctor FAILed, and 1 when a step failed, as `ccrc update` already reads a co
 (D-3114). One line in `_inst_doctor_tail` maps the doctor's non-zero exit to 3, so both call sites (the fleet role's early
 return and the end) carry it. Every reader of the exit was checked: `ccrc update`, the rollback and restore arms, `rollout`
 and the server read the record and the substring "doctor exited", never the number 1, so a box that is already installed
-behaves the same under `ccrc update`. The updater's lines and its report's detail now say "doctor exited 3" where they said
-1; the strings are kept because `rollout` matches them across versions. The manual's sentences on install's exit code say 3.
+behaves the same under `ccrc update`. The updater's report detail (the update's `done_detail` and the rollback's `done`
+phase) says "doctor exited 3" where it said 1; those strings are kept because `rollout` matches them across versions.
+The three display lines (update, rollback and flip) say "its trailing doctor failed (the install exited N)" since
+commit 3696eb6fa2, so N is the install's exit, not the doctor's. The manual's sentences on install's exit code say 3.
 On macOS, when Homebrew's bash is missing, the bash-too-old refusal now names `bash install.sh --release` (only the release
 mode installs Homebrew's bash) before the `brew install bash` remedy.
 
@@ -96,10 +98,11 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
    the coordinator ruled that a re-run reuses only the Node and Claude Code (call 4898). The case
    `rerun after interrupt converges` pins it: the bundle URL is fetched 0, 1, 2 and 3 times over its four runs (the
    first died before the fetch). The wave file's re-run and no-sudo sentences are amended to say so.
-5. **D-9569** (`finish-stdin-dev-null`). The finish verb's stdin. The brief says `/dev/tty` when it opens; with a
-   terminal the finish verb, the install and the doctor read it, and under a pipe with no terminal all three read
-   `/dev/null`, which before this wave left the install and the doctor reading the rest of the piped script. The wave
-   file has no sentence about it, so the entry alone records it.
+5. **D-9569** (`finish-stdin-dev-null`). The finish verb's stdin. The brief says `/dev/tty` when it opens; the staged
+   install, the finish verb and the final doctor read `/dev/tty` when it opens and `/dev/null` when it does not (a pipe
+   with no terminal, say), never the script's own stdin. At the merge base the script `exec`ed the install with its own
+   stdin, which under a pipe is the rest of the script, so the install and the doctor it runs at its end inherited it.
+   The wave file has no sentence about it, so the entry alone records it.
 6. **D-9570** (`step1-doctor-fail-exposure`). Step 1's failing doctor is an exposure file at mode 0644, not the plan's
    missing git identity: the install-tree harness makes that the one FAIL with the least change, and the case also
    checks that the install printed its `done` line, so the 3 cannot come from a step that died.
@@ -132,7 +135,9 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
 - `--yes` privileged calls use `sudo`, not `sudo -n`.
 - A non-login desktop terminal does not read the profile file the bootstrap writes.
 - On a Mac with Homebrew, the stop reached through a missing `curl` still lists `brew install <missing>` for formulas
-  that `_bs_brew_install` has already installed (from before this wave; two test comments name it).
+  that `_bs_brew_install` has already installed. That comes with D-9470 (this branch runs `brew install` before the
+  curl check; at the merge base that stop ran right after consent, with nothing installed). macOS ships curl, so only
+  the test fixtures reach it, not a normal Mac; three test comments name it.
 - The VM-gate runbook's later `ccrc update` paragraph in step 12 quotes `update: verified ccrc-v0.0.2.tar.gz`, while on
   a box with the private Node the updater picks the platform bundle and prints an `update: asset:` line first.
 - The `logs` verb's help entry in `ccd/ccrc` carries the install's "Exit 3" sentence (on `origin/main` before this
@@ -198,10 +203,9 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
   bootstrap and named by `.node`, `sized.env` written by the real `deploy/sizing-op.mjs`, linger off and `gh` signed
   out. It asserts: the bootstrap exits 0; the recorded calls are `install --private-node`, `setup --yes` and `doctor`,
   in that order; the doctor's own summary line ends `2 warned, 0 failed`; the only WARN or FAIL lines are `WARN gh_auth`
-  and `WARN linger`; there is no FAIL line and no line saying Node is not on PATH. It does not assert how many checks
-  ran, were skipped or passed: one measurement read 85 checks (27 skipped) and 58 verdicts, 56 passed, and that is a
-  measurement, not a pin. The first measurement also showed `WARN second-names`, because the recorder install never
-  places the `overlord` link; the fixture places it as `ccrc-second-names place` does (a relative symlink beside
-  `ccrc`), and no doctor row changed.
+  and `WARN linger`; there is no FAIL line and no line saying Node is not on PATH. It asserts no count of checks run,
+  skipped or passed. The first measurement also showed `WARN second-names`, because the recorder install never places
+  the `overlord` link; the fixture places it as `ccrc-second-names place` does (a relative symlink beside `ccrc`), and
+  no doctor row changed.
 - An appended profile under `if ! { …; } >> "$f"` reads a failed redirection as success on bash 5.3, so the append uses
   the positive `if { …; } >> "$f"; then … else … fi` form, with a comment at the code.
