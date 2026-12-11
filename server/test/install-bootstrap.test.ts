@@ -48,6 +48,8 @@ const REAL = {
   cat: realPath('cat'), tar: realPath('tar'), gzip: realPath('gzip'),
   sum: realPath(IS_DARWIN_HOST ? 'shasum' : 'sha256sum'),
   mktemp: realPath('mktemp'), mkdir: realPath('mkdir'), cp: realPath('cp'),
+  // the bootstrap reads the completed-install record's inode (`ls -di`) before and after the staged install (D-9573)
+  ls: realPath('ls'),
   // what the private Node's fetch (ccd/lib/private-node.sh) and the EXIT trap's cleanup run through PATH
   grep: realPath('grep'), sed: realPath('sed'), tr: realPath('tr'), rm: realPath('rm'), mv: realPath('mv'),
   // The apt step once ran `sudo env NAME=value apt-get …`, and this link was for that `env`. install.sh now runs plain
@@ -156,7 +158,7 @@ function machine(o: MachineOpts = {}): Machine {
   symlinkSync(REAL.mktemp, join(bin, 'mktemp'));
   symlinkSync(REAL.mkdir, join(bin, 'mkdir'));
   symlinkSync(REAL.cp, join(bin, 'cp'));
-  for (const t of ['grep', 'sed', 'tr', 'rm', 'mv', 'env'] as const) symlinkSync(REAL[t], join(bin, t));
+  for (const t of ['grep', 'sed', 'tr', 'rm', 'mv', 'env', 'ls'] as const) symlinkSync(REAL[t], join(bin, t));
   // macOS's digest tool, for a fixture whose `uname -s` says Darwin: it takes `-a 256` and digests with the real tool
   stub(bin, 'shasum', `[ "$1" = -a ] && shift 2\nexec ${q(REAL.sum)}${IS_DARWIN_HOST ? ' -a 256' : ''} "$@"`);
   // The finish: `ccrc setup` and `ccrc doctor` run from the placed `~/.local/bin/ccrc`, a recorder here. It appends
@@ -347,7 +349,12 @@ function fixtureRelease(m: Machine, opts: ReleaseOpts = {}): void {
       'printf \'%s %s %s\\n\' "$1" "${CCRC_NODE:-unset}" "${CCRC_NODE_PATH_PREFIX:-unset}" >> "$CCRC_TEST_REC/node-seen"',
       'read -r a < "${0%/*}/../ASSET"; printf \'%s\\n\' "$a" > "$CCRC_TEST_REC/asset"',
       'rc="${CCRC_TEST_INSTALL_RC:-0}"',
-      'if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then mkdir -p "$HOME/.ccrc"; printf \'%s\\n\' "${CCRC_TEST_INSTALLED_BODY:-fixture}" > "$marker"; fi',
+      // An OLDER tree (D-9573) writes the record the way every real tree does, to a temp file moved onto the name (a new
+      // inode each time), and does so whatever it exits; CCRC_TEST_RECORD_MV models that. CCRC_TEST_INSTALL_STEP is the
+      // step marker's line, as a tree from update management W4 on leaves it after a death (`~/.ccrc/install-step`).
+      'if [ -n "${CCRC_TEST_INSTALL_STEP:-}" ]; then mkdir -p "$HOME/.ccrc"; printf \'%s\\n\' "$CCRC_TEST_INSTALL_STEP" > "$HOME/.ccrc/install-step"; fi',
+      'if [ -n "${CCRC_TEST_RECORD_MV:-}" ]; then mkdir -p "$HOME/.ccrc"; printf \'%s\\n\' "${CCRC_TEST_INSTALLED_BODY:-fixture}" > "$marker.tmp.$$"; mv -f "$marker.tmp.$$" "$marker"',
+      'elif [ "$rc" = 0 ] || [ "$rc" = 3 ]; then mkdir -p "$HOME/.ccrc"; printf \'%s\\n\' "${CCRC_TEST_INSTALLED_BODY:-fixture}" > "$marker"; fi',
       'exit "$rc"',
     ].join('\n') + '\n', { mode: 0o755 });
     writeFileSync(join(payload, 'ASSET'), `${asset}\n`);
@@ -1165,6 +1172,80 @@ describe('install.sh bootstrap: the asset, the private Node, the install and the
         expect(stagingLeft(m), 'the staging directory outlived a failed install').toEqual([]);
       });
     }
+
+    // D-9573 (review 5731, F1): a release from before the install's own exit 3 ends a completed install under a failing
+    // doctor with the doctor's raw 1. The bootstrap tells that from a dead install the way `cmd_update` does (D-3114): the
+    // completed-install record written BY THIS RUN (a new file identity: every tree writes it by temp file and `mv`) is the
+    // evidence, and a step marker naming `_inst_installed` (the floor write died after the record) overrides it.
+    describe('an exit other than 0 and 3: the completed-install record this run wrote tells a finished install from a dead one', () => {
+      const WENT_ON = /^install\.sh: ccrc install exited \d+ but wrote its completed-install record in this run, so every step completed and its closing doctor failed/m;
+      const stopped = (rc: number): string => `install.sh: ccrc install exited ${rc} — stopping before the setup and the final doctor`;
+
+      for (const [irc, drc] of [[1, 0], [1, 4], [5, 4]] as const) {
+        it(`a fresh box, install exits ${irc} and writes the record in this run: setup, then the final doctor, whose exit (${drc}) is the bootstrap's`, () => {
+          const m = machine();
+          fixtureRelease(m);
+          const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: String(irc), CCRC_TEST_RECORD_MV: '1', CCRC_TEST_DOCTOR_RC: String(drc) });
+          expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(drc);
+          expect(order(m)).toEqual(['install --private-node', 'setup --yes', 'doctor']);
+          expect(r.stdout).toMatch(WENT_ON);
+          expect(r.stderr).not.toContain('stopping before the setup');
+        });
+      }
+
+      it('a re-run on an installed box, the record written again in this run (a new inode): it goes on too', () => {
+        const m = machine();
+        fixtureRelease(m);
+        mkdirSync(join(m.home, '.ccrc'), { recursive: true });
+        writeFileSync(join(m.home, '.ccrc', 'installed'), 'sha-a\n');
+        const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: '1', CCRC_TEST_RECORD_MV: '1', CCRC_TEST_DOCTOR_RC: '4' });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(4);
+        expect(order(m)).toEqual(['install', 'setup --yes', 'doctor']);
+        expect(r.stdout).toMatch(WENT_ON);
+      });
+
+      it('the record written in this run and a step marker naming some other step: it goes on', () => {
+        const m = machine();
+        fixtureRelease(m);
+        const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: '1', CCRC_TEST_RECORD_MV: '1', CCRC_TEST_INSTALL_STEP: '_inst_caps', CCRC_TEST_DOCTOR_RC: '4' });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(4);
+        expect(order(m)).toEqual(['install --private-node', 'setup --yes', 'doctor']);
+      });
+
+      it('install exits 1 and no record stands after it: stop, exit 1, no setup, no doctor', () => {
+        const m = machine();
+        fixtureRelease(m);
+        const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: '1' });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+        expect(r.stderr).toContain(stopped(1));
+        expect(r.stdout).not.toMatch(WENT_ON);
+        expect(order(m)).toEqual(['install --private-node']);
+        expect(existsSync(join(m.home, '.ccrc', 'installed'))).toBe(false);
+      });
+
+      it('install exits 1, a record from an earlier install stands and this run did not write it: stop, exit 1', () => {
+        const m = machine();
+        fixtureRelease(m);
+        mkdirSync(join(m.home, '.ccrc'), { recursive: true });
+        writeFileSync(join(m.home, '.ccrc', 'installed'), 'sha-a\n');
+        const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: '1', CCRC_TEST_DOCTOR_RC: '4' });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+        expect(r.stderr).toContain(stopped(1));
+        expect(r.stdout).not.toMatch(WENT_ON);
+        expect(order(m)).toEqual(['install']);
+        expect(readFileSync(join(m.home, '.ccrc', 'installed'), 'utf8'), 'the bootstrap must not touch the record').toBe('sha-a\n');
+      });
+
+      it('the record written in this run and the step marker naming _inst_installed (the floor write died): stop, exit 1', () => {
+        const m = machine();
+        fixtureRelease(m);
+        const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: '1', CCRC_TEST_RECORD_MV: '1', CCRC_TEST_INSTALL_STEP: '_inst_installed', CCRC_TEST_DOCTOR_RC: '4' });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+        expect(r.stderr).toContain(stopped(1));
+        expect(r.stdout).not.toMatch(WENT_ON);
+        expect(order(m)).toEqual(['install --private-node']);
+      });
+    });
 
     for (const rc of [0, 1, 7]) {
       it(`the bootstrap exits with the final doctor's exit (${rc})`, () => {
