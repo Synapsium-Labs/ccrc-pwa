@@ -92,7 +92,9 @@ describe('the store: three states per group, default shadow', () => {
     const file = path.join(mkTmp('ccrc-runclose-migrate-'), 'coord.db');
     const fresh = openCoordDb(file);
     fresh.prepare("UPDATE run_close_settings SET neverStarted = 'on', claimantCrashed = 'off', updatedAt = 9").run();
-    // Back to version 53: undo migrations 169 (project_linking.ticketDone, D-9537), 168 (linear_rollout and linear_rollout_shares, the automatic rollout; its
+    // Back to version 53: undo migrations 171 (collect_new_class_stop, the temp-root cleanup stop's latch),
+    // 170 (continuity_generations.checkpointedAt, gone with its table below),
+    // 169 (project_linking.ticketDone, D-9537), 168 (linear_rollout and linear_rollout_shares, the automatic rollout; its
     // startedBy column goes with linear_migrations below), 167 (run_tip_seen, collaboration 6.1 A; its stall-produced row
     // goes with lane_arm_settings below), 166 (the Flows entry columns, their index and the flows-engine row, Kit W15),
     // 165 (the work state's table and row, collaboration section 3), then keep 164's activity indexes (IF NOT EXISTS),
@@ -158,9 +160,10 @@ describe('the store: three states per group, default shadow', () => {
     // the flow entry columns and flows-engine row (166), the produced clock's tip table (167) and the rollout's two
     // tables and startedBy column (168).
     // 164's four activity indexes (#4434) stay: its `IF NOT EXISTS` replays over them.
-    // Newest first: 168 (the two rollout tables), 167 (run_tip_seen; its stall-produced row goes with lane_arm_settings),
+    // Newest first: 171 (the stop's latch), 170 (the checkpointed entry), 169 (the done-ticket word), 168 (the two rollout tables), 167 (run_tip_seen; its stall-produced row goes with lane_arm_settings),
     // 166 (Flows columns, index and row), 165 (work_state_entries; its row goes with lane_arm_settings), then 163
     // (its row goes with lane_arm_settings too), then 162.
+    fresh.exec('DROP TABLE collect_new_class_stop;');
     fresh.exec('ALTER TABLE project_linking DROP COLUMN ticketDone;');
     fresh.exec('DROP TABLE linear_rollout_shares; DROP TABLE linear_rollout;');
     fresh.exec('DROP TABLE run_tip_seen;');

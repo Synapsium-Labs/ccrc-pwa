@@ -74,7 +74,9 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     const file = path.join(dir, 'coord.db');
     copyFileSync(template, file);
     const first = openCoordDb(file);
-    // Undo newest first, so the reopen replays 156 through 170. Undo 170's stored checkpointed entry (overlord wave 358).
+    // Undo newest first, so the reopen replays 156 through 171. Undo 171's stop latch (temp-root cleanup), then 170's stored
+    // checkpointed entry (overlord wave 358).
+    first.exec('DROP TABLE collect_new_class_stop');
     first.exec('ALTER TABLE continuity_generations DROP COLUMN checkpointedAt;');
     // Undo 169's done-ticket word, then 168's rollout tables and starter column.
     first.exec('ALTER TABLE project_linking DROP COLUMN ticketDone;');

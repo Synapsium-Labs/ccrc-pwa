@@ -43983,7 +43983,7 @@ _ws_collect_reset() {   # -> every answer the collector's evaluation sets, clear
   _WS_COLLECT_PROBE=''; _WS_COLLECT_REG_WHY=''; _WS_COLLECT_PHASE=''; _WS_COLLECT_LEAF=''
   _WS_COLLECT_RECORD=''; _WS_COLLECT_SLOT=''; _WS_COLLECT_NEWEST_NS=''; _WS_COLLECT_ENTRIES=''
   _WS_COLLECT_IDLE_AT=''; _WS_COLLECT_FLOOR=''; _WS_COLLECT_ASIDE=''; _WS_COLLECT_DEVGONE=''
-  _WS_COLLECT_WITNESS=''; _WS_COLLECT_LDEV=''; _WS_COLLECT_LINO=''; _WS_COLLECT_LBTIME=''
+  _WS_COLLECT_WITNESS=''; _WS_COLLECT_LDEV=''; _WS_COLLECT_LINO=''; _WS_COLLECT_LBTIME=''; _WS_COLLECT_NEWCLASS=''
   _WS_COLLECT_RECORDS=()
   _WS_WIT_DEV=''; _WS_WIT_INO=''; _WS_WIT_BTIME=''; _WS_WIT_RUN=''; _WS_WIT_UID=''; _WS_WIT_AT=''
 }
@@ -44340,6 +44340,9 @@ _ws_collect_eval() {   # id -> the FRESH rungs: REAP_VERDICT `collectable` (REAP
   _WS_WALK_OPAQUE=1 _ws_leaf_checkouts "$leaf"; rc=$?   # opaque, as the idle walk: the removal asks again unlocked
   (( rc != 2 )) || { [[ -z "${_WS_CHECKOUTS_CAPPED-}" ]] || { _ws_collect_unmeasured checkouts-cap "${_WS_CHECKOUTS_WHY-}"; return 1; }; _ws_collect_unmeasured checkouts "${_WS_CHECKOUTS_WHY-}"; return 1; }
   (( rc != 1 )) || { _ws_refuse containment-unproven "${_WS_CHECKOUTS_WHY-}"; return 1; }
+  # Temp-root cleanup spec 2026-12-02 §7: the document names a leaf the relaxed checkout rule (classes D and E) released,
+  # so the server's half of the stop can hold it.
+  (( ${#_WS_CHECKOUTS_NEWCLASS[@]} == 0 )) || _WS_COLLECT_NEWCLASS=1
   _ws_collect_rows_clear "$id" "$leaf"; rc=$?
   (( rc != 2 )) || { _ws_collect_unmeasured rows "${_WS_COLLECT_ROWS_WHY-}"; return 1; }
   (( rc != 1 )) || { _ws_refuse containment-unproven "${_WS_COLLECT_ROWS_WHY-}"; return 1; }
@@ -44785,6 +44788,8 @@ _ws_collect_audit_doc() {   # id -> THE document on stdout, and the journal line
   # An absence believed although its witness or record names another device, because that device is PROVEN gone from
   # this box (D-8948), says so whatever a later rung answered; the key is absent otherwise.
   [[ -z "${_WS_COLLECT_DEVGONE-}" ]] || printf '"recordedDevice":"gone",'
+  # A leaf only the relaxed checkout rule released (spec 2026-12-02 §7) says so; the key is absent otherwise.
+  [[ -z "${_WS_COLLECT_NEWCLASS-}" ]] || printf '"newClass":true,'
   if [[ "$REAP_VERDICT" == collectable ]]; then
     printf '"verdict":%s,"detail":"","token":%s}\n' "$(_json_str "$REAP_VERDICT")" "$(_json_str "$REAP_TOKEN")"
     return 0
