@@ -57,7 +57,7 @@ const q = (s: string): string => JSON.stringify(s);
 /** Every regular-expression metacharacter of `s`, the backslash included, escaped: the text matches itself and nothing else. */
 const reEscape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-type Pm ='apt' | 'dnf' | 'pacman' | 'brew' | 'none';
+type Pm = 'apt' | 'dnf' | 'pacman' | 'brew' | 'none';
 type Tool = 'git' | 'tmux' | 'jq' | 'rsync' | 'curl' | 'flock' | 'python3' | 'venv' | 'diff' | 'gh' | 'timeout' | 'bash';
 
 interface MachineOpts {
