@@ -102,7 +102,8 @@ flowchart TD
   new issues ahead of the migration. A programme's tickets already reach every linked team through the plan sync and
   keep doing so. Once the rollout has migrated every team, the gap closes.
 - **A pull request that already names a Linear issue** (`Refs <ID>` from its branch): no new ticket, since the work is
-  already ticketed. **Design call.**
+  already ticketed. **Design call.** A run-less landing entry's branch is the head branch on its per-pull-request state
+  line (#4725).
 - **A session that opens no pull request:** no ticket. There is nothing to bind it to, and a ticket per session
   would be noise. **Design call.**
 
@@ -121,10 +122,12 @@ sight. The filing lane consumes the existing pull request sweep's observations, 
 
 ### 2.3 What the ticket says
 
-A session observation can use the pull request title. A run-less landing entry uses `Pull request #<n>`: the
-per-pull-request state line does not carry the title, head branch or creation time. A private project's run-less
-landing entry does not file until the head branch can be checked for an existing issue reference. The follow-up
-is `w9-pr-facts` (D-9206). The body links to the pull request, subject to the existing public-text check. The plan
+The ticket takes the pull request's title. A session observation reads it from its `ccd pr-state` row. A run-less
+landing entry reads it from the per-pull-request state line, which carries the title, head branch and creation time
+since #4725 (D-9206, D-9208). A title that fails the public-text check, or a missing one, falls back to
+`Pull request #<n>`. A private project's run-less landing entry files once the line gives its head branch and that
+branch names no issue of the team's key. A line with no head branch (an older ccd, or none from GitHub) leaves the
+entry waiting, and it files nothing. The body links to the pull request, subject to the existing public-text check. The plan
 sync files and settles the Linear issue as it does for other tickets; the managed team's `plan-owned` refusal is
 unchanged, since this is ccrc's own write.
 
