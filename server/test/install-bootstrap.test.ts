@@ -1522,6 +1522,34 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(recLines(m, 'brew-installer-ran')).toEqual(['NONINTERACTIVE=1']);
       expect(order(m)).toEqual(FULL);
     });
+
+    // A1: Homebrew's installer leaves `brew` off PATH (on Apple silicon it lives in /opt/homebrew/bin), so a person who pastes
+    // the stop's lines as printed needs Homebrew's own next step between the installer and `brew install`: the shellenv line
+    // of the prefix this machine's Homebrew has, with no fixture root in it, and literal `$(` and `)`.
+    const stopLines = (stderr: string): string[] => stderr.split('\n').filter((l) => l.startsWith('  '));
+    const BREW_INSTALLER_LINE = '  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"';
+    for (const [arch, prefix] of [['arm64', '/opt/homebrew'], ['x86_64', '/usr/local']] as const) {
+      it(`absent, no grant, tmux missing (${arch}): the stop prints the installer line, Homebrew's shellenv line for ${prefix}, then brew install`, () => {
+        const m = machine({ os: 'macos', arch, noBrew: true, missing: ['tmux'], sudo: 'password' });
+        fixtureRelease(m);
+        const r = runFile(m, ['--yes']);
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+        expect(stopLines(r.stderr)).toEqual([BREW_INSTALLER_LINE, `  eval "$(${prefix}/bin/brew shellenv)"`, '  brew install tmux']);
+      });
+    }
+
+    // Present at a prefix but not on PATH: the line names the prefix whose own brew exists, not the architecture's. An Intel
+    // Homebrew on an Apple-silicon Mac is the case that tells the two apart. Its shellenv puts nothing on PATH, so brew is
+    // still off PATH when the stop is reached (curl is missing, which is what reaches the stop with Homebrew present).
+    it('present at /usr/local only and off PATH on an arm64 Mac: the line names /usr/local, the prefix whose brew exists', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, missing: ['tmux', 'curl'], sudo: 'none' });
+      const intel = join(m.root, 'usr', 'local', 'bin');
+      mkdirSync(intel, { recursive: true });
+      stub(intel, 'brew', 'case "$1" in --prefix) echo "$CCRC_BOOTSTRAP_ROOT/usr/local"; exit 0 ;; shellenv) exit 0 ;; esac\nexit 0');
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+      expect(stopLines(r.stderr)).toEqual(['  eval "$(/usr/local/bin/brew shellenv)"', '  brew install tmux']);
+    });
   });
 
   describe('Claude Code', () => {
