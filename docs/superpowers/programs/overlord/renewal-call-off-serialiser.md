@@ -166,10 +166,13 @@ Each made by hand in the source, the new suite run against it, then put back (th
 
 ## 5. Departures and rulings
 
-- **The Overlord's call keeps the serialiser** (D-TBD-overlord-call-keeps-serialiser). The brief says the renew call runs on
-  the session's queue only. T1 found the argument does not hold for the Overlord, and the coordinator ruled the split by
-  role (sections 1 and 2). The wave-done mail names the issued number for this entry; it is not written here because
-  `deviation-refs.test.ts` reds any number above the plans' defined high-water.
+- **The Overlord's call keeps the serialiser** (one deviation entry, for the ledger PR to define). The brief says the renew
+  call runs on the session's queue only. T1 found the argument does not hold for the Overlord, and the coordinator ruled the
+  split by role (sections 1 and 2). The wave-done mail names the issued number for this entry. It is not written here: an
+  issued number above the plans' defined high-water reds `deviation-refs.test.ts`, and a placeholder reds `dtbd.test.ts`.
+- **One census entry:** `preCallVerdict` compares the re-read generation row's session with the one the act read, which the
+  run/session census (`runSessionCensus.ts`) counts as a site; it gets a `NOT_BINDING_SITES` entry with its reason, as the
+  other continuity generation sites have. No run is read.
 - **A correction to the brief:** it says the act's reads and claim run under the serialiser and the queue "as today". They
   ran under neither; only the call did. This wave adds that turn (section 2, step 1), as the brief's T3 asks.
 - **A slip:** one edit to the new test file (the `retireGeneration` helper) was made with a script rather than the file
