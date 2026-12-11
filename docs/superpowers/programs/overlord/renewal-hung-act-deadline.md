@@ -5,12 +5,14 @@ its `renew` call, pins how late today's lane judges each timed state's deadline 
 simulation's G6 credits against that, and lays out three options with their costs. The fix, if any, is a later wave on the
 coordinator's ruling.
 
-**In short.** A hung renew holds the generations lane for at least the call's own bound over the agent link, **305 s**
-(the runner's 300 s row for `hibernate --roll` and the client's 5 s slack). That is a floor, not a ceiling: before the
+**In short.** A hung renew holds the generations lane for at least the call's own bound over the agent link: **300 s**
+when the agent kills ccd at its exec bound and answers, **305 s** at worst (the runner's 300 s row for `hibernate --roll`
+and the client's 5 s slack, when the agent's answer does not come). That is a floor, not a ceiling: before the
 call starts, the renew waits for the coordination serialiser and then the session's queue, both unbounded FIFOs, and it
 holds the serialiser while it waits for the queue and while the call runs. In local mode nothing bounds the call at all.
 Every timed state on any other generation whose deadline falls in that window is judged by the first pass after the call
-returns: today, **305 s and one tick past its deadline**, whatever the state's own seconds (carded's 45 s alike). The
+returns: today, **305 s and one tick past its deadline** behind the worst-case call (300 s and a tick when the agent
+answers), whatever the state's own seconds (carded's 45 s alike). The
 renewal's own `clearing` (90 s) is judged 216 s late. The simulation's G6 credits at most 40 s per span, so a seed that
 hung for the live bound would fail it.
 
@@ -24,10 +26,10 @@ Each link, with the symbol that holds it. Times are remote mode unless the row s
 | 2 | The lane row | One flight at a time: `flight: 'skip'`, cadence `RENEWAL_LANE_PERIOD_MS` (30 s) on the monotonic clock, stamped at the flight's start. **No `staleAfterMs`**, so a flight is never abandoned: no pass starts while the previous flight's acts run, however long. | none | `server/src/laneSchedule.ts#LANE_SCHEDULE` (`generations`), `server/src/laneRunner.ts#LaneRunner` |
 | 3 | One flight | The gather's reads, then `generationsPass` (synchronous: it reads the clock once, judges every live generation's deadline against it and plans acts), then the planned acts in order, then the Overlord's attempt action, the start lane's pass and the precompact retractions, all awaited inside the flight. | sum of the rest | `watch.ts#sweepGenerations` |
 | 4 | One round | Every live generation of every long-lived role is judged in the one pass, and its acts are run **serially** by `runRenewalActs`, in plan order. Nothing caps how many generations step into `clearing` in one pass: the permit waits a coordinator only while the Overlord renews (`overlord-first`), so k coordinators due together make k renew calls in one round, one after another. | k × the renew's hold | `server/src/continuity/renewalActs.ts#runRenewalActs`, `server/src/continuity/renewalFeed.ts#renewalPermit` |
-| 5 | Before the call | Try 2 on: the receipt read (the store, synchronous). The Overlord only: `beforeRenew`, the write-set step, **on the coordination serialiser**, two route writes (`ccd route --set`, the flat 90 s row each). The claim row, then the seal (synchronous store work). | Overlord: serialiser wait + 2 × 95 s | `renewalActs.ts#renew`, `server/src/coord/overlordRoutes.ts#overlordLanePortOf` |
-| 6 | The serialiser | `around` runs the call as `serial(() => queue.run(id, call))`: the coordination mutex first. It is a FIFO promise chain with no bound of its own; every coordination door's transaction, the stop-done and hibernation lanes' acts (each a plain `hibernate` or `stop` at 90 s + 5 s), the dispatch route (its `ensure`; it leaves the mutex for its spawn wait), the admission wake, and the Overlord's start pass and drains queue there. | Σ of the holders queued ahead; **no constant bounds it** | `server/src/continuity/renewalWiring.ts#renewalHostOf`, `server/src/coord/routes.ts#CoordMutex` |
+| 5 | Before the call | Try 2 on: the receipt read (the store, synchronous). The Overlord only: `beforeRenew`, the write-set step, **on the coordination serialiser**: the account facts read, then two route writes (`ccd route --set`, the flat 90 s row each). The claim row, then the seal (synchronous store work). | Overlord: serialiser wait + the facts read + 2 × 95 s | `renewalActs.ts#renew`, `server/src/coord/overlordRoutes.ts#overlordLanePortOf` |
+| 6 | The serialiser | `around` runs the call as `serial(() => queue.run(id, call))`: the coordination mutex first (once `buildServer` has handed the watcher the serialiser; in the boot window before that, `serial` is null and the call runs on the session's queue only). It is a FIFO promise chain with no bound of its own; every coordination door's transaction, the stop-done and hibernation lanes' acts (each a plain `hibernate` or `stop` at 90 s + 5 s), the dispatch route (its `ensure`; it leaves the mutex for its spawn wait), the admission wake, and the Overlord's start pass and drains queue there. | Σ of the holders queued ahead; **no constant bounds it** | `server/src/continuity/renewalWiring.ts#renewalHostOf`, `server/src/coord/routes.ts#CoordMutex` |
 | 7 | The session's queue | Then, **still holding the serialiser**, the session's own FIFO. A send in flight holds it for its tmux calls (10 s + 5 s each over the link) and its poll budgets. The automatic roll's step 2 holds it for a whole `hibernate --roll` call (305 s) and does **not** hold the serialiser (D-7541), so a roll of the same session queued ahead doubles the wait. | 0 to 305 s and more | `server/src/inject/queue.ts#KeyedQueue`, `server/src/sleepLane.ts#sleepAct` |
-| 8 | The call, remote | `CCD_ARGV.hibernate(id, dec, null, 'fresh')`: the runner keys `hibernate --roll` to `CCD_ROLL_TIMEOUT_MS` (300 s); the agent clamps any exec at `MAX_EXEC_TIMEOUT_MS` (300 s) and its `execFile` kills ccd there; the server's request gives up at the bound plus `CLIENT_TIMEOUT_SLACK_MS` (5 s) and answers `ran: false` (`timeout`), which the adapter reads as `unreachable`. | **305 s** | `server/src/remote/runner.ts#timeoutMsFor`, `#createRunner`; `agent/src/server.ts#clampTimeout`; `server/src/continuity/ccdSessionHost.ts#ccdSessionHost` |
+| 8 | The call, remote | `CCD_ARGV.hibernate(id, dec, null, 'fresh')`: the runner keys `hibernate --roll` to `CCD_ROLL_TIMEOUT_MS` (300 s); the agent clamps any exec at `MAX_EXEC_TIMEOUT_MS` (300 s), and its `execFile` sends ccd SIGTERM there. When ccd dies and its pipes close, the agent answers at about 300 s (`ran: true`, `killed`), which the adapter reads as `unreachable` (its default exit branch). When that answer does not come (ccd outlives the SIGTERM, or a child of it holds its pipes open, since `execFile` answers on close), the server's request gives up at the bound plus `CLIENT_TIMEOUT_SLACK_MS` (5 s) and answers `ran: false` (`timeout`), also `unreachable`. | **300 s; 305 s at worst** | `server/src/remote/runner.ts#timeoutMsFor`, `#createRunner`; `agent/src/server.ts#clampTimeout`; `server/src/continuity/ccdSessionHost.ts#ccdSessionHost` |
 | 8L | The call, local | `realRunner` passes no `timeout` to `execFile`. A hung ccd holds the lane, the serialiser and the session's queue until it exits. | **unbounded** | `server/src/exec.ts#realRunner` |
 | 9 | After the answer | The answer's extra acts and the step's acts: the item (store), the hold-off (store), a `precompact` route write (95 s), a delivery (tmux). Then the next planned act of the round. | per act | `renewalActs.ts#renew`, `#act` |
 | 10 | After the acts | `runOverlordAttempt` (a drain or an expire, on the serialiser, ccd stops at 95 s each), `runOverlordStartPass` (on the serialiser), and one `precompact=allow` route write per retracted session (95 s each). | per act | `watch.ts#sweepGenerations` |
@@ -41,9 +43,10 @@ gather, not the acts (`contextUsage` is not read by the acts); the `precompact` 
 **The sum.** From the moment a renew act starts, one hung renew holds the lane for
 
     T_hold = W_serialiser + W_queue + C
-           = (Σ holders ahead on the coordination mutex) + (the session queue's holder, 0 to 305 s) + 305 s
+           = (Σ holders ahead on the coordination mutex) + (the session queue's holder, 0 to 305 s) + (300 s, 305 s at worst)
 
-so **at least 305 s**, about **610 s** with a roll of the same session queued ahead, and more by whatever holds the mutex.
+so **at least 300 s** (305 s at worst), about **600 to 610 s** with a roll of the same session queued ahead, and more by
+whatever holds the mutex.
 No constant in the tree bounds `W_serialiser`. In local mode `C` itself is unbounded. The flight that carries it also holds
 the lane for the round's other acts (k renews make k × `T_hold`) and the tail in rows 9 and 10.
 
@@ -77,7 +80,8 @@ All rows are green on today's code. A mutant that lets the row's flights overlap
 | `probing` | 165 s | 29.999 s | **305.999 s** | `degraded` |
 
 The call starts at 30 s and answers at 335 s; the tick at 336 s finds the flight over and the lane due, so the lateness is
-the call's 305 s plus 1 s of tick grain, less the 1 ms by which the deadline followed the pass.
+the call's 305 s plus 1 s of tick grain, less the 1 ms by which the deadline followed the pass. The hang is row 8's worst
+case; when the agent kills ccd and answers at its own bound, every late figure is 5 s smaller (300.999 s, 211 s for A).
 
 **The renewal's own generation (A).** Its `clearing` deadline is 120 s (entered at 30 s). Nothing judges it at 120 s, or at
 any tick until the call returns: it reads `clearing`, try 1, for the whole hang. Then:
@@ -124,7 +128,10 @@ It sees the try's claim unanswered (`unansweredClaimAt`), which the feed already
 the pass degrades, or goes back on a measured kept process (wave 356). When the late answer arrives, the act's re-read finds
 the generation no longer `clearing` at that episode and try, says "the generation moved on", records the answer on the claim
 and feeds nothing; and its `stepGeneration` is a compare-and-set on `(term, n, state, shadowState, walk)`, so a write
-against a row the pass moved is refused. A late success still renews: its start reaches the next pass's start batch, and
+against a row the pass moved to another state is refused. That key holds no episode and no try: a pass that stepped
+`clearing` to `clearing` (a retry) would pass it, and only the act's own re-read of `enteredAt` and `attempts`, with no
+await between it and the write, keeps the late answer out. A split that puts an await there needs the episode and the try
+in the compare-and-set. A late success still renews: its start reaches the next pass's start batch, and
 `degraded` takes `started` like `clearing` does. The claim row (`claimRenewCall`, claimed before the call) keeps a pass from
 owing the same try twice while it runs. The first prompt and the hold-off already re-read their generation before acting
 (wave 357), so a queue lag makes them skip, not misfire. The handover ask and the spot-probe notice do not: they are mail the
@@ -201,18 +208,24 @@ not change the lane's hold, so it pairs with A or B rather than replacing them.
 - **Ruling: the T2 suite is a new file** (`server/test/continuity-renewal-hung-act.test.ts`), beside the renewal-acts suite,
   not a block inside it: it needs a two-coordinator world, the lane runner and a hanging host, which the existing fixture does
   not carry. Cost if wrong: one more file in the continuity family.
-- **Ruling: the hang models the call's bound only** (row 8, 305 s), derived from `timeoutMsFor` so a change to the runner row
+- **Ruling: the hang models the call's worst bound only** (row 8, 305 s: the agent's answer did not come), derived from
+  `timeoutMsFor` so a change to the runner row
   moves the test. The client slack (5 s) is restated in the test because the runner keeps it module-private. The waits ahead
   of the call (rows 6 and 7) are summed in section 1, not simulated. Cost if wrong: the pinned lateness is the floor, which
   the note says.
+- **A slip.** Four replacements in section 6 of this note (the 300 s and 305 s wording of the ledger and spec text) were made
+  with a script, not the file tools. They are text only and are in the diff.
+- A fresh-context check of this note against the code (before the push) found no wrong claim; it sharpened row 8 (the agent
+  answers at 300 s when it can kill ccd; 305 s is the case where that answer does not come), and added the boot window of
+  row 6, the facts read of row 5 and option A's compare-and-set key.
 - No deviation number was used. The block D-9560 to D-9563 is unspent.
 
 ## 6. For the ledger and the spec
 
-**Ledger.** Wave 359 measured the hung-act window: one hung renew holds the generations lane for at least 305 s (the runner's
-300 s `--roll` row and 5 s client slack), plus the coordination serialiser and session queue waits ahead of it, unbounded in
-code, and the local runner sets no bound at all. Behind it every other generation's deadline is judged 305 s and a tick late
-(pinned); the renewal's own `clearing` is judged after the call returns (216 s late on a timeout). Found: the renewal's call
+**Ledger.** Wave 359 measured the hung-act window: one hung renew holds the generations lane for at least 300 s (the agent's exec
+bound on the `--roll` row; 305 s with the client's slack when the agent's answer does not come), plus the coordination serialiser and session queue waits ahead of it, unbounded in
+code, and the local runner sets no bound at all. Behind it every other generation's deadline is judged up to 305 s and a tick late
+(pinned at the worst case); the renewal's own `clearing` is judged after the call returns (216 s late on a timeout). Found: the renewal's call
 is held on the coordination serialiser, unlike the roll's since D-7541. Options A to D in this note; no pick.
 
 **Spec, §3.3.11's bullet "A deadline is judged late by the time acts hold the lane"** (proposed text for the coordinator's
@@ -220,10 +233,10 @@ ledger PR):
 
 > - **A deadline is judged late by the time acts hold the lane** (overlord waves 357 and 359; a known limit). The lane runs
 >   its acts one after another and judges deadlines only on a pass, so a hung host act delays every deadline judged after it.
->   One renewal's call is bounded at 305 s over the agent link (the runner's 300 s row for `hibernate --roll` and the client's
->   slack); before it, it waits for the coordination serialiser and the session's queue, which no constant bounds, and in
->   local mode nothing bounds the call. Measured on today's lane, a deadline that falls during such a call is judged 305 s and
->   one tick late, whatever the state's own seconds. The generation-day simulation's G6 allows one lane period past a state's
+>   One renewal's call is bounded at 300 s over the agent link (the runner's row for `hibernate --roll`, which the agent
+>   enforces), 305 s with the client's slack when the agent's answer does not come; before it, it waits for the coordination serialiser and the session's queue, which no constant bounds, and in
+>   local mode nothing bounds the call. Measured on today's lane, a deadline that falls during such a call is judged up to
+>   305 s and one tick late, whatever the state's own seconds. The generation-day simulation's G6 allows one lane period past a state's
 >   deadline plus the part of each act-held span past it, each span's part capped at the scenario's longest hang (40 s), so
 >   it does not model the live bound. Whether the lane judges deadlines apart from its acts, bounds the renewal's call more
 >   tightly, or accepts the limit is the coordinator's ruling (`renewal-hung-act-deadline`).

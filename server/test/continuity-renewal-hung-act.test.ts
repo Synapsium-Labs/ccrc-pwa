@@ -5,7 +5,8 @@
 // returns. These cases pin how late, through the real lane row, the real pass and the real acts, on the fake clock, with a
 // host whose `renew` hangs for the bound of one renewal call over the agent link and then answers.
 //
-// The hang is the CALL's bound only: the runner's bound for `hibernate --roll` (`timeoutMsFor`) and the client's slack over it.
+// The hang is the CALL's worst bound only: the runner's bound for `hibernate --roll` (`timeoutMsFor`) and the client's slack
+// over it (the agent usually answers at the bound itself, 5 s sooner; see `HUNG_CALL_MS`).
 // What can wait ahead of the call (the coordination serialiser and the session's queue, `renewalWiring.ts#renewalHostOf`'s
 // `around`) adds to it in the live lane and is not modelled here; the task note
 // (`docs/superpowers/programs/overlord/renewal-hung-act-deadline.md`) sums the chain. Green on today's code: a change to the
@@ -39,8 +40,11 @@ const UB = '33333333-3333-4333-8333-333333333333';
 const TICK_MS = 2_000;
 /** The client's wait over the agent's own exec bound (`remote/runner.ts`'s `CLIENT_TIMEOUT_SLACK_MS`, module-private). */
 const CLIENT_SLACK_MS = 5_000;
-/** One renewal call's bound over the agent link: the runner keys `hibernate --roll` to its own row, and the server gives up on
- *  the request that much plus the slack later, answering `ran: false` (`timeout`), which the adapter reads as `unreachable`. */
+/** One renewal call's worst bound over the agent link. The runner keys `hibernate --roll` to its own row (300 s), and the agent
+ *  clamps its exec there too: when its `execFile` kills ccd and the pipes close, the agent answers at about 300 s (`killed`,
+ *  which the adapter reads as `unreachable`). When that answer does not come (ccd outlives the SIGTERM, or a child of it holds
+ *  its pipes open), the server gives up on the request at the row plus the slack, answering `ran: false` (`timeout`), which
+ *  the adapter reads as `unreachable` too. The hang here is that worst case, 305 s. */
 const HUNG_CALL_MS = timeoutMsFor('ccd', ['hibernate', A, '--roll', '--fresh']) + CLIENT_SLACK_MS;
 
 const usage = (ctxTokens: number, ctxWindow: number): UsageRead => ({ kind: 'reading', uuid: null, usage: {
@@ -190,7 +194,7 @@ async function lateness(state: Timed, hang: boolean): Promise<{ judgedAt: number
 }
 
 describe('a hung renew delays every deadline judged after it (wave 359, today\'s lane pinned)', () => {
-  it('the bound of one renewal call over the agent link is 305 s: the runner\'s 300 s row for --roll and the client\'s 5 s slack', () => {
+  it('the worst bound of one renewal call over the agent link is 305 s: the runner\'s 300 s row for --roll and the client\'s 5 s slack', () => {
     expect(HUNG_CALL_MS).toBe(305_000);
     // The renewal's call is keyed on the flag, as the roll's is; without it a hibernate keeps the flat 90 s default.
     expect(timeoutMsFor('ccd', ['hibernate', A])).toBe(90_000);
