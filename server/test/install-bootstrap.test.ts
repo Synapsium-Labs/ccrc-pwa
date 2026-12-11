@@ -50,7 +50,9 @@ const REAL = {
   mktemp: realPath('mktemp'), mkdir: realPath('mkdir'), cp: realPath('cp'),
   // what the private Node's fetch (ccd/lib/private-node.sh) and the EXIT trap's cleanup run through PATH
   grep: realPath('grep'), sed: realPath('sed'), tr: realPath('tr'), rm: realPath('rm'), mv: realPath('mv'),
-  // `sudo env NAME=value cmd` is the form sudoers without SETENV accepts
+  // The apt step once ran `sudo env NAME=value apt-get …`, and this link was for that `env`. install.sh now runs plain
+  // `sudo apt-get …` (a command-limited sudoers rule can list apt-get and not env), so nothing reads this link any more:
+  // measured, a run of this file without it is green. Kept as fixture plumbing, linked into every machine's bin.
   env: realPath('env'),
 };
 const q = (s: string): string => JSON.stringify(s);
@@ -1562,7 +1564,9 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
 
     // Present at a prefix but not on PATH: the line names the prefix whose own brew exists, not the architecture's. An Intel
     // Homebrew on an Apple-silicon Mac is the case that tells the two apart. Its shellenv puts nothing on PATH, so brew is
-    // still off PATH when the stop is reached (curl is missing, which is what reaches the stop with Homebrew present).
+    // still off PATH when the stop is reached (curl is missing, which is what reaches the stop with Homebrew present). On
+    // that missing-curl path the stop still lists `brew install` for formulas `_bs_brew_install` already ran: a behaviour from
+    // before this wave and out of this round's scope, so the pinned `'  brew install tmux'` line is not an intent.
     it('present at /usr/local only and off PATH on an arm64 Mac: the line names /usr/local, the prefix whose brew exists', () => {
       const m = machine({ os: 'macos', arch: 'arm64', noBrew: true, missing: ['tmux', 'curl'], sudo: 'none' });
       const intel = join(m.root, 'usr', 'local', 'bin');
@@ -1573,8 +1577,23 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(stopLines(r.stderr)).toEqual(['  eval "$(/usr/local/bin/brew shellenv)"', '  brew install tmux']);
     });
 
+    // The mirror: an Apple-silicon prefix on an amd64 machine. The architecture's fallback would say /usr/local, so only the
+    // arm of `_bs_brew_prefix_printed` that finds `/opt/homebrew/bin/brew` can print /opt/homebrew here. The same missing-curl
+    // path as above, with the same stale `brew install` line (not an intent).
+    it('present at /opt/homebrew only and off PATH on an amd64 Mac: the line names /opt/homebrew, the prefix whose brew exists', () => {
+      const m = machine({ os: 'macos', arch: 'x86_64', noBrew: true, missing: ['tmux', 'curl'], sudo: 'none' });
+      const apple = join(m.root, 'opt', 'homebrew', 'bin');
+      mkdirSync(apple, { recursive: true });
+      stub(apple, 'brew', 'case "$1" in --prefix) echo "$CCRC_BOOTSTRAP_ROOT/opt/homebrew"; exit 0 ;; shellenv) exit 0 ;; esac\nexit 0');
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+      expect(stopLines(r.stderr)).toEqual(['  eval "$(/opt/homebrew/bin/brew shellenv)"', '  brew install tmux']);
+    });
+
     // The control of A1: with brew on PATH nothing is added. Green on both sides of the A1 fix; it reds when the line is
-    // printed whether or not brew is on PATH.
+    // printed whether or not brew is on PATH. On the missing-curl path the stop still lists `brew install` for formulas
+    // `_bs_brew_install` already ran: a behaviour from before this wave and out of this round's scope, so the pinned
+    // `'  brew install tmux'` line is not an intent.
     it('present and on PATH (curl missing, tmux missing): the stop adds no shellenv line', () => {
       const m = machine({ os: 'macos', arch: 'arm64', missing: ['tmux', 'curl'], sudo: 'none' });
       const r = runFile(m, ['--yes']);
