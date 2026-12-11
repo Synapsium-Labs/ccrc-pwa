@@ -227,10 +227,15 @@ function bashFiles(): string[] {
     .split('\0').filter((f) => f !== '' && isBash(f));
 }
 
+/** Below the live case's 600 s budget: when vitest gives up, it does not end the child, and an orphaned whole-program
+ *  lint was measured on a fleet box at 9.5 GB and four hours, pinned at its session scope's memory limit. A child past
+ *  this bound is killed, and the case fails as unmeasured. */
+const SHELLCHECK_TIMEOUT_MS = 570_000;
+
 /** One file. Exit 1 only means it has findings; anything else means it was not measured. */
 function shellcheck(file: string, cwd: string): Promise<Finding[]> {
   return new Promise((resolve, reject) => {
-    execFile('shellcheck', [...SHELLCHECK_ARGS, file], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, SHELLCHECK_OPTS: '' } }, (err, stdout, stderr) => {
+    execFile('shellcheck', [...SHELLCHECK_ARGS, file], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: SHELLCHECK_TIMEOUT_MS, killSignal: 'SIGKILL', env: { ...process.env, SHELLCHECK_OPTS: '' } }, (err, stdout, stderr) => {
       if (err && err.code !== 1) { reject(new Error(`shellcheck could not measure ${file}: ${stderr || err.message}`)); return; }
       try { resolve(parseGcc(stdout)); } catch (e) { reject(e instanceof Error ? e : new Error(String(e))); }
     });

@@ -820,6 +820,8 @@ _ws_collect_unmeasured	C4
 _ws_collect_floor_read	C4
 _ws_collect_paused	C4
 _ws_collect_slug_askable	C4
+_ws_tmproot_of	C4
+_ws_tmproot_superseded	C4
 _ws_collect_registered	C4
 _ws_collect_slots_of	C4
 _ws_collect_root_dev	C4

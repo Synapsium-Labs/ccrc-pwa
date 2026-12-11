@@ -822,7 +822,7 @@ _ws_loose_class() {   # name -> 0 with _WS_LOOSE_CLASS = quarantine | refused | 
   [[ "$n" != .ccd-quarantine ]] || { _WS_LOOSE_CLASS=quarantine; return 0; }
   _ws_loose_name_ok "$n" || { _WS_LOOSE_CLASS=refused; return 0; }
   [[ ! -L "$REG/tmproots" ]] || { _WS_LOOSE_WHY="$REG/tmproots is a link, which ccd never follows, so whether the entry is witnessed was never asked"; return 2; }
-  for f in "tmproots/$n" "$n.child" "$n.uuid"; do
+  for f in "tmproots/$n" "${n%+*}.child" "${n%+*}.uuid"; do   # an incarnation root `<id>+<inc>` is its id's row's (spec 2026-12-02 §5.2)
     _ws_reclaim_absent "$REG/$f"; rc=$?
     (( rc != 2 )) || { _WS_LOOSE_WHY="${_WS_ABSENT_WHY:-whether $REG/$f stands could not be asked}"; return 2; }
     (( rc != 1 )) || { [[ "$f" == tmproots/* ]] && _WS_LOOSE_CLASS=witnessed || _WS_LOOSE_CLASS=registered; return 0; }
@@ -859,14 +859,14 @@ _ws_loose_census_records() {   # -> _WS_CREC_JSON (the records' rows) and _WS_CR
 }
 _ws_loose_census() {   # ccd ws-audit --collect-census — READ-ONLY: the top-level entries of `~/.cc-tmp`, classed, as hex
   local LC_ALL=C root outf errf err rc n name hex cls out='' first=1 seen=0 trunc=false
-  local -A cnt=([quarantine]=0 [witnessed]=0 [registered]=0 [refused]=0 [loose]=0 [absent]=0)
+  local -A cnt=([quarantine]=0 [witnessed]=0 [current]=0 [superseded]=0 [registered]=0 [refused]=0 [loose]=0 [absent]=0)
   [[ "$CCD_OS" != darwin ]] || { _ws_loose_unmeasured_doc "the loose census runs on Linux only"; return; }
   _json_str probe >/dev/null 2>&1 || die "python3 unavailable — cannot quote the census safely"
   _ws_reclaim_absent "$HOME/.cc-tmp"; rc=$?
   (( rc != 2 )) || { _ws_loose_unmeasured_doc "${_WS_ABSENT_WHY:-whether ~/.cc-tmp stands could not be asked}"; return; }
   if (( rc == 0 )); then
     _ws_loose_census_records
-    printf '{"mode":"collect-census","truncated":false,"max":%s,"counts":{"quarantine":0,"witnessed":0,"registered":0,"refused":0,"loose":0},"entries":[],"records":[%s],"recordsUnmeasured":%s}\n' "$WS_LOOSE_CENSUS_MAX" "$_WS_CREC_JSON" "$_WS_CREC_BAD"; return 0
+    printf '{"mode":"collect-census","truncated":false,"max":%s,"counts":{"quarantine":0,"witnessed":0,"current":0,"superseded":0,"registered":0,"refused":0,"loose":0},"entries":[],"records":[%s],"recordsUnmeasured":%s}\n' "$WS_LOOSE_CENSUS_MAX" "$_WS_CREC_JSON" "$_WS_CREC_BAD"; return 0
   fi
   _ws_collect_qpath || { _ws_loose_unmeasured_doc "$_WS_QPATH_WHY"; return; }
   root="${_WS_QPATH%/.ccd-quarantine}"
@@ -880,13 +880,17 @@ _ws_loose_census() {   # ccd ws-audit --collect-census — READ-ONLY: the top-le
     seen=$(( seen + 1 ))
     _ws_loose_class "$name" || { rm -f "$outf"; _ws_loose_unmeasured_doc "$_WS_LOOSE_WHY"; return; }
     cls="$_WS_LOOSE_CLASS"; [[ "$cls" != absent ]] || cls=refused   # gone between the listing and the class: the operator's, never loose
+    # A WITNESSED root beside its id's row (the `.child` or `.uuid` the lane's pre-filter reads) is `current`, or
+    # `superseded` when ccd proves it is not that row's (spec 2026-12-02 §5.2): the lane lifts its pre-filter for that
+    # class alone, so the decision of whose root it is stays here, on the box. Doubt is `current`, kept.
+    if [[ "$cls" == witnessed && ( -e "$REG/${name%+*}.child" || -e "$REG/${name%+*}.uuid" ) ]]; then cls=current; _ws_tmproot_superseded "$name" && cls=superseded; fi
     cnt[$cls]=$(( cnt[$cls] + 1 ))
     hex=$(_ws_loose_hex "$name")
     (( first )) || out+=','; first=0; out+="{\"hex\":\"$hex\",\"class\":\"$cls\"}"
   done < "$outf"
   rm -f "$outf"; _ws_loose_census_records
-  printf '{"mode":"collect-census","truncated":%s,"max":%s,"counts":{"quarantine":%s,"witnessed":%s,"registered":%s,"refused":%s,"loose":%s},"entries":[%s],"records":[%s],"recordsUnmeasured":%s}\n' \
-    "$trunc" "$WS_LOOSE_CENSUS_MAX" "${cnt[quarantine]}" "${cnt[witnessed]}" "${cnt[registered]}" "${cnt[refused]}" "${cnt[loose]}" "$out" "$_WS_CREC_JSON" "$_WS_CREC_BAD"
+  printf '{"mode":"collect-census","truncated":%s,"max":%s,"counts":{"quarantine":%s,"witnessed":%s,"current":%s,"superseded":%s,"registered":%s,"refused":%s,"loose":%s},"entries":[%s],"records":[%s],"recordsUnmeasured":%s}\n' \
+    "$trunc" "$WS_LOOSE_CENSUS_MAX" "${cnt[quarantine]}" "${cnt[witnessed]}" "${cnt[current]}" "${cnt[superseded]}" "${cnt[registered]}" "${cnt[refused]}" "${cnt[loose]}" "$out" "$_WS_CREC_JSON" "$_WS_CREC_BAD"
 }
 
 _ws_loose_ident() {   # path dev:ino btime type -> 0 path is that entry (an lstat: a link is never followed); 1 something
@@ -932,7 +936,7 @@ _ws_loose_floor() {   # -> 0 with _WS_LOOSE_FLOOR (whole seconds) and _WS_LOOSE_
 _ws_loose_registered() {   # name -> 0 when no witness and no `.child`/`.uuid` row names it; 1 when one does; 2 unmeasured
   local n="${1-}" f rc
   _WS_LOOSE_WHY=''
-  for f in "tmproots/$n" "$n.child" "$n.uuid"; do
+  for f in "tmproots/$n" "${n%+*}.child" "${n%+*}.uuid"; do
     _ws_reclaim_absent "$REG/$f"; rc=$?
     (( rc != 2 )) || { _WS_LOOSE_WHY="${_WS_ABSENT_WHY:-whether $REG/$f stands could not be asked}"; return 2; }
     (( rc != 1 )) || { _WS_LOOSE_WHY="$REG/$f stands — the entry is no longer loose"; return 1; }
@@ -945,7 +949,7 @@ _ws_loose_registered() {   # name -> 0 when no witness and no `.child`/`.uuid` r
 _ws_loose_slug_held() {   # name -> 0 free (or not slug-shaped); 1 a registry file of that id stands; 2 unmeasured (_WS_LOOSE_WHY).
   #                          `_ws_collect_prelock`'s listing control: the one name a wildcard of `$REG` must find is `tmproots`
   local n="${1-}" ctl=()
-  _WS_LOOSE_WHY=''
+  _WS_LOOSE_WHY=''; n="${n%+*}"   # the id an incarnation root is for: its row's residue holds it
   [[ "$n" == *-* ]] || return 0
   ctl=("$REG"/tmproot[s])
   [[ ${#ctl[@]} -eq 1 && "${ctl[0]}" == "$REG/tmproots" ]] || { _WS_LOOSE_WHY="$REG could not be listed as the witness directory is read, so whether a registry file names the entry was never asked"; return 2; }

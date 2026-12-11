@@ -431,8 +431,9 @@ export function parseCollectAsideName(name: string): string | null {
  *    is the gate before any argv: a name that fails it is never audited and never composed.
  *  - THE PRE-FILTER is economy, never permission: an id is not a candidate while its EXACT `<id>.child` or `<id>.uuid`
  *    is among `registryNames`, unless a record in the measured `tmpquarantine` names it, because a kept record is
- *    never silent. An aside lifts nothing: its id is filtered as a witnessed one is. Never a prefix: a row of `a.b`
- *    filters nothing of `a`. A row's absence licenses nothing: ccd's own `registered` rung decides. */
+ *    never silent, or the census classes it `superseded` (spec 2026-12-02 §5.2: ccd proved it an earlier incarnation's,
+ *    and ccd judges it again under the lock). An aside lifts nothing: its id is filtered as a witnessed one is. Never a
+ *    prefix: a row of `a.b` filters nothing of `a`. A row's absence licenses nothing: ccd's own `registered` rung decides. */
 export function collectPopulation(input: {
   readonly tmproots: CollectListing;
   readonly tmpquarantine: CollectListing;
@@ -479,17 +480,24 @@ export function collectPopulation(input: {
   for (const id of looseIn.recordIds) recordIds.add(id);
   const ids = [...new Set([...witnessed, ...recordIds, ...asides, ...looseIn.ids])].sort();
   const looseSet = new Set(looseIn.ids);
-  const candidates = ids.filter((id) => recordIds.has(id) || looseSet.has(id) || !collectRowStands(input.registryNames, id));
+  const superseded = new Set(input.loose?.kind === 'measured' ? (input.loose.supersededHex ?? []).map(collectHexName) : []);
+  const candidates = ids.filter((id) => recordIds.has(id) || looseSet.has(id) || superseded.has(id)
+    || !collectRowStands(input.registryNames, id));
   // The field rides only a pass that asked a census, so a population built without one keeps its shape.
   return { ids, candidates, recordIds, refusedNames, unmeasured, bothMeasured: unmeasured.length === 0,
     ...(input.loose === undefined ? {} : { looseDoubt: looseIn.doubt }) };
 }
 
 /** Does `id`'s registry row stand in the tick's listing (spec §5.10, the pre-filter)? Its EXACT `<id>.child` or
- *  `<id>.uuid`, never a prefix: a row of `a.b` says nothing of `a`. The ONE spelling of the rule, which the pre-filter
- *  and attention's projection both read. */
+ *  `<id>.uuid`, never a prefix: a row of `a.b` says nothing of `a`. An incarnation root `<id>+<inc>` (spec 2026-12-02
+ *  §5.1) is read by its id, the part before its one `+`. The ONE spelling of the rule, which the pre-filter and
+ *  attention's projection both read. */
 export const collectRowStands = (registryNames: ReadonlySet<string>, id: string): boolean =>
-  registryNames.has(`${id}.child`) || registryNames.has(`${id}.uuid`);
+  registryNames.has(`${id.split('+')[0]}.child`) || registryNames.has(`${id.split('+')[0]}.uuid`);
+
+/** The name a census hex spells, read as ccd's census writes it (each byte two lowercase hex digits); a byte past ASCII
+ *  reads as no temp-root name, which `isTmpRootId` refuses, so it matches no listed id. */
+const collectHexName = (hex: string): string => hex.replace(/../g, (b) => String.fromCharCode(parseInt(b, 16)));
 
 /** Is `id` forgotten this pass, its pacing and feed episodes dropped without a feed row (spec §5.10)? Only when BOTH
  *  listings were measured and neither names it: an unmeasured listing never says an id is gone. */
@@ -527,12 +535,14 @@ export const collectIsLoose = (id: unknown): boolean => collectLooseHexOf(id) !=
  *  - `unmeasured`: the census was asked and measured nothing (`why` is ccd's or the runner's text);
  *  - `measured`: `looseHex` are the entries classed `loose`; `recordHex` are the loose quarantine records' entries, which
  *    the listing cannot show (a killed verb's entry sits in the quarantine); `truncated` is a listing past the bound,
- *    and `recordsUnmeasured` counts the records ccd could not read. */
+ *    and `recordsUnmeasured` counts the records ccd could not read. `supersededHex` (temp-root cleanup spec 2026-12-02
+ *    §5.2), present when ccd classed any, are the witnessed roots beside a row of their id that ccd proved are not that
+ *    row's: an earlier incarnation's. */
 export type CollectLooseCensus =
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'unmeasured'; readonly why: string }
   | { readonly kind: 'measured'; readonly truncated: boolean; readonly looseHex: readonly string[];
-      readonly recordHex: readonly string[]; readonly recordsUnmeasured: number };
+      readonly recordHex: readonly string[]; readonly recordsUnmeasured: number; readonly supersededHex?: readonly string[] };
 
 /** The loose ids one census gives, pure. FAIL TOWARD KEEPING: a census that is unmeasured, or truncated, gives no
  *  ENTRY name (a name beyond the bound was never classed), and the doubt is said. A record's entry is a candidate
@@ -583,16 +593,19 @@ export function parseCollectCensus(ok: boolean, stdout: string, stderr: string):
     return bad('ccd printed a census this build cannot read');
   }
   const looseHex: string[] = [];
+  const supersededHex: string[] = [];
   for (const e of entries) {
     if (!isObject(e) || typeof e.hex !== 'string' || typeof e.class !== 'string') return bad('ccd printed a census entry this build cannot read');
     if (e.class === 'loose') looseHex.push(e.hex);
+    else if (e.class === 'superseded') supersededHex.push(e.hex);
   }
   const recordHex: string[] = [];
   for (const r of records) {
     if (!isObject(r) || typeof r.hex !== 'string') return bad('ccd printed a census record this build cannot read');
     recordHex.push(r.hex);
   }
-  return { kind: 'measured', truncated: v.truncated, looseHex, recordHex: [...new Set(recordHex)], recordsUnmeasured: v.recordsUnmeasured };
+  return { kind: 'measured', truncated: v.truncated, looseHex, recordHex: [...new Set(recordHex)], recordsUnmeasured: v.recordsUnmeasured,
+    ...(supersededHex.length === 0 ? {} : { supersededHex }) };
 }
 
 /** `ws-audit --loose-hex <hex> --collect`'s answer, read as the witnessed audit is, by the SAME reader: the document is
@@ -1250,8 +1263,9 @@ export const collectRecordsInDoubt = (doubts: readonly CollectListingDoubt[]): b
  *  MEASURED `tmpquarantine` names no record of it. Such an id (a reused slug) is never asked and never forgotten, and
  *  while its row stands it projects NO per-id item (a terminal word, a failed verb, a die, a failing probe, in-use,
  *  a hold, in-progress, registered, presence, changed-recently or would-collect), because each would describe what is
- *  now a live workspace. A record keeps it listed, as it keeps it a candidate: a kept record is never silent. Pacing
- *  memory is KEPT, untouched: once the row goes, the item returns as it stood.
+ *  now a live workspace. A record keeps it listed, as it keeps it a candidate: a kept record is never silent. So does
+ *  the census's `superseded` class (spec 2026-12-02 §5.2): the hide reads the population's candidates, so the two never
+ *  disagree. Pacing memory is KEPT, untouched: once the row goes, the item returns as it stood.
  *  - While `tmpquarantine` is in doubt (`collectRecordsInDoubt`: unmeasured, or over its cap) the hide is OFF for every
  *    id, because a record's absence from a listing that could not be read is no absence. For each id whose row
  *    stands, that restores the `quarantine-kept` terminal item, its second clause on a reclaim item over that id (a
@@ -1270,7 +1284,7 @@ export function collectAttentionViews(entries: ReadonlyMap<string, CollectEntry>
   if (pop === null) return out;
   const recordsInDoubt = collectRecordsInDoubt(pop.unmeasured);
   for (const [id, e] of entries) {
-    if (!recordsInDoubt && collectRowStands(registryNames, id) && !pop.recordIds.has(id)) continue;
+    if (!recordsInDoubt && collectRowStands(registryNames, id) && !pop.candidates.includes(id)) continue;
     out.set(id, collectAttentionViewOf(e));
   }
   return out;
