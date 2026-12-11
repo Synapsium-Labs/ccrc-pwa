@@ -223,6 +223,8 @@ Workspace: the Overlord programme's coordinator (slug `overlord`); issue #2491
 | Renewal and continuity | The session's generation in its side panel, with how close it is to renewal | #4560; run 5470, wave 355 | merged (35e8ba1bee, 2026-12-09 01:11:34Z) after reviews 5490 and 5512 |
 | Renewal and continuity | Renewals that degraded with their session working, and the late proof out of degraded | #4573; run 5474, wave 356 | merged (f5ce44e6eb, 2026-12-09 08:45:06Z) after reviews 5528, 5550 and 5557 |
 | Renewal and continuity | Renewal follow-ups from the reviews of waves 353, 355 and 356 | #4625; run 5576, wave 357 | merged (0b22d3e051, 2026-12-10 02:02:55Z) after reviews 5592 and 5622 (calls 4544, big, 4545, 4546, 4558, big, 4573, big, 4620, 4621, 4627, 4671, big, 4672 and 4724) |
+| Renewal and continuity | Renewal seal: the stored entry into `checkpointed` (migration 170) and review 5622's F2 and F3 | #4687; run 5662, wave 358 | merged (886741b238, 2026-12-11 01:46:57Z) after reviews 5665 and 5673 (calls 4765, 4766, 4778 and 4802) |
+| Renewal and continuity | Renewal lane: how long a hung renew act holds deadline judgement, and the options to bound it | run 5714, wave 359 | dispatched 2026-12-11 (call 4874); measures and lists options, builds no fix |
 | W3 | Brief first, then answer first (two steps) | not planned yet | follows W2 |
 | W4 | Learn | not planned yet | follows W3 |
 | W4b | The fleet playbook | not planned yet | follows W3 |
@@ -2720,6 +2722,75 @@ or ask was raised.
 - **Tickets.** Added in this period: `renewal-checkpointed-entry-column` (closes the F2 residual, with review 5622's
   F1 to F4) and `renewal-hung-act-deadline`. `renewal-follow-ups` is done (run 5576).
 
+### Since #4672 (2026-12-10 07:31Z to 2026-12-11 02:00Z)
+
+One merge landed Overlord work in the period: wave 358, the stored entry into `checkpointed` (#4687). It added one task
+note (`renewal-checkpointed-entry-column`), folded below. No other pull request changed this programme's notes. The calls
+cited below are this coordinator's; none of them is big. No operator ruling was made in the period. One item was raised
+(item 1109, below).
+
+- **What landed.** Through the merge queue.
+  - 2026-12-11: the stored entry into `checkpointed` #4687 (886741b238, merged 01:46:57Z), wave 358, run 5662, after
+    reviews 5665 (round 1, at 9b1505c404) and 5673 (round 2, at 0e576f57b6). It adds migration 170, so the
+    coordination database's migrations end at 170 (#4683 took 169 during the wave).
+  - #4672, the previous ledger pull request, merged at 07:31:37Z on 2026-12-10 after one re-enqueue (call 4756): its
+    first queue run's server shard 6 stalled and was killed at the job's time limit, and the change was three
+    documents with main's base unchanged.
+- **The landing.** #4687 was enqueued at 0e576f57b6 once its review passed, with the landing line's binding ready on
+  entry 1350, the required checks green, and `git merge-tree` against main clean at slot 170. It waited behind another
+  programme's pull request in the queue and landed on its first queue run. The PR's own `pwa 1/3` shard failed once on
+  the known desk top bar timeout (#4622) and passed when run again.
+- **Decisions of the period.**
+  - **Call 4756: one re-enqueue of #4672** after the runner stall (above).
+  - **Call 4765: the two renewal tickets run in sequence,** the stored column first. Both reach the renewal lane and
+    the continuity store, no plan proves them disjoint, and the hung-act ticket is measure-then-decide with no live
+    measurement source named yet.
+  - **Call 4766: a generation with no stored entry keeps the episode form.** A walk in flight across the deploy is judged
+    as before, so the change only narrows what is sealed. Sealing none would drop a note written in this walk.
+  - **Call 4778: fix round 1 owes review 5665's A1 and A2.** The worker was already in a round for the slot's renumber
+    (169 to 170): one acts case pins the stored entry's edge, and the stored read refuses a value that is not an
+    integer, as its comment says.
+  - **Call 4802: land after round 2.** Review 5673 found nothing critical or important and left five minor advisories.
+    A-1 (the note's T3a row lists one case too few) is fixed on this ledger pull request; A-3 (after a rollback and a
+    roll-forward, an older stored entry opens a wider window) is accepted as disclosed in the note; A-2, A-4 and A-5 are
+    carried (below).
+  - **Call 4874: wave 359 measures and lists options; it builds no fix.** The server runner bounds one
+    `ccd hibernate --roll --fresh` call at 300 s, but what the lane waits also includes the serialisers it waits on and
+    the other acts in a round, which are not yet read. Separating deadline judgement from the acts would change the
+    lane's concurrency, which is a design call made on the wave's report.
+- **Item 1109 (do, soon): the live renew calls' durations.** The server stores only when each renew call was claimed
+  (`continuity_renew_calls.at`), no route serves it, and the coordination database is on the server box. The item asks
+  the operator to run one read-only query there. Wave 359 does not wait on it.
+- **The merged task note, folded.**
+  - **`renewal-checkpointed-entry-column`** (#4687, wave 358, run 5662). T1 pinned the residual's two unpinned shapes on
+    the old code. T2: migration 170 adds `continuity_generations.checkpointedAt`, written only by `stepGeneration`'s
+    step into `checkpointed` (in a live or a shadow walk). T3: the seal opens its window at that entry, inclusive; with
+    no stored entry it keeps wave 357's episode form (call 4766). T4 and T5 closed review 5622's F2 and F3: an
+    unreadable store at the hold-off act and at the renew answer's feed is logged as a read and counted failed, and the
+    seal answers `window-unread` with the read's detail. T6: every new guard has a mutant that goes red. The shadow-
+    written note (amendment 59256) is closed by the same column. No deviation was defined. Fix round 1 (review 5665)
+    moved the slot to 170 and closed A1 and A2 (call 4778).
+  - Carried from review 5673: A-2, one assertion in `continuity-generations-store`'s shadow-walk case cannot go red for
+    a compare-and-set bug (the case's second refusal does test it); A-4, the note's section 2 does not say that
+    `renewalActs.ts#sealWindow` orders the two reads while L1 decides the window; A-5, `renewEpisodeBefore` still reads
+    through `intOrNull`, so a stored REAL passes it (pre-existing).
+- **Found on the way.** This coordinator's own renewal asked for its handover note five times during the period, and
+  each answer was taken against the same generation, which stayed fresh. The cause is not measured; it was reported to
+  the operator in the turn's text.
+- **The coordinator's slips.** For #4687's first enqueue attempt, the landing verdict ran before the run's advance to
+  `merging`; that attempt's bounded wait stopped on an unreadable read and nothing was enqueued. Once, `gh pr ready
+  --undo` ran before the PR's state was read back. Neither reached the landing: the verdict, the checks and the read-back
+  were taken again in order before the enqueue that landed.
+- **Corrections made on this ledger PR.**
+  - The spec, §3.3.11: Table 3.3.11a's `checkpointed` row says which note the checkpoint takes (one written at or after
+    the walk's stored entry, else after the newest earlier episode), and the renewal figure's `checkpointed` box reads
+    180 s, which the table has said since #4672.
+  - `renewal-follow-ups.md`, section 8: the residual's follow-up is marked closed by #4687.
+  - `renewal-checkpointed-entry-column.md`, section 3: T3a's row adds the edge case (review 5673's A-1).
+- **Still owed, in other documents.** The items under "Still owed" in "Since #3842" stand. Wave 359's note will give
+  the spec bullet "A deadline is judged late by the time acts hold the lane" its measured number.
+- **Tickets.** `renewal-checkpointed-entry-column` is done (run 5662). `renewal-hung-act-deadline` is open in run 5714.
+
 ## Carried constraints
 
 - **Characterization first.** Every foundation that moves code pins today's behaviour first, green on the old code.
@@ -2878,6 +2949,12 @@ Wave 357 has landed, and run 5576 is closed `done` with its child released. The 
 still end at 168. No Overlord work run is open; run 3009 is a planned placeholder. The waves left are stated as 5 to 40
 (statement 105). Two follow-ups are new tickets: `renewal-checkpointed-entry-column` and `renewal-hung-act-deadline`.
 
+**Update, 2026-12-11 02:00Z** ("Since #4672" has the detail). Main is at 886741b238 (#4687 merged at 01:46:57Z).
+Wave 358 has landed, and run 5662 is closed `done` with its child released. The coordination database's migrations
+end at 170. Wave 359 is open (run 5714, ticket `renewal-hung-act-deadline`): it measures and lists options. Run 3009
+is a planned placeholder. The waves left are stated as 4 to 40 (statement 120). Item 1109 asks the operator for the
+live renew calls' durations.
+
 - **Where to start.** Read the spec's "In short", §14 (the build order) and "Where things stand". Then read the plan
   of the piece you take, and its task note if it has one. Each plan is self-contained.
 - **Done.** W0 (#2632, #2711), the W1a foundations, and the W1a machine (the `continuity-v1` word is on main). The recall clause (#2919) and the Overlord
@@ -2894,8 +2971,8 @@ still end at 168. No Overlord work run is open; run 3009 is a planned placeholde
   test box hardening (#3420) and the bridge flush (#3467). W2 has its plans and its first twelve pieces. The Waves table
   has each PR.
 - **Open runs, and what each waits on.** Every PR below is a draft until the coordinator accepts it.
-  - Wave 357 has landed (#4625, run 5576 closed `done`). Its follow-ups are the tickets
-    `renewal-checkpointed-entry-column` and `renewal-hung-act-deadline`.
+  - Wave 358 has landed (#4687, run 5662 closed `done`). Wave 359 (run 5714, ticket `renewal-hung-act-deadline`) is
+    open: it measures how long a hung renew act holds deadline judgement and lists the options; no fix is built yet.
   - Run 3009 (wave 193, approvals PR 3v, the verifier record v2) stays planned.
   - The capture runner: the acceptance reading still waits as above (calls 1444 and 1446); no capture run is open.
   - The weekly quiz line has no open run. W50 is the first measurement of the pilot allowance; whether W49 reopened as

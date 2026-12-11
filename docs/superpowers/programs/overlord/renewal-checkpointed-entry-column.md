@@ -79,7 +79,7 @@ Each was applied to the source alone, the named test file run, and the file rest
 | T2f' | a REAL taken as the entry time (the integer check dropped; fix round 1, review 5665 A2) | `continuity-generations-store`: the failed-reads case (`1.5`) |
 | T2g | a missing row read as no entry | `continuity-generations-store`: the failed-reads case |
 | T2h | a second writer (the hold-off's UPDATE sets the column) | `single-definition/writers-map`: the column's one-writer case |
-| T3a | the stored entry ignored, the episode form always | `continuity-renewal-acts`: the three residual cases and the shadow-written note's case |
+| T3a | the stored entry ignored, the episode form always | `continuity-renewal-acts`: the three residual cases, the shadow-written note's case, and fix round 1's edge case ("the stored entry's edge": its note 1 ms before the entry is sealed by the episode form when no walk claimed a call; review 5673's A-1) |
 | T3b | no stored entry read as "any note" | `continuity-renewal-acts`: the fallback's window case (walk B) |
 | T3c | no stored entry read as "no note" | `continuity-renewal-acts`: both fallback cases |
 | T3d | the entry window takes any note | `continuity-renewal-acts`, six cases: the three residual cases, the shadow-written note's case, wave 357's fix F and G case, and the stored entry's edge case (fix round 1's re-measure; the reviewer measured the first five) |
