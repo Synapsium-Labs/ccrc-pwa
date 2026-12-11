@@ -17,7 +17,7 @@
 // written once.
 //
 // What each side can measure differs in two places, and the rule says so rather than letting a missing field pass:
-//   - A merge group that holds a fork's pull request is never minted a runner. The controller measures it (it reads
+//   - A merge group that holds a fork's pull request is never minted a runner (D-9580). The controller measures it (it reads
 //     each pull request in the group). The hook cannot (a job has no token before its steps), so the hook instead
 //     requires the merge-group run to be one the controller approved: the controller hands its approved run ids to
 //     the slot, and the slot to the container. A fork's group is never on that list.
@@ -57,6 +57,7 @@ export const POOL_RULES = Object.freeze(Object.assign(Object.create(null), {
   push: Object.freeze({ ref: MAIN, workflows: Object.freeze([CI]) }),
   schedule: Object.freeze({ ref: MAIN, workflows: Object.freeze([CI, CANARY]) }),
   workflow_dispatch: Object.freeze({ ref: MAIN, workflows: Object.freeze([CI, CANARY]) }),
+  // The culprit's bisect (D-9582): decision 3 lists the four rows above; this one runs main's own definition.
   workflow_run: Object.freeze({ ref: MAIN, workflows: Object.freeze([CULPRIT]) }),
 }));
 

@@ -12,7 +12,8 @@
 // A refused run is logged once (`refused: event pull_request …`) and nothing is minted for it; its jobs wait until
 // their own timeout. Nothing here ever runs a job's code, reads a job's output or touches a fleet path.
 //
-// THE SECRET. The GitHub App's private key is read only from systemd's credential directory
+// THE SECRET (D-9579: an App key, not a registration token, because a one-job runner needs a registration per
+// job). The GitHub App's private key is read only from systemd's credential directory
 // (`LoadCredential=app.pem:/etc/ccrc-ci/app.pem` in the unit): systemd, as root, reads the root-owned 0400 file and
 // hands this process a private copy. With no `CREDENTIALS_DIRECTORY` this process refuses to start. The key never
 // enters a container: a slot receives one JIT configuration, which is void after one job.
