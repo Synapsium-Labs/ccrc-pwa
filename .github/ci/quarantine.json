@@ -1,0 +1,10 @@
+[
+  {
+    "file": "pwa/test/instrument-shell.test.tsx",
+    "test": "every route says where you are",
+    "issue": "#4622",
+    "added": "2026-12-10",
+    "expires": "2026-12-24",
+    "reason": "times out at its 5 s limit under CI load on changes that do not touch the shell"
+  }
+]

@@ -23,7 +23,7 @@
 //
 //   node .github/ci/flake-ledger.mjs --repo OWNER/NAME [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N]
 //     [--event merge_group|pull_request]... [--exclude <job-name prefix>]... [--no-logs] [--top N]
-//     [--out ledger.jsonl] [--summary-out top.json]
+//     [--out ledger.jsonl] [--summary-out top.json] [--artifacts <dir>]...
 //
 // The repository defaults to `$GITHUB_REPOSITORY`; the window to the seven UTC days ending today (`--days N` sets its
 // length, `--until` its last day, `--since` its first). Rows go to stdout as JSON lines (or to `--out`); the top-N
@@ -31,6 +31,13 @@
 // listing could not be read (a server error is asked again twice first), 2 on a usage error. A summary job that fails because a shard failed is its own row with
 // its own signature; `--exclude` drops jobs whose name starts with the given text (in ci.yml, `--exclude 'test ('` drops the `test (server)`
 // and `test (pwa)` verdicts and keeps the shards that failed under them).
+//
+// A second source (fast-merge plan PR 1, task 1.5): `--artifacts <dir>` reads the `flakes-*` artifacts a run's shards
+// upload (`gh run download <run> -p 'flakes-*' -D <dir>`; either download layout). Every file the shard's one retry
+// turned green (`retry.mjs verdict`'s `kind: 'retried'`, `retryState: 'pass'`) is one row with `signatureSource:
+// 'retry'`, its signature the file and its failed and passed sides the same run and attempt (`failedJobId` and
+// `passedJobId` 0: a step does not know its job's id). A file still red on its retry, and a quarantined file's
+// result, are no row: neither is a failure a pass answered. These rows are added as they are, outside the day window.
 //
 // The merge-queue keeper can call it on its own schedule (say `--days 1 --out <its state dir>/flakes-<day>.jsonl`)
 // and read the summary JSON; nothing in this repository calls it. It is deliberately NOT a workflow or a required
@@ -43,7 +50,8 @@
 // server/test/ci-flake-ledger.test.ts, with the CLI run once against a fake `gh`; `ghIo` is the only code that talks to
 // GitHub.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const EVENTS = Object.freeze(['merge_group', 'pull_request']);
@@ -70,7 +78,7 @@ const MAX_TESTS = 10;
  * @typedef {{ path?: string, message?: string, annotation_level?: string }} Annotation
  * @typedef {{ signature: string, tests: string[] }} LogSignature
  * @typedef {{ date: string, event: string, workflow: string, job: string, sha: string, signature: string,
- *   signatureSource: 'log' | 'annotation' | 'step' | 'none', failingTests: string[],
+ *   signatureSource: 'log' | 'annotation' | 'step' | 'none' | 'retry', failingTests: string[],
  *   failedRunId: number, failedAttempt: number, failedJobId: number, failedConclusion: string, failedAt: string,
  *   passedRunId: number, passedAttempt: number, passedJobId: number, passedAt: string }} LedgerRow
  * @typedef {{ signature: string, count: number, jobs: string[], events: string[], firstDate: string,
@@ -243,6 +251,49 @@ export function summarize(rows, top) {
     .slice(0, top);
 }
 
+/**
+ * @typedef {{ kind?: string, file?: string, job?: string, event?: string, sha?: string, workflow?: string,
+ *   runId?: number, attempt?: number, at?: string, firstState?: string, retryState?: string, state?: string,
+ *   issue?: string }} FlakeRecord
+ */
+
+/**
+ * One ledger row per file a shard's retry turned green; every other record is no row.
+ * @param {FlakeRecord[]} records @returns {LedgerRow[]}
+ */
+export function rowsFromFlakeRecords(records) {
+  return records
+    .filter((r) => r.kind === 'retried' && r.retryState === 'pass' && typeof r.file === 'string')
+    .map((r) => {
+      const at = r.at ?? '';
+      const runId = Number(r.runId ?? 0);
+      const attempt = Number(r.attempt ?? 1);
+      const file = /** @type {string} */ (r.file);
+      return {
+        date: at.slice(0, 10), event: r.event ?? '', workflow: r.workflow ?? '', job: r.job ?? '', sha: r.sha ?? '',
+        signature: clip(file), signatureSource: /** @type {const} */ ('retry'), failingTests: [file],
+        failedRunId: runId, failedAttempt: attempt, failedJobId: 0, failedConclusion: 'failure', failedAt: at,
+        passedRunId: runId, passedAttempt: attempt, passedJobId: 0, passedAt: at,
+      };
+    });
+}
+
+/** Every flake record under `dir`: each `*.json` file at any depth holding an array (both download layouts).
+ *  @param {string} dir @returns {FlakeRecord[]} */
+export function readFlakeArtifacts(dir) {
+  /** @type {FlakeRecord[]} */
+  const out = [];
+  for (const name of readdirSync(dir).sort()) {
+    const p = path.join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...readFlakeArtifacts(p));
+    else if (name.endsWith('.json')) {
+      const body = JSON.parse(readFileSync(p, 'utf8'));
+      if (Array.isArray(body)) out.push(...body);
+    }
+  }
+  return out;
+}
+
 export class UsageError extends Error {}
 
 const DAY = /^\d{4}-\d\d-\d\d$/;
@@ -269,7 +320,7 @@ export function daySlices(since, until) {
 /**
  * @param {string[]} argv @param {Date} now @param {Record<string, string | undefined>} env
  * @returns {{ repo: string, since: string, until: string, days: string[], events: string[], exclude: string[],
- *   logs: boolean, top: number, out: string | null, summaryOut: string | null }}
+ *   logs: boolean, top: number, out: string | null, summaryOut: string | null, artifacts: string[] }}
  */
 export function parseArgs(argv, now, env) {
   /** @type {Record<string, string>} */
@@ -278,8 +329,10 @@ export function parseArgs(argv, now, env) {
   const events = [];
   /** @type {string[]} */
   const exclude = [];
+  /** @type {string[]} */
+  const artifacts = [];
   let logs = true;
-  const VALUED = ['--repo', '--since', '--until', '--days', '--top', '--out', '--summary-out', '--event', '--exclude'];
+  const VALUED = ['--repo', '--since', '--until', '--days', '--top', '--out', '--summary-out', '--event', '--exclude', '--artifacts'];
   for (let i = 0; i < argv.length; i++) {
     const a = /** @type {string} */ (argv[i]);
     if (a === '--no-logs') { logs = false; continue; }
@@ -289,6 +342,8 @@ export function parseArgs(argv, now, env) {
     if (a === '--event') {
       if (!EVENTS.includes(v)) throw new UsageError(`--event must be one of ${EVENTS.join(', ')}, got ${JSON.stringify(v)}`);
       if (!events.includes(v)) events.push(v);
+    } else if (a === '--artifacts') {
+      artifacts.push(v);
     } else if (a === '--exclude') {
       // A plain prefix, never a pattern built from the command line (CodeQL js/regex-injection).
       exclude.push(v);
@@ -306,7 +361,7 @@ export function parseArgs(argv, now, env) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new UsageError('no repository: pass --repo OWNER/NAME or set GITHUB_REPOSITORY');
   return {
     repo, since, until, days, events: events.length ? events : [...EVENTS], exclude, logs,
-    top: positive('--top', '10'), out: one['--out'] ?? null, summaryOut: one['--summary-out'] ?? null,
+    top: positive('--top', '10'), out: one['--out'] ?? null, summaryOut: one['--summary-out'] ?? null, artifacts,
   };
 }
 
@@ -448,6 +503,7 @@ async function main(argv) {
   let result;
   try {
     result = await runLedger(ghIo({ repo: opt.repo }), opt);
+    for (const dir of opt.artifacts) result.rows.push(...rowsFromFlakeRecords(readFlakeArtifacts(dir)));
   } catch (e) {
     process.stderr.write(`flake-ledger: ${e instanceof Error ? e.message : String(e)}\n`);
     return 1;

@@ -27,6 +27,7 @@ import { RECORDS_FORMAT, readRecordsDir } from '../../.github/ci/testmap.mjs';
 import { FOREIGN, queueScope } from '../../.github/ci/reach.mjs';
 import { serverVerdict, fullVerdict } from '../../.github/ci/verdict.mjs';
 import { isGreenFullSuiteJob } from '../../.github/ci/main-artifact.mjs';
+import { RETRY_EVENTS, mayRetry } from '../../.github/ci/retry.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(join(REPO, rel), 'utf8');
@@ -125,6 +126,14 @@ function runScript(st: string): string {
     body.push(l.slice(10));
   }
   return body.join('\n').trimEnd() + '\n';
+}
+
+/** The names of a job's steps that carry `continue-on-error` (comments aside); a job-level key reads as `(job)`. */
+function softSteps(block: string): string[] {
+  const code = (t: string): string => t.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  const out = steps(block).filter((st) => /continue-on-error/.test(code(st))).map((st) => /^ {6}- (?:name|uses): (.*)$/m.exec(st)![1]!);
+  const head = block.split(/^(?= {4}steps:$)/m)[0] ?? '';
+  return /continue-on-error/.test(code(head)) ? ['(job)', ...out] : out;
 }
 
 describe('ci.yml: the required checks cannot go missing (design 2026-09-23 §4.2)', () => {
@@ -1338,8 +1347,9 @@ describe('ci.yml: test (pwa) is a summary over the pwa shards (D-6768)', () => {
     expect(total, 'the shard matrix names no total').toBeDefined();
     expect(list!.split(',').map((x) => Number(x.trim())), 'the shards are not exactly 1..total')
       .toEqual(Array.from({ length: Number(total) }, (_, i) => i + 1));
-    // the full run (the else branch) is the exact shard command; a `changed` scope adds --changed to it
-    expect(shard).toMatch(/^ {12}\.\/node_modules\/\.bin\/vitest run --shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.total \}\}$/m);
+    // the full run (the else branch) is the exact shard command, less the quarantined files and with the per-file
+    // states the retry reads (fast-merge plan PR 1); a `changed` scope adds --changed to it
+    expect(shard).toMatch(/^ {12}CCRC_FILE_TIMES_OUT="\$RUNNER_TEMP\/times\.json" \.\/node_modules\/\.bin\/vitest run --shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.total \}\} \$EXCLUDE --reporter=default --reporter=\.\.\/\.github\/ci\/file-times-reporter\.mjs \|\| rc=\$\?$/m);
     const tsc = [...jobs(read(CI))].filter(([, bl]) => /working-directory: pwa\n\s+run: \.\/node_modules\/\.bin\/tsc --noEmit/.test(bl)).map(([id]) => id);
     expect(tsc, 'the pwa typecheck must run in exactly one job').toEqual(['pwa-static']);
   });
@@ -1379,16 +1389,24 @@ describe('ci.yml: the full-suite verdict and the legs it runs (design 2026-09-23
     // The shard also records each file's whole wall time (hooks and collection included) for the next plan; a macOS
     // shard records its own for the macOS plan (D-9360).
     const timed = `${list}CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" ${run} --reporter=default --reporter=../.github/ci/file-times-reporter.mjs\n`;
-    expect(runScript(step(job('server-shard'), 'Test'))).toBe(timed);
     expect(runScript(step(macJob('test-macos'), 'Test'))).toBe(timed);
+    // A Linux shard (fast-merge plan PR 1): the quarantine list writes the list less this shard's quarantined files,
+    // and the Test step records vitest's exit for `Plan the retry`, which alone turns it into the shard's verdict
+    // (pinned in the flakes block below). Exact still: nothing else appended, nothing commented out.
+    expect(step(job('server-shard'), 'Quarantine list'))
+      .toContain('        run: node ../.github/ci/retry.mjs quarantine --package server --files "$FILES" --run-out "$RUNNER_TEMP/tests.txt"\n');
+    expect(runScript(step(job('server-shard'), 'Test'))).toBe('rc=0\nif [ -s "$RUNNER_TEMP/tests.txt" ]; then\n'
+      + `  CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" ${run} --reporter=default --reporter=../.github/ci/file-times-reporter.mjs || rc=$?\n`
+      + 'fi\necho "exit=$rc" >> "$GITHUB_OUTPUT"\n');
     for (const id of ['server-shard', 'test-macos']) {
       const jb = id === 'test-macos' ? macJob : job;
       const st = step(jb(id), 'Test');
       expect(st, `${id}: matrix workers reach the Test command`).toMatch(/^ {10}WORKERS: \$\{\{ matrix\.workers \}\}$/m);
       expect(st, `${id}: the Test step runs in server/`).toMatch(/^ {8}working-directory: server$/m);
-      // A failed shard must fail its job: no continue-on-error (on the step or the job), and the runner's own
-      // `bash -e` — no shell override on the step, and no `defaults:` on the job or the workflow.
-      expect(jb(id), `${id}: continue-on-error`).not.toMatch(/continue-on-error/);
+      // A failed shard must fail its job: no continue-on-error (on the step or the job) but on the Linux shard's
+      // quarantined files (fast-merge plan PR 1, pinned below), and the runner's own `bash -e` — no shell override
+      // on the step, and no `defaults:` on the job or the workflow.
+      expect(softSteps(jb(id)), `${id}: continue-on-error`).toEqual(id === 'test-macos' ? [] : ['Quarantined files']);
       expect(st, `${id}: a shell override on the Test step`).not.toMatch(/^ {8}shell:/m);
       expect(jb(id), `${id}: job-level defaults`).not.toMatch(/^ {4}defaults:/m);
     }
@@ -1846,7 +1864,9 @@ describe('ci.yml: the browser leg (native Docs reader spec 2026-10-01 §5.7)', (
 
   it('checks out, sets up Node 22, installs pwa with npm ci, and runs the browser config with the local vitest', () => {
     const s = steps(job('browser-pwa'));
-    expect(s, 'the browser leg has exactly seven steps (the two asks are the second and third)').toHaveLength(7);
+    // Seven, and the six flake steps of fast-merge plan PR 1 (the quarantine list, the plan, the retry, its judge, the
+    // quarantined files and their record), pinned in the flakes block.
+    expect(s, 'the browser leg has exactly thirteen steps (the two asks are the second and third)').toHaveLength(13);
     // A version pin is a deliberate edit, so a future bump reds it again
     // (D-6739: the pins name the majors #364 moved to).
     expect(s[0]).toMatch(/^ {6}- uses: actions\/checkout@v7\n/);
@@ -1860,8 +1880,10 @@ describe('ci.yml: the browser leg (native Docs reader spec 2026-10-01 §5.7)', (
     expect(step(job('browser-pwa'), 'Install @ccrc/ui')).toMatch(/^ {8}working-directory: ui\n {8}run: \.\.\/\.github\/ci\/bounded\.sh 180 npm ci\n/m);
     expect(s.findIndex((st) => /- name: Install @ccrc\/ui$/m.test(st)), 'ui is installed before the Test step')
       .toBeLessThan(s.findIndex((st) => /- name: Test$/m.test(st)));
-    expect(step(job('browser-pwa'), 'Test'))
-      .toMatch(/^ {8}working-directory: pwa\n {8}run: \.\/node_modules\/\.bin\/vitest run --config vitest\.browser\.config\.ts --shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.total \}\}\n/m);
+    expect(runScript(step(job('browser-pwa'), 'Test'))).toBe('rc=0\n# shellcheck disable=SC2086\n'
+      + 'CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" ./node_modules/.bin/vitest run --config vitest.browser.config.ts --shard=${{ matrix.shard }}/${{ matrix.total }} $EXCLUDE --reporter=default --reporter=../.github/ci/file-times-reporter.mjs || rc=$?\n'
+      + 'echo "exit=$rc" >> "$GITHUB_OUTPUT"\n');
+    expect(step(job('browser-pwa'), 'Test')).toMatch(/^ {8}working-directory: pwa$/m);
   });
 
   it('reads no secret and asks for no permission of its own', () => {
@@ -1924,7 +1946,7 @@ function stepIf(st: string): string | null {
 
 /** The names (or `uses:`) of the browser leg's steps that RUN in `ctx`, in order. */
 function browserStepsRun(ctx: Readonly<Record<string, string>>): string[] {
-  return steps(job('browser-pwa')).filter((st) => { const c = stepIf(st); return c === null || evalIf(c, ctx); })
+  return steps(job('browser-pwa')).filter((st) => { const c = stepIf(st); return c === null || evalExpr(c, ctx); })
     .map((st) => /^ {6}- (?:name|uses): (.*)$/m.exec(st)![1]!);
 }
 
@@ -1953,28 +1975,33 @@ describe('the queue\'s browser skip (owner ruling 2026-11-02): a deliberate skip
   it('a group that cannot reach the browser tests runs only the checkout and the ask, so the shard reports success', () => {
     const b = job('browser-pwa');
     // Nothing turns a skip into anything but success, or a red into a skip: no job-level if (pinned above), no
-    // continue-on-error, and the asks themselves are never skipped by a failure of another step.
+    // continue-on-error but the quarantined files' (fast-merge plan PR 1), and the asks themselves are never skipped
+    // by a failure of another step.
     expect(jobKey(b, 'if')).toBeNull();
-    expect(b).not.toMatch(/continue-on-error/);
+    expect(softSteps(b)).toEqual(['Quarantined files']);
     const queueRun = (skip: string) => browserStepsRun({ 'env.CCRC_LEG': 'run', 'github.event_name': 'merge_group', 'steps.queue-reach.outputs.skip': skip });
     const ask = step(b, 'Can this merge-queue group reach the browser tests?');
     expect(ask).toContain('        id: queue-reach\n');
     expect(ask).toContain("        if: env.CCRC_LEG == 'run' && github.event_name == 'merge_group'\n");
     expect(ask).toContain('          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}\n');
     expect(ask).toContain('        run: node .github/ci/reach.mjs --pkg browser --event merge_group --base "$QUEUE_BASE"\n');
-    // Every step after the two asks is gated on BOTH answers, and on nothing wider.
+    // Every step after the two asks is gated on BOTH answers, and on nothing wider: a further `&&` only narrows (the
+    // flake steps of fast-merge plan PR 1 read earlier steps' answers), and no `||` routes around the gate.
+    const gate = "env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true'";
     for (const st of steps(b).slice(3)) {
-      expect(stepIf(st), st).toBe("env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true'");
+      const c = stepIf(st)!;
+      expect(c === gate || c.startsWith(`${gate} && `), st).toBe(true);
+      expect(c, st).not.toContain('||');
     }
     expect(queueRun('true'), 'a deliberate skip').toEqual(['actions/checkout@v7', 'Can this merge-queue group reach the browser tests?']);
     expect(queueRun('false'), 'a group that reaches the browser tests runs them')
-      .toEqual(['actions/checkout@v7', 'Can this merge-queue group reach the browser tests?', 'actions/setup-node@v7', 'Install', 'Install @ccrc/ui', 'Test']);
+      .toEqual(['actions/checkout@v7', 'Can this merge-queue group reach the browser tests?', 'actions/setup-node@v7', 'Install', 'Install @ccrc/ui', 'Quarantine list', 'Test', 'Keep the flakes']);
     // The queue's ask runs only in the queue, and a pull request's only on a pull request.
     const prRun = browserStepsRun({ 'env.CCRC_LEG': 'run', 'github.event_name': 'pull_request', 'steps.reach.outputs.skip': 'false' });
     expect(prRun).not.toContain('Can this merge-queue group reach the browser tests?');
     expect(prRun).toContain('Test');
     const daily = browserStepsRun({ 'env.CCRC_LEG': 'run', 'github.event_name': 'schedule' });
-    expect(daily, 'the daily run asks nothing and runs the tests').toEqual(['actions/checkout@v7', 'actions/setup-node@v7', 'Install', 'Install @ccrc/ui', 'Test']);
+    expect(daily, 'the daily run asks nothing and runs the tests').toEqual(['actions/checkout@v7', 'actions/setup-node@v7', 'Install', 'Install @ccrc/ui', 'Quarantine list', 'Test', 'Keep the flakes']);
     // A refresh still skips every step.
     expect(browserStepsRun({ 'env.CCRC_LEG': 'skip', 'github.event_name': 'merge_group' })).toEqual([]);
   });
@@ -2084,9 +2111,11 @@ describe('a docs-only change (D-7868): the queue runs the pull request\'s server
     // No leg of the docs-only skip is skipped by a job-level if: (a skipped required job reads as passing).
     expect(jobKey(job('test'), 'if')).toBeNull();
     expect(jobKey(job('node-floor'), 'if')).toBe('${{ !cancelled() }}');
-    for (const id of ['test', 'node-floor', 'pwa-static', 'build-pwa', 'pwa-shard']) {
+    for (const id of ['test', 'node-floor', 'pwa-static', 'build-pwa']) {
       expect(job(id).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n'), id).not.toMatch(/continue-on-error/);
     }
+    // The pwa shard's one soft step is its quarantined files (fast-merge plan PR 1).
+    expect(softSteps(job('pwa-shard'))).toEqual(['Quarantined files']);
   });
 
   it('a mixed group, a root file and an empty group run exactly as before: the full matrix, the floor and the agent tests', () => {
@@ -2119,9 +2148,9 @@ describe('a docs-only change (D-7868): the queue runs the pull request\'s server
 describe('Review 439 F26: the browser leg cannot be softened by continue-on-error, a shell override or defaults', () => {
   // The full-suite legs are pinned the same three ways above. A browser leg that
   // failed and still reported green would read as a pass in full-suite's RESULTS.
-  it('has no continue-on-error (job or step), no shell override on any step, and no job or workflow defaults', () => {
+  it('has no continue-on-error (job or step) but the quarantined files\' step, no shell override on any step, and no job or workflow defaults', () => {
     const b = job('browser-pwa');
-    expect(b, 'continue-on-error on the job or a step').not.toMatch(/continue-on-error/);
+    expect(softSteps(b), 'continue-on-error on the job or a step other than the quarantined files (fast-merge plan PR 1)').toEqual(['Quarantined files']);
     for (const st of steps(b)) {
       expect(st, `a shell override on a step:\n${st}`).not.toMatch(/^(?: {6}- | {8})shell:/m);
     }
@@ -2154,7 +2183,7 @@ describe('ci.yml: the light pull-request rule for the agent, pwa and browser tes
   it('a `changed` pwa run also runs, sharded, every test reach.mjs says reads the tree from disk', () => {
     const t = step(job('pwa-shard'), 'Test');
     expect(t).toContain('ALWAYS: ${{ steps.reach.outputs.always }}');
-    expect(t).toContain('./node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ matrix.total }} --passWithNoTests $ALWAYS');
+    expect(t).toContain('./node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ matrix.total }} --passWithNoTests $EXCLUDE $ALWAYS || rc=$?');
     expect(t, 'no hand-kept glob of the always-run suites').not.toContain('-census.test.ts');
   });
 
@@ -2617,9 +2646,13 @@ describe('D-8396 (2): a docs-only follow-up push skips the heavy pull-request jo
       expect(evalExpr(jobKey(job('server-shard'), 'if')!, pr(followup)), 'server-shard').toBe(true);
       expect(evalExpr(jobKey(job('server-typecheck'), 'if')!, pr(followup)), 'server-typecheck').toBe(true);
       expect(evalExpr(jobKey(job('storybook-a11y'), 'if')!, pr(followup)), 'storybook-a11y').toBe(true);
-      for (const id of ['pwa-shard', 'pwa-static']) {
-        expect(stepsRun(id, { ...pr(followup), 'env.CCRC_LEG': 'run', 'steps.reach.outputs.skip': 'false' }), id).toHaveLength(steps(job(id)).length);
-      }
+      expect(stepsRun('pwa-static', { ...pr(followup), 'env.CCRC_LEG': 'run', 'steps.reach.outputs.skip': 'false' }), 'pwa-static')
+        .toHaveLength(steps(job('pwa-static')).length);
+      // Every pwa shard step runs, the flake steps given the answers they read (fast-merge plan PR 1), but the retry,
+      // which a pull request never runs.
+      const flake = { 'steps.test.outcome': 'success', 'steps.retry-plan.outputs.verdict': 'retry', 'steps.quarantine.outputs.files': 'test/a.test.ts' };
+      expect(stepsRun('pwa-shard', { ...pr(followup), 'env.CCRC_LEG': 'run', 'steps.reach.outputs.skip': 'false', ...flake }), 'pwa-shard')
+        .toEqual(steps(job('pwa-shard')).map((st) => /^ {6}- (?:name|uses|if): (.*)$/m.exec(st)![1]!).filter((n) => n !== 'Retry failed files once'));
     }
   });
 
@@ -2644,5 +2677,110 @@ describe('D-8396 (2): a docs-only follow-up push skips the heavy pull-request jo
   it('the merge queue never takes it: the ask runs on a pull request only, and the verdict refuses it anywhere else', () => {
     expect(serverVerdict({ select: 'success', typecheck: 'skipped', shards: 'skipped', tests: 'selected', count: '', event: 'merge_group', followup: 'true' }).ok).toBe(false);
     expect(stepIf(step(job('select'), 'Is this push a docs-only follow-up?'))).toMatch(/^github\.event_name == 'pull_request' && /);
+  });
+});
+
+// ── flakes: one retry, and a quarantine list (fast-merge plan PR 1, spec 2026-12-10 §5) ──────────────────────────
+//
+// Each test shard records vitest's exit and each file's state, and its Test step fails nothing itself; `retry.mjs plan`
+// is what turns that into the shard's result. So these pins hold the shape that keeps a red from going green: the plan
+// runs whenever Test ran, a failed file is retried only on the events `retry.mjs` names (`RETRY_EVENTS`, spelled once,
+// in the step's own guard), the judge runs whenever the plan asked for a retry (a retry step that did not run is red),
+// and the quarantined files' step is the only step of a shard that may fail softly.
+describe('ci.yml: flakes are retried once off a pull request, and quarantined files never block (fast-merge PR 1)', () => {
+  const SHARDS = [
+    { id: 'server-shard', pkg: 'server', gate: '', artifact: 'flakes-server-shard-${{ matrix.shard }}', job: 'server ${{ matrix.shard }}/${{ matrix.total }}' },
+    { id: 'pwa-shard', pkg: 'pwa', gate: "env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && needs.select.outputs.docs_followup != 'true'", artifact: 'flakes-pwa-shard-${{ matrix.shard }}', job: 'pwa ${{ matrix.shard }}/${{ matrix.total }}' },
+    { id: 'browser-pwa', pkg: 'browser', gate: "env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true'", artifact: 'flakes-browser-pwa-${{ matrix.shard }}', job: 'browser (pwa) ${{ matrix.shard }}/${{ matrix.total }}' },
+  ] as const;
+  const GATE_CTX = { 'env.CCRC_LEG': 'run', 'steps.reach.outputs.skip': 'false', 'steps.queue-reach.outputs.skip': 'false', 'needs.select.outputs.docs_followup': 'false' };
+  const GUARD = `contains(fromJSON('${JSON.stringify(RETRY_EVENTS)}'), github.event_name)`;
+  const gated = (gate: string, rest: string): string => (gate ? `${gate} && ${rest}` : rest);
+  const names = (block: string): string[] => steps(block).map((st) => /^ {6}- (?:name|uses): (.*)$/m.exec(st)![1]!);
+
+  it('each shard carries the steps in order: quarantine list, Test, plan, retry, judge, quarantined files, their record', () => {
+    for (const { id } of SHARDS) {
+      const n = names(job(id));
+      const order = ['Quarantine list', 'Test', 'Plan the retry', 'Retry failed files once', 'Judge the retry', 'Quarantined files', 'Keep the flakes'];
+      expect(order.map((x) => n.indexOf(x)), id).toEqual([...order.map((x) => n.indexOf(x))].sort((a, b) => a - b));
+      for (const x of order) expect(n, `${id}: ${x}`).toContain(x);
+    }
+  });
+
+  it('the retry step is guarded on retry.mjs\'s own event list, and runs exactly when mayRetry says so', () => {
+    for (const { id, gate } of SHARDS) {
+      const st = step(job(id), 'Retry failed files once');
+      expect(stepIf(st), id).toBe(gated(gate, `steps.retry-plan.outputs.verdict == 'retry' && ${GUARD}`));
+      for (const event of [...RETRY_EVENTS, 'pull_request', 'pull_request_target', 'workflow_call', 'workflow_run', '']) {
+        const ctx = { ...GATE_CTX, 'github.event_name': event, 'steps.retry-plan.outputs.verdict': 'retry' };
+        expect(evalExpr(stepIf(st)!, ctx), `${id} on ${JSON.stringify(event)}`).toBe(mayRetry(event));
+      }
+      expect(evalExpr(stepIf(st)!, { ...GATE_CTX, 'github.event_name': 'merge_group', 'steps.retry-plan.outputs.verdict': 'green' }), `${id}: a green plan`).toBe(false);
+      // Alone, and once: one worker, no file parallelism, and its own reporter file.
+      expect(runScript(st), id).toContain('--maxWorkers=1 --no-file-parallelism --reporter=default --reporter=../.github/ci/file-times-reporter.mjs');
+      expect(runScript(st), id).toContain('CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/retry.json"');
+    }
+  });
+
+  it('the plan runs whenever Test ran, on Test\'s exit and the event, and Test records the exit and the reporter\'s file', () => {
+    for (const { id, gate, pkg } of SHARDS) {
+      const t = step(job(id), 'Test');
+      expect(t, id).toMatch(/^ {8}id: test$/m);
+      expect(runScript(t), id).toMatch(/^rc=0\n/);
+      expect(runScript(t), id).toMatch(/\necho "exit=\$rc" >> "\$GITHUB_OUTPUT"\n$/);
+      expect(runScript(t), id).toContain('CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json"');
+      const plan = step(job(id), 'Plan the retry');
+      expect(plan, id).toMatch(/^ {8}id: retry-plan$/m);
+      expect(stepIf(plan), id).toBe(gated(gate, "steps.test.outcome == 'success'"));
+      expect(plan, id).toContain('          EVENT: ${{ github.event_name }}\n');
+      expect(plan, id).toContain('          EXIT: ${{ steps.test.outputs.exit }}\n');
+      expect(plan, id).toContain(`        run: node ../.github/ci/retry.mjs plan --package ${pkg} --event "$EVENT" --exit "$EXIT" --results "$RUNNER_TEMP/times.json"\n`);
+      // No step may soften the plan: the plan step carries no continue-on-error and no `||` in its condition.
+      expect(plan, id).not.toMatch(/continue-on-error|\|\|/);
+    }
+  });
+
+  it('the judge runs whenever the plan asked for a retry, whatever the retry step did, so a skipped retry is red', () => {
+    for (const { id, gate, pkg, job: name } of SHARDS) {
+      const st = step(job(id), 'Judge the retry');
+      expect(stepIf(st), id).toBe(gated(gate, "steps.retry-plan.outputs.verdict == 'retry' && !cancelled()"));
+      for (const outcome of ['success', 'failure', 'skipped', '']) {
+        expect(evalExpr(stepIf(st)!, { ...GATE_CTX, 'steps.retry-plan.outputs.verdict': 'retry', 'steps.retry.outcome': outcome }), `${id}: retry ${outcome}`).toBe(true);
+      }
+      expect(st, id).toContain(`          JOB: ${name}\n`);
+      expect(st, id).toContain(`        run: node ../.github/ci/retry.mjs verdict --package ${pkg} --files "$RETRY" --results "$RUNNER_TEMP/retry.json" --job "$JOB" --out "$RUNNER_TEMP/flakes"\n`);
+    }
+  });
+
+  it('the quarantined files\' step is the only continue-on-error of a shard, and Test runs without them', () => {
+    for (const { id, gate, pkg } of SHARDS) {
+      expect(softSteps(job(id)), id).toEqual(['Quarantined files']);
+      const q = step(job(id), 'Quarantined files');
+      expect(q, id).toMatch(/^ {8}continue-on-error: true$/m);
+      expect(stepIf(q), id).toBe(gated(gate, "steps.quarantine.outputs.files != '' && !cancelled()"));
+      expect(runScript(q), id).toContain(`node ../.github/ci/retry.mjs quarantine-report --package ${pkg} --results "$RUNNER_TEMP/quarantined.json"`);
+      expect(runScript(q), id).toMatch(/\nexit "\$rc"\n$/);
+      const list = step(job(id), 'Quarantine list');
+      expect(list, id).toMatch(/^ {8}id: quarantine$/m);
+      expect(list, id).toContain(pkg === 'server'
+        ? 'retry.mjs quarantine --package server --files "$FILES" --run-out "$RUNNER_TEMP/tests.txt"'
+        : `        run: node .github/ci/retry.mjs quarantine --package ${pkg}\n`);
+      if (pkg !== 'server') {
+        expect(step(job(id), 'Test'), id).toContain('          EXCLUDE: ${{ steps.quarantine.outputs.exclude }}\n');
+        expect(runScript(step(job(id), 'Test')).match(/\$EXCLUDE/g)?.length, `${id}: every vitest run of Test excludes the quarantined files`)
+          .toBe(runScript(step(job(id), 'Test')).match(/\.\/node_modules\/\.bin\/vitest run /g)?.length);
+      }
+    }
+  });
+
+  it('every shard keeps its flake record as flakes-<job>-<shard>, for flake-ledger.mjs --artifacts', () => {
+    for (const { id, gate, artifact } of SHARDS) {
+      const k = step(job(id), 'Keep the flakes');
+      expect(k, id).toContain('        uses: actions/upload-artifact@v7\n');
+      expect(k, id).toContain(`          name: ${artifact}\n`);
+      expect(k, id).toContain('          path: ${{ runner.temp }}/flakes\n');
+      expect(k, id).toContain('          if-no-files-found: ignore\n');
+      expect(stepIf(k), id).toBe(gate ? `${gate} && !cancelled()` : '${{ !cancelled() }}');
+    }
   });
 });

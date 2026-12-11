@@ -6,13 +6,13 @@
 // PATH, so no row here touches the network.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
 import {
-  annotationSignature, candidateRuns, daySlices, ghIo, pairFlakes, parseArgs, parseLogSignature, runLedger, summarize,
-  toExecutions,
+  annotationSignature, candidateRuns, daySlices, ghIo, pairFlakes, parseArgs, parseLogSignature, readFlakeArtifacts,
+  rowsFromFlakeRecords, runLedger, summarize, toExecutions,
 } from '../../.github/ci/flake-ledger.mjs';
 import type { Annotation } from '../../.github/ci/flake-ledger.mjs';
 
@@ -281,6 +281,48 @@ describe('daySlices and parseArgs', () => {
   });
 });
 
+// Fast-merge plan PR 1, task 1.5: the `flakes-*` artifacts a run's shards upload (`retry.mjs verdict`) are a second
+// source. A file the shard's one retry turned green is one row, `signatureSource: 'retry'`; a file still red on its
+// retry and a quarantined file's result are no row.
+const flakeRecord = (over: Record<string, unknown> = {}) => ({
+  kind: 'retried', file: 'server/test/x.test.ts', job: 'server 3/24', event: 'merge_group', sha: sha('e'),
+  workflow: CI, runId: 77, attempt: 1, at: '2026-11-10T10:30:00.000Z', firstState: 'fail', retryState: 'pass', ...over,
+});
+
+describe('the flake artifacts (a second source)', () => {
+  it('a fixture artifact gives one row, from the retried file that passed', () => {
+    const rows = rowsFromFlakeRecords([
+      flakeRecord(),
+      flakeRecord({ file: 'server/test/still-red.test.ts', retryState: 'fail' }),
+      { kind: 'quarantined', file: 'pwa/test/q.test.tsx', state: 'fail', event: 'merge_group', at: '2026-11-10T10:31:00Z' },
+    ]);
+    expect(rows).toEqual([{
+      date: '2026-11-10', event: 'merge_group', workflow: CI, job: 'server 3/24', sha: sha('e'),
+      signature: 'server/test/x.test.ts', signatureSource: 'retry', failingTests: ['server/test/x.test.ts'],
+      failedRunId: 77, failedAttempt: 1, failedJobId: 0, failedConclusion: 'failure', failedAt: '2026-11-10T10:30:00.000Z',
+      passedRunId: 77, passedAttempt: 1, passedJobId: 0, passedAt: '2026-11-10T10:30:00.000Z',
+    }]);
+  });
+
+  it('reads both download layouts: one directory per artifact, or one artifact extracted in place', () => {
+    const dir = mkTmp('flake-ledger-artifacts-');
+    mkdirSync(path.join(dir, 'flakes-server-shard-3'));
+    writeFileSync(path.join(dir, 'flakes-server-shard-3', 'retry.json'), JSON.stringify([flakeRecord()]));
+    mkdirSync(path.join(dir, 'flakes-pwa-shard-1'));
+    writeFileSync(path.join(dir, 'flakes-pwa-shard-1', 'quarantine.json'), JSON.stringify([{ kind: 'quarantined', file: 'pwa/test/q.test.tsx', state: 'pass' }]));
+    expect(readFlakeArtifacts(dir)).toHaveLength(2);
+    expect(rowsFromFlakeRecords(readFlakeArtifacts(dir))).toHaveLength(1);
+    const flat = mkTmp('flake-ledger-artifact-');
+    writeFileSync(path.join(flat, 'retry.json'), JSON.stringify([flakeRecord(), flakeRecord({ file: 'server/test/y.test.ts' })]));
+    expect(rowsFromFlakeRecords(readFlakeArtifacts(flat)).map((r) => r.signature)).toEqual(['server/test/x.test.ts', 'server/test/y.test.ts']);
+  });
+
+  it('--artifacts is repeatable and defaults to none', () => {
+    expect(parseArgs(['--repo', 'o/r'], new Date('2026-11-11T08:00:00Z'), {}).artifacts).toEqual([]);
+    expect(parseArgs(['--repo', 'o/r', '--artifacts', 'a', '--artifacts', 'b'], new Date('2026-11-11T08:00:00Z'), {}).artifacts).toEqual(['a', 'b']);
+  });
+});
+
 /** A reader over the fixture that records every call, so a row can pin what the pass asked for. */
 function fakeIo(over: { log?: Record<number, string | null>, annotations?: Record<number, Annotation[]>, total?: number } = {}) {
   const { runs, jobs } = fixture();
@@ -437,6 +479,19 @@ process.stderr.write('no route ' + route); process.exit(1);
     const calls = readFileSync(path.join(dir, 'calls.txt'), 'utf8').trim().split('\n');
     expect(calls.every((c) => c.startsWith('api repos/o/r/'))).toBe(true);
     expect(calls.some((c) => /-X|--method|-f |--field|--input/.test(c))).toBe(false);
+  });
+
+  it('adds the rows of --artifacts to the pass\'s own', () => {
+    const dir = fakeGh('ok');
+    const art = mkTmp('flake-ledger-cli-artifacts-');
+    mkdirSync(path.join(art, 'flakes-server-shard-3'));
+    writeFileSync(path.join(art, 'flakes-server-shard-3', 'retry.json'), JSON.stringify([flakeRecord()]));
+    const r = cli(dir, ['--repo', 'o/r', '--since', '2026-11-10', '--until', '2026-11-10', '--artifacts', art]);
+    expect(r.status, r.stderr).toBe(0);
+    const rows = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
+    expect(rows).toHaveLength(5);
+    expect(rows.filter((x: { signatureSource: string }) => x.signatureSource === 'retry').map((x: { signature: string }) => x.signature))
+      .toEqual(['server/test/x.test.ts']);
   });
 
   it('exits 1 when gh fails, and 2 on a usage error', () => {

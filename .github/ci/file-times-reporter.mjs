@@ -15,22 +15,33 @@
 // its step timeout is killed before vitest's run end, and the times of every file that finished must survive that
 // cut. Each write goes to a sibling temporary file and is renamed over the output, so a kill mid-write leaves the
 // previous whole file, never a torn one.
+//
+// Each entry also carries the file's `state`, `pass`, `fail` or `skip` (fast-merge plan PR 1, spec 2026-12-10 §5), from
+// vitest's `testModule.state()`, so one reporter writes both the times and what `retry.mjs` retries. A state vitest
+// names otherwise (`pending`, `queued`), or a module with no `state()`, reads as `fail`: a file that did not finish is
+// never taken for a pass. Older readers ignore the field; `durationsFromVitestJson` reads only the times.
 
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+/** @param {{ state?: () => string }} testModule @returns {'pass' | 'fail' | 'skip'} */
+export function fileState(testModule) {
+  const s = typeof testModule.state === 'function' ? testModule.state() : '';
+  return s === 'passed' ? 'pass' : s === 'skipped' ? 'skip' : 'fail';
+}
+
 export default class FileTimesReporter {
   constructor() {
-    /** @type {Array<{ name: string, startTime: number, endTime: number, wallMs: number }>} */
+    /** @type {Array<{ name: string, startTime: number, endTime: number, wallMs: number, state: 'pass' | 'fail' | 'skip' }>} */
     this.results = [];
   }
 
-  /** @param {{ moduleId: string, diagnostic: () => { environmentSetupDuration: number, prepareDuration: number, setupDuration: number, collectDuration: number, duration: number } }} testModule */
+  /** @param {{ moduleId: string, state?: () => string, diagnostic: () => { environmentSetupDuration: number, prepareDuration: number, setupDuration: number, collectDuration: number, duration: number } }} testModule */
   onTestModuleEnd(testModule) {
     const d = testModule.diagnostic();
     const wallMs = d.environmentSetupDuration + d.prepareDuration + d.setupDuration + d.collectDuration + d.duration;
     const endTime = Date.now();
-    this.results.push({ name: testModule.moduleId, startTime: endTime - wallMs, endTime, wallMs });
+    this.results.push({ name: testModule.moduleId, startTime: endTime - wallMs, endTime, wallMs, state: fileState(testModule) });
     this.write();
   }
 

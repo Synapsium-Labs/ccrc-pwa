@@ -730,18 +730,92 @@ jobs:
       # CCRC_TREE_SCANS_OUT also loads the tree-scan capture
       # (vitest.select.config.ts, .github/ci/tree-scanners.mjs, D-7455): the
       # test files that listed a source root, published as `tree-scanners`.
-      - name: Test
+      #
+      # Flakes (fast-merge plan PR 1, spec 2026-12-10 §5; .github/ci/retry.mjs decides, these steps only call it):
+      # the quarantine list takes this shard's quarantined files out of its list, and they run in the one step that
+      # cannot fail the job. The Test step records vitest's exit and each file's state (the reporter's `state`) and
+      # fails nothing itself; `Plan the retry` judges it, red at once on a pull request or past the cap, and a
+      # failed file is retried once, alone, in a merge-queue, push, schedule or dispatch run. `Judge the retry` runs
+      # whenever the plan asked for one, so a retry step that did not run is red, never green.
+      - name: Quarantine list
+        id: quarantine
         working-directory: server
         env:
           FILES: ${{ matrix.files }}
+        run: node ../.github/ci/retry.mjs quarantine --package server --files "$FILES" --run-out "$RUNNER_TEMP/tests.txt"
+
+      - name: Test
+        id: test
+        working-directory: server
+        env:
           VITEST_SHARD: ${{ matrix.vitest_shard }}
           WORKERS: ${{ matrix.workers }}
           # D-9016: a queue group's parent, which the growth check measures an entry against; empty on any other event.
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
           CCRC_TREE_SCANS_OUT: ${{ needs.select.outputs.tests == 'full' && format('{0}/scans.jsonl', runner.temp) || '' }}
         run: |
-          echo "$FILES" | tr ' ' '\n' > "$RUNNER_TEMP/tests.txt"
-          CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" CCRC_TEST_LIST="$RUNNER_TEMP/tests.txt" ./node_modules/.bin/vitest run --config vitest.select.config.ts ${VITEST_SHARD:+--shard=$VITEST_SHARD} --maxWorkers="$WORKERS" --reporter=default --reporter=../.github/ci/file-times-reporter.mjs
+          rc=0
+          if [ -s "$RUNNER_TEMP/tests.txt" ]; then
+            CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" CCRC_TEST_LIST="$RUNNER_TEMP/tests.txt" ./node_modules/.bin/vitest run --config vitest.select.config.ts ${VITEST_SHARD:+--shard=$VITEST_SHARD} --maxWorkers="$WORKERS" --reporter=default --reporter=../.github/ci/file-times-reporter.mjs || rc=$?
+          fi
+          echo "exit=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: Plan the retry
+        id: retry-plan
+        if: steps.test.outcome == 'success'
+        working-directory: server
+        env:
+          EVENT: ${{ github.event_name }}
+          EXIT: ${{ steps.test.outputs.exit }}
+        run: node ../.github/ci/retry.mjs plan --package server --event "$EVENT" --exit "$EXIT" --results "$RUNNER_TEMP/times.json"
+
+      - name: Retry failed files once
+        id: retry
+        if: steps.retry-plan.outputs.verdict == 'retry' && contains(fromJSON('["merge_group","push","schedule","workflow_dispatch"]'), github.event_name)
+        working-directory: server
+        env:
+          RETRY: ${{ steps.retry-plan.outputs.retry }}
+          # The Test step's own (D-9016): a retried growth check measures against the same parent.
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          echo "$RETRY" | tr ' ' '\n' > "$RUNNER_TEMP/retry.txt"
+          CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/retry.json" CCRC_TEST_LIST="$RUNNER_TEMP/retry.txt" ./node_modules/.bin/vitest run --config vitest.select.config.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=../.github/ci/file-times-reporter.mjs
+
+      - name: Judge the retry
+        if: steps.retry-plan.outputs.verdict == 'retry' && !cancelled()
+        working-directory: server
+        env:
+          RETRY: ${{ steps.retry-plan.outputs.retry }}
+          JOB: server ${{ matrix.shard }}/${{ matrix.total }}
+        run: node ../.github/ci/retry.mjs verdict --package server --files "$RETRY" --results "$RUNNER_TEMP/retry.json" --job "$JOB" --out "$RUNNER_TEMP/flakes"
+
+      # The only step of a shard that cannot fail its job: known flakes on the quarantine list, each with an issue and
+      # an expiry, run and report here. An expired entry is not on the list, so its file runs in Test again.
+      - name: Quarantined files
+        if: steps.quarantine.outputs.files != '' && !cancelled()
+        continue-on-error: true
+        working-directory: server
+        env:
+          QUARANTINED: ${{ steps.quarantine.outputs.files }}
+          VITEST_SHARD: ${{ matrix.vitest_shard }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          JOB: server ${{ matrix.shard }}/${{ matrix.total }}
+        run: |
+          echo "$QUARANTINED" | tr ' ' '\n' > "$RUNNER_TEMP/quarantined.txt"
+          rc=0
+          CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/quarantined.json" CCRC_TEST_LIST="$RUNNER_TEMP/quarantined.txt" ./node_modules/.bin/vitest run --config vitest.select.config.ts ${VITEST_SHARD:+--shard=$VITEST_SHARD} --passWithNoTests --reporter=default --reporter=../.github/ci/file-times-reporter.mjs || rc=$?
+          node ../.github/ci/retry.mjs quarantine-report --package server --results "$RUNNER_TEMP/quarantined.json" --job "$JOB" --out "$RUNNER_TEMP/flakes"
+          exit "$rc"
+
+      # What flake-ledger.mjs --artifacts reads: each retried file and its second result, each quarantined file's result.
+      - name: Keep the flakes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: flakes-server-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/flakes
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Keep the durations
         if: always() && needs.select.outputs.tests == 'full'
@@ -1116,28 +1190,96 @@ jobs:
         with:
           platform: linux
 
+      # Flakes (fast-merge plan PR 1, spec 2026-12-10 §5), as the server shards: the quarantined pwa files are
+      # excluded from Test and run in the one step that cannot fail the job; Test records vitest's exit and fails
+      # nothing itself; `Plan the retry` judges it (.github/ci/retry.mjs), and a failed file is retried once, alone,
+      # off a pull request. A pull request's light run (`changed`) records no per-file state: it never retries.
+      - name: Quarantine list
+        id: quarantine
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && needs.select.outputs.docs_followup != 'true'
+        run: node .github/ci/retry.mjs quarantine --package pwa
+
       # Local binary, never npx: `npx vitest` resolves to a global cache copy
       # with no jsdom and falsely reports "no tests" alongside 39 errors.
       - name: Test
+        id: test
         if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && needs.select.outputs.docs_followup != 'true'
         working-directory: pwa
         env:
           SCOPE: ${{ steps.reach.outputs.scope }}
           ALWAYS: ${{ steps.reach.outputs.always }}
           BASE_REF: ${{ github.base_ref }}
+          EXCLUDE: ${{ steps.quarantine.outputs.exclude }}
         run: |
+          rc=0
           if [ "$SCOPE" = changed ]; then
             # The light pull-request run: the tests vitest relates to this change (its imports, from the merge base),
             # sharded; then, sharded too, every test that reads the tree from disk (reach.mjs's alwaysRunPwaTests:
             # the CSS, boundary, census and guard suites import none of what they read), whatever changed.
             mb=$(git merge-base "origin/$BASE_REF" HEAD)
-            ./node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ matrix.total }} --changed "$mb" --passWithNoTests
+            # shellcheck disable=SC2086
+            ./node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ matrix.total }} --changed "$mb" --passWithNoTests $EXCLUDE || rc=$?
             # Word-split on purpose: one pwa-relative path per word (ci-reach.test.ts pins the shape).
             # shellcheck disable=SC2086
-            ./node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ matrix.total }} --passWithNoTests $ALWAYS
+            ./node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ matrix.total }} --passWithNoTests $EXCLUDE $ALWAYS || rc=$?
           else
-            ./node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ matrix.total }}
+            # shellcheck disable=SC2086
+            CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" ./node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ matrix.total }} $EXCLUDE --reporter=default --reporter=../.github/ci/file-times-reporter.mjs || rc=$?
           fi
+          echo "exit=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: Plan the retry
+        id: retry-plan
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && needs.select.outputs.docs_followup != 'true' && steps.test.outcome == 'success'
+        working-directory: pwa
+        env:
+          EVENT: ${{ github.event_name }}
+          EXIT: ${{ steps.test.outputs.exit }}
+        run: node ../.github/ci/retry.mjs plan --package pwa --event "$EVENT" --exit "$EXIT" --results "$RUNNER_TEMP/times.json"
+
+      - name: Retry failed files once
+        id: retry
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && needs.select.outputs.docs_followup != 'true' && steps.retry-plan.outputs.verdict == 'retry' && contains(fromJSON('["merge_group","push","schedule","workflow_dispatch"]'), github.event_name)
+        working-directory: pwa
+        env:
+          RETRY: ${{ steps.retry-plan.outputs.retry }}
+        run: |
+          # Word-split on purpose: one pwa-relative path per word.
+          # shellcheck disable=SC2086
+          CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/retry.json" ./node_modules/.bin/vitest run --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=../.github/ci/file-times-reporter.mjs $RETRY
+
+      - name: Judge the retry
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && needs.select.outputs.docs_followup != 'true' && steps.retry-plan.outputs.verdict == 'retry' && !cancelled()
+        working-directory: pwa
+        env:
+          RETRY: ${{ steps.retry-plan.outputs.retry }}
+          JOB: pwa ${{ matrix.shard }}/${{ matrix.total }}
+        run: node ../.github/ci/retry.mjs verdict --package pwa --files "$RETRY" --results "$RUNNER_TEMP/retry.json" --job "$JOB" --out "$RUNNER_TEMP/flakes"
+
+      # The only step of a shard that cannot fail its job (see server-shard's).
+      - name: Quarantined files
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && needs.select.outputs.docs_followup != 'true' && steps.quarantine.outputs.files != '' && !cancelled()
+        continue-on-error: true
+        working-directory: pwa
+        env:
+          QUARANTINED: ${{ steps.quarantine.outputs.files }}
+          JOB: pwa ${{ matrix.shard }}/${{ matrix.total }}
+        run: |
+          rc=0
+          # Word-split on purpose: one pwa-relative path per word.
+          # shellcheck disable=SC2086
+          CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/quarantined.json" ./node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ matrix.total }} --passWithNoTests --reporter=default --reporter=../.github/ci/file-times-reporter.mjs $QUARANTINED || rc=$?
+          node ../.github/ci/retry.mjs quarantine-report --package pwa --results "$RUNNER_TEMP/quarantined.json" --job "$JOB" --out "$RUNNER_TEMP/flakes"
+          exit "$rc"
+
+      - name: Keep the flakes
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && needs.select.outputs.docs_followup != 'true' && !cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: flakes-pwa-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/flakes
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The pwa checks that are not tests, once (D-6768): the typecheck of pwa runs
   # here and nowhere else. @ccrc/ui rides this job rather than the shards: the
@@ -1675,11 +1817,81 @@ jobs:
         if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true'
         working-directory: ui
         run: ../.github/ci/bounded.sh 180 npm ci
+      # Flakes (fast-merge plan PR 1, spec 2026-12-10 §5), as the server and pwa shards: the quarantined browser
+      # files are excluded from Test and run in the one step that cannot fail the job; Test records vitest's exit
+      # and fails nothing itself; `Plan the retry` judges it (.github/ci/retry.mjs), and a failed file is retried
+      # once, alone, off a pull request. A retry or a quarantined run is a vitest run of its own, so its global
+      # setup builds the PWA once more.
+      - name: Quarantine list
+        id: quarantine
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true'
+        run: node .github/ci/retry.mjs quarantine --package browser
+
       # Local binary, never npx (see the test matrix above).
       - name: Test
+        id: test
         if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true'
         working-directory: pwa
-        run: ./node_modules/.bin/vitest run --config vitest.browser.config.ts --shard=${{ matrix.shard }}/${{ matrix.total }}
+        env:
+          EXCLUDE: ${{ steps.quarantine.outputs.exclude }}
+        run: |
+          rc=0
+          # shellcheck disable=SC2086
+          CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" ./node_modules/.bin/vitest run --config vitest.browser.config.ts --shard=${{ matrix.shard }}/${{ matrix.total }} $EXCLUDE --reporter=default --reporter=../.github/ci/file-times-reporter.mjs || rc=$?
+          echo "exit=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: Plan the retry
+        id: retry-plan
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true' && steps.test.outcome == 'success'
+        working-directory: pwa
+        env:
+          EVENT: ${{ github.event_name }}
+          EXIT: ${{ steps.test.outputs.exit }}
+        run: node ../.github/ci/retry.mjs plan --package browser --event "$EVENT" --exit "$EXIT" --results "$RUNNER_TEMP/times.json"
+
+      - name: Retry failed files once
+        id: retry
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true' && steps.retry-plan.outputs.verdict == 'retry' && contains(fromJSON('["merge_group","push","schedule","workflow_dispatch"]'), github.event_name)
+        working-directory: pwa
+        env:
+          RETRY: ${{ steps.retry-plan.outputs.retry }}
+        run: |
+          # Word-split on purpose: one pwa-relative path per word.
+          # shellcheck disable=SC2086
+          CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/retry.json" ./node_modules/.bin/vitest run --config vitest.browser.config.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=../.github/ci/file-times-reporter.mjs $RETRY
+
+      - name: Judge the retry
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true' && steps.retry-plan.outputs.verdict == 'retry' && !cancelled()
+        working-directory: pwa
+        env:
+          RETRY: ${{ steps.retry-plan.outputs.retry }}
+          JOB: browser (pwa) ${{ matrix.shard }}/${{ matrix.total }}
+        run: node ../.github/ci/retry.mjs verdict --package browser --files "$RETRY" --results "$RUNNER_TEMP/retry.json" --job "$JOB" --out "$RUNNER_TEMP/flakes"
+
+      # The only step of a shard that cannot fail its job (see server-shard's).
+      - name: Quarantined files
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true' && steps.quarantine.outputs.files != '' && !cancelled()
+        continue-on-error: true
+        working-directory: pwa
+        env:
+          QUARANTINED: ${{ steps.quarantine.outputs.files }}
+          JOB: browser (pwa) ${{ matrix.shard }}/${{ matrix.total }}
+        run: |
+          rc=0
+          # Word-split on purpose: one pwa-relative path per word.
+          # shellcheck disable=SC2086
+          CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/quarantined.json" ./node_modules/.bin/vitest run --config vitest.browser.config.ts --shard=${{ matrix.shard }}/${{ matrix.total }} --passWithNoTests --reporter=default --reporter=../.github/ci/file-times-reporter.mjs $QUARANTINED || rc=$?
+          node ../.github/ci/retry.mjs quarantine-report --package browser --results "$RUNNER_TEMP/quarantined.json" --job "$JOB" --out "$RUNNER_TEMP/flakes"
+          exit "$rc"
+
+      - name: Keep the flakes
+        if: env.CCRC_LEG == 'run' && steps.reach.outputs.skip != 'true' && steps.queue-reach.outputs.skip != 'true' && !cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: flakes-browser-pwa-${{ matrix.shard }}
+          path: ${{ runner.temp }}/flakes
+          if-no-files-found: ignore
+          retention-days: 14
 
   # THE FLOOR ITSELF, on exactly its own version (ccrc history spec
   # 2026-10-05 §9.9; O18). Every other leg runs '22', which setup-node
