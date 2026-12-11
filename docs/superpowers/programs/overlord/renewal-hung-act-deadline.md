@@ -110,7 +110,8 @@ to more than six minutes, which leaves G6 nearly vacuous for `carded`. That is o
 
 ## 4. Options, with costs (T4)
 
-No pick: the coordinator rules. "Live duration" means the operator's measured renew durations (item 1109), not read here.
+No pick: the coordinator rules. "Live duration" means the renew durations measured on a live fleet, asked of the operator separately and
+not read here.
 
 ### A. Judge deadlines apart from the acts
 
