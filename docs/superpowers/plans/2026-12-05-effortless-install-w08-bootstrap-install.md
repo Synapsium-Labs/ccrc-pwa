@@ -60,7 +60,9 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   8. Run `"$BS_BASH" staging/ccd/ccrc install --private-node [--role r]` (no longer `exec`). Exit 0 (healthy) or 3 (every
      step done, doctor failed) goes on to step 9. Any other exit stops the bootstrap before setup with exit 1, printing
      the install's own exit: the bootstrap's codes stay wave 7's list, so an install usage error (2) never reads as "no
-     terminal without `--yes`".
+     terminal without `--yes`". The one exception (D-9573): the staged install wrote its completed-install record in
+     this run and its step marker does not name `_inst_installed`, which is a release from before the exit 3 ending a
+     completed install under a failing doctor; that goes on to step 9 too.
   9. Run `"$BS_BASH" ~/.local/bin/ccrc setup [--yes]`. Its exit does not stop the bootstrap. When the staged tree has
      no `ccd/ccrc-setup` (an older release) the finish is skipped with one printed line and the run goes on to step 10
      (D-9571).
@@ -79,7 +81,7 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   sentence each side).
 - **Exit codes** in release mode are wave 7's list (0, 1, 2, 5), and nothing else: 5 replaces the old "waiting for the
   packages" 3, so the release-mode bootstrap's 3 never exists, and step 8 maps every install exit other than 0 and 3 to
-  1. In checkout mode `install.sh` `exec`s `ccrc install`, so the verb's own 3 (every step done, the doctor failed) is
+  1, unless the install wrote its completed-install record in this run (D-9573). In checkout mode `install.sh` `exec`s `ccrc install`, so the verb's own 3 (every step done, the doctor failed) is
   the script's exit there (D-9572).
 
 ## Steps
@@ -120,7 +122,8 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
     bundle are downloaded again on every run that reaches step 4 (D-9568).
   - **Hand-off and finish.** `ccrc install`, then `ccrc setup`, then `ccrc doctor`, in that order (recorder), for an install
     exit of 0 and of 3. An install exit of 1, and one of 2, run neither setup nor doctor, and the bootstrap exits 1 in
-    both. The bootstrap's exit equals the doctor stub's.
+    both, except an older tree's exit that wrote its record in this run (D-9573: it goes on). The bootstrap's exit equals
+    the doctor stub's.
 - [x] **Step 3: Implement.** Keep the bash 3.2 subset (`bash32Violations` stays empty), and the EXIT trap that removes
   staging after `ccrc install` returns.
 - [x] **Step 4: Run** `install-bootstrap`, `install-sh`, the `ccrc-install-*` family and `ccrc-doctor-core` (when its
@@ -175,3 +178,10 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   `install.sh` `exec`s `ccrc install`, so the script exits 3 there when every step completed and the doctor failed; only
   release mode goes on past that 3, to the finish and the final doctor. The line is amended to say it holds for release
   mode, and `install.sh`'s header says the same.
+- **D-9573** (`older-tree-install-record`) - The plan's step 8, its Exit codes line and Step 2's hand-off test say every
+  install exit other than 0 and 3 stops the bootstrap with exit 1. A release from before this wave ends a completed
+  install under a failing doctor with 1 (its doctor's own code), so the documented command, which stages the newest
+  stable, would stop before the finish verb on every fresh box. The bootstrap goes on when the staged install wrote its
+  completed-install record in this run (a new file identity; every tree writes it by temp file and `mv`) and the step
+  marker does not name `_inst_installed`, as `cmd_update` tells them apart (D-3114). Found by review 5731 (F1); the task
+  note has the detail. The three plan sentences are amended.

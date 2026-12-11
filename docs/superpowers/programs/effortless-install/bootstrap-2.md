@@ -115,6 +115,18 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
 8. **D-9572** (`checkout-mode-exits-3`). In checkout mode `install.sh` `exec`s `ccrc install`, so the script exits 3
    there when every step completed and the doctor failed; only release mode goes on past a 3, to the finish and the
    final doctor. The plan's "the bootstrap's 3 never exists" is amended to say it holds for release mode.
+9. **D-9573** (`older-tree-install-record`). Step 8 does not stop on every install exit other than 0 and 3. A release from
+   before this wave ends a completed install under a failing doctor with 1 (its doctor's own code), and the documented
+   command stages the newest stable, so on a fresh box (which fails the git identity check until the finish verb runs)
+   the bootstrap would stop before the finish verb, and every re-run would too. It now tells a completed install from a
+   dead one the way `cmd_update` does (D-3114), by the completed-install record the spine writes last. "Written by this
+   run" is the record's file identity: the bootstrap reads its inode (`ls -di`, the word `absent` when neither `-e` nor
+   a symlink) before the staged install and again after it, and the record counts as written when it is present now and
+   was absent before or has a new inode (every tree writes it by temp file and `mv`, checked at v0.0.20, v0.0.100 and the
+   tip). It never clears, moves or writes the record. An identity it cannot read, either time, never counts. The step
+   marker `~/.ccrc/install-step` then splits the floor write that died (first line exactly `_inst_installed`: stop, exit
+   1) from a closing doctor that failed (no marker, or another step: go on, with one line saying so). The test applies to
+   every exit other than 0 and 3. Found by review 5731 (F1).
 
 ## Parked (not fixed here)
 
@@ -199,6 +211,21 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
     reds each.
   - The install verb's help entry (081ae4615a) has no pin to mutate: no test reads its words. The manual (1f18241d0c) is
     read by existing tests, and the command-names guard reddened a first draft that used the old names.
+  - **Fix round 2: an older tree's completed install under a failing doctor** (D-9573). The stub install gained two
+    knobs (`CCRC_TEST_RECORD_MV` writes the record by temp file and `mv` whatever the exit, `CCRC_TEST_INSTALL_STEP`
+    writes the step marker) and the fixture bin links `ls`. Red bd432e23b0 (test file only, all eight cases in one
+    commit). At the base install.sh (969779cf87) five cases are red: "a fresh box, install exits 1 and writes the
+    record in this run" for doctor exits 0 and 4, and the same for install exit 5 with doctor 4, first failing assertion
+    `:1189`, `expected 1 to be +0` (and `to be 4`: the run stopped at the install's own 1); "a re-run on an installed box,
+    the record written again in this run" `:1202`, `expected 1 to be 4`; and "the record written in this run and a
+    step marker naming some other step" `:1211`, `expected 1 to be 4`. Three cases passed at once and pin the stop;
+    each was measured by one mutation in the working tree, restored before the commit. Replacing the inode comparison
+    in `_bs_record_written` with `true` (any present record reads as written) turns "a record from an earlier install
+    stands and this run did not write it" red at `:1232`, `expected 4 to be 1`. Dropping the `_inst_installed` marker
+    test from the step 8 condition turns "the record written in this run and the step marker naming `_inst_installed`"
+    red at `:1243`, `expected 4 to be 1`. Treating an absent record as written (the `*:absent` arm returning 0) turns
+    "install exits 1 and no record stands after it" red at `:1219`, `expected +0 to be 1`. The fix commit follows the red
+    commit and does not change the test file.
 - `rerun after interrupt converges` kills the run with SIGKILL to its process group after the package step, and again in
   the middle of the Node download. The third run finishes with the Node URL fetched twice in all, no `.partial` left, and
   the profile block once; a fourth run fetches no Node, runs no installer and leaves the profile byte-equal.
