@@ -1480,6 +1480,35 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(r.stderr).toContain('raw.githubusercontent.com/Homebrew/install/HEAD/install.sh');
       expect(existsSync(join(m.rec, 'brew-installer-ran'))).toBe(false);
     });
+
+    // F1: a Mac with Homebrew and without the Command Line Tools stops right after consent with the one line the person
+    // runs, before the staging directory is made and before anything is fetched or written. A missing formula is not in
+    // the stop: the re-run installs it, as the person.
+    for (const missing of [[], ['tmux']] as const) {
+      it(`present, the Command Line Tools absent, --yes${missing.length > 0 ? ', tmux missing' : ''}: exit 5 printing xcode-select --install alone, before anything is fetched or written`, () => {
+        const m = machine({ os: 'macos', arch: 'arm64', noClt: true, missing: [...missing], sudo: 'password' });
+        fixtureRelease(m);
+        const before = trees(m);
+        const r = runFile(m, ['--yes']);
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+        expect(r.stderr).toContain('run this, then run the install command again:');
+        expect(r.stderr.split('\n').filter((l) => l.startsWith('  ')), 'the lines the person runs').toEqual(['  xcode-select --install']);
+        // nothing fetched: no SHA256SUMS, no asset, no Node, no installer of Claude Code or of Homebrew
+        expect(existsSync(join(m.rec, 'curl-argv')), 'curl ran').toBe(false);
+        expect(existsSync(join(m.rec, 'claude-installer-ran'))).toBe(false);
+        expect(existsSync(join(m.rec, 'brew-installer-ran'))).toBe(false);
+        // nothing ran: not brew, not sudo, not the staged install
+        expect(recorderRan(m), 'a recorder ran').toEqual([]);
+        expect(existsSync(join(m.rec, 'sudo-calls')), 'a sudo call was made').toBe(false);
+        expect(order(m)).toEqual([]);
+        // nothing written: no ~/.ccrc, no profile file, no ~/projects, no Claude Code; the staging directory was not made
+        expect(existsSync(join(m.home, '.ccrc'))).toBe(false);
+        expect(existsSync(join(m.home, 'projects'))).toBe(false);
+        for (const f of ['.profile', '.bash_profile', '.bash_login', '.zprofile']) expect(existsSync(join(m.home, f)), f).toBe(false);
+        expect(existsSync(join(m.home, '.local', 'bin', 'claude'))).toBe(false);
+        expect(trees(m)).toEqual(before);
+      });
+    }
   });
 
   describe('Claude Code', () => {
