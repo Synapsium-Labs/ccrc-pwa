@@ -499,7 +499,7 @@ _bs_plan() {
   fi
   if [ "$BS_LINGER" = no ]; then
     [ -n "$who" ] || who='$(id -un)'
-    echo "install.sh: plan: enable linger for $who (sudo loginctl enable-linger $who)"
+    echo "install.sh: plan: enable linger for $who ($(_bs_linger_cmd "${BS_USER:-}"))"
   fi
   if _bs_installed; then
     echo "install.sh: plan: leave alone: the Node this box runs (an installed box opts in to the private Node with: ccrc update --private-node)"
@@ -568,6 +568,21 @@ _bs_tools_stop() {
   exit 5
 }
 
+# A2: the `sudo loginctl enable-linger` command a person pastes (the plan, the administrator stop and the closing line all
+# print this one). A real name is ONE word, single-quoted, an embedded single quote written as '\'' (a directory-service name
+# can carry a backslash, which an unquoted paste loses). With the user unknown the placeholder `$(id -un)` is double-quoted,
+# so it still expands when pasted. Parameter expansion only: bash 3.2, no external tool.
+_bs_linger_cmd() {
+  local rest="${1:-}" out="" head q="'"
+  if [ -z "$rest" ]; then printf '%s' 'sudo loginctl enable-linger "$(id -un)"'; return 0; fi
+  while [[ "$rest" == *"$q"* ]]; do
+    head="${rest%%"$q"*}"
+    out="$out$head$q\\$q$q"
+    rest="${rest#*"$q"}"
+  done
+  printf '%s' "sudo loginctl enable-linger '$out$rest'"
+}
+
 # The Homebrew prefix to print in a command the person pastes, never the fixture root: the prefix whose own brew exists
 # (`_bs_brew_prefix`'s order, /opt/homebrew first), else the one Homebrew's installer picks for this machine.
 _bs_brew_prefix_printed() {
@@ -607,11 +622,7 @@ _bs_admin_stop() {
     esac
   fi
   if [ "${#cmds[@]}" -eq 0 ]; then return 0; fi
-  if [ "$BS_LINGER" = no ]; then
-    local who="${BS_USER:-}"
-    [ -n "$who" ] || who='$(id -un)'
-    cmds+=("sudo loginctl enable-linger $who")
-  fi
+  if [ "$BS_LINGER" = no ]; then cmds+=("$(_bs_linger_cmd "${BS_USER:-}")"); fi
   _bs_stop_header
   local c
   for c in "${cmds[@]}"; do echo "  $c" >&2; done
@@ -1112,9 +1123,7 @@ if [ "$MODE" = release ]; then
       _bs_admin_stop
     fi
     if [ "$BS_LINGER" = no ]; then
-      LINGER_WHO="${BS_USER:-}"
-      [ -n "$LINGER_WHO" ] || LINGER_WHO='$(id -un)'
-      echo "install.sh: linger is off, so your sessions stop when you log out until an administrator runs: sudo loginctl enable-linger $LINGER_WHO"
+      echo "install.sh: linger is off, so your sessions stop when you log out until an administrator runs: $(_bs_linger_cmd "${BS_USER:-}")"
     fi
   fi
 

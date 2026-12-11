@@ -741,7 +741,7 @@ describe('install.sh bootstrap: the survey and the plan, per machine', () => {
 });
 
 describe('install.sh bootstrap: linger', () => {
-  const LINGER_LINE = 'install.sh: plan: enable linger for user-a (sudo loginctl enable-linger user-a)';
+  const LINGER_LINE = "install.sh: plan: enable linger for user-a (sudo loginctl enable-linger 'user-a')";
   it('Linger=yes: survey says linger yes and no linger line', () => {
     const r = runFile(machine({ linger: 'yes' }));
     expect(r.stdout).toMatch(/, linger yes$/m);
@@ -779,12 +779,12 @@ describe('install.sh bootstrap: linger', () => {
     expect(r.stdout).toMatch(/, linger yes$/m);
     expect(r.stdout).not.toContain('plan: enable linger');
   });
-  it('USER unset and no id: linger reads no, and the plan names the user as $(id -un)', () => {
+  it('USER unset and no id: linger reads no, and the plan names the user as $(id -un), double-quoted in the command so it expands when pasted', () => {
     const m = machine({ linger: 'yes' });
     const r = spawnDetached([m.script], withoutUser(m));
     expect(r.status, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
     expect(r.stdout).toMatch(/, linger no$/m);
-    expect(r.stdout.split('\n')).toContain('install.sh: plan: enable linger for $(id -un) (sudo loginctl enable-linger $(id -un))');
+    expect(r.stdout.split('\n')).toContain('install.sh: plan: enable linger for $(id -un) (sudo loginctl enable-linger "$(id -un)")');
   });
 });
 
@@ -1343,7 +1343,7 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       fixtureRelease(m);
       const r = runFile(m, ['--yes']);
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
-      expect(r.stderr.split('\n')).toContain('  sudo loginctl enable-linger user-a');
+      expect(r.stderr.split('\n')).toContain("  sudo loginctl enable-linger 'user-a'");
     });
 
     // A2: the linger commands a person pastes quote the user name: a directory-service name can carry a backslash, which an
@@ -1386,7 +1386,7 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       fixtureRelease(m);
       const r = runFile(m, ['--yes']);
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
-      expect(r.stdout).toContain('install.sh: linger is off, so your sessions stop when you log out until an administrator runs: sudo loginctl enable-linger user-a');
+      expect(r.stdout).toContain("install.sh: linger is off, so your sessions stop when you log out until an administrator runs: sudo loginctl enable-linger 'user-a'");
       expect(order(m)).toEqual(FULL);
     });
 
