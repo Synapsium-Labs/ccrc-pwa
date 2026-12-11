@@ -324,8 +324,8 @@ Files: `.github/workflows/release-main.yml`, `.github/workflows/ci.yml` (the com
 
 ## Track B: the CI pool
 
-The design is spec §15. Its deviations: D-TBD-pool-app-key, D-TBD-fork-groups-hosted, D-TBD-pool-workflow-run, and
-D-TBD-verify-on-hosted.
+The design is spec §15. Its deviations: D-9579, D-9580, D-9582, and
+D-9581.
 
 ### P1: the pool's code (no routing)
 
@@ -569,32 +569,32 @@ The token is visible in the process list for the seconds `config.sh` runs. It ex
 These numbers are not issued yet. The allocator (`POST /api/ledger/deviations`) mints them, and `dtbd.test.ts` keeps this
 pull request red until each placeholder is replaced.
 
-- **D-TBD-queue-scoped** (`queue-scoped`): the operator's ruling of 2026-12-10 reverses 2026-10-25's "the queue runs
+- **D-9574** (`queue-scoped`): the operator's ruling of 2026-12-10 reverses 2026-10-25's "the queue runs
   every test", and 2026-11-02's browser exception (D-7870) becomes moot. `QUEUE_SKIPPABLE` and `QUEUE_DOCS_ONLY` are
   retired, and `queueScope` gives the pull request's scope. Recorded so the `ci-merge-queue` pins that are reversed in
   PR 7 cite it.
-- **D-TBD-revert-app-secret** (`revert-app-secret`): the first `secrets.` reference in this repository's workflows,
+- **D-9575** (`revert-app-secret`): the first `secrets.` reference in this repository's workflows,
   needed because a pull request opened with `GITHUB_TOKEN` starts no `pull_request` run. It is confined to one job in an
   environment limited to `main`, and pinned as the only one. **Approved by the operator on 2026-12-10**, with the small
   GitHub App (O5).
-- **D-TBD-release-after-verify** (`release-after-verify`): `release-main` moves from `push` to `workflow_run` gated on
+- **D-9576** (`release-after-verify`): `release-main` moves from `push` to `workflow_run` gated on
   `post-merge verify`. A `dev` prerelease arrives about 25 to 45 minutes after a merge, one per verified batch, where
   `release-main.yml`'s header said one per merge within about a minute (spec 2026-09-18 §2, decision 4). **Accepted on
   2026-12-10** (orchestrator, under the operator's "keep it simple"): fleet updates are operator taps, and `stable`
   already needs a verified head.
-- **D-TBD-inherited-failure** (`inherited-failure`): a second judgment beside the shard's verdict, legitimately
+- **D-9577** (`inherited-failure`): a second judgment beside the shard's verdict, legitimately
   different because it measures another tree (the queue's base). It excuses only a failure that tree reproduces.
-- **D-TBD-push-verify-mode** (`push-verify-mode`): `decideMode`'s `push → refresh` row, which no trigger reached, becomes
+- **D-9578** (`push-verify-mode`): `decideMode`'s `push → refresh` row, which no trigger reached, becomes
   `push → verify`.
-- **D-TBD-pool-app-key** (`pool-app-key`): the operator asked for the registration token's step. A one-job runner needs a
+- **D-9579** (`pool-app-key`): the operator asked for the registration token's step. A one-job runner needs a
   registration for every job, so the pool's secret is a GitHub App key limited to "Self-hosted runners", placed by the
   operator in the session (O3). The registration token remains as the fallback (O3-fallback).
-- **D-TBD-fork-groups-hosted** (`fork-groups-hosted`): a merge group that holds a fork's pull request is never minted a
+- **D-9580** (`fork-groups-hosted`): a merge group that holds a fork's pull request is never minted a
   pool runner, so its jobs wait. The fork's change lands from a branch of this repository. GitHub's Team plan has no
   documented "Selected workflows" control to rely on instead (spec §15.1).
-- **D-TBD-pool-workflow-run** (`pool-workflow-run`): decision 3 lists `merge_group`, `push`, `schedule` and
+- **D-9582** (`pool-workflow-run`): decision 3 lists `merge_group`, `push`, `schedule` and
   `workflow_dispatch` for the pool. The culprit's bisect is a `workflow_run` job of `culprit.yml`, which runs `main`'s
   own definition, and it may use the pool too: it is light and it decides how long `main` stays red (spec §15.1).
-- **D-TBD-verify-on-hosted** (`verify-on-hosted`): decision 3 allows the pool for `push`. The full post-merge suite stays
+- **D-9581** (`verify-on-hosted`): decision 3 allows the pool for `push`. The full post-merge suite stays
   on hosted runners, at about 31 vCPU-hours a run (spec §15.7). Ruled on 2026-12-10 (orchestrator, under the operator's
   "keep it simple"). `CI_POOL_EVENTS` would move `push` to the pool with one edit.

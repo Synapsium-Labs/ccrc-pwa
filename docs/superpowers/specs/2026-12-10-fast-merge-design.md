@@ -443,14 +443,14 @@ Relayed by the coordinator on #4698:
 1. **The self-hosted pool was deferred** (the operator), with everything else to ship on hosted runners first.
    **Superseded the same day by ruling 5.**
 2. **Auto-revert is approved** (the operator), with the small GitHub App and the first `secrets.` reference in this
-   repository's workflows (D-TBD-revert-app-secret). The App, its environment and its variables (plan step O5) are the
+   repository's workflows (D-9575). The App, its environment and its variables (plan step O5) are the
    one operator step.
 3. Ruled by the orchestrator under the operator's "keep it simple" direction:
-   - The full post-merge suite stays on hosted runners (D-TBD-verify-on-hosted).
+   - The full post-merge suite stays on hosted runners (D-9581).
    - Fork groups: ruled moot while the pool was deferred. With the pool back, §15.1's rule stands
-     (D-TBD-fork-groups-hosted): a merge group holding a fork's pull request is never minted a pool runner, so its jobs
+     (D-9580): a merge group holding a fork's pull request is never minted a pool runner, so its jobs
      wait. Such a change lands from a branch of this repository.
-   - A 25 to 45 minute delay for `dev` prereleases is accepted (D-TBD-release-after-verify). Fleet updates are operator
+   - A 25 to 45 minute delay for `dev` prereleases is accepted (D-9576). Fleet updates are operator
      taps, and `stable` already needs a verified head.
    - A 60-second shard target is deferred until measured.
 4. **The replay gate stays** (plan task 7.1): at least 95% of genuine failing files caught, before the scoped queue
@@ -459,8 +459,8 @@ Relayed by the coordinator on #4698:
    parallel track beside the hosted pull requests: P1 the pool's code, P2 the install, P3 the routing behind
    `CI_POOL_EVENTS` (default `[]`), P4 the pool-only optimisations. The operator's steps for it (O1 to O4 and O6) are
    batched into one operator session, presented once the pool's code has merged. O5, the auto-revert App, stays. The
-   hosted track lands on its own and pays off first. The pool's deviations are restored (D-TBD-pool-app-key,
-   D-TBD-fork-groups-hosted, D-TBD-pool-workflow-run).
+   hosted track lands on its own and pays off first. The pool's deviations are restored (D-9579,
+   D-9580, D-9582).
 
 ## 15. The self-hosted pool (the parallel track)
 
@@ -499,7 +499,7 @@ job runs in a throwaway container as a user that can reach nothing of the fleet.
 | `merge_group` | `refs/heads/gh-readonly-queue/main/*` | `ci.yml` |
 | `push` | `refs/heads/main` | `ci.yml` |
 | `schedule`, `workflow_dispatch` | `refs/heads/main` | `ci.yml`, `ci-pool-canary.yml` |
-| `workflow_run` | `refs/heads/main` (the default branch) | `culprit.yml` (D-TBD-pool-workflow-run: decision 3 lists the other four events; the bisect is light, latency-critical and runs `main`'s own definition) |
+| `workflow_run` | `refs/heads/main` (the default branch) | `culprit.yml` (D-9582: decision 3 lists the other four events; the bisect is light, latency-critical and runs `main`'s own definition) |
 
 Never: `pull_request`, `pull_request_target`, any other event, any other ref, a fork's repository, or a merge group that
 holds a pull request from a fork. The last rule exists because queue code is code a maintainer enqueued. A fork's pull
