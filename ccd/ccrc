@@ -18197,7 +18197,7 @@ cmd_install() {
     local _bv; _bv="${BASH_VERSINFO[0]:-0}.${BASH_VERSINFO[1]:-0}"
     if [ "${BASH_VERSINFO[0]:-0}" -lt 5 ] \
        && { [ "${BASH_VERSINFO[0]:-0}" -lt 4 ] || [ "${BASH_VERSINFO[1]:-0}" -lt 4 ]; }; then
-      _ccrc_die "bash $_bv is too old for ccrc — ccd needs 4.4 or newer (associative arrays, \`[[ -v \]]\`, BASHPID — and empty-array expansions under set -u, fatal before 4.4) and macOS ships 3.2.57 as /bin/bash for licensing reasons. Install a current bash: brew install bash, then put Homebrew's bin directory (/opt/homebrew/bin on Apple silicon, /usr/local/bin on Intel) before /bin on PATH and run this again. Nothing on this box was written or changed."
+      _ccrc_die "bash $_bv is too old for ccrc — ccd needs 4.4 or newer (associative arrays, \`[[ -v \]]\`, BASHPID — and empty-array expansions under set -u, fatal before 4.4) and macOS ships 3.2.57 as /bin/bash for licensing reasons. Run the one install command (bash install.sh — it installs Homebrew's bash for you), or install a current bash yourself: brew install bash, then put Homebrew's bin directory (/opt/homebrew/bin on Apple silicon, /usr/local/bin on Intel) before /bin on PATH and run this again. Nothing on this box was written or changed."
     fi
     # tmux IS THE SUBSTRATE, not an optional nicety: every ccd session is a
     # tmux session, and a box without it installs cleanly and then cannot
@@ -18262,12 +18262,13 @@ cmd_install() {
   # Every step above either converged or died, so "done" is a statement about
   # the steps and nothing else — which is exactly why it is not the last line.
   # The spec's requirement is that `install` ENDS WITH `ccrc doctor`, and
-  # doctor's exit code becomes this verb's: a box whose doctor fails is not a
+  # doctor's verdict becomes this verb's: a box whose doctor fails is not a
   # finished install, and reporting exit 0 beside a doctor FAIL would be this
   # file's own "asserting a state that was never measured" defect with the
-  # measurement printed directly above it. The house table needs no translation
-  # — doctor's 1 already means "the tool ran and the answer was bad" — and the
-  # install steps' own failures exited 1 through `_ccrc_die` long before here.
+  # measurement printed directly above it. A failing doctor exits 3 ("every
+  # step completed, the box is not healthy", as `cmd_update` reads it), and
+  # the install steps' own failures exited 1 through `_ccrc_die` long before
+  # here, so a reader tells a died step (1) from a failed doctor (3).
   #
   # THE ADDRESS IS READ BACK OUT OF THE FILE THIS RUN WROTE, through
   # `_box_env_value`/`BOX_ENV_FILE` — the reader and the path this file already
@@ -19546,8 +19547,10 @@ _ver_lock_try() {
 }
 
 # ── _inst_doctor_tail — `cmd_install`'s last word, and whether it is a gate ─
-# (W6 Task 3.) The verb's exit code is doctor's (the landing block's rule),
-# so doctor runs FIRST and its rc is what this returns, untouched. Then, on
+# (W6 Task 3.) The verb's exit code is doctor's verdict (the landing block's rule),
+# so doctor runs FIRST and this returns 0 for a passing doctor and 3 for any
+# other (a completed install under a failing doctor, `cmd_update`'s word for
+# it, D-3114; a step that died exited 1 before here). Then, on
 # a versioned box only, it decides whether this install is its own gate
 # (D-3431). A plain `ccrc install` is — its doctor is
 # the only measurement it has — but only while ~/.ccrc/update.lock is FREE.
@@ -19557,6 +19560,7 @@ _ver_lock_try() {
 _inst_doctor_tail() {
   local drc=0 lrc=0 took=0 why=unmeasured
   cmd_doctor || drc=$?
+  [ "$drc" -eq 0 ] || drc=3   # the ONE place a failing doctor becomes install's 3 (both call sites return this rc)
   _ver_layout
   case "$VER_LAYOUT" in linked|migrated) ;; *) return "$drc" ;; esac
   [ -z "$UPD_LOCK_FD" ] && took=1

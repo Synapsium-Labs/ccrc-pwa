@@ -31,7 +31,9 @@
 # `--release [tag]`, after which every other argument passes through to the
 # staged verb verbatim. Exit codes: 0 done, 1 declined, refused or a step
 # failed, 2 usage error or no terminal without `--yes`, 5 waiting for an
-# administrator; once the install has run, the final doctor's exit.
+# administrator; once the install has run, the final doctor's exit. 3 is
+# `ccrc install`'s own "every step done, the closing doctor failed": CHECKOUT
+# mode passes it through, RELEASE mode goes on past it to setup and its final doctor.
 # CHECKOUT mode touches nothing outside the checkout but what the verb
 # installs. RELEASE mode writes ~/.ccrc/node (the private Node) itself and the
 # staged verb does the rest. Re-running is safe: the fetches check what is

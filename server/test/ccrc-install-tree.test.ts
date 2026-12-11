@@ -1926,3 +1926,50 @@ describe('ccrc install --private-node: a bundle tree keeps its modules only when
     expect(r.stdout).toMatch(MISMATCH('this box runs no private Node'));
   });
 });
+
+// Effortless install wave 8 (bootstrap-2): the verb's exit code says which half of the run went wrong. The bootstrap
+// (`install.sh`) and the updater (`cmd_update`) both read it: 0 is a converged and healthy box, 1 is a step that died
+// (nothing past it ran), 3 is every step converged and the closing doctor failed (D-3114's word for the same state in
+// the updater). Before this, a doctor FAIL exited 1, which a reader could not tell from a step's death.
+describe('ccrc install: the exit code names the half of the run that failed', () => {
+  itInstalls(1)('every step converged and doctor FAILs: exit 3, every step line still printed', () => {
+    const home = freshBox('ccrc-install-exit3-');
+    // The lever `ccrc-install-landing.test.ts` uses: a world-readable exposure.env fails doctor's exposure check and
+    // no install step ever reads it.
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'exposure.env'),
+      'CCRC_ORIGIN=https://box.example.com\nCCRC_RP_ID=box.example.com\nCCRC_AUTH=on\n', { mode: 0o644 });
+    const r = runInstall(home);
+    expect(r.stdout).toMatch(/^FAIL exposure: /m);
+    expect(r.stdout).toMatch(/^install: done — /m);
+    expect(r.code, `stderr: ${r.stderr}`).toBe(3);
+  });
+
+  itInstalls(1)('a step that dies exits 1, and doctor never runs', () => {
+    const home = freshBox('ccrc-install-exit1-');
+    rmSync(treeFile(home, 'server/dist-pwa/index.html'));
+    const r = runInstall(home);
+    expect(r.code).toBe(1);
+    expect(r.stdout).not.toMatch(/^summary: /m);
+  });
+
+  itInstalls(1)('a healthy box exits 0', () => {
+    const home = freshBox('ccrc-install-exit0-');
+    const r = runInstall(home);
+    expect(r.code, `stderr: ${r.stderr}`).toBe(0);
+    expect(r.stdout).toMatch(/^summary: \d+ checks \(\d+ skipped\), /m);
+  });
+});
+
+// The darwin preflight's bash-too-old refusal cannot be run under the test's own bash (a 5.x), so the sentence is
+// pinned in the source: it sends a person who has no Homebrew bash to the one install command first, which installs
+// it, and names the by-hand remedy second.
+describe('ccrc install: the bash-too-old refusal on macOS', () => {
+  it('names the one install command before the Homebrew remedy', () => {
+    const src = read(join(REPO, 'ccd', 'ccrc'));
+    const line = src.split('\n').find((l) => l.includes('is too old for ccrc'));
+    expect(line, 'the bash-too-old refusal is gone').toBeDefined();
+    expect(line).toContain("Run the one install command (bash install.sh — it installs Homebrew's bash for you), or install a current bash yourself: brew install bash, then put Homebrew's bin directory");
+    expect(line!.indexOf('bash install.sh')).toBeLessThan(line!.indexOf('brew install bash'));
+  });
+});
