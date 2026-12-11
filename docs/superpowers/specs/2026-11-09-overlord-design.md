@@ -1765,8 +1765,8 @@ Only the fence is the Overlord's alone.
     a known limit). The lane runs its acts one after another and judges deadlines only on a pass, so a hung host act
     delays every deadline judged after it. One renewal's call is bounded at 300 s over the agent link (the runner's row
     for `hibernate --roll`, which the agent enforces), 305 s with the client's slack when the agent's answer does not
-    come; before it, it waits for the coordination serialiser and the session's queue, which no constant bounds, and in
-    local mode nothing bounds the call. Measured on today's lane, a deadline is judged about 300 s behind one call when
+    come; before it, it waits for the session's queue and, for the Overlord's renewal only, the coordination serialiser
+    (overlord wave 360, D-9560), which no constant bounds, and in local mode nothing bounds the call. Measured on today's lane, a deadline is judged about 300 s behind one call when
     the agent answers at its own bound (299.999 s on the test's grid), and about 305 s when its answer does not come
     (305.999 s on the test's grid), for a deadline that falls just after the pass that starts the call, plus the acts
     before the call in the round, the rest of the flight after it, the next flight's gather and up to one tick (about 10
@@ -1776,7 +1776,11 @@ Only the fence is the Overlord's alone.
     past it, each span's part capped at the scenario's longest hang (40 s), so it does not model the live bound. The
     coordinator's ruling (call 4897, big): take the call off the coordination serialiser next
     (`renewal-call-off-serialiser`), state this limit now, and choose between judging deadlines apart from the acts and
-    a tighter bound for the call once the live renew calls' durations are read.
+    a tighter bound for the call once the live renew calls' durations are read. Wave 360 took a coordinator's call off
+    the serialiser (#4738). The live durations, read since (29 renew calls started from 2026-12-07: the session's start
+    reported a median 5.1 s and at most 34 s after the claim, and the one unreachable call returned within 33.6 s), led
+    to the coordinator's next ruling (call 4911, big): the tighter bound for the call comes next, its bound and mechanism
+    measured in its own wave (`renewal-call-bound`), and judging deadlines apart from the acts waits.
 
 | State | What happens | Seconds, and what follows a timeout |
 |---|---|---|
@@ -1855,6 +1859,11 @@ minutes of observed time in which no soft trigger starts a renewal (Table 11.5b)
     a capability word of its own, `hibernate-fresh`, beside `hibernate-roll` (Table 11.1d). It adds no verb. A fresh
     start never loads the old transcript, applies a change of model or account in the same step, and works when a
     session wakes elsewhere.
+  - **The call's locks** (overlord wave 360, D-9560). The call holds the session's queue and, for the Overlord only,
+    the coordination serialiser. Its claim and seal run on both, serialiser first, before the call; just before the
+    call, in the same turn of the queue, the act reads its generation and its claim again and makes no call when either
+    has changed or cannot be read. It answers the claim `refused` and, unless the generation is gone or the claim is
+    not this try's, feeds that try the event a ccd refusal gives, so the try is retried as after a refusal.
   - **A fast path, for coordinators only.** The typed `/clear` stays as an in-place fast path for coordinators, which
     carry no fence, where W0 measures it reliable, through the dispatch lane's `sendClear` port and its turn verdict.
     The Overlord always renews by a fresh start. W0 also measures the fresh start's time, and what either does to

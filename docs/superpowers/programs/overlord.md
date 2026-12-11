@@ -225,7 +225,7 @@ Workspace: the Overlord programme's coordinator (slug `overlord`); issue #2491
 | Renewal and continuity | Renewal follow-ups from the reviews of waves 353, 355 and 356 | #4625; run 5576, wave 357 | merged (0b22d3e051, 2026-12-10 02:02:55Z) after reviews 5592 and 5622 (calls 4544, big, 4545, 4546, 4558, big, 4573, big, 4620, 4621, 4627, 4671, big, 4672 and 4724) |
 | Renewal and continuity | Renewal seal: the stored entry into `checkpointed` (migration 170) and review 5622's F2 and F3 | #4687; run 5662, wave 358 | merged (886741b238, 2026-12-11 01:46:57Z) after reviews 5665 and 5673 (calls 4765, 4766, 4778 and 4802) |
 | Renewal and continuity | Renewal lane: how long a hung renew act holds deadline judgement, and the options to bound it | #4720; run 5714, wave 359 | landed in train #4730 (ea264fb6d3, 2026-12-11 08:21:19Z) after reviews 5719, 5721 and 5724, with review 5724's five prose findings as known limits, applied on the next ledger PR (calls 4874, 4882, 4886, 4890, 4895, 4896 and 4897, big) |
-| Renewal and continuity | Renewal lane: take the renew call off the coordination serialiser (option D of wave 359) | run 5726, wave 360 | opened 2026-12-11 (call 4897, big) |
+| Renewal and continuity | Renewal lane: take the renew call off the coordination serialiser (option D of wave 359) | #4738; run 5726, wave 360 | merged (1727b1c546, 2026-12-11 18:59:43Z) after reviews 5728, 5730 and 5732, with review 5732's four findings as known limits (calls 4897, 4909, 4910, 4913, 4915 and 4921, big; D-9560) |
 | W3 | Brief first, then answer first (two steps) | not planned yet | follows W2 |
 | W4 | Learn | not planned yet | follows W3 |
 | W4b | The fleet playbook | not planned yet | follows W3 |
@@ -2872,6 +2872,92 @@ No operator ruling was made in the period. Item 1109 stays open.
 - **Tickets.** `renewal-hung-act-deadline` is done (run 5714). `renewal-call-off-serialiser` is open in run 5726, wave
   360.
 
+### Since #4735 (2026-12-11 08:35Z to 19:05Z)
+
+Two merges landed Overlord work in the period: the previous ledger pull request #4735 (2a502aa362, merged 09:34Z, at its
+pinned head 851a5d68e2) and wave 360's #4738 (1727b1c546, merged 18:59:43Z). #4738 added one task note
+(`renewal-call-off-serialiser`), folded below. This pull request defines the wave's one deviation, D-9560, in
+`docs/superpowers/plans/2026-12-11-overlord-renewal-call-departures.md`. The calls cited below are this coordinator's;
+calls 4911 and 4921 are big. No operator ruling was made in the period. Item 1109 was withdrawn.
+
+- **What landed.** Through the merge queue.
+  - 2026-12-11: the renewal's call off the coordination serialiser #4738 (1727b1c546), wave 360, run 5726, after
+    reviews 5728 (round 1), 5730 (round 2) and 5732 (round 3 of 3, at 9900d7c801), with review 5732's four findings
+    as known limits. A coordinator's renew call now holds the session's queue only; the Overlord's keeps the
+    serialiser too (D-9560). The claim and seal take one turn of both, serialiser first, and a pre-call re-read in the
+    call's own turn holds a call whose generation is gone, moved or unreadable, or whose claim is not this try's.
+  - #4735, the previous ledger pull request, at 851a5d68e2.
+- **The landing of #4738.** After review it was marked ready and its run advanced to `merging`, which pinned its
+  landing entry at 9900d7c801. The line was then held on another programme's run-less entry, whose pull request's head
+  had moved off its pin, so #4738 went back to a draft while it waited (D-9115). That entry later read ready at its pin
+  but could not land, because the landing verdict still counted an earlier red run on the same commit; it was then ordered
+  behind the waiting entries. On the next-to-land cue #4738 was marked ready again, the verdict read `ROUTE Q`, every
+  required check passed at 9900d7c801, and it was enqueued once with `--match-head-commit`.
+- **Decisions of the period.**
+  - **Call 4908: wave 360 names wave 359's issued and unspent four-number block** rather than allocating a fresh one,
+    which would burn numbers for nothing.
+  - **Call 4909: split by role** (wave 360's T1). Off the serialiser, a coordinator's call is safe; the
+    Overlord's would race the designation's Retire, Rebind and Restart doors, which act on its body under the
+    serialiser alone, and a Retire landing mid-call could leave a fresh conversation running on a retired body. So the
+    Overlord's call keeps the serialiser (D-9560), and putting those doors on the body's queue is a follow-up
+    (`overlord-renew-off-serialiser`), a design change of its own.
+  - **Call 4910: D-9560 is defined on this ledger pull request.** The worker could not write it (above the plans'
+    defined high-water on main, which `deviation-refs` refuses), and #4735 was pinned and took no new head.
+  - **Call 4911 (big): option B next, not A.** Per call 4897 the live renew durations decide between judging
+    deadlines apart from the acts (A) and a tighter bound for the call (B). Read since (item 1109's aggregates, below),
+    live renews take seconds, so A buys little for a medium rewrite, while B caps the tail a hung call holds. Twenty-nine
+    calls and a start-report proxy do not fix a bound, so the wave that builds B measures its bound and mechanism and
+    states its Overlord coverage against the 2026-12-09 no-reduction ruling (ticket `renewal-call-bound`).
+  - **Call 4913: on review 5728's F1, option (a).** A call held before the call on a still-live try is fed to the machine
+    as a ccd refusal is, keyed to the held try. Not (b), leaving the claim for a retry, which the deadline reads as a lost
+    answer; not (c), accepting the deadline, under which a one-off read blip would degrade a generation.
+  - **Call 4915: send back after review 5730** (round 2 of 3): its F1 found the feed's try, episode and state keys and
+    the held feed's failure count unpinned, with mutants surviving, and the review ran no lens panel, so it was
+    unverified under the coordinator's clause 14. Round 3's brief required the panel.
+  - **Call 4921 (big): land wave 360 with known limits after round 3 of 3.** Review 5732 ran the panel (19 agents, none
+    lost): F1 confirmed (important), F2 to F4 advisory (minor), six candidates refuted. F1: the claim's stamp now falls
+    after the serialiser wait, so on try 1 a lost answer stamped past the clearing deadline sends the generation back
+    where it would have degraded; disclosed in the note, the safe direction, and unpinned. F2: two mutant counts in the
+    note and the pull request body were the first fix round's. F3: the act-level `heldCallFeeds` gate survives a
+    forced-true mutant. F4: one sentence of the note holds only for an unfed hold. No regression and no converging
+    major, and the work was past the cutoff in the decision procedure (step 7), so the cap was not lifted. #4738's body
+    listed the four as known limits, and this pull request corrects F2 and F4 in the note and records F1 there.
+- **Item 1109's aggregates** (the item was withdrawn: the coordinator read the durations itself, read-only). Twenty-nine
+  renew calls started from 2026-12-07; the session's start reported a median 5.1 s and at most 34 s after the claim;
+  the one unreachable call returned within 33.6 s; no call came near the 300 s bound, and no started call was retried.
+- **The merged task note, folded.**
+  - **`renewal-call-off-serialiser`** (#4738, wave 360, run 5726), as corrected on this pull request. Option D of wave
+    359's note, split by role (call 4909, D-9560). The act takes two turns: the claim and seal on the serialiser then
+    the session's queue, the order every other holder takes them in; then, in one turn of the queue (behind the
+    serialiser only for the Overlord), a pre-call re-read of the generation and this episode's claims, ruled by
+    `preCallVerdict` (L1), and the call. A held call makes no call and answers its claim `refused`; a hold on a row that
+    moved or could not be read is fed to the machine as a ccd refusal, keyed to the held try, and the feed steps only
+    the same live try on its own re-read (call 4913). A generation gone from the live rows, or a claim not this try's,
+    is never fed. Measured: the new suite's 33 cases; mutants for the call back under the serialiser (3 red), the
+    pre-call refusal dropped (12), the Overlord's call off (3), the locks inverted (3), fix round 1's F2 and F1 mutants
+    (8 each on the final 33), and fix round 2's five key and count mutants (1 each). What a door waits on while a
+    coordinator's renew call hangs: nothing of the renewal's but its claim and seal, a synchronous turn before the
+    call. The lane's own hold is unchanged: the flight still awaits the call, so deadlines are judged as late as wave
+    359 measured, which option B addresses. No schema, store, wire or `FLEET_PROTO` change; one census entry
+    (`runSessionCensus.ts`).
+- **Corrections made on this ledger PR.**
+  - `renewal-call-off-serialiser.md`: section 4's two fix-round-1 rows read 8 of the final 33 (review 5732's F2), with
+    the first fix round's counts kept beside them, and a row for F3's surviving mutant; section 2's sentence on a failed
+    `refused` write now holds only for an unfed hold (F4); section 5 names D-9560 and records F1 and F3 as known limits.
+  - The spec: §3.3.11's bullet "A deadline is judged late by the time acts hold the lane" says the serialiser wait
+    before the call is now the Overlord's only, and carries the durations read and call 4911; H13 gains the call's
+    locks (D-9560).
+- **Carried.** From review 5732: F1, one case with a claim stamp past the clearing deadline, and F3, one case that holds
+  on `claim` and asserts no step (ticket `renewal-call-off-serialiser-cases`). From the note: the Overlord's renewal
+  still stalls the mutex doors for its call, until `overlord-renew-off-serialiser`. From review 5673 and review 5724, as
+  in the previous period.
+- **The coordinator's slip.** A message of this coordinator's to another programme's coordinator about the held line
+  cited call 4921 where it meant call 4891 for the earlier pinned-head case; the facts it gave were right.
+- **Item 1113 (do, soon): this coordinator's own renewal degraded** (generation 71): both start probe rounds failed,
+  each asking about a note the card leaves out. Open.
+- **Tickets.** `renewal-call-off-serialiser` is done (run 5726). New: `renewal-call-off-serialiser-cases`. Open:
+  `renewal-call-bound` and `overlord-renew-off-serialiser`.
+
 ## Carried constraints
 
 - **Characterization first.** Every foundation that moves code pins today's behaviour first, green on the old code.
@@ -3043,6 +3129,11 @@ renewal's call off the coordination serialiser (call 4897, big). Run 3009 is a p
 stated as 4 to 40 (statement 123). Item 1109 asks the operator for the live renew calls' durations, which decide between
 options A and B.
 
+**Update, 2026-12-11 19:05Z** ("Since #4735" has the detail). Main is at 1727b1c546 (#4738 merged at 18:59:43Z).
+Wave 360 has landed, and run 5726 is closed `done` with its child released. The coordination database's migrations
+still end at 170. No Overlord work run is open; run 3009 is a planned placeholder. The waves left are stated as 4 to 40
+(statement 130). Next is option B, a tighter bound for the renew call (`renewal-call-bound`, call 4911).
+
 - **Where to start.** Read the spec's "In short", §14 (the build order) and "Where things stand". Then read the plan
   of the piece you take, and its task note if it has one. Each plan is self-contained.
 - **Done.** W0 (#2632, #2711), the W1a foundations, and the W1a machine (the `continuity-v1` word is on main). The recall clause (#2919) and the Overlord
@@ -3059,17 +3150,17 @@ options A and B.
   test box hardening (#3420) and the bridge flush (#3467). W2 has its plans and its first twelve pieces. The Waves table
   has each PR.
 - **Open runs, and what each waits on.** Every PR below is a draft until the coordinator accepts it.
-  - Wave 359 has landed (#4720 in train #4730, run 5714 closed `done`). Wave 360 (run 5726, ticket
-    `renewal-call-off-serialiser`) is open: it takes the renewal's call off the coordination serialiser, option D of
-    wave 359's note. Options A and B wait on item 1109.
+  - Wave 360 has landed (#4738, run 5726 closed `done`). No renewal run is open. Next, by call 4911 (big): option B,
+    `renewal-call-bound`, which measures and builds a tighter bound for the renew call; then `overlord-renew-off-serialiser`
+    and `renewal-call-off-serialiser-cases`. Option A waits.
   - Run 3009 (wave 193, approvals PR 3v, the verifier record v2) stays planned.
   - The capture runner: the acceptance reading still waits as above (calls 1444 and 1446); no capture run is open.
   - The weekly quiz line has no open run. W50 is the first measurement of the pilot allowance; whether W49 reopened as
     `.a2` is not recorded.
   - The rebrand has no open run. Left: B2 (the former package name), the rename flip (`rebrand-rename-flip`, on the
     operator's word), phase 4 and the removal phase.
-- **Queue next, as dispatch slots, CI and the disk allow.** The two renewal tickets above. The stored column takes a
-  migration slot, so it follows the slot rule. Then the remaining pieces the notes name: delegated rulings PRs 4, 5, 6, 9 and 12, then W3; W2r PR 5
+- **Queue next, as dispatch slots, CI and the disk allow.** The three renewal tickets above, in that order; a ticket that
+  takes a migration follows the slot rule. Then the remaining pieces the notes name: delegated rulings PRs 4, 5, 6, 9 and 12, then W3; W2r PR 5
   (it composes the fetcher, after address coverage S5 is settled) and PR 6; the collaboration detectors; the rebrand's
   B2 and phase 4; and the W2 pieces in the W2 index's order, each read against `main` first. The quiz tickets `quiz-repilot-kill-window` and `quiz-doctor-run-age`
   reach a history gate-code file, so the history programme's coordinator is asked before any brief. The follow-up
