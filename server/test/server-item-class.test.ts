@@ -40,7 +40,7 @@ describe('SERVER_ITEM_CLASS: one row per action verb (D-9315)', () => {
     expect(SERVER_ITEM_CLASS).toEqual({
       'end-run': 'O1', 'close-refused': 'O1', 'release-review': 'O1', 'linear-map': 'O1', 'linear-report': 'O1',
       'linear-drift': 'O3', 'linear-initiatives': 'O4', 'linear-owner': 'O5', 'linear-team-workspace': 'O5',
-      'untrusted-build': 'O4', 'disk-lane-stall': 'O5', 'end-programme': 'O3', 'lane-arm': 'raiser-states',
+      'untrusted-build': 'O4', 'disk-lane-stall': 'O5', 'temp-cleanup-stop': 'O1', 'end-programme': 'O3', 'lane-arm': 'raiser-states',
     });
   });
   it('no server row is O7 or O8: their proof is the coordinator\'s to write', () => {
@@ -101,6 +101,7 @@ describe('a raise of each actionless builder stores its class', () => {
  *  new one is red until it is listed here. */
 const RAISE_SITES: Record<string, { readonly n: number; readonly classFrom: string }> = {
   'src/buildCaptureLane.ts': { n: 1, classFrom: 'untrusted-build (untrustedBuildItemsToRaise)' },
+  'src/collectNewClassStopLane.ts': { n: 1, classFrom: 'temp-cleanup-stop: Live lets the cleanup delete roots again (O1)' },
   'src/continuity/generationsLane.ts': { n: 1, classFrom: 'the item for a binding a renewal left behind (raiseStrandedItems) names O5' },
   'src/continuity/quizStore.ts': { n: 1, classFrom: 'the quiz lane port; quizLane.ts#runQuizLane names O5' },
   'src/continuity/renewalActs.ts': { n: 1, classFrom: 'the renewal-degraded item names O5' },
