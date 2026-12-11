@@ -185,6 +185,9 @@ failed on the reviewed code and passes now.
 - **The follow-up that would close it (calls 4627 and 4671; ticket `renewal-checkpointed-entry-column`).** A stored
   `checkpointed` entry: a column on the generation row that the step into `checkpointed` writes and the seal reads as its
   window's start. It takes a schema slot. It closes every shape of the residual above.
+  **Closed by #4687** (overlord wave 358, run 5662; note `renewal-checkpointed-entry-column`): the column is
+  `continuity_generations.checkpointedAt`, migration 170. A walk that entered `checkpointed` before that migration, or
+  after a rollback below it, still reads the episode form above.
 - **What stands (F3).** The door cannot name the generation its start mints, because the start is reported later, by the
   hook. So the record binds to the first generation that asks. If the lane's first prompt for the door's generation ran
   before the door's line was sent, the record is bound to the next generation that asks inside the window. That generation

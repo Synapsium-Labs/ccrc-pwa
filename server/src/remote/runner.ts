@@ -13,8 +13,9 @@ const CCD_TIMEOUT_MS = 90_000;
 const TMUX_TIMEOUT_MS = 10_000;
 // Give the round trip some slack over the agent's own exec timeout so a
 // legitimately slow-but-finishing command doesn't get raced by our local
-// per-request wait timeout.
-const CLIENT_TIMEOUT_SLACK_MS = 5_000;
+// per-request wait timeout. Exported for the tests that model a call's
+// worst bound (the row plus this slack).
+export const CLIENT_TIMEOUT_SLACK_MS = 5_000;
 
 /** Per-verb budgets. `pr-state` shells out to gh over the network; `ws-reap`
  *  can be deleting several gigabytes of node_modules. The flat 90 s was fine
@@ -221,7 +222,7 @@ const CCD_DRY_RUN_TIMEOUT_MS: Record<string, number> = {
  *  so it inherits ensure's worst case, and the same number, the agent's ceiling. It is keyed on the flag, not the verb
  *  (D-7541): a plain hibernate (the two sleep lanes) is a re-measure and a kill, and those lanes hold the coordination
  *  serialiser across their call, so a hung one would hold every coordination write for as long as its bound; it keeps
- *  the flat default. The roll's call is not held on the serialiser (`sleepLane.ts`'s `wakeAct`), so this bound holds
+ *  the flat default. The roll's call is not held on the serialiser (`sleepLane.ts`'s `sleepAct`), so this bound holds
  *  only the roll lane's single flight and the rolled session's own queue. ccd refuses a dash-led value for every flag
  *  of the verb, so `--roll` in its argv is the flag itself. */
 const CCD_ROLL_TIMEOUT_MS = 300_000;
