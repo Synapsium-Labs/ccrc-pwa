@@ -423,15 +423,15 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
     expect(s).toContain('v0.0.2');
   });
 
-  /** One of step 12's `#### 12x.` sub-sections, whitespace folded to single spaces so a sentence the runbook wraps
-   *  across lines still reads as one. */
-  const step12Sub = (from: string, to: string): string => {
+  /** One of step 12's `#### 12x.` sub-sections (from `from` to the next `to`), whitespace folded to single spaces so a
+   *  sentence the runbook wraps across lines still reads as one; `fold = false` keeps its lines as written. */
+  const step12Sub = (from: string, to: string, fold = true): string => {
     const s = step12Section();
     const a = s.indexOf(from);
     const b = s.indexOf(to, a);
     expect(a, `${from} not found in step 12`).toBeGreaterThan(-1);
     expect(b, `${to} not found after ${from}`).toBeGreaterThan(a);
-    return s.slice(a, b).replace(/\s+/g, ' ');
+    return fold ? s.slice(a, b).replace(/\s+/g, ' ') : s.slice(a, b);
   };
 
   const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven',
@@ -500,32 +500,74 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
     expect(s).toContain(handoffLine);
     expect(s.indexOf(assetLine), 'the asset line comes first').toBeLessThan(s.indexOf(verifiedLine));
     expect(s.indexOf(verifiedLine), 'the verify line comes before the hand-off').toBeLessThan(s.indexOf(handoffLine));
-    // The one clause for an Arm VM names its own bundle, as the picker does for BS_ARCH=arm64.
-    expect(s).toContain(pickAsset('arm64').name);
+    // The one clause for an Arm VM, in step 12b's own text (12a names the arm64 bundle too, so the whole step would
+    // pass with the clause gone), names the bundle the picker takes for BS_ARCH=arm64.
+    expect(step12Sub('#### 12b.', '#### 12c.')).toContain(`an Arm VM names \`${pickAsset('arm64').name}\` instead`);
   });
 
-  it('step 12b counts the install.sh: fetching lines a fresh Linux VM prints, in the order the script prints them', () => {
+  /** The `install.sh: fetching …` lines a fresh Linux VM prints, as install.sh prints them: its own `echo` statements
+   *  for them (given as source lines), run under bash with the release URL left as the placeholder `<release URL>` and
+   *  `TARNAME` as the picked asset, over install.sh's own `_inst_redact` and its own default for Claude Code's
+   *  installer URL (the box's environment names no other). */
+  const printFetching = (echoes: string[], tarname: string): string[] => {
+    const redact = ccdFunctionDefinition(installShSrc, '_inst_redact');
+    expect(redact, 'install.sh has no _inst_redact').not.toBeNull();
+    const assign = /^\s*CLAUDE_URL=.*$/m.exec(installShSrc);
+    expect(assign, 'install.sh no longer sets CLAUDE_URL').not.toBeNull();
+    const work = mkTmp('runbook-holds-fetching-');
+    writeFileSync(join(work, 'redact.sh'), `${redact!}\n`);
+    writeFileSync(join(work, 'driver.sh'), [
+      '. "$1"', "URL_SAFE='<release URL>'", 'TARNAME="$2"', assign![0].trim(), ...echoes.map((l) => l.trim()), '',
+    ].join('\n'));
+    const r = spawnSync('bash', ['--noprofile', '--norc', join(work, 'driver.sh'), join(work, 'redact.sh'), tarname],
+      { env: { HOME: work, PATH: process.env['PATH'] ?? '' }, encoding: 'utf8' });
+    expect(r.status, `the fetching lines did not print: ${r.stderr}`).toBe(0);
+    return r.stdout.split('\n').filter((l) => l !== '');
+  };
+
+  it("step 12b quotes the install.sh: fetching lines a fresh Linux VM prints, off install.sh's own echo lines and in the order it prints them", () => {
     // Every `echo "install.sh: fetching …"` in install.sh, less Homebrew's (macOS only): the SHA256SUMS, the asset and
     // Claude Code's installer. The private Node's download is the staged library's `curl -fsSL` and says nothing of its own.
     const fetching = installShSrc.match(/^\s*echo "install\.sh: fetching [^\n]*$/gm) ?? [];
     const linux = fetching.filter((l) => !l.includes("Homebrew's installer"));
     expect(fetching.length, 'Homebrew\'s fetching line is gone or a new one was added; recount').toBe(linux.length + 1);
     expect(privateNodeSrc).not.toContain('install.sh: fetching');
-    const sub = step12Sub('#### 12b.', '#### 12c.');
-    expect(sub).toContain(`A fresh VM prints ${NUMBER_WORDS[linux.length]} \`install.sh: fetching …\` lines`);
-    // The order the runbook gives: SHA256SUMS fetched, the asset picked, the asset fetched, verified, Claude Code's
-    // installer fetched, the hand-off.
+    expect(step12Sub('#### 12b.', '#### 12c.')).toContain(
+      `all ${NUMBER_WORDS[linux.length]} \`install.sh: fetching …\` lines of a fresh VM`);
+    // The lines themselves, as install.sh prints them for the picked asset, found by what each one names.
+    const amd = pickAsset('amd64');
+    const printed = printFetching(linux, amd.name);
+    expect(printed.length, 'the echo lines printed a different number of lines').toBe(linux.length);
+    const sumsFetch = printed.find((l) => l.includes('/SHA256SUMS'));
+    const assetFetch = printed.find((l) => l.includes(amd.name));
+    const claudeFetch = printed.find((l) => l.includes("Claude Code's installer"));
+    expect([sumsFetch, assetFetch, claudeFetch].every((l) => l !== undefined), `the fetching lines are: ${printed.join(' | ')}`).toBe(true);
+    // Not the shell's blanks for an unset variable: the placeholder and the vendor's URL are what a person reads.
+    expect(sumsFetch).toContain('<release URL>/SHA256SUMS');
+    expect(claudeFetch).toContain('https://');
+    // The runbook quotes them, with the asset line, the verify line and the hand-off, in the order install.sh prints
+    // them: SHA256SUMS fetched, the asset picked, the asset fetched, verified, Claude Code's installer fetched, the hand-off.
+    const quoted = [sumsFetch!, amd.said, assetFetch!, `install.sh: verified ${amd.name} against its SHA256SUMS line`,
+      claudeFetch!, "install.sh: handing off to the staged 'ccrc install'"];
+    const raw = step12Sub('#### 12b.', '#### 12c.', false);
+    const seen = quoted.map((l) => {
+      const i = raw.indexOf(l);
+      expect(i, `step 12b does not quote: ${l}`).toBeGreaterThan(-1);
+      return i;
+    });
+    expect(seen, 'step 12b quotes the lines in another order than install.sh prints them').toEqual([...seen].sort((a, b) => a - b));
+    // And install.sh prints them in that order: the same echo lines, by their position in the source.
     const at = (needle: string): number => {
       const i = installShSrc.indexOf(needle);
       expect(i, `install.sh no longer holds: ${needle}`).toBeGreaterThan(-1);
       return i;
     };
     const order = [
-      at('echo "install.sh: fetching $URL_SAFE/SHA256SUMS …"'),
+      at(linux.find((l) => l.includes('/SHA256SUMS'))!.trim()),
       at('_inst_pick_asset "$STAGING/SHA256SUMS"'),
-      at('echo "install.sh: fetching $URL_SAFE/$TARNAME …"'),
+      at(linux.find((l) => l.includes('$TARNAME'))!.trim()),
       at('echo "install.sh: verified $TARNAME against its SHA256SUMS line"'),
-      at(`echo "install.sh: fetching Claude Code's installer $(_inst_redact "$CLAUDE_URL") …"`),
+      at(linux.find((l) => l.includes("Claude Code's installer"))!.trim()),
       at('echo "install.sh: handing off to the staged \'ccrc install\'"'),
     ];
     expect(order, 'install.sh prints these in another order').toEqual([...order].sort((a, b) => a - b));

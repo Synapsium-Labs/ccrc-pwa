@@ -648,22 +648,26 @@ bash install.sh --release v0.0.1
 (The clone is only a way of having `install.sh`; release mode never builds on the box — the
 prebuilt dists ship in the release asset the script picks, checked against its `SHA256SUMS` line
 before a single file is extracted.) The script surveys the box, prints its plan and asks once (add
-`--yes` to skip the question). A fresh VM prints three `install.sh: fetching …` lines: the
-release's `SHA256SUMS`, the asset the script picks from it, and, after the verify line, Claude
-Code's installer (the private Node's download prints no `fetching` line of its own). The picker
-takes the bundle built for this machine's platform, so on an x86-64 Linux VM these three lines
-print in this order (the `asset:` line falls between the first two `fetching` lines; an Arm VM
-names `ccrc-v0.0.1-linux-arm64.tar.gz` instead):
+`--yes` to skip the question). It then fetches the release's `SHA256SUMS`, picks the bundle built
+for this machine's platform from it, fetches that bundle and verifies it. On a fresh x86-64 Linux
+VM the lines that matter print in this order (`<release URL>` is
+`https://github.com/<owner>/<repo>/releases/download/v0.0.1` for your fork; an Arm VM names
+`ccrc-v0.0.1-linux-arm64.tar.gz` instead):
 
 ```
+install.sh: fetching <release URL>/SHA256SUMS …
 install.sh: asset: ccrc-v0.0.1-linux-amd64.tar.gz (the linux-amd64 bundle; this box runs the private Node)
+install.sh: fetching <release URL>/ccrc-v0.0.1-linux-amd64.tar.gz …
 install.sh: verified ccrc-v0.0.1-linux-amd64.tar.gz against its SHA256SUMS line
+install.sh: fetching Claude Code's installer https://claude.ai/install.sh …
 install.sh: handing off to the staged 'ccrc install'
 ```
 
-Between them come the lines for what the bootstrap does first: the trust-on-first-use note, the
-private Node, Claude Code's installer (when `~/.local/bin/claude` is absent) and the profile
-line. After the hand-off comes the staged install's own transcript — the same steps as step 2,
+The block holds all three `install.sh: fetching …` lines of a fresh VM (the private Node's
+download prints no `fetching` line of its own). Between `verified` and the hand-off come the other
+lines for what the bootstrap does first: the trust-on-first-use note, the private Node, the run of
+Claude Code's installer (when `~/.local/bin/claude` is absent; its `fetching` line is the one
+quoted above) and the profile line. After the hand-off comes the staged install's own transcript — the same steps as step 2,
 closing with `install: done — every step above converged` and its doctor — then the terminal
 finish and a final doctor, whose exit is the script's. On a fresh VM1 Claude Code is installed
 for you, so the doctor no longer FAILs on `wrappers` as step 2 documents for a checkout install.
