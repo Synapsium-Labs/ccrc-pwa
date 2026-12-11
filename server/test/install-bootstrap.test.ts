@@ -931,6 +931,35 @@ describe('install.sh bootstrap: flags and probes', () => {
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
     expect(existsSync(join(m.rec, 'python3-argv'))).toBe(true);
   });
+  // The probe runs BEFORE consent, as the person, in whatever directory they ran the script from. `python3 -c` puts the
+  // current directory first on the import path, so a `venv.py` planted there would run (and could answer yes, which keeps
+  // `python3-venv` out of the privileged list). `-I` (isolated mode: no current directory on the path, no user site, no
+  // PYTHON* variables) closes it. Two pins: the argv, which always runs, and the real interpreter, which needs one.
+  it('linux: the venv probe runs python3 in isolated mode (-I first, then -c, then the import)', () => {
+    const m = machine();
+    stub(m.bin, 'python3', pythonRecorder);
+    const r = runFile(m);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(recLines(m, 'python3-argv')).toEqual(['-I -c import venv, ensurepip']);
+  });
+  const REAL_PYTHON3 = ((): string | null => {
+    const p = spawnSync('bash', ['-c', 'command -v python3'], { encoding: 'utf8' }).stdout.trim();
+    return p === '' ? null : p;
+  })();
+  // Skipped on a box with no python3 of its own: there is no real interpreter to put on the fixture PATH. The argv pin
+  // above still runs there.
+  it.skipIf(REAL_PYTHON3 === null)('linux: a venv.py planted in the run directory is never imported by the survey', () => {
+    const m = machine();
+    rmSync(join(m.bin, 'python3'));
+    symlinkSync(REAL_PYTHON3!, join(m.bin, 'python3'));
+    const runDir = join(m.base, 'run-dir');
+    mkdirSync(runDir, { recursive: true });
+    const proof = join(m.rec, 'planted-venv-ran');
+    writeFileSync(join(runDir, 'venv.py'), `open(${JSON.stringify(proof)}, 'w').write('ran')\n`);
+    const r = runShell(m, `cd ${q(runDir)} && bash ${q(m.script)}`);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(existsSync(proof), 'the survey imported a venv.py from the run directory').toBe(false);
+  });
 
   // An empty value is already 0 in bash arithmetic; a word is not (under `set -u` it is an unbound variable), so the
   // row plants a word.
@@ -1235,6 +1264,23 @@ describe('install.sh bootstrap: the asset, the private Node, the install and the
           expect(order(m)).toEqual(['install']);
         });
       }
+
+      // The mirror (the `*:unreadable` arm): the identity reads before the install and cannot be read after it, so a record
+      // the install wrote anew (a new inode) is not proof. The fixture's `ls` behaves until the install has run (it makes
+      // `<rec>/ls-ok`), then fails.
+      it('the identity readable before the install and unreadable after, the record written anew: stop, exit 1', () => {
+        const m = machine();
+        fixtureRelease(m);
+        rmSync(join(m.bin, 'ls'));
+        stub(m.bin, 'ls', `if [ ! -e "$CCRC_TEST_REC/ls-ok" ]; then exec ${q(REAL.ls)} "$@"; fi\nexit 1`);
+        mkdirSync(join(m.home, '.ccrc'), { recursive: true });
+        writeFileSync(join(m.home, '.ccrc', 'installed'), 'sha-a\n');
+        const r = runFile(m, ['--yes'], { CCRC_TEST_INSTALL_RC: '1', CCRC_TEST_RECORD_MV: '1', CCRC_TEST_LS_HEAL: '1', CCRC_TEST_DOCTOR_RC: '4' });
+        expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+        expect(r.stderr).toContain(stopped(1));
+        expect(r.stdout).not.toMatch(WENT_ON);
+        expect(order(m)).toEqual(['install']);
+      });
 
       it('install exits 1 and no record stands after it: stop, exit 1, no setup, no doctor', () => {
         const m = machine();
