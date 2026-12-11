@@ -110,10 +110,12 @@ every other team in its workspace is done, and the summary shows it as edited by
   it gates no other workspace.
   "Ready" narrows the spec's "every other team in its workspace is done". Only ready peers hold a hand-edited team, because
   `rolloutOrder` sees only ready teams. A peer with no live owner, or whose owner is unmeasured, does not hold it, so a
-  hand-edited team can start before such a peer. Two P10 cases in `server/test/rollout-policy.test.ts` used the `share()` default of 5 of 10 unmarked
-  for the team they expect picked as an ordinary measured team; that default is now edited by hand. Both now use
-  `unmarked: 1` (0.1), with their assertions unchanged: "an unmeasured share ranks last and is still picked" and "a deferred
-  team not yet due is skipped and another ready team is measured and picked".
+  hand-edited team can start before such a peer. Six `rolloutOrder` cases in `server/test/rollout-policy.test.ts` used the `share()` default of 5 of 10 unmarked
+  for the team they expect picked as an ordinary measured team; that default is now edited by hand. All six now use
+  `unmarked: 1` (0.1), with their assertions unchanged. Two P10 cases changed first: "an unmeasured share ranks last and is
+  still picked" and "a deferred team not yet due is skipped and another ready team is measured and picked"; review fix round 2
+  gave four more the same fixture: "pilot workspace first", "due again: measured before pick", "a workspace whose only ready
+  team waits for its share does not hold the next" and "ties by key".
   When nothing in any workspace can be measured or picked, `rolloutStep` rests. It shows `waiting-owner` first when a team
   with no live owner stands, and otherwise `waiting-share`. The status names no held team; that would take a new status word,
   and it is recorded in the task note as a possible follow-up.
