@@ -551,7 +551,8 @@ describe('ccrc update: fetch + verify, then back up, then install, then report',
     // new build, four pre-existing doctor FAILs, `ccrc update` exit 1 — and
     // rollout read that 1 as "did not move". The record is written LAST by
     // the spine, so its presence after a non-zero staged install means the
-    // spine ran to its end and the trailing doctor is what said 1.
+    // spine ran to its end and the trailing doctor is what said it (install maps a failing doctor to 3, so the
+    // updater's line carries 3: wave 8 of the effortless install).
     const home = freshUpdateBox('ccrc-update-doctor-failed-');
     plantOldBox(home, { version: 'v1.0.0' });
     plantCoordDb(home);
@@ -565,7 +566,7 @@ describe('ccrc update: fetch + verify, then back up, then install, then report',
     // staged `_inst_env` wrote ccrc.env's address, `_inst_stamp` the version.
     expect(r.stdout).toMatch(/^update: gate: both answers on v2\.0\.0 \(ccrc\.service up, \/health at 127\.0\.0\.1:7788 answers v2\.0\.0\)$/m);
     expect(r.stdout).toMatch(/^FAIL git_email: /m);
-    expect(r.stdout).toMatch(/^update: the staged install completed \(the record is written\) but its trailing doctor exited 1 — this box IS on v2\.0\.0; the FAIL lines above are the box's health, not the update's/m);
+    expect(r.stdout).toMatch(/^update: the staged install completed \(the record is written\) but its trailing doctor exited 3 — this box IS on v2\.0\.0; the FAIL lines above are the box's health, not the update's/m);
     // Line 2 (design 2026-09-20 §5, D-3117): a verified bundle (packRelease's
     // default) makes `cmd_update` assert CCRC_UPDATE_VERIFIED=1 for this
     // spine, so the marker is ONE line — verified, not `unsigned` (Task 12).
@@ -582,14 +583,14 @@ describe('ccrc update: fetch + verify, then back up, then install, then report',
     const rep = JSON.parse(readFileSync(join(home, '.ccrc', 'update.json'), 'utf8')) as Record<string, unknown>;
     expect(rep['phase']).toBe('done');
     expect(rep['target']).toBe('v2.0.0');
-    expect(rep['detail']).toBe('doctor exited 1 - the box moved; its health is ccrc doctor\'s');
+    expect(rep['detail']).toBe('doctor exited 3 - the box moved; its health is ccrc doctor\'s');
   });
 
   it('a floor write that fails inside _inst_installed is named as that, not as doctor: the box IS on the new build, its floor not raised, exit 3 (M1)', () => {
     // W1 minor M1. `_inst_installed` places the completed-install record and
     // THEN raises the floor; a floor write that fails dies there — after the
     // record, before the trailing doctor ever ran — and the record's
-    // presence alone read that death as "its trailing doctor exited 1".
+    // presence alone read that death as "its trailing doctor exited 3".
     // Task 4's step marker tells the two apart: `_inst_installed` removes it
     // only on its completed returns, so a death inside its floor block
     // leaves it naming `_inst_installed`.

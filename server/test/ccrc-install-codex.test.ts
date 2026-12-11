@@ -14,6 +14,10 @@ import { here, treeFile, placed, freshBox, runInstall, read, dotCcrc, mtime, uni
 
 removeTmpFixturesEachTest();
 
+/** What a whole `ccrc install` exits with on this box: 0 when `ccrc doctor` passes, 3 when every step completed and doctor
+ *  failed (wave 8: the install's own word for it; a step that died exits 1 and none of these cases asserts one). */
+const installCodeOf = (home: string): number => (doctorCode(home) === 0 ? 0 : 3);
+
 describe('ccrc install: the codex runtime step, measured in isolation (_inst_codex_runtime)', () => {
   const G1 = 'gen-20260101T000000Z-1';
   const G2 = 'gen-20260101T000000Z-2';
@@ -776,7 +780,7 @@ describe('ccrc install: the codex runtime step on a real spine (Plan 2b-2 Task 1
     expect(r.stdout).not.toMatch(/^install: codex (runtime|tiers):/m);
     expect(existsSync(join(home, '.ccrc', 'runtime'))).toBe(false);
     expect(venvCalls(home)).toEqual([]);
-    expect(r.code).toBe(doctorCode(home));
+    expect(r.code).toBe(installCodeOf(home));
   });
 
   it('a codex lane and a passing runtime: built, stamped from the declared requirement and probe; a re-run re-measures it current and builds nothing', async () => {
@@ -785,7 +789,7 @@ describe('ccrc install: the codex runtime step on a real spine (Plan 2b-2 Task 1
     expect(existsSync(dotCcrc(home, 'installed')), `${r.stdout}\n${r.stderr}`).toBe(true);
     expect(r.stdout).toMatch(/^install: codex runtime: gen-\d{8}T\d{6}Z-\d+ built, probed and current for 1 codex lane\(s\)$/m);
     expect(r.stdout).not.toMatch(/^install: done — converged with .*\bcodex-runtime\b/m);
-    expect(r.code).toBe(doctorCode(home));
+    expect(r.code).toBe(installCodeOf(home));
     const py = runtimePython(home);
     const gen = py.replace(/\/bin\/python$/, '');
     expect(generations(home)).toEqual([gen.split('/').at(-1)]);
@@ -840,7 +844,7 @@ describe('ccrc install: the codex runtime step on a real spine (Plan 2b-2 Task 1
     expect(r.stderr).toMatch(/^ccgpt-runtime: build failed at probe: /m);
     expect(r.stdout).toMatch(/^install: codex runtime: NOT BUILT — ccgpt-runtime build exited \d+ .*the previous runtime gen-\S+ stays current/m);
     expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \([^)]*\bcodex-runtime\b[^)]*\)$/m);
-    expect(r.code).toBe(doctorCode(home));
+    expect(r.code).toBe(installCodeOf(home));
     expect(runtimePython(home)).toBe(before);
     expect(generations(home)).toEqual(gensBefore);
     // AN EXPLICIT BOUND (final review F4, Task 10 residue C3): two install spines plus doctorCode's.
@@ -1009,7 +1013,7 @@ describeLinux('ccrc install: the codex tier restart step on a real spine (Plan 2
     expect(r.stderr).toMatch(/^install: codex tiers: codex-a shim: restart FAILED — it was stopped and would not start again/m);
     expect(r.stdout).not.toMatch(/^install: codex tiers: codex-a shim: restarted/m);
     expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \([^)]*\bcodex-tiers\b[^)]*\)$/m);
-    expect(r.code).toBe(doctorCode(home));
+    expect(r.code).toBe(installCodeOf(home));
     expect(await laneAnswer(lane.proxyPort)).toBeNull();
   }, scaled(180_000));
 });
@@ -1079,7 +1083,7 @@ describeLinux('ccrc install: the codex usage converge on a real spine (Plan 3a T
     expect(usage()).toEqual(['--user enable --now ccrc-codex-usage@codex-a.timer']);
     expect(lstatSync(unitDir(home, 'timers.target.wants', 'ccrc-codex-usage@codex-a.timer')).isSymbolicLink()).toBe(true);
     expect(r.stdout).toMatch(/^install: codex-usage: enabled for codex-a; withheld from no lane; withdrawn from no lane$/m);
-    expect(r.code).toBe(doctorCode(home));
+    expect(r.code).toBe(installCodeOf(home));
     runInstall(home);
     expect(usage(), 'a re-run did more than re-arm the same timer').toEqual([
       '--user enable --now ccrc-codex-usage@codex-a.timer', '--user enable --now ccrc-codex-usage@codex-a.timer']);

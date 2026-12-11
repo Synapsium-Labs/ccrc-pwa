@@ -1128,10 +1128,10 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     expect(r.stdout).toMatch(/^install: PWA: http:\/\/127\.0\.0\.1:7788\//m);
   });
 
-  it('a box doctor fails on exits 1, with every install step still printed', () => {
-    // The two halves are one contract: the exit code is doctor's verdict, and
-    // the transcript above it is the install's. Losing either — a 0 beside a
-    // FAIL, or a 1 with no record of what converged — leaves an operator with a
+  it('a box doctor fails on exits 3, with every install step still printed', () => {
+    // The two halves are one contract: the exit code is doctor's verdict (3: every step done, doctor failed; a step
+    // that died is 1), and the transcript above it is the install's. Losing either — a 0 beside a
+    // FAIL, or a 3 with no record of what converged — leaves an operator with a
     // number and no way to tell which half of the run it is about.
     const home = freshBox('ccrc-install-doctor-fails-');
     // THE LEVER WAS PLATFORM-SPECIFIC, THE CONTRACT IS NOT. Linger once made a
@@ -1156,7 +1156,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
       { mode: 0o644 });
     if (process.platform !== 'darwin') writeFileSync(join(home, 'fixture-linger-refuse'), 'yes\n');
     const r = runInstall(home);
-    expect(r.code).toBe(1);
+    expect(r.code).toBe(3);
     expect(r.stdout).toMatch(new RegExp(`^FAIL ${failing}: `, 'm'));
     for (const step of ['roster', 'accounts\\.sh', 'ccrc\\.env', 'tree', 'bins', 'files',
       'stamp', 'units', 'services', 'linger', 'dirs', 'hooks', 'skills', 'wrappers']) {
@@ -1194,7 +1194,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     // fresh operator reads has to be actionable.
     const home = freshBoxNoUpstream('ccrc-install-no-claude-');
     const r = runInstall(home);
-    expect(r.code).toBe(1);
+    expect(r.code).toBe(3);
     const lines = r.stdout.split('\n');
     const i = lines.findIndex((l) => l.startsWith('FAIL wrappers: '));
     expect(i, r.stdout).toBeGreaterThan(-1);

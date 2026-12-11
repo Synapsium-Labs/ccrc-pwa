@@ -116,7 +116,7 @@ describe('ccrc install: the one-time migration and its crash recovery (W6 Task 3
     const { home, name, before } = preW6Box('ccrc-install-migrate-doctor-fail-');
     failDoctor(home);
     let r = runInstall(home);
-    expect(r.code, 'the lever did not make doctor fail — the keep below would be vacuous').toBe(1);
+    expect(r.code, 'the lever did not make doctor fail — the keep below would be vacuous').toBe(3);
     expect(readlinkSync(placed(home))).toBe(join(home, 'ccrc-versions', name));
     expect(treeBytes(migrating(home))).toEqual(before);
     expect(read(dotCcrc(home, 'migrating-to'))).toBe(`${name}\n`);
@@ -545,15 +545,15 @@ describe('ccrc install: the build stamp', () => {
       /^install: stamp: skipped \(no git on PATH\) — ccrc version will say unstamped$/m);
     expect(r.stdout).not.toMatch(/not a git checkout/);
     expect(existsSync(dotCcrc(home, 'build.json'))).toBe(false);
-    // …AND THE VERB EXITS 1, which is doctor's verdict and not this step's:
+    // …AND THE VERB EXITS 3, which is doctor's verdict and not this step's:
     // every install step converged (the transcript above says so, and the
     // wrappers summary is the last of them), and then doctor said this box has
     // no git. That is the coupling Task 8 introduced — `cmd_install` ends with
     // `cmd_doctor` and hands back its exit code — and a box with no git really
     // is not a finished fleet box: `ccd` clones a workspace per session. The
-    // two FAIL lines name the cause, so the 1 cannot be mistaken for the stamp
+    // two FAIL lines name the cause, so the 3 cannot be mistaken for the stamp
     // step having failed (it did not; it SKIPPED, at exit 0).
-    expect(r.code).toBe(1);
+    expect(r.code).toBe(3);
     expect(r.stdout).toMatch(/^FAIL git: /m);
     expect(r.stdout).toMatch(/^install: wrappers: converged/m);
   });

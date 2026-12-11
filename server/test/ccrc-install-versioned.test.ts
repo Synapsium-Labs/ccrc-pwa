@@ -185,10 +185,11 @@ describe('ccrc install: the order is stated in one place', () => {
 
   it('ends with _inst_doctor_tail, whose exit code is cmd_doctor\'s, and nothing runs after it (W6 Task 3)', () => {
     // THE VERB'S EXIT CODE IS DOCTOR'S, and that is only true while the tail
-    // is the LAST command in the function AND the tail hands doctor's rc back
-    // untouched: a line added after either — a summary, a tidy-up, one more
+    // is the LAST command in the function AND the tail hands doctor's verdict
+    // back as it mapped it (0, or 3 for a failing doctor, the line right after
+    // doctor runs): a line added after either — a summary, a tidy-up, one more
     // echo — silently replaces the verdict with that line's own status, and
-    // every "a broken box exits 1" assertion in this file would go green
+    // every "a broken box exits 3" assertion in these files would go green
     // against an install that reported success on a failing box. The tail
     // runs doctor FIRST and captures its rc, because what it does next (the
     // migration's gate) must never become the verdict.
