@@ -75,7 +75,7 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
 
 ## Steps
 
-- [ ] **Step 1: Red test — `ccrc install`'s exit codes** (`ccrc-install-tree.test.ts`): a fixture box whose spine completes and
+- [x] **Step 1: Red test — `ccrc install`'s exit codes** (`ccrc-install-tree.test.ts`): a fixture box whose spine completes and
   whose doctor FAILs (no git identity) exits 3; a box whose step fails exits 1; a healthy box exits 0.
 - [x] **Step 2: Red tests** (`install-bootstrap.test.ts`, with stub recorders for `sudo`, `apt-get`, `dnf`, `brew`,
   `loginctl`, the Claude installer, the Node dist, `ccrc install`, `ccrc setup` and `ccrc doctor`, and a local release
@@ -112,7 +112,7 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
     both. The bootstrap's exit equals the doctor stub's.
 - [x] **Step 3: Implement.** Keep the bash 3.2 subset (`bash32Violations` stays empty), and the EXIT trap that removes
   staging after `ccrc install` returns.
-- [ ] **Step 4: Run** `install-bootstrap`, `install-sh`, the `ccrc-install-*` family and `ccrc-doctor-core` (when its
+- [x] **Step 4: Run** `install-bootstrap`, `install-sh`, the `ccrc-install-*` family and `ccrc-doctor-core` (when its
   healthy-box builder moved to a shared helper). Commit.
 
 ## Deviations found

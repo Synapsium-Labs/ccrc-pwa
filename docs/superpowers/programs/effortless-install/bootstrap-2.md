@@ -53,7 +53,15 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
 The bootstrap's exit codes stay wave 7's: 0 done, 1 declined, refused or a step failed, 2 usage error or no terminal without
 `--yes`, 5 waiting for an administrator; after the hand-off, the final doctor's exit.
 
-`ccrc install` itself: (filled in with Step 1.)
+`ccrc install` itself (Step 1) now exits 0 when every step completed and the doctor passed, 3 when every step completed and
+the doctor FAILed, and 1 when a step failed, as `ccrc update` already reads a completed update under a failing doctor
+(D-3114). One line in `_inst_doctor_tail` maps the doctor's non-zero exit to 3, so both call sites (the fleet role's early
+return and the end) carry it. Every reader of the exit was checked: `ccrc update`, the rollback and restore arms, `rollout`
+and the server read the record and the substring "doctor exited", never the number 1, so a box that is already installed
+behaves the same under `ccrc update`. The updater's lines and its report's detail now say "doctor exited 3" where they said
+1; the strings are kept because `rollout` matches them across versions. The manual's sentences on install's exit code say 3.
+On macOS, when Homebrew's bash is missing, the bash-too-old refusal now names `bash install.sh --release` (only the release
+mode installs Homebrew's bash) before the `brew install bash` remedy.
 
 ## Where the build departs from the plan
 
@@ -76,6 +84,9 @@ The bootstrap's exit codes stay wave 7's: 0 done, 1 declined, refused or a step 
    times over its four runs (the first died before the fetch).
 5. **The finish verb's stdin.** The brief says `/dev/tty` when it opens; under a pipe with no terminal it reads `/dev/null`,
    and so do the install and the doctor, which before this wave read the rest of the piped script.
+6. **Step 1's failing doctor is an exposure file at mode 0644**, not the plan's missing git identity: the install-tree
+   harness makes that the one FAIL with the least change, and the case also checks that the install printed its `done` line,
+   so the 3 cannot come from a step that died.
 
 ## Parked (not fixed here)
 
