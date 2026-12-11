@@ -114,8 +114,9 @@ act declares) from the coordination serialiser and the session's queue:
 is answered `refused` (`heldCallAnswer`, L1, with the reason `held before the call: <why>`): `renew`'s own word for "nothing
 was touched", so the claim row does not read as a call whose answer was lost. Since this wave the word also covers "held
 before the call, no call made" (F5); both are fed the same way, and the schema's comment says so. A failed write of that
-answer is logged and counted `failed` (F4): the claim then stays unanswered, and its clearing deadline reads it as a lost
-answer, as it would any. Then, when `heldCallFeeds` (L1) says so, the try is fed to the machine as a ccd refusal is
+answer is logged and counted `failed` (F4): for a hold that is not fed (below), the claim then stays unanswered, and its
+clearing deadline reads it as a lost answer, as it would any; for a fed hold whose feed steps the generation to the next
+try, the lane reads only that next try's unanswered claim, so this one is never read as a lost answer (review 5732, F4). Then, when `heldCallFeeds` (L1) says so, the try is fed to the machine as a ccd refusal is
 (`host-failed`, before the first half), keyed to the held try: the feed reads the generation again and steps only the same
 live try (`clearing`, its episode, its try), the after-call feed's own test. So a hold costs the try no more than a ccd
 refusal does: try 1 goes back, and try 2 on retries at once with the next try. Offered to the feed: a call held because the
@@ -201,29 +202,32 @@ lane's hold does not change.
 
 Each made by hand in the source, the new suite run against it, then put back (the suite green again after each). The first
 two rows were measured again in fix round 2, on its 33 cases (they read 2 and 4 when first measured, on the first round's
-cases):
+cases), and review 5732 measured fix round 1's F2 and F1 rows again on the same 33 cases (they read 3 and 2 on fix round 1's
+28 cases, whose names the rows keep; fix round 2's new cases reach the held path too):
 
 | Mutant | Where | Red |
 |---|---|---|
 | The call back under the serialiser (`call` always takes both) | `renewalWiring.ts#renewalActsOf` | 3: the runs door while a coordinator's call hangs; the coordinator's call off the serialiser; the claim and seal case, which also checks the call held the queue alone |
 | The pre-call re-read dropped (its refusal never taken) | `renewalActs.ts#renew` | 12: every held case (both retired-generation cases, the task queued between the turns, the unreadable generation, the unreadable store on try 2, the restamp, the F4 case, and fix round 2's five) |
 | The Overlord's call off the serialiser too (the ruling's mutant for the Overlord arm) | `renewalPreCall.ts#renewCallHoldsSerialiser` | 2 before fix round 1: the Overlord control, the per-role table; 3 after it, with the F9 control |
-| Fix round 1, F2: the verdict computed before `turns.call`, outside the call's turn | `renewalActs.ts#renew` | 3: the task queued between the turns, the restamp between the turns, the F4 case |
+| Fix round 1, F2: the verdict computed before `turns.call`, outside the call's turn | `renewalActs.ts#renew` | 8 of the final 33 (review 5732); on fix round 1's 28, 3: the task queued between the turns, the restamp between the turns, the F4 case |
 | Fix round 1, F3: both turns' locks inverted, the queue taken before the serialiser | `renewalWiring.ts#renewalActsOf` | 3: the claim turn's order, the Overlord control, the F9 control |
-| Fix round 1, F1: a held try never fed (the act as first built) | `renewalActs.ts#renew` | 2: the one-off unreadable store on try 2, the restamp between the turns |
+| Fix round 1, F1: a held try never fed (the act as first built) | `renewalActs.ts#renew` | 8 of the final 33 (review 5732); on fix round 1's 28, 2: the one-off unreadable store on try 2, the restamp between the turns |
 | Fix round 1, F4: the held answer write's result not counted | `renewalActs.ts#renew` | 1: the F4 case |
 | Fix round 2, F1: the feed's try key dropped | `renewalActs.ts#feedAnswer` | 1: the generation moved to another try (it is fed, and steps to try 4) |
 | Fix round 2, F1: the feed's episode key dropped | `renewalActs.ts#feedAnswer` | 1: the generation moved to a new episode (it is fed, and steps to try 3) |
 | Fix round 2, F1: the feed's state key dropped | `renewalActs.ts#feedAnswer` | 1: the generation moved out of clearing, on its log line only. Outside `clearing` the machine takes no step on any event `renewAnswerEvent` gives, so without the key nothing is written either: the key is a second guard, and its one observable difference is the line `the generation moved on` |
 | Fix round 2, F1: the feed's `unread` not counted on the held path | `renewalActs.ts#renew` | 1: the held `moved` try whose feed re-read cannot read the generation |
 | Fix round 2, F1: the feed's `unwritten` not counted on the held path | `renewalActs.ts#renew` | 1: the held try whose feed cannot write its step |
+| Review 5732, F3: the act-level gate forced true (`heldCallFeeds(turn.held) \|\| true`) | `renewalActs.ts#renew` | 0 of the 141 renewal tests: it survives. The rule is pinned by the L1 table (`heldCallFeeds`), not by its call site; for a `gone` hold it is an equivalent mutant (the feed's re-read finds no live row), and no case reaches a `claim` hold. A known limit (section 5) |
 
 ## 5. Departures and rulings
 
-- **The Overlord's call keeps the serialiser** (one deviation entry, for the ledger PR to define). The brief says the renew
+- **The Overlord's call keeps the serialiser** (D-9560). The brief says the renew
   call runs on the session's queue only. T1 found the argument does not hold for the Overlord, and the coordinator ruled the
-  split by role (sections 1 and 2). The wave-done mail names the issued number for this entry. It is not written here: an
-  issued number above the plans' defined high-water reds `deviation-refs.test.ts`, and a placeholder reds `dtbd.test.ts`.
+  split by role (sections 1 and 2; call 4909). The wave could not write its number: an issued number above the plans'
+  defined high-water reds `deviation-refs.test.ts`, and a placeholder reds `dtbd.test.ts`. The coordinator's ledger pull
+  request defines it in `docs/superpowers/plans/2026-12-11-overlord-renewal-call-departures.md` (call 4910).
 - **One census entry:** `preCallVerdict` compares the re-read generation row's session with the one the act read, which the
   run/session census (`runSessionCensus.ts`) counts as a site; it gets a `NOT_BINDING_SITES` entry with its reason, as the
   other continuity generation sites have. No run is read.
@@ -238,6 +242,13 @@ cases):
 - **The word `refused` (F5)** now also answers a try held before the call; both are fed alike, so no new word. The schema's
   comment on `continuity_renew_calls` (a comment beside migration 79, its SQL unchanged) and `heldCallAnswer` say so, and the
   word is chosen in L1.
+- **Known limits, accepted at review** (review 5732, round 3 of 3; the coordinator's call 4921, big). F1: the claim's
+  `at` is now stamped after the wait for the serialiser (section 2, F8), so on try 1 a lost answer whose stamp falls past
+  the clearing deadline is read as the half not taken, and the generation goes back where it would have degraded. That is
+  the safe direction, and it needs a serialiser wait that spans the deadline; no case sets a stamp past the deadline. F3:
+  the act-level `heldCallFeeds` call site is pinned by no case (section 4); the L1 table pins the rule. One case for each
+  is owed (ticket `renewal-call-off-serialiser-cases`). F2's counts (section 4) and F4's clause (section 2) were
+  corrected on the coordinator's ledger pull request.
 - **A slip:** one edit to the new test file (the `retireGeneration` helper) was made with a script rather than the file
   tools. Every other edit used the file tools.
 
@@ -265,7 +276,7 @@ cases):
 - Ledger: wave 360 built option D, split by role by the coordinator's ruling: the renewal's call runs on the session's queue
   only, except the Overlord's, which keeps the serialiser; the claim and seal take one turn of both; a pre-call re-read in the
   call's own turn holds a generation gone, moved, or unreadable, and a claim not this try's; a held try moved or unreadable
-  is fed as a ccd refusal, keyed to that try (fix round 1, ruling (a)). One deviation entry, the Overlord split (section 5).
+  is fed as a ccd refusal, keyed to that try (fix round 1, ruling (a)). D-9560, the Overlord split (section 5).
   Follow-up: the designation's body acts take the body's queue, then the Overlord comes off too.
 - Spec (§3.3.11, the renewal act): "The renewal's `ccd hibernate --roll --fresh` call holds the session's queue and, for the
   Overlord only, the coordination serialiser. Its claim and seal run on both, serialiser first, before the call; just before
