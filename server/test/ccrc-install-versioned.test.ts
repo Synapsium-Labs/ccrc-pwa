@@ -186,13 +186,15 @@ describe('ccrc install: the order is stated in one place', () => {
   it('ends with _inst_doctor_tail, which runs doctor first and returns the install\'s verdict last, and nothing runs after it (W6 Task 3)', () => {
     // THE VERB'S EXIT CODE IS THE TAIL'S (0, or 3 when doctor failed), and that
     // is only true while the tail is the LAST command in the function AND the
-    // tail hands its verdict back as it mapped it (the line right after
-    // doctor runs): a line added after either — a summary, a tidy-up, one more
-    // echo — silently replaces the verdict with that line's own status, and
-    // every "a broken box exits 3" assertion in these files would go green
-    // against an install that reported success on a failing box. The tail
-    // runs doctor FIRST and captures its rc, because what it does next (the
-    // migration's gate) must never become the verdict.
+    // tail hands its verdict back last: a line added after either — a summary,
+    // a tidy-up, one more echo — silently replaces the verdict with that
+    // line's own status. This case pins the SHAPE only: `cmd_doctor || drc=$?`
+    // is the tail's first command (it runs doctor FIRST and captures its rc,
+    // because what it does next, the migration's gate, must never become the
+    // verdict) and `return "$drc"` is its last. It does not pin the mapping
+    // line `[ "$drc" -eq 0 ] || drc=3`: the end-to-end "a broken box exits 3"
+    // cases hold that one (ccrc-install-tree.test.ts, ccrc-install-landing.test.ts
+    // and ccrc-install-units.test.ts), each of which expects exit 3.
     const src = read(join(REPO, 'ccd', 'ccrc'));
     const body = /cmd_install\(\) \{([\s\S]*?)\n\}/.exec(src);
     const lines = body![1]!.split('\n').map((l) => l.trim())

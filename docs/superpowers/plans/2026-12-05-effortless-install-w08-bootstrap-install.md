@@ -33,10 +33,11 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
 
 - **Order after consent:**
   1. When a package is missing or `BS_LINGER` is `no`, ask for `sudo` once: `sudo -v`, kept alive for the run. Root needs
-     no prompt.
+     no prompt. (D-9470: on macOS the grant is asked only when Homebrew is absent, for its installer.)
   2. Install the missing packages with the manager. On Linux with `BS_LINGER=no`, also run
      `loginctl enable-linger "$USER"` inside the same grant. On a Mac with no Homebrew, run Homebrew's official installer
-     first (`CCRC_BREW_INSTALLER_URL` is the test seam). It installs the Command Line Tools itself.
+     first (`CCRC_BREW_INSTALLER_URL` is the test seam). It installs the Command Line Tools itself. (D-9470: on macOS
+     `brew install <missing>` runs as the person after the grant has ended, not inside it.)
   3. On darwin, export Homebrew's environment for the rest of the run (`eval "$("$BREW_PREFIX/bin/brew" shellenv)"`, with
      `BREW_PREFIX` from `brew --prefix`, else `/opt/homebrew`, else `/usr/local`), and name Homebrew's bash as
      `BS_BASH="$BREW_PREFIX/bin/bash"`. On Linux `BS_BASH` is `bash`. The install child and `ccrc setup` both run under
@@ -73,6 +74,9 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
     `_inst_dirs` creates it idempotently on every converge.
   - When a package is missing, it stops before step 8 with exit 5, printing the exact package command for an
     administrator (and the linger command when `BS_LINGER` is `no`). Re-running the one command finishes the install.
+    (D-9470: on macOS with Homebrew present a missing package is installed as the person, not an exit 5; in mode `root`
+    the run stops with exit 5 and prints the `brew install` line, and with Homebrew absent the stop prints its
+    installer line.)
   - When no package is missing, it goes on to step 8. Linger is not a stop: when `BS_LINGER` is `no`, it prints the linger
     command with the sentence that sessions stop at logout until an administrator runs it.
 - **`--yes`.** It uses `sudo` only when `sudo -n true` succeeds or the user is root. Otherwise it takes the no-`sudo` path.

@@ -11,12 +11,16 @@
 #     manager, memory, cores, free disk, linger and the tools Overlord needs),
 #     REFUSES one it does not support (by name, changing nothing), prints the
 #     PLAN, and asks once (`/dev/tty`, or `--yes`). Only then does the release
-#     arm act. Its privileged work (packages, linger, on macOS Homebrew) runs
-#     inside ONE `sudo` grant, asked for once: root runs it directly, a
-#     passwordless `sudo` is used as it is, `--yes` never asks for a password,
-#     and a terminal is asked once. With no grant it goes on with everything
-#     that needs none, prints the administrator's commands and exits 5 before
-#     `ccrc install`. On a Mac with Homebrew and no Command Line Tools it exits
+#     arm act. Its privileged work (on Linux the packages and linger; on macOS
+#     only Homebrew's installer) runs inside ONE `sudo` grant, asked for once:
+#     root runs it directly, a passwordless `sudo` is used as it is, `--yes`
+#     never asks for a password, and a terminal is asked once. On macOS
+#     `brew install` runs after the grant has ended, as the person (D-9470).
+#     With no grant it goes on with everything that needs none and prints the
+#     administrator's commands; when packages or Homebrew are missing it then
+#     exits 5 before `ccrc install`, and when only linger is missing it goes
+#     on, prints the linger command and can exit 0. On a Mac with Homebrew and
+#     no Command Line Tools it exits
 #     5 right after consent, before anything is fetched, printing
 #     `xcode-select --install`. The rest: Homebrew's environment and bash on
 #     macOS, the SHA256SUMS download from GitHub Releases (latest, or the
@@ -41,9 +45,11 @@
 # in this run and no floor write died (a release from before the exit 3 ends a
 # completed install under a failing doctor with 1).
 # CHECKOUT mode touches nothing outside the checkout but what the verb
-# installs. RELEASE mode writes ~/.ccrc/node (the private Node) itself and the
-# staged verb does the rest. Re-running is safe: the fetches check what is
-# already placed, npm ci and the builds are idempotent and the verb converges.
+# installs. RELEASE mode writes more itself: ~/.ccrc/node (the private Node),
+# the profile line and ~/projects, and it runs the package manager and Claude
+# Code's installer; the staged verb does the rest. Re-running is safe: the
+# private Node and Claude Code are reused when already placed, SHA256SUMS and
+# the bundle are fetched on every run (D-9568), and the verb converges.
 # This file is held to the bash 3.2 subset (macOS /bin/bash runs it before any
 # newer bash exists): server/test/bash32Helpers.ts scans it.
 set -euo pipefail
@@ -234,7 +240,8 @@ usage() {
 # prefix for the absolute-path probes (proc, Homebrew, Command Line Tools).
 
 # The bash that runs the staged `ccrc install` and the placed `ccrc`: ccd needs 4.4 or newer. The plain
-# `bash` of PATH for now; on macOS a later step points it at Homebrew's (the one place its value changes).
+# `bash` of PATH for now; on macOS `_bs_brew_env` and `_bs_brew_install` later point it at Homebrew's (they are the only
+# places that change it).
 BS_BASH=bash
 
 _bs_have() { command -v "$1" >/dev/null 2>&1; }
@@ -843,7 +850,9 @@ _bs_brew_install() {
 # that one, and ~/.profile never when one exists), else an existing ~/.profile (a new ~/.bash_profile would shadow it),
 # else ~/.bash_profile on macOS and ~/.profile on Linux; any other shell ~/.profile. A login shell other than bash, zsh,
 # sh, dash or ksh (fish, say) may not read ~/.profile: PROFILE_UNREAD names it, and the plan and the run say so. The
-# block's lines are matched as whole lines, so a run adds only what is not yet there and nothing is ever duplicated.
+# marker line is looked for first. Only when it is present are the block's lines matched as whole lines, so a re-run adds
+# only the lines missing under that marker. A profile that holds one of the lines WITHOUT the marker (the PATH line a
+# person wrote by hand, say) gets the marker and both lines appended, so that line then stands twice; it is harmless.
 # Compared with a `read` loop: a bare box may have no grep.
 _bs_profile_file() {
   local base="${SHELL:-}" f="" rest

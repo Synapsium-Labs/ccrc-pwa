@@ -39,7 +39,9 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
    (`_bs_profile_file`) serves the plan and the write: zsh gets `~/.zprofile`; bash gets the first existing of
    `~/.bash_profile`, `~/.bash_login` and `~/.profile`, else `~/.bash_profile` on macOS and `~/.profile` on Linux; other
    shells get `~/.profile`, and a shell other than bash, zsh, sh, dash or ksh (fish, say) is told it may not read that file
-   and should add `~/.local/bin` to its own PATH. Only missing lines are appended. An unwritable profile prints the file and
+   and should add `~/.local/bin` to its own PATH. The marker is looked for first, and only when it is present are the
+   lines matched, so a re-run appends only what is missing under it; a profile that holds the PATH line without the
+   marker gets the marker and both lines appended, and that line then stands twice (harmless). An unwritable profile prints the file and
    the lines to add, and the run goes on. `~/projects` is made when absent.
 8. **The no-sudo stop** (exit 5) comes after all that, so the private Node and Claude Code are in place when an
    administrator is needed (the bundle is fetched again on the re-run, D-9568); it prints the package command and the
@@ -160,6 +162,19 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
   a box with the private Node the updater picks the platform bundle and prints an `update: asset:` line first.
 - The `logs` verb's help entry in `ccd/ccrc` carries the install's "Exit 3" sentence (on `origin/main` before this
   wave).
+- The runbook's "eleven assets" count in step 12a is not tied to `release.yml`'s provenance copies; `build-release.test.ts`
+  pins those separately (A3).
+- The runbook's step 12b command fetches from install.sh's built-in repository, so on a fork it needs
+  `CCRC_RELEASE_BASE_URL`. And a box already on the private Node still reads the plan line "opts in to the private Node
+  with: ccrc update --private-node" (`_bs_installed`'s lines in install.sh), which is true but not needed there (A4).
+- The updater's report string "doctor exited 3" is kept on purpose, because `rollout` matches the substring. Any
+  rewording keeps "doctor exited" (A11).
+- The Parked list above names no finding ids, so its bullets cannot be matched to the reviews by id (A13).
+- The grant's keep-alive is killed and `sudo -k` runs with no `wait` between them. A `sudo -n true` already running could
+  touch the timestamp just after; the window is negligible.
+- Claude Code's installer, Homebrew's installer and the RHEL `gh` repository are trusted on the vendor's TLS alone; no
+  vendor publishes a checksum.
+- Linger stays inside the grant, as the spec decided; no change.
 
 ## Measurements behind the guards
 

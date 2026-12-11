@@ -810,7 +810,7 @@ describe('install.sh bootstrap: refusals and a missing package', () => {
     expect(recorderRan(m)).toEqual([]);
   });
 
-  it('--yes with jq missing and no passwordless sudo: exit 5 with the administrator line, no package command ran; the Node, Claude Code, the asset and the profile are in place, ccrc install did not run', () => {
+  it('--yes with jq missing and no passwordless sudo: exit 5 with the administrator line, no package command ran; the Node, Claude Code and the profile are in place, the asset was fetched (it is not kept, D-9568), ccrc install did not run', () => {
     const m = machine({ missing: ['jq'] });
     fixtureRelease(m);
     const r = runFile(m, ['--yes']);
@@ -1665,8 +1665,8 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
     });
 
     // F1: a Mac with Homebrew and without the Command Line Tools stops right after consent with the one line the person
-    // runs, before the staging directory is made and before anything is fetched or written. A missing formula is not in
-    // the stop: the re-run installs it, as the person.
+    // runs, before anything is fetched or written (no curl, no sudo, no recorder, no writes under HOME). A missing
+    // formula is not in the stop: the re-run installs it, as the person.
     for (const missing of [[], ['tmux']] as const) {
       it(`present, the Command Line Tools absent, --yes${missing.length > 0 ? ', tmux missing' : ''}: exit 5 printing xcode-select --install alone, before anything is fetched or written`, () => {
         const m = machine({ os: 'macos', arch: 'arm64', noClt: true, missing: [...missing], sudo: 'password' });
@@ -1684,7 +1684,7 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
         expect(recorderRan(m), 'a recorder ran').toEqual([]);
         expect(existsSync(join(m.rec, 'sudo-calls')), 'a sudo call was made').toBe(false);
         expect(order(m)).toEqual([]);
-        // nothing written: no ~/.ccrc, no profile file, no ~/projects, no Claude Code; the staging directory was not made
+        // nothing written: no ~/.ccrc, no profile file, no ~/projects, no Claude Code; the temp trees read as before
         expect(existsSync(join(m.home, '.ccrc'))).toBe(false);
         expect(existsSync(join(m.home, 'projects'))).toBe(false);
         for (const f of ['.profile', '.bash_profile', '.bash_login', '.zprofile']) expect(existsSync(join(m.home, f)), f).toBe(false);
