@@ -468,10 +468,13 @@ _bs_survey() {
   # The venv probe RUNS python3, so it runs on Linux only: on a Mac without the
   # Command Line Tools, /usr/bin/python3 is Apple's shim, and running it opens
   # the "install developer tools" dialog before anyone consented. brew's list
-  # has no venv row, so nothing on darwin reads the answer.
+  # has no venv row, so nothing on darwin reads the answer. It runs in isolated
+  # mode (-I: no current directory on the import path, no user site, no PYTHON*
+  # variables), so a venv.py in the directory the person ran this from is never
+  # imported before consent.
   BS_HAVE_venv=no
   if [ "$BS_OS" = linux ] && _bs_have python3 \
-    && python3 -c 'import venv, ensurepip' </dev/null >/dev/null 2>&1; then BS_HAVE_venv=yes; fi
+    && python3 -I -c 'import venv, ensurepip' </dev/null >/dev/null 2>&1; then BS_HAVE_venv=yes; fi
 
   BS_MISSING_PKGS=""
   case "$BS_PM" in apt|dnf|brew) BS_MISSING_PKGS="$(_bs_pkg_list "$BS_PM" yes)" ;; esac
