@@ -1346,6 +1346,26 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(r.stderr.split('\n')).toContain('  sudo loginctl enable-linger user-a');
     });
 
+    // A2: the linger commands a person pastes quote the user name: a directory-service name can carry a backslash, which an
+    // unquoted paste loses. A real name prints single-quoted, an embedded single quote written as '\''. Each row checks the
+    // three printed forms: the plan line, the administrator stop's line and, with nothing else missing, the closing line.
+    for (const [name, quoted] of [['DOMAIN\\user-a', "'DOMAIN\\user-a'"], ["o'brien", "'o'\\''brien'"]] as const) {
+      it(`a user name that needs quoting (${name}): the plan, the administrator stop and the closing line print it single-quoted`, () => {
+        const stopped = machine({ missing: ['jq'], linger: 'no', sudo: 'none' });
+        fixtureRelease(stopped);
+        const stop = runFile(stopped, ['--yes'], { USER: name });
+        expect(stop.code, `stdout: ${stop.stdout}\nstderr: ${stop.stderr}`).toBe(5);
+        expect(stop.stdout.split('\n')).toContain(`install.sh: plan: enable linger for ${name} (sudo loginctl enable-linger ${quoted})`);
+        expect(stop.stderr.split('\n')).toContain(`  sudo loginctl enable-linger ${quoted}`);
+        const only = machine({ linger: 'no', sudo: 'none' });
+        fixtureRelease(only);
+        const closing = runFile(only, ['--yes'], { USER: name });
+        expect(closing.code, `stdout: ${closing.stdout}\nstderr: ${closing.stderr}`).toBe(0);
+        expect(closing.stdout.split('\n')).toContain(
+          `install.sh: linger is off, so your sessions stop when you log out until an administrator runs: sudo loginctl enable-linger ${quoted}`);
+      });
+    }
+
     it('a package missing, then a re-run with sudo available finishes without fetching the Node or Claude Code again', () => {
       const m = machine({ missing: ['jq'], sudo: 'none', installPlants: true });
       fixtureRelease(m);
