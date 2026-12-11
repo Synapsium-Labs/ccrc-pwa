@@ -719,6 +719,16 @@ describe('a run-less landing entry, read through the line that carries the three
     await pass();
     expect(tickets()).toMatchObject([{ pr: 7, title: 'Make the widget faster' }]);
   });
+
+  // The case above cannot tell the two times apart: its malformed createdAt reads as null, and every other case's createdAt
+  // is far after the setting's since. Here the creation time is valid and BEFORE since, the pin after it.
+  it('a line whose valid createdAt is before the setting began still files when the entry was pinned after it', async () => {
+    const { r, pass } = rig();
+    r.entries = [entry(7, { pinnedAt: 2000 })];
+    r.answer = (pr) => ran(ccdLine(pr, 'Make the widget faster', 'ws/widget-speed', '1970-01-01T00:00:00.500Z'));
+    await pass();
+    expect(tickets()).toMatchObject([{ state: 'started', source: 'fleet', pr: 7, title: 'Make the widget faster' }]);
+  });
 });
 
 describe('the closed review\'s note (D-9208)', () => {

@@ -2856,6 +2856,13 @@ describe('the PR-keyed form: pr-state --project <p> --pr <n> (landing order wave
       expect(byPr()).toBe(lineOf('unmeasured', 'train-unproven', { ...ECHO, trainUnproven: true }));
     });
 
+    it('a train-unread line keeps its echo and prints all three null too: it is unmeasured', () => {
+      h.ghView(42, { ...viewRow({ ...FACTS, state: 'CLOSED', labels: [{ name: 'landed-in-train' }] }), ...trainComment(50) });
+      h.ghViewFail(50, 124);
+      h.ghSearch([]);
+      expect(byPr()).toBe(lineOf('unmeasured', 'train-unread', { ...ECHO, trainUnread: true }));
+    });
+
     it('a train-proved line is a row, so it carries all three', () => {
       h.ghView(42, { ...viewRow({ ...FACTS, state: 'CLOSED', labels: [{ name: 'landed-in-train' }] }), ...trainComment(50) });
       h.ghView(50, trainRow(50, TRAIN_MERGE, [[42, HEAD]]));

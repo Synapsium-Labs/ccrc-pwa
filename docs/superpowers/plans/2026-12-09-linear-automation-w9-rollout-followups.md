@@ -111,11 +111,14 @@ every other team in its workspace is done, and the summary shows it as edited by
   "Ready" narrows the spec's "every other team in its workspace is done". Only ready peers hold a hand-edited team, because
   `rolloutOrder` sees only ready teams. A peer with no live owner, or whose owner is unmeasured, does not hold it, so a
   hand-edited team can start before such a peer. Six `rolloutOrder` cases in `server/test/rollout-policy.test.ts` used the `share()` default of 5 of 10 unmarked
-  for the team they expect picked as an ordinary measured team; that default is now edited by hand. All six now use
-  `unmarked: 1` (0.1), with their assertions unchanged. Two P10 cases changed first: "an unmeasured share ranks last and is
-  still picked" and "a deferred team not yet due is skipped and another ready team is measured and picked"; review fix round 2
-  gave four more the same fixture: "pilot workspace first", "due again: measured before pick", "a workspace whose only ready
-  team waits for its share does not hold the next" and "ties by key".
+  for teams they read as ordinary measured teams; that default is now edited by hand. Each now gives its ordinary measured
+  teams `unmarked: 1` (0.1), with its assertions unchanged: in "pilot workspace first" and "ties by key" both teams, and in
+  "due again: measured before pick" no team is picked (it expects a measure). Two P10 cases changed first: "an unmeasured
+  share ranks last and is still picked" and "a deferred team not yet due is skipped and another ready team is measured and
+  picked"; review fix round 2 gave four more the same fixture: "pilot workspace first", "due again: measured before pick", "a
+  workspace whose only ready team waits for its share does not hold the next" and "ties by key". Put back to the default,
+  four of the six go red; "due again" and "ties by key" still pass (review 5687, measured on a scratch copy), so the default
+  was load-bearing for four.
   When nothing in any workspace can be measured or picked, `rolloutStep` rests. It shows `waiting-owner` first when a team
   with no live owner stands, and otherwise `waiting-share`. The status names no held team; that would take a new status word,
   and it is recorded in the task note as a possible follow-up.
@@ -138,6 +141,10 @@ every other team in its workspace is done, and the summary shows it as edited by
   a settled report only while its migration is `applied`. That assumed a failed cutover's report never settles. But the
   operator's Done settles it (P8), the server's `putBackVerdict` admits `applied` and `failed`, and the summary then names the
   item as "Put back from item N". So `linearOf` admits a settled report on `applied` or `failed`. Every other state, an
-  unread or failed read, and a read still loading draw none. P13 carries a dated amendment naming this entry. The console
-  reads only the report's own migration. If a later migration of the same team stands, the server refuses Put back as
-  `migration-in-flight`, and that verdict stays the authority (review 5611 F6, ruled a known limit).
+  unread or refused read (a read the server rejected), and a read still loading draw none. P13 carries a dated amendment
+  naming this entry. The console reads only the report's own migration. If a later migration of the same team stands, the
+  server refuses Put back as `migration-in-flight`, and that verdict stays the authority (review 5611 F6, ruled a known
+  limit).
+  Corrected 2026-12-11, after review (#4697): this entry said "an unread or failed read" where a refused read is meant, and
+  the D-9516 entry said all six `rolloutOrder` cases used `unmarked: 1` for the team they expect picked, and implied the
+  default mattered for all six. Both sentences now say what review 5687 measured.
