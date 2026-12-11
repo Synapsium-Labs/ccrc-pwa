@@ -568,6 +568,17 @@ _bs_tools_stop() {
   exit 5
 }
 
+# The Homebrew prefix to print in a command the person pastes, never the fixture root: the prefix whose own brew exists
+# (`_bs_brew_prefix`'s order, /opt/homebrew first), else the one Homebrew's installer picks for this machine.
+_bs_brew_prefix_printed() {
+  local R="${CCRC_BOOTSTRAP_ROOT:-}"
+  if [ -x "$R/opt/homebrew/bin/brew" ]; then printf '%s' /opt/homebrew
+  elif [ -x "$R/usr/local/bin/brew" ]; then printf '%s' /usr/local
+  elif [ "$BS_ARCH" = arm64 ]; then printf '%s' /opt/homebrew
+  else printf '%s' /usr/local
+  fi
+}
+
 # Packages need an administrator: print the commands and stop (exit 5), nothing
 # changed. The person runs them, then runs the install command again.
 _bs_admin_stop() {
@@ -587,7 +598,12 @@ _bs_admin_stop() {
     case "$BS_PM" in
       apt) cmds+=("sudo apt-get update && sudo apt-get install -y $BS_MISSING_PKGS") ;;
       dnf) cmds+=("sudo dnf install -y $BS_MISSING_PKGS") ;;
-      brew) cmds+=("brew install $BS_MISSING_PKGS") ;;
+      brew)
+        # A1: `brew` is not on PATH until Homebrew's own next step runs (on Apple silicon it lives in /opt/homebrew/bin), so
+        # a person who pastes these lines as printed needs that step between the installer and `brew install`. Single
+        # quotes: the line is printed, never run here, and its `$(` and `)` stay literal.
+        if ! _bs_have brew; then cmds+=('eval "$('"$(_bs_brew_prefix_printed)"'/bin/brew shellenv)"'); fi
+        cmds+=("brew install $BS_MISSING_PKGS") ;;
     esac
   fi
   if [ "${#cmds[@]}" -eq 0 ]; then return 0; fi

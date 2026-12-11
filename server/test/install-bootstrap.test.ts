@@ -1550,6 +1550,15 @@ describe('install.sh bootstrap: the privilege half (one grant, packages, linger,
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
       expect(stopLines(r.stderr)).toEqual(['  eval "$(/usr/local/bin/brew shellenv)"', '  brew install tmux']);
     });
+
+    // The control of A1: with brew on PATH nothing is added. Green on both sides of the A1 fix; it reds when the line is
+    // printed whether or not brew is on PATH.
+    it('present and on PATH (curl missing, tmux missing): the stop adds no shellenv line', () => {
+      const m = machine({ os: 'macos', arch: 'arm64', missing: ['tmux', 'curl'], sudo: 'none' });
+      const r = runFile(m, ['--yes']);
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+      expect(stopLines(r.stderr)).toEqual(['  brew install tmux']);
+    });
   });
 
   describe('Claude Code', () => {
