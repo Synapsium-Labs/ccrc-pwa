@@ -753,6 +753,7 @@ _ws_leaf_checkout_one	C4
 _ws_leaf_checkouts	C4
 _ws_leaf_newclass_check	C4
 _ws_removal_mounts_clear	C4
+_ws_leaf_left	C4
 _ws_leaf_remove	C4
 _ws_tmproot_remove	C4
 _ws_tmproot_witness_drop	C4
@@ -941,6 +942,7 @@ _ws_scratch_rescue_run	C4
 _ws_leaf_rescue	C4
 _ws_collect_rescue_of	C4
 cmd_scratch_rescue	C4
+_ws_retired_uuids	C4
 _ws_stale_argv	C4
 _ws_reclaim_hold_released	C4
 _ws_reclaim_stale_idle	C4

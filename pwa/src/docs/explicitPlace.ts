@@ -9,8 +9,9 @@
 //
 // A place is held for the address it was given for (`at`, the path and query, no fragment). The header reads it only while `at` is
 // the address now shown, and the screen drops it as soon as that stops being so, so a document that was left never gets its place
-// back on a later visit, and a document with no target has none. A redirect keeps the place for the document it lands on
-// (`placeAfterRedirect`).
+// back on a later visit, and a document with no target has none. A return is a new arrival, not that place coming back: the Back or
+// Forward that returns reports the place its entry names, and the drawer's Previous takes its entry's fragment, as a link would. A
+// redirect keeps the place for the document it lands on (`placeAfterRedirect`).
 import { createContext } from 'react';
 
 /** Receives an explicit place: `fragment` (as it would stand after '#', joined as-is, the way `replaceFragment` and `jumpEntryUrl`

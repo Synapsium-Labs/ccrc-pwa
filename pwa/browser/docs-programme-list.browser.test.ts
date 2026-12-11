@@ -99,11 +99,25 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(async () => { await browser?.close(); await server?.close(); });
 
-async function open(view: AppView) {
+/** A long list (wave 126, review 5010 A5): the key spec and 120 more specs, so a phone scrolls far down the page to reach the
+ *  last rows. */
+const LONG_COUNT = 120;
+const longSpec = (i: number): string => `2026-11-${String(1 + (i % 28)).padStart(2, '0')}-long-${String(i).padStart(3, '0')}.md`;
+const LONG_LISTING: DocsProgrammeOk = {
+  ...LISTING,
+  groups: [
+    { group: 'Specs', entries: [pe({ key: true, keyRank: 1 }), ...Array.from({ length: LONG_COUNT }, (_, i) => pe({ path: longSpec(i) }))] },
+    ...LISTING.groups.slice(1),
+  ],
+  count: 6 + LONG_COUNT, listed: 6 + LONG_COUNT,
+};
+
+async function open(view: AppView, listing: DocsProgrammeOk = LISTING) {
   const app = await openApp(browser, view, FIXTURE);
   const tree = treeOk({
     entries: [
-      entry('programs', 'programme-a.md'), entry('programs', 'programme-a/task-1.md'), entry('specs', SPEC),
+      entry('programs', 'programme-a.md'), entry('programs', 'programme-a/task-1.md'),
+      ...listing.groups[0]!.entries.map((e) => entry('specs', e.path)),
     ].map((e) => ({ ...e, committed: { kind: 'file' as const, blob: BLOB, size: 100 } })),
   });
   await app.ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
@@ -112,7 +126,7 @@ async function open(view: AppView) {
     const head = { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' };
     let payload: unknown;
     if (url.pathname.endsWith('/tree')) payload = treeResponse(tree);
-    else if (url.pathname.endsWith('/programme')) payload = { ok: true, programme: LISTING, cacheAgeMs: null };
+    else if (url.pathname.endsWith('/programme')) payload = { ok: true, programme: listing, cacheAgeMs: null };
     else if (url.pathname.endsWith('/settings')) payload = { ok: true, settings: { rules: [], defaultBranches: {} } };
     else if (url.pathname.endsWith('/file')) {
       payload = {
@@ -223,6 +237,40 @@ describe.each(WIDTHS)('the programme list at %i px', (width) => {
       await page.locator(`${PANEL} .docs-programme h1`).waitFor({ timeout: 30_000 });
       await page.waitForFunction((h) => document.activeElement?.getAttribute('href') === h, SPEC_HREF, { timeout: 30_000 });
       expect(await focusedHref(page), 'the row that was opened').toBe(SPEC_HREF);
+      expect(app.errors, 'no uncaught error').toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 240_000);
+});
+
+// ---- the heading Back focuses is in view (wave 126, review 5010 A5) ---------------------------------------------------------------
+// Review 5010 A5 measured at 390 px: scrolled to a row far down (scrollY 5244), opened, Back: focus on the heading at the top while the
+// window stayed scrolled there. The heading Back focuses must be in the window, at every width.
+describe.each(WIDTHS)('a long list at %i px', (width) => {
+  it('Back from a row far down focuses the heading, and the heading is in view', async () => {
+    const app = await open({ width, skin: skinAt(width), theme: 'light', tab: 'console' }, LONG_LISTING);
+    try {
+      const { page } = app;
+      await openPage(page);
+      const last = `/docs/project-a/specs/${longSpec(LONG_COUNT - 1)}`;
+      const row = page.locator(`.docs-programme a.docs-row[href="${last}"]`);
+      await row.scrollIntoViewIfNeeded();
+      const before = await page.evaluate(() => scrollY);
+      await row.click();
+      await page.waitForFunction((p) => location.pathname === p, last, { timeout: 30_000 });
+      await page.goBack({ waitUntil: 'domcontentloaded' });
+      await page.locator('.docs-screen .docs-programme h1').waitFor({ timeout: 90_000 });
+      await page.waitForFunction(() => document.activeElement === document.querySelector('.docs-programme h1'), undefined, { timeout: 30_000 });
+      await page.waitForTimeout(500); // whatever the browser restores of the scroll lands first
+      const m = await page.evaluate(() => {
+        const r = document.querySelector('.docs-programme h1')!.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, height: innerHeight, y: scrollY };
+      });
+      console.log(`BACK-FOCUS ${width} px: scrolled to ${before} before the row; after Back y ${m.y}, heading ${m.top}..${m.bottom} of ${m.height}`);
+      expect(m.top, 'the heading is not above the window').toBeGreaterThanOrEqual(0);
+      expect(m.bottom, 'the heading is not below the window').toBeLessThanOrEqual(m.height);
+      expect(await focusedHref(page), 'the heading, not the row').toBeNull();
       expect(app.errors, 'no uncaught error').toEqual([]);
     } finally {
       await app.ctx.close();

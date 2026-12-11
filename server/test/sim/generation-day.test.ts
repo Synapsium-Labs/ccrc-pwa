@@ -152,6 +152,10 @@ describe('the generation day\'s invariants go red on a hand-made sequence', () =
     // The other control the ruling keeps red: a span longer than the longest hang widens the bound by that hang only.
     expect(byName('G6').check(carded(115_000, [30_000, 130_000]))).toBeNull();
     expect(byName('G6').check(carded(160_000, [30_000, 130_000]))?.invariant).toBe('G6');
+    // Wave 359: a span at the live renewal call's own bound over the agent link (305 s, from the pass at 30 s to the answer at
+    // 335 s; the next tick judges at 336 s) is red: the cap credits 40 s of its 290 s past the deadline, so the bound stays 115 s.
+    expect(byName('G6').check(carded(115_000, [30_000, 335_000]))).toBeNull();
+    expect(byName('G6').check(carded(336_000, [30_000, 335_000]))?.invariant).toBe('G6');
     // An act still running when the state ends counts up to that end; a crash drops it with everything else (waived).
     expect(byName('G6').check(timed([['gen', 'o#2', 'carded', 'mint', 0], ['acts', 'server', 'start', 'lane', 30_000],
       ['gen', 'o#2', 'degraded', 'lane', 90_000]]))).toBeNull();

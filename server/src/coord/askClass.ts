@@ -125,6 +125,7 @@ export const SERVER_ITEM_CLASS: Readonly<Record<ItemAction['verb'], StatedClass 
   'linear-team-workspace': 'O5',
   'untrusted-build': 'O4',
   'disk-lane-stall': 'O5',
+  'temp-cleanup-stop': 'O1',
   'end-programme': 'O3',
   'lane-arm': 'raiser-states',
 };

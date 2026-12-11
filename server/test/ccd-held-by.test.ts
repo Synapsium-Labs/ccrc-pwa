@@ -205,6 +205,7 @@ describe('ccd names the rows that hold the child, by id and word', () => {
     const alias = path.join(h.home, 'alias');
     fs.symlinkSync(path.dirname(outsideServer), alias);
     otherRow('demo-alias', `${alias}/server`);
+    fs.writeFileSync(path.join(h.home, 'tmux-sessions'), 'cc-demo-alias\n');   // its pane runs: a stopped row is placed
     const ident = h.sh(`_ws_path_ident '${outsideServer}'; printf '%s' "$_WS_IDENT"`);
     writeField(h, 'demo-alias', `v1\t${ident}\t${AT}\t${fs.realpathSync(outsideServer)}\t${alias}/server`);
     expect(reclaimAudit().doc['verdict'], 'the CONTROL: the field records where the row still leads').toBe('reclaimable');

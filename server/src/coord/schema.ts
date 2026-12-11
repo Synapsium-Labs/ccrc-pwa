@@ -5575,6 +5575,43 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE project_linking ADD COLUMN ticketDone TEXT;
   `,
+
+  // ── 170: user_version 169 -> 170 ──────────────────────────────────────────
+  // The renewal seal's window (Overlord wave 358, ticket renewal-checkpointed-entry-column; the residual of wave 357's fix
+  // round 1, departure 4, calls 4627 and 4671): `continuity_generations.checkpointedAt`, the wall time the generation last
+  // stepped into `checkpointed`. `enteredAt` moves on to `clearing` before the seal reads it, so this column keeps the walk's
+  // own entry. ONE writer, `continuityStore.ts#stepGeneration`, in the step's own UPDATE: a step that enters `checkpointed`
+  // sets it, any other step keeps it, so a retry in `clearing` keeps the walk's entry and a later walk's entry overwrites it.
+  // NULL is a generation that has not entered `checkpointed` since this entry (or never): the seal then keeps wave 357's
+  // episode form (`renewalFeed.ts#handoverInRenewal`). ONE NULLABLE COLUMN, no default: an older build opening a file at this
+  // entry's version takes `db.ts` rule 3 and boots; its statements name their columns and never this one, so its steps leave
+  // the column as it stands, and a newer build's seal then reads an older entry, which only makes the window wider than the
+  // walk, never narrower than a note the walk wrote. The slot is POSITIONAL: it follows the done-ticket word's entry at 169
+  // (#4683); whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE (it
+  // must print 169 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE continuity_generations ADD COLUMN checkpointedAt INTEGER;
+  `,
+
+  // ── 171: user_version 170 -> 171 ──────────────────────────────────────────
+  // Temp-root cleanup spec 2026-12-02 §7, the stop's server half: the collector's own latch, ONE ROW. `cause` is the cause
+  // in a person's words while the stop stands, NULL otherwise; `at` is when it was last set or cleared (the journal rows
+  // before a clear are not counted again), NULL until the first. Its own table, not columns on `collect_lane_settings`
+  // (as the spec sketched): that row has one writer, `setCollectLane` (`collect-lane-writers.test.ts`), and the stop is
+  // another fact. Writer: `store.ts#writeCollectNewClassStop` alone. A NEW TABLE AND ITS SEED: an older build opening a file
+  // at this `user_version` takes `db.ts` rule 3 and never names it. The slot is POSITIONAL (main may be ahead): whoever
+  // lands later renumbers; RE-MEASURE before merge (it must print 170 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE collect_new_class_stop (
+    id    INTEGER PRIMARY KEY CHECK (id = 1),
+    cause TEXT,
+    at    INTEGER
+  );
+  INSERT INTO collect_new_class_stop (id, cause, at) VALUES (1, NULL, NULL);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

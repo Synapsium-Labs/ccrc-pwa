@@ -89,8 +89,10 @@ const CENSUS: readonly Row[] = [
   { source: 'stopped-compare', file: 'server/src/coord/runStuck.ts', hits: 1, stances: ['consults'],
     why: '`stuckCause` words a gone person\'s cause (`coordinator-stopped`, `worker-stopped`); it runs only after `claimantGone`, '
       + 'which reads `hibernatedAt` before any dead reading, so a sleeper is asleep and never reaches a cause (D-7371)' },
-  { source: 'stopped-compare', file: 'server/src/coord/collectTempRoot.ts', hits: 1, stances: ['other-meaning'],
-    why: 'the collector\'s own lane state (`lane.kind === \'stopped\'`), not a session' },
+  { source: 'stopped-compare', file: 'server/src/collectNewClassStop.ts', hits: 1, stances: ['other-meaning'],
+    why: 'the temp-root cleanup stop\'s own latch (`kind === \'stopped\'`), not a session (D-9543)' },
+  { source: 'stopped-compare', file: 'server/src/coord/collectTempRoot.ts', hits: 2, stances: ['other-meaning'],
+    why: 'the collector\'s own lane state (`lane.kind === \'stopped\'`) and the cleanup stop\'s latch, not a session' },
   { source: 'tmux-verdict', file: 'server/src/coord/claims.ts', hits: 7, stances: ['held-awake'],
     why: '`LivenessVerdict`, `claimVerdictOf`, `claimExpiry` and the re-chain deciders (D-8395): a session holding a claim '
       + 'is never put to sleep (`claim`), and a sleeping session takes none; were one met, `asleep` reads `gone` (D-6908)' },

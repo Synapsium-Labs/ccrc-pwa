@@ -110,6 +110,7 @@ The formulas are the builder's (spec §6), held to these rules. Each is a row in
   call 4729 (the plateau): a bigger machine never derives a smaller session slice, so from 11 to 15 GiB the session slice
   is held at 8G, the largest slice the small-machine rule keeps (its 3 GiB floor plus the test cap's built-in 6, less one),
   and the joint cap does not hold there yet: the two caps exceed `mem − reserve` by 5 GiB down to 1 GiB, less than today's
-  6 GiB, so no box is worse than today (D8). From 16 GiB up rules 1 and 2 stand as written. The table pins 11, 12, 15 and
-  16 GiB at 8G, and two properties hold that the slice never decreases as memory grows and that the excess is never above
-  today's.
+  6 GiB: the excess is never above today's; an opted-in box of 11 to 16 GiB does lose 1 to 6 GiB of session slice on its
+  next update; D8 covers boxes that have not opted in. From 16 GiB up rules 1 and 2 stand as written. The session slice's
+  swap is still a quarter of the slice, so it moves with it. The table pins 11, 12, 15 and 16 GiB at 8G, and two
+  properties hold that the slice never decreases as memory grows and that the session slice never exceeds avail.

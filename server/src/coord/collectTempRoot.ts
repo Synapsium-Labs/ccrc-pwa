@@ -28,6 +28,7 @@ import {
   viewerJudge, type RetireNoRead, type RetireReason,
 } from '../retire.js';
 import { retireAct, type RetireActPort } from '../retireLane.js';
+import { collectNewClassHolds } from '../collectNewClassStop.js';
 
 /**
  * THE TEMP-ROOT COLLECTOR'S ONE EXECUTOR, AND ITS READS (child reclamation spec 2026-09-22 §5.10).
@@ -147,7 +148,7 @@ export interface CollectControlDeps {
 }
 
 /** The executor's ports. Each is narrowed to what is asked of it:
- *  - `coord` to the three destructive-grade reads the hold makes;
+ *  - `coord` to the destructive-grade reads the hold makes;
  *  - `io` to the one listing the switches read;
  *  - `presence` to its one question;
  *  - `control` to the switch's row, its journal, the latch's clock and the latch's row (path-identity spec 2026-10-12
@@ -156,7 +157,7 @@ export interface CollectControlDeps {
  *  `observeIntervalMs` is the lane's `COLLECT_OBSERVE_INTERVAL_MS`, passed in, as the L1 licence takes it. `runCcd` is
  *  the lane's stamping wrapper (Task 7), which reads `argv[0]` to tell this job's audit from its act. */
 export interface CollectTempRootDeps {
-  coord: Pick<CoordStore, 'run' | 'bindingsOf'>;
+  coord: Pick<CoordStore, 'run' | 'bindingsOf' | 'collectNewClassStopRead'>;
   io: Pick<FleetIO, 'readdirMeasured'>;
   cfg: Pick<CcrcConfig, 'registryDir'>;
   runCcd: RunCcd;
@@ -688,14 +689,26 @@ async function collectTempRootAct(
  *    names no run. A wave-7 ccd never prints one, so this is defence in depth. A RESUME with no witness is not held by
  *    (a) to (e): it finishes an act that began under these same gates, and (d) alone holds it. The stated residual is
  *    that a record's own run is not on the wire;
- *  - (f) any of these reads fails.
+ *  - (f) any of these reads fails;
+ *  - (g) the document says only the relaxed checkout rule released the leaf (`newClass`) while temp-root cleanup's server
+ *    stop stands or cannot be read (spec 2026-12-02 §7).
  *  It counts nothing. The lane clears the pair, and the id's next ask waits `CHILD_RECLAIM_DEFER_CEILING_MS`
  *  flat. */
 export function collectOpenRunHold(
-  coord: CollectTempRootDeps['coord'], id: string, doc: Pick<CollectAuditCollectable, 'resume' | 'witnessRun' | 'witnessAt'>,
+  coord: CollectTempRootDeps['coord'], id: string,
+  doc: Pick<CollectAuditCollectable, 'resume' | 'witnessRun' | 'witnessAt' | 'newClass'>,
 ): CollectHoldRead {
   const held = (why: CollectHoldWhy, detail: string): CollectHeld => ({ kind: 'held', why, detail });
   try {
+    // (g) temp-root cleanup spec 2026-12-02 §7: a root only the relaxed checkout rule released waits while the server's
+    // stop stands, or cannot be read (L1's `collectNewClassHolds`).
+    if (doc.newClass === true) {
+      const stop = coord.collectNewClassStopRead();
+      if (collectNewClassHolds(stop)) {
+        return held('new-class-stop', `only the relaxed checkout rule released ${id}, and temp-root cleanup's stop stands (${
+          stop.kind === 'stopped' ? stop.cause : stop.kind === 'unreadable' ? stop.detail : ''})`);
+      }
+    }
     // (e) is a WITNESSED leaf's rule: a loose entry has no witness and so no run to wait for, and would be held forever.
     if (doc.resume === null && doc.witnessRun === null && !collectIsLoose(id)) {
       return held('no-witness-run', `ws-audit offered a fresh collection of ${id} whose witness names no run, so no run `

@@ -122,7 +122,9 @@ const WITNESS_AT_SHAPE = /^[0-9]{13}$/;
 export type CollectAudit =
   | { readonly kind: 'collectable'; readonly token: CollectToken; readonly resume: string | null;
       readonly witnessRun: number | null; readonly witnessAt: number | null; readonly leaf: string | null;
-      readonly detail: string }
+      readonly detail: string;
+      /** Temp-root cleanup spec 2026-12-02 §7: only the relaxed checkout rule released the leaf; absent otherwise. */
+      readonly newClass?: true }
   | { readonly kind: 'verdict'; readonly verdict: string; readonly idleAt: number | null;
       readonly witnessRun: number | null; readonly leaf: string | null; readonly detail: string }
   | { readonly kind: 'unmeasured'; readonly probe: string; readonly witnessRun: number | null;
@@ -207,7 +209,7 @@ export function parseCollectAudit(sessionId: string, ok: boolean, stdout: string
     return {
       kind: 'collectable', token: v.token as CollectToken, resume,
       witnessRun: wit.kind === 'run' ? wit.run : null, witnessAt: wit.kind === 'run' ? wit.at : null,
-      leaf, detail,
+      leaf, detail, ...(v.newClass === true ? { newClass: true as const } : {}),
     };
   }
   if (typeof v.verdict !== 'string' || v.verdict === '' || v.verdict === 'unmeasured') {
@@ -709,7 +711,7 @@ export interface CollectObservation { readonly token: CollectToken; readonly arr
  *  a fresh collectable document names no witness run; or a store read failed. Spelled once, as a total table's keys. */
 const COLLECT_HOLD_WHY_TABLE = {
   'run-open': true, 'run-absent': true, 'run-after-witness': true, 'id-in-open-run': true, 'no-witness-run': true,
-  'store-unreadable': true,
+  'store-unreadable': true, 'new-class-stop': true,
 } as const satisfies Readonly<Record<string, true>>;
 export type CollectHoldWhy = keyof typeof COLLECT_HOLD_WHY_TABLE;
 export const COLLECT_HOLD_WHYS: readonly CollectHoldWhy[] = Object.keys(COLLECT_HOLD_WHY_TABLE) as CollectHoldWhy[];
@@ -1422,6 +1424,7 @@ const COLLECT_HOLD_WHY: Readonly<Record<CollectHoldWhy, string>> = {
   'id-in-open-run': 'an open run names this id',
   'no-witness-run': 'ccd’s audit named no run for it',
   'store-unreadable': 'the coordination database could not be read',
+  'new-class-stop': 'only the relaxed checkout rule released it, and temp-root cleanup has fallen back to the strict rule',
 };
 /** The holds the coordination database cannot vouch for: one box-wide line, never per id (spec §5.10). */
 const COLLECT_HOLD_UNVOUCHED: readonly CollectHoldWhy[] = ['run-absent', 'run-after-witness'];

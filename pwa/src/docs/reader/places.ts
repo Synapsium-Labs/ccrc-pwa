@@ -141,6 +141,10 @@ export function startPlaces(o: {
    *  `null` for the top of the document or a place no link can name. Ordinary scrolling (an `onHash` that is not pushed) and a
    *  figure's overlay are no explicit place, so neither reports. */
   onExplicit?: (fragment: string | null) => void;
+  /** The fragment this body's frame opens at (as it would follow a `#`), or `null`/absent for none: the explicit place the
+   *  visit started at. A link to a section of another document pushes that document's address with no fragment, so a Back onto
+   *  the doc's own entry reports this place when the entry's address names none (wave 126, review 4425 F1). */
+  opening?: string | null;
 }): Places {
   const entry = readEntry(history.state);
   const begun = beginVisit(
@@ -170,8 +174,13 @@ export function startPlaces(o: {
   };
   /** What a Back from a jump reports: the frame returns to where the jump was made from, and this is that place as the address the
    *  pop landed on names it (the page's own fragment, a jump's id, or what the scroll report wrote there). An address only ever
-   *  holds a fragment a link can name; the frame's position token (`from`) never reaches one. */
-  const backPlace = (): string | null => (location.hash.length < 2 ? null : location.hash.slice(1));
+   *  holds a fragment a link can name; the frame's position token (`from`) never reaches one. The doc's own entry (no place of
+   *  the visit) whose address names nothing reports the place the visit opened at (`opening`): a link to a section pushed it
+   *  without its fragment, and no jump was made from anywhere the reader was taken to since (wave 126, review 4425 F1). */
+  const backPlace = (): string | null => {
+    if (location.hash.length >= 2) return location.hash.slice(1);
+    return readEntry(history.state).place === null ? (o.opening ?? null) : null;
+  };
   /** Clears this body's host from the dispatcher, only while that host is still the dispatcher's. */
   let unregister: (() => void) | null = null;
 

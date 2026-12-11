@@ -226,6 +226,7 @@ describe('step 4 — the open-run hold, judged on observation 2’s document', (
   it('an unreadable store holds it', async () => {
     const r = rig({ coord: (real) => withBindingsOf({
       run: (id: number) => real.run(id),
+      collectNewClassStopRead: () => real.collectNewClassStopRead(),
       openRunsClaimedBy: (id: string) => openRunsClaimedBy(real, id),
       openRunsForSession: (): OpenSiblingsResult => ({ ok: false, kind: 'run-unreadable', detail: 'the runs table could not be read' }),
     }) });

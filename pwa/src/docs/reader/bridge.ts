@@ -53,12 +53,16 @@
 //
 // The storage port handed to the library is wrapped (`layoutKeepingPort`): the frame writes its whole prefs snapshot back on any
 // prefs change, so every write of the prefs key keeps the `layout` stored at that moment (`policy.ts#withStoredLayoutKept`), and the
-// device's layout has one writer, `layoutPref.ts` (I-3).
+// device's layout has one writer, `layoutPref.ts` (I-3). It writes only while this mount's element is on the page
+// (`lib/storage.ts#writesWhile`, wave 126, point 8): the Docs drawer takes a frame's element away before the library mount ends,
+// and that frame's last save, finding no place in a frame that is gone, would remove the reading position Previous comes back to.
 //
 // The arrival (wave 97, D-9348): every frame is opened at an ARRIVAL, the opening hash the input's `document.initialHash` or an
 // `openAt` names, decided over the rendered html by `fragmentMark.ts#frameArrival` with the library's own grammar: an anchor under a
 // heading opens at the heading, and the place it opens at is flashed, by the frame's `goto(id)` with no `from`, at THAT frame's
-// `ready`, before any held command. The flash travels with the opening it belongs to, never by itself: an anchor riding reader mode's
+// `ready`, unless a command is held for that `ready`: the held command replaces the flash, since it moves the reader away from
+// the arrival and a flash there would mark the place being left (wave 126, D-9533); a held command the frame refuses moves nothing,
+// so the arrival is flashed after it. The flash travels with the opening it belongs to, never by itself: an anchor riding reader mode's
 // swap carries it to the frame the swap opens (the old frame is sent nothing), and a frame replaced before its `ready` hands its
 // opening, flash included, to the frame that replaces it, and is sent nothing. A frame still showing at its `ready` is flashed
 // even when its replacement is already asked for (a remount whose texts load after that `ready`): the replacement then opens with
@@ -83,7 +87,7 @@ import {
 } from '@synapsium-labs/pinax-lib/host';
 import { isDocsCommit } from '../../../../shared/docs';
 import { READER_STORE_PREFIX } from '../../lib/readerLimits';
-import { enumerablePageStorage, rewritingWrites, type EnumerableStoragePort } from '../../lib/storage';
+import { enumerablePageStorage, rewritingWrites, writesWhile, type EnumerableStoragePort } from '../../lib/storage';
 import {
   READER_E17_MERMAID, READER_PREFS_KEY, isHostedMount, readerFeatures, readerMountAsks, readerMountFocusFor, readerMountPlan,
   readerSeedChangesBase, withStoredLayoutKept,
@@ -394,7 +398,7 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
   }
 
   const pageStore = plan.store ? (deps.store ?? enumerablePageStorage)() : null;
-  const port = pageStore === null ? null : layoutKeepingPort(pageStore);
+  const port = pageStore === null ? null : writesWhile(layoutKeepingPort(pageStore), () => el.isConnected);
   const historyChanges = plan.history ? input.changes : undefined;
   const historyOpen = plan.history ? input.openVersion : undefined;
   // The theme the next library mount starts with: the input's, then the latest `setPrefs` (a fresh mount does not know
@@ -480,15 +484,19 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
 
   const mountFrame = deps.mount ?? mountDocFrame;
   let destroyed = false;
-  const deliver = (h: Held): void => {
+  /** Runs `h` on the live frame; `false` when the frame refused it (warned about, nothing moved). */
+  const deliver = (h: Held): boolean => {
     try {
       h.run(frame);
+      return true;
     } catch (e) {
       console.warn(`ccrc-reader: the frame refused ${h.what}`, e);
+      return false;
     }
   };
-  /** The adapter for frame number `gen`'s `ready`: it flashes the place the frame opened at (wave 97; the library's `goto(id)` with no
-   *  `from`, only on a mount with `onPlace`, as every `goto`), then releases the held command, then tells the input. */
+  /** The adapter for frame number `gen`'s `ready`: it releases the held command or, with none held, flashes the place the frame
+   *  opened at (wave 97; the library's `goto(id)` with no `from`, only on a mount with `onPlace`, as every `goto`; a held command moves
+   *  the reader away from there, so it replaces the flash, wave 126, D-9533, unless the frame refuses it), then tells the input. */
   const readyOf = (gen: number) => (): void => {
     if (gen === mountGen) {
       isReady = true;
@@ -496,8 +504,9 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
       unreached = null;
       const h = held;
       held = null;
-      if (flash !== null && !destroyed) deliver({ what: 'goto', run: (f) => f.goto(flash) });
-      if (h !== null && !destroyed) deliver(h);
+      // A held command the frame refuses moves nothing, so the arrival is marked as it is with none held (review 5663 F3).
+      const moved = h !== null && !destroyed && deliver(h);
+      if (flash !== null && !moved && !destroyed) deliver({ what: 'goto', run: (f) => f.goto(flash) });
     }
     input.onReady();
   };

@@ -257,6 +257,10 @@ export function reconcileMove(row: MoveRow, reread: IssueSnapshot | 'closed'): '
   return sameOn(reread, row.before) ? 'redo' : 'skip';
 }
 
+/** D-9537: a finished close that left the issue's state to the project: it wrote only a comment, so put back has nothing to
+ *  restore and nothing to read, and the report counts it as closing. */
+export function stateLeft(m: Pick<MoveRow, 'after'>): boolean { return m.after['stateLeft'] === true; }
+
 /** The steps that put an applied migration back, last move first. An issue that moved since is listed in `moved`, never
  *  touched. A milestone the migration created is written nothing (Linear's milestone has no status, D-8795): it stays in
  *  Linear under its canceled project, and `left` lists it by subject for the report. */
@@ -275,7 +279,7 @@ export function putBackSteps(moves: readonly MoveRow[], current: ReadonlyMap<str
     }
     if (m.kind !== 'issue' || m.linearId === null) continue;
     // D-9537: a finished close that left the state wrote only a comment: there is nothing to restore, so it is left.
-    if (m.after['stateLeft'] === true) { left.push(m.subject); continue; }
+    if (stateLeft(m)) { left.push(m.subject); continue; }
     const cur = current.get(m.linearId);
     const expect: Partial<IssueSnapshot> = isObj(m.after.expect) ? (m.after.expect as Partial<IssueSnapshot>) : {};
     if (cur === undefined || !sameOn(cur, expect, FIELDS.filter((f) => f in expect))) { moved.push(m.identifier ?? m.linearId); continue; }
@@ -607,7 +611,7 @@ export function reportCounts(moves: readonly Pick<MoveRow, 'kind' | 'before' | '
   // An issue a live binding came to hold after its close landed is the owner's now: it is listed taken, not counted closed (review 3004 F2).
   const applied = moves.filter((m) => m.appliedAt !== null && !(m.identifier !== null && taken.includes(m.identifier)));
   const closing = (m: (typeof applied)[number]): boolean => {
-    if (m.after['stateLeft'] === true) return true;   // D-9537: a finished close that left the state
+    if (stateLeft(m)) return true;
     const st = isObj(m.after.expect) ? (m.after.expect as Partial<IssueSnapshot>).state : undefined;
     return st === 'canceled' || st === 'completed';
   };

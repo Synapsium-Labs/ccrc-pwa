@@ -6,7 +6,7 @@ import { LINEAR_PROJECTS_SETTINGS_PATH, type ItemAction } from '../../shared/led
 import { matchRoute } from '../src/lib/routes';
 import { linearOf } from '../src/ledgers/linearItemPolicy';
 import type { MapCounts, MapEntry } from '../../shared/plan';
-import { MAP_CLASSES } from '../../shared/plan';
+import { MAP_CLASSES, MIGRATION_STATES } from '../../shared/plan';
 import { api } from '../src/lib/api';
 import { ApiError } from '../src/lib/apiError';
 import { ITEM_DOOR_WORDS } from '../src/ledgers/ItemActs';
@@ -81,7 +81,10 @@ describe('the hierarchy items\' controls', () => {
   });
 
   it('a settled report draws nothing unless its migration reads applied or failed (D-9492, D-9518)', () => {
-    for (const migrationState of [undefined, null, 'put-back', 'proposed'] as const) {
+    // Every state of the vocabulary but the pair the server's putBackVerdict accepts, then the two absent cases.
+    const others = MIGRATION_STATES.filter((s) => s !== 'applied' && s !== 'failed');
+    expect(others).toEqual(['proposing', 'proposed', 'approved', 'applying', 'put-back']);
+    for (const migrationState of [undefined, null, ...others] as const) {
       const { container, unmount } = render(<LinearItemControls item={act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' })} handWords="x"
                                                                 {...(migrationState === undefined ? {} : { migrationState })} />);
       expect(container.innerHTML).toBe('');
