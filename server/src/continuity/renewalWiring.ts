@@ -17,7 +17,7 @@ import { readUsageMeasured } from '../usage.js';
 import { ccdSessionHost } from './ccdSessionHost.js';
 import type { SessionHost } from './sessionHost.js';
 import type { PlannedAct } from './generationsLane.js';
-import { runRenewalActs, type ActsResult, type PrecompactWrite, type RenewalActsDeps } from './renewalActs.js';
+import { runRenewalActs, type ActsResult, type PrecompactWrite, type RenewalActsDeps, type RenewTurns } from './renewalActs.js';
 import { drainVerdict, type DrainRead } from './renewalDrain.js';
 
 /** The actor the precompact route writes are journalled under on the box. */
@@ -34,11 +34,11 @@ export interface RenewalWiring {
 }
 
 /** The `SessionHost` over ccd, one construction for the renewal acts and for the designation door's first prompt (Overlord W1
- *  designation A). `serial` is as `renewalActsOf` takes it. */
+ *  designation A). Its `renew` takes no lock of its own: the renewal act calls it inside the turn it took (wave 360,
+ *  `renewalActs.ts`'s `RenewTurns`), and the session's queue is not re-entrant. */
 export function renewalHostOf(
   deps: Pick<WatcherDeps, 'io' | 'cfg' | 'runCcd' | 'fleetState' | 'tmux' | 'queue' | 'time'>,
   coord: Pick<WatcherCoordPort, 'startsOf'>,
-  serial: (<T>(fn: () => Promise<T>) => Promise<T>) | null,
 ): SessionHost {
   const now = (): number => deps.time.clock.wall();
   return ccdSessionHost({
@@ -50,15 +50,15 @@ export function renewalHostOf(
     usage: (id) => readUsageMeasured(deps.io, deps.cfg.registryDir, id, Math.floor(now() / 1000)),
     startsOf: (id, limit) => coord.startsOf(id, limit),
     log: (line) => console.warn(line),
-    around: (id, fn) => (serial === null ? deps.queue.run(id, fn) : serial(() => deps.queue.run(id, fn))),
   });
 }
 
 /** The pass's renewal pieces. `beforeRenew` is the Overlord's write-set step (designation B, Task 10), passed through untouched,
  *  and so is `designationPrompted`, the doors' record of their own first prompts (wave 357, fix B).
- *  `serial` is the stop-and-done serialiser (null before the sleep lanes start), which the
- *  renewal's ccd call runs inside, around the per-session queue, as the automatic roll's act does; `memo` is the acts' memo
- *  (`RenewalActsDeps.memo`), kept by the watcher across passes. */
+ *  `serial` is the stop-and-done serialiser (null before the sleep lanes start). The renew act's turns are built from it and the
+ *  per-session queue (wave 360): its claim and seal on both, its call on the queue alone, or on both for the role the act's
+ *  rule names; before the serialiser is handed over, the queue alone. `memo` is the acts' memo (`RenewalActsDeps.memo`), kept
+ *  by the watcher across passes. */
 export function renewalActsOf(
   deps: Pick<WatcherDeps, 'io' | 'cfg' | 'runCcd' | 'fleetState' | 'tmux' | 'queue' | 'time'>,
   coord: WatcherCoordPort, records: readonly SessionRecord[], reads: TurnReadDeps,
@@ -68,7 +68,12 @@ export function renewalActsOf(
 ): RenewalWiring {
   const now = (): number => deps.time.clock.wall();
   const unmeasured: DrainRead = { held: true, reason: 'unmeasured' };
-  const host = renewalHostOf(deps, coord, serial);
+  const host = renewalHostOf(deps, coord);
+  const both = <T>(id: string, fn: () => Promise<T>): Promise<T> => (serial === null ? deps.queue.run(id, fn) : serial(() => deps.queue.run(id, fn)));
+  const turns: RenewTurns = {
+    locked: both,
+    call: (id, holdSerialiser, fn) => (holdSerialiser ? both(id, fn) : deps.queue.run(id, fn)),
+  };
   // The PreCompact arm's field (the renewal hand-offs, Task 6): one `route --set precompact=` behind the `route` verb's cap.
   const routePrecompact = async (id: string, value: 'refuse' | 'allow'): Promise<PrecompactWrite> => {
     if (!isRegistryId(id)) return { kind: 'refused', reason: 'not a registry id' };
@@ -89,7 +94,7 @@ export function renewalActsOf(
     },
     run: (planned) => runRenewalActs({
       coord, host, now, log: (line) => console.warn(line), memo,
-      routePrecompact, beforeRenew, designationPrompted,
+      routePrecompact, beforeRenew, designationPrompted, turns,
       mail: (toId, subject, body) => queueSystemMail(coord, null, { fromId: 'operator', toId, runId: null, kind: 'status', subject, body }).queued,
     }, planned),
     retract: async (ids) => {

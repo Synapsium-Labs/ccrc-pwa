@@ -15,6 +15,16 @@
 // with the handover note if one arrived (slug checkpoint-sealed-at-renew). The answer is recorded on the claim and fed to the
 // machine as one event; a `renew` that step asks for is NOT made here: it is owed on the next pass, after its receipt read.
 //
+// THE CALL'S TURNS (wave 360, after the roll's D-7541 and D-7552). The claim and the seal run in one turn of the coordination
+// serialiser and then the session's queue (`RenewTurns.locked`); that turn re-reads nothing, so they can land on a row a door
+// ended while the act waited for the serialiser. The call runs in a turn of its own: on the session's queue only, or on the
+// serialiser too for a role `renewCallHoldsSerialiser` (L1) names, the Overlord. In that same turn, just before the call, the
+// generation row and this episode's claim rows are read again (`preCallVerdict`, L1); nothing else is (the roll's re-ask
+// reads the session's own state, this one does not: a send between the turns is left to ccd's `session-busy`). A held call
+// is not made: its claim is answered `refused` (`heldCallAnswer`, L1), and the try is fed to the machine as a ccd refusal
+// is when `heldCallFeeds` says so, keyed to the held try, so a generation that ended or moved to another try is left alone.
+// So a door on the serialiser no longer waits for a coordinator's call, up to the runner's 300 s.
+//
 // Every other act is single-shot: the first prompt and the card re-nudge are one `deliver` each (a refusal is logged, and
 // `carded`'s nudge point gives a second chance; the first prompt re-reads its generation first and is typed only while that
 // generation is still the live `carded` one, and not after the designation's own start typed it, wave 357), the handover ask and the spot-probe notice are system mail that the mail
@@ -38,7 +48,8 @@ import {
   itemAboutOf, itemStandsWords, itemsToSettle, renewAnswerEvent, renewalItemPrefix, renewalItemStanding, type ItemAbout, type RenewalAct,
   type SealWindow,
 } from './renewalFeed.js';
-import type { SessionHost } from './sessionHost.js';
+import { heldCallAnswer, heldCallFeeds, preCallVerdict, renewCallHoldsSerialiser, type HeldCall } from './renewalPreCall.js';
+import type { RenewResult, SessionHost } from './sessionHost.js';
 import type { AttemptAction, DesignationRead, SettleFact } from '../../../shared/overlord-designation.js';
 
 /** The renewal item's title (`renewalItemPrefix` and the reason). */
@@ -47,8 +58,17 @@ export const degradedItemTitle = (sessionId: string, n: number, why: string, abo
 
 /** The store members the acts reach, declared by this consumer. */
 export type RenewalActsCoord = Pick<CoordStore, 'liveGenerations' | 'stepGeneration' | 'setHoldOff' | 'claimRenewCall'
-  | 'answerRenewCall' | 'putCheckpoint' | 'liveNotes' | 'handoverOf' | 'checkpointedEntryOf' | 'renewEpisodeBefore' | 'rulingRowsOf' | 'itemsTitledFrom' | 'raiseItem'
+  | 'answerRenewCall' | 'renewCallsOf' | 'putCheckpoint' | 'liveNotes' | 'handoverOf' | 'checkpointedEntryOf' | 'renewEpisodeBefore' | 'rulingRowsOf' | 'itemsTitledFrom' | 'raiseItem'
   | 'moveItem' | 'bindingRunsOf' | 'run'>;
+
+/** The renew act's turns (wave 360), declared by this consumer: the wiring builds them from the coordination serialiser and the
+ *  session's queue, and decides nothing (which role's call keeps the serialiser is `renewCallHoldsSerialiser`'s). */
+export interface RenewTurns {
+  /** The serialiser, then the session's queue: the claim and the seal. */
+  locked<T>(sessionId: string, fn: () => Promise<T>): Promise<T>;
+  /** The session's queue, behind the serialiser when `holdSerialiser`: the pre-call re-read and the call, in one turn. */
+  call<T>(sessionId: string, holdSerialiser: boolean, fn: () => Promise<T>): Promise<T>;
+}
 
 export interface RenewalActsDeps {
   readonly coord: RenewalActsCoord;
@@ -71,6 +91,8 @@ export interface RenewalActsDeps {
    *  (wave 357, fix B and fix round 1, F3; `overlordStartSteps.ts#recordFirstPrompts`)? Then the mint's first prompt is not typed
    *  again. Absent: never (a test, a box with no designation). */
   readonly designationPrompted?: (sessionId: string, genId: number) => boolean;
+  /** The renew act's turns (the header). Absent: each step runs as it is, in the same order (a test with no serialiser). */
+  readonly turns?: RenewTurns;
 }
 
 /** The deadline sweep's port (designation B, plan Task 7), declared by its consumer: the composition root builds it from the
@@ -249,25 +271,66 @@ async function renew(deps: RenewalActsDeps, t: ActTarget, tryN: number, r: Count
     if (!w.ok) { r.failed += 1; say(`try ${tryN} not made: the set was not written before it (${w.detail})`); return; }
   }
   const key = { generationId: t.genId, episode: t.episode, try: tryN };
-  const claim = deps.coord.claimRenewCall(key, deps.now());
+  const turns = deps.turns;
+  // 1. The claim and the seal, on the serialiser and the session's queue (the header).
+  const claim = await (turns === undefined ? claimAndSeal(deps, t, key, say) : turns.locked(t.sessionId, async () => claimAndSeal(deps, t, key, say)));
   if (!claim.ok) { r.failed += 1; say(`try ${tryN} not made: its claim could not be written`); return; }
   if (!claim.claimed) { r.skipped += 1; return; }
-  const sealedLine = sealLine(seal(deps, t), ' before the renewal');
-  if (sealedLine !== null) say(sealedLine);
-  const answer = await deps.host.renew(t.sessionId, t.n);
-  deps.coord.answerRenewCall(key, answer.kind);
+  // 2. The generation and the claim read again, then the call, in ONE turn of the session's queue (behind the serialiser only
+  // for the role that keeps it), so whatever ran on either between the claim and here is seen beside the call.
+  const callTurn = async (): Promise<{ readonly called: true; readonly answer: RenewResult } | { readonly called: false; readonly held: HeldCall }> => {
+    const v = preCallVerdict({ ...t, try: tryN }, reread(deps, t.genId), deps.coord.renewCallsOf(t.genId, t.episode));
+    if (!v.go) return { called: false, held: v };
+    return { called: true, answer: await deps.host.renew(t.sessionId, t.n) };
+  };
+  const turn = await (turns === undefined ? callTurn() : turns.call(t.sessionId, renewCallHoldsSerialiser(t.role), callTurn));
+  if (!turn.called) {
+    // Held (fix round 1, F1, F4, F5): the claim answered `refused`, then the try fed as a ccd refusal is, when the rule says so.
+    // One count for the act: failed when a read or a write failed on the way, else skipped.
+    say(`try ${tryN} not made: ${turn.held.detail}`);
+    const answer = heldCallAnswer(turn.held);
+    const written = deps.coord.answerRenewCall(key, answer.kind);
+    if (!written.ok) say(`try ${tryN}'s claim could not be answered: it stays unanswered, and its deadline reads it as a lost answer`);
+    const fed = heldCallFeeds(turn.held) ? await feedAnswer(deps, t, tryN, answer, r, say) : 'not-fed';
+    if (turn.held.why === 'unread' || !written.ok || fed === 'unread' || fed === 'unwritten') r.failed += 1; else r.skipped += 1;
+    return;
+  }
+  const answer = turn.answer;
+  const written = deps.coord.answerRenewCall(key, answer.kind);
+  if (!written.ok) say(`try ${tryN}'s answer (${answer.kind}) could not be recorded on its claim`);
   if (answer.kind === 'started') r.renewed += 1; else say(`try ${tryN}: ${answer.kind}${'reason' in answer ? ` (${answer.reason})` : 'detail' in answer ? ` (${answer.detail})` : ''}`);
   for (const extra of answerActs(answer)) await actOnce(deps, t, extra, r);
+  if (await feedAnswer(deps, t, tryN, answer, r, say) === 'unread') r.failed += 1;
+}
+
+/** What feeding a try's answer did: fed; or not, because the generation could not be read, it moved on from the try, the
+ *  machine took no step, or the step was not written. */
+type Fed = 'fed' | 'unread' | 'moved' | 'unchanged' | 'unwritten';
+
+/** Feed a try's answer to the machine, keyed to that try: the generation is read again, and only the same live try
+ *  (`clearing`, the episode and the try) takes the answer's event. */
+async function feedAnswer(deps: RenewalActsDeps, t: ActTarget, tryN: number, answer: RenewResult, r: Counts, say: (l: string) => void): Promise<Fed> {
   const now = reread(deps, t.genId);
-  if (now.kind === 'unread') { r.failed += 1; say(`try ${tryN}'s answer was not fed: the generation could not be read (${now.detail})`); return; }
+  if (now.kind === 'unread') { say(`try ${tryN}'s answer was not fed: the generation could not be read (${now.detail})`); return 'unread'; }
   const g = now.kind === 'live' ? now.g : null;
-  if (g === null || g.state !== 'clearing' || g.enteredAt !== t.episode || g.attempts !== tryN) { say(`try ${tryN}'s answer was not fed: the generation moved on`); return; }
+  if (g === null || g.state !== 'clearing' || g.enteredAt !== t.episode || g.attempts !== tryN) { say(`try ${tryN}'s answer was not fed: the generation moved on`); return 'moved'; }
   const event = renewAnswerEvent(answer);
   const step = generationStep(genViewOf(g, true), event);
-  if (!step.changed) return;
-  if (!deps.coord.stepGeneration(g.id, genExpectOf(g), step.next, true, deps.now()).changed) { say(`try ${tryN}'s answer was not written`); return; }
+  if (!step.changed) return 'unchanged';
+  if (!deps.coord.stepGeneration(g.id, genExpectOf(g), step.next, true, deps.now()).changed) { say(`try ${tryN}'s answer was not written`); return 'unwritten'; }
   // The step's own acts (the release, the hold-off, the item); a retry's `renew` is owed on the next pass.
   for (const next of actsOfStep(step.actions, g.state, event, itemAboutOf(answer.kind))) await actOnce(deps, t, next, r);
+  return 'fed';
+}
+
+/** The claim, and the seal once the claim is this call's: the renew act's first turn. Synchronous store work. */
+function claimAndSeal(deps: RenewalActsDeps, t: ActTarget, key: { generationId: number; episode: number; try: number }, say: (l: string) => void):
+  ReturnType<RenewalActsCoord['claimRenewCall']> {
+  const claim = deps.coord.claimRenewCall(key, deps.now());
+  if (!claim.ok || !claim.claimed) return claim;
+  const sealedLine = sealLine(seal(deps, t), ' before the renewal');
+  if (sealedLine !== null) say(sealedLine);
+  return claim;
 }
 
 /** What a seal did: stored the checkpoint; stored nothing because its window could not be read (`window-unread`, with the

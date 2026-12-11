@@ -331,6 +331,8 @@ export const NOT_BINDING_SITES: readonly NotBindingSite[] = [
     why: "the designation row's pending session against the session of the newest reported start (sandboxSettle, Overlord W1 sandbox B): the designation read and one start row, no run is read" },
   { file: 'server/src/continuity/continuityStore.ts', text: 'g.sessionId === sessionId',
     why: 'a session\'s newest live generation row among those the store read (the renewal hand-offs\' sessionLiveGeneration): a generation row\'s own session, no run is read' },
+  { file: 'server/src/continuity/renewalPreCall.ts', text: 'g.sessionId !== t.sessionId',
+    why: "a generation row re-read just before the renew call against the session the act read it on (preCallVerdict, Overlord wave 360): a generation row's own session, no run is read" },
   { file: 'server/src/continuity/renewalReadings.ts', text: 'd.sessionId === sessionId',
     why: "the designation's bound session against the session an Overlord generation runs in (the renewal readings PR C, termRaisedOf and classChangedOf): the designation read, no run is read" },
   { file: 'server/src/turnverdict.ts', text: "live.state.sessionId !== ''",
