@@ -613,7 +613,7 @@ describe('ccrc update: fetch + verify, then back up, then install, then report',
     // that pass (a failed gate here would be Task 6's restore).
     expect(r.stdout).toMatch(/^update: gate: both answers on v2\.0\.0 /m);
     expect(r.stdout).toMatch(/^update: the staged install placed its completed-install record, then died inside _inst_installed \(writing ~\/\.ccrc\/floor — read its line above\); this box IS on v2\.0\.0 and its floor was not raised$/m);
-    expect(r.stdout).not.toMatch(/trailing doctor failed/);
+    expect(r.stdout).not.toMatch(/trailing doctor (failed|exited)/);
     expect(readFileSync(join(home, '.ccrc', 'installed'), 'utf8')).toBe('newsha0000000000000000000000000000000000\n');
     expect(existsSync(join(home, '.ccrc', 'floor'))).toBe(false);
     expect(readFileSync(join(home, '.ccrc', 'install-step'), 'utf8')).toBe('_inst_installed\n');

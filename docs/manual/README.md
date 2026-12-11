@@ -869,25 +869,21 @@ version floor (design §9), unless `--downgrade` is typed.
 
 **Install from a release.** `bash install.sh --release [vX.Y.Z]` (default: the newest stable release —
 `latest/download` never serves a prerelease, so a `dev` build needs its tag) surveys the box, prints a
-plan and asks once (`--yes` answers for a run with no terminal and never asks for a password). The
-missing packages and linger go behind one administrator grant (on macOS only Homebrew's own installer
-needs it; `brew install` runs as you). With no grant it does what needs none, prints the administrator's
-commands and exits 5; a missing linger alone only prints its command and goes on. It downloads
-`SHA256SUMS` and this platform's tarball, verifies it against the digest on the tarball's own
-`SHA256SUMS` line (`sha256sum`; `shasum -a 256` on macOS; the updater does the same, D-8390)
-**before extracting a single file**, and extracts to a staging dir. It places the private Node the
-release pins in `~/.ccrc/node` on a box with no install yet (an installed box keeps its Node),
-installs Claude Code with its official installer when `~/.local/bin/claude` is absent, and writes one
-`PATH` line in the login shell's profile. Then it hands off to the STAGED `ccrc install` — no build of
-Overlord on the box, though its runtime dependencies are still fetched (`npm ci --omit=dev`, which
-compiles `node-pty` on Linux) and, on every role but `server`, the graph engine is installed from PyPI
-into `~/.ccrc/graphify-venv` ("Requirements" and "What the box needs first", above, list the toolchain,
-`python3 -m venv` and the registry access this takes) — then the terminal finish (`overlord setup`)
-and a final `overlord doctor`, whose exit is the script's. A staged install that exits 3 (every step ran, doctor
-FAILed) does not stop the run; any other failure does, as exit 1. The first install trusts the transport
-checksum only and says so; every update from then on verifies provenance. Everything after
-`--release [tag]` passes through to that verb; `--role` rides here. Checkout mode
-(`bash install.sh` from a clone, as in "Install" above) is unchanged.
+plan and asks once; `--yes` skips the question, with or without a terminal, and never asks for a
+password. The missing packages and linger go behind one administrator grant (on macOS only Homebrew's
+own installer needs it; `brew install` runs as you). With no grant it does what needs none, prints the
+administrator's commands and exits 5; a missing linger alone only prints its command and goes on. It
+fetches the release and checks it **before extracting a single file** ("Quickstart", above, has the
+checks), places the private Node the release pins in `~/.ccrc/node` on a box with no install yet (an
+installed box keeps its Node), installs Claude Code with its official installer when
+`~/.local/bin/claude` is absent, and writes the `PATH` line in the login shell's profile (on macOS,
+Homebrew's line too). Then it hands off to the STAGED `ccrc install`: no build of Overlord on the box,
+and the runtime dependencies it still fetches are in "What the box needs first", above. An install
+that exits 3 (every step ran, doctor FAILed) does not stop the run; any other failure does, as exit 1.
+After it come the terminal finish (`overlord setup`) and a final `overlord doctor`, whose exit is the
+script's. The first install trusts the transport checksum only and says so; every update from then on
+verifies provenance. Everything after `--release [tag]` passes through to that verb; `--role` rides
+here. Checkout mode (`bash install.sh` from a clone, as in "Install" above) is unchanged.
 
 **Roles.** `overlord install --role server|fleet|both` (default `both` = the single-box shape above;
 the role is recorded as `CCRC_ROLE` in `ccrc.env`'s first write). `--role fleet` is the fleet

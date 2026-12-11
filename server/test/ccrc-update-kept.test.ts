@@ -643,7 +643,7 @@ describe('ccrc rollback: by flip when the version is kept (W6 Task 4)', () => {
     withSweep(ok.home);
     const r0 = rollbackRun(ok.home);
     expect(r0.code, `stderr: ${r0.stderr}\nstdout: ${r0.stdout}`).toBe(0);
-    expect(r0.stdout).not.toMatch(/trailing doctor failed/);
+    expect(r0.stdout).not.toMatch(/trailing doctor (failed|exited)/);
     expect(lastReport(ok.home)).toMatchObject({ phase: 'done', detail: 'rolled back by flip to v1.0.0' });
   });
 

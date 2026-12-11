@@ -183,10 +183,10 @@ describe('ccrc install: the order is stated in one place', () => {
     ]);
   });
 
-  it('ends with _inst_doctor_tail, which runs doctor first and returns drc, the verdict of the install, last, and nothing runs after it (W6 Task 3)', () => {
-    // THE VERB'S EXIT CODE IS DOCTOR'S, and that is only true while the tail
-    // is the LAST command in the function AND the tail hands doctor's verdict
-    // back as it mapped it (0, or 3 for a failing doctor, the line right after
+  it('ends with _inst_doctor_tail, which runs doctor first and returns the install\'s verdict last, and nothing runs after it (W6 Task 3)', () => {
+    // THE VERB'S EXIT CODE IS THE TAIL'S (0, or 3 when doctor failed), and that
+    // is only true while the tail is the LAST command in the function AND the
+    // tail hands its verdict back as it mapped it (the line right after
     // doctor runs): a line added after either — a summary, a tidy-up, one more
     // echo — silently replaces the verdict with that line's own status, and
     // every "a broken box exits 3" assertion in these files would go green
