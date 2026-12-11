@@ -38,8 +38,9 @@ export function LinearItemControls({ item, handWords, enabled = true, onActed, m
     api.hierarchy().then((h) => { if (on) setLive(h.coordinators.filter((c) => c.live).map((c) => c.id)); }, () => { if (on) setLive('unread'); });
     return () => { on = false; };
   }, [action?.verb]);
-  // Open items draw their controls; a settled report (Done by the lane) keeps Put back alone, and only while its migration
-  // reads `applied` or `failed` (D-9223, D-9492, D-9518, P13): `linearOf` is the one decider.
+  // Open items draw their controls; a settled report keeps Put back alone, and only while its migration reads `applied` or
+  // `failed` (D-9223, D-9492, D-9518, P13): `linearOf` is the one decider. The lane settles the report on `applied`; on
+  // `failed` the operator's Done settles it (D-9518, P8).
   const settledReport = item.state === 'done' && action?.verb === 'linear-report';
   if (action === null || linearOf(item, 'item', migrationState) === null) return null;
 
