@@ -54,8 +54,10 @@ const REAL = {
   env: realPath('env'),
 };
 const q = (s: string): string => JSON.stringify(s);
+/** Every regular-expression metacharacter of `s`, the backslash included, escaped: the text matches itself and nothing else. */
+const reEscape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-type Pm = 'apt' | 'dnf' | 'pacman' | 'brew' | 'none';
+type Pm ='apt' | 'dnf' | 'pacman' | 'brew' | 'none';
 type Tool = 'git' | 'tmux' | 'jq' | 'rsync' | 'curl' | 'flock' | 'python3' | 'venv' | 'diff' | 'gh' | 'timeout' | 'bash';
 
 interface MachineOpts {
@@ -1843,7 +1845,7 @@ describe('install.sh bootstrap: the re-run and the real final doctor', () => {
     const nodeRoot = join(m.home, '.ccrc', 'node');
     const partials = (): string[] => (existsSync(nodeRoot) ? readdirSync(nodeRoot).filter((n) => n.includes('.partial.')) : []);
     expect(partials(), 'the killed download left a partial').toHaveLength(1);
-    expect(partials()[0]).toMatch(new RegExp(`^${PN_PIN_VERSION.replace(/\./g, '\\.')}\\.partial\\.\\d+\\.\\d+$`));
+    expect(partials()[0]).toMatch(new RegExp(`^${reEscape(PN_PIN_VERSION)}\\.partial\\.\\d+\\.\\d+$`));
     expect(nodeUrls(m)).toHaveLength(1);
     expect(assetUrls(m), 'run 2 fetched the asset once').toHaveLength(1);
     expect(order(m)).toEqual([]);
