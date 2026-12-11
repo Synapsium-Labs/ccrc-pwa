@@ -1,0 +1,9 @@
+# Copy to your PRIVATE directory (never into this repository) as terraform.tfvars and fill in.
+aws_region        = "<region, e.g. eu-west-1>"
+github_repository = "<owner>/<repo>"
+alert_emails      = ["<who hears the budget alarm>"]
+
+# Design defaults (variables.tf); override only with a reason.
+# max_concurrent_instances = 20
+# monthly_budget_usd       = 300
+# instance_types           = ["c7g.xlarge", "c8g.xlarge", "m7g.xlarge", "m8g.xlarge"]
