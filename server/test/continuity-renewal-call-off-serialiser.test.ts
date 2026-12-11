@@ -16,8 +16,8 @@ import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { Bus } from '../src/bus.js';
 import { KeyedQueue } from '../src/inject/queue.js';
-import { endOverlordGeneration, genExpectOf, restampOverlordGeneration, type GenRow } from '../src/continuity/continuityStore.js';
-import { GEN_ACTIVE } from '../src/continuity/generationMachine.js';
+import { endOverlordGeneration, genExpectOf, genViewOf, restampOverlordGeneration, type GenRow } from '../src/continuity/continuityStore.js';
+import { GEN_ACTIVE, generationStep } from '../src/continuity/generationMachine.js';
 import { generationsPass, type GenReadings, type GenerationsDeps, type PlannedAct, type RegistryFacts } from '../src/continuity/generationsLane.js';
 import { renewalActsOf } from '../src/continuity/renewalWiring.js';
 import { heldCallAnswer, heldCallFeeds, preCallVerdict, renewCallHoldsSerialiser, type HeldCall, type PreCallClaims, type PreCallGeneration } from '../src/continuity/renewalPreCall.js';
@@ -336,11 +336,18 @@ describe('the pre-call re-read (wave 360, D-7552\'s step for the renewal)', () =
     // Once the try is claimed, the generations read fails: the claim and the seal read no live row, so the read that fails is
     // the pre-call re-read (and the feed's re-read after it).
     const live = w.s.liveGenerations.bind(w.s);
-    vi.spyOn(w.s, 'liveGenerations').mockImplementation(() => (w.claims().length === 1 ? { ok: false, detail: 'store busy' } : live()));
+    const read =vi.spyOn(w.s, 'liveGenerations').mockImplementation(() => (w.claims().length === 1 ? { ok: false, detail: 'store busy' } : live()));
     const r = await w.run(planned);
     expect(w.calls).toEqual([]);
     expect(r).toMatchObject({ renewed: 0, skipped: 0, failed: 1 });
     expect(w.claims()).toEqual([{ try: 1, answer: 'refused' }]);
+    // Fix round 2, F2: the feed's own re-read failed too, so nothing was fed: the log says so, the generation stands where the
+    // claim left it, no try is owed (the claim is answered), and the clearing deadline decides: back, on try 1.
+    expect(w.logs.some((l) => l.includes("try 1's answer was not fed: the generation could not be read"))).toBe(true);
+    read.mockRestore();
+    expect(w.gen()).toMatchObject({ state: 'clearing', attempts: 1, hostEnded: false });
+    expect(w.renewsNow()).toEqual([]);
+    expect(generationStep(genViewOf(w.gen(), true), { kind: 'deadline' }).next.state).toBe('active');
     await w.app.close();
   });
 
@@ -386,6 +393,75 @@ describe('the pre-call re-read (wave 360, D-7552\'s step for the renewal)', () =
     expect(r).toMatchObject({ renewed: 0, skipped: 0, failed: 1 });
     expect(w.claims()).toEqual([{ try: 1, answer: null }]);
     expect(w.logs.some((l) => l.includes("try 1's claim could not be answered"))).toBe(true);
+    await w.app.close();
+  });
+
+  // Fix round 2, F1: the held feed is keyed to the held try. A task queued between try 2's turns moves the live generation, so
+  // the call is held `moved`, and the feed's own re-read finds a generation that is no longer try 2's: nothing is fed to it.
+  const moves: readonly [string, (w: World) => void][] = [
+    // A pass's step, through the machine: another try's failure takes it to try 3.
+    ['to another try', (w) => {
+      const g = w.gen();
+      const next = generationStep(genViewOf(g, true), { kind: 'host-failed', afterEnd: true }).next;
+      expect(w.s.stepGeneration(g.id, genExpectOf(g), next, true, w.t.ports.clock.wall()).changed).toBe(true);
+    }],
+    // No writer moves only these columns today: the two updates stand in for one that would (each key is checked alone).
+    ['to a new episode', (w) => { w.s.db.prepare('UPDATE continuity_generations SET enteredAt = enteredAt + 1 WHERE id = ?').run(w.gen().id); }],
+    ['to a state other than clearing', (w) => { w.s.db.prepare("UPDATE continuity_generations SET state = 'degraded' WHERE id = ?").run(w.gen().id); }],
+  ];
+  it.each(moves)('F1 (round 2): a held try 2 whose generation moved %s between the turns is not fed', async (_name, move) => {
+    const w = world(false);
+    const planned = await atTry2(w);
+    // What the task left, and the steps written after it.
+    const seen: { after: GenRow | null; steps: unknown[][] | null } = { after: null, steps: null };
+    w.beforeQueueTurn = (n) => {
+      if (n === 2) void w.queue.run(COORD, async () => { move(w); seen.after = w.gen(); seen.steps = vi.spyOn(w.s, 'stepGeneration').mock.calls; });
+    };
+    const r = await w.run(planned);
+    expect(w.calls.map((c) => c.argv[0]), 'try 1 only: try 2 was held').toEqual(['hibernate']);
+    expect(r).toMatchObject({ renewed: 0, skipped: 1, failed: 0 });
+    expect(w.claims()).toEqual([{ try: 1, answer: 'unproven' }, { try: 2, answer: 'refused' }]);
+    expect(seen.steps, 'nothing written to the moved generation').toEqual([]);
+    expect(seen.after).not.toBeNull();
+    expect(w.gen(), 'the moved generation is as the task left it').toEqual(seen.after);
+    expect(w.logs.some((l) => l.includes("try 2's answer was not fed: the generation moved on"))).toBe(true);
+    await w.app.close();
+  });
+
+  it('F1 (round 2): a held try whose feed cannot write its step is counted failed and logged', async () => {
+    const w = world(false);
+    const planned = await atTry2(w);
+    // The identity-only restamp holds try 2 `moved` with its keys unmoved, so the feed reaches the write, which fails.
+    w.beforeQueueTurn = (n) => {
+      if (n === 2) void w.queue.run(COORD, async () => { expect(restampGoLive(w)).toBe(true); vi.spyOn(w.s, 'stepGeneration').mockReturnValue({ changed: false }); });
+    };
+    const r = await w.run(planned);
+    expect(w.calls.map((c) => c.argv[0])).toEqual(['hibernate']);
+    expect(r).toMatchObject({ renewed: 0, skipped: 0, failed: 1 });
+    expect(w.claims()).toEqual([{ try: 1, answer: 'unproven' }, { try: 2, answer: 'refused' }]);
+    expect(w.gen()).toMatchObject({ identity: 'overlord', state: 'clearing', attempts: 2, hostEnded: true });
+    expect(w.logs.some((l) => l.includes("try 2's answer was not written"))).toBe(true);
+    await w.app.close();
+  });
+
+  it('F1 (round 2): a held `moved` try whose feed re-read cannot read the generation is counted failed, nothing fed', async () => {
+    const w = world(false);
+    const planned = await atTry2(w);
+    // After the restamp, the first generations read (the pre-call re-read) reads the row and the second (the feed's) fails.
+    const live = w.s.liveGenerations.bind(w.s);
+    let readsSince = -1;
+    vi.spyOn(w.s, 'liveGenerations').mockImplementation(() => {
+      if (readsSince >= 0 && ++readsSince === 2) return { ok: false, detail: 'store busy' };
+      return live();
+    });
+    w.beforeQueueTurn = (n) => { if (n === 2) void w.queue.run(COORD, async () => { expect(restampGoLive(w)).toBe(true); readsSince = 0; }); };
+    const r = await w.run(planned);
+    expect(readsSince, 'the pre-call re-read and the feed\'s').toBeGreaterThanOrEqual(2);
+    expect(w.calls.map((c) => c.argv[0])).toEqual(['hibernate']);
+    expect(r).toMatchObject({ renewed: 0, skipped: 0, failed: 1 });
+    expect(w.claims()).toEqual([{ try: 1, answer: 'unproven' }, { try: 2, answer: 'refused' }]);
+    expect(w.gen()).toMatchObject({ identity: 'overlord', state: 'clearing', attempts: 2, hostEnded: true });
+    expect(w.logs.some((l) => l.includes("try 2's answer was not fed: the generation could not be read"))).toBe(true);
     await w.app.close();
   });
 
