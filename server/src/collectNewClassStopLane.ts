@@ -81,6 +81,8 @@ export async function clearCollectNewClassBoxLatch(d: CollectNewClassBoxClearDep
     if (next.kind === 'none') return;
     if (next.kind === 'cannot') { console.warn(`ccrc-server: temp-cleanup stop: the fleet box's stop stands: ${next.why}`); return; }
     const res = await d.runCcd(CCD_ARGV.wsCollectNewClassStop(next.digest));
+    // D-6034: a call that never ran is told apart from a refusal; either way the stop stands and the next pass re-measures.
+    if (res.ran === false) { console.warn(`ccrc-server: temp-cleanup stop: the fleet box's stop could not be asked (${res.stderr.trim().slice(0, 300)})`); return; }
     if (!res.ok) {
       console.warn(`ccrc-server: temp-cleanup stop: the fleet box's stop could not be cleared (${
         (res.stdout || res.stderr).trim().slice(0, 300)})`);

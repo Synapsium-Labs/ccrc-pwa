@@ -40820,12 +40820,12 @@ _ws_leaf_newclass_check() {   # leaf [alias] -> 0 no project records an entry D 
 # the digest the server read (a latch written again since stands). Absent is done. A write between the hash and the `rm` is a
 # stated window: the next leaf D or E passes is checked again before any removal, and writes the latch again.
 _ws_leaf_newclass_clear() {   # digest -> 0 cleared or absent; 1 refused (one JSON line each)
-  local f="$REG/leaf-newclass-stop" d
+  local latch="$REG/leaf-newclass-stop" d
   [[ $1 =~ ^[0-9a-f]{64}$ ]] || die "bad token"
-  [[ -e $f || -L $f ]] || { printf '{"newclassStop":"absent"}\n'; return 0; }
-  if [[ -f $f && ! -L $f && -O $f ]]; then d=$(_plat_sha256 "$f" 2>/dev/null); d=${d%% *}; else d=''; fi
-  [[ $d == "$1" ]] && rm -f -- "$f" && [[ ! -e $f && ! -L $f ]] \
-    || { printf '{"newclassStop":"refused","detail":%s}\n' "$(_json_str "$f is not this uid's regular file with the bytes the server read, or could not be removed")"; return 1; }
+  [[ -e $latch || -L $latch ]] || { printf '{"newclassStop":"absent"}\n'; return 0; }
+  if [[ -f $latch && ! -L $latch && -O $latch ]]; then d=$(_plat_sha256 "$latch" 2>/dev/null); d=${d%% *}; else d=''; fi
+  [[ $d == "$1" ]] && rm -f -- "$latch" && [[ ! -e $latch && ! -L $latch ]] \
+    || { printf '{"newclassStop":"refused","detail":%s}\n' "$(_json_str "$latch is not this uid's regular file with the bytes the server read, or could not be removed")"; return 1; }
   printf '{"newclassStop":"cleared"}\n'
 }
 _ws_removal_mounts_clear() {   # dir [resolve] -> 0 nothing is mounted at dir or under it — on Darwin, never asked
