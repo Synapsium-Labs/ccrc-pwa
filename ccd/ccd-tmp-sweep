@@ -282,7 +282,7 @@ _ts_add_root tmp "$_ts_tmp" "$(realpath -e -- "$_ts_tmp" 2>/dev/null)"
 _ts_cctmp="$(realpath -e -- "$HOME/.cc-tmp" 2>/dev/null)"
 if [ -n "$_ts_cctmp" ]; then
   for _w in "$HOME/.cc-sessions/tmproots"/*; do
-    _id="${_w##*/}"; [[ "$_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ -f "$_w" ] && [ ! -L "$_w" ] || continue
+    _id="${_w##*/}"; [[ "$_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(\+[0-9a-z]{4})?$ ]] && [ -f "$_w" ] && [ ! -L "$_w" ] || continue
     _ts_add_root child "$HOME/.cc-tmp/$_id/claude-$(id -u)" "$_ts_cctmp/$_id/claude-$(id -u)"
   done
 fi
@@ -1170,8 +1170,8 @@ _ts_add_trbase() {   # dir
 _ts_add_trbase "${TMPDIR:-/tmp}"
 if [ -n "$_ts_cctmp" ]; then
   for _w in "$HOME/.cc-sessions/tmproots"/*; do
-    _id="${_w##*/}"; [[ "$_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ -f "$_w" ] && [ ! -L "$_w" ] || continue
-    [ -e "$HOME/.cc-sessions/$_id.child" ] || [ -e "$HOME/.cc-sessions/$_id.uuid" ] || continue
+    _id="${_w##*/}"; [[ "$_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(\+[0-9a-z]{4})?$ ]] && [ -f "$_w" ] && [ ! -L "$_w" ] || continue
+    [ -e "$HOME/.cc-sessions/${_id%+*}.child" ] || [ -e "$HOME/.cc-sessions/${_id%+*}.uuid" ] || continue   # an incarnation root's row is its id's
     [ -L "$HOME/.cc-tmp/$_id" ] || _ts_add_trbase "$_ts_cctmp/$_id"
   done
 fi

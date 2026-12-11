@@ -195,7 +195,7 @@ export function tokenMinters(src: string = ccdSource()): string[] {
 }
 
 /** The reap lock's path, as ccd spells it (`"$REG/.reap-$id.lock"`, or its listing glob `"$REG/.reap-$id".lo[c]k`). */
-const REAP_LOCK = /\.reap-\$\{?id\}?"?\.lo(?:ck|\[c\]k)/;
+const REAP_LOCK = /\.reap-\$\{?id(?:%\+\*)?\}?"?\.lo(?:ck|\[c\]k)/;   // `${id%+*}`: an incarnation name's id (temp-root cleanup PR 5)
 
 /** The functions that name the reap lock, split: `wrappers` open it, `flock -n` it and answer contention with the
  *  `{"refused":"in-progress",…}` document at rc 0 (base: 4); `others` name it in another shape (base: 4, reported). */

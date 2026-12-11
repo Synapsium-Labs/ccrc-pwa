@@ -267,6 +267,17 @@ describe('the test-run arm', () => {
     expect(exists(nowit)).toBe(true);
   }, 120_000);
 
+  it('an incarnation leaf `<id>+<inc>` is read by its id: swept while that id\'s row stands, and not once it is gone (spec 2026-12-02 §5.5)', () => {
+    arm();
+    const live = mkRun(mkLeaf('ws-live+a1b2', { row: false }));
+    fs.writeFileSync(path.join(reg(), 'ws-live.child'), '');
+    const norow = mkRun(mkLeaf('ws-norow+a1b2', { row: false }));
+    const r = sweep(7 * HOUR);
+    expect(r.code, r.err).toBe(0);
+    expect(exists(live), 'the incarnation leaf of a standing row').toBe(false);
+    expect(exists(norow), 'ws-collect takes a leaf whose row is gone').toBe(true);
+  }, 120_000);
+
   it('the pause file stops it, as it stops the rest of the pass', () => {
     arm();
     const d = mkRun(base());

@@ -467,6 +467,20 @@ describe('the live arm, in shadow and armed', () => {
     expect(fs.readdirSync(path.join(leaf, '.ccd-tmp-quarantine', U.live)).length).toBe(1);
   }, 120_000);
 
+  it('a witnessed incarnation leaf `<id>+<inc>` is a child root as a flat one is (spec 2026-12-02 §5.5)', () => {
+    liveSession();
+    const leaf = path.join(h.home, '.cc-tmp', 'child-a+a1b2', `claude-${UID_}`);
+    fs.mkdirSync(leaf, { recursive: true });
+    fs.mkdirSync(path.join(reg(), 'tmproots'), { recursive: true });
+    fs.writeFileSync(path.join(reg(), 'tmproots', 'child-a+a1b2'), 'v=2 id=child-a inc=a1b2\n');
+    const e = mk('in-leaf', { ageS: 20 * DAY, unitDir: path.join(leaf, PROJ, U.live) });
+    arm();
+    const r = sweep();
+    expect(r.code, r.err).toBe(0);
+    expect(census().roots.map((x) => x.arm)).toEqual(['primary', 'child']);
+    expect(exists(e)).toBe(false);
+  }, 120_000);
+
   it('pressure is per root: a leaf on a full filesystem shortens the ages for its own entries only', () => {
     liveSession();
     const leaf = path.join(h.home, '.cc-tmp', 'child-a', `claude-${UID_}`);
