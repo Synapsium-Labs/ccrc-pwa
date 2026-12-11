@@ -2559,7 +2559,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The first prompt's host and the Overlord's kit route (Kit W3): one of each for the designation doors and the start lane's pass.
   // Wave 357, fix B: the doors' host remembers each Overlord first prompt it sent, so the renewal act types no second one.
   const overlordPrompts = recordFirstPrompts(
-    renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }, null), () => deps.time.clock.wall());
+    renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }), () => deps.time.clock.wall());
   const overlordHost = overlordPrompts.host;
   const overlordKitRoute = (route: RouteFields): RouteFields => routeWithKit(deps.coord, deps.fleetState, 'overlord', OVERLORD_PROJECT, route) ?? route;
   // The loads door's settle step (W1 sandbox B, Task 9): the designation's writers and its one drain, on the serialiser.

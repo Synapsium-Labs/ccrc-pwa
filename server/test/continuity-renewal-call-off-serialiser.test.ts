@@ -20,8 +20,10 @@ import { endOverlordGeneration, genExpectOf, type GenRow } from '../src/continui
 import { GEN_ACTIVE } from '../src/continuity/generationMachine.js';
 import { generationsPass, type GenReadings, type GenerationsDeps, type PlannedAct, type RegistryFacts } from '../src/continuity/generationsLane.js';
 import { renewalActsOf } from '../src/continuity/renewalWiring.js';
+import { preCallVerdict, renewCallHoldsSerialiser, type PreCallClaims, type PreCallGeneration } from '../src/continuity/renewalPreCall.js';
+import { FLEET_ROLE_NAMES } from '../../shared/fleetRoles.js';
 import type { DrainRead } from '../src/continuity/renewalDrain.js';
-import type { CcdResult } from '../src/exec.js';
+import type { CcdResult } from '../src/coord/ports.js';
 import type { Runner } from '../src/exec.js';
 import type { UsageRead } from '../src/usage.js';
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
@@ -46,6 +48,8 @@ const hardCap: GenReadings = {
   usage: usage(260_000, 1_000_000), compactions: { kind: 'absent' }, turn: { ok: false, reason: 'absent' },
   behind: { kind: 'measured', value: false }, drain: FREE,
 };
+/** ccd's answer to a renewal that rolled (exit 0). */
+const ROLLED: CcdResult = { ok: true, ran: true, exitCode: 0, stdout: `rolled ${COORD}`, stderr: '', killed: false, signal: null };
 /** Let every queued continuation run: the routes, the mutex and the queue are promise chains, and no timer is involved. */
 const settle = async (): Promise<void> => { for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -119,7 +123,7 @@ function world(held = true): World {
   let answerCall: ((r: CcdResult) => void) | null = null;
   const runCcd = (argv: readonly string[]): Promise<CcdResult> => {
     calls.push({ argv: [...argv], serial: serialDepth > 0, queue: queueDepth > 0 });
-    if (!held) return Promise.resolve({ ok: true, stdout: `rolled ${COORD}`, stderr: '' } as CcdResult);
+    if (!held) return Promise.resolve(ROLLED);
     return new Promise<CcdResult>((r) => { answerCall = r; });
   };
   const wiringDeps = {
@@ -173,7 +177,7 @@ describe('the renewal\'s call is off the coordination serialiser (wave 360)', ()
     await settle();
     expect(settled, 'the door answered while ccd still runs').toBe(true);
     expect((await door).statusCode).not.toBe(401);
-    w.answer({ ok: true, stdout: `rolled ${COORD}`, stderr: '' } as CcdResult);
+    w.answer(ROLLED);
     expect(await acts).toMatchObject({ renewed: 1, failed: 0 });
     await w.app.close();
   });
@@ -206,7 +210,7 @@ describe('the renewal\'s call is off the coordination serialiser (wave 360)', ()
     const door = openRunDoor(w).then((r) => { settled = true; return r; });
     await settle();
     expect(settled, 'the door waits behind the Overlord\'s call').toBe(false);
-    w.answer({ ok: true, stdout: `rolled ${COORD}`, stderr: '' } as CcdResult);
+    w.answer(ROLLED);
     await acts;
     await door;
     expect(settled).toBe(true);
@@ -250,11 +254,54 @@ describe('the pre-call re-read (wave 360, D-7552\'s step for the renewal)', () =
     await w.app.close();
   });
 
+  it('a generation that cannot be read in the call\'s turn is not renewed, and the act counts it failed', async () => {
+    const w = world(false);
+    const planned = w.owedRenew('coordinator');
+    // Once the try is claimed, the generations read fails: the claim and the seal read no live row, so the read that fails is
+    // the pre-call re-read.
+    const live = w.s.liveGenerations.bind(w.s);
+    vi.spyOn(w.s, 'liveGenerations').mockImplementation(() => (w.claims().length === 1 ? { ok: false, detail: 'store busy' } : live()));
+    const r = await w.run(planned);
+    expect(w.calls).toEqual([]);
+    expect(r).toMatchObject({ renewed: 0, skipped: 0, failed: 1 });
+    expect(w.claims()).toEqual([{ try: 1, answer: 'refused' }]);
+    await w.app.close();
+  });
+
   it('control: an unmoved generation is renewed, its claim answered started', async () => {
     const w = world(false);
     expect(await w.run(w.owedRenew('coordinator'))).toMatchObject({ renewed: 1, skipped: 0, failed: 0 });
     expect(w.claims()).toEqual([{ try: 1, answer: 'started' }]);
     expect(w.gen()).toMatchObject({ state: 'clearing', hostEnded: true, attempts: 1 });
     await w.app.close();
+  });
+});
+
+describe('the call\'s two rules (L1, `renewalPreCall.ts`)', () => {
+  it('only the Overlord\'s call keeps the serialiser (the ruling on T1), for every role there is', () => {
+    expect(Object.fromEntries(FLEET_ROLE_NAMES.map((r) => [r, renewCallHoldsSerialiser(r)])))
+      .toEqual(Object.fromEntries(FLEET_ROLE_NAMES.map((r) => [r, r === 'overlord'])));
+  });
+
+  const T = { genId: 7, identity: COORD, sessionId: COORD, episode: 1000, try: 2 };
+  const G = { id: 7, identity: COORD, sessionId: COORD, state: 'clearing', enteredAt: 1000, attempts: 2 };
+  const live = (over: Partial<typeof G> = {}): PreCallGeneration => ({ kind: 'live', g: { ...G, ...over } });
+  const mine: PreCallClaims = { ok: true, calls: [{ try: 1, answer: 'unreachable' }, { try: 2, answer: null }] };
+  const rows: [string, PreCallGeneration, PreCallClaims, ReturnType<typeof preCallVerdict>][] = [
+    ['the claimed generation, its try unanswered', live(), mine, { go: true }],
+    ['the generation could not be read', { kind: 'unread', detail: 'x' }, mine, { go: false, why: 'unread', detail: 'the generation could not be read (x)' }],
+    ['the generation is no longer live', { kind: 'gone' }, mine, { go: false, why: 'gone', detail: 'the generation is no longer live' }],
+    ['another generation id', live({ id: 8 }), mine, { go: false, why: 'moved', detail: `the generation is now ${COORD}'s on ${COORD}` }],
+    ['a restamped identity', live({ identity: 'overlord' }), mine, { go: false, why: 'moved', detail: `the generation is now overlord's on ${COORD}` }],
+    ['another session', live({ sessionId: 'lane-b-project-b' }), mine, { go: false, why: 'moved', detail: `the generation is now ${COORD}'s on lane-b-project-b` }],
+    ['no longer clearing', live({ state: 'carded' }), mine, { go: false, why: 'moved', detail: 'the generation moved on (carded, try 2)' }],
+    ['another episode', live({ enteredAt: 2000 }), mine, { go: false, why: 'moved', detail: 'the generation moved on (clearing, try 2)' }],
+    ['another try', live({ attempts: 3 }), mine, { go: false, why: 'moved', detail: 'the generation moved on (clearing, try 3)' }],
+    ['the claims could not be read', live(), { ok: false, detail: 'y' }, { go: false, why: 'unread', detail: 'the claim could not be read (y)' }],
+    ['no claim for this try', live(), { ok: true, calls: [{ try: 1, answer: null }] }, { go: false, why: 'claim', detail: 'no claim stands for try 2' }],
+    ['this try already answered', live(), { ok: true, calls: [{ try: 2, answer: 'started' }] }, { go: false, why: 'claim', detail: 'try 2 was already answered (started)' }],
+  ];
+  it.each(rows)('%s', (_name, gen, claims, want) => {
+    expect(preCallVerdict(T, gen, claims)).toEqual(want);
   });
 });
