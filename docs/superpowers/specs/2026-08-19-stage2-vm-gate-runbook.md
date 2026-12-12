@@ -658,7 +658,8 @@ VM the lines that matter print in this order (`<release URL>` is
 `https://github.com/<owner>/<repo>/releases/download/v0.0.1`, with `<owner>/<repo>` the two
 constants in `install.sh` (`CCRC_RELEASE_OWNER`, `CCRC_RELEASE_REPO`), so a fork's clone fetches
 that release; to fetch the fork's own, run the script with `CCRC_RELEASE_BASE_URL` set to
-`https://github.com/<fork owner>/<fork repo>/releases`; an Arm VM names
+`https://github.com/<fork owner>/<fork repo>/releases`, and the same goes for the
+`install.sh --release` commands of 12c and 12f; an Arm VM names
 `ccrc-v0.0.1-linux-arm64.tar.gz` instead):
 
 ```
@@ -702,8 +703,9 @@ bash install.sh --release v0.0.1 --role fleet
 ```
 
 Everything after `--release [tag]` passes through to the staged `ccrc install`, so `--role fleet`
-rides. Run it from a terminal — the two prompts are tty-only, and the token refuses to arrive over
-a pipe. It asks for the server WS URL and the agent token (generate one: `openssl rand -hex 32`;
+rides. Run it from a terminal — the bootstrap first asks its one consent question
+(`install.sh: proceed with this plan? [y/N]`, which `--yes` skips), then the install's two prompts
+come; all three are tty-only, and the token refuses to arrive over a pipe. It asks for the server WS URL and the agent token (generate one: `openssl rand -hex 32`;
 it is never echoed), writes `~/.ccrc/agent.env` 0600 seed-once, and installs and enables
 `ccrc-agent.service` — and NOT `ccrc.service`. Then edit `~/.ccrc/agent.env` to bind the address
 VM1 will dial (`CCRC_AGENT_HOST=<VM2's tailnet address>` — the default is loopback, and never
@@ -826,10 +828,12 @@ was backed up first) — and that the marker-verified wrappers are gone while an
 not prove it wrote was left in place. Then reinstall:
 
 ```bash
-bash install.sh --release v0.0.2 --role fleet
+bash install.sh --release v0.0.2 --role fleet --yes
 ```
 
-It converges with NO prompts: `~/.ccrc` survived the uninstall, so `agent.env`, the roster and
+It converges with NO prompts: `--yes` answers the consent question
+(`install.sh: proceed with this plan? [y/N]`) that release mode otherwise asks first, and runs the
+finish with `--yes` too; `~/.ccrc` survived the uninstall, so `agent.env`, the roster and
 `ccrc.env`'s recorded role are all kept seed-once, and the closing doctor reports the same box you
 had. That is the whole stage-4 claim closed: install from a verified artifact, update N→N+1 with
 one command per box, uninstall to a box that reinstalls safely.
