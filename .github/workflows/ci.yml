@@ -71,7 +71,8 @@
 #                       when main has not moved since the newest map (D-7747):
 #                       about 200 runner-minutes a refresh, and 35 of 87 hourly
 #                       ones found no merge since the one before.
-#   schedule (daily)    full     — every leg, macOS included (called from macos.yml), plus a traced
+#   schedule (daily)    full     — every leg, macOS included (called from macos.yml), plus the
+#                       install proof on clean machines (install-e2e.yml) and a traced
 #                       rebuild of the map. Skipped when main's head already
 #                       carries a green `full-suite`.
 #   workflow_dispatch   full (default) or rebuild; `workers` (2 or 4) sets the
@@ -80,9 +81,11 @@
 #                       the operator's approval of 2026-11-12): by default the
 #                       call is skipped on purpose, full-suite reads that skip
 #                       as not red, and names itself `full-suite (macOS
-#                       skipped)`, which is no green-full-suite evidence.
+#                       skipped)`, which is no green-full-suite evidence. The install
+#                       proof (`install-e2e`) always runs there; only its own macOS
+#                       legs follow that input (call 5008).
 #   workflow_call       the mode the caller passes — release-stable.yml's
-#                       gate runs `full` here before it promotes.
+#                       gate runs `full` here before it promotes, the install proof included.
 # While CCRC_SELECTION (below) says `shadow`, `selected` mode computes and
 # reports its selection but still runs every server test.
 name: ci
@@ -1553,6 +1556,20 @@ jobs:
     with:
       probe: true
 
+  # THE INSTALL PROOF (effortless install wave 11, spec 2026-12-05 §5) lives in install-e2e.yml: the one command, end to
+  # end, on clean Linux containers and on hosted macOS runners. Off the pull-request path and off the merge queue,
+  # as the macOS legs are: it runs on the daily run, a dispatched full run and a called full run (release-stable's
+  # gate), and `full-suite` needs it. Unlike the `macos` call it is never skipped on purpose (call 5008): a full run
+  # always runs it, and only its own macOS legs follow the `macos` input, which is select's `macos_off` inverted
+  # (D-8396), so a dispatch without `-f macos=true` runs the Linux legs alone. verdict.mjs refuses a declared skip of
+  # it. No `permissions:` block: the called jobs ask for `contents: read` alone, which the workflow's own grant states.
+  install-e2e:
+    needs: select
+    if: github.event_name != 'merge_group' && github.event_name != 'pull_request' && needs.select.outputs.tests == 'full'
+    uses: ./.github/workflows/install-e2e.yml
+    with:
+      macos: ${{ needs.select.outputs.macos_off != 'true' }}
+
   build-pwa:
     runs-on: ubuntu-24.04
     # Under a minute in practice; 15 is headroom for a cold npm cache.
@@ -2283,7 +2300,8 @@ jobs:
   # THE STABLE GATE'S EVIDENCE (design 2026-09-23 §8). Exists only in `full`
   # mode, and is green iff every leg is — the Linux shards through their
   # summary, the typecheck, agent, pwa, the build, the macOS shards (the `macos` call), the
-  # Node-floor leg and the browser leg.
+  # Node-floor leg, the browser leg and the install proof on clean machines (the `install-e2e`
+  # call, never skipped on purpose: call 5008).
   # release-stable.yml looks for a successful job with this name in a trusted
   # run of the commit it promotes — this file's daily or manual full run on
   # main, or its own earlier call (`<caller job> / full-suite`), never a pull
@@ -2294,7 +2312,7 @@ jobs:
     # skipped)`, which main-artifact.mjs `isGreenFullSuiteJob` does not read as evidence, so such a run can neither
     # stand in for the daily run's macOS legs nor promote to stable. Every other run keeps the name `full-suite`.
     name: ${{ needs.select.outputs.macos_off == 'true' && 'full-suite (macOS skipped)' || 'full-suite' }}
-    needs: [select, server, server-shard, server-typecheck, test, pwa, build-pwa, macos, node-floor, browser-pwa]
+    needs: [select, server, server-shard, server-typecheck, test, pwa, build-pwa, macos, node-floor, browser-pwa, install-e2e]
     # Never on a merge-queue run or a pull request: both skip the macOS call, and a
     # run that fell back to `full` would read that skip as a red leg (landing-
     # order stage 2; amendment 2026-10-15). Neither is ever the stable gate's
@@ -2314,7 +2332,7 @@ jobs:
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (contains(needs.*.result, 'skipped') && needs.select.outputs.macos_off != 'true')
         run: exit 1
       - name: Refuse a skipped leg other than the macOS call a dispatch left out (no script involved)
-        if: needs.select.outputs.macos_off == 'true' && (needs.select.result == 'skipped' || needs.server.result == 'skipped' || needs.server-shard.result == 'skipped' || needs.server-typecheck.result == 'skipped' || needs.test.result == 'skipped' || needs.pwa.result == 'skipped' || needs.build-pwa.result == 'skipped' || needs.node-floor.result == 'skipped' || needs.browser-pwa.result == 'skipped')
+        if: needs.select.outputs.macos_off == 'true' && (needs.select.result == 'skipped' || needs.server.result == 'skipped' || needs.server-shard.result == 'skipped' || needs.server-typecheck.result == 'skipped' || needs.test.result == 'skipped' || needs.pwa.result == 'skipped' || needs.build-pwa.result == 'skipped' || needs.node-floor.result == 'skipped' || needs.browser-pwa.result == 'skipped' || needs.install-e2e.result == 'skipped')
         run: exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -2329,7 +2347,7 @@ jobs:
         env:
           # D-8396: `macos` when a dispatch left the macOS legs out on purpose; verdict.mjs excuses that skip alone.
           SKIPPED_ON_PURPOSE: ${{ needs.select.outputs.macos_off == 'true' && 'macos' || '' }}
-          RESULTS: select=${{ needs.select.result }} server=${{ needs.server.result }} server-shard=${{ needs.server-shard.result }} server-typecheck=${{ needs.server-typecheck.result }} test=${{ needs.test.result }} pwa=${{ needs.pwa.result }} build-pwa=${{ needs.build-pwa.result }} macos=${{ needs.macos.result }} node-floor=${{ needs.node-floor.result }} browser-pwa=${{ needs.browser-pwa.result }}
+          RESULTS: select=${{ needs.select.result }} server=${{ needs.server.result }} server-shard=${{ needs.server-shard.result }} server-typecheck=${{ needs.server-typecheck.result }} test=${{ needs.test.result }} pwa=${{ needs.pwa.result }} build-pwa=${{ needs.build-pwa.result }} macos=${{ needs.macos.result }} node-floor=${{ needs.node-floor.result }} browser-pwa=${{ needs.browser-pwa.result }} install-e2e=${{ needs.install-e2e.result }}
         run: |
           node .github/ci/verdict.mjs full
           echo "verdict=green" >> "$GITHUB_OUTPUT"

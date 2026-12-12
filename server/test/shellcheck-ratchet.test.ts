@@ -35,7 +35,7 @@ import { spliceCcd } from './ccdWsHelpers.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BASELINE = 'server/test/shellcheck-baseline.json';
-const ROOTS = ['ccd', 'deploy', 'install.sh', '.github/ci'];
+const ROOTS = ['ccd', 'deploy', 'install.sh', '.github/ci', '.github/e2e'];
 /** The pin `ccd/ccd` and its libraries share, linted as one spliced text. It rose once, on the new measure (D-8048, the
  *  operator's ruling Q3 on the file split): 57 summed per file over ccd/ccd and its three libraries (63 then with
  *  `ccrc-settings.sh`, which takes its own pin, 6 then and 5 since effortless install wave 6), 82 over the one text. No line changed. shellcheck does not scope

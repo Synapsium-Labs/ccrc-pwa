@@ -52,6 +52,9 @@ Go core collision).
 | macOS | `macos-latest` | The one command in a fresh user's login shell, after `brew uninstall` of every formula the bootstrap installs (D-9450); the same assertions; doctor exits 0 with only the GitHub WARN (linger reads as not applicable, wave 10) |
 | macOS on Intel | a hosted Intel runner, only if one exists when this wave is built | The platform-free tarball with the private Node and no Node on `PATH`; the same assertions. Without such a runner, the index's known limit stands and the pull request says so. |
 
+- `install-e2e` always runs on the daily run, a dispatched full run and the called full run. Only its macOS legs follow
+  the `macos` input, as ci.yml's own macOS legs do (D-8396), and `verdict.mjs` refuses a `full-suite` whose `install-e2e`
+  was skipped on purpose (the coordinator's call 5008).
 - Claude Code's installer is the stub installer, through `CCRC_CLAUDE_INSTALLER_URL`. Every other download (distro
   packages, Homebrew formulae, nodejs.org) is real.
 - **When doctor is read.** The code map's Python environment builds in the background after install (wave 6), and doctor
@@ -86,3 +89,34 @@ Go core collision).
   - A container leg that cannot get a working systemd user manager is not worked around in the test. Report it to the
     coordinator with the measured failure: the fallback is a QEMU VM on the runner's KVM, which needs a ruling.
 - [ ] **Step 4: Commit,** with the first measured times in the task note.
+
+## Deviations found
+
+Each wave defines its own issued number here, and the programme's ledger pull request records it afterwards
+(coordinator's ruling, call 3835).
+
+- **D-9472** (`macos-user-domain-fallback`). On macOS, ccrc's launchd jobs go to the `user/<uid>` domain when the user has
+  no `gui/<uid>` domain. Until now they went only to `gui/<uid>`. The operator ruled it with "product fallback here" (ask
+  1130), and the coordinator's mail 60574 set its bounds. The wave's final review found the gap: the macOS leg's fresh
+  user is reached through `sudo -iu`, never logs in at the desktop, and so has no `gui/<uid>` domain, so
+  `launchctl bootstrap gui/<uid>` refused every job. An ssh-only Mac is in the same position.
+  - **Where it is decided:** `_svc_domain`, identical in `ccd/ccd` and `ccd/ccrc`.
+    - If this user owns the console, the answer is `gui/<uid>`. The check is a builtin `-O` test, so it costs no fork
+      and makes no launchctl call.
+    - Otherwise `launchctl print gui/<uid>` is asked once per shell. If the domain answers, the answer is `gui/<uid>`;
+      if not, it is `user/<uid>`.
+    - A box with a desktop login keeps today's `gui/<uid>` path byte for byte.
+    - `server/test/ccrc-svc-domain.test.ts` pins the fallback (it goes red when the fallback is removed), the gui path
+      (the console owner makes no launchctl call; a probe that answers gives gui) and the two copies as identical.
+    - `CCRC_SVC_CONSOLE`, read once at source time, is a test seam only. It lets a simulated Mac on a Linux runner take
+      the console owner's path. Nothing in the product sets it.
+  - **What the user domain does not give:**
+    - **A GUI session.** A job there can open no window. No ccrc job opens one.
+    - **Survival across a reboot without a login.** Nothing in ccrc notices a reboot. These re-bootstrap the jobs:
+      `ccrc install`, `ccrc update` (the install spine's enable step) and `ccd start`. The update's supervisor sweep only
+      runs `kickstart -k`, which does not load an unloaded job. Doctor prints the bootstrap command as a remedy and does
+      not run it.
+    - **Known behaviour after a reboot or logout.** It is unmeasured whether launchd loads `~/Library/LaunchAgents` into
+      `user/<uid>` at boot, at an ssh login, or only during a GUI session. It is also unmeasured whether the domain's
+      jobs outlive the user's last session. Until it is measured, an ssh-only Mac should be expected to need
+      `ccd start` or `ccrc update` after a reboot. The proof's macOS legs measure only the bootstrap itself.

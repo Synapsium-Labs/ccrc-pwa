@@ -1,0 +1,16 @@
+# The fresh Fedora machine of the install proof (effortless install wave 11, call 5008): the official image plus only
+# what a server image carries and a login needs: systemd as PID 1, sudo, an ssh server and curl. No Node, git, tmux or
+# python: the one command installs what it needs. Built and run by boot-linux.sh, on a CI runner only.
+#
+# --allowerasing swaps the image's curl-minimal for curl. Fedora's systemd and pam stack start the user manager on an
+# ssh login with nothing added.
+FROM fedora:latest
+RUN dnf install -y --allowerasing systemd sudo openssh-server curl \
+ && dnf clean all
+RUN useradd --create-home --shell /bin/bash --password '*' e2e-user \
+ && printf 'e2e-user ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/e2e-user \
+ && chmod 0440 /etc/sudoers.d/e2e-user \
+ && systemctl enable sshd
+ENV container=docker
+STOPSIGNAL SIGRTMIN+3
+CMD ["/lib/systemd/systemd"]

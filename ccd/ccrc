@@ -855,7 +855,42 @@ _svc_plist() { local __p; _svc_plist_to __p "$1"; printf '%s' "$__p"; }   # <uni
 # `id: command not found` to stderr on every contained-PATH run, which is both
 # noise on a healthy box and a dependency this file has no business having in
 # a function called several times per status read.
-_svc_domain() { printf 'gui/%s' "$UID"; }
+#
+# WHICH DOMAIN (D-9472). launchd makes a `gui/<uid>` domain only for a user who
+# is logged in at the window server. A user who never logged in at the desktop —
+# a Mac reached only over ssh, and the install proof's fresh user reached through
+# `sudo -iu` — has no gui domain: `launchctl bootstrap gui/<uid>` fails for them.
+# They have the `user/<uid>` domain, where Background agents run. So the answer
+# stays `gui/<uid>` for everyone who has it, byte for byte, and falls back to
+# `user/<uid>` only when it is absent:
+#   1. this user owns the console -> `gui/<uid>`, decided by `-O`, a bash builtin
+#      (no fork, nothing on PATH; the supervise tick's fork budget). The console
+#      path is a variable set once, at source time, from `CCRC_SVC_CONSOLE` when
+#      that is set: a TEST seam only (the simulated-Mac suites run on Linux,
+#      where the runner does not own /dev/console, and must take the path a
+#      macOS runner takes). Nothing in the product sets it; the one read costs no
+#      fork, and a harness can also point the variable at a fixture after sourcing;
+#   2. else ask launchd once, `print gui/<uid>` (a desktop user who does not own
+#      the console, such as a fast-user-switch session, still has the domain);
+#      it answers or it does not, and the answer is kept in `_SVC_DOMAIN_PROBED`.
+# THE COST of the probe: a few forks (the `_svc_launchctl` wrapper's lookups
+# and launchctl itself), paid by a user who does not own the console. A caller written `$(_svc_domain)` runs in a subshell, so the kept
+# answer helps only a caller in the same shell that asked first; every
+# `$(…)` call pays them again, and the answer is kept for the shell's life
+# (a login that comes later is not seen by a long-lived process). A job in the
+# user domain has no GUI session, which nothing here needs (no job opens a
+# window). `server/test/ccrc-svc-domain.test.ts` pins the answers, that the
+# console owner makes no launchctl call, and the two copies (ccd/ccd and
+# ccd/ccrc) as identical.
+_SVC_CONSOLE="${CCRC_SVC_CONSOLE:-/dev/console}"
+_SVC_DOMAIN_PROBED=
+_svc_domain() {
+  if [ -O "$_SVC_CONSOLE" ]; then printf 'gui/%s' "$UID"; return 0; fi
+  if [ -z "$_SVC_DOMAIN_PROBED" ]; then
+    if _svc_launchctl print "gui/$UID" >/dev/null 2>&1; then _SVC_DOMAIN_PROBED=gui; else _SVC_DOMAIN_PROBED=user; fi
+  fi
+  printf '%s/%s' "$_SVC_DOMAIN_PROBED" "$UID"
+}
 
 # THE BOX'S SERVICE MANAGER, whatever it is called here — systemd on Linux,
 # launchd on macOS.

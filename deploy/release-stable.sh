@@ -48,20 +48,53 @@
 # --latest ever lands (a killed process, a transient gh failure); the next
 # run must finish that job, not print "already stable" over an unfinished
 # one and exit 0 while latest/download still serves another tag.
+#
+# INSTALL TIMES (effortless install wave 11): with `--install-times FILE` the
+# gate run's measured install times are uploaded to the release as
+# install-times.json, after the success line of every path that ends in a
+# promoted release. It is a record only: an absent or empty FILE is said and an
+# upload that fails warns, and neither changes the exit code — the install-e2e
+# job's own result is what gated. A refusal never uploads.
 set -euo pipefail
 
 HERE="${BASH_SOURCE[0]}"; [[ "$HERE" == */* ]] || HERE="./$HERE"
 ROOT="$(cd "${HERE%/*}/.." && pwd)"
 
-usage() { echo "usage: bash deploy/release-stable.sh — on the stable branch's HEAD: flip the release tagged here from prerelease to stable and make it latest; never builds"; }
+usage() { echo "usage: bash deploy/release-stable.sh [--install-times FILE] — on the stable branch's HEAD: flip the release tagged here from prerelease to stable and make it latest, then upload FILE as install-times.json; never builds"; }
 die() { echo "release-stable.sh: $*" >&2; exit 1; }
 
+INSTALL_TIMES=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
+    --install-times)
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "release-stable.sh: --install-times needs a value (the install proof's install-times.json)" >&2; usage >&2; exit 2; }
+      INSTALL_TIMES="$2"; shift 2 ;;
     *) echo "release-stable.sh: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+# The install proof's measured times, put on the release this run promoted —
+# a record, never a gate: it runs after the success line and after the
+# read-back, names its own absence and its own failure, and never changes the
+# exit code (the install-e2e job's own result is what gated). Without the flag
+# it does nothing. The file is copied under the name the release carries, into
+# a directory of its own; --clobber lets a re-run replace the asset.
+upload_install_times() {
+  [ -n "$INSTALL_TIMES" ] || return 0
+  if [ ! -s "$INSTALL_TIMES" ]; then
+    echo "release-stable.sh: no install-times.json from the gate run ($INSTALL_TIMES) — $TAG is promoted without its install times; the install-e2e job's own result is what gated"
+    return 0
+  fi
+  local dir
+  if dir="$(mktemp -d)" && cp "$INSTALL_TIMES" "$dir/install-times.json" \
+      && gh release upload "$TAG" "$dir/install-times.json" --clobber; then
+    echo "release-stable.sh: uploaded install-times.json to $TAG"
+  else
+    echo "release-stable.sh: WARN: uploading install-times.json to $TAG failed — the promotion stands; re-run the promote job to retry the upload (--clobber replaces it)"
+  fi
+  return 0
+}
 
 # The read-back the promotion and the idempotent-convergence path share —
 # ONE `gh api` line, never pasted twice.
@@ -144,6 +177,7 @@ if [ "$PRE" = true ]; then
   [ "$LATEST" = "$TAG" ] \
     || die "promoted $TAG to stable, but GitHub's latest is $LATEST — re-run (a second --latest is idempotent), then check the release page"
   echo "release-stable.sh: promoted $TAG to stable (latest: $LATEST)"
+  upload_install_times
   exit 0
 fi
 [ "$PRE" = false ] || die "unexpected answer from gh release view for $TAG: '$VIEW'. Nothing was changed"
@@ -154,6 +188,7 @@ LATEST="$(read_latest)" \
   || die "$TAG is stable, but the latest read-back failed — check: gh api repos/{owner}/{repo}/releases/latest"
 if [ "$LATEST" = "$TAG" ]; then
   echo "release-stable.sh: already stable $TAG (latest: $TAG)"
+  upload_install_times
   exit 0
 fi
 echo "release-stable.sh: $TAG is stable but GitHub's latest is $LATEST — finishing the promotion"
@@ -164,3 +199,4 @@ LATEST="$(read_latest)" \
 [ "$LATEST" = "$TAG" ] \
   || die "promoted $TAG to stable, but GitHub's latest is $LATEST — re-run (a second --latest is idempotent), then check the release page"
 echo "release-stable.sh: promoted $TAG to stable (latest: $LATEST)"
+upload_install_times

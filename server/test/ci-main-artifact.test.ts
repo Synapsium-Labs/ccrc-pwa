@@ -9,6 +9,7 @@
 // `pull_request` run, whose checks attach to the PR's head sha while it tested `refs/pull/N/merge`, another tree.
 import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -18,6 +19,7 @@ import {
   artifactCandidates, isTrustedRun, pickArtifact, isTrustedFullSuiteRun, isGreenFullSuiteJob, greenFullSuiteOn,
 } from '../../.github/ci/main-artifact.mjs';
 import type { Artifact, Run, WorkflowRun, Job } from '../../.github/ci/main-artifact.mjs';
+import { mkTmp } from './tmpHelpers.js';
 
 const REPO_ID = 1001;
 const FORK_ID = 2002;
@@ -284,6 +286,63 @@ describe('the green-full-suite CLI, against a local fake of the REST API', () =>
         expect(r.stdout).not.toMatch(/found=/);
       });
     }
+  });
+
+  // `--run-out <file>` (effortless install wave 11): the stable gate's promotion downloads the install times from the
+  // run that decided it, so the deciding run's id rides out beside the answer. Written only on found; never created
+  // otherwise; stdout is the same either way.
+  it('--run-out: found=true writes the id of the run whose job was green, and a newline; stdout is unchanged', async () => {
+    const dir = mkTmp('ccrc-main-artifact-runout-');
+    const out = path.join(dir, 'evidence-run');
+    await withApi({
+      // run 6 is trusted but red; run 77 is the one whose full-suite is green.
+      [runsRoute(1)]: { total_count: 2, workflow_runs: [wfRun(6), wfRun(77)] },
+      [jobsRoute(6, 1)]: { total_count: 1, jobs: [job('full-suite', 'failure')] },
+      [jobsRoute(77, 1)]: { total_count: 1, jobs: [job('full-suite')] },
+    }, async (base) => {
+      const r = await cli(base, ['green-full-suite', '--repo', 'o/r', '--repo-id', String(REPO_ID), '--sha', SHA, '--run-out', out]);
+      expect(r).toMatchObject({ status: 0, stdout: 'found=true\n' });
+      expect(readFileSync(out, 'utf8')).toBe('77\n');
+    });
+  });
+
+  it('--run-out: found=false writes no file', async () => {
+    const dir = mkTmp('ccrc-main-artifact-runout-none-');
+    const out = path.join(dir, 'evidence-run');
+    await withApi({
+      [runsRoute(1)]: { total_count: 1, workflow_runs: [wfRun(6)] },
+      [jobsRoute(6, 1)]: { total_count: 1, jobs: [job('full-suite', 'failure')] },
+    }, async (base) => {
+      const r = await cli(base, ['green-full-suite', '--repo', 'o/r', '--repo-id', String(REPO_ID), '--sha', SHA, '--run-out', out]);
+      expect(r).toMatchObject({ status: 0, stdout: 'found=false\n' });
+      expect(existsSync(out)).toBe(false);
+    });
+  });
+
+  it('--run-out: an API failure writes no file and prints no answer', async () => {
+    const dir = mkTmp('ccrc-main-artifact-runout-fail-');
+    const out = path.join(dir, 'evidence-run');
+    await withApi({}, async (base) => {
+      const r = await cli(base, ['green-full-suite', '--repo', 'o/r', '--repo-id', String(REPO_ID), '--sha', SHA, '--run-out', out]);
+      expect(r.status).toBe(1);
+      expect(r.stdout).not.toMatch(/found=/);
+      expect(existsSync(out)).toBe(false);
+    });
+  });
+
+  it('without --run-out the found answer is exactly as before, and the usage sentence names the flag', async () => {
+    await withApi({
+      [runsRoute(1)]: { total_count: 1, workflow_runs: [wfRun(77)] },
+      [jobsRoute(77, 1)]: { total_count: 1, jobs: [job('full-suite')] },
+    }, async (base) => {
+      const r = await cli(base);
+      expect(r).toMatchObject({ status: 0, stdout: 'found=true\n' });
+    });
+    await withApi({}, async (base) => {
+      const r = await cli(base, ['green-full-suite', '--repo', 'o/r']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('[--run-out FILE]');
+    });
   });
 
   it('the picker\'s own usage is unchanged', async () => {

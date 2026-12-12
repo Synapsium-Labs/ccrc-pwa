@@ -160,6 +160,7 @@ const ENV_ONLY: Record<string, { cls: EnvOnlyClass; why: string }> = {
   CCRC_CGROUP_ROOT: { cls: 'fixture-path', why: '`_check_scopes` reads the cgroup tree there, which a test points at a fixture.' },
   CCRC_PROC_ROOT: { cls: 'fixture-path', why: '`_check_scopes` and the host pressure reader `_psi_over` (D-7876) read /proc there, which a test points at a fixture.' },
   CCRC_ALLOW_SANDBOX_LAUNCHCTL: { cls: 'fixture-path', why: '`_svc_launchctl` lets a harness that asks reach launchctl from a home that is not the real one.' },
+  CCRC_SVC_CONSOLE: { cls: 'fixture-path', why: '`_svc_domain` decides gui or user from who owns this path, /dev/console unless set once at source time; a harness points it at a file its user owns so a simulated Mac on a Linux runner takes the console owner\'s path (D-9472), and a live box never sets it.' },
   CCRC_CODEX_AUTH_BASE: { cls: 'fixture-path', why: '`_codex_bridge_prepare` forwards it to a direct lane\'s bridge only when its caller set it, the auth endpoint a test points at a loopback fake and a live box never sets (D-6921).' },
   // per run: the address for one run.
   CCRC_ADDR: { cls: 'per-run', why: '`_box_server_addr` takes it as one run\'s address, the box\'s own being CCRC_HOST and CCRC_PORT read from the file.' },

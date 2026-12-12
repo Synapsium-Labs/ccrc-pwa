@@ -20,6 +20,13 @@
 # leaves `stable` pointing past the newest promoted release with no flag
 # flipped — `ccrc rollout` follows the flags, not the branch, so it moves
 # nothing, and the next promotion fast-forwards past it.
+#
+# INSTALL TIMES (effortless install wave 11). The gate run's `install-times`
+# artifact (the install proof's measured times) is read by the read-only
+# `install-times` job, handed to `promote` as an artifact of this run, and
+# uploaded to the promoted release by the script; an absent artifact is said
+# and never fails the promotion, since the install-e2e job's own result is
+# what gated.
 name: release-stable
 
 on:
@@ -41,6 +48,9 @@ jobs:
       actions: read
     outputs:
       found: ${{ steps.look.outputs.found }}
+      # The run whose green full-suite decided `found=true`: `promote` reads
+      # that run's install times. Empty when nothing was found.
+      run_id: ${{ steps.look.outputs.run_id }}
     steps:
       - uses: actions/checkout@v7
       # Evidence is a RUN that spec §8 names, of THIS commit, carrying a
@@ -52,7 +62,10 @@ jobs:
       # daily skip asks the same question. The runner's default shell is
       # `bash -e`: a CLI that fails (an API error, a malformed answer) fails
       # this job, and so does one that answers nothing — and a failed gate
-      # promotes nothing.
+      # promotes nothing. `--run-out` has the CLI name the deciding run; the
+      # id is appended AFTER the case above has judged the answer alone, and
+      # only on found=true with an id, so it can never turn a missing answer
+      # into a found one.
       - name: Look for a green full-suite on this commit
         id: look
         env:
@@ -61,12 +74,15 @@ jobs:
           REPO_ID: ${{ github.repository_id }}
           SHA: ${{ github.sha }}
         run: |
-          node .github/ci/main-artifact.mjs green-full-suite --repo "$REPO" --repo-id "$REPO_ID" --sha "$SHA" >> "$GITHUB_OUTPUT"
+          node .github/ci/main-artifact.mjs green-full-suite --repo "$REPO" --repo-id "$REPO_ID" --sha "$SHA" --run-out "$RUNNER_TEMP/evidence-run" >> "$GITHUB_OUTPUT"
           case "$(cat "$GITHUB_OUTPUT")" in
             found=true) echo "full-suite is already green on $SHA — promoting without a second run" ;;
             found=false) echo "no green full-suite on $SHA — running the full suite first" ;;
             *) echo "::error::green-full-suite gave no answer for $SHA"; exit 1 ;;
           esac
+          if [ "$(cat "$GITHUB_OUTPUT")" = found=true ] && [ -s "$RUNNER_TEMP/evidence-run" ]; then
+            echo "run_id=$(cat "$RUNNER_TEMP/evidence-run")" >> "$GITHUB_OUTPUT"
+          fi
 
   # A job that calls another workflow cannot declare timeout-minutes; the
   # called ci.yml's own jobs carry their deadlines. Its permissions are the
@@ -87,8 +103,55 @@ jobs:
     with:
       mode: full
 
-  promote:
+  # The gate run's install times, fetched where no write token is held (the
+  # release job boundary, D-6647): `promote` holds the write grant and
+  # downloads nothing from another run. This job reads another run's artifact
+  # (actions: read) and hands it on as an artifact of THIS run, kept for the 30-day re-run window.
+  # Its absence is written down in the handover, never a failure here; and
+  # `promote` does not wait on this job's result, so a failed handover never
+  # blocks a promotion.
+  install-times:
     needs: [gate, full]
+    if: always() && needs.gate.result == 'success' && (needs.gate.outputs.found == 'true' || (needs.full.result == 'success' && needs.full.outputs.verdict == 'green'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The cross-run download reads the gate run's artifact (`actions: read`);
+    # the job runs no checkout, so it asks for no `contents` at all.
+    permissions:
+      actions: read
+    steps:
+      # The run whose green full-suite the gate found, else the `full` call in
+      # this run.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: install-times
+          path: ${{ runner.temp }}/gate-times
+          run-id: ${{ needs.gate.outputs.run_id || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Hand the install times over
+        run: |
+          mkdir "$RUNNER_TEMP/handover"
+          if [ -s "$RUNNER_TEMP/gate-times/install-times.json" ]; then
+            cp "$RUNNER_TEMP/gate-times/install-times.json" "$RUNNER_TEMP/handover/install-times.json"
+          else
+            echo "no install-times artifact was found in the gate run" > "$RUNNER_TEMP/handover/absent.txt"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: install-times-handover
+          path: ${{ runner.temp }}/handover
+          if-no-files-found: error
+          # GitHub's re-run window is 30 days. A re-run of `promote` inside it
+          # skips this job (its success stands) and its download must still
+          # find the handover: that step may not tolerate a failure, so an
+          # expired artifact would let this record block a promotion.
+          retention-days: 30
+
+  promote:
+    needs: [gate, full, install-times]
     # `always()` because `full` is skipped whenever the gate found a green
     # full-suite job in a trusted run, and a skipped need would otherwise skip
     # this job too. The result
@@ -98,7 +161,9 @@ jobs:
     if: always() && needs.gate.result == 'success' && (needs.gate.outputs.found == 'true' || (needs.full.result == 'success' && needs.full.outputs.verdict == 'green'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # The script's own `gh` call edits the release's flags; nothing else.
+    # The script's own `gh` calls edit the release's flags and upload the
+    # install times to it; nothing else. Reading another run's artifact is the
+    # read-only `install-times` job's, never this job's.
     permissions:
       contents: write
     steps:
@@ -108,7 +173,19 @@ jobs:
           # tag must be present, not a shallow single-commit fetch.
           fetch-depth: 0
 
+      # The handover `install-times` made: this run's own artifact, so it
+      # needs no token and no run id. When that job did not succeed the step
+      # is skipped, and the script says the file is absent and promotes
+      # anyway — the time is a record, and the install-e2e job's own result
+      # is what gated. The one way this record can stop a promotion is a failed
+      # download of a handover that exists; a re-run of this job converges.
+      - uses: actions/download-artifact@v8
+        if: needs.install-times.result == 'success'
+        with:
+          name: install-times-handover
+          path: ${{ runner.temp }}/release-in
+
       - name: Promote the release tagged at HEAD
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash deploy/release-stable.sh
+        run: bash deploy/release-stable.sh --install-times "$RUNNER_TEMP/release-in/install-times.json"
