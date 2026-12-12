@@ -1,6 +1,6 @@
-# Fast merge: a scoped merge queue, the full suite after the merge, and a CI pool on the fleet box
+# Fast merge: a scoped merge queue, the full suite after the merge, and spot runners on AWS
 
-**Spec** · 2026-12-10 · Status: Ruled 2026-12-10 (§14: both tracks built now, auto-revert approved) · Plan: `docs/superpowers/plans/2026-12-10-fast-merge.md` ·
+**Spec** · 2026-12-10 · Status: Ruled 2026-12-10 (§14: both tracks built now, auto-revert approved); track B revised 2026-12-11 to spot runners on AWS (§14, ruling 6) · Plan: `docs/superpowers/plans/2026-12-10-fast-merge.md` ·
 Related: `docs/superpowers/specs/2026-09-23-ci-test-selection-design.md` (modes, the map, the stable gate),
 `docs/superpowers/specs/2026-09-18-release-rollout-design.md`, `docs/superpowers/specs/2026-09-20-centralised-update-management-design.md`
 
@@ -9,9 +9,11 @@ Related: `docs/superpowers/specs/2026-09-23-ci-test-selection-design.md` (modes,
 A pull request takes about 36 minutes from its last enqueue to its merge, and a third of them are thrown out of the queue
 at least once, mostly by flakes. The design lands in two parallel tracks (§14, ruling 5). The **hosted track** runs on
 GitHub-hosted runners and pays off first: a median of about 18 to 22 minutes, the mean down about 60% and the tail
-(first enqueue to merge, p90 156) down about 70%. The **pool track** adds warm self-hosted runners on the fleet box,
-which remove the hosted setup and the runner wait that remain: a median of about 6 to 9 minutes, and about 85 to 90% off
-the mean and the tail (§10). The parts, from the operator's decisions of 2026-12-10:
+(first enqueue to merge, p90 156) down about 70%. The **spot track** adds ephemeral self-hosted runners on AWS: one
+Graviton spot instance per job, booted from a pre-built image and terminated after it, with nothing kept warm. They
+remove the hosted runner wait and most of the setup that remain: a median of about 10 to 14 minutes, about 72 to 77% off
+the mean and close to 90% off the tail (§10, §15.10). The parts, from the operator's decisions of 2026-12-10 and
+2026-12-11:
 
 - **The merge queue runs a scoped check.** A queue group runs what a pull request's fast run runs (the tests its change
   can reach, plus the tree-wide guard suites), on the group's merged tree: about 4 minutes of tests instead of 21. A change to shared
@@ -22,11 +24,12 @@ the mean and the tail (§10). The parts, from the operator's decisions of 2026-1
 - **Only verified heads are released.** `release-main` cuts a prerelease for a head whose post-merge run is green, not
   for every merge, so the `dev` channel, auto-install and `stable` never see an unverified build. The server's update
   code does not change.
-- **The queue runs on a CI pool on the fleet box** (the pool track, §15), switched on by one variable,
-  `CI_POOL_EVENTS`, which starts at `[]` (everything hosted). Each job runs in a throwaway rootless container, as an
-  unprivileged user that cannot read the fleet's homes, in a CPU and memory slice weighted below the live sessions. A
-  runner exists only for a job a controller has checked, and a pre-job hook checks it again, so no pull request's code
-  can reach the pool. The full post-merge suite stays on hosted runners, because it costs about 31 vCPU-hours a run.
+- **The queue runs on spot runners on AWS** (the spot track, §15), switched on by one variable, `CI_POOL_EVENTS`,
+  which starts at `[]` (everything hosted). Each job gets its own throwaway virtual machine in a VPC of its own, with no
+  ingress, as a user with no sudo and no route to the instance's credentials. A pre-job hook checks every job against
+  the trusted rows before any step runs, so no pull request's code runs there. A budget alarms at 80% of 300 USD a month
+  and stops new instances at 100%. The full post-merge suite stays on hosted runners: about 31 vCPU-hours a run would
+  cost more than the ceiling allows.
 - **Flakes stop ejecting entries.** A failed test file is retried once in the queue and after the merge, a short
   quarantine list keeps known flakes from blocking, and the full server suite is packed into 24 shards.
 
@@ -76,7 +79,9 @@ ejections were timing flakes in tests the change did not touch.
    so flakes stop ejecting entries and stop causing reverts.
 
 Decision 3 is built as a parallel track (§14, ruling 5, which supersedes the same day's deferral). The hosted track
-lands independently and does not wait for it. The pool's design is §15. Three places read decision 3 narrowly, each a
+lands independently and does not wait for it. **Where the runners live was changed on 2026-12-11** (§14, ruling 6,
+D-TBD-spot-runners): ephemeral spot instances on AWS, one per job, instead of the fleet box. Decision 3's trust rule
+(which events may reach them, and that the operator alone handles their secret) stands. The design is §15. Three places read decision 3 narrowly, each a
 deviation: the full post-merge suite stays hosted (§15.7); the pool's secret is a GitHub App key rather than a
 registration token, because a one-job runner needs a fresh registration for every job (§15.3); and the culprit's bisect,
 a `workflow_run` job, may use the pool, an event the decision does not list (§15.1).
@@ -85,10 +90,10 @@ a `workflow_run` job, may use the pool, an event the decision does not list (§1
 
 ```
 pull request ── fast run (hosted, unchanged) ──► enqueue
-merge queue  ── scoped run (hosted; the pool once CI_POOL_EVENTS names it) ─► merge to main   ≈ 18–22 min hosted, ≈ 6–9 pool
+merge queue  ── scoped run (hosted; spot runners once CI_POOL_EVENTS names it) ─► merge to main   ≈ 18–22 min hosted, ≈ 10–14 spot
 main         ── post-merge verify (hosted, coalesced, full Linux suite)
                  ├─ green ─► release-main cuts a prerelease for that head ─► dev channel, stable gate as today
-                 └─ red   ─► culprit.yml: re-run the failing files per merge (hosted, or the pool)
+                 └─ red   ─► culprit.yml: re-run the failing files per merge (hosted, or spot runners)
                               └─ one culprit ─► revert pull request ─► fast run ─► scoped queue
 daily        ── full run with macOS and the map rebuild (unchanged)
 ```
@@ -248,7 +253,7 @@ branch's. Four jobs:
    `verify-report` and lists the batch, the first-parent commits from the last verified head (exclusive) to the failing
    head (inclusive). `main` takes squash merges, so each commit is one pull request. Its output is a matrix of at most 8
    commits. A longer batch is bisected in rounds of 8 (log₈ n rounds).
-2. **`bisect`** (hosted, or the pool once `CI_POOL_EVENTS` names `workflow_run`; `contents: read`). For each commit in the matrix, it checks the commit out, installs, and
+2. **`bisect`** (hosted, or a spot runner once `CI_POOL_EVENTS` names `workflow_run`; `contents: read`). For each commit in the matrix, it checks the commit out, installs, and
    runs only the failing files, each up to twice. A file counts as failing at a commit only when it fails both times.
 3. **`decide`** (hosted, read-only) passes the per-commit answers to `.github/ci/culprit.mjs`, a pure decider with a thin
    CLI (§7.2). It writes the verdict to the job summary and as an artifact.
@@ -316,13 +321,13 @@ act only on releases, so this one rule covers every path and the server code doe
   needs no rollback anywhere. `deploy/deploy.sh`, the operator's fallback that pushes a working tree, stays the
   operator's.
 
-## 9. Runners: hosted first, the pool beside it
+## 9. Runners: hosted first, spot runners beside them
 
 Two tracks, built at the same time (§14, ruling 5). The hosted track (plan PRs 1 to 9) changes no `runs-on:` and needs no
-box install. The pool track (plan P1 to P5) builds the pool, installs it, and adds the routing expression to the queue's
-jobs behind `vars.CI_POOL_EVENTS`, which starts at `[]`. Until the operator sets it, every job stays on GitHub-hosted
-runners. So the hosted track pays off first and on its own, and the pool switches on with one variable once it has
-passed its canary.
+cloud resources. The spot track (plan P1 to P5) builds the spot runners on AWS, the operator applies them, and it adds
+the routing expression to the queue's jobs behind `vars.CI_POOL_EVENTS`, which starts at `[]`. Until the operator sets
+it, every job stays on GitHub-hosted runners. So the hosted track pays off first and on its own, and the spot runners
+switch on with one variable once they have passed their canary.
 
 **What runner wait the hosted track leaves.** The organisation's Team plan allows 60 concurrent standard jobs, shared by
 every run in the organisation: the fleet's pull-request runs, the queue, the daily run and now the post-merge verify. On
@@ -336,12 +341,12 @@ hour and about 2 on a quiet one, is not removed by the hosted track. It shrinks 
 - Each stage of a queue run waits for a runner again: the plan jobs, the shards and the summaries. So a busy hour costs
   more than one wait.
 
-The pool removes that wait for the queue and the bisect: no hosted runner is involved, and a pickup takes about half a
-minute. It also takes the queue's jobs off the organisation's cap, which leaves more hosted capacity for the verify and
-for pull requests. Plan task 9 measures the hosted track's wait (by stage and by hour) before the pool is switched on,
-so P5 can show what the pool saved.
+Spot runners remove that wait for the queue and the bisect: no hosted runner is involved, and a pickup is a cold boot
+from the image, about 1 to 1.5 minutes on any hour (§15.10). They also take the queue's jobs off the organisation's cap,
+which leaves more hosted capacity for the verify and for pull requests. Plan task 9 measures the hosted track's wait (by
+stage and by hour) before the spot runners are switched on, so P5 can show what they saved.
 
-## 10. Latency: hosted, and with the pool
+## 10. Latency: hosted, and with spot runners
 
 ### 10.1 Per phase, a scoped queue run
 
@@ -349,20 +354,19 @@ Today's column is the model in §1. The plan stage keeps today's measured 11 min
 full-depth checkout, artifact downloads and cache restores), plus about 2 for `fast-plan`'s real work in a scoped run.
 Today's full queue run skips most of it.
 
-| Phase | Today (median model) | Hosted, PRs 1 to 7, quiet hour | Hosted, PRs 1 to 7, busy hour | Hosted, with PR 8, quiet hour | Pool (P3 switched on) | Pool, with P4 |
+| Phase | Today (median model) | Hosted, PRs 1 to 7, quiet hour | Hosted, PRs 1 to 7, busy hour | Hosted, with PR 8, quiet hour | Spot (P3 switched on) | Spot, with PR 8 |
 |---|---|---|---|---|---|---|
 | Queue builds the group, run starts | 1.0 | 1.0 | 1.0 | 1.0 | 0.5 | 0.5 |
-| Runner pickup for the first jobs | (in the plan) | (in the plan) | (in the plan) | (in the plan) | 0.5 (controller poll, container start) | 0.5 |
-| Plan: `select`, `deps`, `fast-plan` | 11 | 13 | 13 to 15 (a wait before `fast-plan`) | 10 (one `plan` job in the queue: one pickup, one restore) | 3.5 | 1.5 (one `plan` job, the host-local trees) |
-| Runner wait before the test shards | 2 (16 to 24 on a busy hour) | 2 | 16 to 24 | 2 | 0.5 (a pickup; busy hours do not apply) | 0.5 |
-| Slowest test shard, with setup | 21 | 4.3 (`linuxFast`'s 120 s target, plus about 2 for checkout and cache restore) | 4.3 | 3.8 (`linuxQueue`'s 90 s target) | 3.2 (120 s target, about 1 for setup on the box) | 2.0 (90 s target, read-only local trees, a reference clone) |
-| Summary jobs | 0.5 | 1.0 | 1 to 3 | 1.0 | 0.8 | 0.6 |
+| Runner pickup for the first jobs | (in the plan) | (in the plan) | (in the plan) | (in the plan) | 1.2 (webhook, scale-up, spot launch, boot from the image) | 1.2 |
+| Plan: `select`, `deps`, `fast-plan` | 11 | 13 | 13 to 15 (a wait before `fast-plan`) | 10 (one `plan` job in the queue: one pickup, one restore) | 6 (three jobs, two more cold pickups, setup from the image) | 3 (one `plan` job) |
+| Runner wait before the test shards | 2 (16 to 24 on a busy hour) | 2 | 16 to 24 | 2 | 1.2 (a cold pickup; busy hours do not apply) | 1.2 |
+| Slowest test shard, with setup | 21 | 4.3 (`linuxFast`'s 120 s target, plus about 2 for checkout and cache restore) | 4.3 | 3.8 (`linuxQueue`'s 90 s target) | 3.2 (120 s target, about 1 for setup on the image) | 2.8 (90 s target) |
+| Summary jobs | 0.5 | 1.0 | 1 to 3 | 1.0 | 1.5 (a cold pickup each) | 1.5 |
 | Merge | 0.5 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 |
-| **Total** | **36** | **≈ 22** | **≈ 36 to 48** | **≈ 18** | **≈ 9.3** | **≈ 5.9** |
+| **Total** | **36** | **≈ 22** | **≈ 36 to 48** | **≈ 18** | **≈ 14** | **≈ 10.5** |
 
-The pool columns are §15.10's model, and they assume K = 12 slots (§15.6). With fewer slots, some jobs wait for a slot
-and the pool median rises by about 1 to 2 minutes. A pool busy hour is a box busy hour: the pressure gate (§15.6) can
-delay a mint by up to 5 minutes, which shows in the p90, not the median.
+The spot columns are §15.10's model. Their pickups are estimates until plan step P2 measures them; the concurrency cap
+(§15.6, 20 instances) is above a scoped run's widest stage, so no job waits for a slot.
 
 A group that reaches the browser tests adds about 3 minutes (3 shards of related browser tests, with their own install).
 A group that touches infrastructure runs the full suite. With 24 shards that takes about 30 to 45 minutes on a quiet
@@ -380,22 +384,23 @@ hour, against 36 to 79 today.
 - **p90, first enqueue to merge:** 156 → about 40 to 48, the clean runs of a busy hour: **−69 to −74%**. Today's tail is
   ejections. After, it is runner wait.
 - **The worst case is a busy hour:** today's 79-minute run becomes about 36 to 48 minutes, −40 to −55%.
-- **With the pool** (§15.10): median 36 → about 9.3, **−74%**, and with P4 about 5.9, **−84%**. Mean 67 → about 14,
-  **−79%**, and with P4 about 10, **−85%**. p90 156 → about 10 to 15, **−90 to −94%**, the slowest clean runs: a
-  browser-reaching group, or a mint the pressure gate delayed.
+- **With spot runners** (§15.10): median 36 → about 14, **−61%**, and with PR 8 about 10.5, **−71%**. Mean 67 →
+  about 19, **−72%**, and with PR 8 about 15, **−77%**. p90 156 → about 16 to 20, **−87 to −90%**, the slowest clean
+  runs: a browser-reaching group, or a spot launch that retried in another AZ.
 
 **Plainly:** the hosted track alone does not reach "about 90%". It removes most of the test time (21 → about 4 minutes)
-and most of the ejections, which is where the tail came from. What remains is overhead the pool was designed to remove:
+and most of the ejections, which is where the tail came from. What remains is overhead the spot runners remove most of:
 
 - the plan stage's 10 to 13 minutes, which is mostly hosted setup (full-depth checkouts, artifact downloads, cache
   restores, cold starts);
 - the runner wait, about 2 minutes on a quiet hour and 16 to 24 on a busy one, paid once before the shards and in part
   again before each later stage.
 
-Together they are about 70% of the remaining median and almost all of the busy-hour time, and they are what the pool
-track removes. With the pool, "about 90%" holds for the tail and close to it for the mean, and the median gets about 75 to
-84%. Plan task 9 measures the hosted remainders, and P5 measures the pool against them. The 60-second shard target is
-deferred until then (§14).
+Together they are about 70% of the remaining median and almost all of the busy-hour time. Spot runners remove the busy
+hour entirely and most of the setup, but each stage pays a cold pickup, because nothing is kept warm (§14, ruling 6).
+With them, "about 90%" holds for the tail, the mean gets about 72 to 77%, and the median about 61 to 71%. Plan task 9
+measures the hosted remainders, and P5 measures the spot runners against them. The 60-second shard target is deferred
+until then (§14).
 
 ## 11. Risks and mitigations
 
@@ -405,26 +410,28 @@ deferred until then (§14).
 | The inherited-failure check hides a second break in a file already red on `main` | Rare: it needs a new break in the same file during the red window | Verify after the merge still runs that file; a file excused in more than 3 groups in a day is reported |
 | The culprit is wrong (non-monotone or flaky) | A wrong revert costs one pull request's merge | One verdict per file group, two runs per file, `ambiguous`, `flake` and `pre-existing` never revert, at most two reverts a batch, a revert is never reverted, and `AUTO_REVERT: off` |
 | Releases pause while `main` is red | `dev` does not move for about one to two hours | By design; the next green verify releases the batch |
-| Hosted runner wait stays (the organisation's 60 concurrent jobs, shared with every pull request) | On a busy hour a queue run still waits 16 to 24 minutes before its shards, and the post-merge verify adds about 36 jobs a run to the same cap | A scoped run holds about a fifth of today's queue runner-minutes and few ejection reruns; the verify coalesces; the pool track (§15) removes it for the queue and the bisect; plan task 9 measures what remains before the pool is switched on |
-| The pool's own risks: compromise, a pull request starving it, the live sessions starved, the box down, image drift | See §15.11 | See §15.11; `CI_POOL_EVENTS: []` is the one-variable way back |
+| Hosted runner wait stays (the organisation's 60 concurrent jobs, shared with every pull request) | On a busy hour a queue run still waits 16 to 24 minutes before its shards, and the post-merge verify adds about 36 jobs a run to the same cap | A scoped run holds about a fifth of today's queue runner-minutes and few ejection reruns; the verify coalesces; the spot track (§15) removes it for the queue and the bisect; plan task 9 measures what remains before the spot runners are switched on |
+| The spot runners' own risks: a job reaching the account, spend, spot interruptions, arm64 drift, a stale image | See §15.11 | See §15.11; `CI_POOL_EVENTS: []` is the one-variable way back |
 | `paths-ignore` skips a real change in a very large push | GitHub's documented limits, already accepted for `release-main` (D-6512) | Unchanged: the next run covers it |
 
 ## 12. How this follows the architecture rules
 
 - **One owner per fact.** The verified head: written by the `post-merge verify` job alone and read through
-  `main-artifact.mjs` alone. Whether a run may retry, and which files: `retry.mjs`. Who may run on the pool:
-  `pool-policy.mjs`, called by both the controller and the hook. The quarantine: one file. A culprit verdict:
+  `main-artifact.mjs` alone. Whether a run may retry, and which files: `retry.mjs`. Who may run on a spot runner:
+  `deploy/ci-runners/ami/job-policy.mjs`, which the pre-job hook calls. The quarantine: one file. A culprit verdict:
   `culprit.mjs`.
 - **Decide, then act.** Every new module exports pure deciders with unit tests (`mayRun`, `retryPlan`, `inheritedVerdict`, `culpritVerdict`,
   `lastVerified`, `isVerifyJobGreen`). The CLIs and workflows only read inputs, call them, and act on the answer.
 - **Extend, do not duplicate.** The queue's scope is `decideMode`, `askFast` and `queueScope` answering a new case.
   Shard counts are a new `shards.mjs` profile. The flake record is a second source for `flake-ledger.mjs`. The runner
   routing is one expression in one place.
-- **Legitimately different, recorded:** the inherited-failure check (§4.4, another tree); the pre-job hook beside the
-  controller (§15.4, a security boundary and another process).
+- **Legitimately different, recorded:** the inherited-failure check (§4.4, another tree). The fleet-box design's second
+  check, a controller beside the hook, is gone with the fleet box: the runner module's webhook filters by repository and
+  label only, and the hook is the one place the rule is checked (§15.4).
 - **Public-repository rule.** Every file the plan adds is generic; nothing names a host, an address or a login. The
-  pool's installer reads box-specific values (the fleet user, the account homes) on the box at install time and writes
-  none of them into the tree.
+  spot runners' Terraform root takes every account-specific value (region, repository, alert addresses, the state
+  bucket) from the operator's private variable and backend files outside the tree, and
+  `ci-runners-isolation.test.ts` pins that no tracked file there names an account.
 
 ## 13. Alternatives rejected
 
@@ -461,14 +468,28 @@ Relayed by the coordinator on #4698:
    batched into one operator session, presented once the pool's code has merged. O5, the auto-revert App, stays. The
    hosted track lands on its own and pays off first. The pool's deviations are restored (D-9579,
    D-9580, D-9582).
+6. **Spot runners on AWS, not the fleet box** (the operator, 2026-12-11, superseding where ruling 5 put the runners;
+   D-TBD-spot-runners). Ephemeral EC2 spot instances, Graviton (arm64), one virtual machine per job, terminated after
+   it, and no warm runners: the stack scales to zero. They live in an existing AWS account that runs other workloads,
+   so everything they need is isolated (its own VPC, a security group with no ingress, an instance role with only what
+   the runner needs, IMDSv2 with a hop limit of 1, a permissions boundary on every role, every resource tagged
+   `ci-runners`, nothing that can touch the account's other resources). The spend ceiling is 300 USD a month, with a
+   budget alarm at 80% and a hard cap on concurrent instances. The build uses the maintained
+   `github-aws-runners/terraform-aws-github-runner` module, pinned, in ephemeral JIT mode, with an image built by
+   Packer. The trust rule of §15.1 and the routing switch `CI_POOL_EVENTS` are unchanged.
 
-## 15. The self-hosted pool (the parallel track)
+## 15. Spot runners on AWS (the parallel track)
 
-Built now, beside the hosted track (§14, ruling 5). Nothing on the hosted track depends on it. The routing (§15.8) is
-inert until the operator sets `CI_POOL_EVENTS`, so the pool's pull requests can merge before the box is installed. What
-it buys over the hosted track, by §10's model: the plan stage on warm local trees (about 3.5 minutes, not 10 to 13), no
-runner wait (about 0.5 minutes for a pickup, not 2 on a quiet hour or 16 to 24 on a busy one), and a median of about 9
-minutes, or about 6 with P4 (§15.10).
+Revised 2026-12-11 (§14, ruling 6, D-TBD-spot-runners). This section first described a pool on the fleet box (closed
+as #4742); it now describes ephemeral spot instances on AWS, one virtual machine per job. Built beside the hosted track,
+which depends on nothing here. The routing (§15.8) is inert until the operator sets `CI_POOL_EVENTS`, so the spot
+track's pull requests can merge before anything is applied. The code is `deploy/ci-runners/`: a Terraform root over the
+maintained `github-aws-runners/terraform-aws-github-runner` module, pinned to one version, a Packer image, and the
+pre-job hook. Its README holds the operator's steps.
+
+What it buys over the hosted track, by §15.10's model: no wait for the organisation's 60 hosted jobs (16 to 24 minutes
+on a busy hour), and most of each job's setup done in the image. What it costs: a cold pickup per job, about 1 to 1.5
+minutes, because nothing is kept warm.
 
 ### 15.1 The trust boundary, and what GitHub can and cannot enforce
 
@@ -489,119 +510,152 @@ groups*, *Secure use reference*, *Running scripts before or after a job*, *Self-
 - A pre-job script set in `ACTIONS_RUNNER_HOOK_JOB_STARTED` runs after a job is assigned and before it starts. With a
   non-zero exit, "the job will not run and will be marked as failed". It reads the default `GITHUB_*` variables and
   `GITHUB_EVENT_PATH`, which a workflow cannot override.
+- The `workflow_job` webhook, which starts a spot runner, does not carry the event that triggered the run, so the
+  runner module cannot tell a pull request's job from a merge group's before it starts an instance.
 
-So the guarantee comes from the pool. It is built so that **no runner is ever idle**. A runner is created for one job that
-a host-side controller has checked, the hook checks the same rule again inside the runner before any step runs, and the
-job runs in a throwaway container as a user that can reach nothing of the fleet. What may reach the pool:
+So the guarantee comes from the runner. **No runner is ever idle**: one is registered just in time for one queued job,
+the pre-job hook checks that job against the rule below before any step runs, and the instance is thrown away when the
+job ends. What may reach a spot runner:
 
-| May run on the pool | Ref | Workflow file |
+| May run on a spot runner | Ref | Workflow file |
 |---|---|---|
 | `merge_group` | `refs/heads/gh-readonly-queue/main/*` | `ci.yml` |
 | `push` | `refs/heads/main` | `ci.yml` |
 | `schedule`, `workflow_dispatch` | `refs/heads/main` | `ci.yml`, `ci-pool-canary.yml` |
 | `workflow_run` | `refs/heads/main` (the default branch) | `culprit.yml` (D-9582: decision 3 lists the other four events; the bisect is light, latency-critical and runs `main`'s own definition) |
 
-Never: `pull_request`, `pull_request_target`, any other event, any other ref, a fork's repository, or a merge group that
-holds a pull request from a fork. The last rule exists because queue code is code a maintainer enqueued. A fork's pull
-request lands by pushing its reviewed commits to a branch of this repository. Code in a merge group has already been
-reviewed and enqueued by someone with write access, and it is minutes from running on the fleet as a release anyway. The
-container (§15.5) is what bounds a mistake there.
+Never: `pull_request`, `pull_request_target`, any other event, any other ref, a workflow file of another repository or
+another ref, another repository, or a merge group whose pull request comes from a fork (D-9580). The hook reads that
+pull request once from the public API, with no token (each instance has its own address and makes one call), and an
+unreadable answer refuses. Code in a merge group has already been reviewed and enqueued by someone with write access,
+and it is minutes from running on the fleet as a release anyway. The isolation (§15.5) is what bounds a mistake there.
 
-A pull request whose workflow names the pool's label waits for a runner that never comes, and the run is cancelled at its
-timeout.
+A pull request whose workflow names the spot label gets an instance that refuses its job before the first step, and
+terminates. That costs a minute or two of spot time, under a cent (§15.11).
 
 ### 15.2 GitHub-side settings (operator-run)
 
-- An organisation runner group `ccrc-ci`, with repository access set to this repository only and **Allow public
+- An organisation runner group `ccrc-spot`, with repository access set to this repository only and **Allow public
   repositories** on, accepting GitHub's warning for the reasons in §15.1.
 - Fork pull-request approval stays at **Require approval for all external contributors** (measured as set).
-- A GitHub App, `ci-pool`, with exactly one organisation permission, **Self-hosted runners: Read and write**. It has
-  repository permissions **Actions: read**, **Pull requests: read** and **Metadata: read**, no webhook, and is installed on
-  this repository alone. It has its own REST budget, apart from the fleet's shared login.
+- A GitHub App with one organisation permission, **Self-hosted runners: Read and write**, and repository permissions
+  **Actions: read**, **Checks: read** and **Metadata: read** (the module's documented set for organisation runners). Its
+  webhook is the module's endpoint, signed with a secret, subscribed to **Workflow job** only. It is installed on this
+  repository alone, and it has its own REST budget, apart from the fleet's shared login. Organisation runners are chosen
+  over repository runners because a repository runner would need the App to hold **Administration: write** on the
+  repository.
 - Repository variable `CI_POOL_EVENTS`, a JSON list (§15.8), and `AUTO_REVERT` (§7.3).
 
-### 15.3 The controller
+### 15.3 How a job gets a runner
 
-`ccrc-ci-ctl.service` runs `.github/ci/runner/pool-ctl.mjs` as the user `ccrc-ci-ctl`, the only user that can read the
-App key. Every 10 seconds it lists the repository's queued workflow runs and their queued jobs that carry the pool's
-label. For each job it asks the pure decider `.github/ci/runner/pool-policy.mjs#mayRun` with the run's event, ref,
-workflow path, repository ids, and for `merge_group`, whether each pull request in the group is from this repository
-(one read). It also asks the free slot count and the box's CPU pressure. When the answer is yes, it mints one JIT config
-(labels `ccrc-ci`, runner group `ccrc-ci`, a name with the job id in it) and hands it to a free slot through a file only
-that slot's user can read. When the answer is no, it logs the refusal once and leaves the job queued.
+1. GitHub sends the App's `workflow_job` webhook to an API Gateway HTTP API. The webhook function checks its signature,
+   drops every repository but this one, and drops a job unless all its labels are the runners' labels
+   (`self-hosted`, `linux`, `arm64`, `ccrc-spot`). A queued job goes on a queue.
+2. The scale-up function, if fewer than the cap (20) are running, asks GitHub for a JIT configuration in the runner group,
+   stores it as a SecureString parameter tagged with the new instance's id, and starts one spot instance from the image
+   with EC2 Fleet (`price-capacity-optimized` over `c7g`, `c8g`, `m7g` and `m8g` `xlarge`, 4 vCPU like the hosted
+   standard runner, in every AZ of the VPC).
+3. The instance boots the image. The module's start script, running as root, reads its config and its one-job token,
+   deletes the token, and runs the runner once as the user `runner`. GitHub assigns it one job, the hook checks it, the
+   job runs, and the start script terminates the instance.
+4. Every 5 minutes the scale-down function removes a runner that never got a job (another runner took it).
 
-**Why an App key and not a registration token.** A JIT or ephemeral runner needs a new registration for every job, and a
-registration token expires in an hour. Persistent runners registered once with a token would do without a stored secret.
-But their credentials would sit in every job's container, and a job could steal them and impersonate the runner for
-later jobs, including `main`'s. The App key never enters a container. It sits in `/etc/ccrc-ci/` with mode 0400, and it
-can only manage self-hosted runners. The operator would place it (the plan's operator session, step O3). A registration-token fallback is
-described there too, with its risk named.
+**Why an App key and not a registration token.** A JIT runner needs a new registration for every job, and a
+registration token expires in an hour. Persistent runners registered once with a token would do without a stored
+secret, but their credentials would sit on a machine a job runs on, and a job could steal them and impersonate the
+runner for later jobs, including `main`'s. The App key never reaches an instance: it is an SSM parameter only the
+scale-up and scale-down functions can read, and it can only manage self-hosted runners (D-9579).
 
 ### 15.4 The pre-job hook
 
-The image sets `ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/ccrc-ci/job-started.sh`. The script runs `node
-/opt/ccrc-ci/pool-policy.mjs hook`, the same module the controller asks, baked into the image when it was built from
-`main`, never from the job's checkout. It reads `GITHUB_EVENT_NAME`, `GITHUB_REF`, `GITHUB_WORKFLOW_REF`,
-`GITHUB_REPOSITORY_ID` and the event payload, and exits 1 unless the rule in §15.1 holds. This covers the one race the
-controller cannot close: GitHub gives a new runner to any queued job whose labels match, so a pull request's job that
-names `ccrc-ci` can take a runner minted for a trusted job. The hook refuses it before any step runs, the container is
-destroyed, and the controller mints again for the trusted job, which is still queued.
+The image sets `ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/ccrc-ci/job-started.sh` in the runner's `.env`. The script runs
+`node /opt/ccrc-ci/job-policy.mjs hook`, baked into the image from a commit of `main`, never from the job's checkout,
+with the repository name it serves baked beside it. It reads `GITHUB_EVENT_NAME`, `GITHUB_REF`, `GITHUB_WORKFLOW_REF`
+and `GITHUB_REPOSITORY`, and for a merge group the pull request's head repository, and exits 1 unless the rule in §15.1
+holds. GitHub gives a new runner to any queued job whose labels match, so a pull request's job that names the label can
+take a runner started for a trusted job. The hook refuses it before any step runs, the instance terminates, and the
+trusted job takes the runner its own webhook started. The rule is written once, in `job-policy.mjs`, and checked once,
+here (`ci-runners-job-policy.test.ts`).
 
-Two checks of one rule is legitimately different here: they run on opposite sides of a security boundary (the host and
-the container) and at different times (before assignment and after it). Both call one module, so the rule is written
-once.
+### 15.5 Isolation in the account
 
-### 15.5 Isolation on the box
+The runners live in an AWS account that also runs other workloads, so nothing they are made of can reach those. All of
+it is pinned by `ci-runners-isolation.test.ts`.
 
-- **Users.** `ccrc-ci` runs the containers, and `ccrc-ci-ctl` mints the runners. Both are system users with no login
-  shell and no sudo, in no group of the fleet's user. The installer refuses to finish unless `sudo -u ccrc-ci test -r`
-  fails for the fleet user's home, `~/.ccrc`, `~/.cc-sessions`, `~/.cc-secrets`, `~/.cc-limits` and every account home
-  in the roster. It measures each, and the doctor script repeats the check daily.
-- **One rootless container per job.** Podman runs rootless under `ccrc-ci`, never Docker, because membership of the
-  Docker group is root on the host. Each job starts a fresh container from a local image (`--pull=never`) and removes it
-  at exit (`--rm`). It runs as a non-root user inside, with `--cap-drop=ALL`, `--security-opt=no-new-privileges` and a
-  read-only root filesystem. The work directory is a per-job directory under `/var/lib/ccrc-ci/jobs/`, deleted after
-  the job, and `/tmp` is a capped tmpfs. Nothing of the host is mounted, except a read-only npm download cache that only
-  a job on a `main` push may refill (the plan's later optimisation). The runner process lives inside the container, so
-  the job's own `container:` key cannot loosen this.
-- **The image** is `.github/ci/runner/Containerfile`: Ubuntu 24.04 pinned by digest (the hosted image's release, so tests
-  that depend on curl's exit codes or the locale behave the same), the apt packages `server-deps` installs, Node 22 and
-  the floor's 22.16.0 in the tool cache, the Actions runner at a pinned version and checksum, and the hook. The installer
-  builds it from a commit of `main`, and a weekly timer rebuilds it, because GitHub refuses runners that are too old.
-- **Network.** Containers use pasta with no route to the host's loopback. An nftables table that matches the `ccrc-ci`
-  uid drops traffic to the box's own addresses, the RFC 1918 ranges, the shared address space of RFC 6598 and the
-  link-local range of RFC 3927 (where cloud metadata services answer). GitHub, npm and the browser download stay reachable. The fleet agent's port, every
-  local service and every overlay-network peer are unreachable from a job.
-- **Why the container matters for this repository in particular.** Running these suites on the fleet box outside a
-  container would put one mistyped fixture `HOME` between a test and the live `~/.cc-sessions`, which `CLAUDE.md`'s SAFETY
-  section forbids touching. Inside the container, the live fleet does not exist.
+- **Their own VPC.** Three public subnets, an internet gateway, the default security group emptied, no peering, no
+  transit attachment, no lookup of an existing network. The read-only plan of 2026-12-11 creates every resource and
+  changes or destroys none; the only account-wide object is EC2 Spot's service-linked role, which the account did not
+  have.
+- **No NAT gateway.** Each runner has a public IPv4 address and a security group with **no ingress** and egress to TCP
+  443 and 80 only (DNS and time go to the VPC's resolver and time service, which security groups do not filter). A NAT
+  gateway would cost about 35 USD a month per AZ before traffic (0.048 USD an hour plus 0.048 USD a GB) and buy a
+  private address that the empty ingress list makes unnecessary. VPC endpoints for SSM and EC2 would cost about 8 USD a
+  month each per AZ, to carry the start script's few calls.
+- **No credential for a job.** IMDSv2 only, with a hop limit of 1, on the image and the launch template, so no
+  container reaches the metadata service. The image drops the job user's own traffic to it (an nftables rule on the
+  `runner` user), and that user has no sudo and no docker group, so no step can undo the rule or borrow the instance
+  role.
+- **A minimal instance role.** It may read its config parameters, read and delete its own one-job token, and terminate
+  its own instance. No `DescribeTags`, no CloudWatch, no SSM session.
+- **A permissions boundary on every role**, the module's functions and the runner's: a ceiling of EC2, SSM, SQS,
+  CloudWatch Logs, `iam:PassRole` and KMS through SSM and SQS, then explicit denies of any parameter outside the stack's
+  root, any instance not tagged with its environment, any launch outside its VPC, any role but the runner's, and any
+  queue or log group not named for it. The module's stock policies are written for an account of their own
+  (`ssm:PutParameter` and `ec2:CreateTags` on `*`); the boundary is what keeps a module upgrade from widening them.
+- **Every resource tagged `ci-runners`.**
 
-### 15.6 Resource caps, so CI never starves the sessions
+### 15.6 Capacity and the spend ceiling
 
-- **A slice of its own.** `ccrc-ci.slice` has `CPUWeight=20` against the default 100, so under contention the sessions
-  get about five times CI's share, while CI uses idle cores freely. It also has `CPUQuota` at half of the box's cores,
-  `MemoryHigh` and `MemoryMax` at 30 and 35% of RAM, `IOWeight=20`, a `TasksMax`, and `Nice=10` on its units.
-- **Per container:** `--cpus=2`, `--memory=8g` with swap off, and `--pids-limit=4096`.
-- **K slots.** K = min(12, ⌊0.5 × cores / 2⌋, ⌊0.35 × RAM in GB / 8⌋), from the box measured at install. For example, a
-  box with 64 cores and 288 GB gets 12 slots, and one with 32 cores and 128 GB gets 5.
-- **A pressure gate.** The controller mints nothing new while the box's CPU pressure (`/proc/pressure/cpu`, `some avg10`)
-  stays above 40 and at least half the slots are busy. It waits up to 5 minutes, then mints anyway, so the queue's
-  timeout is never the thing that gives way. The gate delays CI and never a session.
-- None of this touches a `claude-session@*` unit, tmux, `~/.cc-sessions` or `~/.cc-limits`.
+- **At most 20 instances at once** (`max_concurrent_instances`, validated at 40 or fewer). A scoped run's widest stage
+  is about 12 to 15 jobs, so no job waits for a slot. Nothing is kept warm: the stack costs almost nothing when idle.
+- **A budget of 300 USD a month.** It mails at 80% of actual spend and at 100% of forecast spend. At 100% of actual
+  spend, a budget action attaches a deny of `RunInstances` and `CreateFleet` to the scale-up function's role, so no new
+  instance starts until the operator reverses it. Billing data lags by hours, so the stop lands late by at most a few
+  hours of the capped burn (about 1.9 USD an hour).
+- **What the budget measures** (D-TBD-spot-budget-filter): spot usage of the runner types, by usage type. The account is
+  a member of an organisation and cannot activate a cost-allocation tag itself (measured: "Linked account doesn't have
+  access to cost allocation tags"), and filtering by service would count the account's other workloads (two NAT
+  gateways today). Spot instance-hours are about nine tenths of the stack's cost; the rest is below.
+
+**Cost** (prices measured 2026-12-11 for eu-west-1: spot from EC2's spot price history, everything else from the AWS
+Price List API; spot moves hourly):
+
+| Item | Price | Per month |
+|---|---|---|
+| NAT gateway | none (a NAT would be 0.048 USD an hour per AZ) | 0 |
+| VPC, subnets, internet gateway, security groups, launch template, IAM | free | 0 |
+| API Gateway HTTP API (about 3 webhook calls per job of the repository) | 1.11 USD a million requests | under 0.50 |
+| Lambda (arm64; the webhook per call, scale-down every 5 minutes, the token housekeeper daily) | 0.0000133 USD a GB-second | under 1 |
+| SQS, SSM standard parameters, KMS through the managed key | free tier or fractions of a cent | under 0.20 |
+| CloudWatch Logs, 14 days | 0.57 USD a GB ingested | under 1 |
+| The image's snapshot (about 8 GB used, two kept) | 0.05 USD a GB-month | about 0.80 |
+| The budget with one action (free if it is the account's first or second action-enabled budget) | 0.10 USD a day otherwise | 0 to 3.10 |
+| State bucket and lock table | | under 0.10 |
+| **Fixed, idle** | | **about 2 to 6** |
+
+| Per instance-hour (4 vCPU) | Price |
+|---|---|
+| Spot, by type and AZ: `c7g.xlarge` 0.072 to 0.076, `m7g.xlarge` 0.091 to 0.093, `m8g.xlarge` 0.097 to 0.100, `c8g.xlarge` 0.099 to 0.116 (on-demand: 0.155 to 0.200) | about 0.085, blended |
+| Public IPv4 address | 0.005 |
+| 40 GB gp3 root volume (0.088 USD a GB-month) | 0.005 |
+| **Total** | **about 0.095 USD an instance-hour, about 0.024 a vCPU-hour** |
+
+| Run | Instance-hours | Cost |
+|---|---|---|
+| (a) A scoped queue run: about 20 jobs, 60 to 100 runner-minutes of work (§9) plus about 1.5 minutes of boot and teardown each | about 1.5 to 2.2 | **about 0.14 to 0.21 USD** |
+| (b) The full suite: about 470 runner-minutes, 31 vCPU-hours, on 4-vCPU instances, plus about 36 boots | about 8.7 | **about 0.80 to 0.85 USD** |
+| A month of the queue at 0.9 merges an hour (about 650 merges, about 730 scoped runs with reruns) | about 1,100 to 1,600 | **about 100 to 155 USD** |
+| The same month with the post-merge verify on spot too (about one coalesced full run an hour) | about 4,000 to 6,000 more | about 400 to 600 USD more: past the ceiling |
 
 ### 15.7 Capacity: why the full suite after the merge stays on hosted runners
 
-From the baseline run: 12 server shards of 22 to 35 minutes, 5 browser shards of 15 to 19, 3 pwa shards of 6 to 8, a node
-floor of 10 and about 20 minutes of small jobs come to about 470 runner-minutes. On 4-vCPU hosted runners that is about
-31 vCPU-hours a run. At 0.9 merges an hour, a coalesced verify may start about every hour or so, which would need about
-20 to 30 cores held continuously, against the box's live sessions. A scoped queue run is about 20 jobs of 2 vCPU for a
-few minutes each, about 100 vCPU-minutes, or 2 to 3 cores on average. So the pool takes the latency-critical, light
-work, the queue and the culprit's bisect. The heavy work, which is not on the merge path, runs where capacity is free and
-elastic. Moving the queue off hosted runners also frees the organisation's 60 hosted job slots for the verify and for
-pull requests.
-
-This reads decision 3 narrowly, and the operator has since ruled that the post-merge suite stays hosted. The routing variable (§15.8)
-would put `push` on the pool with one edit if the box proved to have headroom.
+From the baseline run, a full run is about 470 runner-minutes, or about 31 vCPU-hours. On spot that is about 0.80 to
+0.85 USD a run. At 0.9 merges an hour, a coalesced verify may start about every hour, which comes to about 400 to 600
+USD a month on its own, past the 300 USD ceiling. Hosted runners cost nothing for a public repository, and the verify is
+not on the merge path. So the spot runners take the latency-critical, light work: the queue and the culprit's bisect.
+The heavy work stays hosted (D-9581, which still holds, now for cost rather than for a box's cores). Moving the queue off
+hosted runners also frees the organisation's 60 hosted job slots for the verify and for pull requests. The routing
+variable (§15.8) would put `push` on spot runners with one edit, if the ceiling is raised.
 
 ### 15.8 Routing, and the way back
 
@@ -610,83 +664,86 @@ a copy per job that `ci-pipeline.test.ts` holds identical, whichever the workflo
 has its own copy):
 
 ```yaml
-runs-on: ${{ github.event_name != 'pull_request' && contains(fromJSON(vars.CI_POOL_EVENTS || '[]'), github.event_name) && needs.select.outputs.weight != 'full' && 'ccrc-ci' || 'ubuntu-24.04' }}
+runs-on: ${{ github.event_name != 'pull_request' && contains(fromJSON(vars.CI_POOL_EVENTS || '[]'), github.event_name) && needs.select.outputs.weight != 'full' && 'ccrc-spot' || 'ubuntu-24.04' }}
 ```
 
-Jobs with no `select` need leave out the `weight` term. They are light, so they can run on the pool even in a full queue
-run. `CI_POOL_EVENTS` starts unset, which reads as `[]`: every job hosted, so the routing can merge before the box is
-installed. The operator's session sets it to `["merge_group","workflow_run"]` after the canary. Setting it to `[]` sends everything
-back to hosted runners within the next run, which is the way back when the box is down or busy. A job stuck waiting for
-the pool otherwise ejects its entry at the queue's 60-minute timeout. The doctor script on the box and the controller's
-journal show a pool with no free slot.
+Jobs with no `select` need leave out the `weight` term. They are light, so they can run on spot even in a full queue
+run. `CI_POOL_EVENTS` starts unset, which reads as `[]`: every job hosted, so the routing can merge before anything is
+applied. The operator's session sets it to `["merge_group","workflow_run"]` after the canary. Setting it to `[]` sends
+everything back to hosted runners within the next run, which is the way back when AWS has no spot capacity, the budget
+has stopped new instances, or anything else is wrong. A job stuck waiting for a spot runner otherwise ejects its entry at
+the queue's 60-minute timeout; the scale-up function's log names why it started no instance.
 
-The `pull_request` term is hygiene, not the boundary. A pull request's own copy of `ci.yml` could drop it, and §15.1's
-controller and hook are what refuse such a job.
+The `pull_request` term is hygiene, not the boundary. A pull request's own copy of `ci.yml` could drop it, and §15.4's
+hook is what refuses such a job.
+
+Two steps on a hosted runner assume sudo, which the job user does not have: `apt-bounded.sh` (only on a miss, and the
+image carries every package `server-deps` checks for) and the browser job's `playwright install-deps chromium`, which
+always runs. The routing pull request (plan P3) skips the latter when `CCRC_RUNNER_IMAGE` is set, because the image
+carries Chromium's libraries and Chromium itself (D-TBD-spot-no-sudo).
 
 ### 15.9 The secrets, and who touches them
 
 | Secret | Where | Who handles it |
 |---|---|---|
-| `ci-pool` App private key | `/etc/ccrc-ci/app.pem`, 0400, owner `ccrc-ci-ctl`, on the fleet box | the operator generates and places it; no session reads it |
+| The spot runners' App private key | SSM SecureString `/github-action-runners/ci-runners/app/github_app_key_base64` in the runners' account | the operator generates it and writes it straight into SSM from their own shell (README step 5); the scale-up and scale-down functions read it; it is in no Terraform variable or state, no instance, and no session |
+| The App's webhook secret | SSM SecureString beside it, and the App's webhook settings | the operator generates it and places both |
 | `auto-revert` App private key | environment secret `AUTO_REVERT_APP_KEY` in the `auto-revert` environment (branches: `main`) | the operator generates and stores it |
-| JIT configs | minted per job; a slot reads its config, deletes it, and passes it to the container's runner; one job, then it is void | nobody |
+| JIT configs | minted per instance into an SSM parameter tagged with its instance id; the start script reads it once and deletes it; void after one job | nobody |
 
-The fallback, a registration token for persistent runners, is a one-hour secret. If it is used, the operator runs that
-step, and the plan gives the exact command.
-
-### 15.10 Latency on the pool
+### 15.10 Latency on spot runners
 
 #### Per phase
 
-| Phase | Today (median model) | On the pool | On the pool, with its optimisations |
+| Phase | Today (median model) | On spot runners | On spot runners, with PR 8 |
 |---|---|---|---|
 | Queue builds the group, run starts | 1.0 | 0.5 | 0.5 |
-| Runner pickup | 2 (16 to 24 on a busy day) | 0.5 (controller poll and container start) | 0.5 |
-| `select` and `deps` | 11, these two plus `fast-plan` | 2.0 | 1.5, as one `plan` job |
-| `fast-plan` | (in the 11) | 1.5 | (in the 1.5) |
-| Slowest test shard, with setup | 21 | 3.7 (`linuxFast`'s 120 s target, plus 1 min checkout and cache restore, plus pickup) | 2.5 (a 90 s target, the host-local dependency cache, a reference clone) |
-| Summary jobs | 0.5 | 0.8 | 0.6 |
+| Runner pickup | 2 (16 to 24 on a busy day) | 1.2 per stage: the webhook and the scale-up function (a few seconds), the spot launch (about 15 s), the boot from the image and the runner's registration (about 45 to 60 s) | 1.2 per stage |
+| `select`, `deps` and `fast-plan` | 11 | 6: three jobs, two of them after another cold pickup, each with its setup in the image | 3, as one `plan` job |
+| Slowest test shard, with setup | 21 | 4.4 (`linuxFast`'s 120 s target, plus about 1 minute of checkout and cache restore, plus the pickup) | 4.0 (a 90 s target) |
+| Summary jobs | 0.5 | 1.5 (a cold pickup each) | 1.5 |
 | Merge | 0.5 | 0.3 | 0.3 |
-| **Total** | **36** | **≈ 9.3** | **≈ 5.9** |
+| **Total** | **36** | **≈ 14** | **≈ 10.5** |
 
-A group that reaches the browser tests adds about 2 minutes (3 shards of related browser tests).
+A group that reaches the browser tests adds about 2 minutes (3 shards of related browser tests, Chromium in the image).
+The pickup figures are estimates until P2 measures them (D-TBD-spot-pickup). Keeping one runner warm would remove about
+one pickup a stage; the operator ruled warm runners out (§14, ruling 6).
 
-#### The arithmetic on the pool
+#### The arithmetic on spot runners
 
-- **Median, last enqueue to merge:** 36 → 9.3 is −74%. With the pool's optimisations, 36 → 5.9 is −84%.
-- **Mean, first enqueue to merge, estimated.** Today there are E = 31/60 = 0.52 ejections a merge. Each costs about 30
-  minutes until the failing shard reports, plus about 30 to enqueue again. That figure is the one that fits the p90: two
-  ejections give 2 × 60 + 36 = 156. So the mean is about 36 + 0.52 × 60 ≈ 67 minutes. After: assume 80% of removals were
-  flakes, which matches the one measured day, and that the retry and the quarantine remove nine in ten of them. A real
-  break that only the full suite catches is now found after the merge, not in the queue. That leaves E′ ≈ 0.12 (0.04
-  residual flakes, 0.08 real breaks the scoped run catches), each costing about 6 + 30. The mean is then about 5.9 + 0.12
-  × 36 ≈ 10.2 minutes: **−85%**. Without them, 9.3 + 0.12 × 39 ≈ 14: −79%.
-- **p90, first enqueue to merge:** 156 → about 10 to 15 (the slowest clean runs: a browser-reaching group under pool
-  contention). That is **−90 to −94%**. If more than 10% of entries are still ejected, p90 lands on one ejection, about 40.
-  So the retry and the quarantine are what carry this number.
-- **Throughput:** a group cycle falls from 36 to about 6 to 9 minutes, so the queue can merge about 5 times as many
-  groups an hour. The queue is not the bottleneck today, so this is headroom, not speed.
+- **Median, last enqueue to merge:** 36 → about 14 is −61%. With PR 8, 36 → about 10.5 is −71%.
+- **Mean, first enqueue to merge, estimated.** Today there are E = 31/60 = 0.52 ejections a merge, and the mean is about
+  36 + 0.52 × 60 ≈ 67 minutes (§10.2). After, E′ ≈ 0.12, each costing about one cycle plus 30. The mean is then about
+  14 + 0.12 × 44 ≈ 19 minutes, **−72%**, and with PR 8 about 10.5 + 0.12 × 40.5 ≈ 15, **−77%**.
+- **p90, first enqueue to merge:** 156 → about 16 to 20 (the slowest clean runs: a browser-reaching group, or a spot
+  launch that retried in another AZ). That is **−87 to −90%**. If more than 10% of entries are still ejected, p90 lands
+  on one ejection, about 45. So the retry and the quarantine carry this number.
+- **Throughput:** a group cycle falls from 36 to about 10 to 14 minutes. The queue is not the bottleneck today, so this
+  is headroom, not speed.
 
-So "about 90%" holds for the tail and close to it for the mean. The median gets about 75 to 84%. A further lever exists,
-a 60-second shard target with more slots, which gives about 4.5 minutes (−88%) for more parallel CPU on the box. It is a
-tunable (`linuxQueue.targetMs`), not part of this design.
-
-### 15.11 Risks of the pool
+### 15.11 Risks of the spot runners
 
 | Risk | How likely, how bad | Mitigation |
 |---|---|---|
-| The pool is compromised | Code that reaches it was enqueued by a maintainer. A pull request's job is refused twice, and a fork's group is never minted | Rootless container, non-root user, no capabilities, no host mounts, no secrets in any job, egress blocked to the box and private ranges, one job per runner, a weekly image rebuild. The App key can only manage runners. Escaping the container lands as `ccrc-ci`, which the installer measures cannot read the fleet's files |
-| A pull request starves the pool by naming its label (a collaborator only; forks need approval) | Each refused job costs one container start | The controller logs refusals; past 20 an hour it stops minting for jobs it has not checked, and `CI_POOL_EVENTS: []` is the way back |
-| CI starves the live sessions | A scoped run is about 2 to 3 cores on average, with peaks of about 24 vCPU for a few minutes | `CPUWeight=20`, `CPUQuota` at half the cores, `MemoryMax`, `Nice=10`, the pressure gate, K from the measured box, and the heavy suite on hosted runners |
-| The box is down or busy, and the queue stalls | Queue entries wait until they are ejected at 60 minutes | `CI_POOL_EVENTS: []` sends work to hosted runners; the doctor check; the controller's journal |
-| Test drift in the container image | A test that depends on the image goes red only on the pool | Ubuntu 24.04 by digest, matching the hosted image; the canary runs the full suite once in the container before the switch (plan task P3.2) |
+| A job reaches the account | Code that reaches a spot runner was enqueued by a maintainer, and a pull request's job is refused by the hook before any step | Its own VPC, no ingress, IMDSv2 with hop limit 1, the job user blocked from the metadata service with no sudo, a minimal instance role, a boundary on every role, one job per instance |
+| A pull request burns money by naming the label (a collaborator only; forks need approval) | Each costs one boot, about 1 to 2 minutes of spot, under a cent | The hook refuses it; the cap of 20 bounds the burn at about 1.9 USD an hour; the budget alarms at 80% and stops at 100%; `CI_POOL_EVENTS: []` |
+| A spot interruption kills a job | The job fails and its queue entry is ejected; interruptions are rarer the more types and AZs a request may draw from | Four types in every AZ with `price-capacity-optimized`; jobs of a few minutes; P5 measures the interruption rate; on-demand failover is deliberately off, for cost |
+| arm64 differs from the hosted x64 image | A test or a tool goes red only on spot. Known now: `shellcheck-install.sh` downloads an x86_64 build (D-TBD-spot-arm64) | The canary runs the full suite once on spot before the switch (plan P2.7); the shellcheck pin gains an aarch64 build and digest in P3 |
+| The job user has no sudo | A step that runs `sudo` fails | The image carries what those steps install; P3 skips the browser job's `install-deps` on the image (D-TBD-spot-no-sudo) |
+| The image goes stale | GitHub stops sending jobs to a runner 30 days behind its latest release (the runner's self-update is off) | Rebuild the image at least monthly (README step 6); P4 adds a scheduled reminder |
+| The budget stop lands late | Billing data lags by hours | The cap bounds the burn between the line and the stop |
+| The module changes under us | An upgrade changes the functions, the IAM and the start script at once | One exact version, the Lambda bundles by pinned digest, the boundary caps any widening, and an upgrade is a reviewed edit with a fresh image |
+| No spot capacity | Jobs wait until the queue's timeout | Four types in three AZs; the scale-up function's log; `CI_POOL_EVENTS: []` |
 
-### 15.12 Alternatives rejected for the pool
+### 15.12 Alternatives rejected for the spot runners
 
-- **Persistent self-hosted runners with a registration token as the primary design.** The runner's long-lived
-  credentials would be inside every job (§15.3).
-- **Docker instead of rootless Podman.** The Docker group is root-equivalent on the host.
-- **Running the queue on the pool through a `workflow_run` relay that posts statuses**, to keep the workflow definition
-  on `main`. That is more machinery for the same boundary, which the controller and the hook already enforce.
-- **A per-run label (`run-<id>`) to bind a runner to its job.** The run ids are public and guessable while a run is
-  live, so it adds nothing the hook does not already give.
+- **The fleet-box pool** (this section as first ruled, closed as #4742): superseded by the operator on 2026-12-11. CI on
+  the box competes with the live sessions for its cores and needs rootless Podman, nftables and a controller on a box
+  the fleet depends on.
+- **Warm runners** (the module's pool): ruled out by the operator; the stack scales to zero.
+- **A NAT gateway and private subnets**, or **VPC endpoints**: cost without isolation the empty ingress list does not
+  already give (§15.5).
+- **x86_64 spot**: the operator chose Graviton, which is cheaper per vCPU-hour for the same work.
+- **Repository-level runners**: the App would need Administration write on the repository.
+- **A job user with sudo, as on hosted runners**: a step could then lift the metadata block and use the instance role.
+- **Persistent runners with a registration token**: the runner's long-lived credentials would sit where jobs run (§15.3).

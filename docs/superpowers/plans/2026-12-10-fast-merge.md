@@ -1,13 +1,14 @@
 # Fast merge: implementation plan
 
-**Plan** · 2026-12-10 · Spec: `docs/superpowers/specs/2026-12-10-fast-merge-design.md` · Status: ruled 2026-12-10 (both tracks built now, auto-revert approved)
+**Plan** · 2026-12-10 · Spec: `docs/superpowers/specs/2026-12-10-fast-merge-design.md` · Status: ruled 2026-12-10 (both tracks built now, auto-revert approved); track B revised 2026-12-11 to spot runners on AWS
 
-**Goal.** Cut last-enqueue-to-merge from a median of 36 minutes to about 6 to 9, and the tail by about 90% (spec §10), in
+**Goal.** Cut last-enqueue-to-merge from a median of 36 minutes to about 10 to 14, and the tail by about 90% (spec §10), in
 two parallel tracks. **Track A, hosted**, pays off first and on its own: the queue runs a scoped check; the full suite runs
 after the merge, with automatic culprit-finding and a revert; only verified heads are released; flakes are retried once
-or quarantined. That alone gives a median of about 18 to 22 minutes. **Track B, the pool**, builds warm self-hosted
-runners on the fleet box. They take the queue and the bisect behind one variable, `CI_POOL_EVENTS`, which stays `[]`
-until the operator's one session switches it on. The spec has the design, the arithmetic and the risks. This plan has
+or quarantined. That alone gives a median of about 18 to 22 minutes. **Track B, spot runners**, builds ephemeral
+Graviton spot runners on AWS, one instance per job, nothing kept warm (revised 2026-12-11; it replaces the fleet-box
+pool). They take the queue and the bisect behind one variable, `CI_POOL_EVENTS`, which stays `[]` until the operator's
+one session switches it on. The spec has the design, the arithmetic and the risks. This plan has
 the order, the tests and the operator's steps.
 
 **Conventions for every pull request below.**
@@ -20,11 +21,12 @@ the order, the tests and the operator's steps.
   calls the CLI. Every existing pin a task changes (`ci-pipeline`, `ci-merge-queue`, `oss-metadata`, `build-release`,
   `release-job-boundary`, `ci-runner-pin`, `ci-main-artifact`, `ci-reach`, `ci-select-cli`) is edited in the same commit
   as the behaviour, never loosened silently. The commit message names the ruling or deviation.
-- Nothing here names a host, an address, a login or a private repository. Box-specific values are read on the box at
-  install time.
+- Nothing here names a host, an address, a login, an account or a private repository. The spot runners' account-specific
+  values live in the operator's private variable and backend files, outside the tree.
 - **Never** run a destructive `ccd` verb, touch `claude-session@*`, tmux, `~/.cc-sessions` or `~/.cc-limits`, or read a
-  secret file. The only acts on the fleet box are in the operator session (P2), operator-run, or by the orchestrator
-  with the operator's go-ahead for that act.
+  secret file. Nothing in the cloud account is created, changed or destroyed except in the operator session (P2),
+  operator-run; a session may run `terraform plan` and `packer validate` read-only, never `apply`, `build` or
+  `destroy`.
 - **The two tracks touch one file together**, `ci.yml`. Whichever of PR 8 (one `plan` job) and P3 (routing) lands
   second puts the routing expression on the `plan` job too. Rebase; do not wait for the other track.
 
@@ -43,19 +45,19 @@ the order, the tests and the operator's steps.
 | 6 | Release only verified heads | `release-main.yml` on `workflow_run`, its gate | no (accepted 2026-12-10) | 3 |
 | 7 | The scoped queue | `decideMode`, `askFast`, `queueScope`, the inherited-failure check, `CCRC_QUEUE_SCOPE`, and the docs (the operator's reversal) | no; lands only past 7.1's replay gate | 3, 4, 5, 6 |
 | 8 | Hosted optimisations | one `plan` job in the queue; `linuxQueue` (90 s) | no | 7 |
-| 9 | Re-measure the hosted track | the 60-merge window; runner wait by stage and hour, before the pool is switched on | no | 8 |
+| 9 | Re-measure the hosted track | the 60-merge window; runner wait by stage and hour, before the spot runners are switched on | no | 8 |
 
-**Track B, the pool**, built at the same time. It needs nothing from track A to merge, because its routing is inert at
+**Track B, spot runners on AWS**, built at the same time. It needs nothing from track A to merge, because its routing is inert at
 `[]`. Its switch (P2's last step) pays off once PR 7 has landed: before that, a full queue run stays hosted (P3.1's
 `weight` term).
 
 | # | Pull request | What it changes | Operator | Depends on |
 |---|---|---|---|---|
-| P1 | The pool's code | `.github/ci/runner/` (policy, controller, hook, slot, units, image, nftables, installer, doctor), `ci-pool-canary.yml` | no (code only) | none |
+| P1 | The spot runners' code | `deploy/ci-runners/` (Terraform root over the pinned module, budget, Packer image, pre-job hook), `ci-pool-canary.yml` | no (code only; the plan is read-only) | none |
 | P3 | Routing behind `CI_POOL_EVENTS` (default `[]`) | the `runs-on` expression on the queue's jobs and the bisect; `select`'s `weight` output | no (inert until set) | P1 (the canary workflow), and PR 4 for the bisect |
-| P2 | **The operator session**: install and switch on | O1 to O4, the canary, the negative test, one full run in containers, O6 | **yes**: one session, presented once P1 and P3 have merged | P1, P3 |
-| P4 | Pool-only optimisations | the host-local dependency cache, a reference clone | no | P2 |
-| P5 | Re-measure with the pool | the 60-merge window again, against task 9 | no | P4, 9 |
+| P2 | **The operator session**: apply and switch on | the README's steps, the canary, the negative test, one full run on spot, O6 | **yes**: one session, presented once P1 and P3 have merged | P1, P3 |
+| P4 | Spot-only optimisations | an image-rebuild reminder, volume initialisation, one plan job | no | P2 |
+| P5 | Re-measure with spot runners | the 60-merge window again, against task 9 | no | P4, 9 |
 
 P2 is numbered for its place in the design and runs after P3, because it ends by setting the variable P3 reads.
 
@@ -319,133 +321,130 @@ Files: `.github/workflows/release-main.yml`, `.github/workflows/ci.yml` (the com
   estimate missed by more than 30% as a deviation with its cause.
 
 - [ ] **The hosted remainder.** Write, in one paragraph: the median and busy-hour minutes a queue run spent waiting for
-  runners, and the minutes the plan stage spent on hosted setup. These are what P5 compares the pool against (spec
+  runners, and the minutes the plan stage spent on hosted setup. These are what P5 compares the spot runners against (spec
   §15.10).
 
-## Track B: the CI pool
+## Track B: spot runners on AWS
 
-The design is spec §15. Its deviations: D-9579, D-9580, D-9582, and
-D-9581.
+The design is spec §15, as revised on 2026-12-11 (spec §14, ruling 6, D-TBD-spot-runners): ephemeral Graviton spot
+instances, one per job, in an AWS account that also runs other workloads, built with the maintained
+`github-aws-runners/terraform-aws-github-runner` module. It replaces the fleet-box pool (#4742, closed). Its deviations:
+D-9579, D-9580, D-9582 and D-9581 (still standing), and D-TBD-spot-runners, D-TBD-spot-budget-filter,
+D-TBD-spot-no-sudo, D-TBD-spot-arm64 and D-TBD-spot-pickup.
 
-### P1: the pool's code (no routing)
+### P1: the spot runners' code (no routing)
 
-Files, all new: `.github/ci/runner/Containerfile`, `.github/ci/runner/pool-policy.mjs`, `.github/ci/runner/pool-ctl.mjs`,
-`.github/ci/runner/job-started.sh`, `.github/ci/runner/slot.sh`, `.github/ci/runner/systemd/` (`ccrc-ci.slice`,
-`ccrc-ci-ctl.service`, `ccrc-ci-slot@.service`, `ccrc-ci-image.service` and `.timer`, `ccrc-ci-doctor.service` and
-`.timer`), `.github/ci/runner/nftables.conf`, `.github/ci/runner/install.sh`, `.github/ci/runner/preflight.mjs`,
-`.github/ci/runner/doctor.sh`, `.github/workflows/ci-pool-canary.yml`. Tests: `server/test/ci-pool-policy.test.ts`,
-`ci-pool-hook.test.ts`, `ci-pool-units.test.ts`, `ci-pool-preflight.test.ts`, `ci-pool-canary.test.ts`.
+Files, all new: `deploy/ci-runners/` (the Terraform root: `main.tf`, `variables.tf`, `network.tf`, `iam.tf`,
+`runners.tf`, `spot.tf`, `budget.tf`, `outputs.tf`, `versions.tf`, `backend.tf`, `.terraform.lock.hcl`,
+`terraform.tfvars.example`, `fetch-lambdas.sh`, `README.md`; the image: `ami/runner.pkr.hcl`, `ami/provision.sh`; the
+hook: `ami/job-policy.mjs`, `ami/job-started.sh`). Tests: `server/test/ci-runners-isolation.test.ts`,
+`server/test/ci-runners-job-policy.test.ts`. The account-specific values (region, repository, alert addresses, the
+state bucket and lock table) live in the operator's private directory, never in the tree.
 
-- [ ] **P1.1 `pool-policy.mjs`.** Pure `mayRun({ event, ref, workflowRef, repoId, expectedRepoId, groupPrsFromThisRepo })`
-  returns `{ ok, why }` and encodes spec §15.1's table. The CLI has two arms: `ctl`, which the controller calls with the
-  API's fields, and `hook`, which reads `GITHUB_*` and `GITHUB_EVENT_PATH`. Red-first, one case each: `pull_request`,
-  `pull_request_target`, `push` to another branch, `workflow_dispatch` on a feature ref, a workflow file not on the list,
-  another repository id, a merge group with a fork's pull request, and `workflow_run` of a file other than `culprit.yml`.
-  Every one is refused, and each case goes red when its clause is deleted.
-- [ ] **P1.2 `job-started.sh`.** Six lines: `exec node /opt/ccrc-ci/pool-policy.mjs hook`. Its absolute paths are baked
-  into the image. `ci-pool-hook.test.ts` runs it with fixture environments and event payloads: exit 0 for each allowed
-  row, exit 1 for each refused row, and exit 1 when `GITHUB_EVENT_NAME` is unset.
-- [ ] **P1.3 `pool-ctl.mjs`.** A loop every 10 seconds. It signs the App JWT, gets an installation token, lists the queued
-  runs and their queued jobs labelled `ccrc-ci`, and calls `mayRun`, the free-slot count and the pressure gate (pure:
-  `mayMint({ free, busy, k, psiSomeAvg10, waitedS })`). Then it calls `generate-jitconfig` and writes
-  `/run/ccrc-ci/slot-<n>/jit` with mode 0640, group `ccrc-ci`. It logs every refusal once a job. Past 20 refusals an hour
-  it stops minting for any job it has not checked, which it already does not do. The CLI stays thin, and the pure parts
-  are unit-tested with recorded API fixtures that are anonymised: ids only, no names.
-- [ ] **P1.4 `slot.sh` and the units.** `ccrc-ci-slot@.service` (`User=ccrc-ci`, `Slice=ccrc-ci.slice`,
-  `Restart=always`, `Nice=10`) waits for its `jit` file. It reads the file into memory, deletes it, and runs `podman run
-  --rm --pull=never --user runner --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp:size=4g
-  --cpus=2 --memory=8g --memory-swap=8g --pids-limit=4096 --network=pasta:--no-map-gw -v
-  /var/lib/ccrc-ci/jobs/<id>:/work:rw ccrc-ci-runner:current /opt/actions-runner/run.sh --jitconfig "$JIT"`. Afterwards it
-  removes the job directory. `ccrc-ci.slice` sets `CPUWeight=20`, `CPUQuota=<50% of cores>`, `MemoryHigh=<30%>`,
-  `MemoryMax=<35%>`, `IOWeight=20` and `TasksMax=16384`; `install.sh` writes the measured values. `ci-pool-units.test.ts`
-  pins that every unit names `User=ccrc-ci` or `User=ccrc-ci-ctl` and `Slice=ccrc-ci.slice`, that no unit or script names
-  `claude-session`, `tmux`, `.cc-sessions`, `.cc-limits`, `.cc-secrets` or `/home/`, that the slice carries all six
-  limits, and that the `podman run` line carries every isolation flag above. Red-first: remove `--cap-drop=ALL` and the
-  pin reds.
-- [ ] **P1.5 The Containerfile.** `FROM ubuntu:24.04@sha256:<digest>`. It holds the apt list that `server-deps` installs,
-  read from that action's one list at build time and not copied by hand. It holds Node 22 and 22.16.0 in
-  `/opt/hostedtoolcache`, the Actions runner at a pinned version with its sha256 checked, the user `runner` (uid 1000),
-  `/opt/ccrc-ci/` (`pool-policy.mjs`, `job-started.sh`) and `ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/ccrc-ci/job-started.sh`.
-  `ci-pool-canary.test.ts` pins the digest form, the checksum step and the hook's `ENV`.
-- [ ] **P1.6 `nftables.conf`.** A table `ccrc_ci` with an output chain that matches `meta skuid "ccrc-ci"` and drops
-  traffic to the RFC 1918 ranges, the RFC 6598 shared address space, the RFC 3927 link-local range, the loopback range except DNS, and `@box_addrs`, a set
-  `install.sh` fills from the box's own addresses at install time. The pin checks each range is present.
-- [ ] **P1.7 `preflight.mjs` and `install.sh`.** `preflight.mjs` holds a pure `refusals({ readable, users, cgroup,
-  podman, subuid })` with inputs the installer measured. `install.sh --check` measures and prints, and changes nothing.
-  `install.sh --slots K` creates the users (`useradd --system --shell /usr/sbin/nologin`) and their subuid ranges, the
-  directories, `/etc/ccrc-ci/` (0750, root:ccrc-ci-ctl), the units, the nftables table and the image. It enables the
-  slice, the controller and K slots, and refuses at the first refusal. It reads the fleet's paths on the box at run time
-  (the invoking operator's `$HOME`, `~/.ccrc`, `~/.cc-sessions`, `~/.cc-secrets`, `~/.cc-limits`, and every account home
-  that `ccrc account roster` prints) and checks each with `sudo -u ccrc-ci test -r`. Red-first in
-  `ci-pool-preflight.test.ts`: a readable path refuses, cgroup v1 refuses, and no subuid range refuses.
-- [ ] **P1.8 `doctor.sh`** (daily, and on demand). It repeats the readability checks, reports the free and busy slots,
-  the image's age, the controller's last mint and the refusals in the last day, and exits non-zero on a readable fleet
-  path. It prints to the journal only.
-- [ ] **P1.9 `ci-pool-canary.yml`.** `workflow_dispatch` only, on `runs-on: ccrc-ci`. Its steps assert the isolation
-  from inside: `id -u` is not 0; `/home` holds no fleet user; `/proc/1` is the container's init; a TCP connect to each
-  private range's gateway and to the host's own address fails within 3 seconds; `github.com:443` connects;
-  `capsh --print` shows no capabilities; a write outside `/work` and `/tmp` fails. It then runs `node-floor.test.ts` as a
-  smoke test. The pin checks it has no other trigger.
+- [x] **P1.1 `job-policy.mjs`.** Pure `mayRun({ event, ref, workflowRef, repository, expectedRepository, groupFromFork })`
+  returns `{ ok, why }` and encodes spec §15.1's table; `decideHook` gathers the inputs, reading a merge group's pull
+  request once through an injected reader and failing closed. The CLI has one arm, `hook`. Red-first, one case each:
+  `pull_request`, `pull_request_target`, a push to another branch, a dispatch on a feature ref, a workflow file not on the
+  list, a workflow ref of another ref or repository, another repository, no baked repository, a merge group with a
+  fork's pull request or an unmeasured one, a merge group of another base, and `workflow_run` of a file other than
+  `culprit.yml`. Each goes red when its clause is deleted (measured).
+- [x] **P1.2 `job-started.sh`.** Unsets the test override and `exec`s the baked Node on the baked policy. The hook CLI is
+  run with fixture environments: exit 0 for a push to `main`, 1 for a pull request, 1 with `GITHUB_EVENT_NAME` unset, 1
+  with no baked repository, 2 for an unknown arm.
+- [x] **P1.3 The Terraform root.** The module at one exact version, ephemeral with JIT config, arm64 spot over four
+  Graviton types, `price-capacity-optimized`, a cap of 20 (validated at 40 or fewer), no warm runners, organisation
+  runners in a group limited to the repository, the App from operator-created SSM parameters only, IMDSv2 with hop limit
+  1, a security group with no ingress and egress to 443 and 80, its own VPC with no NAT, a permissions boundary on every
+  role, the runner's own minimal role, the Spot service-linked role, every resource tagged `ci-runners`.
+  `ci-runners-isolation.test.ts` pins each; red-first, and each mutation row (hop limit 2, on-demand, not ephemeral, an
+  open port, a budget action at 150%, an alarm at 95%, a boundary statement turned to Allow, the image's hop limit, the
+  job user's metadata rule removed, the tag renamed, the cap's bound removed) was measured red.
+- [x] **P1.4 The budget.** 300 USD a month, mails at 80% actual and 100% forecast, and an action that attaches a deny of
+  `RunInstances` and `CreateFleet` to the scale-up role at 100% actual. It measures spot usage by usage type, because
+  the account cannot activate a cost-allocation tag (D-TBD-spot-budget-filter).
+- [x] **P1.5 The image.** Ubuntu 24.04 arm64 from Canonical, the Packer plugin pinned, the runner and both Node versions
+  by pinned sha256, tmux, jq, strace, python3, git and build tools, Chromium and its libraries in `/opt/ms-playwright`,
+  a warm npm cache from the four lockfiles, the hook, an nftables rule that drops the job user's traffic to the metadata
+  service, no sudo and no docker for that user, IMDSv2 required on the image, an encrypted root volume. The module's own
+  start script, from the module directory `terraform init` downloaded, so it is the pinned version's.
+- [x] **P1.6 The read-only plan and `packer validate`** (2026-12-11, against the account, local backend): the network,
+  boundary and budget first (19 to add), then the whole stack previewed against Canonical's public image (71 to add),
+  0 to change and 0 to destroy in both. `packer validate` passes.
+- [ ] **P1.7 `ci-pool-canary.yml`.** `workflow_dispatch` only, on `runs-on: ccrc-spot`. Its steps assert the isolation
+  from inside: `id -u` is not 0; `sudo -n true` fails; a request to the metadata service fails within 3 seconds; a TCP
+  connect to a port other than 80 and 443 fails; `github.com:443` connects; `/opt/ccrc-ci/job-policy.mjs` is not
+  writable. It then runs `node-floor.test.ts` as a smoke test. The pin checks it has no other trigger. (A pull request of
+  its own, beside P3.)
 
-### P3: route the queue and the bisect to the pool, behind `CI_POOL_EVENTS` (default `[]`)
+### P3: route the queue and the bisect to spot runners, behind `CI_POOL_EVENTS` (default `[]`)
 
 Files: `.github/workflows/ci.yml`, `.github/workflows/culprit.yml`, `.github/ci/select.mjs` (the `weight` output),
+`.github/ci/shellcheck-install.sh` and `server/test/shellcheck-baseline.json` (an aarch64 build and digest),
 `server/test/ci-runner-pin.test.ts`, `server/test/ci-pool-routing.test.ts` (new).
 
-- [ ] **P3.1 The expression.** Spec §15.8's `runs-on` goes on every job that runs under `merge_group`: `select`, `deps`,
-  `fast-plan`, `server-shard`, `server-typecheck`, `server`, `test`, `pwa-shard`, `pwa-static`, `pwa`, `build-pwa`,
-  `browser-pwa` and `node-floor`. It also goes on `culprit.yml`'s `bisect`. Jobs without a `select` need leave out the
-  `weight` term. `select` answers `weight=full` only for a merge-queue group that runs the full suite (infrastructure),
-  so such a group stays hosted; a dispatch the operator routes to the pool (P2's full run) runs there whole. With
-  `CI_POOL_EVENTS` unset, the expression gives `ubuntu-24.04` for every job: red-first, a test evaluates the expression
-  with no variable and expects `ubuntu-24.04` for every event. `ledger-guard`, `storybook-a11y`, `macos`, `macos-probe`, `trace-shard`, `map-build`, `times-build`,
-  `full-suite`, the perf legs and every job of the release workflows keep `ubuntu-24.04`.
-  `ci-pool-routing.test.ts` checks that every `runs-on:` under `.github/workflows/` is exactly `ubuntu-24.04`, a macOS
-  label, or the one expression (or its weight-less form), and that the expression excludes `pull_request` and reads
-  `vars.CI_POOL_EVENTS`. It also checks that no job that can run on `pull_request` alone (`ledger-guard`) uses it, and
-  that no release workflow uses it. `ci-runner-pin.test.ts`'s count of `ubuntu-24.04` pins counts the expression's
-  fallback too. Red-first: a job with a bare `runs-on: ccrc-ci` reds.
-- [ ] **P3.2 The docs, in the same pull request.** In `CLAUDE.md`, add one sentence to "What CI runs": a merge-queue
-  run's jobs and the culprit's bisect run on the CI pool on the fleet box when `vars.CI_POOL_EVENTS` names their event
-  (`[]`, the default, keeps everything hosted), and a pull request never reaches it (spec §15.1). In the SAFETY section,
-  add: the `ccrc-ci*` users, units and slice on the fleet box are the CI pool's, installed and stopped by the operator
-  (`install.sh`, `systemctl disable --now …`), never by a session, and no session reads `/etc/ccrc-ci/`. Add the same
-  facts to the manual's two-box topology paragraph in neutral terms.
+- [ ] **P3.1 The expression.** Spec §15.8's `runs-on` (label `ccrc-spot`) goes on every job that runs under
+  `merge_group`: `select`, `deps`, `fast-plan`, `server-shard`, `server-typecheck`, `server`, `test`, `pwa-shard`,
+  `pwa-static`, `pwa`, `build-pwa`, `browser-pwa` and `node-floor`. It also goes on `culprit.yml`'s `bisect`. Jobs
+  without a `select` need leave out the `weight` term. `select` answers `weight=full` only for a merge-queue group that
+  runs the full suite (infrastructure), so such a group stays hosted; a dispatch the operator routes to spot (P2's full
+  run) runs there whole. With `CI_POOL_EVENTS` unset, the expression gives `ubuntu-24.04` for every job: red-first, a
+  test evaluates the expression with no variable and expects `ubuntu-24.04` for every event. `ledger-guard`,
+  `storybook-a11y`, `macos`, `macos-probe`, `trace-shard`, `map-build`, `times-build`, `full-suite`, the perf legs and
+  every job of the release workflows keep `ubuntu-24.04`. `ci-pool-routing.test.ts` checks that every `runs-on:` under
+  `.github/workflows/` is exactly `ubuntu-24.04`, a macOS label, or the one expression (or its weight-less form), and
+  that the expression excludes `pull_request` and reads `vars.CI_POOL_EVENTS`. It also checks that no job that can run
+  on `pull_request` alone (`ledger-guard`) uses it, and that no release workflow uses it. `ci-runner-pin.test.ts`'s
+  count of `ubuntu-24.04` pins counts the expression's fallback too. Red-first: a job with a bare `runs-on: ccrc-spot`
+  reds.
+- [ ] **P3.2 No sudo on the image** (D-TBD-spot-no-sudo). The browser job's `playwright install-deps chromium` step
+  skips when `CCRC_RUNNER_IMAGE` is set (the image's `.env` sets it; Chromium and its libraries are in the image).
+  `server-deps` needs no change: it runs apt only for a missing binary, and the image has them all. Red-first: a pin that
+  the step carries the condition.
+- [ ] **P3.3 arm64** (D-TBD-spot-arm64). `shellcheck-install.sh` picks `linux.aarch64` on `RUNNER_ARCH=ARM64`, with its
+  own pinned digest in `shellcheck-baseline.json`. Any other test that is red only on arm64 in P2.7's run gets its own
+  pull request.
+- [ ] **P3.4 The docs, in the same pull request.** In `CLAUDE.md`, add one sentence to "What CI runs": a merge-queue
+  run's jobs and the culprit's bisect run on ephemeral spot runners on AWS when `vars.CI_POOL_EVENTS` names their event
+  (`[]`, the default, keeps everything hosted), and a pull request's job is refused there before its first step (spec
+  §15.1). In the SAFETY section, add: `deploy/ci-runners/` is applied, rebuilt and destroyed by the operator only, from
+  their own shell, never by a session, and no session reads the runners' SSM parameters.
 
-### P2: the operator session (install, check, switch on)
+### P2: the operator session (apply, check, switch on)
 
-Presented to the operator once P1 and P3 have merged, as one session with the exact commands under "The operator
-session" below. Before it, the orchestrator opens the negative-test pull request: a draft from a throwaway branch whose
-only change is a workflow job with `runs-on: ccrc-ci`. In the session:
+Presented to the operator once P1 and P3 have merged, as one session with the exact commands in
+`deploy/ci-runners/README.md`. Before it, the orchestrator opens the negative-test pull request: a draft from a
+throwaway branch whose only change is a workflow job with `runs-on: ccrc-spot`. In the session:
 
-- [ ] **P2.1** O1, measure the box: go or no-go, and K.
-- [ ] **P2.2** O2, the runner group.
-- [ ] **P2.3** O4, the install (`--check`, then `--slots K`). This creates the users O3 needs.
-- [ ] **P2.4** O3, the `ci-pool` App and its key.
+- [ ] **P2.1** README steps 1 and 2: the runner group and the App.
+- [ ] **P2.2** README steps 3 and 4: the state bucket, then the network, the boundary and the budget.
+- [ ] **P2.3** README step 5: the App's three SSM parameters, by the operator only.
+- [ ] **P2.4** README steps 6 and 7: the image, the runners, the webhook.
 - [ ] **P2.5 The canary.** `ci-pool-canary.yml`, which must come back green. If it is red, stop everything and fix it in
   a pull request.
-- [ ] **P2.6 The negative test.** The controller's journal shows `refused: event pull_request` for the throwaway pull
-  request's job, which stays queued. The orchestrator closes it and deletes its branch afterwards.
-- [ ] **P2.7 One full run in containers.** `CI_POOL_EVENTS=["workflow_dispatch"]` for one dispatched full run on `main`
-  (about 45 minutes). If it is green, go to P2.8. If not, set `[]` and stop: each test that is red only in the container
-  gets its own pull request, and P2.7 and P2.8 run again later as two commands.
+- [ ] **P2.6 The negative test.** The throwaway pull request's job starts an instance whose hook prints
+  `refused: event pull_request` and fails the job before its first step; the instance terminates. The orchestrator
+  closes the pull request and deletes its branch afterwards.
+- [ ] **P2.7 One full run on spot.** `CI_POOL_EVENTS=["workflow_dispatch"]` for one dispatched full run on `main`
+  (about 45 minutes, about 0.85 USD). If it is green, go to P2.8. If not, set `[]` and stop: each test that is red only
+  on spot gets its own pull request, and P2.7 and P2.8 run again later as two commands. Record the measured pickup per
+  stage (D-TBD-spot-pickup).
 - [ ] **P2.8** O6, the switch: `CI_POOL_EVENTS=["merge_group","workflow_run"]`. The orchestrator then watches the first
-  ten queue runs and the box's CPU pressure (`ccrc-ci-doctor`), and reports. The way back is `[]`.
+  ten queue runs, the scale-up function's log and the month's spend, and reports. The way back is `[]`.
 
-### P4: pool-only optimisations
+### P4: spot-only optimisations
 
-- [ ] **P4.1 The host-local dependency cache.** `ccrc-ci-deps.service` runs only on a `push` that is green on `main`, so
-  only verified trees are cached. As `ccrc-ci`, in a container, it fills `/var/lib/ccrc-ci/deps/<lockfile-key>/` with the
-  four `node_modules` trees, and every job mounts it read-only. `server-deps` checks for it before the Actions cache. The
-  pin: the mount is `:ro` in `slot.sh`, and the filler's unit is triggered only by the controller after a green verify.
-- [ ] **P4.2 A reference clone.** `/var/lib/ccrc-ci/git/` is a bare mirror fetched by the controller every 5 minutes and
-  mounted read-only. Checkout uses `--reference`.
+- [ ] **P4.1 A monthly image rebuild reminder.** The runner's self-update is off, and GitHub stops sending jobs to a
+  runner 30 days behind its release: a scheduled workflow opens an issue when the newest `actions/runner` release is
+  more than 21 days newer than the image's (its tag `ci-runners:runner`).
+- [ ] **P4.2 Volume initialisation.** Measure the first-read cost of the warm npm cache on a fresh volume; if it is more
+  than 20 seconds a job, set the launch template's volume initialisation rate.
+- [ ] **P4.3 One plan job on spot.** With PR 8 landed, the single `plan` job saves two cold pickups (spec §15.10).
 
-### P5: re-measure with the pool
+### P5: re-measure with spot runners
 
-- [ ] Over the 60 merges after P4, take task 9's numbers again with the pool switched on, plus the box's CPU pressure in
-  queue hours against quiet hours. Record them beside spec §10's pool columns. Record any estimate missed by more than
-  30% as a deviation with its cause.
+- [ ] Over the 60 merges after P4, take task 9's numbers again with the spot runners switched on, plus the measured
+  pickup per stage, spot interruptions and the month's spend. Record them beside spec §10's spot columns. Record any
+  estimate missed by more than 30% as a deviation with its cause.
 
 ## Operator steps (exact commands)
 
@@ -472,76 +471,18 @@ gh variable set AUTO_REVERT --repo <owner>/<repo> --body off
 
 ### Track B: the operator session (P2), once P1 and P3 have merged
 
-About an hour and a half, most of it waiting on P2.7's run. In order:
-
-**O1, measure the box (read-only).**
-```
-nproc; free -g | sed -n 2p; cat /proc/pressure/cpu /proc/pressure/memory
-stat -fc %T /sys/fs/cgroup; systemctl --version | head -1
-podman --version 2>/dev/null || echo 'no podman'; grep -c . /etc/subuid; sysctl kernel.unprivileged_userns_clone 2>/dev/null
-uptime
-```
-From these, K = min(12, ⌊0.5 × nproc / 2⌋, ⌊0.35 × RAM GB / 8⌋) (spec §15.6). Record K and the caps in the operator's
-gitignored reference file, not in the tree. Go or no-go: cgroup v2 (`cgroup2fs`), systemd ≥ 247, and either Podman ≥ 4.4
-or the operator's consent to install it. If K < 4, re-read spec §10 at K: the median rises by about 1 to 2 minutes.
-
-**O2, the runner group.**
-
-```
-gh auth refresh -h github.com -s admin:org
-REPO_ID=$(gh api repos/<owner>/<repo> --jq .id)
-gh api -X POST orgs/<org>/actions/runner-groups -f name=ccrc-ci -f visibility=selected \
-  -F allows_public_repositories=true -F "selected_repository_ids[]=$REPO_ID" --jq .id
-```
-Keep the printed group id for O3. Check, in the organisation's Actions settings, that fork pull-request workflows still
-"Require approval for all external contributors".
-
-**O4, install the pool.** It comes before O3 because it creates the users that O3's key belongs to.
-
-```
-ssh <fleet-box>
-sudo git clone --filter=blob:none https://github.com/<owner>/<repo> /opt/ccrc-ci-src
-sudo git -C /opt/ccrc-ci-src checkout <the merge sha of P1>
-sudo bash /opt/ccrc-ci-src/.github/ci/runner/install.sh --check        # measures, changes nothing
-sudo bash /opt/ccrc-ci-src/.github/ci/runner/install.sh --slots <K from O1>
-```
-The clone is root's, so no session can change the script between the clone and the run. Stop everything with
-`sudo systemctl disable --now ccrc-ci-ctl.service 'ccrc-ci-slot@*' ccrc-ci.slice`.
-
-**O3, the `ci-pool` App and its key.** In the organisation's settings, go to Developer settings, then GitHub Apps, then
-New GitHub App:
-- Name `ci-pool` (any free name).
-- Untick Webhook → Active.
-- Organisation permission **Self-hosted runners: Read and write**.
-- Repository permissions **Actions: Read-only**, **Pull requests: Read-only**, **Metadata: Read-only**.
-- "Only on this account".
-
-Create it, and note the App ID. Generate a private key, which downloads a `.pem`. Install the App on the organisation,
-choose "Only select repositories" and pick this repository. Note the installation id, the number at the end of the
-installation page's URL. On the fleet box, after O4 has created the users:
-```
-ssh <fleet-box>
-sudo install -o ccrc-ci-ctl -g ccrc-ci-ctl -m 0400 /dev/stdin /etc/ccrc-ci/app.pem
-#   paste the whole .pem, then press Ctrl-D; it never touches a file your sessions can read
-sudo tee /etc/ccrc-ci/pool.env >/dev/null <<'EOF'
-CI_POOL_ORG=<org>
-CI_POOL_REPO=<owner>/<repo>
-CI_POOL_APP_ID=<app id>
-CI_POOL_INSTALLATION_ID=<installation id>
-CI_POOL_RUNNER_GROUP_ID=<group id from O2>
-EOF
-sudo systemctl restart ccrc-ci-ctl.service
-```
-Then delete the downloaded `.pem` from your machine, or keep it in your password manager.
+The exact commands are `deploy/ci-runners/README.md`'s "Operator steps", in order: the runner group, the App, the state
+bucket, the network and budget, the App's three SSM parameters (the key goes from the `.pem` into SSM through a file
+only the operator can read, never through a command line, a Terraform value or a session), the image, the runners and
+the webhook. Then, from the operator's shell:
 
 **Canary and the negative test.**
 ```
 gh workflow run ci-pool-canary.yml --repo <owner>/<repo> --ref main
 gh run watch --repo <owner>/<repo> $(gh run list --repo <owner>/<repo> --workflow ci-pool-canary.yml --limit 1 --json databaseId --jq '.[0].databaseId')
-ssh <fleet-box> 'sudo journalctl -u ccrc-ci-ctl.service --since -30min | grep refused'    # expect: refused: event pull_request
 ```
 
-**One full run in containers, then O6, the switch.**
+**One full run on spot, then O6, the switch.**
 ```
 gh variable set CI_POOL_EVENTS --repo <owner>/<repo> --body '["workflow_dispatch"]'
 gh workflow run ci.yml --repo <owner>/<repo> --ref main -f mode=full
@@ -552,17 +493,7 @@ gh variable set CI_POOL_EVENTS --repo <owner>/<repo> --body '["merge_group","wor
 gh variable set CI_POOL_EVENTS --repo <owner>/<repo> --body '[]'
 ```
 
-**O3-fallback, a registration token instead of an App** (weaker: persistent runners whose credentials sit inside the
-job's container, spec §15.3). For each slot n:
-```
-ssh <fleet-box>
-TOKEN=$(gh api -X POST orgs/<org>/actions/runners/registration-token --jq .token)
-sudo -u ccrc-ci /var/lib/ccrc-ci/runner/config.sh --url https://github.com/<org> --token "$TOKEN" \
-  --name ccrc-ci-<n> --runnergroup ccrc-ci --labels ccrc-ci --no-default-labels \
-  --work /var/lib/ccrc-ci/jobs --unattended --disableupdate
-unset TOKEN
-```
-The token is visible in the process list for the seconds `config.sh` runs. It expires within the hour.
+There is no registration-token fallback: a JIT runner needs a registration per job (spec §15.3).
 
 ## Deviations found
 
@@ -598,3 +529,20 @@ pull request red until each placeholder is replaced.
 - **D-9581** (`verify-on-hosted`): decision 3 allows the pool for `push`. The full post-merge suite stays
   on hosted runners, at about 31 vCPU-hours a run (spec §15.7). Ruled on 2026-12-10 (orchestrator, under the operator's
   "keep it simple"). `CI_POOL_EVENTS` would move `push` to the pool with one edit.
+- **D-TBD-spot-runners** (`spot-runners`): the operator's decision of 2026-12-11 moves track B from the fleet box to
+  ephemeral Graviton spot instances on AWS, one per job, no warm runners, in an existing account isolated by its own VPC,
+  a security group with no ingress, IMDSv2 with a hop limit of 1, a minimal instance role and a permissions boundary on
+  every role, with a 300 USD monthly ceiling (spec §14, ruling 6; §15). Decision 3's trust rule stands; its "on the fleet
+  box" does not. The fleet-box pool (#4742) is closed, and P1 to P5 are rewritten for AWS.
+- **D-TBD-spot-budget-filter** (`spot-budget-filter`): the ceiling's budget measures spot usage of the runner types by
+  usage type, not the `ci-runners` tag the operator asked every resource to carry, because the account is a member of an
+  organisation and cannot activate a cost-allocation tag (measured 2026-12-11). The tag is still on every resource; the
+  small fixed costs, about a tenth, sit outside the budget's filter (spec §15.6).
+- **D-TBD-spot-no-sudo** (`spot-no-sudo`): the job user has no sudo, unlike a hosted runner's, so no step can lift the
+  metadata block and borrow the instance role. The browser job's `playwright install-deps` step must skip on the image
+  (P3.2).
+- **D-TBD-spot-arm64** (`spot-arm64`): the runners are arm64 where the hosted image is x64. `shellcheck-install.sh`
+  downloads an x86_64 build today (P3.3); P2.7's full run on spot finds any other difference before the switch.
+- **D-TBD-spot-pickup** (`spot-pickup`): with nothing kept warm, every stage of a queue run pays a cold pickup of about 1
+  to 1.5 minutes, so spec §10's spot median is about 10 to 14 minutes, not the fleet-box pool's 6 to 9. An estimate
+  until P2.7 measures it.

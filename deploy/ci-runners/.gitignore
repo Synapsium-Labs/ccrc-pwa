@@ -1,0 +1,17 @@
+# Nothing account-specific is tracked here: state, variable files, backend values and keys live in the operator's
+# private directory (README "Where the private values live").
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+!terraform.tfvars.example
+backend.hcl
+*_override.tf
+*.tfplan
+*.pem
+# The module's Lambda bundles, fetched by fetch-lambdas.sh by pinned digest.
+*.zip
+# Packer's build record names the AMI id.
+ami/manifest.json
+crash.log
