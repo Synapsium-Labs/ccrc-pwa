@@ -133,8 +133,22 @@ rest were run by hand (each applied, the named tests run, the edit reverted, the
 | M11 | the standing check reads only a coordinator's programme | killed | the lane's standing check reads the Overlord's items programme |
 | M12 | the settle skips every role but a coordinator | killed | a late proof settles the Overlord's item |
 | M13 | a lost write lasts | killed | a route write lasts unless its call was lost |
+| M14 | degraded drains on a soft due (review 5778 F2, the soft half) | killed | the soft half, at pass 20, the first pass past the hold-off |
+| M15 | degraded never drains on a hard due (F2, the hard half) | killed | the hard half (no cycle at all) |
+| M16 | `feedEvent` drops `g.attempts !== tryN` (F4) | killed | a generation that moved to another try while `beforeRenew` ran is not fed (the acts suite alone now kills it) |
+| M17 | the item ignores the refusal's how lines (F3) | killed | a lasting refusal … raises one item … |
+| M18 | every item reads the refusal's how lines (F3) | killed | the standing check … in words true of any cause |
+| M19 | the item drops the role's chat-rung sentence (F3) | killed | both of the above |
+| S8 | `actsOfStep` never marks a refusal's item (F3) | killed | the feed set in `mutation-floors.test.ts` (`sim/renewalActSets.ts`) |
+| S9 | `actsOfStep` marks every item a refusal (F3) | killed | the same |
 
-Seventeen of seventeen killed.
+Twenty-five of twenty-five killed. M14 needs a word: a soft due is kept out of `degraded` twice, by the feed's filter
+(`renewalFeed.ts`, `f.state === 'degraded' && f.due.cls === 'hard'`) and by the machine. Each guard's own mutant is already in
+the floors and killed there, the feed's as `F4 a soft due from degraded` and the machine's as G6. One alone leaves the acts
+suite green, because the other guard still holds, so M14 is the joint mutant (both removed), which the soft half kills. The soft
+half walks the hold-off pass by pass, because the observed clock caps one big step: a single advance of `HOLD_OFF_MS` left the
+hold-off standing on the observed clock, the permit refused every due, and the first version of the case stayed green under
+the joint mutant. It now asserts that the observed clock is past the hold-off and that the last pass waited on nothing.
 
 ## Spec rows
 

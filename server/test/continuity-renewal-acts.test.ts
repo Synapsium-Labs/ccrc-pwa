@@ -1322,14 +1322,20 @@ describe('the write-set before a renewal (designation B, Task 10: RenewalActsDep
     await run(f, await owedRenew(f, 'overlord'), lastingRefusal);
     const before = f.gen();
     expect(before).toMatchObject({ state: 'degraded', proven: false });
-    f.t.advance(HOLD_OFF_MS);
-    for (let k = 0; k < 4; k++) {
+    // Pass by pass, as the hard half walks: the observed clock caps one big step, so a single advance of HOLD_OFF_MS would
+    // leave the hold-off standing on the observed clock and the permit refusing every due.
+    let waits: Record<string, number> = {};
+    for (let k = 1; k <= HOLD_OFF_MS / PERIOD + 4; k++) {
       f.t.advance(PERIOD);
       const p = f.pass(() => SOFT);
+      waits = p.waits;
       expect(p.planned.filter((x) => x.act.kind === 'renew' || x.act.kind === 'ask-handover'), `pass ${k}`).toEqual([]);
       await run(f, p.planned, lastingRefusal);
       expect(f.gen(), `pass ${k}`).toMatchObject({ id: before.id, state: 'degraded', enteredAt: before.enteredAt });
     }
+    // Past the hold-off on the observed clock: the permit no longer waits, so only the machine keeps the soft due out.
+    expect(f.gen().observed.ms).toBeGreaterThan(f.gen().holdOffUntilObservedMs ?? Number.POSITIVE_INFINITY);
+    expect(waits).toEqual({});
     expect(items(f)).toBe(1);
   });
 
