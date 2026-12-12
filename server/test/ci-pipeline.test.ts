@@ -34,6 +34,7 @@ const read = (rel: string): string => readFileSync(join(REPO, rel), 'utf8');
 const CI = '.github/workflows/ci.yml';
 const DEPS = '.github/actions/server-deps/action.yml';
 const MACOS = '.github/workflows/macos.yml';
+const E2E = '.github/workflows/install-e2e.yml';
 
 /** A top-level section — `key:` at column 0 through the line before the next
  *  column-0 key. Comments at column 0 end nothing. */
@@ -105,6 +106,13 @@ function job(id: string): string {
 function macJob(id: string): string {
   const b = jobs(read(MACOS)).get(id);
   expect(b, `macos.yml has no job \`${id}\``).toBeDefined();
+  return b!;
+}
+
+/** A job of install-e2e.yml, the install proof on clean machines (effortless install wave 11). */
+function e2eJob(id: string): string {
+  const b = jobs(read(E2E)).get(id);
+  expect(b, `install-e2e.yml has no job \`${id}\``).toBeDefined();
   return b!;
 }
 
@@ -603,13 +611,13 @@ describe('ci.yml: modes, concurrency and the selection switch (design 2026-09-23
   it("release-stable's call to ci.yml grants every permission a called job asks for (a job asking for more fails the run before it starts)", () => {
     // GitHub checks every called job's permissions when the run starts, a skipped one's too, so a single job that
     // asks for more than the caller grants makes the whole promotion a startup_failure, the gate included.
-    // Derived, not listed: every job of ci.yml and of the macos.yml it calls in turn.
+    // Derived, not listed: every job of ci.yml and of the macos.yml and install-e2e.yml it calls in turn.
     const grantOf = (block: string): Map<string, string> => {
       const m = /^ {4}permissions:\n((?: {6}[a-z-]+: (?:read|write|none)\n?)+)/m.exec(block);
       return new Map([...(m?.[1] ?? '').matchAll(/^ {6}([a-z-]+): (read|write|none)$/gm)].map((x) => [x[1], x[2]]));
     };
     const asked = new Map<string, string>();
-    for (const yml of [read(CI), read(MACOS)]) {
+    for (const yml of [read(CI), read(MACOS), read(E2E)]) {
       for (const [, b] of jobs(yml)) {
         for (const [k, v] of grantOf(b)) if (v !== 'none' && asked.get(k) !== 'write') asked.set(k, v);
       }
@@ -687,12 +695,23 @@ describe('ci.yml: modes, concurrency and the selection switch (design 2026-09-23
   });
 
   it('every job declares a deadline between 1 and 60 minutes (a call of a reusable workflow carries none: its jobs do)', () => {
-    for (const [id, b] of [...jobs(read(CI)), ...jobs(read(MACOS))]) {
+    for (const [id, b] of [...jobs(read(CI)), ...jobs(read(MACOS)), ...jobs(read(E2E))]) {
       if (/^ {4}uses: \.\/\.github\/workflows\/[\w-]+\.yml$/m.test(b)) continue;
       const m = /^ {4}timeout-minutes: (\d+)$/m.exec(b);
       expect(m, `job ${id} has no timeout-minutes`).not.toBeNull();
       expect(Number(m![1]), `job ${id}`).toBeGreaterThan(0);
       expect(Number(m![1]), `job ${id}`).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it('install-e2e.yml names its jobs and every one declares a deadline between 1 and 60 minutes', () => {
+    const all = jobs(read(E2E));
+    expect([...all.keys()].sort()).toEqual(['linux', 'macos', 'release', 'times']);
+    for (const [id, b] of all) {
+      const m = /^ {4}timeout-minutes: (\d+)$/m.exec(b);
+      expect(m, `install-e2e job ${id} has no timeout-minutes`).not.toBeNull();
+      expect(Number(m![1]), `install-e2e job ${id}`).toBeGreaterThan(0);
+      expect(Number(m![1]), `install-e2e job ${id}`).toBeLessThanOrEqual(60);
     }
   });
 });
@@ -1358,7 +1377,7 @@ describe('ci.yml: test (pwa) is a summary over the pwa shards (D-6768)', () => {
 describe('ci.yml: the full-suite verdict and the legs it runs (design 2026-09-23 §7, §8)', () => {
   it('full-suite needs every leg — Linux shards, typecheck, agent, pwa, build, macOS, the Node floor, the browser — and asks verdict.mjs full', () => {
     const b = job('full-suite');
-    expect(needs(b)).toEqual(['browser-pwa', 'build-pwa', 'macos', 'node-floor', 'pwa', 'select', 'server', 'server-shard', 'server-typecheck', 'test']);
+    expect(needs(b)).toEqual(['browser-pwa', 'build-pwa', 'install-e2e', 'macos', 'node-floor', 'pwa', 'select', 'server', 'server-shard', 'server-typecheck', 'test']);
     // Never on a merge-queue run (landing-order stage 2): a queue run skips
     // test-macos, and a queue run that fell back to `full` would read that skip
     // as a red leg here (ci-merge-queue.test.ts derives the rule).
@@ -1605,7 +1624,8 @@ describe('every install command runs under a deadline, at most twice (D-7689)', 
       for (const m of code.matchAll(/^.*\b(?:npm ci|brew install|playwright install(?!-deps))\b.*$/gm)) {
         if (/^\s*(?:- )?(?:name|description):/.test(m[0])) continue; // prose, not a command
         seen++;
-        const bound = /(?:^|\s)(?:\.\.\/)?\.github\/ci\/bounded\.sh (\d+) (?:npm ci|brew install|\.\/node_modules\/\.bin\/playwright install)\b/.exec(m[0]);
+        // `../ci/bounded.sh` is the spelling of a step whose working directory is `.github/e2e` (install-e2e.yml).
+        const bound = /(?:^|\s)(?:(?:\.\.\/)?\.github\/ci|\.\.\/ci)\/bounded\.sh (\d+) (?:npm ci|brew install|\.\/node_modules\/\.bin\/playwright install)\b/.exec(m[0]);
         expect(bound, `${f}: an install with no deadline: ${m[0].trim()}`).not.toBeNull();
         expect(Number(bound![1]), `${f}: ${m[0].trim()}`).toBeLessThanOrEqual(300);
       }
@@ -2782,5 +2802,70 @@ describe('ci.yml: flakes are retried once off a pull request, and quarantined fi
       expect(k, id).toContain('          if-no-files-found: ignore\n');
       expect(stepIf(k), id).toBe(gate ? `${gate} && !cancelled()` : '${{ !cancelled() }}');
     }
+  });
+});
+
+// ── Effortless install wave 11: the install proof on clean machines (install-e2e.yml) ──────────────────────────────
+//
+// ci.yml's `install-e2e` job calls install-e2e.yml on the daily run, a dispatched full run and the called full run, never
+// on a pull request or a merge-queue run. The job always runs there: only the workflow's own macOS legs follow the
+// `macos` input (call 5008), and full-suite refuses a skip of the job itself. Read with the line-anchored reader above.
+
+describe('install-e2e: ci.yml calls the install proof off the pull-request and queue paths, and full-suite needs it (wave 11, call 5008)', () => {
+  it("the call's condition, needs, input and grant are exactly as stated", () => {
+    const b = job('install-e2e');
+    expect(jobKey(b, 'uses')).toBe('./.github/workflows/install-e2e.yml');
+    expect(jobKey(b, 'if')).toBe("github.event_name != 'merge_group' && github.event_name != 'pull_request' && needs.select.outputs.tests == 'full'");
+    expect(needs(b)).toEqual(['select']);
+    expect(b).toMatch(/^ {4}with:\n {6}macos: \$\{\{ needs\.select\.outputs\.macos_off != 'true' \}\}$/m);
+    // No grant of its own: the census of six jobs that ask for more stays six.
+    expect(b).not.toMatch(/^ {4}permissions:/m);
+  });
+
+  it('full-suite carries its result pair and refuses its skip in the second script-free step', () => {
+    const b = job('full-suite');
+    expect(needs(b)).toContain('install-e2e');
+    expect(/^ {10}RESULTS: (.*)$/m.exec(b)?.[1] ?? '').toContain('install-e2e=${{ needs.install-e2e.result }}');
+    const second = steps(b).find((st) => st.includes('name: Refuse a skipped leg other than the macOS call'));
+    expect(second, 'the macOS-off skip guard is gone').toBeDefined();
+    expect(stepIf(second!)!).toContain("needs.install-e2e.result == 'skipped'");
+  });
+
+  it('the call never runs on a pull request or a queue run, and runs on the other events whenever the run is full', () => {
+    const cond = jobKey(job('install-e2e'), 'if')!;
+    const ctx = (event: string, tests: string): Record<string, string> => ({ 'github.event_name': event, 'needs.select.outputs.tests': tests });
+    expect(evalExpr(cond, ctx('pull_request', 'full'))).toBe(false);
+    expect(evalExpr(cond, ctx('merge_group', 'full'))).toBe(false);
+    for (const event of ['schedule', 'workflow_dispatch', 'workflow_call', 'push']) {
+      expect(evalExpr(cond, ctx(event, 'full')), event).toBe(true);
+      expect(evalExpr(cond, ctx(event, 'selected')), `${event} selected`).toBe(false);
+    }
+  });
+});
+
+describe('install-e2e.yml: a called or dispatched workflow, read-only, with only the macOS legs behind the macos input', () => {
+  it('listens to workflow_call and workflow_dispatch only, each with a boolean macos input', () => {
+    const on = section(read(E2E), 'on');
+    expect([...on.matchAll(/^ {2}([a-z_]+):\s*$/gm)].map((m) => m[1])).toEqual(['workflow_call', 'workflow_dispatch']);
+    expect(on).not.toMatch(/^\s*(push|pull_request|pull_request_target|merge_group|schedule):/m);
+    const [, call, dispatch] = on.split(/^ {2}(?=workflow_(?:call|dispatch):)/m);
+    for (const [name, body] of [['workflow_call', call], ['workflow_dispatch', dispatch]] as const) {
+      expect(body, `${name} lacks a boolean macos input`).toMatch(/^ {6}macos:\n {8}description: [^\n]+\n {8}type: boolean\n {8}default: true\n?/m);
+    }
+  });
+
+  it('its top-level grant is exactly contents: read, and no job asks for more', () => {
+    expect(section(read(E2E), 'permissions').trim()).toBe('permissions:\n  contents: read');
+    for (const [id, b] of jobs(read(E2E))) expect(b, `install-e2e job ${id} has a permissions block`).not.toMatch(/^ {4}permissions:/m);
+  });
+
+  it('only the macos job follows inputs.macos; release, linux and times never do', () => {
+    expect(jobKey(e2eJob('macos'), 'if')).toBe('inputs.macos');
+    for (const id of ['release', 'linux', 'times']) {
+      expect(e2eJob(id), `${id} is conditioned on the macos input`).not.toContain('inputs.macos');
+    }
+    // `times` runs whatever the legs did, and waits on both.
+    expect(needs(e2eJob('times'))).toEqual(['linux', 'macos']);
+    expect(jobKey(e2eJob('times'), 'if')).toBe('${{ !cancelled() }}');
   });
 });

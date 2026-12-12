@@ -1,0 +1,215 @@
+# install-e2e.yml — the proof on clean machines (effortless install wave 11; spec §5 of
+# docs/superpowers/specs/2026-12-05-effortless-install-design.md; plan
+# docs/superpowers/plans/2026-12-05-effortless-install-w11-install-proof.md).
+#
+# The one command, end to end, on clean Linux containers (Ubuntu 24.04, Debian 12, Fedora; systemd as PID 1, a
+# user manager, the link shaped to 50 Mbit/s) and on hosted macOS runners (Apple silicon through its bundle, Intel
+# through the platform-free tarball and the private Node with no Node on PATH), each driven through a pseudo-terminal
+# (drive.mjs) with wave 9's stub `claude` standing in for sign-in. Every other download is real.
+#
+# Off the pull-request path: ci.yml's `install-e2e` job calls this on the daily run, a dispatched full run and the
+# called full run (release-stable's gate), never on a pull request or a merge-queue run (index global constraint 5).
+# The job always runs there; only the macOS legs follow the `macos` input, as ci.yml's own macOS legs do (D-8396,
+# call 5008): a dispatched full run without `-f macos=true` skips them, and its full-suite then reads as "macOS
+# skipped". `workflow_dispatch` is here for a run of this file alone once it is on the default branch.
+#
+# `times` merges each one-command leg's install-times-<platform>.json into the `install-times` artifact, which
+# release-stable.yml uploads to the release it promotes as install-times.json.
+name: install-e2e
+
+on:
+  workflow_call:
+    inputs:
+      macos:
+        description: Run the macOS legs (Apple silicon and Intel). ci.yml passes its own macOS switch.
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Run the macOS legs (Apple silicon and Intel).
+        type: boolean
+        default: true
+
+# Read the tree, nothing else. A called run's jobs take the caller's grant as a ceiling.
+permissions:
+  contents: read
+
+jobs:
+  # The release the Linux legs install, built once: the platform-free tarball and the linux-amd64 bundle, at a
+  # throwaway local tag (serve-release.sh), on the pinned Node (--bundle refuses any other).
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the pinned Node version
+        id: pin
+        run: |
+          version=$(sed -n 's/^CCRC_NODE_VERSION=//p' deploy/node-pin.conf)
+          [ -n "$version" ] || { echo "install-e2e.yml: deploy/node-pin.conf names no CCRC_NODE_VERSION; failing" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.pin.outputs.version }}
+      - name: Build the release
+        run: bash .github/e2e/serve-release.sh build "$RUNNER_TEMP/e2e-release" linux-amd64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: install-e2e-release-linux-amd64
+          path: ${{ runner.temp }}/e2e-release/site
+          if-no-files-found: error
+          retention-days: 3
+
+  # One fresh container a case: the one command over SSH with a terminal, the fallback (`--yes`, no terminal, then
+  # the finish over the pty) and the pipe case (`curl … | bash` with stdin closed, then the finish over the pty).
+  linux:
+    name: linux ${{ matrix.distro }} ${{ matrix.case }}
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu-24.04, debian-12, fedora]
+        case: [one-command, fallback, pipe]
+    env:
+      E2E_DISTRO: ${{ matrix.distro }}
+      E2E_CASE: ${{ matrix.case }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the pinned Node version
+        id: pin
+        run: |
+          version=$(sed -n 's/^CCRC_NODE_VERSION=//p' deploy/node-pin.conf)
+          [ -n "$version" ] || { echo "install-e2e.yml: deploy/node-pin.conf names no CCRC_NODE_VERSION; failing" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.pin.outputs.version }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: install-e2e-release-linux-amd64
+          path: ${{ runner.temp }}/e2e-release/site
+      - name: Install the driver
+        working-directory: .github/e2e
+        run: ../ci/bounded.sh 300 npm ci --no-audit --no-fund
+      - name: Serve the release
+        run: bash .github/e2e/serve-release.sh serve "$RUNNER_TEMP/e2e-release" "$RUNNER_TEMP/e2e-serve.env"
+      - name: Boot the container
+        run: bash .github/e2e/boot-linux.sh "$E2E_DISTRO" "$RUNNER_TEMP/e2e-boot.env"
+      - name: Drive the install
+        run: node .github/e2e/drive.mjs --platform "$E2E_DISTRO" --case "$E2E_CASE" --serve-env "$RUNNER_TEMP/e2e-serve.env" --boot-env "$RUNNER_TEMP/e2e-boot.env" --out "$RUNNER_TEMP/install-times" --logs "$RUNNER_TEMP/e2e-logs"
+      - name: Keep the container's journal
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-logs"
+          docker exec ccrc-e2e journalctl --no-pager -n 500 > "$RUNNER_TEMP/e2e-logs/journal-$E2E_DISTRO-$E2E_CASE.log" 2>&1 || true
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: install-e2e-log-${{ matrix.distro }}-${{ matrix.case }}
+          path: ${{ runner.temp }}/e2e-logs
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: matrix.case == 'one-command'
+        with:
+          name: install-times-${{ matrix.distro }}
+          path: ${{ runner.temp }}/install-times/install-times-${{ matrix.distro }}.json
+          if-no-files-found: error
+          retention-days: 90
+
+  # The one command in a fresh admin user's login shell (macos-user.sh), after the formulae the bootstrap installs are
+  # uninstalled (D-9450: a hosted runner is not a clean machine). Apple silicon installs its bundle; Intel has no
+  # bundle, so it installs the platform-free tarball with the private Node, and no Node is on the user's PATH.
+  macos:
+    name: macos ${{ matrix.platform }}
+    if: inputs.macos
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-latest
+            arch: arm64
+          - platform: darwin-amd64
+            runner: macos-15-intel
+            arch: intel
+    env:
+      E2E_PLATFORM: ${{ matrix.platform }}
+      E2E_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the pinned Node version
+        id: pin
+        run: |
+          version=$(sed -n 's/^CCRC_NODE_VERSION=//p' deploy/node-pin.conf)
+          [ -n "$version" ] || { echo "install-e2e.yml: deploy/node-pin.conf names no CCRC_NODE_VERSION; failing" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.pin.outputs.version }}
+      # The builder needs bash 4.4 or later and GNU tar; they are uninstalled again before the run (macos-user.sh).
+      - name: Install bash and GNU tar for the build
+        run: .github/ci/bounded.sh 300 brew install bash gnu-tar
+      - name: Build the release
+        run: |
+          if [ "$E2E_ARCH" = arm64 ]; then bash .github/e2e/serve-release.sh build "$RUNNER_TEMP/e2e-release" darwin-arm64
+          else bash .github/e2e/serve-release.sh build "$RUNNER_TEMP/e2e-release"; fi
+      - name: Install the driver
+        working-directory: .github/e2e
+        run: ../ci/bounded.sh 300 npm ci --no-audit --no-fund
+      - name: Serve the release
+        run: bash .github/e2e/serve-release.sh serve "$RUNNER_TEMP/e2e-release" "$RUNNER_TEMP/e2e-serve.env"
+      - name: Make the fresh user
+        run: /bin/bash .github/e2e/macos-user.sh "$RUNNER_TEMP/e2e-user.env" "$E2E_ARCH"
+      - name: Drive the install
+        run: node .github/e2e/drive.mjs --platform "$E2E_PLATFORM" --case one-command --serve-env "$RUNNER_TEMP/e2e-serve.env" --user-env "$RUNNER_TEMP/e2e-user.env" --out "$RUNNER_TEMP/install-times" --logs "$RUNNER_TEMP/e2e-logs"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: install-e2e-log-${{ matrix.platform }}
+          path: ${{ runner.temp }}/e2e-logs
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: install-times-${{ matrix.platform }}
+          path: ${{ runner.temp }}/install-times/install-times-${{ matrix.platform }}.json
+          if-no-files-found: error
+          retention-days: 90
+
+  # One artifact for the release: every one-command leg's times, merged (times.mjs). It runs whatever the legs did,
+  # because a red leg's times are still a measurement; the legs' own results are what gate.
+  times:
+    needs: [linux, macos]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: install-times-*
+          path: ${{ runner.temp }}/install-times
+          merge-multiple: true
+      - name: Merge the times
+        run: node .github/e2e/times.mjs merge "$RUNNER_TEMP/install-times" "$RUNNER_TEMP/install-times.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: install-times
+          path: ${{ runner.temp }}/install-times.json
+          if-no-files-found: warn
+          retention-days: 90

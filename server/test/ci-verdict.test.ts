@@ -22,7 +22,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
-import { serverVerdict, fullVerdict, DELIBERATE_SKIPS } from '../../.github/ci/verdict.mjs';
+import { serverVerdict, fullVerdict, DELIBERATE_SKIPS, NEVER_SKIPPED } from '../../.github/ci/verdict.mjs';
 import type { JobResult, TestsMode } from '../../.github/ci/verdict.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -250,6 +250,42 @@ describe('fullVerdict — the macOS legs a dispatch skipped on purpose (D-8396)'
 
   it('a verdict over nothing but the deliberate skip proves nothing', () => {
     expect(fullVerdict({ macos: { result: 'skipped' } }, ['macos']).ok).toBe(false);
+  });
+});
+
+describe('fullVerdict — the install proof is never skipped on purpose (wave 11, call 5008)', () => {
+  const legs = { select: { result: 'success' }, server: { result: 'success' }, pwa: { result: 'success' }, macos: { result: 'success' } };
+  const REASON = 'install-e2e is never skipped on purpose (call 5008)';
+
+  it('NEVER_SKIPPED is exactly install-e2e and frozen', () => {
+    expect(NEVER_SKIPPED).toEqual(['install-e2e']);
+    expect(Object.isFrozen(NEVER_SKIPPED)).toBe(true);
+  });
+
+  it('a skipped install-e2e named on purpose is red with the reason, alone or beside macos', () => {
+    for (const purpose of [['install-e2e'], ['macos', 'install-e2e']]) {
+      const v = fullVerdict({ ...legs, 'install-e2e': { result: 'skipped' } }, purpose);
+      expect(v.ok, purpose.join()).toBe(false);
+      expect(v.reason).toContain(REASON);
+    }
+  });
+
+  it('a naming of install-e2e is red even when it succeeded', () => {
+    const v = fullVerdict({ ...legs, 'install-e2e': { result: 'success' } }, ['install-e2e']);
+    expect(v.ok).toBe(false);
+    expect(v.reason).toContain(REASON);
+  });
+
+  it('a skipped install-e2e not named on purpose is red, and so are its failure and cancellation', () => {
+    expect(fullVerdict({ ...legs, 'install-e2e': { result: 'skipped' } }).ok).toBe(false);
+    expect(fullVerdict({ ...legs, 'install-e2e': { result: 'skipped' } }, ['macos']).ok).toBe(false);
+    expect(fullVerdict({ ...legs, 'install-e2e': { result: 'failure' } }).ok).toBe(false);
+    expect(fullVerdict({ ...legs, 'install-e2e': { result: 'cancelled' } }).ok).toBe(false);
+  });
+
+  it('every leg green, install-e2e included, is ok, with or without the macOS skip', () => {
+    expect(fullVerdict({ ...legs, 'install-e2e': { result: 'success' } }).ok).toBe(true);
+    expect(fullVerdict({ ...legs, macos: { result: 'skipped' }, 'install-e2e': { result: 'success' } }, ['macos']).ok).toBe(true);
   });
 });
 

@@ -110,6 +110,10 @@ export function serverVerdict({ select, typecheck, shards, tests, count, event, 
  *  out unless it is dispatched with `macos=true`. Nothing else: a skipped Linux leg is always red. */
 export const DELIBERATE_SKIPS = Object.freeze(['macos']);
 
+/** The legs a run may NEVER skip on purpose (effortless install wave 11, call 5008): the install proof. Its own macOS
+ *  legs follow the `macos` input inside it; the call itself always runs on a full run, so a declared skip of it is red. */
+export const NEVER_SKIPPED = Object.freeze(['install-e2e']);
+
 /**
  * `full-suite`'s verdict (spec §8): green iff every leg is green. `skippedOnPurpose` names the legs this run skipped
  * deliberately (D-8396); each must be on DELIBERATE_SKIPS, and excuses a `skipped` result only (its failure or
@@ -122,6 +126,8 @@ export const DELIBERATE_SKIPS = Object.freeze(['macos']);
  */
 export function fullVerdict(needs, skippedOnPurpose = []) {
   if (Object.keys(needs).length === 0) return { ok: false, reason: 'no legs to judge — a verdict over nothing proves nothing' };
+  const never = skippedOnPurpose.filter((n) => NEVER_SKIPPED.includes(n));
+  if (never.length > 0) return { ok: false, reason: 'install-e2e is never skipped on purpose (call 5008): only its macOS legs follow the macos input, inside it' };
   const foreign = skippedOnPurpose.filter((n) => !DELIBERATE_SKIPS.includes(n));
   if (foreign.length > 0) return { ok: false, reason: `only ${DELIBERATE_SKIPS.join(', ')} may be skipped on purpose, not ${foreign.join(', ')}` };
   const excused = (name, result) => result === 'skipped' && skippedOnPurpose.includes(name);
