@@ -57,15 +57,30 @@ and no record, and then both slots' sync lanes whole.
 |---|---|
 | The three capture files (`linking-attached-capture`, `-door`, `-reach`) | 3 files, 49 passed |
 | The sweep F5 corrects: `test/linear-*.test.ts`, `test/linking-*.test.ts` and every `test/*.test.ts` or `test/*/*.test.ts` whose text names `linear/rate`, `ccrcCall` or `linearServicesFake` | 57 files, 2139 passed (the narrower, import-only reading: 53 files, 2092 passed) |
-| Tree guards: `anchors`, `box-token-census`, `ccd-contexts*`, `citations`, `deviation-refs` (after `git fetch origin main`), `growth-*`, `ownership*`, `refusal-status*`, `oss-metadata*`, `rings*`, `census-*`, `single-definition/*`, `dtbd*`, `linking-door-refusals`, `auth-gate` | 75 files, 2828 passed, 4 skipped |
+| Tree guards, as they ran: 13 top-level files (`anchors`, `auth-gate`, `box-token-census`, `ccd-contexts`, `citations`, `deviation-refs` after `git fetch origin main`, `dtbd`, `growth-caps`, `growth-check`, `linking-door-refusals`, `oss-metadata`, `ownership`, `refusal-status`) and the 62 files of `test/single-definition/`. The first run's list also named `rings*` and `census-*`, but those are directories, so its globs did not run them (review 5786's F5) | 75 files, 2828 passed, 4 skipped |
+| Fix round 1: the two directories, `test/rings/` and the seven `test/census-*/` | 28 files, 366 of 367 passed; the one red, `rings/fastify-l4`, was `Test timed out in 20000ms` under load (no assertion failed), and it passes alone (5 passed) |
 | After the notes were committed: `topology-clean`, `anchors`, `citations`, `dtbd`, `deviation-refs`; and `.github/ci/ledger-guard.mjs --base origin/main` with this branch as the head | 5 files, 114 passed; the ledger guard passes its edit arm by the head commit's `Ledger-Edit` trailer, and its layout arm |
 | Server `tsc --noEmit -p tsconfig.json` and `-p test/tsconfig.tests.json` | both exit 0 (the tests config also reads `agent/`, whose dependencies had to be installed in this fresh workspace first) |
 
 ## Departures from the brief
 
-One, for the coordinator's ledger, with no number here: **F6's fix is in `holdCapture`, not only in the door.** The brief
+One, for the coordinator's ledger, which numbers it in the plan on its own pull request (a number written here before
+the plan defines it reds `deviation-refs`, measured in fix round 1): **F6's fix is in `holdCapture`, not only in the
+door.** The brief
 said to move the `holdCapture` call inside the `try` so the `finally` covers it. That move is made, but measured alone
 it does not give the first slot's grant back, because the throw leaves `holdCapture` before it returns a list. The fix
 that does is in `holdCapture` itself (`server/src/linking/attachedCapture.ts`). The finding is latent either way: `hold`
 and `take` do no I/O and parse nothing, so neither throws today, and a leaked grant would cost a lane up to an hour's
 refill, not the record.
+
+## Fix round 1 (review 5786)
+
+Text only; no behaviour changed and no test was added, as the ruling said.
+
+| Finding | Fix |
+|---|---|
+| F1: the wave-8 note still gave the one-pass, word-border rule for error codes | `w8-attached-capture.md` now says a code is scrubbed whole by `StandIns.code` (underscore-bounded runs, longest known word first) and points at this note's F1 row. |
+| F2: the wave-8 note's A4 row still called `NAME_RE` the doors' `IDENTITY_RE` for all four fields | The row now says what the F4 comment says, and points at this note's F4 row. |
+| F3: no commit cited the wave's D-number | This round's commit cites D-8808 (Task 8.3); the earlier commits are not rewritten. |
+| F4: `attachedCapture.ts`'s header said the door releases every hold and the file never throws | The header now says `captureAttached` never throws, and `holdCapture` gives back the holds it took and rethrows. Comment only. |
+| F5: the tree-guards row named two directories its globs did not run | The row names what ran, and the two directories were run in this round (row above). |

@@ -8,12 +8,14 @@
 // THE GRANT (review 5767's A5). Every call is granted before the capture's record is created: `holdCapture` holds each slot's
 // worst case (one call per URL) from the one rate service at once (`LinearRateService.hold`, all or none), and each slot's calls
 // then go out through its hold's taker, so a lane closed or short at the start refuses before anything is taken, and nothing
-// else spends the held calls meanwhile. The door releases every hold when it is done (`releaseCaptureHolds`).
+// else spends the held calls meanwhile. The door releases every hold `holdCapture` returned when it is done
+// (`releaseCaptureHolds`); if `holdCapture` throws, it gives back the holds it took before the throw and rethrows (review
+// 5770's F6), so it returns no list for the door to release.
 //
 // L4 DELIVERY: it only asks and keeps; it decides nothing. What it returns is RAW (real ids, identifiers, team keys and
 // workspace ids, and Linear's free error text): its one caller, the capture door, passes it through `scrubAttachedCapture`
-// (`attachedCapturePolicy.ts`), which keeps no free text, before anything stores, logs or answers it. It never throws
-// (`runCcrcOp` never does) and logs nothing.
+// (`attachedCapturePolicy.ts`), which keeps no free text, before anything stores, logs or answers it. `captureAttached` never
+// throws (`runCcrcOp` never does); `holdCapture` rethrows what a hold throws, as above. Nothing here logs.
 //
 // It is NOT the attached-issues read: it never counts (no capture file names the tally or its answer), and it is reached from
 // the capture door only (both: `linking-attached-capture-reach.test.ts`). It never calls the reader's entry, and nothing builds
