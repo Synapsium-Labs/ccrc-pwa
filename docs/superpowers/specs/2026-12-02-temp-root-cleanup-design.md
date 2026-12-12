@@ -411,8 +411,10 @@ attention row and one push. It adds two causes of its own, kept on its existing 
 
 On either cause it stops composing acts for a root whose audit says a new class released it (the audit
 document names the class). Setting the existing collector switch to Live in Settings clears the server's latch.
-Until that PR lands, the box latch is cleared by hand. It should never fire, because a fire means git wrote what
-§4.1 argues it never writes.
+The same confirmed Live clears the box latch too (the operator's ruling of 2026-12-10: the operator never needs a
+terminal). The door reads the latch's bytes and has ccd remove that one file, only while its bytes still hash to
+what the door read (`ws-collect --expect <digest> --newclass-stop`). Until that lands, the box latch is cleared by
+hand. It should never fire, because a fire means git wrote what §4.1 argues it never writes.
 
 No new marker arms anything. `nested-rescue-live` arms §4.1.1, `orphan-tree-live` arms §4.3, and the dead pass's
 rule (§4.4) rides `tmp-sweep-live-arm`. The latch is a stop with a writer, not an arming marker.

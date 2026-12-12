@@ -102,6 +102,7 @@ import {
   COLLECT_LANE_APPLIES_TEXT, COLLECT_SETTING_FEED_TITLE, collectLaneSettingChange, collectLaneView,
   collectLaneWriteProved, decideCollectLaneBody, decideCollectLanePost, type CollectLaneControl,
 } from '../collectLane.js';
+import { clearCollectNewClassBoxLatch } from '../collectNewClassStopLane.js';
 import { NO_FLEET_IDENTITY } from '../fleetidentity.js';
 import {
   CLAIM_INTENT_MAX_BYTES, CLAIM_PATHS_MAX, CLAIM_PATH_MAX_BYTES, isAskState,
@@ -3195,11 +3196,13 @@ export function registerCoordRoutes(
       return collectRefuse(reply, 'write-failed', 'the re-read after the write does not show the requested state');
     }
     // Temp-root cleanup spec 2026-12-02 §7: a Live the operator confirmed clears the cleanup's server stop, Live already
-    // standing included (that write answers `unchanged`). The box's own stop file is not the server's to remove.
+    // standing included (that write answers `unchanged`), and the fleet box's stop through ccd (the ruling of 2026-12-10),
+    // never awaited: the reply keeps this listing's facts, and the stop's next pass re-measures both.
     if (decided.request.kind === 'live') {
       try { coord.writeCollectNewClassStop({ kind: 'clear' }, Date.now()); } catch (err) {
         collectWarn(`the temp-root cleanup stop could not be cleared (${err instanceof Error ? err.message : String(err)})`);
       }
+      void clearCollectNewClassBoxLatch({ io: deps.io, registryDir: deps.cfg.registryDir, runCcd: deps.runCcd, fleetState: deps.fleetState });
     }
     return reply.code(200).send({ ok: true, ...collectLaneView({
       row: proofRow, journal: proofJournal, switches, epoch, node, caps, counts, notice: COLLECT_LANE_APPLIES_TEXT,

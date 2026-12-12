@@ -16,7 +16,8 @@
  * adapter.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -30,7 +31,8 @@ import { NO_SESSION, type GateDecision } from '../src/auth/gate.js';
 import type { FleetWatcher } from '../src/watch.js';
 import type { FleetIO } from '../src/io.js';
 import type { FleetState } from '../src/fleetstate.js';
-import { COLLECT_CAP, RECLAIM_PAUSE_CAP } from '../src/ccdargv.js';
+import { COLLECT_CAP, COLLECT_NEWCLASS_STOP_CAP, RECLAIM_PAUSE_CAP } from '../src/ccdargv.js';
+import { COLLECT_NEW_CLASS_BOX_LATCH } from '../src/collectNewClassStop.js';
 import { RECLAIM_PAUSE_MARKER } from '../src/coord/rundefs.js';
 import { MAIL_TOKEN_HEADER } from '../src/coord/token.js';
 import { FleetIdentityCell } from '../src/fleetidentity.js';
@@ -88,6 +90,8 @@ interface RigOpts {
   counts?: CollectLaneCounts | null;
   mailToken?: string;
   bootNonce?: string;
+  /** The ccd runner the routes are handed; absent, the fixture's own. */
+  runCcd?: Deps['runCcd'];
 }
 /** Run inside the registry listing, before it reads. It may await, change the world, or answer `null`. */
 type Listing = () => Promise<'null' | void>;
@@ -123,7 +127,7 @@ const rig = async (o: RigOpts = {}) => {
     },
   };
   const deps: Deps = {
-    ...base, io, notifyLog, fleetState: state, fleetIdentity: cell,
+    ...base, io, notifyLog, fleetState: state, fleetIdentity: cell, ...(o.runCcd === undefined ? {} : { runCcd: o.runCcd }),
     cfg: { ...base.cfg, authEnabled: o.authEnabled ?? false },
     ...(o.coord === false ? {} : { coord }),
     ...(o.collectLane === false ? {}
@@ -447,6 +451,30 @@ describe('GET and POST /api/coord/collect-lane (path-identity spec §5.6)', () =
     const k2 = await keyFor(t.app);
     expect((await post(t.app, { choice: 'live', confirm: k2.confirmKey })).statusCode).toBe(200);
     expect(t.coord.collectNewClassStopRead().kind, 'the no-op Live clears it too').toBe('clear');
+  });
+
+  it('temp-root cleanup §7: a confirmed Live clears the fleet box’s stop too, on the digest of the bytes it read; Off and an absent latch send nothing', async () => {
+    const sent: string[][] = [];
+    const runCcd: Deps['runCcd'] = async (a) => {
+      sent.push([...a]);
+      return { ok: true, ran: true, stdout: '{"newclassStop":"cleared"}\n', stderr: '', killed: false, signal: null };
+    };
+    const t = await rig({ authEnabled: true, runCcd });
+    t.state.ccdVerbs = [...FULL_CAPS, COLLECT_NEWCLASS_STOP_CAP];
+    const body = '1790000000 /fixture/pkg/.git\n';
+    writeFileSync(path.join(t.reg, COLLECT_NEW_CLASS_BOX_LATCH), body);
+    retire(t);
+    expect((await post(t.app, { choice: 'off' })).statusCode).toBe(200);
+    expect(sent, 'Off clears neither stop').toEqual([]);
+    const k = await keyFor(t.app);
+    expect((await post(t.app, { choice: 'live', confirm: k.confirmKey })).statusCode).toBe(200);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual(['ws-collect', '--expect', createHash('sha256').update(body).digest('hex'), '--newclass-stop']);
+    rmSync(path.join(t.reg, COLLECT_NEW_CLASS_BOX_LATCH));
+    const k2 = await keyFor(t.app);
+    expect((await post(t.app, { choice: 'live', confirm: k2.confirmKey })).statusCode).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent, 'an absent latch sends nothing').toHaveLength(1);
   });
 
   it('Off wins: Live\'s listing held while Off completes; Live then answers confirm-stale; the row is off, node null', async () => {

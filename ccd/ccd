@@ -9716,6 +9716,7 @@ EOF
   echo reclaim-stale-v1   # `ws-reclaim`/`ws-audit --reclaim` take `--stale <word> [--hold-digest <sha256>]` (DR-26, D-6638); sent only behind this word
   echo shed-deps-v1; echo ws-shed-deps   # D-7278: the deps-shed arm's verb, one inode; see SHED-DEPS-V1 in ccd/lib/disk-retention.sh
   echo nested-rescue-v1; echo scratch-rescue   # D-6632: rung 9's rescue and the box-local `scratch-rescue` entry, one inode; see NESTED-RESCUE-V1
+  echo collect-newclass-stop-v1   # temp-root cleanup §7: `ws-collect --expect <digest> --newclass-stop`, the stop's box latch's one remover
   echo reclaim-pause-v1; echo expire-v1; echo expire-child-v1; echo ws-expire; echo collect-v1; echo ws-collect; echo collect-loose-v1; echo orphan-v1; echo ws-orphan; echo archive-if-no-pane-v1   # the verbs ride here, not in the list above, which sits above the frozen corpus; see "EXPIRE-V1" and "COLLECT-V1"
   echo docs-tree
   echo docs-show
@@ -40825,6 +40826,19 @@ _ws_leaf_newclass_check() {   # leaf [alias] -> 0 no project records an entry D 
     done
   done
 }
+# ITS ONE REMOVER (the operator's ruling of 2026-12-10): `ws-collect --expect <digest> --newclass-stop`, composed by the server on a
+# confirmed Live. It removes the latch and nothing else, only while it is a regular file of this uid whose bytes still hash to
+# the digest the server read (a latch written again since stands). Absent is done. A write between the hash and the `rm` is a
+# stated window: the next leaf D or E passes is checked again before any removal, and writes the latch again.
+_ws_leaf_newclass_clear() {   # digest -> 0 cleared or absent; 1 refused (one JSON line each)
+  local latch="$REG/leaf-newclass-stop" d
+  [[ $1 =~ ^[0-9a-f]{64}$ ]] || die "bad token"
+  [[ -e $latch || -L $latch ]] || { printf '{"newclassStop":"absent"}\n'; return 0; }
+  if [[ -f $latch && ! -L $latch && -O $latch ]]; then d=$(_plat_sha256 "$latch" 2>/dev/null); d=${d%% *}; else d=''; fi
+  [[ $d == "$1" ]] && rm -f -- "$latch" && [[ ! -e $latch && ! -L $latch ]] \
+    || { printf '{"newclassStop":"refused","detail":%s}\n' "$(_json_str "$latch is not this uid's regular file with the bytes the server read, or could not be removed")"; return 1; }
+  printf '{"newclassStop":"cleared"}\n'
+}
 _ws_removal_mounts_clear() {   # dir [resolve] -> 0 nothing is mounted at dir or under it — on Darwin, never asked
   #                                (path-identity spec §3.5); 2 (_WS_MOUNTS_WHY) one is, the table could not be read
   #                                whole, or (resolve) dir could not be resolved. Never 1: every caller refuses both
@@ -45549,6 +45563,7 @@ cmd_ws_collect() {   # ccd ws-collect --expect <token> --session <id> [--surface
   fi
   set -- ${args[@]+"${args[@]}"}
   [[ $# -eq 4 && $1 == --expect && $3 == --loose-hex ]] && { _ws_loose_collect "$2" "$4" "$lc_surface" "$lc_actor" "$lc_reason"; return; }   # the loose arm, in its own region
+  [[ $# -eq 3 && $1 == --expect && $3 == --newclass-stop ]] && { _ws_leaf_newclass_clear "$2"; return; }   # the stop's box latch (temp-root cleanup §7)
   # NO `--defer-expired`: it lands in `args`, and four positionals is the only shape.
   [[ $# -eq 4 && $1 == --expect && $3 == --session ]] \
     || die "usage: ccd ws-collect --expect <token> --session <id> [--surface <word>] [--actor <text>] [--reason <text>]"

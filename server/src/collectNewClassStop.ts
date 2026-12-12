@@ -11,7 +11,9 @@
 //   intent, so it carries a `tx`) for an in-use or containment reason twice; or a refusal word the collector does not know;
 // - the server's latch is kept in its own one-row table (`collect_new_class_stop`; the switch's row has one writer), and
 //   while it stands the executor HOLDS every root whose audit says only the relaxed rule released it (`newClass`). The
-//   Live tap in Settings clears it. Nothing the server composes can remove the box latch: it is cleared by hand.
+//   Live tap in Settings clears it, and the box latch too (the operator's ruling of 2026-12-10): the Live door reads the
+//   latch's bytes and has ccd remove it only while they are unchanged (`collectNewClassBoxClear`). The item settles once
+//   the next pass's listing measures both clear.
 import { collectRefusalBlocks } from './collectLane.js';
 import { TEMP_CLEANUP_STOP_VERB } from '../../shared/ledgers.js';
 import { OVERLORD_PROJECT } from '../../shared/overlord-designation.js';
@@ -88,15 +90,26 @@ export function collectNewClassStop(i: {
   return { write, causes: [...(i.boxLatch ? [COLLECT_NEW_CLASS_BOX_CAUSE] : []), ...(server === null ? [] : [server])] };
 }
 
+/** The box latch as the Live door read it: absent, its bytes' SHA-256, or a read that failed. */
+export type CollectNewClassBoxRead =
+  | { readonly kind: 'absent' } | { readonly kind: 'bytes'; readonly digest: string } | { readonly kind: 'unreadable'; readonly detail: string };
+/** What the Live door does about the box latch: nothing (absent), the clear on that digest, or nothing with a reason. */
+export type CollectNewClassBoxClear =
+  | { readonly kind: 'none' } | { readonly kind: 'clear'; readonly digest: string } | { readonly kind: 'cannot'; readonly why: string };
+/** The box latch's clear on a confirmed Live: composed only for a latch measured present on a box whose ccd has the form. */
+export function collectNewClassBoxClear(read: CollectNewClassBoxRead, canClear: boolean): CollectNewClassBoxClear {
+  if (read.kind === 'absent') return { kind: 'none' };
+  if (read.kind === 'unreadable') return { kind: 'cannot', why: `its stop file could not be read (${read.detail})` };
+  return canClear ? { kind: 'clear', digest: read.digest }
+    : { kind: 'cannot', why: 'its ccd cannot clear its stop: update the fleet box' };
+}
+
 /** The one Waiting on you item and its one push. The push's key names the item, so a later stop pushes again. */
-export function collectNewClassItemOf(causes: readonly string[], box: boolean): RaiseItemInput {
+export function collectNewClassItemOf(causes: readonly string[]): RaiseItemInput {
   const how = ['Look at what the cause names before you resume.',
-    'Tap Live for the temp-root collector in Settings to clear the server’s stop; the cleanup then takes the roots only '
-      + 'the relaxed rule releases again.'];
-  if (box) {
-    how.push('The fleet box’s own stop stands until its leaf-newclass-stop file in the session registry is removed by hand: '
-      + 'nothing ccrc runs removes it.');
-  }
+    'Tap Live for the temp-root collector in Settings: it clears both stops, the server’s and the fleet box’s, and the '
+      + 'cleanup then takes the roots only the relaxed rule releases again. The item settles once neither stands; if it '
+      + 'stays, tap Live again.'];
   return {
     program: OVERLORD_PROJECT, runId: null, raisedBy: 'ccrc', kind: 'do', title: TITLE,
     why: causes.map((c) => `${TITLE}: ${c}.`).join(' '), how, options: null,
