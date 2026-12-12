@@ -68,7 +68,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --install-times)
-      [ $# -ge 2 ] || { echo "release-stable.sh: --install-times needs a value (the install proof's install-times.json)" >&2; usage >&2; exit 2; }
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "release-stable.sh: --install-times needs a value (the install proof's install-times.json)" >&2; usage >&2; exit 2; }
       INSTALL_TIMES="$2"; shift 2 ;;
     *) echo "release-stable.sh: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -91,7 +91,7 @@ upload_install_times() {
       && gh release upload "$TAG" "$dir/install-times.json" --clobber; then
     echo "release-stable.sh: uploaded install-times.json to $TAG"
   else
-    echo "release-stable.sh: WARN: uploading install-times.json to $TAG failed — the promotion stands; re-run to retry the upload (--clobber replaces it)"
+    echo "release-stable.sh: WARN: uploading install-times.json to $TAG failed — the promotion stands; re-run the promote job to retry the upload (--clobber replaces it)"
   fi
   return 0
 }

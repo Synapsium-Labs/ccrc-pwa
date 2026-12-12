@@ -106,7 +106,7 @@ jobs:
   # The gate run's install times, fetched where no write token is held (the
   # release job boundary, D-6647): `promote` holds the write grant and
   # downloads nothing from another run. This job reads another run's artifact
-  # (actions: read) and hands it on as an artifact of THIS run, one day long.
+  # (actions: read) and hands it on as an artifact of THIS run, kept for the 30-day re-run window.
   # Its absence is written down in the handover, never a failure here; and
   # `promote` does not wait on this job's result, so a failed handover never
   # blocks a promotion.
@@ -143,7 +143,11 @@ jobs:
           name: install-times-handover
           path: ${{ runner.temp }}/handover
           if-no-files-found: error
-          retention-days: 1
+          # GitHub's re-run window is 30 days. A re-run of `promote` inside it
+          # skips this job (its success stands) and its download must still
+          # find the handover: that step may not tolerate a failure, so an
+          # expired artifact would let this record block a promotion.
+          retention-days: 30
 
   promote:
     needs: [gate, full, install-times]
@@ -172,7 +176,8 @@ jobs:
       # needs no token and no run id. When that job did not succeed the step
       # is skipped, and the script says the file is absent and promotes
       # anyway — the time is a record, and the install-e2e job's own result
-      # is what gated.
+      # is what gated. The one way this record can stop a promotion is a failed
+      # download of a handover that exists; a re-run of this job converges.
       - uses: actions/download-artifact@v8
         if: needs.install-times.result == 'success'
         with:

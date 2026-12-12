@@ -521,7 +521,7 @@ describe('release-stable.sh: --install-times uploads the gate run\'s measured ti
     const r = run(root, home, ['--install-times', f], { uploadExit: 1 });
     expect(r.code, r.stderr).toBe(0);
     expect(uploads(home)).toHaveLength(1);
-    expect(r.stdout + r.stderr).toContain('release-stable.sh: WARN: uploading install-times.json to v1.2.3 failed — the promotion stands; re-run to retry the upload (--clobber replaces it)');
+    expect(r.stdout + r.stderr).toContain('release-stable.sh: WARN: uploading install-times.json to v1.2.3 failed — the promotion stands; re-run the promote job to retry the upload (--clobber replaces it)');
     expect(r.stdout + r.stderr).not.toContain('uploaded install-times.json');
     expect(r.stdout).toContain('promoted v1.2.3 to stable');
   });
@@ -564,6 +564,16 @@ describe('release-stable.sh: --install-times uploads the gate run\'s measured ti
     const home = mkTmp('ccrc-relstable-up-novalue-');
     const root = fixture(home, { tagHead: 'v1.2.3' });
     const r = run(root, home, ['--install-times']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/--install-times needs a value/);
+    expect(r.stderr).toMatch(/usage: bash deploy\/release-stable\.sh/);
+    expect(ghArgv(home)).toEqual([]);
+  });
+
+  it('--install-times with an empty value is exit 2 with the usage too, and gh never runs', () => {
+    const home = mkTmp('ccrc-relstable-up-emptyvalue-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    const r = run(root, home, ['--install-times', '']);
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/--install-times needs a value/);
     expect(r.stderr).toMatch(/usage: bash deploy\/release-stable\.sh/);
@@ -615,7 +625,7 @@ describe('release-stable.yml: the install times reach the promotion', () => {
     expect(WF.indexOf('\n  install-times:')).toBeLessThan(WF.indexOf('\n  promote:'));
   });
 
-  it('install-times downloads the gate run\'s artifact tolerating its absence, hands it over, and uploads the handover for one day', () => {
+  it('install-times downloads the gate run\'s artifact tolerating its absence, hands it over, and uploads the handover for GitHub\'s whole 30-day re-run window', () => {
     const steps = stepsOf(job('install-times'));
     expect(steps).toHaveLength(3);
     const [dl, hand, up] = steps as [string, string, string];
@@ -630,7 +640,9 @@ describe('release-stable.yml: the install times reach the promotion', () => {
     expect(up).toMatch(/^ {10}name: install-times-handover$/m);
     expect(up).toMatch(/^ {10}path: \$\{\{ runner\.temp \}\}\/handover$/m);
     expect(up).toMatch(/^ {10}if-no-files-found: error$/m);
-    expect(up).toMatch(/^ {10}retention-days: 1$/m);
+    // 30 days, GitHub's re-run window: a re-run of promote that long after must still find the handover, because the
+    // download step may not tolerate a failure (the release job boundary) and a record must never block a promotion.
+    expect(up).toMatch(/^ {10}retention-days: 30$/m);
   });
 
   // Pinned by EXECUTION: the handover step's own script is extracted and run on fixture directories.
