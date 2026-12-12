@@ -505,6 +505,17 @@ describe('deploy/sizing-op.mjs', () => {
     expect(lstatSync(target).isFile()).toBe(true);
   });
 
+  // A dangling link is not absence either: no `from none` line for every key, and the rename replaces the link.
+  it('write onto a dangling symlink prints no moved-key line and replaces the link', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const target = path.join(dir, 'sized.env');
+    symlinkSync(path.join(dir, 'gone.env'), target);
+    const r = run('write', target);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(lstatSync(target).isFile()).toBe(true);
+  });
+
   // Review 5660, R5: an old sized.env that exists but cannot be read is not absence: no moved-key lines (an absent file
   // would print a `from none` line for every key), and the rename replaces it. Root reads it whatever its mode.
   it.skipIf(process.getuid?.() === 0)('write onto an old sized.env that cannot be read prints no moved-key line and replaces it', () => {
