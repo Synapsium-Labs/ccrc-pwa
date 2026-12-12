@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { BASH, REPO } from './sweepFixture.js';
 import { ghContainedEnv } from './ccdWsHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 
 const FILES = ['ccd/ccd', 'ccd/ccrc'] as const;
 const UID = process.getuid?.() ?? 0;
@@ -60,7 +61,7 @@ function run(file: string, consolePath: string, probeRc: number, body = 'printf 
     '_svc_launchctl() { printf "%s\\n" "$*" >> "$LC_LOG"; return "$LC_RC"; }',
     body,
   ].join('\n');
-  const r = spawnSync(BASH, ['-c', script, 'svc-domain-under-test', consolePath, log, String(probeRc)], {
+  const r = spawnSyncGroup(BASH, ['-c', script, 'svc-domain-under-test', consolePath, log, String(probeRc)], {
     env: { PATH: '/nonexistent', HOME: tmpdir() },
     encoding: 'utf8',
     timeout: 20_000,

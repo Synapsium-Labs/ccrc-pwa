@@ -14,10 +14,11 @@
 //   - `<log-dir>/served-bytes`: the running total of body bytes sent, rewritten after each response (the macOS legs
 //     add it to the interface counters to project the transfer at 50 Mbit/s).
 //
-// What it refuses: any path that leaves <root> (a `..` segment, an encoded one, a symlink out) answers 404 and reads
-// nothing outside the root; any method but GET and HEAD answers 405; a directory or a missing file answers 404.
+// What it refuses: it serves only the regular files it finds by listing <root>, looked up by their URL path, so any
+// other path (a `..` segment, an encoded one, a symlink, a directory, a missing file) answers 404 and reads nothing
+// outside the root; any method but GET and HEAD answers 405.
 // No dependencies: node's own modules only.
-import { appendFileSync, closeSync, createReadStream, fstatSync, mkdirSync, openSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, createReadStream, fstatSync, mkdirSync, openSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -32,17 +33,36 @@ export function startServer(rootArg, port, logDir) {
   let total = 0;
   writeFileSync(servedBytes, `${total}\n`);
 
-  /** The file a request path names under the root, or null: any escape, a NUL, a bad escape sequence, a non-file. */
+  /**
+   * The root's regular files, keyed by their URL path (`/releases/a.txt`), each value a path built from the root and the
+   * names readdir gave. A request path is only ever a KEY into this table, never part of a path the server opens, so no
+   * request can name a file outside the root: a `..`, an encoded escape, a NUL or a backslash simply matches no key.
+   * Symlinks and directories are never entries. The table is rebuilt on a miss, so a file written after the start
+   * (the release is staged before the server starts, but a test writes one later) is still found.
+   */
+  let files = new Map();
+  const index = () => {
+    const found = new Map();
+    const walk = (dir, prefix) => {
+      let entries;
+      try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full, `${prefix}/${entry.name}`);
+        else if (entry.isFile()) found.set(`${prefix}/${entry.name}`, full);
+      }
+    };
+    walk(root, '');
+    files = found;
+  };
+  index();
+
+  /** The file a request path names under the root, or null: a bad escape sequence, or a path that is no key. */
   const resolveFile = (rawPath) => {
-    let decoded;
-    try { decoded = decodeURIComponent(rawPath); } catch { return null; }
-    if (decoded.includes('\0') || decoded.includes('\\')) return null;
-    const candidate = path.resolve(root, `.${decoded.startsWith('/') ? decoded : `/${decoded}`}`);
-    if (candidate !== root && !candidate.startsWith(root + path.sep)) return null;
-    let real;
-    try { real = realpathSync(candidate); } catch { return null; }
-    if (real !== root && !real.startsWith(root + path.sep)) return null;
-    try { return statSync(real).isFile() ? real : null; } catch { return null; }
+    let key;
+    try { key = decodeURIComponent(rawPath); } catch { return null; }
+    if (!files.has(key)) index();
+    return files.get(key) ?? null;
   };
 
   const server = createServer((req, res) => {

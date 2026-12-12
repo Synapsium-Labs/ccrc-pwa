@@ -525,7 +525,7 @@ export function bytesDelta(before, after) {
  * the file first and fails after: a red leg's time is still a measurement. A counter that was not read leaves no record
  * and one failure naming it; the run goes on.
  */
-export function timesOutcome({ platform, shaped, t0Ms, tFirstMs, before, after, why }) {
+export function timesOutcome({ platform, shaped, t0Ms, tFirstMs, before, after, why = '' }) {
   if (tFirstMs === null || tFirstMs === undefined) {
     return { record: null, failures: ['the finish never asked a question, so there is no time to record'], notes: [] };
   }
