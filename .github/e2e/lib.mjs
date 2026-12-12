@@ -389,9 +389,12 @@ export const probeScript = (cmd) => `export PATH="$HOME/.local/bin:/opt/homebrew
 /**
  * Judges the install command's own exit. The one command must exit 0. In the fallback and pipe cases the bootstrap's exit
  * is its final doctor's, run BEFORE the finish while Claude is not signed in, and whether any doctor check FAILs in that
- * state is unmeasured: a non-zero exit there is a notice (printed and kept in the log), and the gate is what follows (the
- * setup answer, the served console, the finish, assertions a to e). A failed connection (ssh's own 255, or no exit
- * code at all) is a failure in every case. `{ok, failure, notice}`.
+ * state is unmeasured: a non-zero exit there is a notice (printed and kept in the log), and the gate is what follows,
+ * which differs by case:
+ *   - fallback: `fallbackReady` (GET /api/setup answers claude "open" with a claudeCommand, and GET / serves a page),
+ *     then the finish, then assertions a to e;
+ *   - pipe: the finish, then assertions a to e (no /api/setup or console read before the finish).
+ * A failed connection (ssh's own 255, or no exit code at all) is a failure in every case. `{ok, failure, notice}`.
  */
 export function bootstrapVerdict(caseName, exitCode) {
   if (caseName === 'one-command') {
@@ -466,6 +469,35 @@ export function venvBoundFailure({ marker, alive }) {
   const { unit, pid } = parseMarker(marker);
   const naming = unit !== null ? `unit ${unit}` : pid !== null ? `pid ${pid}` : 'neither a unit nor a pid';
   return `${base}; its job is dead: the marker stands, naming ${naming}, and that job is gone`;
+}
+
+/** How many liveness readings in a row must say "gone" before the venv wait stops early (one reading can land in the
+ *  moment between the marker's write and its job's start). */
+export const VENV_DEAD_READINGS = 2;
+
+/**
+ * One step of the venv wait (final fix wave, m-B): a build whose job is gone will never write the venv, so the wait
+ * stops at once and fails by name instead of waiting out its 15 minutes. `dead` is how many liveness readings in a row
+ * already said gone; `reading` is `{ready, marker, alive}`: `alive` is true or false from a real probe of the marker's
+ * unit or pid, and null when none was made (no marker, a marker that names neither, or a poll that skipped the probe).
+ * Only a real "gone" counts; any other reading starts the count again. `{done, failure, dead}`: `done` false keeps
+ * waiting; `done` true with `failure` null is the venv standing.
+ */
+export function venvWaitStep(dead, { ready, marker, alive }) {
+  if (ready) return { done: true, failure: null, dead: 0 };
+  if (alive === false && marker !== null && marker !== undefined && marker.trim() !== '') {
+    const n = dead + 1;
+    if (n >= VENV_DEAD_READINGS) return { done: true, failure: venvDeadFailure(marker), dead: n };
+    return { done: false, failure: null, dead: n };
+  }
+  return { done: false, failure: null, dead: 0 };
+}
+
+/** Why the wait stopped early: the build's job is gone, named by what the marker names, before the bound. */
+export function venvDeadFailure(marker) {
+  const { unit, pid } = parseMarker(marker);
+  const naming = unit !== null ? `unit ${unit}` : pid !== null ? `pid ${pid}` : 'neither a unit nor a pid';
+  return `the code map's venv build died before it finished (the wait stopped at once, not at the 15 minute bound): the marker stands, naming ${naming}, and that job is gone`;
 }
 
 /** After minus before, when both readings exist and the counter did not go backwards: `{ok, bytes}` or `{ok:false, reason}`. */

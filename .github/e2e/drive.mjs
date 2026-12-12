@@ -276,31 +276,64 @@ async function assertConsole(ctx, captures) {
   }
 }
 
+/** How often the venv wait asks whether the build's job is alive: every third poll (30 s), two readings in a row. */
+const VENV_LIVENESS_EVERY = 3;
+
 async function assertVenv(ctx) {
-  const ready = await poll(async () => {
+  let dead = 0;
+  let polls = 0;
+  const waited = await poll(async () => {
+    polls += 1;
     const run = await probe(ctx, 'if [ -e "$HOME/.ccrc/graphify-venv" ] && [ ! -e "$HOME/.ccrc/graphify-venv.building" ]; then echo READY; fi');
-    return { ok: run.stdout.includes('READY') };
+    const ready = run.stdout.includes('READY');
+    // A build whose job is gone never writes the venv: stop at once (lib.venvWaitStep), do not wait out the bound.
+    // The job is asked about on every third poll that did not find the venv; the other polls only look for it.
+    if (!ready && polls % VENV_LIVENESS_EVERY !== 0) return { ok: false };
+    let marker = null;
+    let alive = null;
+    if (!ready) {
+      marker = await readVenvMarker(ctx);
+      const test = marker === null ? null : lib.venvAliveProbe(marker);
+      if (test !== null) alive = (await probe(ctx, test)).code === 0;
+    }
+    const step = lib.venvWaitStep(dead, { ready, marker, alive });
+    dead = step.dead;
+    return { ok: step.done, failure: step.failure, marker };
   }, { everyMs: 10 * 1000, deadlineMs: 15 * MIN });
-  if (ready.ok) return null;
+  if (waited.ok && !waited.failure) return null;
+  if (waited.ok) {
+    await keepVenvLog(ctx, waited.marker);
+    return waited.failure;
+  }
   return venvBoundPassed(ctx);
 }
 
+/** The build's marker text, or null when none stands. */
+async function readVenvMarker(ctx) {
+  const markerRun = await probe(ctx, 'cat "$HOME/.ccrc/graphify-venv.building" 2>/dev/null');
+  return markerRun.code === 0 && markerRun.stdout.trim() !== '' ? markerRun.stdout : null;
+}
+
+/** Keep the build's log in --logs, so the first run on a runner explains itself (macOS keeps no journal). */
+async function keepVenvLog(ctx, marker) {
+  const logRun = await probe(ctx, `tail -n 2000 -- ${lib.venvLogWord(marker)} 2>&1`);
+  const logFile = path.join(ctx.args.logs, `venv-${ctx.args.platform}-${ctx.args.caseName}.log`);
+  writeFileSync(logFile, `${lib.redact(logRun.stdout, ctx.password)}\n--- tail exit ${logRun.timedOut ? 'timeout' : logRun.code} ---\n`);
+  say(`d: the venv build's log was kept in ${path.basename(logFile)}`);
+}
+
 /**
- * The bound passed: read the marker, ask whether its job is alive, and keep the build's log in --logs, so the first run
- * on a runner explains itself (a dead build reads differently from a slow one, and macOS keeps no journal).
+ * The bound passed: read the marker, ask whether its job is alive, and keep the build's log (a dead build reads
+ * differently from a slow one).
  */
 async function venvBoundPassed(ctx) {
-  const markerRun = await probe(ctx, 'cat "$HOME/.ccrc/graphify-venv.building" 2>/dev/null');
-  const marker = markerRun.code === 0 && markerRun.stdout.trim() !== '' ? markerRun.stdout : null;
+  const marker = await readVenvMarker(ctx);
   let alive = null;
   if (marker !== null) {
     const test = lib.venvAliveProbe(marker);
     alive = test === null ? false : (await probe(ctx, test)).code === 0;
   }
-  const logRun = await probe(ctx, `tail -n 2000 -- ${lib.venvLogWord(marker)} 2>&1`);
-  const logFile = path.join(ctx.args.logs, `venv-${ctx.args.platform}-${ctx.args.caseName}.log`);
-  writeFileSync(logFile, `${lib.redact(logRun.stdout, ctx.password)}\n--- tail exit ${logRun.timedOut ? 'timeout' : logRun.code} ---\n`);
-  say(`d: the venv build's log was kept in ${path.basename(logFile)}`);
+  await keepVenvLog(ctx, marker);
   return lib.venvBoundFailure({ marker, alive });
 }
 

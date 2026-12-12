@@ -831,6 +831,38 @@ describe('the install driver: lib.mjs', () => {
       expect(lib.venvBoundFailure({ marker: unit, alive: true })).toBe(`${BASE}; its job is still running (slow, not dead)`);
       expect(lib.venvBoundFailure({ marker: null, alive: null })).toBe(`${BASE}; no marker stands, so the venv itself is missing`);
     });
+
+    // Final fix wave (m-B): a build whose job is gone never writes the venv, so the wait stops at once and names it.
+    it('the wait stops after two "gone" readings in a row, fails by name, and never at one', () => {
+      const gone = { ready: false, marker: unit, alive: false };
+      const first = lib.venvWaitStep(0, gone);
+      expect(first).toEqual({ done: false, failure: null, dead: 1 });
+      const second = lib.venvWaitStep(first.dead, gone);
+      expect(second.done).toBe(true);
+      expect(second.failure).toBe("the code map's venv build died before it finished (the wait stopped at once, not at the 15 minute bound): the marker stands, naming unit run-r1234.service, and that job is gone");
+      expect(lib.venvWaitStep(0, { ready: false, marker: 'pid=4242\n', alive: false }).dead).toBe(1);
+      expect(lib.venvWaitStep(1, { ready: false, marker: 'pid=4242\n', alive: false }).failure).toContain('naming pid 4242');
+    });
+
+    it('the wait keeps going while the job is alive, unread, or has no marker, and starts the count again after such a reading', () => {
+      expect(lib.venvWaitStep(1, { ready: false, marker: unit, alive: true })).toEqual({ done: false, failure: null, dead: 0 });
+      expect(lib.venvWaitStep(1, { ready: false, marker: unit, alive: null })).toEqual({ done: false, failure: null, dead: 0 });
+      expect(lib.venvWaitStep(1, { ready: false, marker: null, alive: false })).toEqual({ done: false, failure: null, dead: 0 });
+      expect(lib.venvWaitStep(1, { ready: false, marker: '  \n', alive: false })).toEqual({ done: false, failure: null, dead: 0 });
+    });
+
+    it('the venv standing ends the wait with no failure, whatever else was read', () => {
+      expect(lib.venvWaitStep(1, { ready: true, marker: unit, alive: false })).toEqual({ done: true, failure: null, dead: 0 });
+    });
+
+    it('drive.mjs feeds every poll of the venv wait through lib.venvWaitStep and keeps the build\'s log when it stops early', () => {
+      const source = text('drive.mjs');
+      const at = source.indexOf('async function assertVenv');
+      expect(at).toBeGreaterThan(-1);
+      const body = source.slice(at, source.indexOf('async function assertDoctor'));
+      expect(body).toContain('lib.venvWaitStep(');
+      expect(body).toContain('keepVenvLog(');
+    });
   });
 
   // Fix round 1 (m3, G1): the byte counter and the times record's outcome, before the assertions run.
