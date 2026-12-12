@@ -426,7 +426,7 @@ function settleDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalA
 
 /** The programme the role's renewal item lives on (`renewalItemProgramme`, L1): a coordinator's newest claimed work run's, read
  *  only for that home; the Overlord's items programme. The one reader the raise, the settle and the lane's standing all use. */
-export function itemProgrammeOf(deps: { readonly coord: Pick<RenewalActsCoord, 'bindingRunsOf' | 'run'> }, t: Pick<ActTarget, 'role' | 'identity'>): string | undefined {
+function itemProgrammeOf(deps: { readonly coord: Pick<RenewalActsCoord, 'bindingRunsOf' | 'run'> }, t: Pick<ActTarget, 'role' | 'identity'>): string | undefined {
   return renewalItemProgramme(t.role, () => {
     const runs = newestClaimedWorkRuns(deps.coord, t.identity);
     return runs.ok ? runs.runs[0]?.program : undefined;

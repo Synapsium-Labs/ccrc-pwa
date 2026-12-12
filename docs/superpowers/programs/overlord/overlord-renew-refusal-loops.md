@@ -69,6 +69,11 @@ re-raise and the late-proof settle.
 | A3 steps | `overlord-lane-port.test.ts` (each step and its `lasting`, the lost write, the class write, the facts refusal); `overlord-restart-deadline.test.ts` (`renewalSetOf`'s `lasting` per refusal); `overlord-renew-refusal.test.ts` (the body's `lost` mark, the words) |
 | A4 item | `continuity-renewal-acts.test.ts` (the item on the Overlord's programme, no label, not a renewal item; nothing more on later passes; the standing re-raise; the late-proof settle; another role skipped); `overlord-renew-refusal.test.ts` (`RENEWAL_ITEM_HOME` per role); `sim/renewalActSets.ts` (`actsOfStep` raises with the words) |
 
+Two guards the first fast run caught, both fixed in the second push. `mail-routes.test.ts`'s code census now admits the step
+words `set-write` and `class-write` through `isBeforeRenewStep`, derived from `BEFORE_RENEW_STEP_WORDS`. The generations lane
+reads the item's programme through `renewalFeed.ts#renewalItemProgramme` and no longer imports the acts, so
+`continuity-generations-lane.test.ts`'s rule that the lane imports nothing that sends holds unchanged.
+
 ## The mutation table
 
 The machine's four are in its mutation set (`mutation-floors.test.ts`, `generationMachine.ts#generationStep`), all killed. The

@@ -78,7 +78,6 @@ import type { IncarnationRead, RegistryUuidRead } from '../coord/incarnationRebi
 import type { TurnMarkRead } from '../coord/stall.js';
 import { laneArmRowViewOf } from '../coord/laneArm.js';
 import { newestClaimedWorkRuns } from '../coord/bindingReads.js';
-import { itemProgrammeOf } from './renewalActs.js';
 import { designationFactFrom, identityOf, roleFactsOf, roleOf, type DesignationFact, type RoleReading } from '../roleOf.js';
 import { startedBeforeRelease } from '../coord/rollTarget.js';
 import type { ReleaseRead } from '../rollLane.js';
@@ -115,7 +114,7 @@ import { expectedSurfaceOf, newestStartVerdict } from './sandboxCheck.js';
 import { pendingDeadlineOf } from '../coord/overlordDesignation.js';
 import type { LadderLatchCause } from '../../../shared/overlord-ladder.js';
 import {
-  actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalItemStanding, renewalPermit,
+  actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalItemProgramme, renewalItemStanding, renewalPermit,
   renewOwed, standingActs, strandedItemOf, strandedItemStands, strandedRaisesAt, type ItemAbout, type ItemStanding, type PermitWait,
   type RenewalAct,
 } from './renewalFeed.js';
@@ -841,11 +840,15 @@ function softRenewalsInWindowOf(coord: Pick<GenerationsCoord, 'softRenewalsOf'>,
   return stamps.ok ? stamps.observedMs.filter((at) => g.observed.ms - at < SOFT_BUDGET.windowMs).length : Number.NaN;
 }
 
-/** Where a degraded generation's item stands (`ItemStanding`): the role's item programme (`itemProgrammeOf`, wave 361: a
- *  coordinator's claimed programme, the Overlord's items programme, none for another role), and whether one stands for this
- *  stay, in any state, is `renewalItemStanding`'s (wave 352): this only reads the rows. */
+/** Where a degraded generation's item stands (`ItemStanding`): the role's item programme (`renewalItemProgramme`, wave 361: a
+ *  coordinator's claimed programme, the Overlord's items programme, none for another role; the acts' `itemProgrammeOf` asks
+ *  the same table, and the lane never imports the acts, which send), and whether one stands for this stay, in any state, is
+ *  `renewalItemStanding`'s (wave 352): this only reads the rows. */
 function itemStandingOf(coord: Pick<GenerationsCoord, 'itemsTitledFrom' | 'bindingRunsOf' | 'run'>, g: GenRow): ItemStanding {
-  const program = itemProgrammeOf({ coord }, g);
+  const program = renewalItemProgramme(g.role, () => {
+    const runs = newestClaimedWorkRuns(coord, g.identity);
+    return runs.ok ? runs.runs[0]?.program : undefined;
+  });
   if (program === undefined) return 'no-programme';
   const prefix = renewalItemPrefix(g.sessionId, g.n);
   return renewalItemStanding(coord.itemsTitledFrom(program, g.sessionId, prefix), prefix, g.enteredAt) ? 'stands' : 'none';

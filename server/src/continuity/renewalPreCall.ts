@@ -99,6 +99,9 @@ export const BEFORE_RENEW_STEP_WORDS = {
   'class-write': 'the model class was not written',
 } as const;
 export type BeforeRenewStep = keyof typeof BEFORE_RENEW_STEP_WORDS;
+/** Whether a word is one of those steps: the guard the coordination code census admits them through (a step rides the
+ *  write-set's answer and the act's log line, never a mail or run code). Derived from the map, so it never drifts. */
+export const isBeforeRenewStep = (tok: string): tok is BeforeRenewStep => Object.prototype.hasOwnProperty.call(BEFORE_RENEW_STEP_WORDS, tok);
 
 /** The write-set's answer: written, or which step refused, its detail, and whether the refusal lasts (`lasting`): no retry
  *  heals it until the operator or the designation changes (no Overlord bound or another bound, a set that does not spell, an
