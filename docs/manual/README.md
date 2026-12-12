@@ -881,7 +881,7 @@ installed box keeps its Node), installs Claude Code with its official installer 
 `~/.local/bin/claude` is absent, and writes the `PATH` line in the login shell's profile (on macOS,
 Homebrew's line too). Then it hands off to the STAGED `ccrc install`: no build of Overlord on the box,
 and the runtime dependencies it still fetches are in "What the box needs first", above. An install
-that exits 3 (every step ran, doctor FAILed) does not stop the run, nor does an older release's failing
+that exits 3 (every step ran, doctor FAILed) does not stop the run, nor does any other failing
 exit when its install wrote its completed-install record in this run, unless its step marker shows it
 died writing its floor; any other failure does, as exit 1.
 After it come the terminal finish (`overlord setup`) and a final `overlord doctor`, whose exit is the

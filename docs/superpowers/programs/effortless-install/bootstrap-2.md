@@ -15,7 +15,8 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
    passwordless sudo, no sudo, or a refused `-v`). A run that needs no privilege makes no sudo call at all. A keep-alive
    holds the grant through the privileged block, and `_bs_grant_end` ends it right after that block (the keep-alive is
    killed and its pid cleared, then `sudo -k`), so Claude Code's installer, the staged install and everything after run
-   with no live grant. The EXIT trap calls the same `_bs_grant_end`, so a failed step or a Ctrl-C clears the timestamp too.
+   with no live grant of ours. A standing passwordless sudo rule is not ours to end: under one those children can still
+   run sudo without a prompt (the script makes no sudo call after the packages step). The EXIT trap calls the same `_bs_grant_end`, so a failed step or a Ctrl-C clears the timestamp too.
 2. **Packages and linger in the grant.** apt runs `sudo apt-get install -y <missing>`, with no
    `env DEBIAN_FRONTEND=noninteractive` before it (`sudo env NAME=value` is refused by a sudoers rule that lists
    `apt-get` and not `env`, and with no terminal apt takes each question's default anyway); dnf runs wave 7's repository
@@ -56,8 +57,9 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
    `xcode-select --install` and no other command (D-9470).
 9. **The hand-off, without `exec`.** The staged `ccrc install [--private-node]` runs as a child. Exit 0 or 3 goes on; any
    other exit stops the bootstrap with exit 1 before the finish and the doctor, unless the install wrote its
-   completed-install record in this run and its step marker, `~/.ccrc/install-step`, does not name `_inst_installed` (an
-   older release's completed install under a failing doctor, D-9573). A tree from before the step marker cannot tell a
+   completed-install record in this run and its step marker, `~/.ccrc/install-step`, does not name `_inst_installed`, so
+   its spine completed (D-9573; the arm proves no more: an older release's completed install under a failing doctor
+   reaches it, and so does a tree of this wave whose closing doctor dies by its own exit or a signal). A tree from before the step marker cannot tell a
    floor death, and reads as completed, as `cmd_update` does. Then the placed `~/.local/bin/ccrc`'s finish
    verb (wave 9; skipped with one line when the staged tree has no `ccd/ccrc-setup`, an older release), whose failure only
    warns, then the placed `ccrc doctor`, whose exit is the bootstrap's. The three children read `/dev/tty` when it opens,
@@ -131,7 +133,8 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
    run" is the record's file identity: the bootstrap reads its inode (`ls -di`, the word `absent` when neither `-e` nor
    a symlink) before the staged install and again after it, and the record counts as written when it is present now and
    was absent before or has a new inode (every tree writes it by temp file and `mv`, checked at v0.0.20, v0.0.100 and the
-   tip). It never clears, moves or writes the record. An identity it cannot read, either time, never counts. The step
+   tip). It never clears, moves or writes the record. An identity `ls` cannot read, either time, never counts; absence is
+   the `-e` or symlink test's answer, so a record under a directory the person cannot search reads `absent`. The step
    marker `~/.ccrc/install-step` then splits the floor write that died (first line exactly `_inst_installed`: stop, exit
    1) from a closing doctor that failed (no marker, or another step: go on, with one line saying so). The test applies to
    every exit other than 0 and 3. Found by review 5731 (F1).
