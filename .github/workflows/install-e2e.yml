@@ -102,7 +102,10 @@ jobs:
         run: bash .github/e2e/serve-release.sh serve "$RUNNER_TEMP/e2e-release" "$RUNNER_TEMP/e2e-serve.env"
       - name: Boot the container
         run: bash .github/e2e/boot-linux.sh "$E2E_DISTRO" "$RUNNER_TEMP/e2e-boot.env"
+      # A step limit below the job's (45): a job that hits its own limit ends cancelled, and the uploads below, which
+      # say `!cancelled()`, would then lose the transcript and the times. A step timeout only fails the step.
       - name: Drive the install
+        timeout-minutes: 35
         run: node .github/e2e/drive.mjs --platform "$E2E_DISTRO" --case "$E2E_CASE" --serve-env "$RUNNER_TEMP/e2e-serve.env" --boot-env "$RUNNER_TEMP/e2e-boot.env" --out "$RUNNER_TEMP/install-times" --logs "$RUNNER_TEMP/e2e-logs"
       - name: Keep the container's journal
         if: failure()
@@ -175,7 +178,9 @@ jobs:
         run: bash .github/e2e/serve-release.sh serve "$RUNNER_TEMP/e2e-release" "$RUNNER_TEMP/e2e-serve.env"
       - name: Make the fresh user
         run: /bin/bash .github/e2e/macos-user.sh "$RUNNER_TEMP/e2e-user.env" "$E2E_ARCH"
+      # A step limit below the job's (60), for the reason the Linux leg's step gives.
       - name: Drive the install
+        timeout-minutes: 45
         run: node .github/e2e/drive.mjs --platform "$E2E_PLATFORM" --case one-command --serve-env "$RUNNER_TEMP/e2e-serve.env" --user-env "$RUNNER_TEMP/e2e-user.env" --out "$RUNNER_TEMP/install-times" --logs "$RUNNER_TEMP/e2e-logs"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

@@ -2885,4 +2885,18 @@ describe('install-e2e.yml: a called or dispatched workflow, read-only, with only
       expect(upload(id), `${id}'s times upload`).toContain('actions/upload-artifact@');
     }
   });
+
+  // Final fix wave (m-A): a job that reaches its own time limit ends cancelled, and `!cancelled()` then skips the log and
+  // times uploads, which is exactly when the transcript is wanted. A step timeout fails the STEP and leaves the job's
+  // status function `failure()`, so the uploads still run. The step's limit leaves room for the uploads and the journal.
+  it('the "Drive the install" step has its own timeout below the job\'s, so a slow leg still uploads its transcript and times', () => {
+    const limits: Record<string, [number, number]> = { linux: [45, 35], macos: [60, 45] };
+    for (const [id, [jobLimit, stepLimit]] of Object.entries(limits)) {
+      expect(jobKey(e2eJob(id), 'timeout-minutes'), `${id}'s job limit`).toBe(String(jobLimit));
+      const m = /^ {8}timeout-minutes: (\d+)$/m.exec(step(e2eJob(id), 'Drive the install'));
+      expect(m, `${id}'s Drive the install step has no timeout-minutes`).not.toBeNull();
+      expect(Number(m![1]), `${id}'s step limit`).toBe(stepLimit);
+      expect(Number(m![1]), `${id}'s step limit leaves the uploads room`).toBeLessThan(jobLimit);
+    }
+  });
 });
