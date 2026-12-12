@@ -33,7 +33,8 @@ interface Rig {
   readonly serialRuns: () => number;
   reads: DesignationRead[];
   failAnswer: unknown;
-  writeSetAnswer: { ok: true } | { ok: false; detail: string };
+  writeSetAnswer: { ok: true } | { ok: false; detail: string; lost?: true };
+  writeClassAnswer: { ok: true } | { ok: false; detail: string; lost?: true };
   limitsThrow: boolean;
 }
 
@@ -43,7 +44,7 @@ function rig(read: DesignationRead = designated(OLD)): Rig {
   const log: string[] = [];
   const at = (name: string): void => { log.push(`${name}${held > 0 ? ' [serial]' : ' [OUTSIDE]'}`); };
   const r: Rig = {
-    log, reads: [read], failAnswer: { ok: true, changed: true }, writeSetAnswer: { ok: true }, limitsThrow: false,
+    log, reads: [read], failAnswer: { ok: true, changed: true }, writeSetAnswer: { ok: true }, writeClassAnswer: { ok: true }, limitsThrow: false,
     settleFact: vi.fn(async (_id: string): Promise<SettleFact> => ({ kind: 'no-report' })),
     settleAgain: vi.fn(async (_id: string, _startId: number) => ({ act: 'go-live' })),
     failPending: vi.fn(),
@@ -57,7 +58,7 @@ function rig(read: DesignationRead = designated(OLD)): Rig {
       at(`write-set ${id} [${set.poolset}] [${set.acctorder}]`);
       return set.poolset === '' ? { ok: true } : r.writeSetAnswer;
     },
-    writeClass: async (id: string, cls: string) => { at(`write-class ${id} ${cls}`); return { ok: true }; },
+    writeClass: async (id: string, cls: string) => { at(`write-class ${id} ${cls}`); return r.writeClassAnswer; },
     clearProfile: async (id: string) => { at(`clear-profile ${id}`); return { ok: true }; },
     stop: async (id: string) => { at(`stop ${id}`); return { ok: true, absent: false }; },
   } as unknown as OverlordBody;
@@ -215,36 +216,52 @@ describe('overlordLanePortOf: beforeRenew, the write-set before a renewal (desig
     expect(r.log.slice(1)).toStrictEqual([`write-set ${OLD} [pool-a] [lane-a,lane-c] [serial]`, `write-class ${OLD} opus [serial]`]);
   });
 
-  it('not designated, another session\'s renewal, an unmeasured row and an unspellable set answer ok: false and write nothing', async () => {
-    const cases: [string, DesignationRead, string, RegExp][] = [
-      ['no binding', notDesignated({ pending: pendingOf(NEW) }), OLD, /no Overlord is bound/],
-      ['no row', { kind: 'not-designated', row: null }, OLD, /no Overlord is bound/],
-      ['another session', designated(OLD), NEW, new RegExp(`${OLD}, not ${NEW}`)],
-      ['unmeasured', { kind: 'unmeasured', why: 'locked' }, OLD, /could not be read: locked/],
-      ['an empty set', designated(OLD, { accountPools: { pools: [], untagged: false } }), OLD, /empty/],
-      ['no account in the set', designated(OLD, { accountPools: { pools: ['pool-z'], untagged: false } }), OLD, /list is empty/],
+  it('not designated, another session\'s renewal, an unmeasured row and an unspellable set answer ok: false at the designation step and write nothing; only the unmeasured row passes (wave 361)', async () => {
+    const cases: [string, DesignationRead, string, RegExp, boolean][] = [
+      ['no binding', notDesignated({ pending: pendingOf(NEW) }), OLD, /no Overlord is bound/, true],
+      ['no row', { kind: 'not-designated', row: null }, OLD, /no Overlord is bound/, true],
+      ['another session', designated(OLD), NEW, new RegExp(`${OLD}, not ${NEW}`), true],
+      ['unmeasured', { kind: 'unmeasured', why: 'locked' }, OLD, /could not be read: locked/, false],
+      ['an empty set', designated(OLD, { accountPools: { pools: [], untagged: false } }), OLD, /empty/, true],
+      ['no account in the set', designated(OLD, { accountPools: { pools: ['pool-z'], untagged: false } }), OLD, /list is empty/, true],
     ];
-    for (const [name, read, id, detail] of cases) {
+    for (const [name, read, id, detail, lasting] of cases) {
       const r = rig(read);
       const out = await overlordLanePortOf(r.deps).beforeRenew(id);
       expect(out.ok, name).toBe(false);
       expect(out.ok === false && out.detail, name).toMatch(detail);
+      expect(out.ok === false && { step: out.step, lasting: out.lasting }, name).toStrictEqual({ step: 'designation', lasting });
       expect(r.log.filter((l) => l.startsWith('write-')), name).toStrictEqual([]);
     }
   });
 
-  it('a failed writeSet answers its refusal and skips the class', async () => {
+  it('a failed writeSet answers its refusal at the set-write step and skips the class; ccd\'s own refusal lasts, a lost answer passes (wave 361)', async () => {
     const r = rig(designated(OLD));
     r.writeSetAnswer = { ok: false, detail: 'ccd route refused the set' };
-    expect(await overlordLanePortOf(r.deps).beforeRenew(OLD)).toStrictEqual({ ok: false, detail: 'ccd route refused the set' });
+    expect(await overlordLanePortOf(r.deps).beforeRenew(OLD)).toStrictEqual({ ok: false, step: 'set-write', detail: 'ccd route refused the set', lasting: true });
     expect(r.log.filter((l) => l.startsWith('write-class'))).toStrictEqual([]);
     expect(r.log.filter((l) => l.startsWith('write-set'))).toHaveLength(1);
+    const lost = rig(designated(OLD));
+    lost.writeSetAnswer = { ok: false, detail: 'route did not run (timeout): no answer', lost: true };
+    expect(await overlordLanePortOf(lost.deps).beforeRenew(OLD)).toStrictEqual({ ok: false, step: 'set-write', detail: 'route did not run (timeout): no answer', lasting: false });
   });
 
-  it('an account read that fails rejects, and nothing is written', async () => {
+  it('a failed writeClass answers its refusal at the class-write step, after the set was written (wave 361)', async () => {
+    const r = rig(designated(OLD, { model: 'fable' }));
+    r.writeClassAnswer = { ok: false, detail: 'route exited 2: class refused' };
+    expect(await overlordLanePortOf(r.deps).beforeRenew(OLD)).toStrictEqual({ ok: false, step: 'class-write', detail: 'route exited 2: class refused', lasting: true });
+    expect(r.log.filter((l) => l.startsWith('write-'))).toHaveLength(2);
+    const lost = rig(designated(OLD));
+    lost.writeClassAnswer = { ok: false, detail: 'route exited with an unmeasured code', lost: true };
+    expect(await overlordLanePortOf(lost.deps).beforeRenew(OLD)).toMatchObject({ ok: false, step: 'class-write', lasting: false });
+  });
+
+  it('an account read that fails answers a passing refusal at the facts step (wave 361: never a throw, so the act feeds the try), and nothing is written', async () => {
     const r = rig(designated(OLD));
     r.limitsThrow = true;
-    await expect(overlordLanePortOf(r.deps).beforeRenew(OLD)).rejects.toThrow('the limits could not be read');
+    const out = await overlordLanePortOf(r.deps).beforeRenew(OLD);
+    expect(out).toMatchObject({ ok: false, step: 'facts', lasting: false });
+    expect(out.ok === false && out.detail).toMatch('the limits could not be read');
     expect(r.log.filter((l) => l.startsWith('write-'))).toStrictEqual([]);
   });
 });

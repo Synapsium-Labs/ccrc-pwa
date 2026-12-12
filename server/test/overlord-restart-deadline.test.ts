@@ -63,24 +63,25 @@ describe('renewalSetOf', () => {
   const read = (over: Parameters<typeof boundRead>[0] = {}): DesignationRead => boundRead({ model: 'fable', ...over });
   const OPUS = (over: Parameters<typeof boundRead>[0] = {}): DesignationRead => boundRead({ model: 'opus', ...over });
   const A = 'overlord-x'; // the id `boundRead` binds
-  it('an unreadable row answers why, and nothing is written', () => {
-    expect(m.renewalSetOf({ kind: 'unmeasured', why: 'torn row' }, A, afacts())).toEqual({ ok: false, detail: 'the designation could not be read: torn row' });
+  // Wave 361: only the unmeasured read passes; every other refusal lasts until the operator or the designation changes it.
+  it('an unreadable row answers why, passing, and nothing is written', () => {
+    expect(m.renewalSetOf({ kind: 'unmeasured', why: 'torn row' }, A, afacts())).toEqual({ ok: false, detail: 'the designation could not be read: torn row', lasting: false });
   });
-  it('no live binding (no row, a row with no body) answers why', () => {
-    expect(m.renewalSetOf({ kind: 'not-designated', row: null }, A, afacts())).toEqual({ ok: false, detail: 'no Overlord is bound' });
-    expect(m.renewalSetOf({ kind: 'not-designated', row: { ...(OPUS() as Extract<DesignationRead, { kind: 'designated' }>).row, bound: null } }, A, afacts())).toMatchObject({ ok: false, detail: 'no Overlord is bound' });
+  it('no live binding (no row, a row with no body) answers why, lasting', () => {
+    expect(m.renewalSetOf({ kind: 'not-designated', row: null }, A, afacts())).toEqual({ ok: false, detail: 'no Overlord is bound', lasting: true });
+    expect(m.renewalSetOf({ kind: 'not-designated', row: { ...(OPUS() as Extract<DesignationRead, { kind: 'designated' }>).row, bound: null } }, A, afacts())).toMatchObject({ ok: false, detail: 'no Overlord is bound', lasting: true });
   });
-  it('a binding of another session answers why, naming both', () => {
-    expect(m.renewalSetOf(OPUS(), X, afacts())).toEqual({ ok: false, detail: `the bound Overlord is ${A}, not ${X}` });
+  it('a binding of another session answers why, naming both, lasting', () => {
+    expect(m.renewalSetOf(OPUS(), X, afacts())).toEqual({ ok: false, detail: `the bound Overlord is ${A}, not ${X}`, lasting: true });
   });
-  it('an unspellable set answers why', () => {
+  it('an unspellable set answers why, lasting', () => {
     const r = m.renewalSetOf(OPUS({ accountPools: { pools: ['bad name'], untagged: false } }), A, afacts());
-    expect(r).toMatchObject({ ok: false });
+    expect(r).toMatchObject({ ok: false, lasting: true });
     expect((r as { detail: string }).detail).toContain('unspellable');
   });
-  it('an empty ordered list answers why, even when the set spells', () => {
+  it('an empty ordered list answers why, even when the set spells, lasting', () => {
     expect(m.renewalSetOf(OPUS({ accountPools: { pools: ['pool-z'], untagged: false } }), A, afacts()))
-      .toEqual({ ok: false, detail: 'the ordered account list is empty' });
+      .toEqual({ ok: false, detail: 'the ordered account list is empty', lasting: true });
   });
   it('the designated session gets the poolset spelling, the list in the set\'s order and the row\'s model', () => {
     expect(m.renewalSetOf(OPUS({ accountPools: SET_AB }), A, afacts())).toEqual({ ok: true, poolset: 'pool-a,pool-b', acctorder: 'lane-b,lane-a,lane-c', model: 'opus' });

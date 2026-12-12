@@ -114,7 +114,7 @@ import { expectedSurfaceOf, newestStartVerdict } from './sandboxCheck.js';
 import { pendingDeadlineOf } from '../coord/overlordDesignation.js';
 import type { LadderLatchCause } from '../../../shared/overlord-ladder.js';
 import {
-  actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalItemStanding, renewalPermit,
+  actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, itemProgrammeOf, renewalItemPrefix, renewalItemStanding, renewalPermit,
   renewOwed, standingActs, strandedItemOf, strandedItemStands, strandedRaisesAt, type ItemAbout, type ItemStanding, type PermitWait,
   type RenewalAct,
 } from './renewalFeed.js';
@@ -840,12 +840,12 @@ function softRenewalsInWindowOf(coord: Pick<GenerationsCoord, 'softRenewalsOf'>,
   return stamps.ok ? stamps.observedMs.filter((at) => g.observed.ms - at < SOFT_BUDGET.windowMs).length : Number.NaN;
 }
 
-/** Where a degraded generation's item stands (`ItemStanding`): only a coordinator has a programme to raise it on, and whether
- *  one stands for this stay, in any state, is `renewalItemStanding`'s (wave 352): this only reads the rows. */
+/** Where a degraded generation's item stands (`ItemStanding`): the role's item programme (`renewalFeed.ts#itemProgrammeOf`,
+ *  wave 361: a coordinator's claimed programme, the Overlord's items programme, none for another role; the one reader the acts'
+ *  raise and settle ask too), and whether one stands for this stay, in any state, is `renewalItemStanding`'s (wave 352): this
+ *  only reads the rows. */
 function itemStandingOf(coord: Pick<GenerationsCoord, 'itemsTitledFrom' | 'bindingRunsOf' | 'run'>, g: GenRow): ItemStanding {
-  if (g.role !== 'coordinator') return 'no-programme';
-  const runs = newestClaimedWorkRuns(coord, g.identity);
-  const program = runs.ok ? runs.runs[0]?.program : undefined;
+  const program = itemProgrammeOf(coord, g);
   if (program === undefined) return 'no-programme';
   const prefix = renewalItemPrefix(g.sessionId, g.n);
   return renewalItemStanding(coord.itemsTitledFrom(program, g.sessionId, prefix), prefix, g.enteredAt) ? 'stands' : 'none';

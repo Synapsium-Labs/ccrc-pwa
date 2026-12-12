@@ -19,7 +19,7 @@
 //   releasing deliveries need no act (the mail gate reads `state`); the probe schedule opens rounds itself; a mint ends and
 //   mints; and `renew` is owed by `renewOwed`, never run straight off a step, so a retry waits for the next pass and its
 //   receipt read.
-import { RENEWAL_LANE_PERIOD_MS, type GenerationState, type RenewalTrigger, type TriggerClass } from '../../../shared/continuity.js';
+import { HOLD_OFF_MS, RENEWAL_LANE_PERIOD_MS, type GenerationState, type RenewalTrigger, type TriggerClass } from '../../../shared/continuity.js';
 import type { GenAction, GenEvent } from './generationMachine.js';
 import { overlordFirst, type OverlordGenerationReading } from './renewalOrder.js';
 import type { SoftAnswer, SoftWait } from './softRenewal.js';
@@ -27,7 +27,9 @@ import type { RenewalPrompt, RenewResult } from './sessionHost.js';
 import type { Reading } from './renewalDue.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
+import { OVERLORD_ITEM_PROGRAMME } from '../../../shared/overlord-sequence.js';
 import { STRANDED_ITEM_OF, type StrandedOrigin } from '../coord/incarnationRebindPolicy.js';
+import { newestClaimedWorkRuns, type BindingReadPort } from '../coord/bindingReads.js';
 
 /** THE FIRST LINE OF A RENEWED GENERATION, BY ROLE (Overlord W1 door process A2, Task 5): the `INJECTED_PROMPTS` row the
  *  renewal act delivers at `first-prompt` and at `renudge-card`. The Overlord has no shell, so its line names its doors
@@ -245,7 +247,8 @@ export type RenewalAct =
   | { readonly kind: 'renudge-card' }
   | { readonly kind: 'ask-handover' }
   | { readonly kind: 'assemble-checkpoint' }
-  | { readonly kind: 'raise-item'; readonly why: string; readonly about?: ItemAbout }
+  // `refused` (review 5778 F3): a refusal before the call degraded it, so the role's refusal how lines are the true ones.
+  | { readonly kind: 'raise-item'; readonly why: string; readonly about?: ItemAbout; readonly refused?: true }
   | { readonly kind: 'set-hold-off' }
   // Wave 356: a late proof settles the stay's renewal item while it is open (`itemsToSettle`), with the proof in words.
   | { readonly kind: 'settle-item'; readonly why: string }
@@ -260,8 +263,14 @@ export type RenewalAct =
  *  session other than on its current conversation (review 2149 F5), or a stop that did not end it (exit 6, F4). */
 export type ItemAbout = 'wake-failed' | 'wake-unrestored' | 'unproven' | 'unreachable' | 'kill-failed';
 
-/** The item's sentence for where the session stands, by `about` (review 2149 F5): true for exits 4, 5, 6 and 7. */
-export function itemStandsWords(about: ItemAbout | undefined): string {
+/** The item's sentence for where the session stands, by `about` (review 2149 F5): true for exits 4, 5, 6 and 7. `degraded` is
+ *  the role's own sentence for what `degraded` means for it (`RenewalItemHome.degraded`, review 5778 F3): it stands in for the
+ *  sentence of a session left on its current conversation, and follows every other one. */
+export function itemStandsWords(about: ItemAbout | undefined, degraded?: string): string {
+  if (degraded === undefined) return sessionStandsWords(about);
+  return about === undefined ? degraded : `${sessionStandsWords(about)} ${degraded}`;
+}
+function sessionStandsWords(about: ItemAbout | undefined): string {
   switch (about) {
     case 'wake-failed': return 'ccd could not start the fresh conversation and put the session back to sleep on its old one, so it sleeps until mail or an open screen wakes it.';
     case 'wake-unrestored': return 'ccd could not start the fresh conversation or bring the old one back, so the session may have no conversation running.';
@@ -290,6 +299,8 @@ export function degradeWhy(from: GenerationState, event: GenEvent): string {
   if (event.kind === 'probes') return 'its second probe round failed';
   if (event.kind === 'host-gave-up') return 'ccd could not wake the fresh conversation';
   if (event.kind === 'disarmed') return 'the continuity row was switched off during the renewal';
+  // Wave 361: the refusal's own words, which step refused and its detail (`renewalPreCall.ts#refusedBeforeCallEvent`).
+  if (event.kind === 'refused-before-call') return event.why;
   if (event.kind !== 'deadline') return `${event.kind} in ${from}`;
   switch (from) {
     case 'draining': return 'it did not drain before the deadline, and it was never proven';
@@ -301,6 +312,11 @@ export function degradeWhy(from: GenerationState, event: GenEvent): string {
   }
 }
 
+/** A step's `raise-item` act: its why, the `renew` answer it follows (`about`, F5) and whether a refusal before the call
+ *  degraded it (`refused`, review 5778 F3); an unset field is left out. */
+const raiseOf = (why: string, about: ItemAbout | undefined, refused: boolean): RenewalAct =>
+  ({ kind: 'raise-item', why, ...(about === undefined ? {} : { about }), ...(refused ? { refused: true as const } : {}) });
+
 /** The acts a written step asks for (the header): its machine actions, less those the lane takes no act for. A step into
  *  `degraded` sets the hold-off too, so a hard trigger that still stands waits it out rather than draining again on the
  *  next pass: an unproven generation ccd refused, one whose wake failed, one that never drained (review 2149 F1, slug
@@ -310,7 +326,7 @@ export function actsOfStep(actions: readonly GenAction[], from: GenerationState,
   const out: RenewalAct[] = [];
   for (const a of actions) {
     if (a === 'assemble-checkpoint' || a === 'ask-handover' || a === 'renudge-card' || a === 'set-hold-off') out.push({ kind: a });
-    else if (a === 'raise-item') out.push(about === undefined ? { kind: 'raise-item', why: degradeWhy(from, event) } : { kind: 'raise-item', why: degradeWhy(from, event), about });
+    else if (a === 'raise-item') out.push(raiseOf(degradeWhy(from, event), about, event.kind === 'refused-before-call'));
     else if (a === 'settle-item' && event.kind === 'late-proof') out.push({ kind: 'settle-item', why: lateProofWords(event.readAt, event.passedAt) });
   }
   if (actions.includes('raise-item') && !actions.includes('set-hold-off')) out.push({ kind: 'set-hold-off' });
@@ -339,6 +355,53 @@ export function renewalItemGenerationOf(sessionId: string, title: string): numbe
 
 /** The `soonLabel` the server writes on a degraded renewal's item (`renewalActs.ts#raiseDegraded`), the one spelling. */
 export const RENEWAL_ITEM_SOON_LABEL = 'renewal';
+
+/** Where a role's degraded renewal item is raised, and how it reads (wave 361): on the programme of the coordinator's newest
+ *  claimed work run, labelled `renewal`, so its tick moves the coordinator's binding (D-9495, `isDegradedRenewalItem`); on the
+ *  Overlord's items programme (`OVERLORD_ITEM_PROGRAMME`, where its readiness items stand) with no label, so its tick is a plain
+ *  tick: the Overlord holds no programme binding a tick could move; or nowhere, for a role with no item (`null`). A `Record`
+ *  over the role, so a new role is a compile error until its row says where its item goes. */
+/** `how` is the item's how lines; `refusedHow`, where a role has one, replaces them for a refusal before the call (review 5778
+ *  F3: a refusal's remedy is not a failed probe round's); `degraded`, the role's sentence for what `degraded` means for it
+ *  (`itemStandsWords`). */
+export type RenewalItemHome =
+  | { readonly kind: 'claimed-programme'; readonly soonLabel: string; readonly how: readonly string[]; readonly refusedHow?: readonly string[]; readonly degraded?: string }
+  | { readonly kind: 'programme'; readonly programme: string; readonly soonLabel: string | null; readonly how: readonly string[];
+    readonly refusedHow?: readonly string[]; readonly degraded?: string };
+/** The hold-off a degrade sets, in the item's words: the permit refuses every due inside it, the operator's Renew now included. */
+const HOLD_OFF_WORDS = `${HOLD_OFF_MS / 60_000} minutes`;
+export const RENEWAL_ITEM_HOME: Readonly<Record<FleetRole, RenewalItemHome | null>> = {
+  coordinator: { kind: 'claimed-programme', soonLabel: RENEWAL_ITEM_SOON_LABEL,
+    how: ['Open the session and check that it is working.', 'Nothing else is needed while it works: its next hard trigger renews it again.'] },
+  // The Overlord's `degraded` is the chat rung (§3.3.11, the ladder reads it as standing): no holds and no acts.
+  overlord: { kind: 'programme', programme: OVERLORD_ITEM_PROGRAMME, soonLabel: null,
+    degraded: 'The Overlord is degraded to the chat rung: it holds nothing and takes no acts until it renews.',
+    how: ['Read the reason above: it names what stopped the renewal.',
+      `Use Renew now from its session menu to try again. A Renew now within ${HOLD_OFF_WORDS} of this item waits until that hold-off ends. Its next hard trigger renews it too.`],
+    refusedHow: ['Fix what the reason names: its binding, or its account set or model class in Settings › The Overlord.',
+      `Then use Renew now from its session menu. A Renew now within ${HOLD_OFF_WORDS} of the refusal waits until that hold-off ends.`,
+      `Until it renews, no soft trigger renews it. A hard trigger that still stands (such as its hard cap, its account outside its set, its class unservable, its account load or model drift) tries again once every ${HOLD_OFF_WORDS}, and holds its deliveries while it drains.`] },
+  auditor: null, replay: null, researcher: null, worker: null, reviewer: null, plain: null,
+};
+
+/** The programme a role's degraded renewal item is raised, looked up and settled on (`RENEWAL_ITEM_HOME`), or undefined for a
+ *  role with none or a coordinator whose claimed programme could not be read. `claimed` reads the coordinator's newest claimed
+ *  work run's programme, and is asked only for that home. */
+export function renewalItemProgramme(role: FleetRole, claimed: () => string | undefined): string | undefined {
+  const home = RENEWAL_ITEM_HOME[role];
+  if (home === null) return undefined;
+  return home.kind === 'programme' ? home.programme : claimed();
+}
+
+/** The one reader of a generation's item programme (review 5778 F6): `renewalItemProgramme`, its claimed read the programme
+ *  of the coordinator's newest claimed work run (`newestClaimedWorkRuns`, a pure read over the store's port). The acts' raise
+ *  and settle and the lane's standing check all ask it; the lane may import this file, which imports nothing that sends. */
+export function itemProgrammeOf(coord: Pick<BindingReadPort, 'bindingRunsOf' | 'run'>, g: { readonly role: FleetRole; readonly identity: string }): string | undefined {
+  return renewalItemProgramme(g.role, () => {
+    const runs = newestClaimedWorkRuns(coord, g.identity);
+    return runs.ok ? runs.runs[0]?.program : undefined;
+  });
+}
 
 /** The `soonLabel` of the item the rebind raises for a binding it leaves behind (D-9495, review G1 (b)). Never
  *  `RENEWAL_ITEM_SOON_LABEL`: that item is no degraded renewal's (`isDegradedRenewalItem`), so its tick is a plain tick and

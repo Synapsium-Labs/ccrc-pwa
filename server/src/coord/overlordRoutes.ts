@@ -22,6 +22,7 @@ import {
   type DesignateBody, type OverlordModelClass, type RebindSaw, type SettleFact,
 } from '../../../shared/overlord-designation.js';
 import type { OverlordLanePort } from '../continuity/renewalActs.js';
+import { writeRefusalLasts, type BeforeRenewAnswer } from '../continuity/renewalPreCall.js';
 import type { Roster } from '../../../shared/roster.js';
 import { workspaceId } from '../../../shared/slug.js';
 import type { AccountGate } from '../accounts/gate.js';
@@ -79,7 +80,10 @@ import type { runOverlordRead } from './overlordRead.js';
 
 // ── the port ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type BodyAnswer = { ok: true } | { ok: false; detail: string };
+/** A body call's answer. `lost` (wave 361) marks a route write whose ccd call did not run or whose answer was lost (cut short,
+ *  or an ending that could not be measured), which a later call may find healed; a refusal without it is ccd's own answer or a
+ *  call the deployed ccd cannot make. Only the route writes set it. */
+export type BodyAnswer = { ok: true } | { ok: false; detail: string; lost?: true };
 
 /** What a stop answers: `absent` is no registry row for the id, which the drain reads as stopped. */
 export type StopAnswer = { ok: true; absent: boolean } | { ok: false; detail: string };
@@ -311,12 +315,19 @@ export function overlordLanePortOf(d: OverlordLaneDeps): OverlordLanePort {
       return { changed: f.changed };
     }),
     drain: (ids) => d.serial(() => drainIds(ids)),
-    beforeRenew: (id) => d.serial(async () => {
-      const v = renewalSetOf(d.coord.designationRead(), id, await readAccountFacts(d));
-      if (!v.ok) return v;
+    // Wave 361: every refusal names its step and whether it lasts (`renewalPreCall.ts#BeforeRenewAnswer`), and an account read
+    // that throws is a passing refusal of its own rather than a throw, so the act can feed the try to the machine.
+    beforeRenew: (id) => d.serial(async (): Promise<BeforeRenewAnswer> => {
+      let facts: AccountFacts;
+      try { facts = await readAccountFacts(d); } catch (e) {
+        return { ok: false, step: 'facts', detail: e instanceof Error ? e.message : String(e), lasting: false };
+      }
+      const v = renewalSetOf(d.coord.designationRead(), id, facts);
+      if (!v.ok) return { ok: false, step: 'designation', detail: v.detail, lasting: v.lasting };
       const set = await d.body.writeSet(id, { poolset: v.poolset, acctorder: v.acctorder });
-      if (!set.ok) return set;
-      return d.body.writeClass(id, v.model);
+      if (!set.ok) return { ok: false, step: 'set-write', detail: set.detail, lasting: writeRefusalLasts(set) };
+      const cls = await d.body.writeClass(id, v.model);
+      return cls.ok ? { ok: true } : { ok: false, step: 'class-write', detail: cls.detail, lasting: writeRefusalLasts(cls) };
     }),
     ...(d.start === undefined ? {} : { startPass: startPassOf({ ...d.start, serial: d.serial, clock: d.clock }) }),
     ...(d.prompted === undefined ? {} : { designationPrompted: d.prompted }),

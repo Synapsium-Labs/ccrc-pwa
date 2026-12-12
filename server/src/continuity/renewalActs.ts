@@ -38,17 +38,18 @@
 // the item cannot be raised for (no claimed programme, a role with none) is logged once per generation in this process.
 import type { CoordStore } from '../coord/store.js';
 import type { ItemReachOf } from '../coord/pushOutboxStore.js';
-import { newestClaimedWorkRuns } from '../coord/bindingReads.js';
 import { assembleCheckpoint, CHECKPOINT_RULINGS_MAX } from './checkpoint.js';
 import { genExpectOf, genViewOf, type GenRow } from './continuityStore.js';
-import { generationStep } from './generationMachine.js';
+import { generationStep, type GenEvent } from './generationMachine.js';
 import type { ActTarget, PlannedAct } from './generationsLane.js';
 import {
-  FIRST_PROMPT_OF_ROLE, RENEWAL_HANDOVER_SUBJECT, RENEWAL_ITEM_SOON_LABEL, RENEWAL_MAIL_OF_ROLE, SPOT_PROBE_SUBJECT, actsOfStep, answerActs, handoverInRenewal,
-  itemAboutOf, itemStandsWords, itemsToSettle, renewAnswerEvent, renewalItemPrefix, renewalItemStanding, type ItemAbout, type RenewalAct,
+  FIRST_PROMPT_OF_ROLE, RENEWAL_HANDOVER_SUBJECT, RENEWAL_ITEM_HOME, RENEWAL_MAIL_OF_ROLE, SPOT_PROBE_SUBJECT, actsOfStep, answerActs, handoverInRenewal,
+  itemAboutOf, itemStandsWords, itemsToSettle, renewAnswerEvent, itemProgrammeOf, renewalItemPrefix, renewalItemStanding, type ItemAbout, type RenewalAct,
   type SealWindow,
 } from './renewalFeed.js';
-import { heldCallAnswer, heldCallFeeds, preCallVerdict, renewCallHoldsSerialiser, type HeldCall } from './renewalPreCall.js';
+import {
+  heldCallAnswer, heldCallFeeds, preCallVerdict, refusedBeforeCallEvent, renewCallHoldsSerialiser, type BeforeRenewAnswer, type HeldCall,
+} from './renewalPreCall.js';
 import type { RenewResult, SessionHost } from './sessionHost.js';
 import type { AttemptAction, DesignationRead, SettleFact } from '../../../shared/overlord-designation.js';
 
@@ -84,9 +85,11 @@ export interface RenewalActsDeps {
    *  field is not written, and the act is skipped and logged. */
   readonly routePrecompact?: (sessionId: string, value: 'refuse' | 'allow') => Promise<PrecompactWrite>;
   /** The write-set step before each `renew` of the Overlord (designation B, plan Task 10): the route record's class, set and
-   *  ordered list written again from the designation. Asked before the call is claimed; `ok: false` fails this try and claims
-   *  nothing, so the next pass asks again. Never asked for another role. Absent: no step (a test, a box with no designation). */
-  readonly beforeRenew?: (t: ActTarget) => Promise<{ readonly ok: true } | { readonly ok: false; readonly detail: string }>;
+   *  ordered list written again from the designation. Asked before the call is claimed; `ok: false` claims nothing and makes no
+   *  call, and (wave 361) the try is fed to the machine keyed to that try (`refusedBeforeCallEvent`): a lasting refusal degrades
+   *  the generation once, a passing one goes back as a ccd refusal does. Never asked for another role. Absent: no step (a test,
+   *  a box with no designation). */
+  readonly beforeRenew?: (t: ActTarget) => Promise<BeforeRenewAnswer>;
   /** Did the designation's own Create or Restart type the Overlord's first prompt into this generation within its pending window
    *  (wave 357, fix B and fix round 1, F3; `overlordStartSteps.ts#recordFirstPrompts`)? Then the mint's first prompt is not typed
    *  again. Absent: never (a test, a box with no designation). */
@@ -110,7 +113,7 @@ export interface OverlordAttemptPort {
 
 /** The watcher's one port into the designation (designation B): the attempt port, and the write-set step bound as `beforeRenew`. */
 export type OverlordLanePort = OverlordAttemptPort & {
-  beforeRenew(sessionId: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly detail: string }>;
+  beforeRenew(sessionId: string): Promise<BeforeRenewAnswer>;
   /** The start lane's pass (`coord/overlordStartPass.ts#startPassOf`; auto-start PR 2 Task 9 recorded only, PR 3 Task 8 acts): it
    *  records the pass and starts, rebinds, restarts or arms under the start consent. `itemReach` is the watcher's item reach, so the
    *  item its stop raises pushes once. Absent: no pass (a test port, a server with no consent store wired). */
@@ -266,9 +269,17 @@ async function renew(deps: RenewalActsDeps, t: ActTarget, tryN: number, r: Count
     if (receipt.kind === 'unreadable') { r.skipped += 1; say(`try ${tryN} waits: the receipt could not be read (${receipt.detail})`); return; }
   }
   // Designation B (Task 10): the Overlord's route record is written again before the call is claimed; a refusal claims nothing.
+  // Wave 361: the refused try is fed to the machine, keyed to that try as a held call is, so it never waits out the clearing
+  // deadline and asks for another handover: a lasting refusal degrades once (its item carries the refusal's words), a passing
+  // one goes back as a ccd refusal does.
   if (t.role === 'overlord' && deps.beforeRenew !== undefined) {
     const w = await deps.beforeRenew(t);
-    if (!w.ok) { r.failed += 1; say(`try ${tryN} not made: the set was not written before it (${w.detail})`); return; }
+    if (!w.ok) {
+      r.failed += 1;
+      say(`try ${tryN} not made: ${w.step} refused before it${w.lasting ? ', lasting' : ''} (${w.detail})`);
+      await feedEvent(deps, t, tryN, refusedBeforeCallEvent(w), undefined, r, say);
+      return;
+    }
   }
   const key = { generationId: t.genId, episode: t.episode, try: tryN };
   const turns = deps.turns;
@@ -309,17 +320,22 @@ type Fed = 'fed' | 'unread' | 'moved' | 'unchanged' | 'unwritten';
 
 /** Feed a try's answer to the machine, keyed to that try: the generation is read again, and only the same live try
  *  (`clearing`, the episode and the try) takes the answer's event. */
-async function feedAnswer(deps: RenewalActsDeps, t: ActTarget, tryN: number, answer: RenewResult, r: Counts, say: (l: string) => void): Promise<Fed> {
+function feedAnswer(deps: RenewalActsDeps, t: ActTarget, tryN: number, answer: RenewResult, r: Counts, say: (l: string) => void): Promise<Fed> {
+  return feedEvent(deps, t, tryN, renewAnswerEvent(answer), itemAboutOf(answer.kind), r, say);
+}
+
+/** Feed one event of a try to the machine, keyed to that try (`feedAnswer`'s rule, and wave 361's refusal before the call). */
+async function feedEvent(deps: RenewalActsDeps, t: ActTarget, tryN: number, event: GenEvent, about: ItemAbout | undefined, r: Counts,
+  say: (l: string) => void): Promise<Fed> {
   const now = reread(deps, t.genId);
   if (now.kind === 'unread') { say(`try ${tryN}'s answer was not fed: the generation could not be read (${now.detail})`); return 'unread'; }
   const g = now.kind === 'live' ? now.g : null;
   if (g === null || g.state !== 'clearing' || g.enteredAt !== t.episode || g.attempts !== tryN) { say(`try ${tryN}'s answer was not fed: the generation moved on`); return 'moved'; }
-  const event = renewAnswerEvent(answer);
   const step = generationStep(genViewOf(g, true), event);
   if (!step.changed) return 'unchanged';
   if (!deps.coord.stepGeneration(g.id, genExpectOf(g), step.next, true, deps.now()).changed) { say(`try ${tryN}'s answer was not written`); return 'unwritten'; }
   // The step's own acts (the release, the hold-off, the item); a retry's `renew` is owed on the next pass.
-  for (const next of actsOfStep(step.actions, g.state, event, itemAboutOf(answer.kind))) await actOnce(deps, t, next, r);
+  for (const next of actsOfStep(step.actions, g.state, event, about)) await actOnce(deps, t, next, r);
   return 'fed';
 }
 
@@ -392,9 +408,8 @@ function mailOnce(deps: RenewalActsDeps, t: ActTarget, subject: string, body: st
  *  they are. A lost settle is not retried (F2): a crash between the step and this act, an unreadable run read, a moved claim
  *  or a refused move leaves an active generation with its item open, which one tap closes. */
 function settleDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAct, { kind: 'settle-item' }>, r: Counts, say: (l: string) => void): void {
-  if (t.role !== 'coordinator') { r.skipped += 1; return; }
-  const runs = newestClaimedWorkRuns(deps.coord, t.identity);
-  const program = runs.ok ? runs.runs[0]?.program : undefined;
+  if (RENEWAL_ITEM_HOME[t.role] === null) { r.skipped += 1; return; }
+  const program = itemProgrammeOf(deps.coord, t);
   if (program === undefined) { r.skipped += 1; say('it proved itself late; it claims no programme that could be read, so no item was settled'); return; }
   let found = 0;
   const prefix = renewalItemPrefix(t.sessionId, t.n);
@@ -408,7 +423,7 @@ function settleDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalA
   if (found === 0) say(`it proved itself late; programme ${program} holds no open item titled "${prefix}…", so nothing was settled`);
 }
 
-/** One item of each kind per stay of a degraded generation, on the coordinator's programme (slug degraded-item-on-the-programme): an item
+/** One item of each kind per stay of a degraded generation, on the role's item programme (slug degraded-item-on-the-programme): an item
  *  that stands for the stay (`renewalItemStanding`), or one this process raised for it, is not raised again (the header). */
 function raiseDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAct, { kind: 'raise-item' }>, r: Counts, say: (l: string) => void): void {
   // The stay is the generation's entry into the state it holds now (a degrade written by this run's `renew` included). A
@@ -424,18 +439,18 @@ function raiseDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAc
     deps.memo?.add(k);
     say(line);
   };
-  if (t.role !== 'coordinator') { r.skipped += 1; once(`${a.why}; no programme to raise an item on for role ${t.role}`); return; }
-  const runs = newestClaimedWorkRuns(deps.coord, t.identity);
-  const program = runs.ok ? runs.runs[0]?.program : undefined;
+  const home = RENEWAL_ITEM_HOME[t.role];
+  if (home === null) { r.skipped += 1; once(`${a.why}; no programme to raise an item on for role ${t.role}`); return; }
+  const program = itemProgrammeOf(deps.coord, t);
   if (program === undefined) { r.skipped += 1; once(`${a.why}; it claims no programme that could be read, so no item was raised`); return; }
   const now = deps.now();
   const prefix = renewalItemPrefix(t.sessionId, t.n, a.about);
   if (renewalItemStanding(deps.coord.itemsTitledFrom(program, t.sessionId, prefix), prefix, stay)) { r.skipped += 1; return; }
   deps.coord.raiseItem({
     program, runId: null, raisedBy: t.sessionId, kind: 'do', title: degradedItemTitle(t.sessionId, t.n, a.why, a.about),
-    why: `The renewal of ${t.sessionId} did not complete (${a.why}). ${itemStandsWords(a.about)}`,
-    how: ['Open the session and check that it is working.', 'Nothing else is needed while it works: its next hard trigger renews it again.'],
-    options: null, neededBy: 'soon', soonLabel: RENEWAL_ITEM_SOON_LABEL, secretSlot: null,
+    why: `The renewal of ${t.sessionId} did not complete (${a.why}). ${itemStandsWords(a.about, home.degraded)}`,
+    how: [...(a.refused === true && home.refusedHow !== undefined ? home.refusedHow : home.how)],
+    options: null, neededBy: 'soon', soonLabel: home.soonLabel, secretSlot: null,
     // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class; whether the session works is a
     // fact only the operator can check.
     operatorClass: 'O5',

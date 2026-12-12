@@ -144,7 +144,10 @@ export function ccdOverlordBody(deps: OverlordBodyDeps): OverlordBody {
     if (!isRegistryId(id)) return refuse('the session id is not a registry id');
     if (!ccdCan(state(), 'routeSet')) return refuse('the deployed ccd cannot write a route (route-v1)');
     const res = await ran(CCD_ARGV.routeSet(id, fields));
-    return res.ok ? { ok: true } : refuse(detailOf('route', res));
+    if (res.ok) return { ok: true };
+    // Wave 361: a call that never ran or was cut short (or whose ending cannot be measured) keeps that distinction (`lost`), so
+    // the renewal's write-set can tell a passing refusal from ccd's own answer (`renewalPreCall.ts#writeRefusalLasts`).
+    return res.ran === false || cutShort(res) !== false ? { ...refuse(detailOf('route', res)), lost: true } : refuse(detailOf('route', res));
   }
 
   async function writeSet(id: string, set: { poolset: string; acctorder: string }): Promise<BodyAnswer> {

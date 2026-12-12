@@ -1,8 +1,11 @@
 // L1, context C3 (Session Conversation): the renewal call's two decisions about its turn (Overlord wave 360, option D of
 // wave 359's task note; the roll's D-7541 and D-7552 for the renewal). Pure: the act (`renewalActs.ts#renew`, L4) reads, and
 // orders its reads and its call; these rules say whether the call keeps the coordination serialiser, and whether the
-// generation and the claim it read just before the call are still the ones it claimed for.
+// generation and the claim it read just before the call are still the ones it claimed for. Wave 361 adds the step before the
+// claim, the Overlord's write-set (`RenewalActsDeps.beforeRenew`): which step refused, whether the refusal lasts, and the event
+// that feeds it to the machine (`refusedBeforeCallEvent`).
 import type { FleetRole } from '../../../shared/fleetRoles.js';
+import type { GenEvent } from './generationMachine.js';
 
 /**
  * Does this role's renewal call keep the coordination serialiser across the call? Only the Overlord's (the coordinator's
@@ -83,3 +86,43 @@ export function heldCallAnswer(v: HeldCall): { readonly kind: 'refused'; readonl
  * neither is a claim that is not this try's unanswered one: that try's answer is not this act's to give.
  */
 export const heldCallFeeds = (v: HeldCall): boolean => v.why === 'unread' || v.why === 'moved';
+
+// ── The step before the claim (wave 361) ─────────────────────────────────────────────────────────────────────────────
+
+/** The steps of the Overlord's write-set before a renew call (`overlordRoutes.ts#overlordLanePortOf`), each with its words: the
+ *  account facts read, the designation's set (`renewalSetOf`), then the route record's set and class writes. A `Record`, so a
+ *  new step is a compile error until it has its words. */
+export const BEFORE_RENEW_STEP_WORDS = {
+  facts: 'the account facts could not be read',
+  designation: 'the designation gave no set to write',
+  'set-write': 'the set was not written',
+  'class-write': 'the model class was not written',
+} as const;
+export type BeforeRenewStep = keyof typeof BEFORE_RENEW_STEP_WORDS;
+/** Whether a word is one of those steps: the guard the coordination code census admits them through (a step rides the
+ *  write-set's answer and the act's log line, never a mail or run code). Derived from the map, so it never drifts. */
+export const isBeforeRenewStep = (tok: string): tok is BeforeRenewStep => Object.prototype.hasOwnProperty.call(BEFORE_RENEW_STEP_WORDS, tok);
+
+/** The write-set's answer: written, or which step refused, its detail, and whether the refusal lasts (`lasting`): no retry
+ *  heals it until the operator or the designation changes (no Overlord bound or another bound, a set that does not spell, an
+ *  empty ordered list, a write ccd refused). A refusal that does not last is a read that failed or a write whose answer was
+ *  lost, which the next renewal may find healed. */
+export type BeforeRenewAnswer =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly step: BeforeRenewStep; readonly detail: string; readonly lasting: boolean };
+export type BeforeRenewRefusal = Extract<BeforeRenewAnswer, { ok: false }>;
+
+/** Does a refused route write last? A write ccd answered and refused, or one the deployed ccd cannot make, does; one whose call
+ *  did not run or whose answer was lost (`lost`, `overlordBody.ts#setRoute`) does not. */
+export const writeRefusalLasts = (a: { readonly lost?: true }): boolean => a.lost !== true;
+
+/** The refusal's words, which the degraded item carries: the step and its detail. */
+export const beforeRenewWords = (r: BeforeRenewRefusal): string =>
+  `the renewal was refused before its call: ${BEFORE_RENEW_STEP_WORDS[r.step]} (${r.detail})`;
+
+/**
+ * The machine's event for a try the write-set refused, which the act feeds keyed to that try, as it feeds a held call: a
+ * lasting refusal degrades the generation once; a passing one fails as a ccd refusal does, before the first half.
+ */
+export const refusedBeforeCallEvent = (r: BeforeRenewRefusal): GenEvent =>
+  ({ kind: 'refused-before-call', lasting: r.lasting, why: beforeRenewWords(r) });
