@@ -120,4 +120,16 @@ describe('the body\'s route writes keep a lost call apart from ccd\'s refusal (w
     const a = await b.writeClass(ID, 'opus');
     expect(a.ok === false && 'lost' in a).toBe(false);
   });
+
+  it('review 5778 F5, measured: before the first caps evidence (no verbs read yet) a write is refused with no lost mark, so it reads as lasting, the loud side', async () => {
+    let calls = 0;
+    const b = ccdOverlordBody({
+      runCcd: async () => { calls += 1; return refused; }, fleetState: () => ({ ccdVerbs: null }), projects: async () => [],
+      rowOf: async () => ({ kind: 'absent' }), generationOf: async () => ({ kind: 'value', v: 'g' }), stop: async () => ({ ok: true, absent: false }), env: {},
+    });
+    const set = await b.writeSet(ID, { poolset: 'pool-a', acctorder: 'acct-a' });
+    expect(set).toEqual({ ok: false, detail: 'the deployed ccd has no pool set (pool-set)' });
+    expect(writeRefusalLasts(set as { ok: false; lost?: true })).toBe(true);
+    expect(calls).toBe(0);
+  });
 });

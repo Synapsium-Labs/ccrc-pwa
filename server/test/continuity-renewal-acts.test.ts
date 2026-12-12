@@ -5,7 +5,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import { genExpectOf, type GenRow } from '../src/continuity/continuityStore.js';
+import { genExpectOf, genViewOf, type GenRow } from '../src/continuity/continuityStore.js';
 import { GEN_ACTIVE } from '../src/continuity/generationMachine.js';
 import {
   generationsPass, type EmptyTries, type GenReadings, type GenerationsDeps, type PlannedAct, type RegistryFacts,
@@ -1272,6 +1272,11 @@ describe('the write-set before a renewal (designation B, Task 10: RenewalActsDep
     expect(String(items[0]!.title)).toBe(`${renewalItemPrefix(COORD, 1)}: the renewal was refused before its call: the set was not written (route exited 2: pool-set refused)`);
     expect(String(items[0]!.why)).toContain('route exited 2: pool-set refused');
     expect(String(items[0]!.how)).toContain('Settings › The Overlord');
+    // Review 5778 F3: the Overlord's degraded is the chat rung, and a refusal's how lines say so, and what a Renew now waits for.
+    expect(String(items[0]!.why)).toContain('degraded to the chat rung: it holds nothing and takes no acts until it renews');
+    expect(String(items[0]!.why)).not.toContain('keeps working');
+    expect(String(items[0]!.how)).toContain(`A Renew now within ${HOLD_OFF_MS / 60_000} minutes of the refusal waits until that hold-off ends`);
+    expect(String(items[0]!.how)).toContain(`tries again once every ${HOLD_OFF_MS / 60_000} minutes`);
     // not a coordinator's renewal item: its tick moves no programme binding (D-9495)
     expect(isDegradedRenewalItem({ origin: 'ccrc', kind: 'do', action: null, soonLabel: items[0]!.soonLabel as null, raisedBy: COORD })).toBe(false);
   });
@@ -1288,22 +1293,100 @@ describe('the write-set before a renewal (designation B, Task 10: RenewalActsDep
     expect(other).toMatchObject({ settled: 0, skipped: 1 });
   });
 
-  it('a lasting refusal owes nothing afterwards: no renew, no handover ask and no second item on later passes, and a soft due leaves the degraded generation where it is (wave 361)', async () => {
+  /** An Overlord generation at rest, past its least age: the row's role is the Overlord's, so the lane plans by the Overlord's
+   *  rows and its standing check reads the Overlord's items programme (review 5778 F2). */
+  async function overlordAtRest(): Promise<Fx> {
     const f = await atRest();
-    const planned = await owedRenew(f, 'overlord');
-    await run(f, planned, async () => ({ ok: false, step: 'designation', detail: 'no Overlord is bound', lasting: true }));
-    const before = f.gen();
-    for (let k = 0; k < 4; k++) {
-      f.t.advance(PERIOD);
-      const p = f.pass(() => hardCap());
-      expect(p.planned.filter((x) => x.act.kind === 'renew' || x.act.kind === 'ask-handover'), `pass ${k}`).toEqual([]);
-      await run(f, p.planned.map((x) => ({ target: { ...x.target, role: 'overlord' as const }, act: x.act })));
-    }
-    expect(f.gen()).toMatchObject({ id: before.id, state: 'degraded', enteredAt: before.enteredAt });
-    expect(f.s.db.prepare('SELECT count(*) AS n FROM operator_items').get()).toEqual({ n: 1 });
+    f.s.db.prepare("UPDATE continuity_generations SET role = 'overlord', mintedObservedMs = ?").run(-LEAST_AGE_MS);
+    return f;
+  }
+  /** A soft due (the install is behind) with nothing else firing, and the Overlord's soft preconditions measured as a break:
+   *  no reader running, an hour since the operator's last message and since a place was visible. */
+  const HOUR = { kind: 'measured', value: 3_600_000 } as const;
+  const SOFT: GenReadings = { usage: usage(10_000, 1_000_000), compactions: { kind: 'absent' }, turn: { ok: false, reason: 'absent' } as never,
+    behind: { kind: 'measured', value: true }, drain: FREE,
+    soft: { readersRunning: { kind: 'measured', value: 0 }, operatorQuietObservedMs: HOUR, placeHiddenObservedMs: HOUR } };
+  type BeforeRenew = NonNullable<RenewalActsDeps['beforeRenew']>;
+  const lastingRefusal: BeforeRenew = async () => ({ ok: false, step: 'designation', detail: 'another session is bound', lasting: true });
+  const items = (f: Fx): number => (f.s.db.prepare('SELECT count(*) AS n FROM operator_items').get() as { n: number }).n;
+
+  it('review 5778 F2, the control: the soft due the next case feeds drains an Overlord generation at rest, so that case can go red', async () => {
+    const f = await overlordAtRest();
+    const r = await f.cycle(() => SOFT);
+    expect(r.waits).toEqual({});
+    expect(f.gen()).toMatchObject({ state: 'draining', dueClass: 'soft' });
   });
 
-  it('the lane\'s standing check reads the Overlord\'s items programme: a degraded Overlord generation whose item was lost raises it on a later pass, once (wave 361)', async () => {
+  it('review 5778 F2, the soft half: past the hold-off, a soft due leaves a lasting-degraded Overlord generation degraded, with no handover ask and no new item (wave 361)', async () => {
+    const f = await overlordAtRest();
+    await run(f, await owedRenew(f, 'overlord'), lastingRefusal);
+    const before = f.gen();
+    expect(before).toMatchObject({ state: 'degraded', proven: false });
+    f.t.advance(HOLD_OFF_MS);
+    for (let k = 0; k < 4; k++) {
+      f.t.advance(PERIOD);
+      const p = f.pass(() => SOFT);
+      expect(p.planned.filter((x) => x.act.kind === 'renew' || x.act.kind === 'ask-handover'), `pass ${k}`).toEqual([]);
+      await run(f, p.planned, lastingRefusal);
+      expect(f.gen(), `pass ${k}`).toMatchObject({ id: before.id, state: 'degraded', enteredAt: before.enteredAt });
+    }
+    expect(items(f)).toBe(1);
+  });
+
+  it('review 5778 F2, the hard half (F1 ruled): a hard trigger that still stands re-attempts once per hold-off, degraded to draining to a refused renew to degraded, with one item and no handover ask (wave 361)', async () => {
+    const f = await overlordAtRest();
+    let asked = 0;
+    const counted: BeforeRenew = async (t) => { asked += 1; return lastingRefusal(t); };
+    await run(f, await owedRenew(f, 'overlord'), counted);
+    expect(f.gen()).toMatchObject({ state: 'degraded', proven: false });
+    const moves: string[] = [];
+    let asks = 0;
+    let state = f.gen().state;
+    for (let k = 1; k <= 45; k++) {
+      f.t.advance(PERIOD);
+      const p = f.pass(() => hardCap());
+      asks += p.planned.filter((x) => x.act.kind === 'ask-handover').length;
+      await run(f, p.planned, counted);
+      if (f.gen().state !== state) { state = f.gen().state; moves.push(`${k}:${state}`); }
+    }
+    // Measured: the hold-off (HOLD_OFF_MS, 20 passes) runs out, the hard due drains, the drained pass clears and the refused
+    // renew degrades it again on that same pass, then the next hold-off.
+    expect(moves).toEqual(['20:draining', '21:degraded', '41:draining', '42:degraded']);
+    expect(asked).toBe(3);
+    expect(asks).toBe(0);
+    expect(items(f)).toBe(1);
+  });
+
+  it('review 5778 F4: a refusal is fed keyed to its try: a generation that moved to another try while beforeRenew ran is not fed', async () => {
+    const f = await overlordAtRest();
+    const planned = await owedRenew(f, 'overlord');
+    const r = await run(f, planned, async (t) => {
+      // Another try, in the same clearing and the same episode: only the try's number tells it apart.
+      const g = f.gen();
+      if (!f.s.stepGeneration(g.id, genExpectOf(g), { ...genViewOf(g, true), tries: g.attempts + 1 }, true, f.t.ports.clock.wall()).changed) throw new Error('not moved');
+      return lastingRefusal(t);
+    });
+    expect(r).toMatchObject({ renewed: 0, failed: 1, raised: 0 });
+    expect(f.gen()).toMatchObject({ state: 'clearing', attempts: 2 });
+    expect(items(f)).toBe(0);
+  });
+
+  it('review 5778 F4: a refusal whose generation cannot be re-read is not fed, and the read is logged, never folded into a move', async () => {
+    const f = await overlordAtRest();
+    const planned = await owedRenew(f, 'overlord');
+    let asked = false;
+    const blindAfterAsk = Object.assign(Object.create(f.s) as CoordStore, {
+      liveGenerations: () => (asked ? { ok: false as const, detail: 'disk gone' } : f.s.liveGenerations()) });
+    const r = await runRenewalActs({ coord: blindAfterAsk, host: f.host, now: () => f.t.ports.clock.wall(), log: (l) => f.logs.push(l),
+      memo: new Set(), mail: () => true, beforeRenew: async (t) => { asked = true; return lastingRefusal(t); } }, planned);
+    expect(r).toMatchObject({ renewed: 0, raised: 0 });
+    expect(f.gen()).toMatchObject({ state: 'clearing', attempts: 1 });
+    expect(items(f)).toBe(0);
+    expect(f.logs.some((l) => l.includes('could not be read (disk gone)'))).toBe(true);
+    expect(f.logs.some((l) => l.includes('moved on'))).toBe(false);
+  });
+
+  it('the lane\'s standing check reads the Overlord\'s items programme: a degraded Overlord generation with no item (one lost, or one degraded before this wave deployed, review 5778 F3) raises one on the next pass, once, in words true of any cause (wave 361)', async () => {
     const f = await atRest();
     f.s.db.prepare("UPDATE continuity_generations SET role = 'overlord'").run();
     const g = f.gen();
@@ -1315,6 +1398,11 @@ describe('the write-set before a renewal (designation B, Task 10: RenewalActsDep
     f.t.advance(PERIOD);
     expect(f.pass().planned.filter((x) => x.act.kind === 'raise-item')).toEqual([]);
     expect(f.s.db.prepare('SELECT program FROM operator_items').all()).toEqual([{ program: OVERLORD_ITEM_PROGRAMME }]);
+    // Not a refusal's words: the standing raise does not know the cause, so its how lines name no binding or account set.
+    const [item] = f.s.db.prepare('SELECT why, how FROM operator_items').all() as { why: string; how: string }[];
+    expect(item!.why).toContain('degraded to the chat rung');
+    expect(item!.how).not.toContain('account set');
+    expect(item!.how).toContain('waits until that hold-off ends');
   });
 
   it('is asked once per try: a second try asks again', async () => {

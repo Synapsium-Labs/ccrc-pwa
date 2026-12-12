@@ -38,14 +38,13 @@
 // the item cannot be raised for (no claimed programme, a role with none) is logged once per generation in this process.
 import type { CoordStore } from '../coord/store.js';
 import type { ItemReachOf } from '../coord/pushOutboxStore.js';
-import { newestClaimedWorkRuns } from '../coord/bindingReads.js';
 import { assembleCheckpoint, CHECKPOINT_RULINGS_MAX } from './checkpoint.js';
 import { genExpectOf, genViewOf, type GenRow } from './continuityStore.js';
 import { generationStep, type GenEvent } from './generationMachine.js';
 import type { ActTarget, PlannedAct } from './generationsLane.js';
 import {
   FIRST_PROMPT_OF_ROLE, RENEWAL_HANDOVER_SUBJECT, RENEWAL_ITEM_HOME, RENEWAL_MAIL_OF_ROLE, SPOT_PROBE_SUBJECT, actsOfStep, answerActs, handoverInRenewal,
-  itemAboutOf, itemStandsWords, itemsToSettle, renewAnswerEvent, renewalItemPrefix, renewalItemProgramme, renewalItemStanding, type ItemAbout, type RenewalAct,
+  itemAboutOf, itemStandsWords, itemsToSettle, renewAnswerEvent, itemProgrammeOf, renewalItemPrefix, renewalItemStanding, type ItemAbout, type RenewalAct,
   type SealWindow,
 } from './renewalFeed.js';
 import {
@@ -410,7 +409,7 @@ function mailOnce(deps: RenewalActsDeps, t: ActTarget, subject: string, body: st
  *  or a refused move leaves an active generation with its item open, which one tap closes. */
 function settleDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAct, { kind: 'settle-item' }>, r: Counts, say: (l: string) => void): void {
   if (RENEWAL_ITEM_HOME[t.role] === null) { r.skipped += 1; return; }
-  const program = itemProgrammeOf(deps, t);
+  const program = itemProgrammeOf(deps.coord, t);
   if (program === undefined) { r.skipped += 1; say('it proved itself late; it claims no programme that could be read, so no item was settled'); return; }
   let found = 0;
   const prefix = renewalItemPrefix(t.sessionId, t.n);
@@ -422,15 +421,6 @@ function settleDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalA
     else { r.skipped += 1; say(`it proved itself late; item ${item.id} was not settled (${res.why})`); }
   }
   if (found === 0) say(`it proved itself late; programme ${program} holds no open item titled "${prefix}…", so nothing was settled`);
-}
-
-/** The programme the role's renewal item lives on (`renewalItemProgramme`, L1): a coordinator's newest claimed work run's, read
- *  only for that home; the Overlord's items programme. The one reader the raise, the settle and the lane's standing all use. */
-function itemProgrammeOf(deps: { readonly coord: Pick<RenewalActsCoord, 'bindingRunsOf' | 'run'> }, t: Pick<ActTarget, 'role' | 'identity'>): string | undefined {
-  return renewalItemProgramme(t.role, () => {
-    const runs = newestClaimedWorkRuns(deps.coord, t.identity);
-    return runs.ok ? runs.runs[0]?.program : undefined;
-  });
 }
 
 /** One item of each kind per stay of a degraded generation, on the role's item programme (slug degraded-item-on-the-programme): an item
@@ -451,15 +441,15 @@ function raiseDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAc
   };
   const home = RENEWAL_ITEM_HOME[t.role];
   if (home === null) { r.skipped += 1; once(`${a.why}; no programme to raise an item on for role ${t.role}`); return; }
-  const program = itemProgrammeOf(deps, t);
+  const program = itemProgrammeOf(deps.coord, t);
   if (program === undefined) { r.skipped += 1; once(`${a.why}; it claims no programme that could be read, so no item was raised`); return; }
   const now = deps.now();
   const prefix = renewalItemPrefix(t.sessionId, t.n, a.about);
   if (renewalItemStanding(deps.coord.itemsTitledFrom(program, t.sessionId, prefix), prefix, stay)) { r.skipped += 1; return; }
   deps.coord.raiseItem({
     program, runId: null, raisedBy: t.sessionId, kind: 'do', title: degradedItemTitle(t.sessionId, t.n, a.why, a.about),
-    why: `The renewal of ${t.sessionId} did not complete (${a.why}). ${itemStandsWords(a.about)}`,
-    how: [...home.how],
+    why: `The renewal of ${t.sessionId} did not complete (${a.why}). ${itemStandsWords(a.about, home.degraded)}`,
+    how: [...(a.refused === true && home.refusedHow !== undefined ? home.refusedHow : home.how)],
     options: null, neededBy: 'soon', soonLabel: home.soonLabel, secretSlot: null,
     // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class; whether the session works is a
     // fact only the operator can check.

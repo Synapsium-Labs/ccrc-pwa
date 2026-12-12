@@ -271,7 +271,10 @@ export function answerCases(m: FeedModule): Record<string, SuiteCase> {
       const lasting = { kind: 'refused-before-call', lasting: true, why: 'the set write was refused: route exited 2' } as const;
       expect(m.degradeWhy('clearing', lasting)).toBe('the set write was refused: route exited 2');
       expect(m.actsOfStep(['release-deliveries', 'raise-item'], 'clearing', lasting))
-        .toEqual([{ kind: 'raise-item', why: 'the set write was refused: route exited 2' }, { kind: 'set-hold-off' }]);
+        .toEqual([{ kind: 'raise-item', why: 'the set write was refused: route exited 2', refused: true }, { kind: 'set-hold-off' }]);
+      // Review 5778 F3: only a refusal before the call marks its item `refused`, so only it reads the refusal how lines.
+      expect(m.actsOfStep(['release-deliveries', 'raise-item'], 'probing', { kind: 'probes', passed: false } as const))
+        .toEqual([{ kind: 'raise-item', why: m.degradeWhy('probing', { kind: 'probes', passed: false } as const) }, { kind: 'set-hold-off' }]);
     },
     'exit 6 raises its own item whatever the step; no other answer does (review 2149 F4)': () => {
       for (const [k, r] of Object.entries(ANSWERS)) {
@@ -663,7 +666,10 @@ const ANSWER_SET: MutantSet<FeedModule> = {
     { id: 'S5 the settle ignores the item\'s state', old: "i.title.startsWith(prefix) && i.state === 'open'", new: 'i.title.startsWith(prefix)' },
     { id: 'S6 the settle takes any title', old: "i.title.startsWith(prefix) && i.state === 'open'", new: "i.state === 'open'" },
     { id: 'S7 the settle not planned', old: "    else if (a === 'settle-item' && event.kind === 'late-proof') out.push", new: '    else if (false) out.push' },
-    { id: 'S4 the item forgets the last answer', old: "out.push(about === undefined ? { kind: 'raise-item', why: degradeWhy(from, event) } :", new: "out.push(true ? { kind: 'raise-item', why: degradeWhy(from, event) } :" },
+    { id: 'S4 the item forgets the last answer', old: "...(about === undefined ? {} : { about })", new: '...({})' },
+    // Review 5778 F3: a refusal's item is marked, and no other item is.
+    { id: 'S8 a refusal\'s item unmarked', old: "about, event.kind === 'refused-before-call'));", new: 'about, false));' },
+    { id: 'S9 every item marked a refusal', old: "about, event.kind === 'refused-before-call'));", new: 'about, true));' },
   ],
   suite: allFeed,
 };
