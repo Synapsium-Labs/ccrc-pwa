@@ -376,17 +376,21 @@ export function pendingDeadlineOf(read: DesignationRead, settle: SettleFact, now
  *  record takes again from the row, for the session being renewed. Only a `designated` read naming that session writes; the set
  *  must spell and the ordered list (C56, in the set's order) must name an account. The class rides with them, so a Settings
  *  write that failed is healed at the next renewal (designation C's carried note). Anything else answers why, and nothing is
- *  written. */
+ *  written. Wave 361: a refusal says whether it lasts. Only an unmeasured read passes (the next renewal may read it); every
+ *  other refusal stands until the operator or the designation changes it, so the renewal degrades once rather than asking
+ *  again. The ordered list leaves no member out for a limit: only a disabled account, a lane that is not home-able, another
+ *  provider or a pool the set does not admit (`overlordMembers`), each the operator's data, and a hold never empties it
+ *  (`heldOutOfList`). */
 export function renewalSetOf(read: DesignationRead, sessionId: string, f: AccountFacts):
   | { readonly ok: true; readonly poolset: string; readonly acctorder: string; readonly model: OverlordModelClass }
-  | { readonly ok: false; readonly detail: string } {
-  if (read.kind === 'unmeasured') return { ok: false, detail: `the designation could not be read: ${read.why}` };
-  if (read.kind !== 'designated') return { ok: false, detail: 'no Overlord is bound' };
-  if (read.sessionId !== sessionId) return { ok: false, detail: `the bound Overlord is ${read.sessionId}, not ${sessionId}` };
+  | { readonly ok: false; readonly detail: string; readonly lasting: boolean } {
+  if (read.kind === 'unmeasured') return { ok: false, detail: `the designation could not be read: ${read.why}`, lasting: false };
+  if (read.kind !== 'designated') return { ok: false, detail: 'no Overlord is bound', lasting: true };
+  if (read.sessionId !== sessionId) return { ok: false, detail: `the bound Overlord is ${read.sessionId}, not ${sessionId}`, lasting: true };
   const spelled = poolSetSpelling(read.row.accountPools);
-  if (spelled.kind !== 'spelled') return { ok: false, detail: `the account set is ${spelled.kind}` };
+  if (spelled.kind !== 'spelled') return { ok: false, detail: `the account set is ${spelled.kind}`, lasting: true };
   const { list } = overlordAccounts(read.row.accountPools, read.row.model, f);
-  if (list.length === 0) return { ok: false, detail: 'the ordered account list is empty' };
+  if (list.length === 0) return { ok: false, detail: 'the ordered account list is empty', lasting: true };
   return { ok: true, poolset: spelled.spelling, acctorder: list.join(','), model: read.row.model };
 }
 

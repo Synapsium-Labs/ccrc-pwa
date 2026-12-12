@@ -33,7 +33,12 @@ export type GenEvent =
   // Wave 356: a `degraded` generation proved itself late: its conversation read its current card and passed a start round, both
   // after it degraded (`probeSchedule`'s `degraded` branch decides it, after a matching card read only). The two times are the
   // proof's, for the words the settled item carries; the machine reads neither.
-  | { readonly kind: 'late-proof'; readonly readAt: number; readonly passedAt: number };
+  | { readonly kind: 'late-proof'; readonly readAt: number; readonly passedAt: number }
+  // Wave 361: a try refused before its call (the Overlord's write-set step, `renewalPreCall.ts#refusedBeforeCallEvent`), keyed to
+  // that try by the feed. `lasting`: no retry heals the cause until the operator or the designation changes it, so the
+  // generation degrades once; otherwise it fails as a ccd refusal does (`host-failed` before the first half). `why` is the
+  // refusal's words for the item the degrade raises; the machine reads only `lasting`.
+  | { readonly kind: 'refused-before-call'; readonly lasting: boolean; readonly why: string };
 
 export interface GenView {
   readonly state: GenerationState;
@@ -95,6 +100,13 @@ const disarm = (g: GenView): Move => (g.hostEnded ? degrade(g) : back(g));
 /** Into `clearing`: the host ends the conversation and starts a fresh one; this is the try's one `renew`. */
 const clear = (g: GenView): Move => to(g, 'clearing', ['renew'], { tries: 1, hostEnded: false });
 
+/** A failed `renew` in `clearing` (`host-failed`): before the receipt's first half it goes back; after it, or with the half
+ *  unknown, it retries within the deadline. A passing refusal before the call (wave 361) takes the same edge as a ccd refusal. */
+const hostFailed = (g: GenView, e: { readonly afterEnd: boolean }): Move => {
+  if (!g.hostEnded && !e.afterEnd) return back(g);
+  return to(g, 'clearing', ['renew'], { tries: g.tries + 1, hostEnded: true });
+};
+
 /** Every start that is not a compaction ends this generation; the lane mints the next at `carded` (`GEN_MINTED`). */
 const startedHere = (g: GenView): Move => to(g, 'ended', ['end-this', 'mint-next']);
 
@@ -126,10 +138,11 @@ const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Mo
     if (e.kind === 'host-kept') return to(g, 'clearing', [], { hostEnded: false });
     // ccd put the old conversation back to sleep and a retry would find no pane (review 2149 F5): degraded at once.
     if (e.kind === 'host-gave-up') return degrade({ ...g, hostEnded: true });
-    if (e.kind === 'host-failed') {
-      if (!g.hostEnded && !e.afterEnd) return back(g);
-      return to(g, 'clearing', ['renew'], { tries: g.tries + 1, hostEnded: true });
-    }
+    // Wave 361: a lasting refusal before the call degrades once, and unproven: the machine never makes a proven degraded view
+    // (review 1920, R4), and a proven one would go `back()` to active on its next failure and ask for a handover again. A
+    // passing one takes the ccd refusal's edge, before the first half.
+    if (e.kind === 'refused-before-call') return e.lasting ? degrade({ ...g, proven: false }) : hostFailed(g, { afterEnd: false });
+    if (e.kind === 'host-failed') return hostFailed(g, e);
     if (e.kind === 'deadline') return g.hostEnded ? degrade(g) : back(g);
     if (e.kind === 'started') return startedHere(g);
     return same(g);

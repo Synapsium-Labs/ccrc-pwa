@@ -267,6 +267,11 @@ export function answerCases(m: FeedModule): Record<string, SuiteCase> {
       expect(m.actsOfStep(['release-deliveries', 'raise-item'], 'clearing', { kind: 'deadline' }, 'unproven'))
         .toEqual([{ kind: 'raise-item', why: m.degradeWhy('clearing', { kind: 'deadline' }), about: 'unproven' }, { kind: 'set-hold-off' }]);
       expect(m.actsOfStep(['release-deliveries', 'set-hold-off'], 'draining', { kind: 'deadline' })).toEqual([{ kind: 'set-hold-off' }]);
+      // Wave 361: a refusal before the call degrades with its own words, which step refused and its detail.
+      const lasting = { kind: 'refused-before-call', lasting: true, why: 'the set write was refused: route exited 2' } as const;
+      expect(m.degradeWhy('clearing', lasting)).toBe('the set write was refused: route exited 2');
+      expect(m.actsOfStep(['release-deliveries', 'raise-item'], 'clearing', lasting))
+        .toEqual([{ kind: 'raise-item', why: 'the set write was refused: route exited 2' }, { kind: 'set-hold-off' }]);
     },
     'exit 6 raises its own item whatever the step; no other answer does (review 2149 F4)': () => {
       for (const [k, r] of Object.entries(ANSWERS)) {

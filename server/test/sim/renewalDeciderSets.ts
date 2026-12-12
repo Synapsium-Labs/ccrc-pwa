@@ -611,6 +611,7 @@ export const GEN_EVENTS: GEvent[] = [
   { kind: 'card-read', hashMatches: false }, { kind: 'probes', passed: true }, { kind: 'probes', passed: false },
   { kind: 'nudge-due' }, { kind: 'deadline' }, { kind: 'host-gave-up' }, { kind: 'disarmed' }, { kind: 'host-kept' },
   { kind: 'late-proof', readAt: 1, passedAt: 2 },
+  { kind: 'refused-before-call', lasting: true, why: 'w' }, { kind: 'refused-before-call', lasting: false, why: 'w' },
 ];
 
 /** Every view: each state with `cls` and the counters at their edge values. */
@@ -664,6 +665,13 @@ export const GEN_RULES: readonly Rule[] = [
     st: ['clearing'], ev: (e) => e.kind === 'host-kept', then: () => ({ state: 'clearing', over: { hostEnded: false }, actions: [] }) },
   { why: 'wave 356: a degraded generation that proved itself late (its current card read and a start round passed, both in the stay) is active, and its open item is settled',
     st: ['degraded'], ev: (e) => e.kind === 'late-proof', then: () => ({ state: 'active', over: FRESH, actions: ['settle-item'] }) },
+  { why: 'wave 361: a try refused before its call for a cause no retry heals (the designation or its write) degrades the generation once, whatever half, and unproven (never a proven degraded view, review 1920 R4)',
+    st: ['clearing'], ev: (e) => e.kind === 'refused-before-call' && e.lasting, then: (g) => DEGRADE({ ...g, proven: false }) },
+  { why: 'wave 361: a try refused before its call for a passing cause fails as a ccd refusal does, before the first half: back',
+    st: ['clearing'], ev: (e) => e.kind === 'refused-before-call', when: (g) => !g.hostEnded, then: BACK },
+  { why: 'wave 361: the same refusal on a retry after the first half retries within the deadline, as a ccd refusal does',
+    st: ['clearing'], ev: (e) => e.kind === 'refused-before-call',
+    then: (g) => ({ state: 'clearing', over: { tries: g.tries + 1, hostEnded: true }, actions: ['renew'] }) },
   { why: '"A failure before the first half returns the generation to active with a hold-off if it was proven"', st: ['clearing'],
     ev: (e) => e.kind === 'host-failed' && !e.afterEnd, when: (g) => !g.hostEnded, then: BACK },
   { why: '"A failure after it retries within the state\'s deadline"; renew is idempotent on n', st: ['clearing'],
@@ -722,7 +730,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
     },
     'EXHAUSTIVE: every state x every event x cls x the counters\' edges, against Table 3.3.11a written out': () => {
       const views = genViews();
-      expect(views.length * GEN_EVENTS.length).toBe(1152 * 19);
+      expect(views.length * GEN_EVENTS.length).toBe(1152 * 21);
       for (const g of views) for (const e of GEN_EVENTS) expect(m.generationStep(g, e), JSON.stringify([g, e])).toEqual(expectedStep(g, e));
     },
     'every step into degraded carries raise-item, a carded deadline and an unproven back() included (plan Step 1; review 1912, F1)': () => {
@@ -905,6 +913,12 @@ const GEN_SET: MutantSet<GenModule> = {
     { id: 'G20', old: "    if (e.kind === 'host-kept') return to(g, 'clearing', [], { hostEnded: false });\n", new: '' },
     { id: 'G21', old: "    if (e.kind === 'late-proof') return to(GEN_ACTIVE, 'active', ['settle-item']);\n", new: '' },
     { id: 'G22', old: "return to(GEN_ACTIVE, 'active', ['settle-item']);", new: "return to(GEN_ACTIVE, 'active', []);" },
+    // Wave 361: the refusal before the call: its edge deleted, a lasting one read as passing, a passing one degrading, and a
+    // lasting one left proven.
+    { id: 'G23', old: "    if (e.kind === 'refused-before-call') return e.lasting ? degrade({ ...g, proven: false }) : hostFailed(g, { afterEnd: false });\n", new: '' },
+    { id: 'G24', old: 'return e.lasting ? degrade({ ...g, proven: false })', new: 'return false ? degrade({ ...g, proven: false })' },
+    { id: 'G25', old: ": hostFailed(g, { afterEnd: false });", new: ': degrade(g);' },
+    { id: 'G26', old: 'degrade({ ...g, proven: false })', new: 'degrade(g)' },
   ],
   suite: generationStepCases,
 };

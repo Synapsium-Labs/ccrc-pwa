@@ -27,6 +27,7 @@ import type { RenewalPrompt, RenewResult } from './sessionHost.js';
 import type { Reading } from './renewalDue.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
+import { OVERLORD_ITEM_PROGRAMME } from '../../../shared/overlord-sequence.js';
 import { STRANDED_ITEM_OF, type StrandedOrigin } from '../coord/incarnationRebindPolicy.js';
 
 /** THE FIRST LINE OF A RENEWED GENERATION, BY ROLE (Overlord W1 door process A2, Task 5): the `INJECTED_PROMPTS` row the
@@ -290,6 +291,8 @@ export function degradeWhy(from: GenerationState, event: GenEvent): string {
   if (event.kind === 'probes') return 'its second probe round failed';
   if (event.kind === 'host-gave-up') return 'ccd could not wake the fresh conversation';
   if (event.kind === 'disarmed') return 'the continuity row was switched off during the renewal';
+  // Wave 361: the refusal's own words, which step refused and its detail (`renewalPreCall.ts#refusedBeforeCallEvent`).
+  if (event.kind === 'refused-before-call') return event.why;
   if (event.kind !== 'deadline') return `${event.kind} in ${from}`;
   switch (from) {
     case 'draining': return 'it did not drain before the deadline, and it was never proven';
@@ -339,6 +342,32 @@ export function renewalItemGenerationOf(sessionId: string, title: string): numbe
 
 /** The `soonLabel` the server writes on a degraded renewal's item (`renewalActs.ts#raiseDegraded`), the one spelling. */
 export const RENEWAL_ITEM_SOON_LABEL = 'renewal';
+
+/** Where a role's degraded renewal item is raised, and how it reads (wave 361): on the programme of the coordinator's newest
+ *  claimed work run, labelled `renewal`, so its tick moves the coordinator's binding (D-9495, `isDegradedRenewalItem`); on the
+ *  Overlord's items programme (`OVERLORD_ITEM_PROGRAMME`, where its readiness items stand) with no label, so its tick is a plain
+ *  tick: the Overlord holds no programme binding a tick could move; or nowhere, for a role with no item (`null`). A `Record`
+ *  over the role, so a new role is a compile error until its row says where its item goes. */
+export type RenewalItemHome =
+  | { readonly kind: 'claimed-programme'; readonly soonLabel: string; readonly how: readonly string[] }
+  | { readonly kind: 'programme'; readonly programme: string; readonly soonLabel: string | null; readonly how: readonly string[] };
+export const RENEWAL_ITEM_HOME: Readonly<Record<FleetRole, RenewalItemHome | null>> = {
+  coordinator: { kind: 'claimed-programme', soonLabel: RENEWAL_ITEM_SOON_LABEL,
+    how: ['Open the session and check that it is working.', 'Nothing else is needed while it works: its next hard trigger renews it again.'] },
+  overlord: { kind: 'programme', programme: OVERLORD_ITEM_PROGRAMME, soonLabel: null,
+    how: ['Fix what the reason names: its binding, or its account set or model class in Settings › The Overlord.',
+      'Then use Renew now from its session menu. Until then it keeps working on its current conversation, and no soft trigger renews it.'] },
+  auditor: null, replay: null, researcher: null, worker: null, reviewer: null, plain: null,
+};
+
+/** The programme a role's degraded renewal item is raised, looked up and settled on (`RENEWAL_ITEM_HOME`), or undefined for a
+ *  role with none or a coordinator whose claimed programme could not be read. `claimed` reads the coordinator's newest claimed
+ *  work run's programme, and is asked only for that home. */
+export function renewalItemProgramme(role: FleetRole, claimed: () => string | undefined): string | undefined {
+  const home = RENEWAL_ITEM_HOME[role];
+  if (home === null) return undefined;
+  return home.kind === 'programme' ? home.programme : claimed();
+}
 
 /** The `soonLabel` of the item the rebind raises for a binding it leaves behind (D-9495, review G1 (b)). Never
  *  `RENEWAL_ITEM_SOON_LABEL`: that item is no degraded renewal's (`isDegradedRenewalItem`), so its tick is a plain tick and
