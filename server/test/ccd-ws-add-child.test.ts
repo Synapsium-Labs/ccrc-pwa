@@ -31,7 +31,8 @@ const shStatus = (snippet: string, boundSec?: number, env: NodeJS.ProcessEnv = {
   try {
     const out = execFileSync(argv[0]!, argv.slice(1),
       { encoding: 'utf8', cwd: h.home,
-        env: ghContainedEnv(h.home, { ...process.env, HOME: h.home, ...env }, { systemd: true, tmux: true }) });
+        // The harness's socket-path seam (`makeCcdHarness`): a fixture HOME is longer than a box's (spec 2026-12-02 §5.6).
+        env: ghContainedEnv(h.home, { ...process.env, HOME: h.home, CCD_CHILD_TMPDIR_SUN_MAX: '4096', ...env }, { systemd: true, tmux: true }) });
     return { status: 0, out };
   } catch (e) {
     const err = e as { status?: number | null; stdout?: string; stderr?: string };
@@ -58,7 +59,8 @@ describe('--child on ws-add writes the marker the first spawn reads', () => {
       'the run id and nothing else — no newline a string-exact reader would trip on').toBe('7');
     expect(h.reg(ID, 'rc'), '--no-rc still means what it meant').toBe('off');
     expect(newSessions()).toHaveLength(1);
-    expect(newSessions()[0]).toContain(` TMPDIR='${path.join(h.home, '.cc-tmp', ID)}'`);
+    // Its own incarnation root (temp-root cleanup spec 2026-12-02 §5.1), named by the `.tmpinc` ws-add wrote.
+    expect(newSessions()[0]).toContain(` TMPDIR='${path.join(h.home, '.cc-tmp', `${ID}+${h.reg(ID, 'tmpinc')}`)}'`);
   });
 
   it('the equals form binds the same value', () => {

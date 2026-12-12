@@ -16,7 +16,7 @@ import { WS_ADD } from './ccdWsHelpers.js';
 import { eventsOf, measOf } from './lifecycleHelpers.js';
 import { inheritedEnv } from './gitEnvStrip.js';
 import {
-  CHILD_BRANCH, CHILD_ENV, CHILD_ID, CHILD_RUN, CHILD_STUBS, evalOf, makeChild, type Child,
+  CHILD_BRANCH, CHILD_ENV, CHILD_ID, CHILD_RUN, CHILD_STUBS, evalOf, makeChild, unmint, type Child,
 } from './childReclaimFixture.js';
 import { EXP_BRANCH, EXP_ID, EXP_STUBS, expireVerb, makeArchived, type Archived } from './wsExpireFixture.js';
 
@@ -84,6 +84,7 @@ describe('lens row #98: a sibling interrupted at `reclaim:branch`, its tree move
   it.skipIf(process.platform === 'darwin')('the sibling is resumed to completion, then C is reclaimed — the sibling’s late file still stands', () => {
     const c: Child = makeChild(h);
     h.sh(`${WS_ADD} CCD_WS_SLUG=still-harbor cmd_ws_add --child ${CHILD_RUN} demo`);
+    unmint(h, SIB);   // a row as it stood before incarnations, as `makeChild` makes the first
     const swt = path.join(h.home, 'worktrees', 'demo', 'still-harbor');
     fs.writeFileSync(path.join(swt, 'committed.txt'), 'x\n');
     h.git(swt, 'add', 'committed.txt'); h.git(swt, 'commit', '-q', '-m', 'sib work');
@@ -165,6 +166,7 @@ describe('a RESUMED tail asks it too, entering at artifacts', () => {
   it.skipIf(process.platform === 'darwin')('NO MUTUAL HOLD: two children, each with its own scratch checkouts, both resumed at artifacts — both complete, both leaves gone', () => {
     const c = makeChild(h);
     h.sh(`${WS_ADD} CCD_WS_SLUG=still-harbor cmd_ws_add --child ${CHILD_RUN} demo`);
+    unmint(h, SIB);   // a row as it stood before incarnations, as `makeChild` makes the first
     const swt = path.join(h.home, 'worktrees', 'demo', 'still-harbor');
     for (const id of [CHILD_ID, SIB]) h.sh(`_child_tmpdir ${id} >/dev/null`);
     scratch(tmpOf(CHILD_ID), c.main, 'c');

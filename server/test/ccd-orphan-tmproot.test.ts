@@ -109,3 +109,23 @@ describe('tmproot: a tree under a STANDING child\'s temp root is the orphan lane
     expect(audit(real(path.join(h.home, '.cc-tmp', 'child-d'))).refusal).toBe('out-of-scope');
   }, 60_000);
 });
+
+describe('tmproot follows the row\'s own temp root once roots have incarnations (temp-root cleanup PR 6, §5.2)', () => {
+  const inc = (id: string, v: string): void => { fs.writeFileSync(path.join(regDir(), `${id}.tmpinc`), `${v}\n`); };
+  it('a tree under the row\'s own incarnation root `<id>+<inc>` is tmproot', () => {
+    childRow('child-d'); inc('child-d', 'a1b2');
+    expect(censusClass(rootTree('child-d+a1b2'))).toBe('tmproot');
+  }, 60_000);
+  it('a tree under an incarnation root that is not the row\'s (superseded) stays other: the collector takes the root whole', () => {
+    childRow('child-e'); inc('child-e', 'a1b2');
+    expect(censusClass(rootTree('child-e+zz99'))).toBe('other');
+  }, 60_000);
+  it('a tree under the flat root of a row that has an incarnation (superseded) stays other', () => {
+    childRow('child-f'); inc('child-f', 'a1b2');
+    expect(censusClass(rootTree('child-f'))).toBe('other');
+  }, 60_000);
+  it('a row whose `.tmpinc` names no root: never tmproot', () => {
+    childRow('child-g'); inc('child-g', 'unminted');
+    expect(censusClass(rootTree('child-g'))).toBe('other');
+  }, 60_000);
+});

@@ -59,7 +59,8 @@ _ws_orphan_class() {   # tree mainreal wsroot project [checkouts] -> echoes ccd-
   #   `checkouts` (DR-22, G4): every checkout of the repository, one per line; a `.claude`/`.superpowers` directory of ANY of them counts
   #   `tmproot` (temp-root cleanup spec 2026-12-02 §4.3): INSIDE the temp root `~/.cc-tmp/<id>` of a STANDING child row (`.uuid`
   #   and `.child`), by its literal or physical spelling. The row owns the root, not the tree; rung 4 still refuses a row that
-  #   names the tree. A rowless root's trees stay `other`, the collector's whole with their leaf.
+  #   names the tree. A rowless root's trees stay `other`, the collector's whole with their leaf; so do a SUPERSEDED root's:
+  #   the root must be the row's own (`_ws_tmproot_of`: `<id>+<inc>`, or the flat `<id>` of a row with no `.tmpinc`).
   local t="$1" m="$2" w="$3" pj="$4" rel k x
   rel="${t#$w/$pj/}";            [[ "$t" == "$w/$pj/"* && -n "$rel" && "$rel" != */* ]] && { echo ccd-root; return 0; }
   for k in claude superpowers; do
@@ -69,7 +70,7 @@ _ws_orphan_class() {   # tree mainreal wsroot project [checkouts] -> echoes ccd-
   done
   for x in "$HOME/.cc-tmp" "$(cd "$HOME/.cc-tmp" >/dev/null 2>&1 && pwd -P)"; do
     k="${t#"$x"/}"; k="${k%%/*}"
-    [[ -n "$x" && "$t" == "$x/$k/"?* ]] && _ws_tmproot_id_ok "$k" && [[ -f "$REG/$k.uuid" && -f "$REG/$k.child" ]] && { echo tmproot; return 0; }
+    [[ -n "$x" && "$t" == "$x/$k/"?* ]] && _ws_tmproot_id_ok "$k" && [[ -f "$REG/${k%+*}.uuid" && -f "$REG/${k%+*}.child" && "$(_ws_tmproot_of "${k%+*}")" == "$k" ]] && { echo tmproot; return 0; }
   done
   echo other
 }

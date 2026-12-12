@@ -246,7 +246,8 @@ describe('the scan: no call of the drop in ccd/ccd discards its answer with `|| 
     expect(swallowed(planted.join('\n')), 'the CONTROL: it finds a planted one of each spelling, and passes a comment and a read answer')
       .toEqual([planted[0], planted[1]]);
     const src = ccdSource();
-    const calls = src.split('\n').filter((l) => !/^\s*#/.test(l) && l.includes('_ws_tmproot_witness_drop "$id"'));
+    // The tail names the row's own root, `$tn` (temp-root cleanup PR 6); the other callers name `$id`.
+    const calls = src.split('\n').filter((l) => !/^\s*#/.test(l) && /_ws_tmproot_witness_drop "\$(?:id|tn)"/.test(l));
     expect(calls.length, 'the CONTROL: the scan reads the three callers').toBeGreaterThanOrEqual(3);
     expect(swallowed(src), 'a drop call that swallows its answer').toEqual([]);
   });

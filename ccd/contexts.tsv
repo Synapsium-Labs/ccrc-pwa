@@ -474,6 +474,7 @@ _resume_prompt_for	C3
 _resume_env	C2
 _tool_adj_env	C2
 _child_tmpdir	C4
+_ws_tmproot_mint	C4
 _delegation_spool_dir	C5
 _dsp_old_absent	C5
 _delegation_spool_prune_absent	C5
