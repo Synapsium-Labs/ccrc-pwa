@@ -19774,11 +19774,11 @@ _slice_installed() {   # <dest> <MemoryMax|MemorySwapMax>
 # slice's use plus a margin (the larger of 1G and a tenth of the new cap) fits under the new cap. Only a sized.env value
 # is guarded: a pin is the operator's own choice. MemorySwapMax is not guarded (a quarter of the slice, so it falls too).
 # _slice_bytes <value> — SLICE_BYTES, the bytes a value `_slice_limit_ok` takes means; a percentage of MemTotal, as systemd
-# takes physical memory; rc 1 when /proc/meminfo does not say.
+# takes physical memory; rc 1 when /proc/meminfo does not say (read under CCRC_PROC_ROOT, the doctor's fixture seam).
 _slice_bytes() {
   local kb sh
   if [[ "$1" =~ ^([0-9]+)%$ ]]; then
-    sh="${BASH_REMATCH[1]}"; kb="$(LC_ALL=C awk '$1 == "MemTotal:" { print $2; exit }' /proc/meminfo 2>/dev/null)"
+    sh="${BASH_REMATCH[1]}"; kb="$(LC_ALL=C awk '$1 == "MemTotal:" { print $2; exit }' "${CCRC_PROC_ROOT:-/proc}/meminfo" 2>/dev/null)"
     [[ "$kb" =~ ^[0-9]+$ ]] || return 1; SLICE_BYTES=$(( kb * 1024 * sh / 100 )); return 0
   fi
   [[ "$1" =~ ^([0-9]+)([KMGTPE]?)$ ]] || return 1
@@ -19805,10 +19805,11 @@ _slice_use() {
 # the way out; SLICE_KEPT then names the kept value (empty otherwise), for `sizing apply`'s closing words. An installed
 # drop-in that exists but cannot be read, or whose MemoryMax `_slice_installed` refuses (infinity, a lower-case unit, two
 # lines), keeps too (fix round 1, C1): its value cannot be re-rendered, so the drop-in is left as it stands, with a WARN,
-# SLICE_KEPT=stands, and rc 1, on which `_inst_slice_limits` renders nothing. No drop-in at all takes no new path.
+# SLICE_KEPT=stands, and rc 1, on which `_inst_slice_limits` renders nothing, in either direction (a below-floor value
+# too). When the sized value was not usable (SLICE_LIMIT is not KNOB), `_slice_limit` already said so (review 5666, F2).
 _slice_step_down() {   # @anchor slice-step-down
   local was nb m why="" env_at="${BOX_ENV_FILE/#"$HOME"/\~}"
-  if ! was="$(_slice_installed "$1" MemoryMax)"; then [ -e "$1" ] || return 0; SLICE_KEPT=stands; echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would set the session slice's MemoryMax to $SLICE_LIMIT, but the drop-in installed at $1 cannot be read or its MemoryMax is not a size this renderer takes, so the two were not compared — the drop-in is left as it stands; fix or remove it, or, to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in $env_at" >&2; return 1; fi
+  if ! was="$(_slice_installed "$1" MemoryMax)"; then [ -e "$1" ] || return 0; SLICE_KEPT=stands; [ "$SLICE_LIMIT" != "$KNOB" ] || echo "$PROG: WARN: CCRC_SESSION_SLICE_MEMORY_MAX (from ${CCRC_SIZED_FILE/#"$HOME"/\~}) would set the session slice's MemoryMax to $SLICE_LIMIT, but the drop-in installed at $1 cannot be read or carries a MemoryMax this renderer does not write (one below its floor included), so it is not re-rendered — the drop-in is left as it stands; fix or remove it, or, to move it now, pin CCRC_SESSION_SLICE_MEMORY_MAX=$SLICE_LIMIT in $env_at" >&2; return 1; fi
   [ "$was" != "$SLICE_LIMIT" ] || return 0
   if _slice_bytes "$was" && m="$SLICE_BYTES" && _slice_bytes "$SLICE_LIMIT"; then
     nb="$SLICE_BYTES"; [ "$nb" -lt "$m" ] || return 0; m=$(( nb / 10 > 1 << 30 ? nb / 10 : 1 << 30 ))
@@ -19823,14 +19824,18 @@ _slice_step_down() {   # @anchor slice-step-down
 # _slice_limit <knob rc> <KEY> <directive> <default> <dest> — run straight after `_ccrc_knob <KEY> <default>` (the literal
 # call the settings census reads the default from), with that call's exit status: sets SLICE_LIMIT to the value the box
 # sets, else — when the value cannot be read or used — to the value installed at <dest> (`_slice_installed`), else
-# <default>, WARNing on stderr with the value it keeps and where that came from.
+# <default>, WARNing on stderr with the value it keeps and where that came from. On a sized box (KNOB_FROM=sized) a
+# MemoryMax drop-in that stands but `_slice_installed` refuses is left as it stands by `_slice_step_down` (C1), so the
+# WARN says that instead of a default that is never rendered (review 5666, F2, the coordinator's ruling).
 _slice_limit() {   # <knob rc> <KEY> <directive> <default> <dest>
-  local which="the default" from="the environment"
+  local which="the default" from="the environment" keeps env_at="${BOX_ENV_FILE/#"$HOME"/\~}"
   if [ "$1" -eq 0 ] && _slice_limit_ok "$3" "$KNOB"; then SLICE_LIMIT="$KNOB"; return 0; fi
   if SLICE_LIMIT="$(_slice_installed "$5" "$3")"; then which="the value installed at $5"; else SLICE_LIMIT="$4"; fi
-  [ "$1" -eq 0 ] || { echo "$PROG: WARN: $KNOB_WHY — the session slice keeps $3=$SLICE_LIMIT ($which)" >&2; return 0; }
+  keeps="the session slice keeps $3=$SLICE_LIMIT ($which)"
+  [ "$which:$3:$KNOB_FROM" != "the default:MemoryMax:sized" ] || [ ! -e "$5" ] || keeps="with no usable sized value, the drop-in installed at $5, which cannot be read or carries a $3 this renderer does not write, is left as it stands; fix or remove it, or pin $2 in $env_at"
+  [ "$1" -eq 0 ] || { echo "$PROG: WARN: $KNOB_WHY — $keeps" >&2; return 0; }
   case "$KNOB_FROM" in file) from="~/${BOX_ENV_FILE#"$HOME/"}" ;; sized) from="${CCRC_SIZED_FILE/#"$HOME"/\~}" ;; esac
-  echo "$PROG: WARN: $2='$KNOB' (from $from) is not a size the session slice takes for $3 ($(_slice_limit_says "$3")) — the session slice keeps $3=$SLICE_LIMIT ($which)" >&2
+  echo "$PROG: WARN: $2='$KNOB' (from $from) is not a size the session slice takes for $3 ($(_slice_limit_says "$3")) — $keeps" >&2
 }
 
 # _inst_slice_limits <template> <dest> — render the slice drop-in from <template> with the two values substituted, into
