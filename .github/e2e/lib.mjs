@@ -453,7 +453,18 @@ export function venvAliveProbe(markerText) {
   return null;
 }
 
-const DEFAULT_VENV_LOG = '"$HOME/.ccrc/graphify-venv.log"';
+/**
+ * What one run of `venvAliveProbe`'s test says: true for its exit 0, false for its exit 1 (both tests answer 1 for a job
+ * that is gone), null for anything else. A failed ssh (255), a probe that timed out (-1) or a missing command is no
+ * reading of the job, so a connection that drops twice never reads as "the build died".
+ */
+export function venvAliveReading(code) {
+  if (code === 0) return true;
+  if (code === 1) return false;
+  return null;
+}
+
+const DEFAULT_VENV_LOG ='"$HOME/.ccrc/graphify-venv.log"';
 
 /** The shell word naming the build's log: the marker's `log=` path (single-quoted, when it is a plain path), else the default. */
 export function venvLogWord(markerText) {
@@ -466,6 +477,7 @@ export function venvBoundFailure({ marker, alive }) {
   const base = "the code map's venv build did not finish within 15 minutes";
   if (marker === null || marker === undefined || marker.trim() === '') return `${base}; no marker stands, so the venv itself is missing`;
   if (alive === true) return `${base}; its job is still running (slow, not dead)`;
+  if (alive === null) return `${base}; whether its job is alive could not be read (the probe got no answer from the job's own test)`;
   const { unit, pid } = parseMarker(marker);
   const naming = unit !== null ? `unit ${unit}` : pid !== null ? `pid ${pid}` : 'neither a unit nor a pid';
   return `${base}; its job is dead: the marker stands, naming ${naming}, and that job is gone`;

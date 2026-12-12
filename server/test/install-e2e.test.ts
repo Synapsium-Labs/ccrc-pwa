@@ -851,6 +851,20 @@ describe('the install driver: lib.mjs', () => {
       expect(lib.venvWaitStep(1, { ready: false, marker: '  \n', alive: false })).toEqual({ done: false, failure: null, dead: 0 });
     });
 
+    // Final fix re-review (minor): only the test's own answers are a reading; a failed ssh (255) or a timed-out probe (-1)
+    // is unread, so two connection failures never read as "the build died".
+    it('the alive reading is the test\'s own exit only: 0 alive, 1 gone, anything else (ssh 255, timeout -1) unread', () => {
+      expect(lib.venvAliveReading(0)).toBe(true);
+      expect(lib.venvAliveReading(1)).toBe(false);
+      expect(lib.venvAliveReading(255)).toBeNull();
+      expect(lib.venvAliveReading(-1)).toBeNull();
+      expect(lib.venvAliveReading(127)).toBeNull();
+      expect(lib.venvAliveReading(null)).toBeNull();
+      expect(text('drive.mjs')).toContain('alive = lib.venvAliveReading((await probe(ctx, test)).code)');
+      expect(text('drive.mjs')).toContain('alive = test === null ? false : lib.venvAliveReading((await probe(ctx, test)).code)');
+      expect(lib.venvBoundFailure({ marker: unit, alive: null })).toBe(`${BASE}; whether its job is alive could not be read (the probe got no answer from the job's own test)`);
+    });
+
     it('the venv standing ends the wait with no failure, whatever else was read', () => {
       expect(lib.venvWaitStep(1, { ready: true, marker: unit, alive: false })).toEqual({ done: true, failure: null, dead: 0 });
     });

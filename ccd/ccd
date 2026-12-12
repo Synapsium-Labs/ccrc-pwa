@@ -846,10 +846,10 @@ _svc_plist() { local __p; _svc_plist_to __p "$1"; printf '%s' "$__p"; }   # <uni
 #   2. else ask launchd once, `print gui/<uid>` (a desktop user who does not own
 #      the console, such as a fast-user-switch session, still has the domain);
 #      it answers or it does not, and the answer is kept in `_SVC_DOMAIN_PROBED`.
-# THE COST of the probe: one `launchctl` fork, paid by a user who does not own
-# the console. A caller written `$(_svc_domain)` runs in a subshell, so the kept
+# THE COST of the probe: a few forks (the `_svc_launchctl` wrapper's lookups
+# and launchctl itself), paid by a user who does not own the console. A caller written `$(_svc_domain)` runs in a subshell, so the kept
 # answer helps only a caller in the same shell that asked first; every
-# `$(…)` call pays the fork again, and the answer is kept for the shell's life
+# `$(…)` call pays them again, and the answer is kept for the shell's life
 # (a login that comes later is not seen by a long-lived process). A job in the
 # user domain has no GUI session, which nothing here needs (no job opens a
 # window). `server/test/ccrc-svc-domain.test.ts` pins the answers, that the

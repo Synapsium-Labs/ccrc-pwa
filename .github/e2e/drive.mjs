@@ -294,7 +294,7 @@ async function assertVenv(ctx) {
     if (!ready) {
       marker = await readVenvMarker(ctx);
       const test = marker === null ? null : lib.venvAliveProbe(marker);
-      if (test !== null) alive = (await probe(ctx, test)).code === 0;
+      if (test !== null) alive = lib.venvAliveReading((await probe(ctx, test)).code);
     }
     const step = lib.venvWaitStep(dead, { ready, marker, alive });
     dead = step.dead;
@@ -331,7 +331,7 @@ async function venvBoundPassed(ctx) {
   let alive = null;
   if (marker !== null) {
     const test = lib.venvAliveProbe(marker);
-    alive = test === null ? false : (await probe(ctx, test)).code === 0;
+    alive = test === null ? false : lib.venvAliveReading((await probe(ctx, test)).code);
   }
   await keepVenvLog(ctx, marker);
   return lib.venvBoundFailure({ marker, alive });
