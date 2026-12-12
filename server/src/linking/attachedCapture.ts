@@ -50,12 +50,20 @@ function outcomeOf(r: CcrcOpOutcome): RawCaptureOutcome {
 }
 
 /** Holds every slot's calls from the one rate service, one per URL, on the ask's own lane and slot (`attachmentsAsk`): every
- *  slot is asked, whatever another answered, so the door's verdict sees them all. */
+ *  slot is asked, whatever another answered, so the door's verdict sees them all. A hold that throws gives back every hold taken
+ *  before it, then the throw goes on (review 5770's F6): the caller gets no list to release, so nothing else could. */
 export function holdCapture(rate: LinearRateService, slots: readonly LinearRouteSlot[], urls: readonly string[]): CaptureHold[] {
-  return slots.map((slot) => {
-    const ask = attachmentsAsk(slot, urls[0] ?? '');
-    return { slot, hold: rate.hold({ lane: ask.lane, slot: ask.slot, calls: urls.length }) };
-  });
+  const holds: CaptureHold[] = [];
+  try {
+    for (const slot of slots) {
+      const ask = attachmentsAsk(slot, urls[0] ?? '');
+      holds.push({ slot, hold: rate.hold({ lane: ask.lane, slot: ask.slot, calls: urls.length }) });
+    }
+  } catch (e) {
+    releaseCaptureHolds(holds);
+    throw e;
+  }
+  return holds;
 }
 
 /** Gives back what each granted hold never drew. Once is enough; a second call gives nothing back. */

@@ -7,7 +7,7 @@ import type {
   TeamSuggestionAnswer,
 } from '../../../shared/linking.js';
 import type { ProjectLinkingWire } from '../../../shared/api.js';
-import { captureAttached, holdCapture, releaseCaptureHolds, type CaptureCallDeps } from './attachedCapture.js';
+import { captureAttached, holdCapture, releaseCaptureHolds, type CaptureCallDeps, type CaptureHold } from './attachedCapture.js';
 import {
   captureGrantVerdict, captureOnceVerdict, captureOwnerVerdict, captureReadyVerdict, parseAttachedCapture, scrubAttachedCapture,
 } from './attachedCapturePolicy.js';
@@ -366,9 +366,12 @@ export function registerLinkingRoutes(app: FastifyInstance, opts: LinkingRouteOp
     }
     const ready = captureReadyVerdict({ urls: cap.mergedUrls(c.project), measured, store, call: cap.call() });
     if (!ready.ok) return refuseCapture(reply, ready.error, { detail: ready.detail });
-    // Every read is done: the grant, then the record, then Linear. The holds are given back whatever happens after this line.
-    const holds = holdCapture(ready.call.rate, ready.slots, ready.urls);
+    // Every read is done: the grant, then the record, then Linear. The holds are given back whatever happens after this line: a
+    // hold that throws gives back the holds `holdCapture` took before it, and the `finally` gives back every hold it returned
+    // (review 5770's F6).
+    let holds: CaptureHold[] = [];
     try {
+      holds = holdCapture(ready.call.rate, ready.slots, ready.urls);
       const grant = captureGrantVerdict(holds);
       if (!grant.ok) return refuseCapture(reply, grant.error, grant.extra);
       const at = now();
