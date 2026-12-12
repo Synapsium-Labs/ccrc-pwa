@@ -11,11 +11,13 @@ Ledger branch: `ledger/effortless-install`
 Deviation block: ten numbers of the deviation series, 9446 to 9455, issued by the allocator on 2026-12-05 for this
 programme's plans (written here without their prefix, because this ledger defines none of them). A plan defines a
 number from this block when it records a deviation; a wave that needs more asks the coordinator, never the allocator.
-A second block, 9467 to 9476, was issued on 2026-12-06 for waves 3, 5, 6, 8, 10 and 11. Waves 8 and 11 may define 9470
-and 9472, which are still free; wave 6 defines 9469 and 9473, and the wave 3 follow-up defines 9476. A third block,
+A second block, 9467 to 9476, was issued on 2026-12-06 for waves 3, 5, 6, 8, 10 and 11. Wave 8 defines 9470, and wave
+11 may define 9472, which is still free; wave 6 defines 9469 and 9473, and the wave 3 follow-up defines 9476. A third block,
 9529 to 9532, was issued on 2026-12-09 once the second had no number left for wave 12: wave 12 defines 9529 (ask 1080,
 call 4713). The follow-up `bundles-3` was issued 9530 and found no deviation, so its plan and note define none and 9530
-is unused; 9531 is the follow-up sizing-4's; 9532 is free. A wave that needs another number asks the coordinator.
+is unused; 9531 is the follow-up sizing-4's; 9532 is follow-up `bootstrap-4`'s (call 4990). Wave 8's review round 1
+numbered its departures 9566 to 9573, and wave 8 defines all eight (call 4898). A wave that needs another number asks the
+coordinator.
 
 ## Goals and definition of done
 
@@ -46,11 +48,11 @@ Definition of done (spec §5, copied verbatim in meaning):
 | 5 | The private Node: fetcher, resolver, shim, every call site, `update --private-node` (ticket `bootstrap-3`) | #4469 | done: merged 2026-12-07 at 97f1deb57d | bootstrap |
 | 6 | The updater picks its own bundle; the code-map venv off the install path (ticket `bundles-2`) | #4522, #4678 | done: merged 2026-12-09 at dc0acc8d64 (head 423a73fc37) after review runs 5563, 5580 and 5596 and two fix rounds (run 5320), and four merge-queue ejections on unrelated timing bounds; ticket `defaults-1` rode it; review 5596's minor points rode follow-up `bundles-3` (run 5649, #4678), merged 2026-12-10 at 1a844f87c5 (head 5ba2f2730d) after review run 5659 and three queue removals | bundles |
 | 7 | The pipe-safe bootstrap, the survey, the one plan, the one consent, `--yes`; the bash 3.2 scan (run 5122, ticket `bootstrap-1`) | #4426 | done: merged 2026-12-06 at 83dc5c50fc | bootstrap |
-| 8 | Packages, linger, profile line, Node and bundle fetch, Claude Code, the hand-off and the final doctor (ticket `bootstrap-2`) | | building: run 5657, dispatched 2026-12-10 (call 4744); Step 1 waits for sizing-4 to land (call 4751) | bootstrap |
+| 8 | Packages, linger, profile line, Node and bundle fetch, Claude Code, the hand-off and the final doctor (run 5657, ticket `bootstrap-2`) | #4724 | done: merged 2026-12-12 at f180db85e8 (head c29139230b) after review runs 5723, 5731 and 5760 and two fix rounds; its carried points and those of reviews 5659, 5660 and 5666 ride follow-up `bootstrap-4` (run 5761, dispatched 2026-12-12) | bootstrap |
 | 9 | `overlord setup`: Claude, GitHub, git identity, the first project, the first session, the address (run 5123, ticket `finish-1`) | #4429 | done: merged 2026-12-06 at 92eb934af1 | finish |
 | 10 | The first-run screen and its server read; doctor's first-session WARNs and linger (ticket `finish-2`) | #4473 | done: merged 2026-12-07 at 4a35fe6f48 | finish |
 | 11 | The end-to-end install jobs and the timed runs recorded with the release (ticket `proof-1`) | | planned, after 3, 8 and 10 | proof |
-| 12 | Rightsizing derives the test slice's memory cap and CPU quota, `CCRC_TEST_SLICE_MEMORY_MAX` and `CCRC_TEST_SLICE_CPU_QUOTA` (ticket `sizing-3`, plan `2026-12-08-effortless-install-w12-test-slice-sizing.md`) | #4668, #4680 | done: #4668 merged 2026-12-10 at c59608fa9d (head 364cecd5be) after review run 5651; follow-up sizing-4 (run 5656, #4680) reviewed (runs 5660, 5666), at merging, waits in the landing line | sizing |
+| 12 | Rightsizing derives the test slice's memory cap and CPU quota, `CCRC_TEST_SLICE_MEMORY_MAX` and `CCRC_TEST_SLICE_CPU_QUOTA` (ticket `sizing-3`, plan `2026-12-08-effortless-install-w12-test-slice-sizing.md`) | #4668, #4680 | done: #4668 merged 2026-12-10 at c59608fa9d (head 364cecd5be) after review run 5651; follow-up sizing-4 (run 5656, #4680) merged 2026-12-10 at d27afb298c (head 8edef9d901) after review runs 5660 and 5666 | sizing |
 
 ## Decisions & deviations
 
@@ -197,6 +199,29 @@ Definition of done (spec §5, copied verbatim in meaning):
 - 2026-12-10, sizing-4's fix round came back at 8edef9d901 and its wave-done named the one red fast leg, `pwa`'s
   "every route says where you are" at 5103 ms against 5000, the main-red issue #4622 (call 4779). Review 5666: it can
   land, and no important finding survived the refute pass; its minors are carried (call 4784).
+- 2026-12-11, the ledger PR #4706 left the merge queue when a runner was shut down mid-shard with no failing test; it went
+  back in at the same head and merged 2026-12-11 at c6d6e10b83 (call 4883). The carried follow-up waits for wave 8's
+  claims, because most of its points edit files wave 8 holds (call 4885).
+- 2026-12-11, wave 8, review round 1 (run 5723, head ea9b58afa3): one closed-scope fix round (call 4898). F1 was a macOS
+  regression: a Mac with Homebrew and no Command Line Tools no longer stopped at exit 5 before any write; F3 was a
+  runbook test that did not derive what it claimed; plus F2's words, one new CodeQL alert and chosen advisories. The
+  worker's routing effort was raised from high to xhigh for the round. Departure 4, the bundle and `SHA256SUMS`
+  downloaded again on every run, was accepted, and the departures were numbered 9566 to 9573.
+- 2026-12-11, wave 8, review round 2 (run 5731, head 969779cf87): fix round 2 (call 4918). F1: the manual's command
+  stages an older stable tree whose install exits 1 under a failing doctor, so setup never ran; the bootstrap now goes on
+  when the install wrote its completed-install record in this run (D-9573). F2: runbook step 2 expected exit 1, a
+  missed reader of the new exit 3. Round 3 is the last.
+- 2026-12-12, wave 8's fix round 2 edits `docs/manual/README.md`, which another programme's claim held: landed as is,
+  because the hunks are disjoint and the merge-tree was clean (call 4988).
+- 2026-12-12, wave 8, review round 3 (run 5760, head c29139230b, the last): it can land. No critical or important
+  finding; six wording points, N1 to N6 (call 4989). N3, the index's review focus 1 still saying a finished asset is
+  not downloaded again (against D-9568), is amended on this ledger PR. N4 is the reason given in #4724's body, which is
+  merged, so nothing changes there. N1, N2, N5 and N6 ride `bootstrap-4`. The `horkos` check read ACTION_REQUIRED with
+  `proof-not-built` only, which this PR cannot fix and which is not a required check. #4724 merged through the queue
+  2026-12-12 at f180db85e8.
+- 2026-12-12, follow-up `bootstrap-4` (run 5761) opened once wave 8 merged and its claims freed: the minor points of
+  reviews 5659, 5660, 5666 and 5760, wave 8's A4, and five install points to fix if small or keep as residuals; D-9532 is
+  its (call 4990).
 
 ## Carried constraints
 
@@ -221,7 +246,8 @@ Definition of done (spec §5, copied verbatim in meaning):
     six callers not two, the kit-find cost comment, CPU time not wall time, the 64 KB account ratio);
   - the trade that a wrapper followed by a redirection now reads differently from `main`, named in the residual list
     beside `ssh -t` and `runuser`.
-- Still carried, riding the next follow-up the coordinator names (not yet opened):
+- Landed: follow-up sizing-4 (#4680, merged 2026-12-10), which carried review 5651's F1 to F5 and m1 to m8.
+- Riding follow-up `bootstrap-4` (run 5761, call 4990), building:
   - review 5659 on #4678 (call 4768), comment, note, test-gate and PR-body wording only, no behaviour: F1, the non-UTF-8
     residual's mechanism: the start fails each install and `_ge_start` removes the marker and the values file (comment,
     note and plan sentence); F2, the `~/.ccrc` residual is understated: under a group- or world-writable `~/.ccrc` another
@@ -235,7 +261,6 @@ Definition of done (spec §5, copied verbatim in meaning):
     4a35fe6f48, guards-fix-1's merge base; F10, the 20,192 ms is the case's whole run time in that shard, not a "floor";
     and the session hook's comment twin of `guards-fix-2`'s F1 and F2, which `bundles-3` left because another programme's
     run held the file (call 4737; the task note `bundles-3.md` lists the four word changes to mirror from the classifier);
-  - review 5651 on #4668 (call 4735): F1 to F5 and m1 to m8 now ride sizing-4 (#4680) and its task note's residuals;
   - review 5660 on #4680 (call 4763), carried in sizing-4's note: S6, the bounded `systemctl show` is the plan's guard,
     with no D-number; C4, a moved-key line prints while a keep holds and for a pinned key (words); S2, plan rule 3 rules
     that wording; C3's narrower mutant (`!= file`); R4, the percentage case reads the real `/proc/meminfo`; R5 to R7,
@@ -248,13 +273,26 @@ Definition of done (spec §5, copied verbatim in meaning):
     stood drop-in; nit C, "so the two were not compared" is loose for a below-floor value; M2, `lstatSync` reads a
     symlinked `sized.env` as no before, so no moved-key lines (`statSync` is polish); M3, the F2 case has only an upper
     bound, so a `timeout 15` mutant passes (add a 9 s lower bound); M5, the C1 comment should point at
-    `slice-limits-config.test.ts`'s two pin cases.
+    `slice-limits-config.test.ts`'s two pin cases;
+  - review 5760 on #4724 (call 4989), wording: N1, the go-on line at the install's record arm, and its sentence in the
+    note and the manual, claim "a release from before" where the arm proves only that the install wrote its record in
+    this run; N2, runbook step 12f says it converges with no prompts, but the consent question is asked, and step 12c
+    does not name it; N5, "no live grant" does not hold under a standing passwordless sudo rule; N6, `_bs_record_id`'s
+    comment and the note are wider than what its absent arm decides;
+  - wave 8's residual A4: runbook step 12b's command fetches from the built-in owner and repo, not a fork's;
+  - to fix if small, otherwise kept as residuals with a reason: the keep-alive kill with no `wait`, a bound on a stalled
+    private-Node fetch, `sudo -n` before the grant, the profile line on a non-login shell, and root mode with
+    `SUDO_USER`.
+- Kept as residuals in `bootstrap-2.md` (wave 8): A3 (the runbook's eleven-asset count is not tied to the release
+  workflow), A11 (the "doctor exited 3" report string, kept because `rollout` matches it), A13, the TLS-only trust of
+  Claude Code's and Homebrew's installers, and linger inside the grant.
 
 ## Next-wave brief
 
-State on 2026-12-10: wave 8 (run 5657) resumes Step 1 once sizing-4 (#4680) lands and `ccd/ccrc` is free; since sizing-4
-released it, another programme's run claims that file (claim 10635). Wave 11 is next after wave 8. The merge-queue
-timeout (item 1097) waits on the operator.
+State on 2026-12-12: wave 8 merged (#4724). Follow-up `bootstrap-4` (run 5761) is building. Wave 11, the proof on clean
+machines, is next: waves 3, 8 and 10, which it needs, have landed. The merge-queue timeout (item 1097, 60 to 120 minutes)
+waits on the operator. The two settings-defaults follow-ups (`defaults-1`, `defaults-2`) are still open in the plan; the
+settings-file programme (item 1075) may take them.
 
 Waves 2, 4, 7 and 9 were dispatched together on 2026-12-06, each on a fresh workspace, routed as the matrix's
 "worker executing a spec'd plan" row (Opus · high, Sonnet · high subagents, no workflow, compact at 40). Each brief
