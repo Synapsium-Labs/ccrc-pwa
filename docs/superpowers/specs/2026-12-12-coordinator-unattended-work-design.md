@@ -831,6 +831,15 @@ Each decision is marked Agreed when it follows from a ruling or from the code, a
 - Shadow observation before Live: the floor met; the "moved anyway" share, the context at r1 and the programme counts
   read and reported.
 
+## 11. Promise delta
+
+This repository's review judge requires the block below in every spec (review round 1's template note took it out, and
+the judge refused the head that lacked it). This spec ships no behaviour.
+
+```promise-delta
+none - a design spec that ships no behaviour; its build pull requests carry any Promise change
+```
+
 ## Where things stand
 
 ### Agreed
