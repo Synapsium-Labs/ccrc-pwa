@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
+import * as lib from '../../.github/e2e/lib.mjs';
 
 removeTmpFixturesEachTest();
 
@@ -421,5 +422,342 @@ describe('static pins over the legs\' scripts', () => {
     const header = text('serve.mjs').split('\n').filter((l) => l.startsWith('//')).join('\n');
     expect(header).toMatch(/0\.0\.0\.0 on purpose/);
     expect(header).toMatch(/ephemeral/);
+  });
+});
+
+// Task 3b: the driver's pure decisions (`.github/e2e/lib.mjs`). drive.mjs itself runs on a hosted runner only (it drives a
+// container or a fresh macOS user), so here it is only syntax-checked; every rule it applies is lib.mjs's and tested below.
+describe('the install driver: lib.mjs', () => {
+  const PASSWORD = 'pw-0123456789abcdef';
+  /** The one command's terminal, in the order the finish asks (consent, stub sign-in, GitHub, name, email, the two project prompts). */
+  const SESSION: string[] = [
+    'install.sh: proceed with this plan? [y/N] ',
+    '\u001b[1mInstalling\u001b[0m the tools…\r\n',
+    '\u001b[32mSigning in to Claude\u001b[0m (follow the steps below).\r\nOpen this URL to sign in: https://claude.example.invalid/stub-login\r\n',
+    'Signed in.\r\nSign in to GitHub now? [Y/n] ',
+    'Your name for git commits: ',
+    'Your email for git commits: ',
+    'Repository URL (Enter for an empty project): ',
+    'Project name [first-project]: ',
+    'Console: http://127.0.0.1:7788/\r\nFrom your own computer, reach it with: ssh -L 7788:127.0.0.1:7788 e2e-user@e2e-box\r\n',
+  ];
+  const ANSWERS = ['y\r', 'e2e-stub-code\r', 'n\r', 'E2E Runner\r', 'e2e@example.invalid\r', '\r', '\r'];
+  const run = (chunks: string[], options: { password?: string } = {}, startMs = 1000) => {
+    const responder = lib.createResponder(options);
+    const answers: string[] = [];
+    const notes: string[] = [];
+    const failures: string[] = [];
+    chunks.forEach((chunk, i) => {
+      const r = responder.feed(chunk, startMs + i * 1000);
+      answers.push(...r.answers);
+      notes.push(...r.notes);
+      failures.push(...r.failures);
+    });
+    return { responder, answers, notes, failures, captures: responder.captures() };
+  };
+
+  describe('stripAnsi and redact', () => {
+    it('removes colours, cursor moves, titles and charset escapes, and turns CRLF into LF', () => {
+      expect(lib.stripAnsi('\u001b[1;32mok\u001b[0m \u001b[2K\u001b[1Gdone\u001b]0;title\u0007 \u001b(Bx\r\n')).toBe('ok done x\n');
+      expect(lib.stripAnsi('a\u001b]8;;http://x\u001b\\link\u001b]8;;\u001b\\b\u0007')).toBe('alinkb');
+    });
+    it('redact replaces every occurrence of a secret and leaves a too-short one alone', () => {
+      expect(lib.redact(`x ${PASSWORD} y ${PASSWORD}`, PASSWORD)).toBe('x *** y ***');
+      expect(lib.redact('abc', 'abc')).toBe('abc');
+      expect(lib.redact('abc', undefined)).toBe('abc');
+    });
+  });
+
+  describe('the responder', () => {
+    it('answers the one command in order, with the first-question time and the console and tunnel captures', () => {
+      const r = run(SESSION);
+      expect(r.answers).toEqual(ANSWERS);
+      expect(r.failures).toEqual([]);
+      // the "Signing in to Claude" chunk is the third feed: startMs 1000 + 2 * 1000
+      expect(r.captures.firstQuestionMs).toBe(3000);
+      expect(r.captures.consoleUrl).toBe('http://127.0.0.1:7788/');
+      expect(r.captures.tunnelLine).toBe('ssh -L 7788:127.0.0.1:7788 e2e-user@e2e-box');
+    });
+
+    it('feeding the same terminal one character at a time gives the same answers, each once, and the same captures', () => {
+      const whole = SESSION.join('');
+      const r = run([...whole]);
+      expect(r.answers).toEqual(ANSWERS);
+      expect(r.captures.consoleUrl).toBe('http://127.0.0.1:7788/');
+      expect(r.captures.tunnelLine).toBe('ssh -L 7788:127.0.0.1:7788 e2e-user@e2e-box');
+    });
+
+    it('a prompt cut across two feeds matches once, when it is whole (and an escape cut in two is not half-stripped)', () => {
+      const r = run(['install.sh: proceed with th', 'is plan? [y/N] ', 'Your name for git comm', 'its: ']);
+      expect(r.answers).toEqual(['y\r', 'E2E Runner\r']);
+      // an escape sequence cut inside a prompt: held back, so the prompt still reads whole once the escape is complete
+      expect(run(['Project name \u001b[1', 'm[first-project]:']).answers).toEqual(['\r']);
+      expect(run(['Project name \u001b', '[1m[first-project]:']).answers).toEqual(['\r']);
+      const split = run(['Console: http://127.0.0.1:77', '88/\r\n']);
+      expect(split.captures.consoleUrl).toBe('http://127.0.0.1:7788/');
+      const early = run(['Console: http://127.0.0.1:77']);
+      expect(early.captures.consoleUrl).toBeNull();
+    });
+
+    it('the earliest match after the cursor wins, so several prompts in one feed are answered in the order they appear', () => {
+      const r = run(['Your email for git commits: Your name for git commits: Sign in to GitHub now? [Y/n] ']);
+      expect(r.answers).toEqual(['e2e@example.invalid\r', 'E2E Runner\r', 'n\r']);
+    });
+
+    it('does not answer a prompt twice when more text arrives after it', () => {
+      const r = run(['install.sh: proceed with this plan? [y/N] ', 'one more line\r\n', 'and another\r\n']);
+      expect(r.answers).toEqual(['y\r']);
+    });
+
+    it('the project chooser prompt is answered with Enter when it shows', () => {
+      const r = run(['Use one of them (type its name), or Enter to add a new one: ', 'Repository URL (Enter for an empty project): ', 'Project name [first-project]: ']);
+      expect(r.answers).toEqual(['\r', '\r', '\r']);
+    });
+
+    it('without "Signing in to Claude" the first GitHub, name or project prompt stands in for the first question', () => {
+      const r = run(['install.sh: proceed with this plan? [y/N] ', 'noise\r\n', 'Your name for git commits: ', 'Sign in to GitHub now? [Y/n] ']);
+      expect(r.captures.firstQuestionMs).toBe(3000);
+      const none = run(['install.sh: proceed with this plan? [y/N] ']);
+      expect(none.captures.firstQuestionMs).toBeNull();
+    });
+
+    it('the sign-in retry prompt is a failure, answered n', () => {
+      const r = run(['Open this URL to sign in: https://claude.example.invalid/stub-login\r\n', 'Claude is not signed in. Try again? [Y/n] ']);
+      expect(r.answers).toEqual(['e2e-stub-code\r', 'n\r']);
+      expect(r.failures).toEqual(['stub sign-in did not take']);
+      expect(r.captures.failures).toEqual(['stub sign-in did not take']);
+    });
+
+    it('the password rule answers a prompt that ends the buffer, at most 3 times, and never returns the password in a loggable field', () => {
+      const prompts = ['[sudo] password for e2e-user: ', 'Password: ', 'Password:', 'Password: '];
+      const r = run(prompts, { password: PASSWORD });
+      expect(r.answers).toEqual([`${PASSWORD}\r`, `${PASSWORD}\r`, `${PASSWORD}\r`]);
+      expect(r.captures.passwordRefused).toBe(1);
+      const loggable = JSON.stringify({ notes: r.notes, failures: r.failures, captures: r.captures });
+      expect(loggable).not.toContain(PASSWORD);
+      expect(loggable).toContain('value withheld');
+    });
+
+    it('the password rule needs the prompt at the end of the text, and is absent without a password', () => {
+      expect(run(['the Password: policy is strong\r\nnext line\r\n'], { password: PASSWORD }).answers).toEqual([]);
+      expect(run(['Password: '], {}).answers).toEqual([]);
+      // answered once per prompt: the text after the answered prompt does not re-fire it
+      const r = run(['Password: ', 'Sorry, try again.\r\n', 'Password: '], { password: PASSWORD });
+      expect(r.answers).toHaveLength(2);
+    });
+  });
+
+  describe('parseEnvFile and parseArgs', () => {
+    it('reads KEY=value lines: the first = splits, comments and blank lines are skipped, CR is dropped, a later line wins', () => {
+      expect(lib.parseEnvFile('# c\n\nE2E_PORT=8765\r\nE2E_X=a=b=c\nbad line\nE2E_PORT=9000\nE2E_EMPTY=\n')).toEqual({ E2E_PORT: '9000', E2E_X: 'a=b=c', E2E_EMPTY: '' });
+    });
+    it('missingKeys names the keys that are absent or empty', () => {
+      expect(lib.missingKeys({ A: '1', B: '' }, ['A', 'B', 'C'])).toEqual(['B', 'C']);
+    });
+    it('parseArgs takes the documented flags, and refuses an unknown one, a missing one, both or neither env, and a bad case', () => {
+      const base = ['--platform', 'debian-12', '--case', 'pipe', '--serve-env', 's.env', '--boot-env', 'b.env', '--out', 'o', '--logs', 'l'];
+      expect(lib.parseArgs(base)).toEqual({ ok: true, args: { platform: 'debian-12', caseName: 'pipe', serveEnv: 's.env', bootEnv: 'b.env', userEnv: null, out: 'o', logs: 'l' } });
+      expect(lib.parseArgs(['--platform', 'darwin-arm64', '--case', 'one-command', '--serve-env', 's', '--user-env', 'u', '--out', 'o', '--logs', 'l'])).toMatchObject({ ok: true, args: { bootEnv: null, userEnv: 'u' } });
+      expect(lib.parseArgs([...base, '--user-env', 'u'])).toMatchObject({ ok: false });
+      expect(lib.parseArgs(base.filter((_, i) => i < 4 || i > 5))).toMatchObject({ ok: false });
+      expect(lib.parseArgs([...base, '--extra', 'x'])).toMatchObject({ ok: false });
+      expect(lib.parseArgs(base.slice(0, 8))).toMatchObject({ ok: false });
+      expect(lib.parseArgs(base.map((a) => (a === 'pipe' ? 'both' : a)))).toMatchObject({ ok: false });
+    });
+  });
+
+  describe('doctorVerdict', () => {
+    const lines = (...l: string[]) => `${l.join('\n')}\n`;
+    const ok = lines('PASS tmux: /usr/bin/tmux', 'WARN gh_auth: gh is not signed in', '  remedy: run gh auth login', 'SKIP x: not here');
+    it('exit 0 with gh_auth the only WARN is ok', () => {
+      expect(lib.doctorVerdict(0, ok)).toMatchObject({ ok: true, reason: '', warnNames: ['gh_auth'] });
+    });
+    it('a venv "building" WARN is not ok and is listed', () => {
+      const v = lib.doctorVerdict(0, ok + 'WARN code_map: the code map\'s venv is building\n');
+      expect(v.ok).toBe(false);
+      expect(v.reason).toContain("WARN code_map: the code map's venv is building");
+    });
+    it('any other WARN is not ok and is listed', () => {
+      const v = lib.doctorVerdict(0, ok + 'WARN sizing: not applied\n');
+      expect(v.ok).toBe(false);
+      expect(v.reason).toContain('WARN sizing: not applied');
+    });
+    it('exit 1 is not ok, naming the exit and the FAIL lines', () => {
+      const v = lib.doctorVerdict(1, ok + 'FAIL server: not answering\n');
+      expect(v.ok).toBe(false);
+      expect(v.reason).toContain('doctor exited 1');
+      expect(v.reason).toContain('FAIL server: not answering');
+    });
+    it('no gh_auth WARN at all is not ok', () => {
+      const v = lib.doctorVerdict(0, lines('PASS gh_auth: authenticated', 'PASS tmux: ok'));
+      expect(v.ok).toBe(false);
+      expect(v.reason).toContain('gh_auth');
+    });
+    it('an indented note that looks like a verdict does not count; ANSI colour does not hide a WARN', () => {
+      expect(lib.doctorVerdict(0, ok + '  WARN other: a note under a verdict\n').ok).toBe(true);
+      expect(lib.doctorVerdict(0, ok + '\u001b[33mWARN other: coloured\u001b[0m\n').ok).toBe(false);
+    });
+  });
+
+  describe('what the box must say', () => {
+    it('isRunning is `$1 == id && $3 == "running"`', () => {
+      const ls = 'acct-first-project  claude  running  idle\nother  claude  stopped  x\n';
+      expect(lib.isRunning(ls, 'acct-first-project')).toBe(true);
+      expect(lib.isRunning(ls, 'other')).toBe(false);
+      expect(lib.isRunning(ls, 'acct')).toBe(false);
+      expect(lib.isRunning('x acct-first-project running\n', 'acct-first-project')).toBe(false);
+      expect(lib.isRunning('acct-first-project claude stopped running\n', 'acct-first-project')).toBe(false);
+      expect(lib.isRunning(ls, '')).toBe(false);
+    });
+    it('sessionIdOf reads session.id from setup.json, and null for anything else', () => {
+      expect(lib.sessionIdOf('{"session":{"id":"a-first-project"}}')).toBe('a-first-project');
+      expect(lib.sessionIdOf('{"session":"skipped"}')).toBeNull();
+      expect(lib.sessionIdOf('not json')).toBeNull();
+    });
+    it('setupOpen needs claude "open" and a non-empty claudeCommand', () => {
+      expect(lib.setupOpen('{"claude":"open","claudeCommand":"claude auth login"}')).toBe(true);
+      expect(lib.setupOpen('{"claude":"open","claudeCommand":""}')).toBe(false);
+      expect(lib.setupOpen('{"claude":"done","claudeCommand":"x"}')).toBe(false);
+      expect(lib.setupOpen('<html>')).toBe(false);
+    });
+    it('consolePort reads the port of a 127.0.0.1 console URL only', () => {
+      expect(lib.consolePort('http://127.0.0.1:7788/')).toBe(7788);
+      expect(lib.consolePort('http://127.0.0.1:7788')).toBe(7788);
+      expect(lib.consolePort('http://example.com:7788/')).toBeNull();
+      expect(lib.consolePort('http://127.0.0.1:99999/')).toBeNull();
+      expect(lib.consolePort(null)).toBeNull();
+    });
+  });
+
+  describe('tunnelArgv', () => {
+    it('turns the exact line into the runner-side argv, with -F <cfg> -N -o ExitOnForwardFailure=yes after ssh', () => {
+      expect(lib.tunnelArgv('ssh -L 7788:127.0.0.1:7788 e2e-user@e2e-box', '/tmp/cfg')).toEqual({
+        ok: true,
+        port: 7788,
+        argv: ['ssh', '-F', '/tmp/cfg', '-N', '-o', 'ExitOnForwardFailure=yes', '-L', '7788:127.0.0.1:7788', 'e2e-user@e2e-box'],
+      });
+    });
+    it.each([
+      ['a wrong user', 'ssh -L 7788:127.0.0.1:7788 root@e2e-box'],
+      ['a wrong host', 'ssh -L 7788:127.0.0.1:7788 e2e-user@other'],
+      ['different ports', 'ssh -L 7788:127.0.0.1:7789 e2e-user@e2e-box'],
+      ['a wrong local address', 'ssh -L 7788:0.0.0.0:7788 e2e-user@e2e-box'],
+      ['an extra word', 'ssh -L 7788:127.0.0.1:7788 e2e-user@e2e-box -o ProxyCommand=x'],
+      ['a leading word', 'sudo ssh -L 7788:127.0.0.1:7788 e2e-user@e2e-box'],
+      ['port 0', 'ssh -L 0:127.0.0.1:0 e2e-user@e2e-box'],
+      ['a port too large', 'ssh -L 70000:127.0.0.1:70000 e2e-user@e2e-box'],
+    ])('refuses %s', (_name, line) => {
+      expect(lib.tunnelArgv(line, '/tmp/cfg')).toMatchObject({ ok: false });
+    });
+    it('refuses a line that was never captured', () => {
+      expect(lib.tunnelArgv(null, '/tmp/cfg')).toMatchObject({ ok: false });
+    });
+  });
+
+  describe('the byte counters', () => {
+    it('parseTcSent reads the first `Sent <n> bytes`', () => {
+      const tc = 'qdisc tbf 8001: root refcnt 2 rate 50Mbit burst 256Kb lat 400ms \n Sent 1234567 bytes 987 pkt (dropped 0, overlimits 12 requeues 0) \n backlog 0b 0p requeues 0\n';
+      expect(lib.parseTcSent(tc)).toBe(1234567);
+      expect(lib.parseTcSent('qdisc noqueue 0: root\n')).toBeNull();
+    });
+    it('parseNetstatIbytes reads the <Link#…> row, with or without an Address column', () => {
+      const withAddress = [
+        'Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll',
+        'en0       1500  192.168.64    192.168.64.5       1200345     -  111111111   800123     -  222222222     -',
+        'en0       1500  <Link#6>      f2:18:98:aa:bb:cc  1200345     0  987654321   800123     0  123456789     0',
+      ].join('\n');
+      expect(lib.parseNetstatIbytes(withAddress)).toBe(987654321);
+      const noAddress = [
+        'Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll',
+        'utun3     1380  <Link#9>                         12     0       4096       10     0       2048     0',
+      ].join('\n');
+      expect(lib.parseNetstatIbytes(noAddress)).toBe(4096);
+      const header = 'Name Mtu Network Address Ipkts Ierrs Ibytes Opkts Oerrs Obytes Coll';
+      expect(lib.parseNetstatIbytes(`${header}\nen0 1500 192.168.64 192.168.64.5 1 - 5 1 - 5 -\n`)).toBeNull();
+      expect(lib.parseNetstatIbytes('en0 1500 <Link#6> aa:bb 1 0 5 1 0 5 0\n')).toBeNull();
+    });
+    it('parseDefaultInterface and parseServedBytes', () => {
+      expect(lib.parseDefaultInterface('   route to: default\ndestination: default\n  interface: en0\n      flags: <UP>\n')).toBe('en0');
+      expect(lib.parseDefaultInterface('no route\n')).toBeNull();
+      expect(lib.parseServedBytes('12345\n')).toBe(12345);
+      expect(lib.parseServedBytes('12 34')).toBeNull();
+      expect(lib.parseServedBytes('')).toBeNull();
+    });
+  });
+
+  describe('the times record and the 300 s gate', () => {
+    it('Linux: seconds = (tFirst - t0)/1000 to one decimal, shaped true, exactly the four keys', () => {
+      const r = lib.timesRecord({ platform: 'ubuntu-24.04', shaped: true, t0Ms: 1000, tFirstMs: 121234, bytes: 5000 });
+      expect(r).toEqual({ platform: 'ubuntu-24.04', seconds: 120.2, shaped: true, bytes: 5000 });
+      expect(Object.keys(r).sort()).toEqual(['bytes', 'platform', 'seconds', 'shaped']);
+    });
+    it('macOS: wall + bytes*8/50e6 to one decimal, shaped false', () => {
+      const r = lib.timesRecord({ platform: 'darwin-arm64', shaped: false, t0Ms: 0, tFirstMs: 10000, bytes: 1_000_000_000 });
+      expect(r).toEqual({ platform: 'darwin-arm64', seconds: 170, shaped: false, bytes: 1_000_000_000 });
+      expect(lib.timesRecord({ platform: 'p', shaped: false, t0Ms: 0, tFirstMs: 1050, bytes: 1_234_567 }).seconds).toBe(1.2);
+      expect(Object.keys(r).sort()).toEqual(['bytes', 'platform', 'seconds', 'shaped']);
+    });
+    it('bytes is an integer of at least 0', () => {
+      expect(lib.timesRecord({ platform: 'p', shaped: true, t0Ms: 0, tFirstMs: 1000, bytes: -5 }).bytes).toBe(0);
+      expect(lib.timesRecord({ platform: 'p', shaped: true, t0Ms: 0, tFirstMs: 1000, bytes: 10.6 }).bytes).toBe(11);
+    });
+    it('the gate fails only a shaped record over 300 s', () => {
+      expect(lib.timesGate({ platform: 'p', seconds: 300, shaped: true, bytes: 0 }).ok).toBe(true);
+      const over = lib.timesGate({ platform: 'p', seconds: 300.1, shaped: true, bytes: 0 });
+      expect(over.ok).toBe(false);
+      expect(over.reason).toContain('300');
+      expect(lib.timesGate({ platform: 'p', seconds: 900, shaped: false, bytes: 0 }).ok).toBe(true);
+    });
+    it('what the record holds is what times.mjs accepts', () => {
+      const dir = mkTmp('e2e-drive-times-');
+      const rec = lib.timesRecord({ platform: 'fedora', shaped: true, t0Ms: 0, tFirstMs: 90000, bytes: 42 });
+      writeFileSync(path.join(dir, 'install-times-fedora.json'), JSON.stringify(rec));
+      const out = path.join(dir, 'merged.json');
+      const merged = spawnSync('node', [path.join(E2E, 'times.mjs'), 'merge', dir, out], { encoding: 'utf8' });
+      expect(merged.status, merged.stderr).toBe(0);
+      expect(JSON.parse(readFileSync(out, 'utf8'))).toEqual([rec]);
+    });
+  });
+
+  describe('the commands and URLs', () => {
+    const urls = lib.urlsFor({ hostAddr: '172.17.0.1', port: '8765' });
+    it('the three URLs and the NAME=value words', () => {
+      expect(urls.base).toBe('http://172.17.0.1:8765');
+      expect(urls.words).toBe('CCRC_RELEASE_BASE_URL=http://172.17.0.1:8765/releases CCRC_CLAUDE_INSTALLER_URL=http://172.17.0.1:8765/claude/install-claude.sh CCRC_E2E_STUB_CLAUDE_URL=http://172.17.0.1:8765/claude/claude');
+      expect(lib.urlsFor({ hostAddr: undefined, port: '8765' }).base).toBe('http://127.0.0.1:8765');
+    });
+    it('the one command pipes the served install.sh into bash with the three variables', () => {
+      expect(lib.oneCommand(urls)).toBe(`curl -fsSL http://172.17.0.1:8765/install.sh | ${urls.words} bash`);
+    });
+    it('the fallback saves the file and runs it with --yes and the git identity; the pipe case closes stdin first', () => {
+      const fallback = lib.fallbackInstall(urls);
+      expect(fallback).toContain('curl -fsSL -o "$HOME/install.sh" http://172.17.0.1:8765/install.sh && ');
+      expect(fallback).toContain("CCRC_SETUP_GIT_NAME='E2E Runner' CCRC_SETUP_GIT_EMAIL=e2e@example.invalid bash \"$HOME/install.sh\" --yes");
+      const pipe = lib.pipeInstall(urls);
+      expect(pipe.startsWith('exec 0<&-; curl -fsSL http://172.17.0.1:8765/install.sh | ')).toBe(true);
+      expect(pipe).toContain("CCRC_SETUP_GIT_NAME='E2E Runner' CCRC_SETUP_GIT_EMAIL=e2e@example.invalid bash -s -- --yes");
+    });
+    it('a probe puts the installed tools on PATH first', () => {
+      expect(lib.probeScript('git config --global user.email')).toBe('export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; git config --global user.email');
+    });
+  });
+
+  describe('drive.mjs', () => {
+    it('is valid JavaScript (node --check)', () => {
+      const check = spawnSync('node', ['--check', path.join(E2E, 'drive.mjs')], { encoding: 'utf8' });
+      expect(check.status, check.stderr).toBe(0);
+    });
+    it('writes its transcript through redact, and carries no password into any line it prints', () => {
+      const source = text('drive.mjs');
+      expect(source).toContain('lib.redact(data, ctx.password)');
+      const printed = source.split('\n').filter((l) => /\b(say|console\.(log|error))\(/.test(l));
+      expect(printed.filter((l) => /password/i.test(l))).toEqual([]);
+    });
+    it('the package pins node-pty 1.1.0 exactly, and nothing else', () => {
+      const pkg = JSON.parse(text('package.json'));
+      expect(pkg).toEqual({ name: 'ccrc-install-e2e', private: true, type: 'module', license: 'AGPL-3.0-only', dependencies: { 'node-pty': '1.1.0' } });
+      const lock = JSON.parse(text('package-lock.json'));
+      expect(lock.packages['node_modules/node-pty'].version).toBe('1.1.0');
+    });
   });
 });
