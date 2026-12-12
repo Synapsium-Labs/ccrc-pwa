@@ -3,7 +3,7 @@
 Plan: `docs/superpowers/plans/2026-12-05-effortless-install-w08-bootstrap-install.md` (index
 `docs/superpowers/plans/2026-12-05-effortless-install.md`). Spec: `docs/superpowers/specs/2026-12-05-effortless-install-design.md`
 §2.4, §2.5 (doctor) and D13. This note records what was built, where the build departs from the plan and why, and the
-measurements behind each new guard. It records eight deviations, D-9470 and D-9566 to D-9572; the wave file's
+measurements behind each new guard. It records nine deviations, D-9470 and D-9566 to D-9573; the wave file's
 `## Deviations found` section defines them.
 
 ## What was built
@@ -56,8 +56,9 @@ Release mode of `install.sh` now goes on past wave 7's consent and installs. In 
    `xcode-select --install` and no other command (D-9470).
 9. **The hand-off, without `exec`.** The staged `ccrc install [--private-node]` runs as a child. Exit 0 or 3 goes on; any
    other exit stops the bootstrap with exit 1 before the finish and the doctor, unless the install wrote its
-   completed-install record in this run and no floor write died (an older release's completed install under a failing
-   doctor, D-9573). Then the placed `~/.local/bin/ccrc`'s finish
+   completed-install record in this run and its step marker, `~/.ccrc/install-step`, does not name `_inst_installed` (an
+   older release's completed install under a failing doctor, D-9573). A tree from before the step marker cannot tell a
+   floor death, and reads as completed, as `cmd_update` does. Then the placed `~/.local/bin/ccrc`'s finish
    verb (wave 9; skipped with one line when the staged tree has no `ccd/ccrc-setup`, an older release), whose failure only
    warns, then the placed `ccrc doctor`, whose exit is the bootstrap's. The three children read `/dev/tty` when it opens,
    else `/dev/null`, never the piped script. The EXIT trap stays armed and removes staging.
@@ -86,7 +87,7 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
    (brew refuses to run as root), so that rule asked for a password nothing used, and stopped every unattended `--yes` run
    at exit 5 telling an administrator to run a command the script could run itself. On macOS the grant is now asked only
    when Homebrew is absent, for its installer; `brew install <missing>` runs after the grant has ended and Homebrew's
-   environment is exported, as the person, in modes `sudo` and `none`. In mode `root` it does not run: the bootstrap stops
+   environment is exported, as the person, in modes `sudo` and `none`. Run as root it does not run: the bootstrap stops
    with exit 5 and prints the `brew install` line for a user who is not root. The no-sudo stop on macOS fires only when
    Homebrew is absent. The Tools stop is kept: on a Mac with Homebrew present and no Command Line Tools, the bootstrap
    still stops with exit 5 right after consent, before anything is fetched or written, printing
@@ -140,7 +141,7 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
 - A Linux box without `loginctl` reads linger as `no` (wave 7's survey, pinned by its test). The reading is wave 7's.
   The password prompt it leads to on an interactive run, for a linger that cannot succeed, is new with this branch (the
   merge base never asked for `sudo`).
-- On macOS in mode `root`, Homebrew's installer refuses root, so that run ends in a failed step; Overlord does not run as
+- On macOS run as root, Homebrew's installer refuses root, so that run ends in a failed step; Overlord does not run as
   root on macOS.
 - A linger line printed while `USER` and `id -un` are both empty carries the double-quoted placeholder `"$(id -un)"` on
   purpose (A2), so it expands when pasted, to whoever pastes it. For the administrator's stop that is the administrator,
@@ -159,8 +160,6 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
   that `_bs_brew_install` has already installed. That comes with D-9470 (this branch runs `brew install` before the
   curl check; at the merge base that stop ran right after consent, with nothing installed). macOS ships curl, so only
   the test fixtures reach it, not a normal Mac; three test comments name it.
-- The VM-gate runbook's later `ccrc update` paragraph in step 12 quotes `update: verified ccrc-v0.0.2.tar.gz`, while on
-  a box with the private Node the updater picks the platform bundle and prints an `update: asset:` line first.
 - The `logs` verb's help entry in `ccd/ccrc` carries the install's "Exit 3" sentence (on `origin/main` before this
   wave).
 - The runbook's "eleven assets" count in step 12a is not tied to `release.yml`'s provenance copies; `build-release.test.ts`
@@ -246,6 +245,23 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
     red at `:1243`, `expected 4 to be 1`. Treating an absent record as written (the `*:absent` arm returning 0) turns
     "install exits 1 and no record stands after it" red at `:1219`, `expected +0 to be 1`. The fix commit follows the red
     commit and does not change the test file.
+  - **Fix round 2: the later guards.** Each measured by one mutation in the working tree, restored before the commit.
+    The two "identity unreadable before the install, readable after, the record written anew" cases (the fixture `ls`
+    fails, or prints a non-numeric first field, until the install stub heals it): with the `unreadable` arm of
+    `_bs_record_written` deleted (`unreadable:*|*:unreadable|`, leaving `*:absent) return 1`), both are red at
+    `install-bootstrap.test.ts:1232`, `expected 4 to be 1`. The mirror case (readable before, unreadable after, the
+    record written anew): with `*:unreadable|` deleted from the same pattern, red at `:1279`, `expected 4 to be 1`.
+    A5 (`python3 -I` in the pre-consent venv probe): the argv pin is red at the base install.sh, `:943`, expected
+    `["-I -c import venv, ensurepip"]`, received `["-c import venv, ensurepip"]`; the real-interpreter case (a real
+    `python3`, a fresh run directory holding a planted `venv.py`) is red at `:969` with the probe back to `python3 -c`,
+    "the survey imported a venv.py from the run directory", and is skipped on macOS and with no `python3` on the box.
+    The VM-gate runbook's step 2 exit pin (it reads `drc=3` off `_inst_doctor_tail`'s mapping line): red at
+    `runbook-holds.test.ts:194` with the headline back to 1, and at `:195` with the "exits 1 overall" sentence back to 1.
+    Step 12e now quotes the bundle's name (`ccrc-v0.0.2-linux-amd64.tar.gz`), the `update: asset:` line and the
+    verifier's `verified … (sigstore)` line, which fixes the residual this note carried on 12e. Its pins in
+    `runbook-holds.test.ts`: the verified name back to the platform-free tarball is red at `:633` (the changed old pin) and
+    `:704`; the count word back to "two" at `:696`; the asset line deleted at `:704`; the verifier's template reworded
+    (`as` to `by`) at `:710`; the verifier's line deleted from 12e at `:720`.
 - `rerun after interrupt converges` kills the run with SIGKILL to its process group after the package step, and again in
   the middle of the Node download. The third run finishes with the Node URL fetched twice in all, no `.partial` left, and
   the profile block once; a fourth run fetches no Node, runs no installer and leaves the profile byte-equal.

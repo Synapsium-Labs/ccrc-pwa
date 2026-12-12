@@ -74,7 +74,7 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
     `_inst_dirs` creates it idempotently on every converge.
   - When a package is missing, it stops before step 8 with exit 5, printing the exact package command for an
     administrator (and the linger command when `BS_LINGER` is `no`). Re-running the one command finishes the install.
-    (D-9470: on macOS with Homebrew present a missing package is installed as the person, not an exit 5; in mode `root`
+    (D-9470: on macOS with Homebrew present a missing package is installed as the person, not an exit 5; when run as root
     the run stops with exit 5 and prints the `brew install` line, and with Homebrew absent the stop prints its
     installer line.)
   - When no package is missing, it goes on to step 8. Linger is not a stop: when `BS_LINGER` is `no`, it prints the linger
@@ -85,8 +85,9 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   sentence each side).
 - **Exit codes** in release mode are wave 7's list (0, 1, 2, 5), and nothing else: 5 replaces the old "waiting for the
   packages" 3, so the release-mode bootstrap's 3 never exists, and step 8 maps every install exit other than 0 and 3 to
-  1, unless the install wrote its completed-install record in this run (D-9573). In checkout mode `install.sh` `exec`s `ccrc install`, so the verb's own 3 (every step done, the doctor failed) is
-  the script's exit there (D-9572).
+  1, unless the install wrote its completed-install record in this run, on the condition D-9573 states. In checkout
+  mode `install.sh` `exec`s `ccrc install`, so the verb's own 3 (every step done, the doctor failed) is the script's
+  exit there (D-9572).
 
 ## Steps
 
@@ -126,7 +127,7 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
     bundle are downloaded again on every run that reaches step 4 (D-9568).
   - **Hand-off and finish.** `ccrc install`, then `ccrc setup`, then `ccrc doctor`, in that order (recorder), for an install
     exit of 0 and of 3. An install exit of 1, and one of 2, run neither setup nor doctor, and the bootstrap exits 1 in
-    both, except an older tree's exit that wrote its record in this run (D-9573: it goes on). The bootstrap's exit equals
+    both, except an older tree's exit that wrote its record in this run, on the condition D-9573 states (it goes on). The bootstrap's exit equals
     the doctor stub's.
 - [x] **Step 3: Implement.** Keep the bash 3.2 subset (`bash32Violations` stays empty), and the EXIT trap that removes
   staging after `ccrc install` returns.
@@ -140,7 +141,7 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   (brew refuses root), so that asked for a password nothing used, and stopped every unattended `--yes` run at exit 5
   telling an administrator to run a command the script could run itself. On macOS the grant is asked only when Homebrew
   is absent, for its installer; `brew install <missing>` runs after the grant has ended and Homebrew's environment is
-  exported, as the person, in modes `sudo` and `none`; in mode `root` the bootstrap stops with exit 5 and prints the
+  exported, as the person, in modes `sudo` and `none`; when run as root the bootstrap stops with exit 5 and prints the
   `brew install` line. The no-sudo stop on macOS fires only when Homebrew is absent. The restructuring keeps the Tools
   stop: on a Mac with Homebrew present and no Command Line Tools, the bootstrap still stops with exit 5 right after
   consent, before anything is fetched or written, printing `xcode-select --install` and no other command. Linux is

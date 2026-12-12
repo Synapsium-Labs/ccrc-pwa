@@ -21,7 +21,7 @@
 #     without Homebrew, it then exits 5 before `ccrc install`. On Linux with
 #     only linger missing it goes on, prints the linger command and can exit 0.
 #     On a Mac with Homebrew no grant is asked, and a missing package is
-#     installed as the person (in mode `root` it exits 5). On a Mac with Homebrew and
+#     installed as the person (run as root it exits 5). On a Mac with Homebrew and
 #     no Command Line Tools it exits
 #     5 right after consent, before anything is fetched, printing
 #     `xcode-select --install`. The rest: Homebrew's environment and bash on
@@ -44,7 +44,7 @@
 # `ccrc install`'s own "every step done, the closing doctor failed": CHECKOUT
 # mode passes it through, RELEASE mode goes on past it to setup and its final doctor,
 # and past any other exit when the staged install wrote its completed-install record
-# in this run and no floor write died (a release from before the exit 3 ends a
+# in this run and its step marker does not name `_inst_installed` (a release from before the exit 3 ends a
 # completed install under a failing doctor with 1).
 # CHECKOUT mode touches nothing outside the checkout but what the verb
 # installs; a re-run repeats `npm ci` and the builds, and the verb converges.
@@ -829,7 +829,7 @@ _bs_brew_env() {
 # D-9470: on macOS `brew install` needs no privilege (brew refuses root), so the sudo grant is asked for only when Homebrew
 # itself is absent (its installer needs an administrator; the Tools stop, `_bs_tools_stop`, is kept ahead of it). The
 # missing formulas are installed HERE, after the grant has ended and Homebrew's environment is exported, as the person, in
-# modes `sudo` and `none`. In mode `root` it does not run (brew refuses root): the run stops with exit 5 and the line for a
+# modes `sudo` and `none`. Run as root it does not run (brew refuses root): the run stops with exit 5 and the line for a
 # non-root user. With Homebrew absent and no grant, the no-sudo stop (below) prints the installer line and this line
 # later, after the Node, Claude Code and the profile line, so nothing runs here.
 _bs_brew_install() {
