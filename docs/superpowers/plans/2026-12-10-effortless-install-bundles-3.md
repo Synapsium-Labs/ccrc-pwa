@@ -56,8 +56,9 @@ does (A to F, K, L), the census and the notes say what is true (G to J), the siz
   `set +x`.
 - [x] **E.** A case measures a non-UTF-8 value: `_ge_job_env` writes its bytes unchanged. The residual is stated in the comment
   and the note: systemd refuses an EnvironmentFile line whose value is not UTF-8 (`check_utf8ness_and_warn` in
-  `src/basic/env-file.c`, v249), so the unit does not start, the file stays until the next start removes it, and the next
-  install reads the job as gone and starts it again.
+  `src/basic/env-file.c`, v249), so the start job fails and `systemd-run` exits non-zero, and `_ge_start` removes the marker
+  and the values file and returns 1 on every install (corrected by follow-up `bootstrap-4`, review 5659's F1: this line first
+  said the file stays until the next start removes it).
 - [x] **F.** The 0600 case asserts the mode at the moment the file is created, before any value is written (a `grep` stub on
   `PATH` that `_ge_job_env`'s `compgen -e | grep` runs inside the redirection, recording the file's mode and size the first
   time it sees it), not only when `systemd-run` reads it.
@@ -109,10 +110,11 @@ does (A to F, K, L), the census and the notes say what is true (G to J), the siz
 - The session hook's copy of F1 and F2 is carried, not done here: its file was held by another run for this whole run (the
   coordinator's ruling, call 4737); the task note's Left over gives the exact text it must mirror.
 - [x] **F1.** The wrapper trade names the `source -p PATH --` form before the sizing script (what the merge base did with it),
-  and the positional-parameter class moves out of the setup sentence into the sizing one; alike in the hook, the classifier
-  and `guards-fix-1.md`.
+  and the positional-parameter class moves out of the setup sentence into the sizing one; in the classifier and
+  `guards-fix-1.md` here, the hook carried (follow-up `bootstrap-4` mirrored it; review 5659's F7).
 - [x] **F2.** "Five groups" says `{` (with what five `(` groups answer); "the merge base" names `4a35fe6f48`; "since a final
   review" names `guards-fix-2`'s whole-branch review; `guards-fix-1.md`'s "Closed in fix round 1" bullet gains the `--` clause.
+  Done in the classifier and the notes; the hook's copy was carried and follow-up `bootstrap-4` mirrored it (review 5659's F7).
 - [x] **F3.** Re-measure the hook's per-call CPU cost on the kit-find case's commands, this branch against `4a35fe6f48`
   (median of 7 interleaved runs, one caller), and word the 17.6 ms as a dated measurement beside review 5633's 8 to 12 ms and
   this one, in `guards-fix-1.md` and `guards-fix-2.md`.
