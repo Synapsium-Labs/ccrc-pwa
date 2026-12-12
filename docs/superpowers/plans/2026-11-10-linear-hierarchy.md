@@ -586,6 +586,20 @@ number from `POST /api/ledger/deviations`.
 - **D-9148 (2026-11-27)** — w8-planstore-ring: `coord/planStore.ts`, which the rings classifier read L1 because its `node:sqlite`
   import is type-only, declares L3 in its header, so an L1 value import of the store is an outward edge (none existed). Record:
   `docs/superpowers/programs/linear-hierarchy/w8-planstore-ring.md`.
+- **D-9585 (2026-12-12)** — no-claude-md-sentence: Task 8.3's capture door is a box-token door, and the wave's brief
+  counted "the CLAUDE.md sentence that census checks" among such a door's fixed costs. None is owed: the census's CLAUDE.md
+  check derives its lanes from `requireMailToken` in the coordination routes, the linking doors check the token in their
+  own `onRequest`, and CLAUDE.md names the linking confirm only as a comparison, with no lane count. No sentence was added,
+  and the census counts the door in `LINKING_LANES`. Record: `docs/superpowers/programs/linear-hierarchy/w8-attached-capture.md`
+  (#4759). That note says it left this number and the next out because `deviation-refs.test.ts` refuses a number above the
+  plans' defined high-water; that is not what kept them out. The coordinator's brief kept every number out of the wave's
+  tracked text, because the coordinator defines a wave's numbers in this plan on its ledger pull request.
+- **D-9586 (2026-12-12)** — free-text-dropped: the brief asked the capture to keep each call's raw body. A scrub of four
+  kinds of value cannot show free text clean, so no free text reaches the capture: a success keeps its body's `data` member
+  only, and a failure keeps no body, only its word, its HTTP status and Linear's error codes, scrubbed. Linear's error
+  message, every other string of a failure body and every member of a success body beside `data` are kept nowhere, so the
+  fixture cannot show how Linear words a failure. It replaces the first round's `free-text-scrub-limit` (fix round 1's
+  ruling). Record: the same note.
 
 ## Global Constraints
 

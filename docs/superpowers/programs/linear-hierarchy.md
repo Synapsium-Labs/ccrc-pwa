@@ -78,7 +78,8 @@ They decide every question the plan leaves open.
 | 9 rollout follow-ups | `w9-rollout-followups`: Put back only on an applied or failed migration (D-9492, D-9518), the O8 note (D-9493), the 0.2 edited-by-hand bound (D-9494) | D-9515 to D-9518 | #4633 | **merged** 2026-12-09 as `13e5d40fba` (head `15a10289b9`, by the merge queue after one flake ejection; run 5575 closed done): reviews 5599, 5611 and 5618; landed at the cap with five minors, four carried as follow-ups. [Task note](linear-hierarchy/w9-rollout-followups.md) |
 | 9 review minors | `w9-review-minors`: review 5618's F1, F2, F4 and F5 on #4633, words and tests only | D-9554 and D-9555 issued, unused | #4697 | **merged** 2026-12-11 as `31048cbd72` (head `a750e514c4`, by the merge queue after one flake ejection; run 5674 closed done): review 5685 not accepted (no panel), panel review 5687 accepted with advisories (call 4814) |
 | 9 PR facts | `w9-pr-facts`: ccd's per-pull-request line carries title, head branch and creation time | D-9564 and D-9565 | #4725, #4751 | **merged** 2026-12-11 as `72e17466b5` (head `8da5e95a74`; run 5718 closed); its review minors landed as #4751, `988e085b5b` (head `e32af0f63c`; run 5740 closed done) |
-| 8 attached capture | `w8-attached-capture`: the one attached-issues capture item 498 allows | — | #4759 | draft, open at `fe50d83636`; run 5745 working, six of seven items settled, waits on item 1120 (squash the branch to one commit on `988e085b5b` with the same tree) |
+| 8 attached capture | `w8-attached-capture`: the one attached-issues capture item 498 allows, built and off until that capture (Task 8.3) | D-9585, D-9586 | #4759 | **merged** 2026-12-12 as `56f1f3112b` (head `2bda9d17e6`, by the merge queue; run 5745 closed done): reviews 5751, 5767 and 5770; squashed under item 1120; landed at the cutoff with six minors as known limits (call 5035), carried to run 5775 (`w8-capture-minors`). [Task note](linear-hierarchy/w8-attached-capture.md) |
+| 8 capture minors | `w8-capture-minors`: review 5770's F1 (an underscore-joined key in an error code), F6 (the holds inside the `try`) and F2 to F5 (comments and a count) | — | — | run 5775 dispatched 2026-12-12; the live capture waits on its merge |
 
 ## Decisions & deviations
 
@@ -619,6 +620,17 @@ They decide every question the plan leaves open.
   the same reason as the plan store, and three L1 files already load values from two of them. Declaring them crosses
   several contexts, so the work is filed as #3554 for the consolidation work, not done in this programme.
 
+- **2026-12-12 — the attached capture landed at the cutoff (the coordinator; call 5016 routine, call 5035 big).** Review
+  5751 sent #4759 back for a fix round, and review 5767 for a second (call 5016; among its fixes, a case-blind known-word
+  scrub). Under item 1120 (the operator's ruling of 2026-12-12) the branch was squashed to one commit with the same
+  tree. Review 5770 confirmed nothing and returned five advisory minors
+  and one of its own. The operator's cutoff is two rounds, or three for security work, so call 5035 landed #4759 with the
+  six as known limits in its PR body and carries them to `w8-capture-minors` (run 5775), with its own review. The live
+  capture item 498 allows waits until that run merges, because the capture is the one irreversible act and F1 is the one
+  path by which a real team key could reach the stored record. F7 stays by design: item 498 allows one try, so a capture
+  whose every call failed for another reason than a local refusal is still spent, and its answer shows the scrubbed
+  failures. The review judge's `rules-mixed` and `proof-not-built` words on #4759 were accepted as at #3088 and #3151.
+
 ## Carried constraints
 
 Reviewers of every wave get these.
@@ -658,10 +670,15 @@ Reviewers of every wave get these.
 
 ## Next-wave brief
 
-Run 5745 (`w8-attached-capture`, #4759) is the one open run. It waits on item 1120, the operator's squash of its branch;
-then its worker resets to the new head and re-gates. Runs 5718 and 5740 (`w9-pr-facts`) landed as #4725 and #4751 on
-2026-12-11. Waves left: 2 to 4 (the pilot and the rollout, each
-with its review rounds), and both wait on the operator's go in the console.
+Run 5775 (`w8-capture-minors`) is the one open run, dispatched on 2026-12-12 to a fresh child. It fixes review 5770's
+minors on the attached capture, which landed as #4759: F1 (an error code holding a known key joined by an underscore is
+kept verbatim; scrub it by its underscore segments, with tests), F6 (`holdCapture` inside the `try`), and F2 to F5
+(comments, and the wave-8 note's sweep count). It gets its own held-out panel review. Waves left: 4 to 6 (the capture
+minors, the live capture and its scrubbed fixture, then the pilot and the rollout, each with its review rounds); the
+pilot and the rollout wait on the operator's go in the console.
+
+The live capture item 498 allows waits on run 5775's merge. It is taken once, with only the central key ccrc already
+holds, and spends itself even when every call fails for a reason other than a local refusal (F7, by design).
 
 Known limits carried from review 5687: the plan `2026-12-09-linear-automation-w9-rollout-followups.md` still gives the
 six order cases' old reason and says "a failed read" (F1, F2), and the comment in `LinearItemControls.tsx` says a settled
@@ -680,6 +697,5 @@ Wave 8's follow-ups are merged: #3242 (`w8-linking-measurement-record`), #3245 (
 door's `team-ambiguous` lead, a ninth or later holder counted but not named, the omitted-workspace changed-key unreadable
 case without a separating test, and one no-op prose case in the pair pins.
 
-Remaining: `w8-attached-wire` (no run; run 3498 was its last, failed) needs the one live read-only capture item 498 allows and a scrubbed
-fixture from it, using only the central key ccrc already holds. How that capture is taken is decided before the run is
-dispatched; nothing else reads Linear live.
+Remaining: `w8-attached-wire` needs the one live read-only capture item 498 allows and a scrubbed fixture from it. The
+capture door is built (#4759) and is taken after run 5775 merges; nothing else reads Linear live.
