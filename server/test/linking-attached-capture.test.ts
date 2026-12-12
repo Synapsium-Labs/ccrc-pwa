@@ -220,6 +220,24 @@ describe('scrubAttachedCapture', () => {
     expect(JSON.stringify(c)).not.toMatch(/Internal|Bad input|free words|message|errors|"body"/);
     expect(leaks(c)).toEqual([]);
   });
+
+  // Review 5770's F1: `_` is a word character, so a known word joined into a code by an underscore (`ENG_LIMIT`, team key `Eng`)
+  // met no word border and was kept verbatim. A code with a known word as one of its underscore-separated runs is replaced whole
+  // by that word's stand-in, as a code that is the word whole already was, so nothing partial of the key survives. This case
+  // reds when the code takes the known-word pattern of a free string again.
+  it('a code holding a known word joined by underscores, at its start, middle or end, is replaced whole by the word\'s stand-in', () => {
+    const fail = (codes: string[]): RawCaptureInput['slots'][number]['calls'][number] => ({ url: url(1), outcome: {
+      ok: false, word: 'linear-invalid', status: 400, body: { errors: codes.map((code) => ({ message: 'x', extensions: { code } })) },
+    } });
+    const raw: RawCaptureInput = { urls: [url(1)], slots: [{ workspaceId: WS.a.id, urlKey: 'wskey', teamKeys: ['Eng', 'MY_TEAM'], calls: [
+      fail(['ENG_LIMIT', 'RATE_ENG_LIMIT', 'LIMIT_ENG', 'ENG', 'WSKEY_DOWN', 'MY_TEAM_LIMIT', 'ENGINE_LIMIT', 'INPUT_ERROR']),
+    ] }] };
+    const c = scrubAttachedCapture(raw, { at: AT, publicUrls: true });
+    const codes = (c.slots[0]!.calls[0] as { codes?: string[] }).codes;
+    // `ENGINE` is not the word `ENG`, and a code with no known word is kept as it is.
+    expect(codes).toEqual(['TEAM-A', 'TEAM-A', 'TEAM-A', 'TEAM-A', 'workspace-1-key', 'TEAM-B', 'ENGINE_LIMIT', 'INPUT_ERROR']);
+    expect(JSON.stringify(c)).not.toMatch(/ENG_|_ENG|WSKEY|wskey|MY_TEAM/i);
+  });
 });
 
 describe('the capture\'s decisions', () => {

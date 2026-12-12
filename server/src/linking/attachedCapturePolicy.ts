@@ -176,9 +176,24 @@ class StandIns {
     });
   }
 
+  /** A GraphQL error code (review 5770's F1). `_` is a word character, so `text`'s known-word border never falls inside a code: a
+   *  code with a known word as one or more of its underscore-separated segments (`ENG_LIMIT`, `RATE_ENG_LIMIT`, `LIMIT_ENG`, team
+   *  key `Eng`) is that word's stand-in whole, exactly as a code that is the word whole is in `text`, so nothing partial of the
+   *  key survives. Any other code goes through `text`; a code's grammar holds no hyphen, so no UUID or identifier is in one. */
+  code(c: string): string {
+    const runs = `_${c.toLowerCase()}_`;
+    const word = this.knownWords().find((w) => runs.includes(`_${w.toLowerCase()}_`));
+    return this.text(word ?? c);
+  }
+
+  /** Every known word, longest first: the URL keys, the `owner/repo`s of a repository not measured public, and the team keys. */
+  private knownWords(): string[] {
+    return [...this.urlKeys.keys(), ...(this.publicUrls ? [] : [...this.slugs.keys()]), ...this.teams.keys()]
+      .sort((a, b) => b.length - a.length);
+  }
+
   private build(): RegExp {
-    const words = [...this.urlKeys.keys(), ...(this.publicUrls ? [] : [...this.slugs.keys()]), ...this.teams.keys()]
-      .sort((a, b) => b.length - a.length).map(escape);
+    const words = this.knownWords().map(escape);
     // An identifier is tried first at each place, so a key followed by a hyphen and digits takes an identifier's stand-in (a URL
     // key shaped like one, letters then a hyphen and digits, does too: still a stand-in). A known word stands alone between
     // non-word characters; a hyphen may border it (`AAA-related`). The pattern ignores case: the UUID and identifier grammars
@@ -222,7 +237,7 @@ function scrubCall(s: StandIns, url: string, o: RawCallOutcome): AttachedCapture
   if (o.status !== undefined) call.status = o.status;
   const codes = errorCodes(o.body);
   // Scrub first, then cut: a value the cut would split is already a stand-in.
-  if (codes !== null) call.codes = codes.map((c) => s.text(c).slice(0, ERROR_CODE_MAX));
+  if (codes !== null) call.codes = codes.map((c) => s.code(c).slice(0, ERROR_CODE_MAX));
   return call;
 }
 
