@@ -20,7 +20,7 @@
 // false `found=true` promotes unproven code, and a false `found=false` makes the gate run the whole suite — so any
 // failure prints no answer at all and exits 1: the gate fails (and promotes nothing), and the daily run reads a
 // failure as "not green" and runs.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const TRUSTED_EVENTS = ['push', 'schedule', 'workflow_dispatch'];
@@ -151,9 +151,11 @@ async function apiList(route, key) {
   throw new Error(`GET ${route}: more than ${MAX_PAGES} pages`);
 }
 
-/** `green-full-suite --repo OWNER/NAME --repo-id ID --sha SHA`: prints exactly `found=true` or `found=false` on a
- *  decided answer and exits 0; on anything else — a missing argument, an API failure, a malformed response — it
- *  prints no answer and exits 1 (see the header).
+/** `green-full-suite --repo OWNER/NAME --repo-id ID --sha SHA [--run-out FILE]`: prints exactly `found=true` or
+ *  `found=false` on a decided answer and exits 0; on anything else — a missing argument, an API failure, a malformed
+ *  response — it prints no answer and exits 1 (see the header). With `--run-out`, a `found=true` answer also writes the
+ *  deciding run's numeric id and a newline to FILE (the stable promotion reads that run's install times); any other
+ *  outcome creates no file.
  *  @param {string[]} argv */
 async function greenFullSuiteCli(argv) {
   const opt = parseArgs(argv);
@@ -162,7 +164,7 @@ async function greenFullSuiteCli(argv) {
   const sha = opt.sha;
   if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo) || !opt['repo-id'] || !Number.isInteger(repoId)
     || !sha || !/^[0-9a-f]{40}$/.test(sha)) {
-    throw new Error('usage: node main-artifact.mjs green-full-suite --repo OWNER/NAME --repo-id ID --sha SHA (a full 40-hex sha)');
+    throw new Error('usage: node main-artifact.mjs green-full-suite --repo OWNER/NAME --repo-id ID --sha SHA (a full 40-hex sha) [--run-out FILE]');
   }
   const runs = await apiList(`/repos/${repo}/actions/runs?head_sha=${sha}&per_page=${PER_PAGE}`, 'workflow_runs');
   for (const run of runs) {
@@ -174,6 +176,8 @@ async function greenFullSuiteCli(argv) {
   /** @type {Record<string, Job[]>} */
   const jobsByRun = {};
   let found = false;
+  /** @type {number | null} */
+  let decidingRun = null;
   for (const run of trusted) {
     const jobs = await apiList(`/repos/${repo}/actions/runs/${run.id}/jobs?per_page=${PER_PAGE}`, 'jobs');
     for (const job of jobs) {
@@ -186,10 +190,20 @@ async function greenFullSuiteCli(argv) {
     if (greenFullSuiteOn({ runs: [run], jobsByRun, repoId, sha })) {
       process.stderr.write(`green-full-suite: run ${run.id} (${run.path}, ${run.event} on ${run.head_branch}) has a green full-suite on ${sha}\n`);
       found = true;
+      decidingRun = run.id;
       break;
     }
   }
   if (!found) process.stderr.write(`green-full-suite: ${trusted.length} trusted run(s) of ${sha}, none with a green full-suite\n`);
+  // The id is a record for the promotion's install-times upload, never part of the answer: a file that cannot be
+  // written is named on stderr and the answer stands (the promotion then finds no run and says so).
+  if (found && opt['run-out']) {
+    try {
+      writeFileSync(opt['run-out'], `${decidingRun}\n`);
+    } catch (e) {
+      process.stderr.write(`green-full-suite: could not write ${opt['run-out']} (${e instanceof Error ? e.message : e}); the answer stands\n`);
+    }
+  }
   process.stdout.write(`found=${found}\n`);
 }
 

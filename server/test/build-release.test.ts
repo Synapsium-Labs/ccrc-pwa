@@ -1540,13 +1540,13 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
     expect(wf()).toMatch(/^concurrency:\n  group: release-stable\n  cancel-in-progress: false$/m);
   });
 
-  it('promote asks for contents: write and nothing else — it flips flags, it signs nothing; the gate reads runs only', () => {
+  it('promote asks for contents: write and actions: read and nothing else — it flips flags and reads the gate run\'s install-times artifact, it signs nothing; the gate reads runs only', () => {
     const src = wf();
     // The lookahead (as `expectAttestingWorkflow` above uses) forbids ANY
     // further permission line, not just the five named below — a
     // `deployments: write` added here would stay green against a bare
     // substring pin.
-    expect(stableJob('promote')).toMatch(/^    permissions:\n      contents: write(?!\n      [a-z-]+:)$/m);
+    expect(stableJob('promote')).toMatch(/^    permissions:\n      contents: write\n      actions: read(?!\n      [a-z-]+:)$/m);
     // The one exception: `full` passes build-pwa's own `attestations: read` to the called ci.yml (a called job asking for
     // more than its caller grants fails the whole run before it starts). Read only, in `full` only.
     expect(src.replace(stableJob('full'), '')).not.toMatch(/(id-token|attestations|packages|pull-requests):/);
@@ -1558,11 +1558,12 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
     // workflow's jobs can never hold more than the calling job grants, and
     // select reads the trusted main artifacts and the same runs listing
     // (`actions: read`, ruling T4). `actions:` appears in `gate` and `full`
-    // and nowhere else in this file; `checks:` nowhere — nothing reads
+    // and in `promote`, which reads the gate run's install-times artifact
+    // (wave 11), and nowhere else in this file; `checks:` nowhere — nothing reads
     // check runs any more.
     expect(stableJob('gate')).toMatch(/^    permissions:\n      contents: read\n      actions: read(?!\n      [a-z-]+:)$/m);
     expect(stableJob('full')).toMatch(/^    permissions:\n      contents: read\n      actions: read\n      attestations: read(?!\n      [a-z-]+:)$/m);
-    expect(src.replace(stableJob('full'), '').replace(stableJob('gate'), ''), 'actions: outside gate and full').not.toMatch(/actions:/);
+    expect(src.replace(stableJob('full'), '').replace(stableJob('gate'), '').replace(stableJob('promote'), ''), 'actions: outside gate, full and promote').not.toMatch(/actions:/);
     expect(src, 'nothing reads check runs any more').not.toMatch(/checks:/);
     expect(src.match(/: write$/gm), 'one write grant in the whole file — promote\'s').toHaveLength(1);
   });
@@ -1574,7 +1575,7 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
     // `fetch-depth: 0`/`timeout-minutes: 10` could sit anywhere, including a
     // comment, without a line anchor.
     expect(src).toMatch(/^          fetch-depth: 0$/m);
-    expect(src).toMatch(/^        run: bash deploy\/release-stable\.sh$/m);
+    expect(src).toMatch(/^        run: bash deploy\/release-stable\.sh --install-times "\$RUNNER_TEMP\/install-times\/install-times\.json"$/m);
     expect(src).toContain('GH_TOKEN: ${{ github.token }}');
     // `full`'s one read grant for the called ci.yml is no attest step (pinned in the permissions case above).
     expect(src.match(/^      attestations: read$/gm), 'one attestations line, the called run\'s read grant').toHaveLength(1);
@@ -1603,6 +1604,7 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
     const g = stableJob('gate');
     expect(g).toMatch(/^    timeout-minutes: 5$/m);
     expect(g).toMatch(/^      found: \$\{\{ steps\.look\.outputs\.found \}\}$/m);
+    expect(g).toMatch(/^      run_id: \$\{\{ steps\.look\.outputs\.run_id \}\}$/m);
     const gateSteps = g.split(/^(?= {6}- )/m).filter((p) => /^ {6}- /.test(p));
     // A version pin is a deliberate edit, so a future bump reds it again
     // (D-6739: the pins name the majors #364 moved to).
@@ -1639,7 +1641,7 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
     const SHA = 'a'.repeat(40);
     /** Runs the extracted `look` script for real, with a fake `node` on PATH
      *  that logs its argv to `node.log` and then runs `nodeBehavior`. */
-    const run = (nodeBehavior: string): { status: number | null, output: string, nodeLog: string } => {
+    const run = (nodeBehavior: string): { status: number | null, output: string, nodeLog: string, temp: string } => {
       const dir = mkTmp('release-stable-gate-');
       const scriptFile = join(dir, 'look.sh');
       writeFileSync(scriptFile, script);
@@ -1655,22 +1657,35 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
       writeFileSync(join(binDir, 'gh'), '#!/bin/sh\necho "gh must not run here" >&2\nexit 97\n');
       chmodSync(join(binDir, 'gh'), 0o755);
       const r = spawnSync(BASH, ['--noprofile', '--norc', '-e', scriptFile], {
-        env: { PATH: `${binDir}:${process.env.PATH ?? ''}`, GITHUB_OUTPUT: out, REPO: 'o/r', REPO_ID: '1001', SHA },
+        env: { PATH: `${binDir}:${process.env.PATH ?? ''}`, GITHUB_OUTPUT: out, RUNNER_TEMP: dir, REPO: 'o/r', REPO_ID: '1001', SHA },
         encoding: 'utf8',
       });
-      return { status: r.status, output: readFileSync(out, 'utf8'), nodeLog: readFileSync(nodeLog, 'utf8') };
+      return { status: r.status, output: readFileSync(out, 'utf8'), nodeLog: readFileSync(nodeLog, 'utf8'), temp: dir };
     };
 
-    // (1) the module finds a green full-suite -> found=true, and it asked the right question.
-    const found = run('echo found=true');
+    // (1) the module finds a green full-suite -> found=true, and it asked the right question, naming where the
+    // deciding run's id goes. The fake CLI writes that file as the real one does on found (the id and a newline).
+    const found = run('echo found=true; echo 4242 > "$RUNNER_TEMP/evidence-run"');
     expect(found.status).toBe(0);
-    expect(found.output).toBe('found=true\n');
-    expect(found.nodeLog).toBe(`.github/ci/main-artifact.mjs green-full-suite --repo o/r --repo-id 1001 --sha ${SHA}\n`);
+    expect(found.output, 'found first, then the run id — the case on found ran before anything was appended').toBe('found=true\nrun_id=4242\n');
+    expect(found.nodeLog).toBe(`.github/ci/main-artifact.mjs green-full-suite --repo o/r --repo-id 1001 --sha ${SHA} --run-out ${found.temp}/evidence-run\n`);
 
-    // (2) it answers, and finds nothing -> found=false.
+    // (1b) found=true and no run file (or an empty one) -> found alone: the promotion still goes ahead, without a
+    // run to read the install times from (promote falls back to its own run, whose artifact does not exist).
+    const noFile = run('echo found=true');
+    expect(noFile.status).toBe(0);
+    expect(noFile.output).toBe('found=true\n');
+    const emptyFile = run('echo found=true; : > "$RUNNER_TEMP/evidence-run"');
+    expect(emptyFile.status).toBe(0);
+    expect(emptyFile.output).toBe('found=true\n');
+
+    // (2) it answers, and finds nothing -> found=false, and no run_id even when a stale file stands.
     const none = run('echo found=false');
     expect(none.status).toBe(0);
     expect(none.output).toBe('found=false\n');
+    const staleNone = run('echo found=false; echo 4242 > "$RUNNER_TEMP/evidence-run"');
+    expect(staleNone.status).toBe(0);
+    expect(staleNone.output).toBe('found=false\n');
 
     // (3) the module fails (an API error, a malformed answer) -> the step
     // fails, and promotes nothing: a failed gate must never assert

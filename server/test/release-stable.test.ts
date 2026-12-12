@@ -52,7 +52,7 @@ function fixture(home: string, opts: { tagHead?: string } = {}): string {
   return root;
 }
 
-interface GhOpts { view?: string; viewExit?: number; editExit?: number; latest?: string; latestAfterEdit?: string }
+interface GhOpts { view?: string; viewExit?: number; editExit?: number; latest?: string; latestAfterEdit?: string; uploadExit?: number }
 
 /** The gh stub: `release view` prints `$HOME/gh-view` (the --jq output the
  *  script asked for: "<isPrerelease>\t<isDraft>") unless `$HOME/gh-view-exit`
@@ -60,7 +60,10 @@ interface GhOpts { view?: string; viewExit?: number; editExit?: number; latest?:
  *  `$HOME/gh-edited` on that success path; the latest read-back prints
  *  `$HOME/gh-latest` until an edit has landed, then `$HOME/gh-latest-after-edit`
  *  when one was planted (D-3128: the already-stable path can read latest,
- *  edit, then read again, and the two reads must be allowed to differ).
+ *  edit, then read again, and the two reads must be allowed to differ);
+ *  `release upload <tag> <file> …` copies the file to `$HOME/gh-uploaded`
+ *  (the body the release would receive) and exits `$HOME/gh-upload-exit` when
+ *  one was planted, else 0.
  *  Every argv is recorded. */
 function plantBin(home: string, opts: GhOpts): string {
   const bin = join(home, 'bin');
@@ -68,6 +71,7 @@ function plantBin(home: string, opts: GhOpts): string {
   writeFileSync(join(home, 'gh-view'), `${opts.view ?? 'true\tfalse'}\n`);
   if (opts.viewExit !== undefined) writeFileSync(join(home, 'gh-view-exit'), `${opts.viewExit}\n`);
   if (opts.editExit !== undefined) writeFileSync(join(home, 'gh-edit-exit'), `${opts.editExit}\n`);
+  if (opts.uploadExit !== undefined) writeFileSync(join(home, 'gh-upload-exit'), `${opts.uploadExit}\n`);
   writeFileSync(join(home, 'gh-latest'), `${opts.latest ?? 'v1.2.3'}\n`);
   if (opts.latestAfterEdit !== undefined) writeFileSync(join(home, 'gh-latest-after-edit'), `${opts.latestAfterEdit}\n`);
   writeFileSync(join(bin, 'gh'), [
@@ -76,6 +80,7 @@ function plantBin(home: string, opts: GhOpts): string {
     'case "$1 $2" in',
     '  "release view") if [ -f "$HOME/gh-view-exit" ]; then read -r c < "$HOME/gh-view-exit"; exit "$c"; fi; cat "$HOME/gh-view"; exit 0 ;;',
     '  "release edit") if [ -f "$HOME/gh-edit-exit" ]; then read -r c < "$HOME/gh-edit-exit"; exit "$c"; fi; touch "$HOME/gh-edited"; exit 0 ;;',
+    '  "release upload") cp "$4" "$HOME/gh-uploaded"; if [ -f "$HOME/gh-upload-exit" ]; then read -r c < "$HOME/gh-upload-exit"; exit "$c"; fi; exit 0 ;;',
     '  "api repos/{owner}/{repo}/releases/latest") if [ -f "$HOME/gh-latest-after-edit" ] && [ -f "$HOME/gh-edited" ]; then cat "$HOME/gh-latest-after-edit"; else cat "$HOME/gh-latest"; fi; exit 0 ;;',
     'esac',
     'echo "fixture gh: unexpected argv: $*" >&2; exit 90',
@@ -407,6 +412,208 @@ describe('release-stable.sh: the promotion', () => {
     const r = run(root, home, [], { view: 'false\tfalse', latest: 'v1.2.4', editExit: 1 });
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(/v1\.2\.3 is stable, but latest\/download may still serve another tag; re-run/);
+  });
+});
+
+// Effortless install wave 11: the install proof's measured times ride up to the release they promote. The upload is a
+// record, never a gate: it comes after the read-back on every success path, it names its own failure and absence, and
+// it never changes the exit code. The stub's `release upload` arm copies the uploaded file to `$HOME/gh-uploaded`.
+describe('release-stable.sh: --install-times uploads the gate run\'s measured times', () => {
+  const TIMES = '[{"platform":"ubuntu-24.04","seconds":212,"shaped":false,"bytes":123456}]\n';
+  const plantTimes = (home: string, text = TIMES): string => {
+    mkdirSync(join(home, 'times'), { recursive: true });
+    const f = join(home, 'times', 'install-times.json');
+    writeFileSync(f, text);
+    return f;
+  };
+  const uploads = (home: string): string[] => ghArgv(home).filter((l) => l.startsWith('release upload'));
+  const READ_BACK = 'api repos/{owner}/{repo}/releases/latest --jq .tag_name';
+
+  it('a promotion with the flag and a file: exit 0, the upload is the last gh call, after the read-back, names install-times.json and --clobber, and sends the file\'s bytes', () => {
+    const home = mkTmp('ccrc-relstable-up-promote-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    const f = plantTimes(home);
+    const r = run(root, home, ['--install-times', f]);
+    expect(r.code, r.stderr).toBe(0);
+    const argv = ghArgv(home);
+    expect(argv.slice(0, 4)).toEqual([
+      'release view v1.2.3 --json isPrerelease,isDraft --jq [.isPrerelease, .isDraft] | @tsv',
+      'release edit v1.2.3 --prerelease=false',
+      'release edit v1.2.3 --latest',
+      READ_BACK,
+    ]);
+    expect(argv).toHaveLength(5);
+    expect(argv[4]).toMatch(/^release upload v1\.2\.3 \S*\/install-times\.json --clobber$/);
+    expect(readFileSync(join(home, 'gh-uploaded'), 'utf8')).toBe(TIMES);
+    const lines = r.stdout.trim().split('\n');
+    expect(lines).toEqual([
+      'release-stable.sh: promoted v1.2.3 to stable (latest: v1.2.3)',
+      'release-stable.sh: uploaded install-times.json to v1.2.3',
+    ]);
+  });
+
+  it('the uploaded file is named install-times.json whatever the source file is called', () => {
+    const home = mkTmp('ccrc-relstable-up-rename-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    mkdirSync(join(home, 'times'), { recursive: true });
+    const f = join(home, 'times', 'whatever.json');
+    writeFileSync(f, TIMES);
+    const r = run(root, home, ['--install-times', f]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(uploads(home)).toHaveLength(1);
+    expect(uploads(home)[0]).toMatch(/^release upload v1\.2\.3 \S*\/install-times\.json --clobber$/);
+    expect(readFileSync(join(home, 'gh-uploaded'), 'utf8')).toBe(TIMES);
+  });
+
+  it('already stable and latest matches: the upload still happens, after the read-back', () => {
+    const home = mkTmp('ccrc-relstable-up-idem-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    const f = plantTimes(home);
+    const r = run(root, home, ['--install-times', f], { view: 'false\tfalse' });
+    expect(r.code, r.stderr).toBe(0);
+    const argv = ghArgv(home);
+    expect(argv.filter((l) => l.startsWith('release edit'))).toEqual([]);
+    expect(argv.at(-1)).toMatch(/^release upload v1\.2\.3 \S*\/install-times\.json --clobber$/);
+    expect(argv.at(-2)).toBe(READ_BACK);
+    expect(readFileSync(join(home, 'gh-uploaded'), 'utf8')).toBe(TIMES);
+    expect(r.stdout).toContain('release-stable.sh: already stable v1.2.3 (latest: v1.2.3)');
+    expect(r.stdout).toContain('release-stable.sh: uploaded install-times.json to v1.2.3');
+  });
+
+  it('already stable, latest named another tag, the promotion finished: the upload follows the final read-back', () => {
+    const home = mkTmp('ccrc-relstable-up-catchup-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    const f = plantTimes(home);
+    const r = run(root, home, ['--install-times', f], { view: 'false\tfalse', latest: 'v1.2.4', latestAfterEdit: 'v1.2.3' });
+    expect(r.code, r.stderr).toBe(0);
+    const argv = ghArgv(home);
+    expect(argv.at(-1)).toMatch(/^release upload v1\.2\.3 \S*\/install-times\.json --clobber$/);
+    expect(argv.at(-2)).toBe(READ_BACK);
+    expect(argv.filter((l) => l.startsWith('release edit'))).toEqual(['release edit v1.2.3 --latest']);
+    expect(r.stdout).toContain('release-stable.sh: uploaded install-times.json to v1.2.3');
+  });
+
+  it('the flag with a missing file: exit 0, no upload call, stdout names the absence and that the install-e2e job gated', () => {
+    const home = mkTmp('ccrc-relstable-up-missing-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    const f = join(home, 'times', 'install-times.json');
+    const r = run(root, home, ['--install-times', f]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(uploads(home)).toEqual([]);
+    expect(r.stdout).toContain(`release-stable.sh: no install-times.json from the gate run (${f}) — v1.2.3 is promoted without its install times; the install-e2e job's own result is what gated`);
+    expect(r.stdout).toContain('promoted v1.2.3 to stable');
+  });
+
+  it('the flag with an empty file reads as absent', () => {
+    const home = mkTmp('ccrc-relstable-up-empty-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    const f = plantTimes(home, '');
+    const r = run(root, home, ['--install-times', f]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(uploads(home)).toEqual([]);
+    expect(r.stdout).toContain(`release-stable.sh: no install-times.json from the gate run (${f}) — v1.2.3 is promoted without its install times; the install-e2e job's own result is what gated`);
+  });
+
+  it('a failed upload warns and the promotion stands: exit 0', () => {
+    const home = mkTmp('ccrc-relstable-up-fail-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    const f = plantTimes(home);
+    const r = run(root, home, ['--install-times', f], { uploadExit: 1 });
+    expect(r.code, r.stderr).toBe(0);
+    expect(uploads(home)).toHaveLength(1);
+    expect(r.stdout + r.stderr).toContain('release-stable.sh: WARN: uploading install-times.json to v1.2.3 failed — the promotion stands; re-run to retry the upload (--clobber replaces it)');
+    expect(r.stdout + r.stderr).not.toContain('uploaded install-times.json');
+    expect(r.stdout).toContain('promoted v1.2.3 to stable');
+  });
+
+  it('a refused HEAD with the flag never uploads', () => {
+    const home = mkTmp('ccrc-relstable-up-refused-');
+    const root = fixture(home);
+    const f = plantTimes(home);
+    const r = run(root, home, ['--install-times', f]);
+    expect(r.code).toBe(2);
+    expect(ghArgv(home)).toEqual([]);
+  });
+
+  it('a draft or a failed edit with the flag never uploads', () => {
+    const home = mkTmp('ccrc-relstable-up-draft-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    const f = plantTimes(home);
+    const r = run(root, home, ['--install-times', f], { view: 'true\ttrue' });
+    expect(r.code).toBe(1);
+    expect(uploads(home)).toEqual([]);
+    const home2 = mkTmp('ccrc-relstable-up-editfail-');
+    const root2 = fixture(home2, { tagHead: 'v1.2.3' });
+    const f2 = plantTimes(home2);
+    const r2 = run(root2, home2, ['--install-times', f2], { editExit: 1 });
+    expect(r2.code).toBe(1);
+    expect(uploads(home2)).toEqual([]);
+  });
+
+  it('without the flag nothing uploads and nothing else is said', () => {
+    const home = mkTmp('ccrc-relstable-up-noflag-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    plantTimes(home);
+    const r = run(root, home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(uploads(home)).toEqual([]);
+    expect(r.stdout.trim()).toBe('release-stable.sh: promoted v1.2.3 to stable (latest: v1.2.3)');
+  });
+
+  it('--install-times with no value is exit 2 with the usage, and gh never runs', () => {
+    const home = mkTmp('ccrc-relstable-up-novalue-');
+    const root = fixture(home, { tagHead: 'v1.2.3' });
+    const r = run(root, home, ['--install-times']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/--install-times needs a value/);
+    expect(r.stderr).toMatch(/usage: bash deploy\/release-stable\.sh/);
+    expect(ghArgv(home)).toEqual([]);
+  });
+});
+
+// The workflow's half: the gate hands the deciding run's id to `promote`, which downloads that run's `install-times`
+// artifact (the gate run's times) and passes the file on. Read as text, line-anchored like build-release.test.ts's pins.
+describe('release-stable.yml: the install times reach the promotion', () => {
+  const WF = readFileSync(join(REPO, '.github', 'workflows', 'release-stable.yml'), 'utf8');
+  const job = (id: string): string => {
+    const m = new RegExp(`^  ${id}:\\n((?:(?:    .*)?\\n)*)`, 'm').exec(WF);
+    if (!m) throw new Error(`no job ${id}`);
+    return m[0];
+  };
+
+  it('the gate\'s look step passes --run-out to the CLI, into the runner temp, and the job outputs run_id', () => {
+    const gate = job('gate');
+    expect(gate).toMatch(/^ {10}node \.github\/ci\/main-artifact\.mjs green-full-suite --repo "\$REPO" --repo-id "\$REPO_ID" --sha "\$SHA" --run-out "\$RUNNER_TEMP\/evidence-run" >> "\$GITHUB_OUTPUT"$/m);
+    expect(gate).toMatch(/^ {6}run_id: \$\{\{ steps\.look\.outputs\.run_id \}\}$/m);
+    expect(gate).toMatch(/^ {4}outputs:\n {6}found: \$\{\{ steps\.look\.outputs\.found \}\}$/m);
+  });
+
+  it('the look step appends run_id only after the case on found, and only when found=true with a non-empty file', () => {
+    const gate = job('gate');
+    const caseEnd = gate.indexOf('esac');
+    const append = gate.search(/run_id=/);
+    expect(caseEnd, 'the case is there').toBeGreaterThan(-1);
+    expect(append, 'the run_id append is there').toBeGreaterThan(caseEnd);
+    expect(gate).toMatch(/^ {10}if \[ "\$\(cat "\$GITHUB_OUTPUT"\)" = found=true \] && \[ -s "\$RUNNER_TEMP\/evidence-run" \]; then$/m);
+    expect(gate).toMatch(/^ {12}echo "run_id=\$\(cat "\$RUNNER_TEMP\/evidence-run"\)" >> "\$GITHUB_OUTPUT"$/m);
+  });
+
+  it('promote holds exactly contents: write and actions: read', () => {
+    expect(job('promote')).toMatch(/^    permissions:\n      contents: write\n      actions: read(?!\n      [a-z-]+:)$/m);
+  });
+
+  it('promote downloads the gate run\'s install-times artifact, tolerating its absence, and passes the file to the script', () => {
+    const p = job('promote');
+    const steps = p.split(/^(?= {6}- )/m).filter((s) => /^ {6}- /.test(s));
+    const dl = steps.find((s) => /uses: actions\/download-artifact@v8$/m.test(s));
+    expect(dl, 'a download-artifact@v8 step').toBeDefined();
+    expect(dl).toMatch(/^ {8}continue-on-error: true$/m);
+    expect(dl).toMatch(/^ {10}name: install-times$/m);
+    expect(dl).toMatch(/^ {10}path: \$\{\{ runner\.temp \}\}\/install-times$/m);
+    expect(dl).toMatch(/^ {10}run-id: \$\{\{ needs\.gate\.outputs\.run_id \|\| github\.run_id \}\}$/m);
+    expect(dl).toMatch(/^ {10}github-token: \$\{\{ github\.token \}\}$/m);
+    expect(steps.indexOf(dl as string), 'after the checkout').toBeGreaterThan(0);
+    expect(p).toMatch(/^ {8}run: bash deploy\/release-stable\.sh --install-times "\$RUNNER_TEMP\/install-times\/install-times\.json"$/m);
   });
 });
 
