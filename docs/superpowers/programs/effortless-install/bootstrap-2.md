@@ -233,35 +233,41 @@ mode installs Homebrew's bash) before the `brew install bash` remedy.
   - **Fix round 2: an older tree's completed install under a failing doctor** (D-9573). The stub install gained two
     knobs (`CCRC_TEST_RECORD_MV` writes the record by temp file and `mv` whatever the exit, `CCRC_TEST_INSTALL_STEP`
     writes the step marker) and the fixture bin links `ls`. Red bd432e23b0 (test file only, all eight cases in one
-    commit). At the base install.sh (969779cf87) five cases are red: "a fresh box, install exits 1 and writes the
-    record in this run" for doctor exits 0 and 4, and the same for install exit 5 with doctor 4, first failing assertion
-    `:1189`, `expected 1 to be +0` (and `to be 4`: the run stopped at the install's own 1); "a re-run on an installed box,
-    the record written again in this run" `:1202`, `expected 1 to be 4`; and "the record written in this run and a
-    step marker naming some other step" `:1211`, `expected 1 to be 4`. Three cases passed at once and pin the stop;
-    each was measured by one mutation in the working tree, restored before the commit. Replacing the inode comparison
-    in `_bs_record_written` with `true` (any present record reads as written) turns "a record from an earlier install
-    stands and this run did not write it" red at `:1232`, `expected 4 to be 1`. Dropping the `_inst_installed` marker
-    test from the step 8 condition turns "the record written in this run and the step marker naming `_inst_installed`"
-    red at `:1243`, `expected 4 to be 1`. Treating an absent record as written (the `*:absent` arm returning 0) turns
-    "install exits 1 and no record stands after it" red at `:1219`, `expected +0 to be 1`. The fix commit follows the red
-    commit and does not change the test file.
-  - **Fix round 2: the later guards.** Each measured by one mutation in the working tree, restored before the commit.
-    The two "identity unreadable before the install, readable after, the record written anew" cases (the fixture `ls`
-    fails, or prints a non-numeric first field, until the install stub heals it): with the `unreadable` arm of
-    `_bs_record_written` deleted (`unreadable:*|*:unreadable|`, leaving `*:absent) return 1`), both are red at
-    `install-bootstrap.test.ts:1232`, `expected 4 to be 1`. The mirror case (readable before, unreadable after, the
-    record written anew): with `*:unreadable|` deleted from the same pattern, red at `:1279`, `expected 4 to be 1`.
+    commit). The line numbers in this bullet and the next are measured on the round's final tree (e52fb6ba24), where the
+    test file has grown since the red commit; every mutation was made in the working tree and restored before the commit.
+    At the base install.sh (969779cf87) five cases are red: "a fresh box, install exits 1 and writes the record in this
+    run" for doctor exits 0 and 4, and the same for install exit 5 with doctor 4, first failing assertion
+    `install-bootstrap.test.ts:1227`, `expected 1 to be +0` (and `to be 4`: the run stopped at the install's own 1); "a
+    re-run on an installed box, the record written again in this run" `:1240`, `expected 1 to be 4`; and "the record
+    written in this run and a step marker naming some other step" `:1249`, `expected 1 to be 4`. Three cases passed at
+    once and pin the stop. Replacing the inode comparison in `_bs_record_written` with `true` (any present record reads
+    as written) turns "a record from an earlier install stands and this run did not write it" red at `:1310`, `expected
+    4 to be 1`. Dropping the `_inst_installed` marker test from the step 8 condition turns "the record written in this
+    run and the step marker naming `_inst_installed`" red at `:1321`, `expected 4 to be 1`. Treating an absent record
+    as written (the `*:absent` arm returning 0) turns "install exits 1 and no record stands after it" red at `:1297`,
+    `expected +0 to be 1`, and the older cases "install exits 1" and "install exits 2: no setup, no doctor" red with it
+    at `:1207`, `expected +0 to be 1` (they write no record either). The fix commit follows the red commit and does not
+    change the test file.
+  - **Fix round 2: the later guards.** Each measured by one mutation on the round's final tree, restored before the
+    commit. The two "identity unreadable before the install, readable after, the record written anew" cases (the fixture
+    `ls` fails, or prints a non-numeric first field, until the install stub heals it): with `unreadable:*|*:unreadable|`
+    deleted from `_bs_record_written`'s pattern (leaving `*:absent) return 1`), both are red at
+    `install-bootstrap.test.ts:1269`, `expected 4 to be 1`; the mirror case goes red with them, at `:1287`, since that
+    deletion takes `*:unreadable|` too. The mirror case alone (readable before, unreadable after, the record written
+    anew): with only `*:unreadable|` deleted, red at `:1287`, `expected 4 to be 1`, and nothing else red.
     A5 (`python3 -I` in the pre-consent venv probe): the argv pin is red at the base install.sh, `:943`, expected
     `["-I -c import venv, ensurepip"]`, received `["-c import venv, ensurepip"]`; the real-interpreter case (a real
-    `python3`, a fresh run directory holding a planted `venv.py`) is red at `:969` with the probe back to `python3 -c`,
-    "the survey imported a venv.py from the run directory", and is skipped on macOS and with no `python3` on the box.
-    The VM-gate runbook's step 2 exit pin (it reads `drc=3` off `_inst_doctor_tail`'s mapping line): red at
-    `runbook-holds.test.ts:194` with the headline back to 1, and at `:195` with the "exits 1 overall" sentence back to 1.
-    Step 12e now quotes the bundle's name (`ccrc-v0.0.2-linux-amd64.tar.gz`), the `update: asset:` line and the
-    verifier's `verified … (sigstore)` line, which fixes the residual this note carried on 12e. Its pins in
-    `runbook-holds.test.ts`: the verified name back to the platform-free tarball is red at `:633` (the changed old pin) and
-    `:704`; the count word back to "two" at `:696`; the asset line deleted at `:704`; the verifier's template reworded
-    (`as` to `by`) at `:710`; the verifier's line deleted from 12e at `:720`.
+    `python3`, a fresh run directory holding a planted `venv.py`) is red at `:969` with the probe back to `python3 -c`
+    (and at the base), "the survey imported a venv.py from the run directory". It ran, not skipped, on this box; it is
+    skipped on macOS and with no `python3`. The VM-gate runbook's step 2 exit pin (it reads `drc=3` off
+    `_inst_doctor_tail`'s mapping line): red at `runbook-holds.test.ts:194` with the headline back to 1, and at `:195`
+    with the "exits 1 overall" sentence back to 1. Step 12e now quotes the bundle's name
+    (`ccrc-v0.0.2-linux-amd64.tar.gz`), the `update: asset:` line and the verifier's `verified … (sigstore)` line, which
+    fixes the residual this note carried on 12e. Its pins in `runbook-holds.test.ts`: the verified name back to the
+    platform-free tarball is red at `:633` (the changed old pin) and at the quote check `:720`; the asset line deleted
+    and the verifier's line deleted from 12e are red at the same quote check, `:720`; the count word back to "two" at
+    `:696`; the verifier's own message template reworded (`as` to `by`, in the verifier's source, not in the runbook)
+    at `:710`, which is the call of the helper whose `expect` is `:707` (vitest prints the call's line).
 - `rerun after interrupt converges` kills the run with SIGKILL to its process group after the package step, and again in
   the middle of the Node download. The third run finishes with the Node URL fetched twice in all, no `.partial` left, and
   the profile block once; a fourth run fetches no Node, runs no installer and leaves the profile byte-equal.

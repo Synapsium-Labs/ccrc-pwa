@@ -127,8 +127,8 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
     bundle are downloaded again on every run that reaches step 4 (D-9568).
   - **Hand-off and finish.** `ccrc install`, then `ccrc setup`, then `ccrc doctor`, in that order (recorder), for an install
     exit of 0 and of 3. An install exit of 1, and one of 2, run neither setup nor doctor, and the bootstrap exits 1 in
-    both, except an older tree's exit that wrote its record in this run, on the condition D-9573 states (it goes on). The bootstrap's exit equals
-    the doctor stub's.
+    both, except an older tree's exit that wrote its record in this run, on the condition D-9573 states (it goes on).
+    The bootstrap's exit equals the doctor stub's.
 - [x] **Step 3: Implement.** Keep the bash 3.2 subset (`bash32Violations` stays empty), and the EXIT trap that removes
   staging after `ccrc install` returns.
 - [x] **Step 4: Run** `install-bootstrap`, `install-sh`, the `ccrc-install-*` family and `ccrc-doctor-core` (when its
