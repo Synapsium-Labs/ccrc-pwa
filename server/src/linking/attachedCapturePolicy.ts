@@ -11,7 +11,10 @@
 // stand-in, in the issue identifier grammar the shaper accepts (`LINEAR_IDENTIFIER_SHAPE`, `ops.ts`: either case, underscores, a
 // key of up to sixteen characters), whether or not a node named the team; the issues the nodes name `issue-1`, `issue-2`…; any
 // other UUID `id-1`, `id-2`…. The project is `project-1` and its taker `session-1`. A string of a body is scrubbed in ONE pass of
-// one pattern over the original string, so a stand-in is never scrubbed again (a team key `A` never eats the `A` of `TEAM-A`). The
+// one pattern over the original string, so a stand-in is never scrubbed again (a team key `A` never eats the `A` of `TEAM-A`).
+// Every known word is matched in either case (review 5767's F2): the shaper accepts a lower-case team key, so `eng` is the team
+// `ENG`, and a URL key or an `owner/repo` written in another case is the same one. A team an identifier in the string names is
+// known before that pass, so a bare key after it in the same string is a stand-in too. The
 // pull request URLs of a repository MEASURED public stay as they are; any other repository (measured private, never measured, or
 // only overridden public by the operator) has each `owner/repo` replaced by `owner-1/repo-1`….
 //
@@ -19,7 +22,8 @@
 // the `data` member of its body: GraphQL answers in `data` exactly the fields the query selects (an issue's id, identifier and
 // team key), and any other member Linear adds beside it is dropped. A failure keeps its word and `runCcrcOp`'s own fields, the
 // HTTP status of the response when one arrived, and the GraphQL error codes its body named (`extensions.code`, each in a code's
-// grammar, scrubbed, then cut to its bound): never a message, and never any other string of its body.
+// grammar, scrubbed, then cut to its bound): never a message, and never any other string of its body. A 401 and a 403 keep no
+// codes: `callLinear` answers both by their status alone and hands back no body (review 5767's A2).
 //
 // THE ONCE-ONLY RULE. The capture is taken once: a record that names one, finished or still being taken, refuses every later
 // call `capture-taken`, naming when and by whom (the stand-in), and carrying the stored capture to a coordinator of the project it
@@ -62,6 +66,11 @@ const UUID = '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-
 /** The shaper's identifier grammar, unanchored: ONE definition (`LINEAR_IDENTIFIER_SHAPE`), so the scrub finds every identifier
  *  the table accepts and no third copy of the pattern can drift from it. */
 const IDENTIFIER = LINEAR_IDENTIFIER_SHAPE.source.replace(/^\^/, '').replace(/\$$/, '');
+/** A UUID or an identifier, each standing alone: the first two alternatives of the scrub's pattern, and the whole of the pass
+ *  that meets a string's identifiers before it is scrubbed. */
+const UUID_OR_IDENTIFIER = `(?<![0-9A-Za-z])(${UUID})(?![0-9A-Za-z])|(?<![A-Za-z0-9_-])(${IDENTIFIER})(?![A-Za-z0-9_-])`;
+/** Read with `matchAll` only, which copies it, so its own `lastIndex` never moves. */
+const UUID_OR_IDENTIFIER_RE = new RegExp(UUID_OR_IDENTIFIER, 'g');
 const PULL_URL = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/([0-9]+)$/;
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -90,9 +99,11 @@ class StandIns {
     return v;
   }
 
+  /** A workspace; its URL key is a known word in either case (keyed in lower case). */
   workspace(id: string, urlKey: string | null): string {
     const w = StandIns.next(this.workspaces, id.toLowerCase(), (n) => `workspace-${n}`);
-    if (urlKey !== null && urlKey !== '' && !this.urlKeys.has(urlKey)) { this.urlKeys.set(urlKey, `${w}-key`); this.pattern = null; }
+    const k = urlKey?.toLowerCase() ?? '';
+    if (k !== '' && !this.urlKeys.has(k)) { this.urlKeys.set(k, `${w}-key`); this.pattern = null; }
     return w;
   }
 
@@ -128,8 +139,9 @@ class StandIns {
     return this.workspaces.get(k) ?? this.issues.get(k) ?? StandIns.next(this.others, k, (n) => `id-${n}`);
   }
 
+  /** A repository's number; `owner/repo` in any case is one repository (keyed in lower case). */
   private slug(owner: string, repo: string): number {
-    const k = `${owner}/${repo}`;
+    const k = `${owner}/${repo}`.toLowerCase();
     const had = this.slugs.get(k);
     if (had !== undefined) return had;
     this.slugs.set(k, this.slugs.size + 1);
@@ -146,15 +158,19 @@ class StandIns {
     return `https://github.com/owner-${n}/repo-${n}/pull/${m[3]!}`;
   }
 
-  /** A string, every real value in it a stand-in, in ONE pass over the original string: a stand-in is never scrubbed again. */
+  /** A string, every real value in it a stand-in, in ONE pass over the original string: a stand-in is never scrubbed again. The
+   *  string's identifiers are met first (in the order the pass meets them), so a team one of them names is a known word for the
+   *  whole pass, a bare key later in the same string included. */
   text(s: string): string {
+    for (const m of s.matchAll(UUID_OR_IDENTIFIER_RE)) if (m[2] !== undefined) this.identifier(m[2]);
     this.pattern ??= this.build();
     return s.replace(this.pattern, (hit: string, uuid?: string, ident?: string) => {
       if (uuid !== undefined) return this.uuid(uuid);
       if (ident !== undefined) return this.identifier(ident);
-      const key = this.urlKeys.get(hit);
+      const k = hit.toLowerCase();
+      const key = this.urlKeys.get(k);
       if (key !== undefined) return key;
-      const slug = this.slugs.get(hit);
+      const slug = this.slugs.get(k);
       if (slug !== undefined) return `owner-${slug}/repo-${slug}`;
       return this.team(hit);
     });
@@ -165,9 +181,11 @@ class StandIns {
       .sort((a, b) => b.length - a.length).map(escape);
     // An identifier is tried first at each place, so a key followed by a hyphen and digits takes an identifier's stand-in (a URL
     // key shaped like one, letters then a hyphen and digits, does too: still a stand-in). A known word stands alone between
-    // non-word characters; a hyphen may border it (`AAA-related`).
+    // non-word characters; a hyphen may border it (`AAA-related`). The pattern ignores case: the UUID and identifier grammars
+    // already take either case, and a known word is matched in any (`eng` is `ENG`), its stand-in looked up in the case it is
+    // keyed in.
     const known = words.length === 0 ? '' : `|(?<![A-Za-z0-9_])(?:${words.join('|')})(?![A-Za-z0-9_])`;
-    return new RegExp(`(?<![0-9A-Za-z])(${UUID})(?![0-9A-Za-z])|(?<![A-Za-z0-9_-])(${IDENTIFIER})(?![A-Za-z0-9_-])${known}`, 'g');
+    return new RegExp(`${UUID_OR_IDENTIFIER}${known}`, 'gi');
   }
 
   /** A body: every string scrubbed, the structure kept. */
@@ -221,8 +239,9 @@ export function scrubAttachedCapture(raw: RawCaptureInput, meta: { at: number; p
   return { project: CAPTURE_PROJECT, at: meta.at, by: CAPTURE_BY, urls, slots };
 }
 
-/** The identity pair's and the names' grammar: the client's SAFE_RE, bounded as the linking doors bound it. */
-const NAME_RE = /^[A-Za-z0-9_.-]{1,128}$/;
+/** The identity pair's and the names' grammar: the linking doors' `IDENTITY_RE` (`policy.ts`, `routes.ts`), the client's SAFE_RE
+ *  bounded to 128 characters, so a name with a dot is refused here, by its shape (review 5767's A4). */
+const NAME_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const BODY_KEYS = ['byId', 'byUuid', 'programme', 'project'] as const;
 
 /** `POST /api/linking/attached-capture`'s body, closed: exactly `byId`, `byUuid`, `project` and `programme`, each a name. No URL
@@ -263,20 +282,66 @@ export type CaptureRecordRead =
   | { kind: 'taken'; at: number; projectKey: string; capture: AttachedCapture }
   | { kind: 'unreadable'; detail: string };
 
-/** The once-only rule: a capture may be taken only when none was. The stored capture goes back only to a caller asking for the
- *  project it was taken for (`projectKey`, the caller's own, compared with the record's). */
-export function captureOnceVerdict(read: CaptureRecordRead, projectKey: string):
+/** The exclusive create's answer (the store's, `attachedCaptureStore.ts`, declared here by its consumer): the record is this
+ *  call's own, another call's was there (`taken`), or the create failed. */
+export type CaptureReserveAnswer = 'reserved' | 'taken' | { failed: string };
+
+/** What a refusal of the once-only rule carries on the wire beside its word. */
+export type CaptureOnceExtra = { at?: number; by?: string; capture?: AttachedCapture; detail?: string };
+
+/**
+ * The once-only rule, asked twice: before the record is created, from the record read then, and after the exclusive create,
+ * from the create's answer (`reserve`) and the record read after it. A capture may be taken only when none was: a record that
+ * names one, finished or still being taken, is `capture-taken` with when and by whom (the stand-in), and the stored capture goes
+ * back only to a caller asking for the project it was taken for (`projectKey`, the caller's own, compared with the record's). A
+ * record that cannot be read is `unavailable`, before the create. After it: `reserved` goes on; `taken` is a race lost
+ * (review 5767's A3), `capture-taken` whatever the re-read shows, carrying what it can show (nothing, when it shows no record);
+ * a create that failed is `write-failed`, naming why.
+ */
+export function captureOnceVerdict(read: CaptureRecordRead, projectKey: string, reserve?: CaptureReserveAnswer):
   | { ok: true }
-  | { ok: false; error: 'capture-taken'; at: number; by: string; capture?: AttachedCapture }
-  | { ok: false; error: 'unavailable'; detail: string } {
-  switch (read.kind) {
-    case 'absent': return { ok: true };
-    case 'taking': return { ok: false, error: 'capture-taken', at: read.at, by: CAPTURE_BY };
-    case 'taken': return read.projectKey === projectKey
-      ? { ok: false, error: 'capture-taken', at: read.at, by: CAPTURE_BY, capture: read.capture }
-      : { ok: false, error: 'capture-taken', at: read.at, by: CAPTURE_BY };
-    default: return { ok: false, error: 'unavailable', detail: read.detail };
+  | { ok: false; error: 'capture-taken' | 'unavailable' | 'write-failed'; extra: CaptureOnceExtra } {
+  if (reserve === 'reserved') return { ok: true };
+  if (reserve !== undefined && reserve !== 'taken') {
+    return { ok: false, error: 'write-failed', extra: { detail: `the capture record could not be created (${reserve.failed})` } };
   }
+  const lost = reserve === 'taken';
+  switch (read.kind) {
+    case 'absent': return lost ? { ok: false, error: 'capture-taken', extra: {} } : { ok: true };
+    case 'taking': return { ok: false, error: 'capture-taken', extra: { at: read.at, by: CAPTURE_BY } };
+    case 'taken': return read.projectKey === projectKey
+      ? { ok: false, error: 'capture-taken', extra: { at: read.at, by: CAPTURE_BY, capture: read.capture } }
+      : { ok: false, error: 'capture-taken', extra: { at: read.at, by: CAPTURE_BY } };
+    default: return lost ? { ok: false, error: 'capture-taken', extra: {} } : { ok: false, error: 'unavailable', extra: { detail: read.detail } };
+  }
+}
+
+/** Why the one rate service refused one slot's hold (`LinearRateService.hold`), declared here by its consumer. */
+export interface CaptureHoldRefusal { ok: false; detail: 'linear' | 'workspace' | 'session'; retryAfterS: number }
+
+const HOLD_DETAIL: Readonly<Record<CaptureHoldRefusal['detail'], string>> = {
+  linear: 'a Linear workspace is closed after Linear\'s own rate limit',
+  workspace: 'a Linear workspace\'s calls are short of the calls the capture needs',
+  session: 'the session\'s Linear calls are spent',
+};
+
+/**
+ * The grant of the capture's calls (review 5767's A5), from each slot's hold, taken before the record is created: every slot's
+ * calls granted goes on, each slot with its taker; any slot refused is `rate-limited` with the longest wait and the reason of the
+ * slot that waits longest, and the door then releases every hold and creates nothing, so the one capture is never spent on
+ * answers the share refused. Generic over the slot and the taker, which this file never looks into.
+ */
+export function captureGrantVerdict<S, T>(holds: ReadonlyArray<{ slot: S; hold: { ok: true; taker: T } | CaptureHoldRefusal }>):
+  | { ok: true; held: Array<{ slot: S; rate: T }> }
+  | { ok: false; error: 'rate-limited'; extra: { retryAfterS: number; detail: string } } {
+  let worst: CaptureHoldRefusal | null = null;
+  const held: Array<{ slot: S; rate: T }> = [];
+  for (const { slot, hold } of holds) {
+    if (hold.ok) held.push({ slot, rate: hold.taker });
+    else if (worst === null || hold.retryAfterS > worst.retryAfterS) worst = hold;
+  }
+  if (worst === null) return { ok: true, held };
+  return { ok: false, error: 'rate-limited', extra: { retryAfterS: worst.retryAfterS, detail: `${HOLD_DETAIL[worst.detail]}; nothing was taken` } };
 }
 
 /** Whether the capture can be taken now, from what the door read before it creates the record: the pull request sweep's URLs

@@ -7,10 +7,9 @@ import type {
   TeamSuggestionAnswer,
 } from '../../../shared/linking.js';
 import type { ProjectLinkingWire } from '../../../shared/api.js';
-import type { CcrcCallDeps } from '../linear/ccrcCall.js';
-import { captureAttached } from './attachedCapture.js';
+import { captureAttached, holdCapture, releaseCaptureHolds, type CaptureCallDeps } from './attachedCapture.js';
 import {
-  captureOnceVerdict, captureOwnerVerdict, captureReadyVerdict, parseAttachedCapture, scrubAttachedCapture,
+  captureGrantVerdict, captureOnceVerdict, captureOwnerVerdict, captureReadyVerdict, parseAttachedCapture, scrubAttachedCapture,
 } from './attachedCapturePolicy.js';
 import { captureProjectKey, completeCapture, readCapture, reserveCapture } from './attachedCaptureStore.js';
 import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
@@ -65,11 +64,12 @@ export interface LinkingRouteOpts {
   /** The server's build stamp the call records, as the call record's route records it; null where the build carries none. */
   build?: string | null;
   /** Linear-hierarchy wave 8 (the one attached-issues capture, #3123): the ccrc home the capture's record lives in, the Linear call
-   *  deps (`runCcrcOp`'s: the central key, the one rate service; null when the server built no Linear services), and the project's
-   *  recent merged pull request URLs as the pull request sweep last read them (null when it has read none). Absent: `unavailable`. */
+   *  deps (`runCcrcOp`'s: the central key, the one rate service, which the capture holds its calls from; null when the server built
+   *  no Linear services), and the project's recent merged pull request URLs as the pull request sweep last read them (null when it
+   *  has read none). Absent: `unavailable`. */
   attachedCapture?: {
     ccrcDir: string;
-    call: () => CcrcCallDeps | null;
+    call: () => CaptureCallDeps | null;
     mergedUrls: (project: string) => readonly string[] | null;
   };
 }
@@ -321,12 +321,16 @@ export function registerLinkingRoutes(app: FastifyInstance, opts: LinkingRouteOp
    * whom, and the stored capture once there is one, to a coordinator of the project it was taken for only; a record that cannot be
    * read is `unavailable`), then `captureReadyVerdict` over what the door read: the URLs (the pull request sweep's recent merged
    * pull requests; none is `no-urls`), the linking reading (a read that threw is `unavailable`), the Linear store (unreadable
-   * `unavailable`, no routable slot `not-configured`) and the Linear services. The door decides none of these itself, and nothing
-   * before this point takes the capture. Then the record is created `taking`, exclusively (a racing call reads `capture-taken`),
-   * every slot is asked every URL (`captureAttached`), the answer is scrubbed (`scrubAttachedCapture`: stand-ins, and no free
-   * text) before it is stored or answered, and the record is replaced by the finished capture. A capture whose every call failed
-   * is taken all the same. The 200 is the scrubbed capture and whether it was stored. It changes no team link decision: nothing
-   * reads the capture as evidence.
+   * `unavailable`, no routable slot `not-configured`) and the Linear services. Then the grant: every slot's calls are held from the
+   * one rate service at once (`holdCapture`), and a slot Linear closed, or one whose lane is short, is `rate-limited`
+   * (`captureGrantVerdict`, review 5767's A5). The door decides none of these itself, and nothing before this point takes the
+   * capture. Then the record is created `taking`, exclusively, and the once-only rule rules on the create's answer
+   * (`captureOnceVerdict`: a race lost is `capture-taken`, with the stored capture for a caller of the same project; a failed
+   * create is `write-failed`). Every slot is asked every URL through its held calls (`captureAttached`), the answer is scrubbed
+   * (`scrubAttachedCapture`: stand-ins, and no free text) before it is stored or answered, and the record is replaced by the
+   * finished capture. Every hold is released when the door is done, whatever happened. A capture whose every call failed is taken
+   * all the same. The 200 is the scrubbed capture and whether it was stored. The door writes no linking row, and nothing reads the
+   * capture as the team link's evidence.
    */
   app.post('/api/linking/attached-capture', {
     config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
@@ -355,28 +359,30 @@ export function registerLinkingRoutes(app: FastifyInstance, opts: LinkingRouteOp
     try { measured = coord.linkingOf(c.project).measured; } catch { measured = 'unmeasured'; }
     const projectKey = captureProjectKey(c.project);
     const once = captureOnceVerdict(await readCapture(cap.ccrcDir), projectKey);
-    if (!once.ok) {
-      if (once.error === 'unavailable') return refuseCapture(reply, 'unavailable', { detail: once.detail });
-      return refuseCapture(reply, 'capture-taken', once.capture === undefined ? { at: once.at, by: once.by } : { at: once.at, by: once.by, capture: once.capture });
-    }
+    if (!once.ok) return refuseCapture(reply, once.error, once.extra);
     let store: LinearStoreRead | null = null;
     if (opts.readLinearStore !== undefined) {
       try { store = await opts.readLinearStore(); } catch { store = null; }
     }
     const ready = captureReadyVerdict({ urls: cap.mergedUrls(c.project), measured, store, call: cap.call() });
     if (!ready.ok) return refuseCapture(reply, ready.error, { detail: ready.detail });
-    const at = now();
-    const reserved = await reserveCapture(cap.ccrcDir, { projectKey, at });
-    if (reserved === 'taken') {
-      const raced = captureOnceVerdict(await readCapture(cap.ccrcDir), projectKey);
-      return refuseCapture(reply, 'capture-taken', raced.ok || raced.error !== 'capture-taken' ? {} : { at: raced.at, by: raced.by });
+    // Every read is done: the grant, then the record, then Linear. The holds are given back whatever happens after this line.
+    const holds = holdCapture(ready.call.rate, ready.slots, ready.urls);
+    try {
+      const grant = captureGrantVerdict(holds);
+      if (!grant.ok) return refuseCapture(reply, grant.error, grant.extra);
+      const at = now();
+      const reserved = await reserveCapture(cap.ccrcDir, { projectKey, at });
+      const after = captureOnceVerdict(await readCapture(cap.ccrcDir), projectKey, reserved);
+      if (!after.ok) return refuseCapture(reply, after.error, after.extra);
+      const raw = await captureAttached(ready.call, grant.held, ready.urls);
+      const capture = scrubAttachedCapture(raw, { at, publicUrls: ready.publicUrls });
+      const written = await completeCapture(cap.ccrcDir, projectKey, capture);
+      const answer: AttachedCaptureAnswer = { ok: true, capture, stored: written === 'written' };
+      return answer;
+    } finally {
+      releaseCaptureHolds(holds);
     }
-    if (reserved !== 'reserved') return refuseCapture(reply, 'write-failed', { detail: `the capture record could not be created (${reserved.failed})` });
-    const raw = await captureAttached(ready.call, ready.slots, ready.urls);
-    const capture = scrubAttachedCapture(raw, { at, publicUrls: ready.publicUrls });
-    const written = await completeCapture(cap.ccrcDir, projectKey, capture);
-    const answer: AttachedCaptureAnswer = { ok: true, capture, stored: written === 'written' };
-    return answer;
   });
 
   /**

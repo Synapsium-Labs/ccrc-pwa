@@ -24,6 +24,10 @@ const DECIDED: Readonly<Record<string, { symbol: string; field: 'error' | 'word'
   'owner.error': { symbol: 'captureOwnerVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
   // Review 5751's F11: the refusals that depend on the URLs, the Linear store and the linking reading are decided there too.
   'ready.error': { symbol: 'captureReadyVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
+  // Review 5767's A3 and A5: the once-only rule before and after the exclusive create, and the grant of the capture's calls.
+  'once.error': { symbol: 'captureOnceVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
+  'after.error': { symbol: 'captureOnceVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
+  'grant.error': { symbol: 'captureGrantVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
 };
 
 /** The words a decider's declared return type names in `field` (`error: 'a' | 'b'`). */
@@ -77,9 +81,11 @@ describe('the team doors answer exactly their refusal vocabulary (D-8808, D-8809
   it('the capture door answers every word of ATTACHED_CAPTURE_REFUSALS and no other, through refuseCapture (linear-hierarchy wave 8)', () => {
     const calls = doorCalls('/api/linking/attached-capture');
     expect([...wordsThrough(calls, 'refuseCapture')].sort()).toEqual([...ATTACHED_CAPTURE_REFUSALS].sort());
-    // Review 5751's F11: the door decides none of the readiness words inline; `captureReadyVerdict` answers them.
+    // Review 5751's F11: the door decides none of the readiness words inline; `captureReadyVerdict` answers them. Review 5767's
+    // A3 and A5: nor the once-only rule's words, before or after the exclusive create, nor the grant's (`captureOnceVerdict`,
+    // `captureGrantVerdict`). What it still writes itself is the parse word and the wiring check's.
     const literal = calls.filter((c) => c.name === 'refuseCapture' && c.args[1]?.kind === 'string').map((c) => c.args[1]!.text);
-    expect(literal.filter((w) => w === 'no-urls' || w === 'not-configured')).toEqual([]);
+    expect(literal.sort()).toEqual(['bad-request', 'unavailable']);
     // The box token's word and the attribution check's words are the box-token lanes' own, passed through, as the suggest door's.
     expect(passedThrough(calls)).toEqual(['attributed.error', 'unauthenticated']);
   });

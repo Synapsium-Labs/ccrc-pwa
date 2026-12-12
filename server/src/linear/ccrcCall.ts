@@ -23,12 +23,13 @@ import {
 import type { LinearAnswerRefusalWord } from './ops.js';
 import type { CcrcPass, LinearWriteAsk, LinearWritePolicy } from './policy.js';
 import { askWithDeadline } from './policyPoint.js';
-import { oneCallOutcome, type LinearRateService } from './rate.js';
+import { oneCallOutcome, type LinearRateTaker } from './rate.js';
 import { readLinearSlotKey, type LinearSlotRef } from './store.js';
 
 export interface CcrcCallDeps {
   ccrcDir: string;
-  rate: LinearRateService;
+  /** The one rate service, or the taker of a hold of it (`LinearRateService.hold`), whose calls were granted up front. */
+  rate: LinearRateTaker;
   journal: LinearJournal;
   policy: LinearWritePolicy;
   fetch?: FetchLike;
@@ -55,8 +56,8 @@ export interface CcrcOpAsk {
   input: CcrcOpInput;
   /** Linear-hierarchy wave 8 (the one attached-issues capture, #3123): hand back the body Linear answered, parsed, beside the
    *  outcome (`body`), on the answers that carried one: a success, a 200 the table refused, and a 4xx `errors` body
-   *  (`callLinear`'s `answered`); and the HTTP status of the response (`status`, through `callLinear`'s `keepStatus`) on every
-   *  answer a response produced. Only the capture asks, and it scrubs what it keeps before anything sees it; no other caller gets
+   *  (`callLinear`'s `answered`) other than a 401's or a 403's, which `callLinear` answers by their status alone and never hands
+   *  back; and the HTTP status of the response (`status`, through `callLinear`'s `keepStatus`) on every answer a response produced. Only the capture asks, and it scrubs what it keeps before anything sees it; no other caller gets
    *  either, so no body reaches a journal, a log or a wire through this path. A timeout before any response, a thrown fetch and
    *  the share's own rate limit carry neither; a rate limit Linear answered carries its status and no body. */
   keepBody?: true;

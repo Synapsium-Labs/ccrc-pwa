@@ -27,6 +27,18 @@ describe('the one attached-issues capture is reached from its door only', () => 
     expect(holders(/\b(?:reserveCapture|completeCapture)\b/), WHY).toEqual(['server/src/linking/attachedCaptureStore.ts', ROUTES]);
   });
 
+  // Review 5767's A1: the capture never counts. The attached-issues tally and its answer belong to the read and the team link;
+  // a capture file that named either could turn the one capture into evidence while every other pin stayed green.
+  it('the capture never counts: no capture file names the attached-issues tally or its answer', () => {
+    const capture = FILES.filter((f) => /^server\/src\/linking\/attachedCapture(?:Policy|Store)?\.ts$/.test(f.file));
+    expect(capture.map((f) => f.file).sort()).toEqual(['server/src/linking/attachedCapture.ts', 'server/src/linking/attachedCapturePolicy.ts',
+      'server/src/linking/attachedCaptureStore.ts']);
+    for (const f of capture) expect(f.text, `${f.file}: ${WHY}`).not.toMatch(/\b(?:tallyAttached|attachedAnswer)\b/);
+    // CONTROL: the names are the team link's own, so the pattern sees them where they are defined.
+    expect(holders(/\btallyAttached\b/)).toContain('server/src/linking/teamLink.ts');
+    expect(holders(/\battachedAnswer\b/)).toContain('server/src/linking/teamLink.ts');
+  });
+
   it('the body and status asks are named by the call layer and the capture only', () => {
     expect(holders(/\bkeepBody\b/), WHY).toEqual(['server/src/linear/ccrcCall.ts', 'server/src/linking/attachedCapture.ts']);
     expect(holders(/\bkeepStatus\b/), WHY).toEqual(['server/src/linear/ccrcCall.ts', 'server/src/linear/client.ts']);

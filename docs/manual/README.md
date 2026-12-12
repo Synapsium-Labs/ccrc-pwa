@@ -4152,8 +4152,10 @@ answers anything. The project and the session that took it are stand-ins too (`p
 not measured public gets stand-ins for its URLs (an override of `public` does not count). No free text is kept: a failure
 keeps its word, the HTTP status and Linear's error codes, never Linear's message. The capture is taken once, even when
 every call failed: a second call answers `capture-taken` with when and by whom, and a coordinator of the same project also
-gets the stored capture, which is how a caller whose own call timed out reads it. It is kept in
-`~/.ccrc/linking-attached-capture.json` and changes no team link.
+gets the stored capture, which is how a caller whose own call timed out reads it. Every call is granted from the Linear
+rate limits before the capture is taken: when a workspace is closed by Linear's own rate limit, or has fewer calls left
+than the capture needs, the answer is `rate-limited` with the wait, nothing is taken, and a later call can take it. It is
+kept in `~/.ccrc/linking-attached-capture.json` and changes no team link.
 
 ### Linear plans and automatic tickets
 

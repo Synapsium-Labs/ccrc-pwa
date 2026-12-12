@@ -13,8 +13,9 @@ import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { AttributionRead } from '../src/coord/openRun.js';
 import type { FetchLike } from '../src/linear/client.js';
+import { LINEAR_LANE_CALLS_PER_HOUR, LINEAR_RESTART_SHARE, type LinearRateService } from '../src/linear/rate.js';
+import { routableSlots, type LinearRouteSlot } from '../src/linear/route.js';
 import { readLinearStore } from '../src/linear/store.js';
-import { VisibilityLane } from '../src/linking/visibilityLane.js';
 import { linearServicesFake } from './linearServicesFake.js';
 import { linearAnswer } from './linearFetchFake.js';
 import { seedSlot, WS } from './linearProxyRig.js';
@@ -35,6 +36,12 @@ let app: FastifyInstance | undefined;
 let asked: string[];
 let linear: (key: string, u: string) => { status: number; body: unknown };
 let urls: readonly string[] | null;
+/** The door's clock and the one rate service's: a case moves it past a wait. */
+let clock: number;
+/** The one rate service the door's capture spends, as `boot` built it. */
+let rate: LinearRateService;
+/** Runs when the door reads the sweep's URLs: after the once-only read, before the grant and the exclusive create. */
+let beforeReserve: () => void;
 
 const attribute = async (id: string, uuid: string): Promise<AttributionRead> => {
   const known = new Map([[ME.byId, ME.byUuid], [OTHER.byId, OTHER.byUuid]]);
@@ -44,7 +51,8 @@ const attribute = async (id: string, uuid: string): Promise<AttributionRead> => 
 
 async function boot(over: { seed?: boolean } = {}): Promise<FastifyInstance> {
   if (over.seed !== false) { await seedSlot(ccrcDir, 'a'); await seedSlot(ccrcDir, 'b'); }
-  const fx = linearServicesFake({ clock: () => 1_800_000_000_000 });
+  const fx = linearServicesFake({ clock: () => clock });
+  rate = fx.rate;
   const fetch: FetchLike = (_u, init) => {
     const vars = (JSON.parse(init.body) as { variables: { url: string } }).variables;
     const key = init.headers['authorization'] ?? '';
@@ -54,12 +62,12 @@ async function boot(over: { seed?: boolean } = {}): Promise<FastifyInstance> {
   };
   const a = Fastify({ logger: false });
   registerLinkingRoutes(a, {
-    coord, by: () => 'device', now: () => 1_800_000_000_000, mailToken: () => TOKEN, attribute,
+    coord, by: () => 'device', now: () => clock, mailToken: () => TOKEN, attribute,
     readLinearStore: () => readLinearStore(ccrcDir),
     attachedCapture: {
       ccrcDir,
-      call: () => ({ ccrcDir, rate: fx.rate, journal: fx.journal, policy: fx.policy, fetch, now: () => 1_800_000_000_000 }),
-      mergedUrls: () => urls,
+      call: () => ({ ccrcDir, rate: fx.rate, journal: fx.journal, policy: fx.policy, fetch, now: () => clock }),
+      mergedUrls: () => { beforeReserve(); return urls; },
     },
   });
   await a.ready();
@@ -80,6 +88,8 @@ beforeEach(() => {
   asked = [];
   urls = [url(1), url(2)];
   linear = (key) => ({ status: 200, body: answerOf(key === WS.a.key ? [node(1, 'AAA')] : [node(5, 'BBB')]) });
+  clock = 1_800_000_000_000;
+  beforeReserve = () => {};
 });
 
 afterEach(async () => {
@@ -240,7 +250,8 @@ describe('POST /api/linking/attached-capture', () => {
 
   it('refuses a body outside its closed shape', async () => {
     app = await boot();
-    for (const body of [ok({ extra: 1 }), ok({ project: '' }), ok({ urls: [url(9)] }), { ...ME, project: 'project-a' }]) {
+    // A name with a dot is outside the linking doors' identity grammar (review 5767's A4): the shape refuses it, not attribution.
+    for (const body of [ok({ extra: 1 }), ok({ project: '' }), ok({ urls: [url(9)] }), { ...ME, project: 'project-a' }, ok({ byId: `${ME.byId}.x` })]) {
       expect((await capture(app, body)).json().error).toBe('bad-request');
     }
   });
@@ -267,14 +278,94 @@ describe('POST /api/linking/attached-capture', () => {
     expect(res.json().capture.urls).toEqual(STAND_IN_URLS);
   });
 
-  it('changes no team link decision: the project keeps no key and the lane decides as it did', async () => {
+  // Review 5767's F1: this case pins what the door writes, and only that. That the capture is no input of the team link is
+  // pinned where a wiring would show: the off guard (`linking-attached-off.test.ts`, red on a real wiring) and the reach pin
+  // (`linking-attached-capture-reach.test.ts`: no capture file names the tally or its answer, and nothing but the door calls it).
+  it('writes no linking row: the project\'s reading, key, override and mode are as they were', async () => {
     app = await boot();
     const before = coord.linkingOf('project-a');
     expect((await capture(app, ok())).statusCode).toBe(200);
     expect(coord.linkingOf('project-a')).toEqual(before);
-    // The lane, run over the project after the capture, links nothing from it: the capture is no input of the team link.
-    await new VisibilityLane(() => ({ coord, runCcd: async () => ({ ran: true, ok: false, code: 1, stdout: '', stderr: '' }), fleetState: undefined, cfg: { ccrcDir } }) as never)
-      .linkTeams(['project-a'], 1_800_000_000_001, { tally: () => new Map(), slug: () => 'owner/repo' });
-    expect(coord.linkingOf('project-a').teamKey).toBeNull();
+  });
+
+  /** A workspace's routable slot ref, as the capture asks the one rate service with it. */
+  const slotRef = async (w: 'a' | 'b'): Promise<LinearRouteSlot['ref']> => {
+    const store = await readLinearStore(ccrcDir);
+    if (store.kind !== 'listed') throw new Error('the Linear store was not listed');
+    const slot = routableSlots(store).find((s) => s.workspaceId === WS[w].id);
+    if (slot === undefined) throw new Error(`no routable slot for workspace ${w}`);
+    return slot.ref;
+  };
+  /** The sync lane of a slot after a restart: a quarter of its hour. The capture's asks ride it (`attachmentsAsk`). */
+  const SYNC = LINEAR_LANE_CALLS_PER_HOUR.sync * LINEAR_RESTART_SHARE;
+
+  // Review 5767's A5: the capture's calls are granted, every slot's at once, before the record is created. A slot Linear closed,
+  // or one whose lane is short of the calls, refuses rate-limited and creates nothing, so the one capture is never spent on
+  // answers the share refused. This case reds when the record is created before the grant.
+  it('a slot Linear closed refuses rate-limited before the record is created: nothing is taken, and a later call takes it', async () => {
+    app = await boot();
+    const t = rate.take({ lane: 'sync', slot: await slotRef('a'), calls: 1 });
+    if (!t.ok) throw new Error('the take was refused');
+    rate.settle(t.grant, { spent: 1, closeForS: 120 });
+    const res = await capture(app, ok());
+    expect(res.statusCode).toBe(429);
+    expect(res.json()).toMatchObject({ ok: false, error: 'rate-limited', retryAfterS: 120 });
+    expect(asked).toEqual([]);
+    expect(stored()).toBeNull();
+    // The other slot's calls were given back: its lane is whole.
+    expect(rate.take({ lane: 'sync', slot: await slotRef('b'), calls: SYNC }).ok).toBe(true);
+    clock += 120_000;
+    expect((await capture(app, ok())).statusCode).toBe(200);
+  });
+
+  it('a lane short of the calls the capture needs refuses rate-limited and creates nothing; the slots that were granted get theirs back', async () => {
+    app = await boot();
+    // Slot b keeps one call of its lane; the capture needs two (two URLs).
+    expect(rate.take({ lane: 'sync', slot: await slotRef('b'), calls: SYNC - 1 }).ok).toBe(true);
+    const res = await capture(app, ok());
+    expect(res.statusCode).toBe(429);
+    expect(res.json()).toMatchObject({ ok: false, error: 'rate-limited' });
+    expect(asked).toEqual([]);
+    expect(stored()).toBeNull();
+    expect(rate.take({ lane: 'sync', slot: await slotRef('a'), calls: SYNC }).ok).toBe(true);
+  });
+
+  it('a granted slot\'s calls are its own: another caller spending the rest of the lane mid-capture refuses none of them', async () => {
+    app = await boot();
+    const a = await slotRef('a');
+    const inner = linear;
+    let drained = 0;
+    linear = (key, u) => {
+      // At slot a's first call, another caller spends every call left in slot a's lane, one at a time until the lane refuses.
+      if (key === WS.a.key && drained === 0) while (drained < SYNC && rate.take({ lane: 'sync', slot: a, calls: 1 }).ok) drained += 1;
+      return inner(key, u);
+    };
+    const res = await capture(app, ok());
+    expect(res.statusCode, res.body).toBe(200);
+    expect(drained).toBeGreaterThan(0);
+    expect(asked.sort()).toEqual([`a ${url(1)}`, `a ${url(2)}`, `b ${url(1)}`, `b ${url(2)}`]);
+    expect(res.json().capture.slots.every((s: { calls: Array<{ ok: boolean }> }) => s.calls.every((c) => c.ok))).toBe(true);
+  });
+
+  // Review 5767's A3: the race after the exclusive create is decided by the once-only rule, and a caller of the same project gets
+  // the stored capture from it, as it would one call later.
+  it('a race lost at the exclusive create is capture-taken, with the stored capture for a caller of the same project', async () => {
+    const won = { project: 'project-1', at: 9, by: 'session-1', urls: [url(1)], slots: [] };
+    // The winner's record lands between this call's once-only read and its create.
+    beforeReserve = () => writeFileSync(path.join(ccrcDir, ATTACHED_CAPTURE_FILE),
+      JSON.stringify({ state: 'taken', at: 9, projectKey: captureProjectKey('project-a'), capture: won }));
+    app = await boot();
+    const res = await capture(app, ok());
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ ok: false, error: 'capture-taken', at: 9, by: 'session-1', capture: won });
+    expect(asked).toEqual([]);
+  });
+
+  it('a race lost to a capture of another project is capture-taken without it', async () => {
+    beforeReserve = () => writeFileSync(path.join(ccrcDir, ATTACHED_CAPTURE_FILE),
+      JSON.stringify({ state: 'taken', at: 9, projectKey: captureProjectKey('project-b'), capture: { project: 'project-1', at: 9, by: 'session-1', urls: [], slots: [] } }));
+    app = await boot();
+    const res = await capture(app, ok());
+    expect(res.json()).toEqual({ ok: false, error: 'capture-taken', at: 9, by: 'session-1' });
   });
 });

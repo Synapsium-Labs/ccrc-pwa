@@ -150,9 +150,11 @@ export interface AttachedCaptureBody { byId: string; byUuid: string; project: st
  *  (`refuseCapture`, `server/src/linking/routes.ts`), held both ways by `linking-door-refusals.test.ts`. The box token's
  *  `unauthenticated` and the attribution check's words are the box-token lanes' own, passed through, and not in it.
  *  `capture-taken` names when (`at`) and by whom (`by`, the capture's stand-in) the one capture was taken, and carries it
- *  (`capture`) once it is stored, to a coordinator of the project it was taken for only. */
+ *  (`capture`) once it is stored, to a coordinator of the project it was taken for only. `rate-limited` names the wait
+ *  (`retryAfterS`) of a Linear workspace closed by Linear's own refusal or short of the calls the capture needs: the calls are
+ *  granted before the capture is taken, so nothing is taken then and a later call can take it. */
 export const ATTACHED_CAPTURE_REFUSALS = ['bad-request', 'unavailable', 'not-your-programme', 'run-unreadable', 'not-configured',
-  'no-urls', 'capture-taken', 'write-failed'] as const;
+  'no-urls', 'capture-taken', 'write-failed', 'rate-limited'] as const;
 export type AttachedCaptureRefusal = (typeof ATTACHED_CAPTURE_REFUSALS)[number];
 
 /** One attached issue as a capture keeps it, scrubbed: every value a stand-in (`issue-1`, `TEAM-A-1`, `TEAM-A`). */
@@ -162,7 +164,8 @@ export interface AttachedCaptureNode { issueId: string; identifier: string; team
  *  unmeasured. A success keeps `body`, the `data` member of the body Linear sent (the query's own selection, scrubbed like
  *  everything else; any other member is dropped). A failure keeps no body and no message: `status` is the HTTP status of the
  *  response, when one arrived, and `codes` the GraphQL error codes its body named (`extensions.code`, each in a code's grammar,
- *  scrubbed), when it sent one. `retryAfterS` and `from` ride a `rate-limited` word only, `maybeSent` and `outsideTable` the
+ *  scrubbed), when it sent one; a 401 and a 403 carry no codes, since those are answered by their status alone, with no body.
+ *  `retryAfterS` and `from` ride a `rate-limited` word only, `maybeSent` and `outsideTable` the
  *  other failure words, as `runCcrcOp` answered them. */
 export type AttachedCaptureCall =
   | { url: string; ok: true; nodes: AttachedCaptureNode[]; body?: unknown }

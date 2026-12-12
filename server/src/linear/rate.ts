@@ -13,6 +13,9 @@
  * first) from every bucket before its first call (`take`), and reports after (`settle`), which gives back what it did
  * not spend and, on Linear's own `rate-limited` answer, closes the slot until the wait that answer carried: every
  * call to that slot, ccrc's own included, is then refused locally, so nothing presses on Linear while it refuses.
+ * A caller whose calls go out one at a time through a layer that takes per call (`runCcrcOp`), and which must know before
+ * it starts that all of them may go, takes its worst case with `hold` instead and hands the layer the hold's taker
+ * (linear-hierarchy wave 8, the one attached-issues capture).
  *
  * Complexity is bounded per query only (every fixed document is held under `maxQueryComplexity` by its recorded
  * fixture); there is no local complexity budget and the remaining-quota headers are not read (spec §6.7, §6.9).
@@ -74,6 +77,17 @@ export type LinearRateTake =
 /** What a caller reports: the calls it made, and the wait of a `rate-limited` answer (null for any other). */
 export interface LinearRateOutcome { spent: number; closeForS: number | null }
 
+/** What a caller that takes and settles needs of the service: the service itself, or a hold's taker (`hold`). */
+export interface LinearRateTaker {
+  take(ask: LinearRateAsk): LinearRateTake;
+  settle(grant: LinearRateGrant, outcome: LinearRateOutcome): void;
+}
+
+/** A held worst case (`hold`): its taker spends the held calls one at a time, and `release` gives back what it never drew. */
+export type LinearRateHold =
+  | { ok: true; taker: LinearRateTaker; release: () => void }
+  | { ok: false; detail: LinearRateRefusal; retryAfterS: number };
+
 /** The outcome of one call that was made: one spent, and a `rate-limited` answer closes the slot for its wait. */
 export const oneCallOutcome = (r: { ok: boolean; reason?: string; retryAfterS?: number }): LinearRateOutcome => ({
   spent: 1, closeForS: !r.ok && r.reason === 'rate-limited' && r.retryAfterS !== undefined ? r.retryAfterS : null,
@@ -114,7 +128,7 @@ interface OpenGrant extends LinearRateGrant { slot: string; session: string | nu
 /** Session entries are dropped once full again (a full bucket is what a new one is), when there are more than this. */
 const SESSION_PRUNE_AT = 256;
 
-export class LinearRateService {
+export class LinearRateService implements LinearRateTaker {
   private readonly lanes = new Map<string, Bucket>();
   private readonly closedUntil = new Map<string, number>();
   private readonly sessions = new Map<string, SessionBuckets>();
@@ -131,11 +145,8 @@ export class LinearRateService {
   take(ask: LinearRateAsk): LinearRateTake {
     const now = this.now();
     const slot = slotKey(ask.slot);
-    const until = this.closedUntil.get(slot);
-    if (until !== undefined) {
-      if (until > now) return { ok: false, detail: 'linear', retryAfterS: Math.max(1, Math.ceil((until - now) / 1000)) };
-      this.closedUntil.delete(slot);
-    }
+    const wait = this.closedWait(slot, now);
+    if (wait !== null) return { ok: false, detail: 'linear', retryAfterS: wait };
 
     const calls = Math.max(1, Math.ceil(ask.calls));
     const laneKey = `${slot}\u0000${ask.lane}`;
@@ -201,6 +212,50 @@ export class LinearRateService {
       const until = now + Math.ceil(close) * 1000;
       this.closedUntil.set(g.slot, Math.max(this.closedUntil.get(g.slot) ?? 0, until));
     }
+  }
+
+  /**
+   * Takes `ask.calls` calls now, exactly as `take` does (all of them or none, and refused while the slot is closed), and holds
+   * them for calls made later, one at a time, through the hold's taker. Its `take` of the held slot and lane draws a call of the
+   * hold and asks no bucket again, so nothing else can spend the held calls meanwhile; it is still refused while the slot is
+   * closed by Linear's own refusal, whoever met it, as `take` is. Each call it draws is a grant of its own, settled through this
+   * service's `settle` (a call never sent comes back to the lane there, and a `rate-limited` answer closes the slot). Any other
+   * ask, and any ask past the hold, goes to `take` as it is. `release` gives back the calls never drawn, once; the holder calls
+   * it when it is done, whatever happened.
+   */
+  hold(ask: LinearRateAsk): LinearRateHold {
+    const t = this.take(ask);
+    if (!t.ok) return t;
+    const held = t.grant as OpenGrant;
+    let left = held.calls;
+    const taker: LinearRateTaker = {
+      take: (a) => {
+        const calls = Math.max(1, Math.ceil(a.calls));
+        if (slotKey(a.slot) !== held.slot || a.lane !== held.lane || a.session !== undefined || calls > left) return this.take(a);
+        const wait = this.closedWait(held.slot, this.now());
+        if (wait !== null) return { ok: false, detail: 'linear', retryAfterS: wait };
+        left -= calls;
+        const grant: OpenGrant = { lane: held.lane, calls, slot: held.slot, session: null, write: false };
+        this.open.add(grant);
+        return { ok: true, grant };
+      },
+      settle: (grant, outcome) => this.settle(grant, outcome),
+    };
+    const release = (): void => {
+      this.settle(held, { spent: held.calls - left, closeForS: null });
+      left = 0;
+    };
+    return { ok: true, taker, release };
+  }
+
+  /** The whole seconds a slot stays closed after Linear's own refusal (at least one), or null when it is open; an elapsed
+   *  closing is forgotten here. */
+  private closedWait(slot: string, now: number): number | null {
+    const until = this.closedUntil.get(slot);
+    if (until === undefined) return null;
+    if (until > now) return Math.max(1, Math.ceil((until - now) / 1000));
+    this.closedUntil.delete(slot);
+    return null;
   }
 
   /** Forgets sessions whose buckets are full again: one is then exactly what a new entry would be. */

@@ -52,25 +52,38 @@ Refusals, in the door's order:
 10. `unavailable` (`captureReadyVerdict`): no Linear store could be read.
 11. `not-configured` (`captureReadyVerdict`): no routable slot.
 12. `unavailable` (`captureReadyVerdict`): no Linear services.
-13. `capture-taken` or `write-failed`: what the exclusive create answered (a racing call won, or the record could not be
-    created).
+13. `rate-limited` (`captureGrantVerdict`): every slot's calls (one per URL) are held from the one rate service at once,
+    before the record exists. A slot Linear closed after its own rate limit, or one whose lane has fewer calls left, is
+    refused with the longest wait, and every hold is given back.
+14. `capture-taken` or `write-failed` (`captureOnceVerdict`, asked again with the exclusive create's answer and a re-read
+    of the record): a racing call won, or the record could not be created. A race lost carries what the re-read shows, and
+    the stored capture to a caller of the same project, as word 6 does.
 
-Everything up to here asks Linear nothing and takes nothing.
+Up to word 13, nothing asks Linear and nothing is taken. Only the exclusive create before word 14 takes the capture.
 
-The door still writes three refusals itself, and none of them decides anything. Words 2 and 13 translate what a parser or
-an act answered: the parser named a field, or the create answered taken or failed. Word 3 is a wiring check: an option
-the server did not pass.
+The door still writes two refusals itself, and neither decides anything. Word 2 translates what the parser answered (the
+field it named). Word 3 is a wiring check: an option the server did not pass. Since fix round 2 the create's answer is
+ruled in `captureOnceVerdict` (review 5767's A3), so the door no longer translates it.
 
 The record is one file in the ccrc home, `linking-attached-capture.json`, written twice at most:
 
-- `{state: 'taking', at, projectKey}` is created with an exclusive create (`wx`) BEFORE Linear is asked;
+- `{state: 'taking', at, projectKey}` is created with an exclusive create (`wx`) once the calls are granted and BEFORE
+  Linear is asked;
 - `{state: 'taken', at, projectKey, capture}` replaces it, once the scrubbed capture is ready, through the box-token
   module's atomic writer (`writeValueFileAtomic`, `server/src/token/files.ts`): a 0600 temp file, fsynced, renamed over
   the record, the directory fsynced, and the temp file removed on a failure.
 
 `projectKey` is a SHA-256 digest of the project's name (`captureProjectKey`, through the same module's `valueDigestHex`).
 The once rule compares the caller's key with it, so neither the project's name nor the taker's session name is in the
-record or in any answer.
+record or in the capture.
+
+Two real values do reach an answer, both by design (review 5767's A7):
+
+- A repository measured public keeps its `owner/repo` in its URLs, because the repository is public already.
+- The `not-your-programme` detail repeats the caller's own `byId`, `project` and `programme` back to that caller, who
+  sent them.
+
+Neither is in the record.
 
 No migration was needed. A coord.db table for one row written at most twice in a box's life would cost a schema
 migration for nothing, and the exclusive create is itself the once-only lock: two racing calls both read "absent", and
@@ -88,7 +101,7 @@ slots' workspaces and team keys first, then the URLs, then each call (its nodes,
 | The session that took the capture | `session-1` |
 | Workspace id | `workspace-1`, `workspace-2`, … |
 | A workspace's URL key | `workspace-1-key` |
-| Team key | `TEAM-A`, `TEAM-B`, … (`TEAM-AA` after `Z`) |
+| Team key | `TEAM-A`, `TEAM-B`, … (`TEAM-AA` after `Z`); either case, so `eng` is `ENG` |
 | Issue identifier (`KEY-123`, either case) | `TEAM-A-1`, `TEAM-A-2`, …, under its team's stand-in, counted per team; `key-123` and `KEY-123` are one issue |
 | An issue a node names | `issue-1`, `issue-2`, … |
 | Any other UUID in a string | `id-1`, … (a UUID that is a known workspace or issue keeps that stand-in) |
@@ -101,6 +114,10 @@ identifier alternative is the shaper's own grammar, `LINEAR_IDENTIFIER_SHAPE` in
 and derived at load. It is one definition, so a key in either case, with underscores and up to sixteen characters, is
 found whether or not a node named its team. An identifier is tried before a known word at each place, so a URL key shaped
 like an identifier (letters, then a hyphen and digits) takes an identifier's stand-in. It is still a stand-in.
+
+Since fix round 2 (review 5767's F2), known words are matched in either case, and their stand-ins are looked up in the
+case they are keyed in. Each string's identifiers are also met before its one pass, so a team first named by an
+identifier is a known word for the whole string. The pass stays one pass.
 
 No free text is kept, because a scrub of four kinds of value cannot show free text clean:
 
@@ -122,6 +139,9 @@ There is one capture per server home, for its whole life, and the first caller t
 - So is a capture whose completion failed, or that a process crash cut short: the `taking` record stays, and every later
   call answers `capture-taken`, naming when and by whom (`session-1`), with no capture to carry.
 - A record that cannot be read refuses `unavailable` and never takes a second capture over it.
+- Two racing calls both pass the first read. One wins the exclusive create; the other answers `capture-taken`, with what
+  the record shows, and the stored capture once it is finished, to a coordinator of the same project.
+- A call refused `rate-limited` creates no record, so it takes nothing, and a later call can take the capture.
 - A coordinator whose own call timed out on the client (`ccrc-api`'s 30 s) reads the stored capture by calling again: the
   `capture-taken` refusal carries it. Only a coordinator of the same project gets it; any other caller is told when and
   by whom, without the capture.
@@ -167,7 +187,7 @@ Every run went through the fleet test slice with `--maxWorkers=2`.
 | Mutation: ownership passes either half (`||` for `&&`) | 1 red (not your programme, and a programme homed elsewhere); reverted |
 | Door censuses and client (`box-token-census`, `auth-gate`, `linking-door-refusals`, `overlord-other-lanes-census`, `ccrc-api`, `ccrc-api-closed`) | 1221 passed |
 | Guards (`linking-*`, `anchors`, `citations`, `deviation-refs`, `dtbd`, `growth-*`, `ownership`, `refusal-status`, `rings`, `single-definition`, `census-*`, `watch*`) | 2 red on the first run, both fixed: the URL test's `FleetWatcher` was not quieted (`watcher-quiet-census`; it now uses `quietAtTestEnd`), and the manual's span broke across a line and named the old client name (`docs-command-names`; now one line, `overlord-api`). Then green. |
-| Every server test that reads the manual (44 files) | 5924 passed, 2 failed. Both are in `session-hook.test.ts`'s real-tmux "exact-pane hook ownership" cases. They failed again with the file run alone, and the same two fail on a clean checkout of `origin/main` on this box, so the box's tmux causes them, not this change. CI rules on them. |
+| Every server test that names `manualText` (44 files) | 5924 passed, 2 failed. Both are in `session-hook.test.ts`'s real-tmux "exact-pane hook ownership" cases. They failed again with the file run alone, and the same two fail on a clean checkout of `origin/main` on this box, so the box's tmux causes them, not this change. CI rules on them. |
 | Server `tsc --noEmit -p tsconfig.json`; the test tree (`-p test/tsconfig.tests.json`) | both exit 0. The test tree first found one excess field in this run's own URL test, which was fixed. |
 | PWA `tsc --noEmit`; `kit-words`, `project-linking-card` (the PWA tests that read the refusal words) | exit 0; 204 passed |
 
@@ -179,7 +199,8 @@ The full-suite word in the wave-done mail is the pull request's own fast run on 
 
 ## Fix round 1 (review 5751, the coordinator's rulings)
 
-Each item has a test written before its fix and measured red against the unfixed head (`c5b0890149`), then green. The
+Each item has a test written before its fix and measured red against the unfixed head (`c5b0890149`; squashed away by
+the coordinator, so fetch it from origin by sha), then green. The
 first run of the new and changed cases, against the unfixed code, had 20 red of 42. The red also includes the
 `keepStatus` reach pin, whose name did not exist yet:
 
@@ -204,7 +225,61 @@ Measured after the fixes, every run through the fleet test slice:
 | The four capture files (capture, door, reach, refusal pin) | 42 of 42. The first green run found one more name: `client.ts`'s new comment named `keepBody`, which the reach pin counts. It was reworded. |
 | Server `tsc` and the test tree; PWA `tsc` (the PWA imports `shared/linking.ts`) | all exit 0 |
 | The Linear call layer, the linking suites, the door censuses, `ccrc-api`, and the whole-tree guards (`rings`, `single-definition`, `census-*`, `anchors`, `citations`, `deviation-refs`, `dtbd`, `ownership`, `growth-*`, `refusal-status`, `watcher-quiet-census`): 157 files with `--maxWorkers=2` | 5769 passed and 14 failed, every failure a timeout (`Test timed out in 20000ms`, one hook at 60000ms) in a whole-tree scanner, at a load average near 8. All 13 files passed when re-run, 12 of them as two groups. `advance-switches` timed out again in its group and passed alone, 53 of 53 in 46 s. |
-| Every server test that reads the manual (42 files) | 5017 passed and 2 timed out (`ccrc-install-graphify`, `ccrc-update-fetch`) at a load average near 9. Both passed when re-run together on a quieter box: 238 passed and 9 skipped (`ccrc-install-graphify` 98 tests, `ccrc-update-fetch` 149). |
+| Every server test that reads the manual (42 files, as counted then; corrected below under fix round 2) | 5017 passed and 2 timed out (`ccrc-install-graphify`, `ccrc-update-fetch`) at a load average near 9. Both passed when re-run together on a quieter box: 238 passed and 9 skipped (`ccrc-install-graphify` 98 tests, `ccrc-update-fetch` 149). |
+
+## Fix round 2 (review 5767, the coordinator's rulings)
+
+Each item's test was written before its fix. The first run of the five test files against the unfixed head
+(`4f81c5f49f`) had 24 red of 57:
+
+- 6 were the hold's cases (`linear-rate-hold.test.ts`), whose service method did not exist yet.
+- 7 were the capture's raw cases, red on `captureAttached`'s new argument (each slot with its held taker), not on a guard.
+- 11 were the items' own cases, listed below.
+
+| Item | What changed | Its red, measured |
+|---|---|---|
+| F2. Case (privacy) | The scrub's known words match in either case (the pattern's `i` flag). URL keys and slugs are keyed in lower case, team keys in upper case as before. Found while fixing it: a key first named by an identifier in the same string (`INFRASTRUCT-7 of INFRASTRUCT`) stayed verbatim, because the pattern was built before that identifier was met. Each string's identifiers are now met before its one pass. | The item-3 case was red: `eng` and the second `INFRASTRUCT` came through verbatim. It now has a node of team `eng`, and `eng-12`, `ENG-12 of team eng` and `INFRASTRUCT-7 of INFRASTRUCT` in one string. Two mutations each turn it red again: dropping the `i` flag, and dropping the identifier pass. |
+| A5. The grant before the record (the design's §15 item 13) | See "The grant" below this table. | Door cases, all three red: a closed slot (now a 429 with the wait, no record, Linear not asked, the other slot's calls given back, and a later call takes it), a short lane, and a held slot that another caller drains mid-capture. The grant verdict's unit case was red. Mutations, each red: the record created before the grant (red in 2 cases, the closed-slot case first), the verdict passing a partial grant, no release, the taker taking afresh, the hold not checking a closed slot, and release giving back every call. |
+| F1. The no-decision case | Renamed, and re-commented, to what it pins: the door writes no linking row. The lane run and its import are gone. The off guard and the reach pin are what turn red for a wiring, and the comment names them. | The ruling's second option. This case cannot go red for a wiring, which is why it was renamed. |
+| A3. The race, decided in L1 | `captureOnceVerdict` also takes the exclusive create's answer (`reserved`, `taken`, or a failure) and a re-read of the record. `taken` is `capture-taken`, carrying what the re-read shows, with the stored capture for a caller of the same project. A failure is `write-failed`. The door re-reads after every create and decides nothing there. | The verdict's race arms were red: it took no answer. The door's race lost to a finished capture of the same project was red: the old branch answered only `at` and `by`. Mutations, each red: the race not counted as lost, the door not re-reading, and a literal `write-failed` in the door. The last is red in the refusal pin, which now refuses every literal but the parse word and the wiring check's. |
+| A1. The capture never counts | A reach row: no capture file names `tallyAttached` or `attachedAnswer`. Its control finds both in `teamLink.ts`, where they are defined. `attachedCapture.ts`'s header cites the row. | Green on the unfixed code, since no capture file names them. A mutation that names one in `attachedCapture.ts` turns it red. |
+| A2. Codes on a 401 or a 403 | Documentation only: the policy's head comment, `keepBody`'s doc and `AttachedCaptureCall`'s doc now say a 401 and a 403 keep no codes, since `callLinear` answers them by their status alone. | No behaviour changed. |
+| A4. No dot | `NAME_RE` is now the linking doors' `IDENTITY_RE`: `[A-Za-z0-9_-]`, 1 to 128 characters. | The unit case was red: each of the four names with a dot parsed. The door case was red: a `byId` with a dot answered `unknown-sender`, from attribution, instead of `bad-request`. |
+| A6, A7, A8, the old head | Text in this note: CLAUDE.md's passing mention of the linking confirm, the two real values an answer carries by design, the manual readers recounted (below), and the note that `c5b0890149` was squashed away. | |
+
+**The grant.** `LinearRateService.hold` is a new method of the one rate service:
+
+- It takes a caller's worst case at once, as `take` does: all of it or none, and refused while the slot is closed.
+- It hands back a taker. The taker's `take` of the held slot and lane draws from the hold and asks no bucket again, so
+  nothing else can spend the held calls. A slot closed by Linear's own refusal still refuses it, whoever met that refusal.
+- Each drawn call is settled through the service's own `settle`, and `release` gives back what was never drawn.
+
+`holdCapture` holds each slot's calls, one per URL. `captureGrantVerdict` (L1) answers `rate-limited`, with the longest
+wait, when any slot was refused, and the door then releases every hold in a `finally`. `runCcrcOp`'s `rate` is now typed
+`LinearRateTaker`: the service and a hold's taker are both one. The order is every read, then the grant, then the record,
+then Linear.
+
+The hold is not a departure. It is the central-key design's §6.7 rule ("a route takes its worst case … from every bucket
+before its first call and gives back what it did not spend") for a caller whose calls go out one at a time through
+`runCcrcOp`. It is one method of the one service, not a second mechanism. The number issued for this round is unused.
+
+Item 10's other translations are not owed. One went with A3: the door's race translation.
+
+**The manual readers, recounted (A8).** Fast-plan's `manualReaders` takes a server test whose source imports
+`manualText`, by `MANUAL_TEXT_IMPORT` in `.github/ci/fast-plan.mjs`: 43 files. 44 name it, and the 44th,
+`ci-reach.test.ts`, names it without importing it. Both counts are the same at `4f81c5f49f`. The first round's run took
+the 44 that name it, and fix round 1's 42 was a miscount of that tree. This round ran the 44.
+
+Measured after the fixes, every run through the fleet test slice:
+
+| Run | Result |
+|---|---|
+| The six capture files (capture, door, reach, refusal pin, hold, off guard) | 60 of 60. The first green run found one more name: the policy's comment on the create's answer named the store's writer, which the reach pin counts. It was reworded. |
+| Mutations of the guards above, each applied, run and restored (13) | 13 red; every file byte-equal to the fix after the run |
+| Server `tsc` and the test tree; PWA `tsc`, `kit-words` and `project-linking-card` (the PWA reads `shared/linking.ts`) | all exit 0; 204 passed |
+| Every `linear-*` and `linking-*` suite, and every other suite that names the rate service, `runCcrcOp`'s file or the services fake (54 files) | 2121 passed |
+| Tree guards (`anchors`, `box-token-census`, `ccd-contexts`, `citations`, `deviation-refs`, `growth-*`, `ownership`, `refusal-status`, `oss-metadata`, `rings`, `census-*`, `single-definition`) | 100 files: 2686 passed, 3 skipped |
+| Every server test that names `manualText` (44 files) | 5929 passed, 18 skipped |
 
 ## Deviations found
 
@@ -217,8 +292,10 @@ third is not used.
   door there is none:
   - The census's CLAUDE.md check (`CLAUDE.md's box-token bullet is TRUE`) derives the lanes it must name from
     `requireMailToken` in the coordination routes.
-  - The linking doors check the token in their own `onRequest`, and CLAUDE.md names none of them (suggest and confirm
-    neither).
+  - The linking doors check the token in their own `onRequest`. CLAUDE.md names the linking confirm once, in passing
+    (the Overlord inbox doors "sit in `auth/gate.ts`'s EXEMPT table like the linking confirm"), as a comparison, not as a
+    lane it counts or a sentence the census checks. It does not name the suggest door. (Review 5767's A6 corrected the
+    first version of this line, which said CLAUDE.md names neither. The conclusion stands.)
   - It states no lane count.
 
   No sentence was added, so CLAUDE.md carries no prose that nothing pins. The census is green with the door counted in

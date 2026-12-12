@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { captureAttached } from '../src/linking/attachedCapture.js';
 import {
-  captureOnceVerdict, captureOwnerVerdict, captureReadyVerdict, scrubAttachedCapture, urlsStayFor, type RawCaptureInput,
+  captureGrantVerdict, captureOnceVerdict, captureOwnerVerdict, captureReadyVerdict, parseAttachedCapture, scrubAttachedCapture,
+  urlsStayFor, type RawCaptureInput,
 } from '../src/linking/attachedCapturePolicy.js';
 import type { CcrcCallDeps } from '../src/linear/ccrcCall.js';
 import type { FetchLike } from '../src/linear/client.js';
@@ -47,6 +48,8 @@ async function rig(answer: (key: string, url: string) => Fake): Promise<Rig> {
   return { deps: { ccrcDir, rate: fx.rate, journal: fx.journal, policy: fx.policy, fetch, now: () => 1_800_000_000_000 }, asked };
 }
 const ok200 = (body: unknown): Fake => ({ status: 200, body });
+/** The slots as the door hands them over once their calls are granted: here each slot's taker is the one rate service itself. */
+const held = (r: Rig, ...ws: Array<'a' | 'b'>) => ws.map((w) => ({ slot: slotOf(w), rate: r.deps.rate }));
 
 /** Every real value the fixture can carry: none may survive the scrub, anywhere in the answer. */
 const REAL = [
@@ -66,7 +69,7 @@ describe('captureAttached keeps every distinction (unlike the reader, which stop
       if (key === WS.a.key) return u === url(1) ? ok200(answerOf([node(1, 'AAA')])) : ok200(STRANGE);
       return u === url(1) ? { status: 403, body: { errors: [] } } : ok200(RATELIMITED_ERRORS);
     });
-    const raw = await captureAttached(r.deps, [slotOf('a'), slotOf('b')], [url(1), url(2)]);
+    const raw = await captureAttached(r.deps, held(r, 'a', 'b'), [url(1), url(2)]);
     // Two slots, two URLs each, every one asked: a failure never stops the slot's next URL.
     expect(r.asked).toHaveLength(4);
     const words = raw.slots.map((s) => s.calls.map((c) => (c.outcome.ok ? 'nodes' : c.outcome.word)));
@@ -79,7 +82,7 @@ describe('captureAttached keeps every distinction (unlike the reader, which stop
 
   it('a slot Linear rate-limited is refused by the one rate service on its next URL, and that word is kept too', async () => {
     const r = await rig((key) => (key === WS.a.key ? ok200(RATELIMITED_ERRORS) : ok200(answerOf([]))));
-    const raw = await captureAttached(r.deps, [slotOf('a'), slotOf('b')], [url(1), url(2)]);
+    const raw = await captureAttached(r.deps, held(r, 'a', 'b'), [url(1), url(2)]);
     // Slot a's second URL never reached Linear: the share closed the slot for its wait, and the capture says so.
     expect(r.asked.filter((x) => x.key === WS.a.key)).toHaveLength(1);
     expect(raw.slots[0]!.calls.map((c) => c.outcome)).toMatchObject([
@@ -92,14 +95,14 @@ describe('captureAttached keeps every distinction (unlike the reader, which stop
 
   it('keeps the body Linear answered and its HTTP status beside the outcome, on a success and on a refused 200', async () => {
     const r = await rig((key) => (key === WS.a.key ? ok200(answerOf([node(1, 'AAA')])) : ok200(STRANGE)));
-    const raw = await captureAttached(r.deps, [slotOf('a'), slotOf('b')], [url(1)]);
+    const raw = await captureAttached(r.deps, held(r, 'a', 'b'), [url(1)]);
     expect(raw.slots[0]!.calls[0]!.outcome).toMatchObject({ ok: true, body: answerOf([node(1, 'AAA')]) });
     expect(raw.slots[1]!.calls[0]!.outcome).toMatchObject({ ok: false, body: STRANGE, status: 200 });
   });
 
   it('a thrown fetch keeps its word, and no body and no status', async () => {
     const r = await rig(() => 'throw');
-    const raw = await captureAttached(r.deps, [slotOf('a')], [url(1)]);
+    const raw = await captureAttached(r.deps, held(r, 'a'), [url(1)]);
     expect(raw.slots[0]!.calls[0]!.outcome).toEqual({ ok: false, word: 'unreachable', maybeSent: false });
   });
 });
@@ -110,7 +113,7 @@ describe('scrubAttachedCapture', () => {
       if (key === WS.a.key) return ok200(answerOf(u === url(1) ? [node(1, 'AAA'), node(2, 'AAA')] : [node(1, 'AAA'), node(3, 'AAA')]));
       return u === url(1) ? ok200(answerOf([node(5, 'BBB'), node(9, 'AAA')])) : ok200(STRANGE);
     });
-    const raw = await captureAttached(r.deps, [slotOf('a'), slotOf('b')], [url(1), url(2)]);
+    const raw = await captureAttached(r.deps, held(r, 'a', 'b'), [url(1), url(2)]);
     const c = scrubAttachedCapture(raw, { at: AT, publicUrls: true });
     expect(leaks(c)).toEqual([]);
     expect(c.slots.map((s) => s.workspace)).toEqual(['workspace-1', 'workspace-2']);
@@ -138,7 +141,7 @@ describe('scrubAttachedCapture', () => {
     const r = await rig((key) => (key === WS.a.key
       ? ok200(answerOf([node(1, 'AAA')]))
       : ok200(answerOf([node(1, 'AAA'), node(5, 'BBB')]))));
-    const raw = await captureAttached(r.deps, [slotOf('a'), slotOf('b')], [url(1), url(2)]);
+    const raw = await captureAttached(r.deps, held(r, 'a', 'b'), [url(1), url(2)]);
     const c = scrubAttachedCapture(raw, { at: AT, publicUrls: true });
     const nodes = c.slots.flatMap((s) => s.calls.flatMap((k) => (k.ok ? k.nodes : [])));
     // Issue 1 is on both URLs in both workspaces: one stand-in each for its id, identifier and team.
@@ -150,7 +153,7 @@ describe('scrubAttachedCapture', () => {
 
   it('keeps a public repository\'s URLs as they are and replaces a private one\'s', async () => {
     const r = await rig(() => ok200(answerOf([])));
-    const raw = await captureAttached(r.deps, [slotOf('a')], [url(1), 'https://github.com/Owner-X/secret.repo/pull/12']);
+    const raw = await captureAttached(r.deps, held(r, 'a'), [url(1), 'https://github.com/Owner-X/secret.repo/pull/12']);
     expect(scrubAttachedCapture(raw, { at: AT, publicUrls: true }).urls).toEqual([url(1), 'https://github.com/Owner-X/secret.repo/pull/12']);
     const hidden = scrubAttachedCapture(raw, { at: AT, publicUrls: false });
     expect(hidden.urls).toEqual(['https://github.com/owner-1/repo-1/pull/1', 'https://github.com/owner-2/repo-2/pull/12']);
@@ -158,24 +161,31 @@ describe('scrubAttachedCapture', () => {
   });
 
   it('scrubs every identifier the shaper\'s grammar accepts: a long key, an underscore key, lower case, and a key no node named', () => {
+    // Review 5767's F2: the shaper accepts a lower-case team key (`eng`), so a body can carry one as its own string; it is the
+    // same team as `ENG`, and takes the same stand-in. A team met first as an identifier's prefix in a string is a known word
+    // for the rest of that same string too (`INFRASTRUCT-7 of INFRASTRUCT`).
     const body = { data: { attachmentsForURL: { nodes: [
       { issue: { id: issueId(1), identifier: 'PLATFORMOPS-42', team: { key: 'PLATFORMOPS' } } },
       { issue: { id: issueId(2), identifier: 'MY_TEAM-42', team: { key: 'MY_TEAM' } } },
-    ] }, note: 'see INFRASTRUCT-7, abcdefghijklmnop-3, eng-12 and ENG-12' } };
+      { issue: { id: issueId(3), identifier: 'eng-3', team: { key: 'eng' } } },
+    ] }, note: 'see INFRASTRUCT-7 of INFRASTRUCT, abcdefghijklmnop-3, eng-12 and ENG-12 of team eng' } };
     const c = scrubAttachedCapture(rawOf([{ url: url(1), outcome: { ok: true, nodes: [
       { issueId: issueId(1), identifier: 'PLATFORMOPS-42', teamKey: 'PLATFORMOPS' },
       { issueId: issueId(2), identifier: 'MY_TEAM-42', teamKey: 'MY_TEAM' },
+      { issueId: issueId(3), identifier: 'eng-3', teamKey: 'eng' },
     ], body } }]), { at: AT, publicUrls: true });
     const call = c.slots[0]!.calls[0]!;
     expect(call).toEqual({ url: url(1), ok: true, nodes: [
       { issueId: 'issue-1', identifier: 'TEAM-A-1', teamKey: 'TEAM-A' },
       { issueId: 'issue-2', identifier: 'TEAM-B-1', teamKey: 'TEAM-B' },
+      { issueId: 'issue-3', identifier: 'TEAM-C-1', teamKey: 'TEAM-C' },
     ], body: { data: { attachmentsForURL: { nodes: [
       { issue: { id: 'issue-1', identifier: 'TEAM-A-1', team: { key: 'TEAM-A' } } },
       { issue: { id: 'issue-2', identifier: 'TEAM-B-1', team: { key: 'TEAM-B' } } },
-      // A 16-character key, lower case, and a team no node named each take a stand-in; ENG-12 and eng-12 are one issue.
-    ] }, note: 'see TEAM-C-1, TEAM-D-1, TEAM-E-1 and TEAM-E-1' } } });
-    expect(JSON.stringify(c)).not.toMatch(/PLATFORMOPS|MY_TEAM|INFRASTRUCT|abcdefghijklmnop|eng-12|ENG-12|-42\b|-7\b/);
+      { issue: { id: 'issue-3', identifier: 'TEAM-C-1', team: { key: 'TEAM-C' } } },
+      // A 16-character key and a team no node named each take a stand-in; ENG-12 and eng-12 are one issue, of team ENG (eng).
+    ] }, note: 'see TEAM-D-1 of TEAM-D, TEAM-E-1, TEAM-C-2 and TEAM-C-2 of team TEAM-C' } } });
+    expect(JSON.stringify(c)).not.toMatch(/PLATFORMOPS|MY_TEAM|INFRASTRUCT|abcdefghijklmnop|\beng\b|\bENG\b|eng-|ENG-|-42\b|-7\b/);
   });
 
   it('scrubs in one pass: a stand-in is never scrubbed again (a team key A never eats the A of TEAM-A)', () => {
@@ -199,7 +209,7 @@ describe('scrubAttachedCapture', () => {
     const r = await rig((key) => (key === WS.a.key
       ? ok200(STRANGE)
       : { status: 400, body: { errors: [{ message: `Bad input: ${WS.b.urlKey} AAA-7`, extensions: { code: 'AAA', userPresentableMessage: 'free words' } }, { message: 'x', extensions: { code: 'not a code!' } }] } }));
-    const c = scrubAttachedCapture(await captureAttached(r.deps, [slotOf('a'), slotOf('b')], [url(1)]), { at: AT, publicUrls: true });
+    const c = scrubAttachedCapture(await captureAttached(r.deps, held(r, 'a', 'b'), [url(1)]), { at: AT, publicUrls: true });
     const strange = c.slots[0]!.calls[0]!;
     expect(strange).toEqual({ url: url(1), ok: false, word: 'unreachable', maybeSent: false, outsideTable: true, status: 200, codes: ['INTERNAL_ERROR'] });
     const bad = c.slots[1]!.calls[0]!;
@@ -235,13 +245,52 @@ describe('the capture\'s decisions', () => {
   it('captureOnceVerdict: capture-taken with when and by whom, the stored capture only for the project it was taken for', () => {
     const KEY = 'a'.repeat(64);
     expect(captureOnceVerdict({ kind: 'absent' }, KEY)).toEqual({ ok: true });
-    expect(captureOnceVerdict({ kind: 'taking', at: 5, projectKey: KEY }, KEY)).toEqual({ ok: false, error: 'capture-taken', at: 5, by: 'session-1' });
+    expect(captureOnceVerdict({ kind: 'taking', at: 5, projectKey: KEY }, KEY)).toEqual({ ok: false, error: 'capture-taken', extra: { at: 5, by: 'session-1' } });
     const capture = { project: 'project-1', at: 5, by: 'session-1', urls: [], slots: [] };
     expect(captureOnceVerdict({ kind: 'taken', at: 5, projectKey: KEY, capture }, KEY))
-      .toEqual({ ok: false, error: 'capture-taken', at: 5, by: 'session-1', capture });
+      .toEqual({ ok: false, error: 'capture-taken', extra: { at: 5, by: 'session-1', capture } });
     expect(captureOnceVerdict({ kind: 'taken', at: 5, projectKey: KEY, capture }, 'b'.repeat(64)))
-      .toEqual({ ok: false, error: 'capture-taken', at: 5, by: 'session-1' });
-    expect(captureOnceVerdict({ kind: 'unreadable', detail: 'x' }, KEY)).toEqual({ ok: false, error: 'unavailable', detail: 'x' });
+      .toEqual({ ok: false, error: 'capture-taken', extra: { at: 5, by: 'session-1' } });
+    expect(captureOnceVerdict({ kind: 'unreadable', detail: 'x' }, KEY)).toEqual({ ok: false, error: 'unavailable', extra: { detail: 'x' } });
+  });
+
+  it('captureOnceVerdict after the exclusive create (review 5767\'s A3): a race lost is capture-taken, carrying what the record shows', () => {
+    const KEY = 'a'.repeat(64);
+    const capture = { project: 'project-1', at: 5, by: 'session-1', urls: [], slots: [] };
+    // Reserved: the record is this call's own, whatever a re-read shows.
+    expect(captureOnceVerdict({ kind: 'taking', at: 9, projectKey: KEY }, KEY, 'reserved')).toEqual({ ok: true });
+    // A race lost: the winner's record, with the stored capture for a caller of the same project only, as before the create.
+    expect(captureOnceVerdict({ kind: 'taking', at: 5, projectKey: KEY }, KEY, 'taken')).toEqual({ ok: false, error: 'capture-taken', extra: { at: 5, by: 'session-1' } });
+    expect(captureOnceVerdict({ kind: 'taken', at: 5, projectKey: KEY, capture }, KEY, 'taken'))
+      .toEqual({ ok: false, error: 'capture-taken', extra: { at: 5, by: 'session-1', capture } });
+    expect(captureOnceVerdict({ kind: 'taken', at: 5, projectKey: KEY, capture }, 'b'.repeat(64), 'taken'))
+      .toEqual({ ok: false, error: 'capture-taken', extra: { at: 5, by: 'session-1' } });
+    // The create found a record, so the capture is taken even when a re-read cannot show it (absent again, or half-written).
+    expect(captureOnceVerdict({ kind: 'absent' }, KEY, 'taken')).toEqual({ ok: false, error: 'capture-taken', extra: {} });
+    expect(captureOnceVerdict({ kind: 'unreadable', detail: 'x' }, KEY, 'taken')).toEqual({ ok: false, error: 'capture-taken', extra: {} });
+    // A create that failed is write-failed, naming why.
+    expect(captureOnceVerdict({ kind: 'absent' }, KEY, { failed: 'EACCES' }))
+      .toEqual({ ok: false, error: 'write-failed', extra: { detail: 'the capture record could not be created (EACCES)' } });
+  });
+
+  it('captureGrantVerdict (review 5767\'s A5): every slot\'s calls granted, or rate-limited with the longest wait and nothing held', () => {
+    const t = { ok: true as const, taker: 'taker-a' };
+    expect(captureGrantVerdict([{ slot: 'a', hold: t }, { slot: 'b', hold: { ok: true, taker: 'taker-b' } }]))
+      .toEqual({ ok: true, held: [{ slot: 'a', rate: 'taker-a' }, { slot: 'b', rate: 'taker-b' }] });
+    const closed = captureGrantVerdict([{ slot: 'a', hold: t }, { slot: 'b', hold: { ok: false, detail: 'linear', retryAfterS: 60 } }]);
+    expect(closed).toMatchObject({ ok: false, error: 'rate-limited', extra: { retryAfterS: 60 } });
+    expect((closed as { extra: { detail: string } }).extra.detail).toMatch(/closed/);
+    const short = captureGrantVerdict([{ slot: 'a', hold: { ok: false, detail: 'workspace', retryAfterS: 9 } }, { slot: 'b', hold: { ok: false, detail: 'linear', retryAfterS: 4 } }]);
+    expect(short).toMatchObject({ ok: false, error: 'rate-limited', extra: { retryAfterS: 9 } });
+    expect((short as { extra: { detail: string } }).extra.detail).toMatch(/short/);
+  });
+
+  it('parseAttachedCapture takes names in the linking doors\' identity grammar: no dot (review 5767\'s A4)', () => {
+    const body = { byId: 'lane-a', byUuid: 'u-lane-a', project: 'project-a', programme: 'prog-a' };
+    expect(parseAttachedCapture(body)).toEqual({ ok: true, value: body });
+    for (const k of ['byId', 'byUuid', 'project', 'programme'] as const) {
+      expect(parseAttachedCapture({ ...body, [k]: `${body[k]}.b` }), k).toEqual({ ok: false, field: k });
+    }
   });
 
   it('captureReadyVerdict decides the three refusals the door used to decide inline, and the linking read that could throw', async () => {
