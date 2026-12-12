@@ -10,21 +10,49 @@
 #     First it SURVEYS the machine (operating system, processor, package
 #     manager, memory, cores, free disk, linger and the tools Overlord needs),
 #     REFUSES one it does not support (by name, changing nothing), prints the
-#     PLAN, and asks once (`/dev/tty`, or `--yes`). Packages it would install
-#     need an administrator: it prints the commands and exits 5. Only then does
-#     the release arm download the CI-built tarball + SHA256SUMS from GitHub
-#     Releases (latest, or the named tag), verify the tarball against its own
-#     SHA256SUMS line, extract to a staging dir, and hand off to the STAGED
-#     `ccrc install` — no build step on the box, prebuilt dists ship in the
+#     PLAN, and asks once (`/dev/tty`, or `--yes`). Only then does the release
+#     arm act. Its privileged work (on Linux the packages and linger; on macOS
+#     only Homebrew's installer) runs inside ONE `sudo` grant, asked for once:
+#     root runs it directly, a passwordless `sudo` is used as it is, `--yes`
+#     never asks for a password, and a terminal is asked once. On macOS
+#     `brew install` runs after the grant has ended, as the person (D-9470).
+#     With no grant it goes on with everything that needs none and prints the
+#     administrator's commands; on Linux with packages missing, or on a Mac
+#     without Homebrew, it then exits 5 before `ccrc install`. On Linux with
+#     only linger missing it goes on, prints the linger command and can exit 0.
+#     On a Mac with Homebrew no grant is asked, and a missing package is
+#     installed as the person (when run as root it exits 5). On a Mac with Homebrew and
+#     no Command Line Tools it exits
+#     5 right after consent, before anything is fetched, printing
+#     `xcode-select --install`. The rest: Homebrew's environment and bash on
+#     macOS, the SHA256SUMS download from GitHub Releases (latest, or the
+#     named tag), the asset pick (this platform's bundle when the release holds
+#     exactly one for it, else the platform-free tarball), its check against
+#     its own SHA256SUMS line, the extract to a staging dir, the private Node
+#     the staged tree pins (~/.ccrc/node, checked against the pin's digest),
+#     Claude Code's own installer when ~/.local/bin/claude is absent, one PATH
+#     line in the login shell's profile, the STAGED `ccrc install`, then the
+#     placed `ccrc setup` and a final `ccrc doctor`, whose exit code is the
+#     bootstrap's own. No build step on the box: prebuilt dists ship in the
 #     tarball.
-# Flags: `-h|--help`; `--yes` (consent, consumed anywhere, never passed on);
-# `--role <r>` (passed on, both modes); `--release [tag]`, after which every
-# other argument passes through to the staged verb verbatim. Exit codes: 0 done,
-# 1 declined, refused or a step failed, 2 usage error or no terminal without
-# `--yes`, 5 waiting for an administrator.
-# Neither mode touches ~/.ccrc, ~/.local/bin or systemd — bootstrap
-# builds/fetches, the verb installs. Re-running is safe: npm ci and the
-# builds are idempotent and the verb converges.
+# Flags: `-h|--help`; `--yes` (consent, consumed anywhere, never passed on to
+# `ccrc install`; passed to `ccrc setup`); `--role <r>` (passed on, both modes);
+# `--release [tag]`, after which every other argument passes through to the
+# staged verb verbatim. Exit codes: 0 done, 1 declined, refused or a step
+# failed, 2 usage error or no terminal without `--yes`, 5 waiting for an
+# administrator; once the install has run, the final doctor's exit. 3 is
+# `ccrc install`'s own "every step done, the closing doctor failed": CHECKOUT
+# mode passes it through, RELEASE mode goes on past it to setup and its final doctor,
+# and past any other exit when the staged install wrote its completed-install record
+# in this run and its step marker does not name `_inst_installed` (a release from before the exit 3 ends a
+# completed install under a failing doctor with 1).
+# CHECKOUT mode touches nothing outside the checkout but what the verb
+# installs; a re-run repeats `npm ci` and the builds, and the verb converges.
+# RELEASE mode writes more itself: ~/.ccrc/node (the private Node),
+# the profile line and ~/projects, and it runs the package manager and Claude
+# Code's installer; the staged verb does the rest. Re-running is safe: the
+# private Node and Claude Code are reused when already placed, SHA256SUMS and
+# the bundle are fetched on every run (D-9568), and the verb converges.
 # This file is held to the bash 3.2 subset (macOS /bin/bash runs it before any
 # newer bash exists): server/test/bash32Helpers.ts scans it.
 set -euo pipefail
@@ -157,12 +185,51 @@ _inst_name_refusal() {
   return 0
 }
 
+# The asset: a COPY of the updater's `_upd_pick_asset` (ccd/lib/ccrc-install-bundle.sh) with the private Node
+# always on (a fresh box takes it), held equal to it by OUTPUT in install-sh.test.ts. `_inst_pick_asset <sums-file>
+# <version> <line-1 name> <line-1 digest>` takes this platform's bundle `ccrc-<version>-<plat>.tar.gz` when a bundle
+# is built for the platform and the sums file holds EXACTLY ONE line for that name with a 64-lowercase-hex digest;
+# otherwise it keeps line 1. It sets ASSET_NAME and ASSET_SUM and prints one line either way. The platform is the
+# survey's (BS_OS, BS_ARCH: Go's names), the same four `_pn_platform` knows.
+_inst_pick_asset() {
+  local sums="$1" ver="$2" plat="" why="" want d n cnt=0 sum=""
+  ASSET_NAME="$3"; ASSET_SUM="$4"
+  case "${BS_OS:-}-${BS_ARCH:-}" in
+    linux-amd64|linux-arm64|darwin-arm64|darwin-amd64) plat="$BS_OS-$BS_ARCH" ;;
+    *) why="unknown platform" ;;
+  esac
+  if [ -z "$why" ]; then
+    case "$plat" in
+      linux-amd64|linux-arm64|darwin-arm64) ;;
+      *) why="no bundle is built for $plat" ;;
+    esac
+  fi
+  if [ -z "$why" ]; then
+    want="ccrc-$ver-$plat.tar.gz"
+    while read -r d n || [ -n "$d" ]; do
+      [ "${n#\*}" = "$want" ] || continue
+      cnt=$((cnt + 1)); sum="$d"
+    done < "$sums"
+    if [ "$cnt" -ne 1 ] || ! [[ "$sum" =~ ^[0123456789abcdef]{64}$ ]]; then why="no bundle for $plat in this release"; fi
+  fi
+  if [ -n "$why" ]; then
+    echo "install.sh: asset: $ASSET_NAME (the platform-free tarball: $why)"
+    return 0
+  fi
+  ASSET_NAME="$want"; ASSET_SUM="$sum"
+  echo "install.sh: asset: $ASSET_NAME (the $plat bundle; this box runs the private Node)"
+}
+
+# The platform's digest shim, the name the staged private-node library (ccd/lib/private-node.sh) hashes through.
+# It runs the digest tool the release arm chose for its own checks (`$SUM`, set below), so the choice is made once.
+_plat_sha256() { $SUM "$@"; }
+
 usage() {
   printf '%s\n' \
     "usage: bash install.sh [--role <role>] — build this checkout and run 'ccrc install' (checkout mode, single box, localhost)" \
     "       curl -fsSL <install.sh URL> | bash -s -- [--yes] [--role <role>]" \
     "       bash install.sh --release [vX.Y.Z] [--yes] [--role <role>] [<ccrc install argument>...]" \
-    "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release and run 'ccrc install'" \
+    "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release, fetch its private Node, run 'ccrc install' and 'ccrc setup', and end with 'ccrc doctor', whose exit is this script's" \
     "  --yes             proceed with the plan without asking (release mode asks once, on the terminal; checkout mode never asks)" \
     "  --release [tag]   release mode: the newest stable release, or that tag" \
     "  --role <role>     the role 'ccrc install' installs (both, server or fleet; default both)"
@@ -175,7 +242,52 @@ usage() {
 # CCRC_BOOTSTRAP_OS_RELEASE (default /etc/os-release) and CCRC_BOOTSTRAP_ROOT, a
 # prefix for the absolute-path probes (proc, Homebrew, Command Line Tools).
 
+# The bash that runs the staged `ccrc install` and the placed `ccrc`: ccd needs 4.4 or newer. The plain
+# `bash` of PATH for now; on macOS `_bs_brew_env` and `_bs_brew_install` later point it at Homebrew's (they are the only
+# places that change it).
+BS_BASH=bash
+
 _bs_have() { command -v "$1" >/dev/null 2>&1; }
+# The completed-install record, named once (`BOX_INSTALLED_FILE` in ccd/ccrc). `ccrc install` refuses `--private-node` on a
+# box where it stands (the same `-e` or symlink test), so the Node fetch and the flag follow this answer: an installed box
+# keeps the Node it runs and opts in with the update verb's `--private-node`.
+BS_INSTALLED_FILE="${HOME:-}/.ccrc/installed"
+_bs_installed() { [ -e "$BS_INSTALLED_FILE" ] || [ -L "$BS_INSTALLED_FILE" ]; }
+# The record's FILE IDENTITY (D-9573): `absent` (neither `-e` nor a symlink), else its inode number, read with `ls -di`
+# (first field; the same on Linux and macOS). Every tree that writes the record writes a temp file and `mv`s it into place,
+# so each write is a new inode. rc 1 and no output when the identity cannot be read (ls fails, an empty or non-numeric
+# field): the caller then does NOT treat the record as written. This script only reads the record, never writes it.
+_bs_record_id() {
+  local out="" id=""
+  if ! _bs_installed; then echo absent; return 0; fi
+  out="$(ls -di -- "$BS_INSTALLED_FILE" 2>/dev/null)" || return 1
+  id="${out#"${out%%[![:space:]]*}"}"
+  id="${id%%[[:space:]]*}"
+  case "$id" in ''|*[!0-9]*) return 1 ;; esac
+  echo "$id"
+}
+# Whether the record was written BY THIS RUN, from its identity before the staged install ($1) and after it ($2): present
+# now, and absent before or a different inode. An identity that could not be read, either time, is never "written".
+_bs_record_written() {
+  case "$1:$2" in
+    unreadable:*|*:unreadable|*:absent) return 1 ;;
+  esac
+  [ "$1" = absent ] || [ "$1" != "$2" ]
+}
+# The step marker's first line (`_upd_spine_step` in ccd/ccrc, minus its validation): the step a dead spine was in, or empty.
+# `_inst_installed` writes the record first and the floor second, so a marker naming it beside a record is a floor write that died.
+BS_STEP_FILE="${HOME:-}/.ccrc/install-step"
+_bs_install_step() {
+  local s=""
+  if [ -e "$BS_STEP_FILE" ]; then { IFS= read -r s < "$BS_STEP_FILE"; } 2>/dev/null || :; fi
+  printf '%s\n' "$s"
+}
+# Whether this process is root: one reader for the grant and for macOS's brew step.
+_bs_is_root() {
+  local uid=""
+  if _bs_have id; then uid="$(id -u </dev/null 2>/dev/null)" || uid=""; fi
+  [ "$uid" = 0 ]
+}
 # `yes` for BS_HAVE_<tool>; an unset or any other word is "not present".
 _bs_yes() { local v="BS_HAVE_$1"; [ "${!v:-no}" = yes ]; }
 # A quoted os-release value, quotes stripped.
@@ -366,10 +478,13 @@ _bs_survey() {
   # The venv probe RUNS python3, so it runs on Linux only: on a Mac without the
   # Command Line Tools, /usr/bin/python3 is Apple's shim, and running it opens
   # the "install developer tools" dialog before anyone consented. brew's list
-  # has no venv row, so nothing on darwin reads the answer.
+  # has no venv row, so nothing on darwin reads the answer. It runs in isolated
+  # mode (-I: no current directory on the import path, no user site, no PYTHON*
+  # variables), so a venv.py in the directory the person ran this from is never
+  # imported before consent.
   BS_HAVE_venv=no
   if [ "$BS_OS" = linux ] && _bs_have python3 \
-    && python3 -c 'import venv, ensurepip' </dev/null >/dev/null 2>&1; then BS_HAVE_venv=yes; fi
+    && python3 -I -c 'import venv, ensurepip' </dev/null >/dev/null 2>&1; then BS_HAVE_venv=yes; fi
 
   BS_MISSING_PKGS=""
   case "$BS_PM" in apt|dnf|brew) BS_MISSING_PKGS="$(_bs_pkg_list "$BS_PM" yes)" ;; esac
@@ -432,9 +547,26 @@ _bs_plan() {
   fi
   if [ "$BS_LINGER" = no ]; then
     [ -n "$who" ] || who='$(id -un)'
-    echo "install.sh: plan: enable linger for $who (sudo loginctl enable-linger $who)"
+    echo "install.sh: plan: enable linger for $who ($(_bs_linger_cmd "${BS_USER:-}"))"
   fi
-  echo "install.sh: plan: fetch and verify the release ($ver), then hand off to ccrc install"
+  if _bs_installed; then
+    echo "install.sh: plan: leave alone: the Node this box runs (an installed box opts in to the private Node with: ccrc update --private-node)"
+  else
+    echo "install.sh: plan: fetch the private Node the release pins into ~/.ccrc/node"
+  fi
+  if [ -x "$HOME/.local/bin/claude" ]; then
+    echo "install.sh: plan: leave alone: Claude Code (~/.local/bin/claude is already there)"
+  else
+    echo "install.sh: plan: install Claude Code with its official installer (~/.local/bin/claude is not there)"
+  fi
+  _bs_profile_file
+  if [ -n "$PROFILE_UNREAD" ]; then
+    echo "install.sh: plan: add Overlord's PATH to $PROFILE_SHOW ($PROFILE_UNREAD may not read it; add ~/.local/bin to its PATH yourself)"
+  else
+    echo "install.sh: plan: add Overlord's PATH to $PROFILE_SHOW (a new terminal reads it)"
+  fi
+  if [ ! -d "$HOME/projects" ]; then echo "install.sh: plan: create ~/projects"; fi
+  echo "install.sh: plan: fetch and verify the release ($ver), then run ccrc install, ccrc setup and a final ccrc doctor"
   for t in git tmux jq rsync curl flock python3 diff gh; do
     if _bs_yes "$t"; then present="${present:+$present }$t"; fi
   done
@@ -468,6 +600,48 @@ _bs_consent() {
   exit 1
 }
 
+# The header of a stop that hands the person commands to run (exit 5): one shape for every such stop.
+_bs_stop_header() {
+  echo "install.sh: waiting for an administrator to install the packages — run this, then run the install command again:" >&2
+}
+
+# F1: a Mac that has Homebrew and not the Command Line Tools stops here, right after consent, before the staging directory
+# and before any fetch. Homebrew's own installer installs the Tools when Homebrew is absent (that path is the one below);
+# with Homebrew present nothing below does, and `xcode-select --install` opens a dialog only the person can answer. It
+# prints that one line and no `brew install`: the re-run installs the missing formulas, as the person. One decision.
+_bs_tools_stop() {
+  if [ "$BS_OS" != darwin ] || [ "$BS_HAVE_brew" != yes ] || [ "$BS_HAVE_clt" = yes ]; then return 0; fi
+  _bs_stop_header
+  echo "  xcode-select --install" >&2
+  exit 5
+}
+
+# A2: the `sudo loginctl enable-linger` command a person pastes (the plan, the administrator stop and the closing line all
+# print this one). A real name is ONE word, single-quoted, an embedded single quote written as '\'' (a directory-service name
+# can carry a backslash, which an unquoted paste loses). With the user unknown the placeholder `$(id -un)` is double-quoted,
+# so it still expands when pasted. Parameter expansion only: bash 3.2, no external tool.
+_bs_linger_cmd() {
+  local rest="${1:-}" out="" head q="'"
+  if [ -z "$rest" ]; then printf '%s' 'sudo loginctl enable-linger "$(id -un)"'; return 0; fi
+  while [[ "$rest" == *"$q"* ]]; do
+    head="${rest%%"$q"*}"
+    out="$out$head$q\\$q$q"
+    rest="${rest#*"$q"}"
+  done
+  printf '%s' "sudo loginctl enable-linger '$out$rest'"
+}
+
+# The Homebrew prefix to print in a command the person pastes, never the fixture root: the prefix whose own brew exists
+# (`_bs_brew_prefix`'s order, /opt/homebrew first), else the one Homebrew's installer picks for this machine.
+_bs_brew_prefix_printed() {
+  local R="${CCRC_BOOTSTRAP_ROOT:-}"
+  if [ -x "$R/opt/homebrew/bin/brew" ]; then printf '%s' /opt/homebrew
+  elif [ -x "$R/usr/local/bin/brew" ]; then printf '%s' /usr/local
+  elif [ "$BS_ARCH" = arm64 ]; then printf '%s' /opt/homebrew
+  else printf '%s' /usr/local
+  fi
+}
+
 # Packages need an administrator: print the commands and stop (exit 5), nothing
 # changed. The person runs them, then runs the install command again.
 _bs_admin_stop() {
@@ -487,14 +661,267 @@ _bs_admin_stop() {
     case "$BS_PM" in
       apt) cmds+=("sudo apt-get update && sudo apt-get install -y $BS_MISSING_PKGS") ;;
       dnf) cmds+=("sudo dnf install -y $BS_MISSING_PKGS") ;;
-      brew) cmds+=("brew install $BS_MISSING_PKGS") ;;
+      brew)
+        # A1: `brew` is not on PATH until Homebrew's own next step runs (on Apple silicon it lives in /opt/homebrew/bin), so
+        # a person who pastes these lines as printed needs that step between the installer and `brew install`. Single
+        # quotes: the line is printed, never run here, and its `$(` and `)` stay literal.
+        if ! _bs_have brew; then cmds+=('eval "$('"$(_bs_brew_prefix_printed)"'/bin/brew shellenv)"'); fi
+        cmds+=("brew install $BS_MISSING_PKGS") ;;
     esac
   fi
   if [ "${#cmds[@]}" -eq 0 ]; then return 0; fi
-  echo "install.sh: waiting for an administrator to install the packages — run this, then run the install command again:" >&2
+  if [ "$BS_LINGER" = no ]; then cmds+=("$(_bs_linger_cmd "${BS_USER:-}")"); fi
+  _bs_stop_header
   local c
   for c in "${cmds[@]}"; do echo "  $c" >&2; done
   exit 5
+}
+
+# ── The privilege half (effortless install wave 8). ONE decision, made once: `_bs_grant` sets SUDO_MODE to `root`
+# (commands run directly), `sudo` (a passwordless sudo, or one the person just unlocked) or `none`, and SUDO to the
+# word that goes before a privileged command (`sudo`, or empty). It is called only when something needs privilege, so
+# a run that needs none makes no sudo call of any kind, not even a probe.
+SUDO_MODE=none
+SUDO=""
+SUDO_KEEP=""
+# `true` while a `sudo` credential this run created or used may still be cached: `_bs_grant_end` drops it, and the EXIT
+# trap runs the same function, so a failed package step or a Ctrl-C ends the grant in that one place.
+SUDO_LIVE=false
+_bs_grant() {
+  local need="the packages and linger need an administrator"
+  SUDO_MODE=none; SUDO=""
+  if _bs_is_root; then SUDO_MODE=root; return 0; fi
+  if ! _bs_have sudo; then return 0; fi
+  # What needs the administrator: on macOS only Homebrew's installer does (D-9470), so the grant is asked for only then.
+  if [ "$BS_OS" = darwin ]; then need="Homebrew's installer needs an administrator"; fi
+  if sudo -n true </dev/null >/dev/null 2>&1; then
+    SUDO_MODE=sudo; SUDO=sudo; SUDO_LIVE=true
+  elif [ "$YES" != true ] && { true < /dev/tty; } 2>/dev/null; then
+    echo "install.sh: $need — sudo asks for your password once"
+    if sudo -v < /dev/tty; then
+      SUDO_MODE=sudo; SUDO=sudo; SUDO_LIVE=true
+    else
+      echo "install.sh: sudo gave no grant — going on without one"
+    fi
+  fi
+  # `--yes` stops here with mode none: it uses sudo only without a password (spec §2.4).
+  if [ "$SUDO_MODE" = sudo ]; then
+    # Keep the grant alive for the run. ALL the loop's stdio goes to /dev/null: a background child that held the
+    # script's stdout would keep a caller's pipe open after the script ended. It sleeps first, so a PATH without
+    # `sleep` ends it at once; the EXIT trap kills it.
+    while kill -0 $$ 2>/dev/null && sleep 50; do sudo -n true; done </dev/null >/dev/null 2>&1 &
+    SUDO_KEEP=$!
+  fi
+}
+
+# The grant ends with the privileged block: the keep-alive is killed (its pid cleared, so the EXIT trap never kills a
+# recycled one) and `sudo -k` drops the cached credential. Claude Code's installer, the staged install and everything
+# after run with no live grant. Mode root has no grant to end.
+_bs_grant_end() {
+  if [ -n "$SUDO_KEEP" ]; then
+    kill "$SUDO_KEEP" 2>/dev/null || :
+    SUDO_KEEP=""
+  fi
+  if [ "$SUDO_LIVE" = true ]; then
+    SUDO_LIVE=false
+    sudo -k </dev/null >/dev/null 2>&1 || :
+  fi
+}
+
+# A package step failed: say which, and stop. Nothing after the package step has run.
+_bs_pkg_fail() {
+  echo "install.sh: $1 failed (exit $2) — nothing after the package step ran" >&2
+  exit 1
+}
+# `_bs_pkg_run <manager> <command…>`: print it, run it with stdin from /dev/null, stop on a failure.
+_bs_pkg_run() {
+  local mgr="$1"
+  shift
+  echo "install.sh: running: $*"
+  "$@" </dev/null || _bs_pkg_fail "$mgr" "$?"
+}
+# One release-host fetch to a file, the release arm's own flags (the knobs are judged before this is called).
+_bs_fetch() {
+  curl -g -fsSL --connect-timeout "$CCRC_RELEASE_CONNECT_TIMEOUT" \
+    --speed-limit "$CCRC_RELEASE_SPEED_LIMIT" --speed-time "$CCRC_RELEASE_SPEED_TIME" \
+    -o "$2" "$1" </dev/null
+}
+
+# Homebrew's prefix: `brew --prefix` when brew is on PATH, else the prefix whose own brew exists, else the Intel one.
+_bs_brew_prefix() {
+  local R="${CCRC_BOOTSTRAP_ROOT:-}" p=""
+  if _bs_have brew; then p="$(brew --prefix </dev/null 2>/dev/null)" || p=""; fi
+  if [ -z "$p" ]; then
+    if [ -x "$R/opt/homebrew/bin/brew" ]; then p="$R/opt/homebrew"; else p="$R/usr/local"; fi
+  fi
+  printf '%s' "$p"
+}
+
+# The packages and linger, inside the grant (modes root and sudo only). $SUDO is `sudo` or empty.
+_bs_packages() {
+  local p r who="" url
+  case "$BS_PM" in
+    apt)
+      if [ -n "$BS_MISSING_PKGS" ]; then
+        # shellcheck disable=SC2086  # $SUDO is a word or nothing; the package list is words
+        _bs_pkg_run apt-get $SUDO apt-get update
+        # No DEBIAN_FRONTEND: `-y` answers apt's own prompt. With no terminal, `-y` and stdin from /dev/null leave debconf
+        # nothing to ask on, so each question takes its default and the install does not wait. On a run from a terminal, a
+        # package question (debconf's, or Ubuntu's needrestart) would show on that terminal and wait for the person, which
+        # the dropped variable used to suppress. Setting the variable costs a command: `sudo NAME=value` is refused by
+        # sudoers without SETENV, `sudo env NAME=value` by a command-limited rule that lists apt-get and not env, and a
+        # variable set before `sudo` is dropped by its env_reset.
+        echo "install.sh: running: ${SUDO:+$SUDO }apt-get install -y $BS_MISSING_PKGS"
+        # shellcheck disable=SC2086
+        $SUDO apt-get install -y $BS_MISSING_PKGS </dev/null || _bs_pkg_fail apt-get "$?"
+      fi ;;
+    dnf)
+      if [ -n "$BS_MISSING_PKGS" ]; then
+        for p in $BS_MISSING_PKGS; do
+          r="$(_bs_pkg_repo "$BS_PM" "$p")"
+          if [ -z "$r" ]; then continue; fi
+          # shellcheck disable=SC2086
+          _bs_pkg_run dnf $SUDO dnf install -y 'dnf-command(config-manager)'
+          # shellcheck disable=SC2086
+          _bs_pkg_run dnf $SUDO dnf config-manager --add-repo "$r"
+        done
+        # shellcheck disable=SC2086
+        _bs_pkg_run dnf $SUDO dnf install -y $BS_MISSING_PKGS
+      fi ;;
+    brew)
+      # Homebrew itself first when it is absent. Its installer needs an administrator (it uses the grant cached above)
+      # and installs the Command Line Tools itself; consent was given. It never runs under sudo, and neither does brew.
+      if [ "$BS_HAVE_brew" != yes ]; then
+        url="${CCRC_BREW_INSTALLER_URL:-https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh}"
+        echo "install.sh: fetching Homebrew's installer $(_inst_redact "$url") …"
+        _bs_fetch "$url" "$STAGING/brew-install.sh" \
+          || { echo "install.sh: download failed: $(_inst_redact "$url") (Homebrew's installer) — nothing after the package step ran" >&2; exit 1; }
+        echo "install.sh: running: NONINTERACTIVE=1 bash <Homebrew's installer>"
+        NONINTERACTIVE=1 bash "$STAGING/brew-install.sh" </dev/null || _bs_pkg_fail "Homebrew's installer" "$?"
+      fi ;;
+  esac
+  if [ "$BS_LINGER" = no ]; then
+    who="${BS_USER:-}"
+    if [ -z "$who" ] && _bs_have id; then who="$(id -un </dev/null 2>/dev/null)" || who=""; fi
+    if [ -z "$who" ]; then
+      echo "install.sh: linger stays off: this box does not say who you are, so no user to enable it for" >&2
+    else
+      echo "install.sh: running: ${SUDO:+$SUDO }loginctl enable-linger $who"
+      # shellcheck disable=SC2086
+      $SUDO loginctl enable-linger "$who" </dev/null \
+        || echo "install.sh: loginctl enable-linger $who failed — linger stays off; the final doctor shows the command" >&2
+    fi
+  fi
+}
+
+# macOS: Homebrew's environment, needing no privilege. Its `shellenv` puts the prefix's bin first on PATH, and the
+# prefix's bash (4.4 or newer; the PATH one is 3.2) runs everything after this. Linux keeps the PATH bash.
+_bs_brew_env() {
+  local p
+  if [ "$BS_OS" != darwin ]; then return 0; fi
+  p="$(_bs_brew_prefix)"
+  if [ -x "$p/bin/brew" ]; then
+    eval "$("$p/bin/brew" shellenv)"
+    if [ -x "$p/bin/bash" ]; then BS_BASH="$p/bin/bash"; fi
+  fi
+}
+
+# D-9470: on macOS `brew install` needs no privilege (brew refuses root), so the sudo grant is asked for only when Homebrew
+# itself is absent (its installer needs an administrator; the Tools stop, `_bs_tools_stop`, is kept ahead of it). The
+# missing formulas are installed HERE, after the grant has ended and Homebrew's environment is exported, as the person, in
+# modes `sudo` and `none`. Run as root it does not run (brew refuses root): the run stops with exit 5 and the line for a
+# non-root user. With Homebrew absent and no grant, the no-sudo stop (below) prints the installer line and this line
+# later, after the Node, Claude Code and the profile line, so nothing runs here.
+_bs_brew_install() {
+  local p
+  if [ "$BS_OS" != darwin ] || [ -z "$BS_MISSING_PKGS" ]; then return 0; fi
+  if [ "$BS_HAVE_brew" != yes ] && [ "$SUDO_MODE" = none ]; then return 0; fi
+  if [ "$SUDO_MODE" = root ] || _bs_is_root; then
+    echo "install.sh: Homebrew refuses to run as root — run this as a regular user, then run the install command again:" >&2
+    echo "  brew install $BS_MISSING_PKGS" >&2
+    exit 5
+  fi
+  p="$(_bs_brew_prefix)"
+  # shellcheck disable=SC2086
+  _bs_pkg_run brew "$p/bin/brew" install $BS_MISSING_PKGS
+  # a bash 4.4 or newer may have just arrived: the prefix's one runs everything after this
+  if [ -x "$p/bin/bash" ]; then BS_BASH="$p/bin/bash"; fi
+}
+
+# The profile line, written once (a login shell reads it, so a new terminal finds ccrc). The file is the login shell's
+# first: zsh, ~/.zprofile; bash, the first of ~/.bash_profile and ~/.bash_login that exists (a login bash reads only
+# that one, and ~/.profile never when one exists), else an existing ~/.profile (a new ~/.bash_profile would shadow it),
+# else ~/.bash_profile on macOS and ~/.profile on Linux; any other shell ~/.profile. A login shell other than bash, zsh,
+# sh, dash or ksh (fish, say) may not read ~/.profile: PROFILE_UNREAD names it, and the plan and the run say so. The
+# marker line is looked for first. Only when it is present are the lines it wants matched as whole lines, anywhere in the
+# file, so a re-run adds only the wanted lines the file lacks. The lines it wants are the PATH line, and on a Mac with
+# Homebrew the `shellenv` line before it. A profile that holds one of them WITHOUT the marker (the PATH line a person
+# wrote by hand, say) gets the marker and every line it wants appended, so that line then stands twice; it is harmless.
+# Compared with a `read` loop: a bare box may have no grep.
+_bs_profile_file() {
+  local base="${SHELL:-}" f="" rest
+  base="${base##*/}"
+  [ -n "$base" ] || base=bash
+  PROFILE_UNREAD=""
+  case "$base" in
+    zsh) f="$HOME/.zprofile" ;;
+    bash)
+      if [ -f "$HOME/.bash_profile" ]; then f="$HOME/.bash_profile"
+      elif [ -f "$HOME/.bash_login" ]; then f="$HOME/.bash_login"
+      elif [ -f "$HOME/.profile" ]; then f="$HOME/.profile"
+      elif [ "$BS_OS" = darwin ]; then f="$HOME/.bash_profile"
+      else f="$HOME/.profile"
+      fi ;;
+    sh|dash|ksh) f="$HOME/.profile" ;;
+    *) f="$HOME/.profile"; PROFILE_UNREAD="$base" ;;
+  esac
+  rest="${f#"$HOME"/}"
+  PROFILE_FILE="$f"
+  # shellcheck disable=SC2088  # the literal `~/` is the display form, never expanded
+  PROFILE_SHOW="~/$rest"
+}
+# The one chooser of the file: the plan names it before consent and step 7 writes it.
+_bs_profile() {
+  local f="" marker="# added by the Overlord installer" bp="" l="" have_marker=false nonl=false
+  local want=() add=() one found
+  _bs_profile_file
+  f="$PROFILE_FILE"
+  if [ "$BS_OS" = darwin ]; then
+    bp="$(_bs_brew_prefix)"
+    if [ -x "$bp/bin/brew" ]; then want+=('eval "$('"$bp"'/bin/brew shellenv)"'); fi
+  fi
+  want+=('export PATH="$HOME/.local/bin:$PATH"')
+  if [ -f "$f" ] && [ -r "$f" ]; then
+    while IFS= read -r l || { [ -n "$l" ] && nonl=true; }; do
+      if [ "$l" = "$marker" ]; then have_marker=true; fi
+    done < "$f"
+  fi
+  for one in "${want[@]}"; do
+    found=false
+    if [ "$have_marker" = true ] && [ -f "$f" ]; then
+      while IFS= read -r l || [ -n "$l" ]; do
+        if [ "$l" = "$one" ]; then found=true; fi
+      done < "$f"
+    fi
+    if [ "$found" = false ]; then add+=("$one"); fi
+  done
+  if [ -n "$PROFILE_UNREAD" ]; then
+    echo "install.sh: $PROFILE_UNREAD may not read $PROFILE_SHOW, so add ~/.local/bin to its PATH yourself"
+  fi
+  if [ "${#add[@]}" -eq 0 ]; then return 0; fi
+  # M4: a profile that cannot be written (read-only, a link into a read-only store) is told about, never an abort. The
+  # test is the POSITIVE form of `if`: bash 5.3 reads a failed redirection on a group under `if !` as success.
+  if {
+    if [ "$nonl" = true ]; then echo; fi
+    if [ "$have_marker" = false ]; then echo "$marker"; fi
+    printf '%s\n' "${add[@]}"
+  } 2>/dev/null >> "$f"; then
+    echo "install.sh: added Overlord's PATH to $PROFILE_SHOW (a new terminal reads it)"
+  else
+    local joined="" w
+    for w in "${add[@]}"; do joined="${joined:+$joined; }$w"; done
+    echo "install.sh: could not write $PROFILE_SHOW — add these lines to it yourself: $joined"
+  fi
 }
 
 # `cmd_install`'s argument loop (ccd/ccrc), one layer up: an install that
@@ -546,10 +973,8 @@ if [ "$MODE" = release ]; then
   _bs_refuse
   _bs_plan
   _bs_consent
-  _bs_admin_stop
+  _bs_tools_stop
 
-  command -v curl >/dev/null 2>&1 \
-    || { echo "install.sh: curl is not installed — install curl, then re-run" >&2; exit 1; }
   BASE="${CCRC_RELEASE_BASE_URL:-https://github.com/$CCRC_RELEASE_OWNER/$CCRC_RELEASE_REPO/releases}"
   # The release paths are appended to the base, so a query or a fragment swallows
   # them (the updater's `_upd_base_ok` refuses the same base, D-8342). The sentence
@@ -574,18 +999,43 @@ if [ "$MODE" = release ]; then
 
   # AN EXPLICIT TEMPLATE, because BSD `mktemp` IGNORES `$TMPDIR` when given
   # none — measured: macOS answers inside its own per-user Darwin temp dir
-  # while GNU honours the variable. This is the directory a release tarball is
-  # downloaded and extracted into, so an operator who points TMPDIR at a volume
-  # with room, or at a directory they control, must not be silently overruled.
+  # while GNU honours the variable. This is the directory the vendor installers
+  # and a release tarball are downloaded into and extracted from, so an operator
+  # who points TMPDIR at a volume with room, or at a directory they control, must
+  # not be silently overruled. Made after consent and the refusal of a bad base
+  # (nothing is written before them) and before the first fetch of any kind.
   STAGING="$(mktemp -d "${TMPDIR:-/tmp}/ccrc.XXXXXXXXXX")"
-  # `|| :` — the fixture harness PATH may lack rm; a failed cleanup must
-  # never override the refusal's own exit code (set -e in an EXIT trap does).
-  trap 'rm -rf "$STAGING" 2>/dev/null || :' EXIT
-  # Every refusal below exits through this trap, so a failed or TAMPERED
-  # download never lingers in /tmp; the success path disarms it right before
-  # the exec — the staged tree must outlive install.sh exactly then.
-  # `|| :` — the fixture harness PATH may lack rm; a failed cleanup must
-  # never override the refusal's own exit code (set -e in an EXIT trap does).
+  # `|| :` — the fixture harness PATH may lack rm or kill's target; a failed
+  # cleanup must never override the exit code (set -e in an EXIT trap does).
+  # Every exit below goes through this trap, so a failed or TAMPERED download
+  # never lingers in /tmp, the staged tree is removed once `ccrc install` has
+  # returned (the run does not exec into it), and the `sudo` keep-alive loop
+  # (SUDO_KEEP, set by `_bs_grant`) is ended with the cached `sudo` credential (M2: `_bs_grant_end` is the one place that
+  # does both, idempotent, so a failed package step or a Ctrl-C leaves no grant behind).
+  trap '_bs_grant_end || :; rm -rf "$STAGING" 2>/dev/null || :' EXIT
+
+  # ── STEPS 1 TO 3: PRIVILEGE. Only a run that needs it asks: missing packages, linger off (Linux), or macOS without
+  # Homebrew (its installer needs an administrator). One decision, then the work inside that grant.
+  # D-9470: on macOS the grant is needed only when Homebrew is absent (its installer needs an administrator); `brew
+  # install` needs none, so it runs below as the person. Linux needs it for missing packages or linger off. The Tools
+  # stop is kept: a Mac with Homebrew and no Command Line Tools never gets here, `_bs_tools_stop` ended the run at consent.
+  NEED_PRIV=false
+  if [ "$BS_OS" = darwin ]; then
+    if [ "$BS_HAVE_brew" != yes ]; then NEED_PRIV=true; fi
+  elif [ -n "$BS_MISSING_PKGS" ] || [ "$BS_LINGER" = no ]; then
+    NEED_PRIV=true
+  fi
+  if [ "$NEED_PRIV" = true ]; then
+    _bs_grant
+    if [ "$SUDO_MODE" != none ]; then _bs_packages; fi
+    _bs_grant_end
+  fi
+  _bs_brew_env
+  _bs_brew_install
+
+  command -v curl >/dev/null 2>&1 \
+    || { _bs_admin_stop; echo "install.sh: curl is not installed — install curl, then re-run" >&2; exit 1; }
+
   # SHA256SUMS first: under `latest/` the tag is unknown until the sums file
   # names the tarball. A missing release is curl's own failure, surfaced —
   # `-f` turns the 404 into exit 22 and the message below names the URL.
@@ -618,12 +1068,18 @@ if [ "$MODE" = release ]; then
   # is fetched. Printing the name is safe here: it has passed the rules above. The
   # sentence is the updater's, word for word (D-8385); install-sh.test.ts reads
   # ccd/ccrc's and reds on any difference.
+  V="${TARNAME#ccrc-}"; V="${V%.tar.gz}"
   if [ -n "$RELEASE_TAG" ]; then
-    V="${TARNAME#ccrc-}"; V="${V%.tar.gz}"
     if [ "$V" != "$RELEASE_TAG" ]; then
       echo "install.sh: the release at $RELEASE_TAG names a $TARNAME (version $V, not $RELEASE_TAG) — refusing; nothing on this box was changed" >&2; exit 1
     fi
   fi
+
+  # ── STEP 4: THE ASSET. Line 1 is the platform-free tarball and names the version V; this platform's bundle is taken
+  # instead when the release holds exactly one for it (`_inst_pick_asset`, the updater's rule). From here TARNAME and
+  # _sum are the chosen asset's own name and digest, and every check below judges THAT line, never line 1's.
+  _inst_pick_asset "$STAGING/SHA256SUMS" "$V" "$TARNAME" "$_sum"
+  TARNAME="$ASSET_NAME"; _sum="$ASSET_SUM"
   echo "install.sh: fetching $URL_SAFE/$TARNAME …"
   curl -g -fsSL --connect-timeout "$CCRC_RELEASE_CONNECT_TIMEOUT" \
     --speed-limit "$CCRC_RELEASE_SPEED_LIMIT" --speed-time "$CCRC_RELEASE_SPEED_TIME" \
@@ -659,13 +1115,73 @@ if [ "$MODE" = release ]; then
 
   mkdir "$STAGING/tree"
   tar -xzf "$STAGING/$TARNAME" -C "$STAGING/tree"
-  echo "install.sh: verified $TARNAME — handing off to the staged 'ccrc install'"
+  echo "install.sh: verified $TARNAME against its SHA256SUMS line"
   # TRUST ON FIRST USE, said out loud (design 2026-09-20 §5): this bootstrap
   # has no installed verifier to use and must not use the one it just
   # downloaded (self-attestation). The tree it places carries the verifier;
   # every `ccrc update` from here verifies provenance before extracting.
   echo "install.sh: first install trusts the release's transport checksum only; every update from here verifies provenance"
-  trap - EXIT
+
+  # ── STEP 5: THE PRIVATE NODE. The staged tree carries the library and the pin; the bootstrap sources the library
+  # (it defines functions only), fetches the pinned Node into ~/.ccrc/node against the pin's digest, and points every
+  # later step at it (CCRC_NODE and CCRC_NODE_PATH_PREFIX, exported). `_pn_fetch` prints its own `private node: refused: …`
+  # line on a failure, so nothing here adds to it. A tree that predates the private Node has neither file.
+  # C1: an installed box (`_bs_installed`, the verb's own test) keeps the Node it runs. `ccrc install` refuses
+  # `--private-node` there, so a re-run after a finished install fetches no Node and passes no flag; the box opts in with
+  # the update verb's `--private-node`.
+  PRIVATE_NODE_ARGS=()
+  if _bs_installed; then
+    echo "install.sh: this box is already installed, so it keeps the Node it runs; it opts in to the private Node with: ccrc update --private-node"
+  elif [ -f "$STAGING/tree/ccd/lib/private-node.sh" ] && [ -f "$STAGING/tree/deploy/node-pin.conf" ]; then
+    # shellcheck source=/dev/null  # the staged copy, verified above
+    . "$STAGING/tree/ccd/lib/private-node.sh"
+    PN_VER="$(_pn_fetch "$STAGING/tree/deploy/node-pin.conf" "$HOME/.ccrc/node")" || exit 1
+    _pn_use "$PN_VER"
+    PRIVATE_NODE_ARGS=(--private-node)
+    echo "install.sh: the private Node $PN_VER is in place"
+  else
+    echo "install.sh: this release predates the private Node, so ccrc install uses this box's own Node"
+  fi
+
+  # ── STEP 6: CLAUDE CODE. Its own installer, from the vendor, into ~/.local/bin; an installed one is left alone.
+  if [ ! -x "$HOME/.local/bin/claude" ]; then
+    CLAUDE_URL="${CCRC_CLAUDE_INSTALLER_URL:-https://claude.ai/install.sh}"
+    echo "install.sh: fetching Claude Code's installer $(_inst_redact "$CLAUDE_URL") …"
+    _bs_fetch "$CLAUDE_URL" "$STAGING/claude-install.sh" \
+      || { echo "install.sh: download failed: $(_inst_redact "$CLAUDE_URL") (the Claude Code installer)" >&2; exit 1; }
+    echo "install.sh: running Claude Code's installer"
+    RC=0
+    bash "$STAGING/claude-install.sh" </dev/null || RC=$?
+    if [ "$RC" -ne 0 ]; then
+      echo "install.sh: the Claude Code installer failed (exit $RC) — stopping before ccrc install" >&2
+      exit 1
+    fi
+    if [ ! -x "$HOME/.local/bin/claude" ]; then
+      echo "install.sh: the Claude Code installer placed no ~/.local/bin/claude — stopping before ccrc install" >&2
+      exit 1
+    fi
+  else
+    echo "install.sh: Claude Code is already installed — leaving it alone"
+  fi
+
+  # ── STEP 7: THE PROFILE LINE (part of the consent given above), and the projects directory.
+  _bs_profile
+  mkdir -p "$HOME/projects"
+
+  # ── THE NO-SUDO STOP. With no grant, the install stopped short of what needs an administrator. It has done all that
+  # needs none (above); it prints that work's commands and exits 5 before `ccrc install`, which needs the packages.
+  # Linger alone does not stop it: sessions only end at log-out, and the doctor says so too.
+  if [ "$NEED_PRIV" = true ] && [ "$SUDO_MODE" = none ]; then
+    if [ -n "$BS_MISSING_PKGS" ] || { [ "$BS_OS" = darwin ] && [ "$BS_HAVE_brew" != yes ]; }; then
+      _bs_admin_stop
+    fi
+    if [ "$BS_LINGER" = no ]; then
+      echo "install.sh: linger is off, so your sessions stop when you log out until an administrator runs: $(_bs_linger_cmd "${BS_USER:-}")"
+    fi
+  fi
+
+  # ── STEP 8: THE INSTALL. No exec: the EXIT trap above stays armed, so the staging directory goes when the run ends,
+  # on every path. A tree that outlives this script is the one `ccrc install` placed, not the staged one.
   # M6 (W1 minor): CCRC_UPDATE_VERIFIED is `cmd_update`'s word to the spine
   # that it VERIFIED this tree's provenance — `_inst_installed` reads it and
   # nothing else to decide the marker's line 2. This bootstrap verified
@@ -673,7 +1189,48 @@ if [ "$MODE" = release ]; then
   # caller's shell must never reach the verb. A builtin, not `env -u`: this
   # script runs on a bare box and names no tool it does not need.
   unset CCRC_UPDATE_VERIFIED
-  exec bash "$STAGING/tree/ccd/ccrc" install ${PASS[@]+"${PASS[@]}"}
+  # M5: the staged install, the finish verb and the final doctor all read the terminal when there is one, else
+  # /dev/null: the bootstrap's own stdin may be the script itself (`curl … | bash`), which a child that reads its stdin
+  # would eat. One variable, set once.
+  CHILD_IN=/dev/null
+  if { true < /dev/tty; } 2>/dev/null; then CHILD_IN=/dev/tty; fi
+  echo "install.sh: handing off to the staged 'ccrc install'"
+  RECORD_BEFORE="$(_bs_record_id)" || RECORD_BEFORE=unreadable
+  RC=0
+  "$BS_BASH" "$STAGING/tree/ccd/ccrc" install ${PRIVATE_NODE_ARGS[@]+"${PRIVATE_NODE_ARGS[@]}"} ${PASS[@]+"${PASS[@]}"} < "$CHILD_IN" || RC=$?
+  # 0 is done and 3 is done under a failing doctor (the install's own word). Any other exit stops here, as this script's 1,
+  # so a usage error (2) of the verb never reads as the bootstrap's own, UNLESS the staged install wrote its completed-install
+  # record in this run (a new file identity) and its step marker does not name `_inst_installed`: then every step completed
+  # and the closing doctor failed, which a release from before the exit 3 reports as 1 (D-9573; `cmd_update` tells them apart
+  # the same way, D-3114). A marker naming `_inst_installed` is the floor write that died after the record: that stops.
+  if [ "$RC" -ne 0 ] && [ "$RC" -ne 3 ]; then
+    RECORD_AFTER="$(_bs_record_id)" || RECORD_AFTER=unreadable
+    if _bs_record_written "$RECORD_BEFORE" "$RECORD_AFTER" && [ "$(_bs_install_step)" != _inst_installed ]; then
+      echo "install.sh: ccrc install exited $RC but wrote its completed-install record in this run, so every step completed and its closing doctor failed (a release from before the install's exit 3) — going on to the setup and the final doctor"
+    else
+      echo "install.sh: ccrc install exited $RC — stopping before the setup and the final doctor" >&2
+      exit 1
+    fi
+  fi
+
+  # ── STEP 9: THE FINISH. The placed `ccrc setup` (with --yes when this run was given it), stdin as above. Its exit never
+  # stops the run. M6: a release whose tree has no `ccd/ccrc-setup` predates the step, so it is skipped with one line.
+  SETUP_ARGS=()
+  if [ "$YES" = true ]; then SETUP_ARGS=(--yes); fi
+  if [ -f "$STAGING/tree/ccd/ccrc-setup" ]; then
+    RC=0
+    "$BS_BASH" "$HOME/.local/bin/ccrc" setup ${SETUP_ARGS[@]+"${SETUP_ARGS[@]}"} < "$CHILD_IN" || RC=$?
+    if [ "$RC" -ne 0 ]; then
+      echo "install.sh: ccrc setup exited $RC — the final doctor says what is left" >&2
+    fi
+  else
+    echo "install.sh: this release has no setup step (an older release), so going on to the final doctor"
+  fi
+
+  # ── STEP 10: THE FINAL DOCTOR. Its exit code is the bootstrap's.
+  RC=0
+  "$BS_BASH" "$HOME/.local/bin/ccrc" doctor < "$CHILD_IN" || RC=$?
+  exit "$RC"
 fi
 
 # ── macOS PREFLIGHT, BEFORE THE BUILD ────────────────────────────────────

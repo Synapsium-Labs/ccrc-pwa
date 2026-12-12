@@ -67,13 +67,17 @@ git clone <this repo> ccrc && cd ccrc
 bash install.sh
 ```
 
-**Expected result: exit 1.** This is not a failure of the run — it is the first measurement. A
+**Expected result: exit 3.** This is not a failure of the run — it is the first measurement. Exit 3
+means every install step converged and only the closing doctor failed (`ccrc install` maps a failing
+doctor after a completed install to 3, never to the doctor's own 1). A
 truly fresh VM has a roster (the seeded default, one `upstream` account named `claude`) but no
 Claude Code binary yet, so the closing `ccrc doctor` inside the install finds nothing at
 `$HOME/.local/bin/claude` and fails on it. Confirm the transcript reads exactly this, with either
 spelling of the doctor command it names (see the paragraph after the quote)
-(the sentence is quoted verbatim from `ccd/ccrc-doctor-checks:1568`;
-`server/test/ccrc-install.test.ts`'s A2-NEW case pins the `FAIL wrappers: ` prefix, the
+(the sentence is built in `ccd/ccrc-doctor-checks#_check_wrappers`, whose detail clause comes from
+`ccd/ccrc-doctor-checks#_dr_wr_present`, and quoted verbatim from them;
+`server/test/ccrc-doctor-fleet-wrappers.test.ts`'s A2-NEW case ("fails when the upstream account has no
+executable at all") pins the `FAIL wrappers: ` prefix, the
 `claude has no executable at $HOME/.local/bin/claude` substring, and that the remedy names
 `install Claude Code` and not `ccrc adopt` — not the full remedy sentence byte-for-byte):
 
@@ -115,7 +119,7 @@ Also confirm, further up the same transcript, the RC line:
 PASS rc: off
 ```
 
-**PASS is correct here even though the run exits 1 overall** — `rc` is its own check (D-101) and it
+**PASS is correct here even though the run exits 3 overall** — `rc` is its own check (D-101) and it
 is *always* PASS: a fresh box that has never been told to run `--remote-control` is not a defect, it
 is the shipped default (D-99's whole point). **Bare `off`, not `off (default)`** — by the time doctor
 runs, `_inst_rc` has already written `off\n` to the flag file (`cmd_install` runs `_inst_rc` before
@@ -629,8 +633,12 @@ your diff must substitute consistently.
 git tag v0.0.1 && git push origin v0.0.1
 ```
 
-Watch the `release` workflow run. When it is green, the tag's GitHub Release holds exactly two
-assets: `ccrc-v0.0.1.tar.gz` and `SHA256SUMS`. The workflow is thin by design — `deploy/
+Watch the `release` workflow run. When it is green, the tag's GitHub Release holds eleven
+assets: the platform-free tarball `ccrc-v0.0.1.tar.gz`, `SHA256SUMS`, `install.sh`, the three
+platform bundles (`ccrc-v0.0.1-darwin-arm64.tar.gz`, `ccrc-v0.0.1-linux-amd64.tar.gz` and
+`ccrc-v0.0.1-linux-arm64.tar.gz`) and five `.sigstore.json` provenance bundles, one named for the
+tarball, each platform bundle and `install.sh`. `SHA256SUMS` has five lines: the tarball's, the
+three platform bundles' in that order, then `install.sh`'s. The workflow is thin by design — `deploy/
 build-release.sh` owns the whole build (it runs locally too), refuses a dirty tree and refuses an
 untagged HEAD — so a red run here prints the script's own refusal, not YAML archaeology.
 
@@ -642,17 +650,35 @@ bash install.sh --release v0.0.1
 ```
 
 (The clone is only a way of having `install.sh`; release mode never builds on the box — the
-prebuilt dists ship in the tarball, verified by `sha256sum -c` before a single file is extracted.)
-Expect two `install.sh: fetching …` lines, then exactly:
+prebuilt dists ship in the release asset the script picks, checked against its `SHA256SUMS` line
+before a single file is extracted.) The script surveys the box, prints its plan and asks once (add
+`--yes` to skip the question). It then fetches the release's `SHA256SUMS`, picks the bundle built
+for this machine's platform from it, fetches that bundle and verifies it. On a fresh x86-64 Linux
+VM the lines that matter print in this order (`<release URL>` is
+`https://github.com/<owner>/<repo>/releases/download/v0.0.1`, with `<owner>/<repo>` the two
+constants in `install.sh` (`CCRC_RELEASE_OWNER`, `CCRC_RELEASE_REPO`), so a fork's clone fetches
+that release; to fetch the fork's own, run the script with `CCRC_RELEASE_BASE_URL` set to
+`https://github.com/<fork owner>/<fork repo>/releases`; an Arm VM names
+`ccrc-v0.0.1-linux-arm64.tar.gz` instead):
 
 ```
-install.sh: verified ccrc-v0.0.1.tar.gz — handing off to the staged 'ccrc install'
+install.sh: fetching <release URL>/SHA256SUMS …
+install.sh: asset: ccrc-v0.0.1-linux-amd64.tar.gz (the linux-amd64 bundle; this box runs the private Node)
+install.sh: fetching <release URL>/ccrc-v0.0.1-linux-amd64.tar.gz …
+install.sh: verified ccrc-v0.0.1-linux-amd64.tar.gz against its SHA256SUMS line
+install.sh: fetching Claude Code's installer https://claude.ai/install.sh …
+install.sh: handing off to the staged 'ccrc install'
 ```
 
-then the staged install's own transcript — the same steps as step 2, closing with
-`install: done — every step above converged` and its doctor. On a truly fresh VM1 the doctor FAILs
-on `wrappers` exactly as step 2 documents, until you repeat step 3 (install Claude Code) on this
-box. Then prove the installed identity:
+The block holds all three `install.sh: fetching …` lines of a fresh VM (the private Node's
+download prints no `fetching` line of its own). Between `verified` and the hand-off come the other
+lines for what the bootstrap does first: the trust-on-first-use note, the private Node, the run of
+Claude Code's installer (when `~/.local/bin/claude` is absent; its `fetching` line is the one
+quoted above) and the profile line. After the hand-off comes the staged install's own transcript — the same steps as step 2,
+closing with `install: done — every step above converged` and its doctor — then the terminal
+finish and a final doctor, whose exit is the script's. On a fresh VM1 Claude Code is installed
+for you, so the doctor no longer FAILs on `wrappers` as step 2 documents for a checkout install.
+Then prove the installed identity:
 
 ```bash
 ccrc version
@@ -714,11 +740,23 @@ does not yet write). On VM2:
 ccrc update
 ```
 
-(`ccrc update --to v0.0.2` pins the same thing explicitly.) Expect, in order: two
-`update: fetching …` lines, then
+(`ccrc update --to v0.0.2` pins the same thing explicitly.) This box was installed from the release in 12c,
+so it runs the private Node, and the update takes the platform's bundle, as 12b's install did. On an x86-64
+Linux VM (`<release URL>` is the release's download directory; an Arm VM names `ccrc-v0.0.2-linux-arm64.tar.gz`
+instead) expect, in order: three `update: fetching …` lines (SHA256SUMS, the bundle, and the bundle's
+provenance file), with the line naming the picked asset after the first, and the provenance verifier's own
+line (its output is passed through unchanged) between the provenance file's fetching line and the
+`update: verified …` line. `<digest>` is the bundle's 64-hex SHA-256 and `<workflow identity>` is the release
+workflow's identity the bundle verified against; a box that verifies through `gh` prints `(gh)` in place of
+`(sigstore)`:
 
 ```
-update: verified ccrc-v0.0.2.tar.gz (transport checksum, provenance, then the per-file MANIFEST)
+update: fetching <release URL>/SHA256SUMS …
+update: asset: ccrc-v0.0.2-linux-amd64.tar.gz (the linux-amd64 bundle; this box runs the private Node)
+update: fetching <release URL>/ccrc-v0.0.2-linux-amd64.tar.gz …
+update: fetching <release URL>/ccrc-v0.0.2-linux-amd64.tar.gz.sigstore.json …
+verified ccrc-v0.0.2-linux-amd64.tar.gz sha256:<digest> as <workflow identity> (sigstore)
+update: verified ccrc-v0.0.2-linux-amd64.tar.gz (transport checksum, provenance, then the per-file MANIFEST)
 ```
 
 then `update: backup: ~/ccrc-backups/<ts> …` — the backup is complete BEFORE any install write —

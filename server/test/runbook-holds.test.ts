@@ -40,6 +40,8 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ccrcContainedEnv } from './ccrcContainment.js';
 import { assertNoRealTool } from './containedTools.js';
+import { mkTmp } from './tmpHelpers.js';
+import { ccdFunctionDefinition } from '../../shared/hook-helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CCRC = join(root, 'ccd/ccrc');
@@ -49,6 +51,9 @@ const runbook = readFileSync(runbookPath, 'utf8');
 const ccrcSrc = readFileSync(CCRC, 'utf8');
 const doctorChecksSrc = readFileSync(DOCTOR_CHECKS, 'utf8');
 const installShSrc = readFileSync(join(root, 'install.sh'), 'utf8');
+const releaseArtifactSrc = readFileSync(join(root, 'deploy/release-artifact.sh'), 'utf8');
+const releaseWorkflowSrc = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+const privateNodeSrc = readFileSync(join(root, 'ccd/lib/private-node.sh'), 'utf8');
 
 /** Step 2's own subsection — from its heading to the next `### ` heading —
  *  so a fence search below cannot wander into Step 5's or Step 7's blocks. */
@@ -174,6 +179,23 @@ describe('the VM-gate runbook quotes what a real fresh install actually prints',
     // fence: if this count ever changes, the positional indexing downstream
     // needs a human decision, not a wrong match.
     expect(fencedBlocks(step2Section())).toHaveLength(3);
+  });
+
+  it("Step 2's expected exit (and the sentence that repeats it) is the number _inst_doctor_tail maps a failing doctor to", () => {
+    // Step 2 runs checkout-mode `bash install.sh`, which execs `ccrc install`; its closing doctor FAILs on `wrappers` (no
+    // Claude Code binary), and a failing doctor after a completed install is install's own exit, not the doctor's 1
+    // (D-9572). The number is read off the one mapping line, so the runbook follows the code.
+    const tail = ccdFunctionDefinition(ccrcSrc, '_inst_doctor_tail');
+    expect(tail, 'ccrc has no _inst_doctor_tail').not.toBeNull();
+    const mapping = /\[ "\$drc" -eq 0 \] \|\| drc=(\d+)/.exec(tail!);
+    expect(mapping, "_inst_doctor_tail's failing-doctor mapping line is gone or changed; re-read it").not.toBeNull();
+    const rc = mapping![1]!;
+    const s = step2Section();
+    expect(s, "step 2's headline exit").toContain(`**Expected result: exit ${rc}.**`);
+    expect(s, "step 2's PASS rc sentence").toContain(`even though the run exits ${rc} overall`);
+    for (const m of s.matchAll(/\bexits? (\d+)\b/g)) {
+      expect(m[1], `step 2 names another exit: ${m[0]}`).toBe(rc);
+    }
   });
 
   it("Step 2's FAIL wrappers remedy is the real remedy, not a paraphrase", () => {
@@ -442,14 +464,173 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
     expect(s).toContain('v0.0.2');
   });
 
-  it("install.sh --release's handoff line is derived from install.sh's own template", () => {
-    // The template, verbatim from install.sh — if the wording there changes,
-    // this red says the runbook's quoted transcript is now stale.
-    const template = 'echo "install.sh: verified $TARNAME — handing off to the staged \'ccrc install\'"';
-    expect(installShSrc).toContain(template);
-    // The worked example installs v0.0.1, so $TARNAME = ccrc-v0.0.1.tar.gz.
-    expect(step12Section()).toContain(
-      "install.sh: verified ccrc-v0.0.1.tar.gz — handing off to the staged 'ccrc install'");
+  /** One of step 12's `#### 12x.` sub-sections (from `from` to the next `to`), whitespace folded to single spaces so a
+   *  sentence the runbook wraps across lines still reads as one; `fold = false` keeps its lines as written. */
+  const step12Sub = (from: string, to: string, fold = true): string => {
+    const s = step12Section();
+    const a = s.indexOf(from);
+    const b = s.indexOf(to, a);
+    expect(a, `${from} not found in step 12`).toBeGreaterThan(-1);
+    expect(b, `${to} not found after ${from}`).toBeGreaterThan(a);
+    return fold ? s.slice(a, b).replace(/\s+/g, ' ') : s.slice(a, b);
+  };
+
+  const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven',
+    'twelve', 'thirteen'];
+
+  /** The release's platform bundles, in the order `deploy/release-artifact.sh` composes them into SHA256SUMS. */
+  const releasePlatforms = (): string[] => {
+    const m = /^PLATFORMS=\(([^)\n]*)\)/m.exec(releaseArtifactSrc);
+    expect(m, 'release-artifact.sh names no PLATFORMS').not.toBeNull();
+    return m![1]!.trim().split(/\s+/);
+  };
+
+  const TAG = 'v0.0.1';
+
+  /** install.sh's own `_inst_pick_asset`, its text cut out of the script and run under bash for `BS_OS=linux` and the
+   *  given `BS_ARCH`, over a SHA256SUMS shaped like the release's (the tarball, each platform bundle, install.sh; one
+   *  distinct 64-hex digest a line). Returns the asset it picked (`ASSET_NAME`) and the line it printed. */
+  const pickAsset = (bsArch: string): { name: string; said: string } => {
+    const def = ccdFunctionDefinition(installShSrc, '_inst_pick_asset');
+    expect(def, 'install.sh has no _inst_pick_asset').not.toBeNull();
+    const work = mkTmp('runbook-holds-pick-');
+    const files = [`ccrc-${TAG}.tar.gz`, ...releasePlatforms().map((p) => `ccrc-${TAG}-${p}.tar.gz`), 'install.sh'];
+    const digestOf = (i: number): string => '0123456789abcdef'[i]!.repeat(64);
+    writeFileSync(join(work, 'SHA256SUMS'), files.map((f, i) => `${digestOf(i)}  ${f}\n`).join(''));
+    writeFileSync(join(work, 'picker.sh'), `${def!}\n`);
+    writeFileSync(join(work, 'driver.sh'), [
+      '. "$1"', '_inst_pick_asset "$2" "$3" "$4" "$5"', "printf 'NAME=%s\\n' \"$ASSET_NAME\"", '',
+    ].join('\n'));
+    const r = spawnSync('bash', ['--noprofile', '--norc', join(work, 'driver.sh'), join(work, 'picker.sh'),
+      join(work, 'SHA256SUMS'), TAG, files[0]!, digestOf(0)],
+    { env: { HOME: work, PATH: process.env['PATH'] ?? '', BS_OS: 'linux', BS_ARCH: bsArch }, encoding: 'utf8' });
+    expect(r.status, `the picker failed: ${r.stderr}`).toBe(0);
+    const out = r.stdout.split('\n');
+    const name = out.find((l) => l.startsWith('NAME='));
+    const said = out.find((l) => l.startsWith('install.sh: asset: '));
+    expect(name, `the picker set no ASSET_NAME: ${r.stdout}`).toBeDefined();
+    expect(said, `the picker printed no asset line: ${r.stdout}`).toBeDefined();
+    return { name: name!.slice('NAME='.length), said: said! };
+  };
+
+  it("install.sh --release's asset, verify and hand-off lines are derived from install.sh's own picker and templates", () => {
+    // The two templates, verbatim from install.sh — if the wording in either changes,
+    // this red says the runbook's quoted transcript is now stale. They are no longer one line: the verify line
+    // prints after the extract and the hand-off line after the private Node, Claude Code and the profile line.
+    const verified = 'echo "install.sh: verified $TARNAME against its SHA256SUMS line"';
+    const handoff = 'echo "install.sh: handing off to the staged \'ccrc install\'"';
+    expect(installShSrc).toContain(verified);
+    expect(installShSrc).toContain(handoff);
+    expect(installShSrc.indexOf(verified), 'the verify line comes first').toBeLessThan(installShSrc.indexOf(handoff));
+    // $TARNAME in the verify line is the PICKED asset, not line 1 of SHA256SUMS: the picker's name is assigned to it
+    // before the line prints.
+    const adopt = 'TARNAME="$ASSET_NAME"';
+    expect(installShSrc, 'the picked asset is no longer what TARNAME holds').toContain(adopt);
+    expect(installShSrc.indexOf(adopt)).toBeLessThan(installShSrc.indexOf(verified));
+    // The picker itself, run: an x86-64 Linux box takes the linux-amd64 bundle, and says so in one line. The worked
+    // example installs v0.0.1, so the names below come out of the picker, not out of this file.
+    const amd = pickAsset('amd64');
+    expect(amd.said, 'the fixture must reach the bundle arm, not the fallback').toContain('the linux-amd64 bundle');
+    expect(amd.name, 'the picker took line 1 (the platform-free tarball)').not.toBe(`ccrc-${TAG}.tar.gz`);
+    const s = step12Section();
+    const assetLine = amd.said;
+    const verifiedLine = `install.sh: verified ${amd.name} against its SHA256SUMS line`;
+    const handoffLine = "install.sh: handing off to the staged 'ccrc install'";
+    expect(s).toContain(assetLine);
+    expect(s).toContain(verifiedLine);
+    expect(s).toContain(handoffLine);
+    expect(s.indexOf(assetLine), 'the asset line comes first').toBeLessThan(s.indexOf(verifiedLine));
+    expect(s.indexOf(verifiedLine), 'the verify line comes before the hand-off').toBeLessThan(s.indexOf(handoffLine));
+    // The one clause for an Arm VM, in step 12b's own text (12a names the arm64 bundle too, so the whole step would
+    // pass with the clause gone), names the bundle the picker takes for BS_ARCH=arm64.
+    expect(step12Sub('#### 12b.', '#### 12c.')).toContain(`an Arm VM names \`${pickAsset('arm64').name}\` instead`);
+  });
+
+  /** The `install.sh: fetching …` lines a fresh Linux VM prints, as install.sh prints them: its own `echo` statements
+   *  for them (given as source lines), run under bash with the release URL left as the placeholder `<release URL>` and
+   *  `TARNAME` as the picked asset, over install.sh's own `_inst_redact` and its own default for Claude Code's
+   *  installer URL (the box's environment names no other). */
+  const printFetching = (echoes: string[], tarname: string): string[] => {
+    const redact = ccdFunctionDefinition(installShSrc, '_inst_redact');
+    expect(redact, 'install.sh has no _inst_redact').not.toBeNull();
+    const assign = /^\s*CLAUDE_URL=.*$/m.exec(installShSrc);
+    expect(assign, 'install.sh no longer sets CLAUDE_URL').not.toBeNull();
+    const work = mkTmp('runbook-holds-fetching-');
+    writeFileSync(join(work, 'redact.sh'), `${redact!}\n`);
+    writeFileSync(join(work, 'driver.sh'), [
+      '. "$1"', "URL_SAFE='<release URL>'", 'TARNAME="$2"', assign![0].trim(), ...echoes.map((l) => l.trim()), '',
+    ].join('\n'));
+    const r = spawnSync('bash', ['--noprofile', '--norc', join(work, 'driver.sh'), join(work, 'redact.sh'), tarname],
+      { env: { HOME: work, PATH: process.env['PATH'] ?? '' }, encoding: 'utf8' });
+    expect(r.status, `the fetching lines did not print: ${r.stderr}`).toBe(0);
+    return r.stdout.split('\n').filter((l) => l !== '');
+  };
+
+  it("step 12b quotes the install.sh: fetching lines a fresh Linux VM prints, off install.sh's own echo lines and in the order it prints them", () => {
+    // Every `echo "install.sh: fetching …"` in install.sh, less Homebrew's (macOS only): the SHA256SUMS, the asset and
+    // Claude Code's installer. The private Node's download is the staged library's `curl -fsSL` and says nothing of its own.
+    const fetching = installShSrc.match(/^\s*echo "install\.sh: fetching [^\n]*$/gm) ?? [];
+    const linux = fetching.filter((l) => !l.includes("Homebrew's installer"));
+    expect(fetching.length, 'Homebrew\'s fetching line is gone or a new one was added; recount').toBe(linux.length + 1);
+    expect(privateNodeSrc).not.toContain('install.sh: fetching');
+    expect(step12Sub('#### 12b.', '#### 12c.')).toContain(
+      `all ${NUMBER_WORDS[linux.length]} \`install.sh: fetching …\` lines of a fresh VM`);
+    // The lines themselves, as install.sh prints them for the picked asset, found by what each one names.
+    const amd = pickAsset('amd64');
+    const printed = printFetching(linux, amd.name);
+    expect(printed.length, 'the echo lines printed a different number of lines').toBe(linux.length);
+    const sumsFetch = printed.find((l) => l.includes('/SHA256SUMS'));
+    const assetFetch = printed.find((l) => l.includes(amd.name));
+    const claudeFetch = printed.find((l) => l.includes("Claude Code's installer"));
+    expect([sumsFetch, assetFetch, claudeFetch].every((l) => l !== undefined), `the fetching lines are: ${printed.join(' | ')}`).toBe(true);
+    // Not the shell's blanks for an unset variable: the placeholder and the vendor's URL are what a person reads.
+    expect(sumsFetch).toContain('<release URL>/SHA256SUMS');
+    expect(claudeFetch).toContain('https://');
+    // The runbook quotes them, with the asset line, the verify line and the hand-off, in the order install.sh prints
+    // them: SHA256SUMS fetched, the asset picked, the asset fetched, verified, Claude Code's installer fetched, the hand-off.
+    const quoted = [sumsFetch!, amd.said, assetFetch!, `install.sh: verified ${amd.name} against its SHA256SUMS line`,
+      claudeFetch!, "install.sh: handing off to the staged 'ccrc install'"];
+    const raw = step12Sub('#### 12b.', '#### 12c.', false);
+    const seen = quoted.map((l) => {
+      const i = raw.indexOf(l);
+      expect(i, `step 12b does not quote: ${l}`).toBeGreaterThan(-1);
+      return i;
+    });
+    expect(seen, 'step 12b quotes the lines in another order than install.sh prints them').toEqual([...seen].sort((a, b) => a - b));
+    // And install.sh prints them in that order: the same echo lines, by their position in the source.
+    const at = (needle: string): number => {
+      const i = installShSrc.indexOf(needle);
+      expect(i, `install.sh no longer holds: ${needle}`).toBeGreaterThan(-1);
+      return i;
+    };
+    const order = [
+      at(linux.find((l) => l.includes('/SHA256SUMS'))!.trim()),
+      at('_inst_pick_asset "$STAGING/SHA256SUMS"'),
+      at(linux.find((l) => l.includes('$TARNAME'))!.trim()),
+      at('echo "install.sh: verified $TARNAME against its SHA256SUMS line"'),
+      at(linux.find((l) => l.includes("Claude Code's installer"))!.trim()),
+      at('echo "install.sh: handing off to the staged \'ccrc install\'"'),
+    ];
+    expect(order, 'install.sh prints these in another order').toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("step 12a names the assets and the SHA256SUMS lines release.yml publishes, counted off the release's own platform list", () => {
+    // The platforms release.yml builds bundles for are the ones release-artifact.sh composes into SHA256SUMS.
+    const platforms = releasePlatforms();
+    const matrix = [...releaseWorkflowSrc.matchAll(/^\s*- platform: (\S+)\s*$/gm)].map((m) => m[1]!);
+    expect([...matrix].sort(), 'release.yml builds bundles for other platforms than release-artifact.sh composes')
+      .toEqual([...platforms].sort());
+    // SHA256SUMS: the tarball, each bundle, install.sh. Assets: those, SHA256SUMS itself, and one .sigstore.json for
+    // the tarball, each bundle and install.sh.
+    const lines = platforms.length + 2;
+    const assets = lines + 1 + lines;
+    const a = step12Sub('#### 12a.', '#### 12b.');
+    expect(a).toContain(`holds ${NUMBER_WORDS[assets]} assets`);
+    expect(a).toContain(`\`SHA256SUMS\` has ${NUMBER_WORDS[lines]} lines`);
+    expect(a).toContain(`${NUMBER_WORDS[lines]} \`.sigstore.json\` provenance bundles`);
+    for (const f of [`ccrc-${TAG}.tar.gz`, ...platforms.map((p) => `ccrc-${TAG}-${p}.tar.gz`), 'SHA256SUMS', 'install.sh']) {
+      expect(a, `step 12a does not name ${f}`).toContain(f);
+    }
   });
 
   it("`ccrc version`'s tag line is quoted for both tags, off the one echo that prints it", () => {
@@ -466,9 +647,119 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
     // content against the current source, not retyped from memory.
     const template = 'echo "update: verified $UPD_TARNAME (transport checksum, provenance, then the per-file MANIFEST)"';
     expect(ccrcSrc).toContain(template);
-    // The update in the worked example crosses to v0.0.2.
-    expect(step12Section()).toContain(
-      'update: verified ccrc-v0.0.2.tar.gz (transport checksum, provenance, then the per-file MANIFEST)');
+    // The update in the worked example crosses to v0.0.2, on a box that runs the private Node (12c installed it from
+    // the release), so what it verifies is the picked platform bundle, not line 1 of SHA256SUMS: the name comes out of
+    // the real `_upd_pick_asset`, as 12b's names come out of install.sh's own picker.
+    expect(ccrcSrc, '$UPD_TARNAME in the verified line is no longer what _upd_pick_asset chose').toContain(
+      '_upd_pick_asset   # a bundle\'s line when the box runs the private Node');
+    const picked = updPickAsset('amd64');
+    expect(picked.name, 'the picker took line 1 (the platform-free tarball)').not.toBe(`ccrc-${UPD_TAG}.tar.gz`);
+    expect(step12Sub('#### 12e.', '#### 12f.')).toContain(
+      `update: verified ${picked.name} (transport checksum, provenance, then the per-file MANIFEST)`);
+  });
+
+  const UPD_TAG = 'v0.0.2';
+  const bundleLibSrc = readFileSync(join(root, 'ccd/lib/ccrc-install-bundle.sh'), 'utf8');
+  /** The update's real `_upd_pick_asset` (ccd/lib/ccrc-install-bundle.sh) and the real `_pn_platform` it asks
+   *  (ccd/lib/private-node.sh), cut out and run under bash for a private-Node box on Linux of the given machine type
+   *  (`uname` is the one stub), over a SHA256SUMS shaped like the release's for the worked example's second tag.
+   *  Returns the asset it picked (`UPD_TARNAME`) and the line it printed. */
+  const updPickAsset = (machine: string): { name: string; said: string } => {
+    const pick = ccdFunctionDefinition(bundleLibSrc, '_upd_pick_asset');
+    const plat = ccdFunctionDefinition(privateNodeSrc, '_pn_platform');
+    expect(pick, 'ccrc-install-bundle.sh has no _upd_pick_asset').not.toBeNull();
+    expect(plat, 'private-node.sh has no _pn_platform').not.toBeNull();
+    const work = mkTmp('runbook-holds-updpick-');
+    const files = [`ccrc-${UPD_TAG}.tar.gz`, ...releasePlatforms().map((p) => `ccrc-${UPD_TAG}-${p}.tar.gz`), 'install.sh'];
+    const digestOf = (i: number): string => '0123456789abcdef'[i]!.repeat(64);
+    writeFileSync(join(work, 'SHA256SUMS'), files.map((f, i) => `${digestOf(i)}  ${f}\n`).join(''));
+    writeFileSync(join(work, 'picker.sh'), `${plat!}\n${pick!}\n`);
+    writeFileSync(join(work, 'driver.sh'), [
+      '. "$1"',
+      'uname() { case "$1" in -s) echo Linux ;; -m) echo "$MACHINE" ;; esac; }',
+      'INST_PRIVATE_NODE=yes; UPD_VERSION="$3"; UPD_SUMS_FILE="$2"; UPD_TARNAME="$4"; UPD_TARSUM="$5"',
+      '_upd_pick_asset',
+      "printf 'NAME=%s\\n' \"$UPD_TARNAME\"", '',
+    ].join('\n'));
+    const r = spawnSync('bash', ['--noprofile', '--norc', join(work, 'driver.sh'), join(work, 'picker.sh'),
+      join(work, 'SHA256SUMS'), UPD_TAG, files[0]!, digestOf(0)],
+    { env: { HOME: work, PATH: process.env['PATH'] ?? '', MACHINE: machine === 'amd64' ? 'x86_64' : 'aarch64' }, encoding: 'utf8' });
+    expect(r.status, `the update's picker failed: ${r.stderr}`).toBe(0);
+    const out = r.stdout.split('\n');
+    const name = out.find((l) => l.startsWith('NAME='));
+    const said = out.find((l) => l.startsWith('update: asset: '));
+    expect(name, `the picker set no UPD_TARNAME: ${r.stdout}`).toBeDefined();
+    expect(said, `the picker printed no asset line: ${r.stdout}`).toBeDefined();
+    return { name: name!.slice('NAME='.length), said: said! };
+  };
+
+  it("step 12e quotes the update: lines a private-Node box prints, off the updater's own echo lines and in the order it prints them", () => {
+    // The asset line is a template in the picker's own file, and the picker, run, prints it for the bundle it takes.
+    expect(bundleLibSrc).toContain(
+      'echo "update: asset: $UPD_TARNAME (the $plat bundle; this box runs the private Node)"');
+    const picked = updPickAsset('amd64');
+    expect(picked.said, 'the fixture must reach the bundle arm, not the fallback').toContain('the linux-amd64 bundle');
+    // Every `echo "update: fetching …"` in ccd/ccrc: SHA256SUMS (in _upd_resolve), the asset and its provenance file (in
+    // _upd_fetch). Run over the picked name, with the release URL left as the placeholder.
+    const fetching = ccrcSrc.match(/^\s*echo "update: fetching [^\n]*$/gm) ?? [];
+    const work = mkTmp('runbook-holds-updfetch-');
+    writeFileSync(join(work, 'driver.sh'), [
+      "UPD_URL_DIR_SAFE='<release URL>'", 'UPD_TARNAME="$1"', ...fetching.map((l) => l.trim()), '',
+    ].join('\n'));
+    const r = spawnSync('bash', ['--noprofile', '--norc', join(work, 'driver.sh'), picked.name],
+      { env: { HOME: work, PATH: process.env['PATH'] ?? '' }, encoding: 'utf8' });
+    expect(r.status, `the fetching lines did not print: ${r.stderr}`).toBe(0);
+    const printed = r.stdout.split('\n').filter((l) => l !== '');
+    expect(printed.length, 'the echo lines printed a different number of lines').toBe(fetching.length);
+    const sumsFetch = printed.find((l) => l.includes('/SHA256SUMS'));
+    const assetFetch = printed.find((l) => l.endsWith(`/${picked.name} …`));
+    const provenanceFetch = printed.find((l) => l.endsWith(`/${picked.name}.sigstore.json …`));
+    expect([sumsFetch, assetFetch, provenanceFetch].every((l) => l !== undefined), `the fetching lines are: ${printed.join(' | ')}`).toBe(true);
+    expect(sumsFetch).toContain('<release URL>/SHA256SUMS');
+    const sub = step12Sub('#### 12e.', '#### 12f.');
+    expect(sub, 'step 12e states another count of fetching lines than the updater prints').toContain(
+      `${NUMBER_WORDS[fetching.length]} \`update: fetching …\` lines`);
+    // Between the provenance file's fetching line and the verified line, the updater prints one more: the installed
+    // verifier's own stdout (`_upd_fetch` leaves it inherited), `verified <subject> sha256:<digest> as <identity> (<how>)`.
+    // For a bundle the subject is the picked asset's name (`--subject "$UPD_TARNAME"`). Its templates are read from the
+    // verifier's source (the sigstore backend's and the gh backend's), so a reworded line reds here.
+    expect(ccrcSrc, 'the verifier is no longer told the bundle as its subject').toContain('${UPD_ASSET_PLATFORM:+--subject "$UPD_TARNAME"}');
+    expect(ccrcSrc, "the verifier's stdout is no longer left inherited").toContain('Its stdout (the one `verified …` line) stays inherited.');
+    const verifierSrc = readFileSync(join(root, 'deploy/verify-provenance.mjs'), 'utf8');
+    const verifierLine = (how: string): string => {
+      const m = new RegExp('process\\.stdout\\.write\\(`(verified \\$\\{expectSubject\\} sha256:\\$\\{digest\\} as \\$\\{[A-Za-z.]+\\} \\(' + how + '\\))\\\\n`\\)').exec(verifierSrc);
+      expect(m, `verify-provenance.mjs no longer prints its (${how}) verified line in this shape`).not.toBeNull();
+      return m![1]!.replace('${expectSubject}', picked.name).replace('${digest}', '<digest>').replace(/\$\{[A-Za-z.]+\}/, '<workflow identity>');
+    };
+    const verifierSigstore = verifierLine('sigstore');
+    const verifierGh = verifierLine('gh');
+    expect(sub, 'step 12e names no gh-backend variant of the verifier line').toContain(`\`(gh)\` in place of \`(sigstore)\``);
+    expect(verifierGh).toBe(verifierSigstore.replace('(sigstore)', '(gh)'));
+    // The runbook quotes them with the asset line, the verifier's line and the verified line, in the order the updater prints them.
+    const quoted = [sumsFetch!, picked.said, assetFetch!, provenanceFetch!, verifierSigstore,
+      `update: verified ${picked.name} (transport checksum, provenance, then the per-file MANIFEST)`];
+    const raw = step12Sub('#### 12e.', '#### 12f.', false);
+    const seen = quoted.map((l) => {
+      const i = raw.indexOf(l);
+      expect(i, `step 12e does not quote: ${l}`).toBeGreaterThan(-1);
+      return i;
+    });
+    expect(seen, 'step 12e quotes the lines in another order than the updater prints them').toEqual([...seen].sort((a, b) => a - b));
+    // And the updater prints them in that order: the same lines, by their position in the source.
+    const at = (needle: string): number => {
+      const i = ccrcSrc.indexOf(needle);
+      expect(i, `ccrc no longer holds: ${needle}`).toBeGreaterThan(-1);
+      return i;
+    };
+    const order = [
+      at(fetching.find((l) => l.includes('/SHA256SUMS'))!.trim()),
+      at('_upd_pick_asset   # a bundle'),
+      at(fetching.find((l) => l.includes('/$UPD_TARNAME …'))!.trim()),
+      at(fetching.find((l) => l.includes('.sigstore.json'))!.trim()),
+      at('verifier="$CCRC_HERE/../deploy/verify-provenance.mjs"'),
+      at('echo "update: verified $UPD_TARNAME (transport checksum, provenance, then the per-file MANIFEST)"'),
+    ];
+    expect(order, 'ccrc prints these in another order').toEqual([...order].sort((a, b) => a - b));
   });
 
   it('the sweep close line is quoted verbatim — it is a constant in _upd_sweep', () => {

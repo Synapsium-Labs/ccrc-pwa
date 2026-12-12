@@ -2369,8 +2369,8 @@ describe('ccrc install: ~/.local/bin/graphify converges onto the pinned venv (R3
     // is asserted below) and its closing `ccrc doctor` then FAILed
     // `graphify-path`, because this box really does answer `graphify` with an
     // engine ccrc does not pin. Same shape as the hand-written-launcher case
-    // below, which has never asserted a zero either.
-    expect(r.code, r.stderr).toBe(1);
+    // below, which has never asserted a zero either. 3 is the install's word for it (every step done, doctor failed).
+    expect(r.code, r.stderr).toBe(3);
     expect(r.stdout, 'a link at a different engine was called converged')
       .not.toMatch(/already points at the pinned venv/);
     expect(realpathSync(link(home)), 'the link ccrc refused was repointed anyway')
@@ -2397,11 +2397,11 @@ describe('ccrc install: ~/.local/bin/graphify converges onto the pinned venv (R3
       readlink: '#!/bin/sh\ncase "$1" in\n  -f) echo "readlink: illegal option -- f" >&2; exit 1 ;;\nesac\n'
         + `exec ${realPath('readlink')} "$@"\n`,
     } });
-    // Exit 1 for the reason the case above states: the closing doctor resolves
+    // Exit 3 for the reason the case above states: the closing doctor resolves
     // with the REAL `realpath` (this stub only breaks `readlink -f`), sees the
     // stale engine, and FAILs `graphify-path`. The install step's own answer —
     // left in place, said out loud, counted degraded — is what is asserted.
-    expect(r.code, r.stderr).toBe(1);
+    expect(r.code, r.stderr).toBe(3);
     expect(r.stdout, 'an unresolved comparison was reported as converged')
       .not.toMatch(/already points at the pinned venv/);
     expect(r.stderr).toMatch(/is a symlink this box cannot resolve/);
@@ -2734,7 +2734,7 @@ describe('install and update: the graph store and the sweep\'s hold (D-7360, D-7
     expect(readFileSync(join(foreign, 'keep.txt'), 'utf8')).toBe('mine\n');
     const doctorLine = r.stdout.split('\n').find((l) => /^(PASS|WARN|FAIL) graphify:/.test(l)) ?? '';
     expect(doctorLine, r.stdout).toMatch(doctorFail);
-    expect(r.code, r.stdout + r.stderr).toBe(1);
+    expect(r.code, r.stdout + r.stderr).toBe(3);
   });
 
   itInstalls(2, itLinux)('install (and so update, whose spine it is) leaves ~/.ccrc/graph-sweep-paused in place while it enables the timer', () => {

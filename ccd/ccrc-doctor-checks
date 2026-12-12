@@ -5478,7 +5478,7 @@ _check_graphify() {
         # every skill stamp. A closing doctor run right after that install
         # still reads the pinless failed pass as the last one (the next
         # timer fire, up to 15 minutes later, is what overwrites it) — FAIL
-        # here means `ccrc install` exits 1 on a box that just converged,
+        # here means `ccrc install` exits 3 on a box that just converged,
         # self-healing on its own inside 15 minutes. That specific shape —
         # failed, empty pin recorded, but the pin file now exists — is a
         # WARN naming what happened; every other failed/probed-zero pass
@@ -7346,7 +7346,7 @@ _check_models() {
 # lets doctor gate anything:
 #   (1) A plain `ccrc install`: `_inst_doctor_tail` in ccd/ccrc is its own
 #       gate (the update lock is free), so a FAIL keeps `~/ccrc.migrating`,
-#       skips `_ver_gc`, and the install exits 1.
+#       skips `_ver_gc`, and the install exits 3.
 #   (2) `ccrc update`, and `ccrc rollback`'s kept spine: the staged spine's
 #       doctor tail finds the updater's lock held and gates nothing. The
 #       verb's health gate decides the migration finish and the version GC,

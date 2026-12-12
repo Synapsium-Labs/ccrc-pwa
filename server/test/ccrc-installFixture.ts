@@ -183,7 +183,7 @@ export const versionDir = (home: string, ...rel: string[]): string =>
   join(readlinkSync(join(home, 'ccrc')), ...rel);
 
 /** ── THE DOCTOR HALF OF THE FIXTURE (Task 8) ────────────────────────────
- *  `cmd_install` now ENDS with `cmd_doctor`, and its exit code is doctor's, so
+ *  `cmd_install` now ENDS with `cmd_doctor`, and its exit code is 0 or, when doctor fails, 3, so
  *  every `expect(r.code).toBe(0)` in this file is now also an assertion about
  *  16 checks measuring this fixture. That is the intended coupling — a box
  *  whose doctor fails is not a finished install — but it means the fixture has

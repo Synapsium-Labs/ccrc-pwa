@@ -625,9 +625,9 @@ describe('ccrc rollback: by flip when the version is kept (W6 Task 4)', () => {
     const r = rollbackRun(home);
     expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(3);
     expect(r.stdout).toContain("update: gate: server answers on v1.0.0");
-    expect(r.stdout).toContain("rollback: flip: v1.0.0's spine completed (its record is written) but its trailing doctor exited 1 — the FAIL lines above are the box's health; the gate decides");
+    expect(r.stdout).toContain("rollback: flip: v1.0.0's spine completed (its record is written) but its trailing doctor failed (the install exited 1) — the FAIL lines above are the box's health; the gate decides");
     expect(r.stdout).toContain('rollback: this box runs v1.0.0 again — flipped back to $HOME/ccrc-versions/v1.0.0, no download');
-    expect(r.stdout).toContain("rollback: the kept spine completed (its record is written) but its trailing doctor exited 1 — this box IS on v1.0.0; the FAIL lines above are the box's health, not the rollback's");
+    expect(r.stdout).toContain("rollback: the kept spine completed (its record is written) but its trailing doctor failed (the install exited 1) — this box IS on v1.0.0; the FAIL lines above are the box's health, not the rollback's");
     expect(linkOf(home)).toBe(kept);
     expect(fileText(join(home, '.ccrc', 'installed'))).toBe(fileText(join(kept, '.ccrc-installed')));
     // The terminal report is written either way, as wave 4's update writes it for 3.
@@ -643,7 +643,7 @@ describe('ccrc rollback: by flip when the version is kept (W6 Task 4)', () => {
     withSweep(ok.home);
     const r0 = rollbackRun(ok.home);
     expect(r0.code, `stderr: ${r0.stderr}\nstdout: ${r0.stdout}`).toBe(0);
-    expect(r0.stdout).not.toMatch(/trailing doctor exited/);
+    expect(r0.stdout).not.toMatch(/trailing doctor (failed|exited)/);
     expect(lastReport(ok.home)).toMatchObject({ phase: 'done', detail: 'rolled back by flip to v1.0.0' });
   });
 
