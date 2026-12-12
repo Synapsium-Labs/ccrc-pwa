@@ -77,7 +77,8 @@ They decide every question the plan leaves open.
 | 9 rollout | `w9-auto-rollout`: automate the other teams after the pilot report | — | #3952 | **merged** 2026-12-08 as `25877693ad` (head `17a34661b4`; run 4498 closed done 2026-12-09); `auto-rollout-landed` stays open until a team migrates live (call 4543). History: review 4530 returned five findings; review 4544 accepted the fix with a reporting limit (call 2563). Review 4557 accepted the merge resolution at `d656242351` (call 2595). The first queue run failed `test (pwa)`; the one guarded retry (call 2599) passed PWA and failed `test (server)`. Server investigation found the identical assertion on an earlier queue run without rollout code. #3961 and #3970 landed first, taking schema slots 148 and 149. The unchanged draft still has six measured conflicts with main. Item 825 authorized one scoped repair and an independent review. The repair landed at `17a34661b4` (migration slot 168, the summary raised as O8, three test fixtures; green on CI run 48096166179). Review 5444 accepted it with D-9492 to D-9494 (call 4326). Follow-ups D-9492 to D-9494: run 5575 (`w9-rollout-followups`), merged as #4633 (row below) |
 | 9 rollout follow-ups | `w9-rollout-followups`: Put back only on an applied or failed migration (D-9492, D-9518), the O8 note (D-9493), the 0.2 edited-by-hand bound (D-9494) | D-9515 to D-9518 | #4633 | **merged** 2026-12-09 as `13e5d40fba` (head `15a10289b9`, by the merge queue after one flake ejection; run 5575 closed done): reviews 5599, 5611 and 5618; landed at the cap with five minors, four carried as follow-ups. [Task note](linear-hierarchy/w9-rollout-followups.md) |
 | 9 review minors | `w9-review-minors`: review 5618's F1, F2, F4 and F5 on #4633, words and tests only | D-9554 and D-9555 issued, unused | #4697 | **merged** 2026-12-11 as `31048cbd72` (head `a750e514c4`, by the merge queue after one flake ejection; run 5674 closed done): review 5685 not accepted (no panel), panel review 5687 accepted with advisories (call 4814) |
-| 9 PR facts | `w9-pr-facts`: ccd's per-pull-request line carries title, head branch and creation time | D-9564 and D-9565 | — | run 5718 dispatched 2026-12-11 |
+| 9 PR facts | `w9-pr-facts`: ccd's per-pull-request line carries title, head branch and creation time | D-9564 and D-9565 | #4725, #4751 | **merged** 2026-12-11 as `72e17466b5` (head `8da5e95a74`; run 5718 closed); its review minors landed as #4751, `988e085b5b` (head `e32af0f63c`; run 5740 closed done) |
+| 8 attached capture | `w8-attached-capture`: the one attached-issues capture item 498 allows | — | #4759 | draft, open at `fe50d83636`; run 5745 working, six of seven items settled, waits on item 1120 (squash the branch to one commit on `988e085b5b` with the same tree) |
 
 ## Decisions & deviations
 
@@ -260,6 +261,10 @@ They decide every question the plan leaves open.
   `title`, `headRefName` and `createdAt`, which the server's reader already takes (D-9206, D-9208), so a landing-line
   ticket gets the pull request's title and a private project's run-less landing entry can file. A correction to this
   ledger: `w8-attached-wire` has no planned run; run 3498 is its last failed run, and the ticket is open with none.
+- **2026-12-12 — the ledger PR #4722 is replaced.** Its landing entry pinned `c0fed209b5`, whose last `test (server)`
+  run on that head was red, so the landing verdict could never pass it. The operator withdrew the entry (item 1115).
+  The line refuses a second entry for the same pull request, so this ledger round carries `c0fed209b5`'s change on
+  a fresh branch from main in a new pull request. #4722 is closed without merging.
 - **2026-12-02 — keep Linear write attribution at the Kit gateway boundary (call 2780).** The shared proxy entry is
   the right seam, but the packet moved attribution outside the existing HTTP deadline. Asked for a revised packet
   that preserves that deadline and the route contract. Keep the write policy and journal unchanged; recommend verified
@@ -653,8 +658,9 @@ Reviewers of every wave get these.
 
 ## Next-wave brief
 
-Run 5718 (`w9-pr-facts`) is open and dispatched; its wave-done goes to a held-out panel review as usual. Run 5674
-(`w9-review-minors`) landed as #4697 on 2026-12-11 and closed done. Waves left: 2 to 4 (the pilot and the rollout, each
+Run 5745 (`w8-attached-capture`, #4759) is the one open run. It waits on item 1120, the operator's squash of its branch;
+then its worker resets to the new head and re-gates. Runs 5718 and 5740 (`w9-pr-facts`) landed as #4725 and #4751 on
+2026-12-11. Waves left: 2 to 4 (the pilot and the rollout, each
 with its review rounds), and both wait on the operator's go in the console.
 
 Known limits carried from review 5687: the plan `2026-12-09-linear-automation-w9-rollout-followups.md` still gives the
