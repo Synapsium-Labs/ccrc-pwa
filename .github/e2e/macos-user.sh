@@ -13,7 +13,8 @@
 #   1. makes a random password (`openssl rand -hex 16`) and prints `::add-mask::<password>` BEFORE anything uses it, so
 #      no log shows it;
 #   2. `sudo sysadminctl -addUser e2e-user -password <pw> -admin -home /Users/e2e-user`, then
-#      `sudo createhomedir -c -u e2e-user`;
+#      `sudo createhomedir -c -u e2e-user`; it checks with `id` that the user exists, and prints an `::error::` and
+#      exits 1 when sysadminctl made none;
 #   3. as the runner, `brew uninstall --ignore-dependencies --force` for each formula the bootstrap installs
 #      (git bash tmux flock jq coreutils gh), so the one command has to install them (D-9450: a hosted runner is not a
 #      clean machine); on `intel` also `node` and every installed `node@*`;
@@ -37,6 +38,7 @@ password="$(openssl rand -hex 16)"
 echo "::add-mask::$password"
 
 sudo sysadminctl -addUser "$user" -password "$password" -admin -home "/Users/$user"
+id "$user" > /dev/null 2>&1 || { echo "::error::sysadminctl did not make the user $user"; exit 1; }
 sudo createhomedir -c -u "$user"
 
 for formula in git bash tmux flock jq coreutils gh; do

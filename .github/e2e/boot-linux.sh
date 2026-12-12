@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # boot-linux.sh <distro> <env-out>
 #
-# Boots the fresh Linux machine one install-proof leg installs onto (effortless install wave 11, call 5008, D-9450,
-# D-9470). <distro> is ubuntu-24.04, debian-12 or fedora. Called by .github/workflows/install-e2e.yml's `linux` job
+# Boots the fresh Linux machine one install-proof leg installs onto (effortless install wave 11, call 5008).
+# <distro> is ubuntu-24.04, debian-12 or fedora. Called by .github/workflows/install-e2e.yml's `linux` job
 # on a hosted Ubuntu runner, never anywhere else: it builds and runs a privileged container and shapes its link with
 # `tc`, so it must never run on a person's machine or a shared host.
 #
@@ -51,7 +51,14 @@ docker build -t "$image" -f "$here/Containerfile.$distro" "$here"
 docker run -d --rm --name "$container" --hostname "$host" --privileged --cgroupns=host \
   -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock "$image" > /dev/null
 
-state="$(timeout 120 docker exec "$container" systemctl is-system-running --wait 2>&1 || true)"
+# Asked again until the deadline: right after `docker run -d` systemctl may answer `offline` at once, before systemd is up.
+deadline=$((SECONDS + 120))
+state=""
+while [ "$SECONDS" -lt "$deadline" ]; do
+  state="$(timeout 20 docker exec "$container" systemctl is-system-running 2>&1 || true)"
+  case "$state" in running | degraded) break ;; esac
+  sleep 2
+done
 case "$state" in
   running | degraded) echo "boot-linux.sh: systemd is $state" ;;
   *) fail "systemd did not come up within 120 s in the $distro container (is-system-running said: $(printf '%s' "$state" | tr '\n' ' '))" ;;
@@ -60,7 +67,8 @@ docker exec "$container" sh -c '. /etc/os-release && echo "boot-linux.sh: image 
 
 docker exec -i "$container" sh -c 'mkdir -p /home/e2e-user/.ssh && chmod 0700 /home/e2e-user/.ssh && cat > /home/e2e-user/.ssh/authorized_keys && chmod 0600 /home/e2e-user/.ssh/authorized_keys && chown -R e2e-user: /home/e2e-user/.ssh' < "$key.pub"
 
-addr="$(docker inspect -f '{{.NetworkSettings.IPAddress}}' "$container")"
+# The networks list, not `.NetworkSettings.IPAddress`: Docker has deprecated that field and newer versions leave it out.
+addr="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$container")"
 gateway="$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')"
 [ -n "$addr" ] || fail "the container has no address on the default bridge"
 [ -n "$gateway" ] || fail "the default bridge has no gateway"
@@ -75,8 +83,9 @@ gateway="$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'
   echo "  LogLevel ERROR"
 } > "$cfg"
 
+deadline=$((SECONDS + 60))
 ready=""
-for _ in $(seq 1 60); do
+while [ "$SECONDS" -lt "$deadline" ]; do
   if ssh -F "$cfg" -o BatchMode=yes -o ConnectTimeout=3 "$host" true 2> /dev/null; then ready=yes; break; fi
   sleep 1
 done
@@ -101,7 +110,8 @@ for dev in /sys/class/net/*; do
 done
 [ -n "$veth" ] || fail "no host-side link has the container's peer index $iflink"
 sudo tc qdisc replace dev "$veth" root tbf rate 50mbit burst 256kb latency 400ms
-sudo tc qdisc show dev "$veth" | grep -q tbf || fail "the 50 Mbit/s shaper did not take on $veth"
+shaper="$(sudo tc qdisc show dev "$veth")"
+case "$shaper" in *tbf*) ;; *) fail "the 50 Mbit/s shaper did not take on $veth (tc said: $(printf '%s' "$shaper" | tr '\n' ' '))" ;; esac
 echo "boot-linux.sh: link $veth shaped to 50 Mbit/s"
 
 {

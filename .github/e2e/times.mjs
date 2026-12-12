@@ -34,7 +34,11 @@ export function findTimeFiles(dir) {
     const full = path.join(dir, entry.name);
     if (entry.isFile() && NAME.test(entry.name)) found.push(full);
     else if (entry.isDirectory()) {
-      for (const inner of readdirSync(full, { withFileTypes: true })) {
+      let inners;
+      try { inners = readdirSync(full, { withFileTypes: true }); } catch (error) {
+        throw new Refusal(`times.mjs: cannot read ${full}: ${error.message}`);
+      }
+      for (const inner of inners) {
         if (inner.isFile() && NAME.test(inner.name)) found.push(path.join(full, inner.name));
       }
     }

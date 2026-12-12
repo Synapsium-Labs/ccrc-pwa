@@ -1,0 +1,4 @@
+# The image build (boot-linux.sh) reads only the Containerfile it names. The driver's node_modules sit in this directory
+# by then (the install step runs first), so send nothing else to the daemon.
+*
+!Containerfile.*

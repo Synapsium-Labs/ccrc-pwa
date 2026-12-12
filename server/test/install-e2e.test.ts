@@ -22,6 +22,10 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const E2E = path.join(REPO, '.github', 'e2e');
 const STUB_DIR = path.join(REPO, 'server', 'test', 'fixtures', 'stub-claude');
 const text = (file: string): string => readFileSync(path.join(E2E, file), 'utf8');
+/** A script's code: its comment lines removed (the headers name the same commands the pins look for). */
+const codeOf = (file: string): string => text(file).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+/** The `RUN … install …` instruction(s) of a Containerfile, continuation lines included, and nothing else. */
+const installLines = (containerfile: string): string => (containerfile.match(/^RUN (?:[^\n]*\\\n)*[^\n]*/gm) ?? []).filter((r) => /\binstall\b/.test(r)).join('\n');
 
 describe('times.mjs merge', () => {
   const good = (platform: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({ platform, seconds: 120.5, shaped: true, bytes: 1000, ...over });
@@ -61,6 +65,25 @@ describe('times.mjs merge', () => {
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('install-times-bad.json');
     expect(existsSync(out)).toBe(false);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('refuses an unreadable subdirectory in one line naming it, not a stack trace', () => {
+    const dir = mkTmp('e2e-times-');
+    const out = path.join(dir, 'merged.json');
+    put(dir, 'install-times-ok.json', good('ok'));
+    const closed = path.join(dir, 'closed');
+    mkdirSync(closed);
+    chmodSync(closed, 0o000);
+    try {
+      const run = merge(dir, out);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('closed');
+      expect(run.stderr.trim().split('\n')).toHaveLength(1);
+      expect(run.stderr).not.toMatch(/\n\s+at /);
+      expect(existsSync(out)).toBe(false);
+    } finally {
+      chmodSync(closed, 0o755);
+    }
   });
 
   it('refuses a file that is not JSON, naming it', () => {
@@ -188,6 +211,19 @@ describe('serve.mjs', () => {
     expect(post.body.toString()).not.toContain('hello');
   });
 
+  // A file that cannot be opened after the path resolved (it vanished, or is unreadable) must answer 404 and leave the
+  // server up. Root opens anything, so the unreadable-file stand-in only holds for another user.
+  it.skipIf(process.getuid?.() === 0)('answers 404, and keeps serving, for a file that cannot be opened after it resolved', async () => {
+    const { port, root } = await start();
+    const closed = path.join(root, 'closed.txt');
+    writeFileSync(closed, 'nobody reads this');
+    chmodSync(closed, 0o000);
+    const res = await request(port, 'GET', '/closed.txt');
+    expect(res.status).toBe(404);
+    expect(res.body.toString()).not.toContain('nobody');
+    expect((await request(port, 'GET', '/releases/a.txt')).status).toBe(200);
+  });
+
   it('answers HEAD with the length and no body', async () => {
     const { port } = await start();
     const res = await request(port, 'HEAD', '/b.bin');
@@ -276,7 +312,7 @@ describe('the stub installer\'s URL fallback', () => {
 
 describe('static pins over the legs\' scripts', () => {
   it('boot-linux.sh runs a privileged, host-cgroup container that is removed on exit', () => {
-    const line = /docker run\b[^\n]*(\\\n[^\n]*)*/.exec(text('boot-linux.sh'))?.[0] ?? '';
+    const line = /docker run\b(?:[^\n]*\\\n)*[^\n]*/.exec(text('boot-linux.sh'))?.[0] ?? '';
     expect(line).toMatch(/docker run\b/);
     expect(line).toContain('--rm');
     expect(line).toContain('--privileged');
@@ -312,7 +348,9 @@ describe('static pins over the legs\' scripts', () => {
 
   it.each(['ubuntu-24.04', 'debian-12', 'fedora'])('Containerfile.%s is a systemd machine with the user and the packages the legs need', (distro) => {
     const file = text(`Containerfile.${distro}`);
-    for (const pkg of ['systemd', 'sudo', 'openssh-server', 'curl']) expect(file, pkg).toMatch(new RegExp(`\\b${pkg}\\b`));
+    // The install command only: the header comment names the same packages (a dropped one must not stay green).
+    const install = installLines(file);
+    for (const pkg of ['systemd', 'sudo', 'openssh-server', 'curl']) expect(install, pkg).toMatch(new RegExp(`\\b${pkg}\\b`));
     expect(file).toMatch(/useradd\b[^\n]*\be2e-user\b/);
     expect(file).toContain('e2e-user ALL=(ALL) NOPASSWD:ALL');
     expect(file).toContain('/etc/sudoers.d/e2e-user');
@@ -324,7 +362,64 @@ describe('static pins over the legs\' scripts', () => {
   });
 
   it('the Debian-family images carry the pam and dbus packages a user manager needs; Fedora swaps curl', () => {
-    for (const distro of ['ubuntu-24.04', 'debian-12']) expect(text(`Containerfile.${distro}`), distro).toMatch(/libpam-systemd[^\n]*dbus|dbus[^\n]*libpam-systemd/);
-    expect(text('Containerfile.fedora')).toContain('dnf install -y --allowerasing');
+    for (const distro of ['ubuntu-24.04', 'debian-12']) expect(installLines(text(`Containerfile.${distro}`)), distro).toMatch(/libpam-systemd[^\n]*dbus|dbus[^\n]*libpam-systemd/);
+    expect(installLines(text('Containerfile.fedora'))).toContain('dnf install -y --allowerasing');
+  });
+
+  it('boot-linux.sh reads the container address from the networks list, not the deprecated field, and refuses an empty one', () => {
+    const script = text('boot-linux.sh');
+    expect(script).toContain('{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}');
+    expect(script).not.toMatch(/\{\{\s*\.NetworkSettings\.IPAddress\s*\}\}/);
+    expect(script).toMatch(/\[ -n "\$addr" \] \|\| fail "[^"]*address/);
+  });
+
+  it('boot-linux.sh waits for systemd under a 120 s deadline and reports the last answer on timeout', () => {
+    const code = codeOf('boot-linux.sh');
+    const at = code.indexOf('is-system-running');
+    expect(at).toBeGreaterThan(-1);
+    const loop = /deadline=\$\(\(SECONDS \+ 120\)\)\nstate=""\nwhile \[ "\$SECONDS" -lt "\$deadline" \]; do[\s\S]*?\ndone\n/.exec(code);
+    expect(loop, 'a SECONDS loop of 120 s around the systemd question').not.toBeNull();
+    expect(loop![0]).toContain('is-system-running');
+    expect(loop![0]).toMatch(/running \| degraded\) .*break/);
+    const after = code.slice(loop!.index + loop![0].length);
+    expect(after).toMatch(/fail "systemd did not come up within 120 s[^\n]*\$state/);
+  });
+
+  it('boot-linux.sh waits for ssh under a 60 s deadline, not a count of tries', () => {
+    const code = codeOf('boot-linux.sh');
+    expect(code).toMatch(/deadline=\$\(\(SECONDS \+ 60\)\)\nready=""\nwhile \[ "\$SECONDS" -lt "\$deadline" \]; do/);
+    expect(code).not.toMatch(/seq 1 60/);
+  });
+
+  it('boot-linux.sh captures the qdisc listing before testing it, so no pipe can end early under pipefail', () => {
+    const code = codeOf('boot-linux.sh');
+    expect(code).toMatch(/shaper="\$\(sudo tc qdisc show dev "\$veth"\)"/);
+    expect(code).not.toMatch(/tc qdisc show[^\n]*\|\s*grep/);
+  });
+
+  it('boot-linux.sh cites call 5008 only, not the macOS rulings', () => {
+    const header = text('boot-linux.sh').split('\n').slice(0, 9).join('\n');
+    expect(header).toContain('call 5008');
+    expect(header).not.toMatch(/D-9450|D-9470/);
+  });
+
+  it('the image build context holds the Containerfiles and nothing else (no node_modules from the driver install)', () => {
+    const lines = text('.dockerignore').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
+    expect(lines).toEqual(['*', '!Containerfile.*']);
+  });
+
+  it('macos-user.sh checks the user exists right after sysadminctl and before anything else uses it', () => {
+    const code = codeOf('macos-user.sh');
+    const add = code.indexOf('sudo sysadminctl -addUser');
+    const check = code.indexOf('id "$user" > /dev/null');
+    expect(check).toBeGreaterThan(add);
+    expect(check).toBeLessThan(code.indexOf('sudo createhomedir'));
+    expect(code).toMatch(/id "\$user" > \/dev\/null[^\n]*\|\| \{[^}]*::error::[^}]*exit 1/);
+  });
+
+  it('serve.mjs says why it binds every interface', () => {
+    const header = text('serve.mjs').split('\n').filter((l) => l.startsWith('//')).join('\n');
+    expect(header).toMatch(/0\.0\.0\.0 on purpose/);
+    expect(header).toMatch(/ephemeral/);
   });
 });

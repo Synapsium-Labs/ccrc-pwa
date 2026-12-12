@@ -2,8 +2,10 @@
 //
 // What it does: serves the files under <root> over HTTP (GET and HEAD only) so the e2e legs' one command can fetch
 // install.sh, the release's SHA256SUMS and tarballs, and the stub installer from `http://<host>:<port>/…` instead of
-// from GitHub. It binds 0.0.0.0 so a container reaches it at the bridge gateway. Port 0 asks for a free port; the
-// line `serve.mjs: listening on <port>` on stdout names the one it got.
+// from GitHub. It binds 0.0.0.0 on purpose (the coordinator's ruling, kept from design.md): a container reaches it at
+// the bridge gateway, which loopback cannot serve. The runner is ephemeral and every byte served is public (a release
+// tarball, the install script, a stub), so the open bind exposes nothing. Port 0 asks for a free port; the line
+// `serve.mjs: listening on <port>` on stdout names the one it got.
 //
 // Who calls it: `serve-release.sh serve` starts it in the background; install-e2e.yml's legs read what it logs.
 //
@@ -15,7 +17,7 @@
 // What it refuses: any path that leaves <root> (a `..` segment, an encoded one, a symlink out) answers 404 and reads
 // nothing outside the root; any method but GET and HEAD answers 405; a directory or a missing file answers 404.
 // No dependencies: node's own modules only.
-import { createReadStream, mkdirSync, realpathSync, statSync, appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, createReadStream, fstatSync, mkdirSync, openSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -69,10 +71,21 @@ export function startServer(rootArg, port, logDir) {
     if (method !== 'GET' && method !== 'HEAD') { answer(405, 'method not allowed\n', { Allow: 'GET, HEAD' }); return; }
     const file = resolveFile(shownPath);
     if (file === null) { answer(404, 'not found\n'); return; }
-    const size = statSync(file).size;
+    // Opened and measured through one descriptor, before a header goes out: a file that vanished or cannot be opened
+    // after the path resolved answers 404, and no failure here reaches the process.
+    let fd;
+    let size;
+    try {
+      fd = openSync(file, 'r');
+      size = fstatSync(fd).size;
+    } catch {
+      if (fd !== undefined) { try { closeSync(fd); } catch { /* nothing to keep */ } }
+      answer(404, 'not found\n');
+      return;
+    }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream', 'Content-Length': size });
-    if (method === 'HEAD') { res.end(); return; }
-    const stream = createReadStream(file);
+    if (method === 'HEAD') { closeSync(fd); res.end(); return; }
+    const stream = createReadStream(file, { fd });
     stream.on('data', (chunk) => { sent += chunk.length; });
     stream.on('error', () => res.destroy());
     stream.pipe(res);
