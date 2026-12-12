@@ -1,0 +1,18 @@
+# The fresh Debian 12 machine of the install proof (effortless install wave 11, call 5008): the official image plus
+# only what a server image carries and a login needs: systemd as PID 1, sudo, an ssh server and curl. No Node, git, tmux
+# or python: the one command installs what it needs. Built and run by boot-linux.sh, on a CI runner only.
+#
+# libpam-systemd and dbus are in because the container image's apt does not pull them, and without pam_systemd an ssh
+# login starts no systemd user manager; a real server's systemd install carries both.
+FROM debian:12
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y systemd systemd-sysv sudo openssh-server curl libpam-systemd dbus \
+ && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --shell /bin/bash --password '*' e2e-user \
+ && printf 'e2e-user ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/e2e-user \
+ && chmod 0440 /etc/sudoers.d/e2e-user \
+ && systemctl enable ssh
+ENV container=docker
+STOPSIGNAL SIGRTMIN+3
+CMD ["/lib/systemd/systemd"]
