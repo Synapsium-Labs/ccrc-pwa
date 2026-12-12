@@ -882,8 +882,8 @@ installed box keeps its Node), installs Claude Code with its official installer 
 Homebrew's line too). Then it hands off to the STAGED `ccrc install`: no build of Overlord on the box,
 and the runtime dependencies it still fetches are in "What the box needs first", above. An install
 that exits 3 (every step ran, doctor FAILed) does not stop the run, nor does an older release's failing
-exit when its install wrote its completed-install record in this run and did not die writing its floor;
-any other failure does, as exit 1.
+exit when its install wrote its completed-install record in this run, unless its step marker shows it
+died writing its floor; any other failure does, as exit 1.
 After it come the terminal finish (`overlord setup`) and a final `overlord doctor`, whose exit is the
 script's. The first install trusts the transport checksum only and says so; every update from then on
 verifies provenance. Everything after `--release [tag]` passes through to that verb; `--role` rides

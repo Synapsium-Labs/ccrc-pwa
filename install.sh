@@ -21,7 +21,7 @@
 #     without Homebrew, it then exits 5 before `ccrc install`. On Linux with
 #     only linger missing it goes on, prints the linger command and can exit 0.
 #     On a Mac with Homebrew no grant is asked, and a missing package is
-#     installed as the person (run as root it exits 5). On a Mac with Homebrew and
+#     installed as the person (when run as root it exits 5). On a Mac with Homebrew and
 #     no Command Line Tools it exits
 #     5 right after consent, before anything is fetched, printing
 #     `xcode-select --install`. The rest: Homebrew's environment and bash on
