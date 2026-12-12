@@ -460,7 +460,10 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
   // The work state's two doors (collaboration section 3): POST /api/sessions/:id/work-state, a box-token lane, and GET
   // /api/sessions/:id/work-state, an exempt-but-authenticated read, both in the work state routes file: one hundred and
   // twenty-seven machine lanes, one hundred and thirty in all.
-  'one hundred and twenty-nine', 'one hundred and thirty'];
+  'one hundred and twenty-nine', 'one hundred and thirty',
+  // The one attached-issues capture (linear-hierarchy wave 8): POST /api/linking/attached-capture, a coordinator's box-token lane
+  // in the linking file: one hundred and twenty-eight machine lanes, one hundred and thirty-one in all.
+  'one hundred and thirty-one'];
 // D-2168: LONGEST FIRST, not numeric order. A JS alternation is leftmost-first,
 // so with `twenty` ahead of `twenty-one` the shorter branch wins and `\b` ends
 // the match at the hyphen — `twenty-one` scanned as `twenty`, and `twenty-two`
@@ -619,9 +622,9 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
       'POST /api/programmes/:slug/modifications/merged',
       'POST /api/programmes/:slug/spec',
     ]);
-    // …and the linking standard's three (D-8147 the session's read, D-8808 the coordinator's suggestion, D-8809 the Overlord's
-    // confirm), by name; the operator's write beside it is no lane.
-    expect(LINKING_LANES, 'linking/routes.ts lost its box-token lane, or a write gained a token check').toEqual(['GET /api/linking', 'POST /api/linking/suggest', 'POST /api/linking/confirm']);
+    // …and the linking standard's four (D-8147 the session's read, D-8808 the coordinator's suggestion, D-8809 the Overlord's
+    // confirm, linear-hierarchy wave 8 the coordinator's one attached-issues capture), by name; the operator's write beside it is no lane.
+    expect(LINKING_LANES, 'linking/routes.ts lost its box-token lane, or a write gained a token check').toEqual(['GET /api/linking', 'POST /api/linking/suggest', 'POST /api/linking/confirm', 'POST /api/linking/attached-capture']);
     // …and the continuity routes' one (Overlord W1a): the hook's start report, by name.
     expect(CONTINUITY_LANES, 'continuity/routes.ts lost a box-token lane').toEqual(['POST /api/sessions/:id/start', 'POST /api/sessions/:id/start/loads', 'POST /api/sessions/:id/act-key', 'POST /api/sessions/:id/report', 'GET /api/sessions/:id/card',
       'POST /api/sessions/:id/notes', 'GET /api/sessions/:id/notes', 'POST /api/sessions/:id/handover',

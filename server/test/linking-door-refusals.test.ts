@@ -8,7 +8,7 @@
 // and a decider's answer is read as the words its declared return type names, not the ones its body returns. The guides read the same lists (`coordinator-plan-reference.test.ts` for the suggest
 // door, `overlord-skill.test.ts` for the confirm door), so a word added here reds the guide that does not name it.
 import { describe, expect, it } from 'vitest';
-import { TEAM_CONFIRM_REFUSALS, TEAM_SUGGEST_REFUSALS } from '../../shared/linking.js';
+import { ATTACHED_CAPTURE_REFUSALS, TEAM_CONFIRM_REFUSALS, TEAM_SUGGEST_REFUSALS } from '../../shared/linking.js';
 import { callsIn, sourceOfSymbol, symbolOf } from './scan/symbols.js';
 import type { CallSite } from './scan/parse.js';
 
@@ -16,15 +16,23 @@ const ROUTES = 'server/src/linking/routes.ts';
 const POLICY = 'server/src/linking/policy.ts';
 
 /** A refuser argument that is a decider's answer, read as the words that decider's declared return type names. */
-const DECIDED: Readonly<Record<string, { symbol: string; field: 'error' | 'word' }>> = {
+const DECIDED: Readonly<Record<string, { symbol: string; field: 'error' | 'word'; file?: string }>> = {
   'pair.error': { symbol: 'teamPairVerdict', field: 'error' },
   'standing.error': { symbol: 'suggesterVerdict', field: 'error' },
   'text.word': { symbol: 'suggestionReasonVerdict', field: 'word' },
+  // Linear-hierarchy wave 8: the capture door's ownership decider lives beside the capture's other decisions.
+  'owner.error': { symbol: 'captureOwnerVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
+  // Review 5751's F11: the refusals that depend on the URLs, the Linear store and the linking reading are decided there too.
+  'ready.error': { symbol: 'captureReadyVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
+  // Review 5767's A3 and A5: the once-only rule before and after the exclusive create, and the grant of the capture's calls.
+  'once.error': { symbol: 'captureOnceVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
+  'after.error': { symbol: 'captureOnceVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
+  'grant.error': { symbol: 'captureGrantVerdict', field: 'error', file: 'server/src/linking/attachedCapturePolicy.ts' },
 };
 
 /** The words a decider's declared return type names in `field` (`error: 'a' | 'b'`). */
-function declaredWords(symbol: string, field: 'error' | 'word'): string[] {
-  const m = new RegExp(`${field}: ((?:'[a-z-]+'(?: \\| )?)+)`).exec(sourceOfSymbol(POLICY, symbol));
+function declaredWords(symbol: string, field: 'error' | 'word', file: string = POLICY): string[] {
+  const m = new RegExp(`${field}: ((?:'[a-z-]+'(?: \\| )?)+)`).exec(sourceOfSymbol(file, symbol));
   expect(m, `${symbol} declares no ${field} words`).toBeTruthy();
   return [...m![1]!.matchAll(/'([a-z-]+)'/g)].map((x) => x[1]!);
 }
@@ -46,7 +54,7 @@ function wordsThrough(calls: readonly CallSite[], refuser: string): Set<string> 
     if (arg?.kind === 'string') { words.add(arg.text); continue; }
     const decided = arg === undefined ? undefined : DECIDED[arg.text];
     expect(decided, `${refuser} answers ${arg?.text ?? 'nothing'}, a word this pin cannot read`).toBeDefined();
-    for (const w of declaredWords(decided!.symbol, decided!.field)) words.add(w);
+    for (const w of declaredWords(decided!.symbol, decided!.field, decided!.file)) words.add(w);
   }
   return words;
 }
@@ -70,7 +78,19 @@ describe('the team doors answer exactly their refusal vocabulary (D-8808, D-8809
     expect(passedThrough(calls)).toEqual(['unauthenticated']);
   });
 
+  it('the capture door answers every word of ATTACHED_CAPTURE_REFUSALS and no other, through refuseCapture (linear-hierarchy wave 8)', () => {
+    const calls = doorCalls('/api/linking/attached-capture');
+    expect([...wordsThrough(calls, 'refuseCapture')].sort()).toEqual([...ATTACHED_CAPTURE_REFUSALS].sort());
+    // Review 5751's F11: the door decides none of the readiness words inline; `captureReadyVerdict` answers them. Review 5767's
+    // A3 and A5: nor the once-only rule's words, before or after the exclusive create, nor the grant's (`captureOnceVerdict`,
+    // `captureGrantVerdict`). What it still writes itself is the parse word and the wiring check's.
+    const literal = calls.filter((c) => c.name === 'refuseCapture' && c.args[1]?.kind === 'string').map((c) => c.args[1]!.text);
+    expect(literal.sort()).toEqual(['bad-request', 'unavailable']);
+    // The box token's word and the attribution check's words are the box-token lanes' own, passed through, as the suggest door's.
+    expect(passedThrough(calls)).toEqual(['attributed.error', 'unauthenticated']);
+  });
+
   it('each list names a word once', () => {
-    for (const list of [TEAM_SUGGEST_REFUSALS, TEAM_CONFIRM_REFUSALS]) expect(new Set(list).size).toBe(list.length);
+    for (const list of [TEAM_SUGGEST_REFUSALS, TEAM_CONFIRM_REFUSALS, ATTACHED_CAPTURE_REFUSALS]) expect(new Set(list).size).toBe(list.length);
   });
 });

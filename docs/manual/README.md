@@ -1633,7 +1633,7 @@ step 10 of
      named here, derived from `gate.ts`'s own EXEMPT reasons (D-1233/D-1234). -->
 
 What is gated, and what is not: **everything except** `/health` (deploy's own
-liveness gate reads the shipped sha out of it), the one hundred and thirty machine lanes the
+liveness gate reads the shipped sha out of it), the one hundred and thirty-one machine lanes the
 fleet host reaches (thirty-nine box-token-consulting coordination routes plus
 the Linear proxy's routes under `/api/linear/proxy/`, which a session's `ccrc-api linear`
 verbs call and which refuse any call without the token whatever `CCRC_AUTH` says,
@@ -4164,6 +4164,21 @@ Overlord reads visibility itself (`ccd repo-visibility`, one `gh api` call a pro
 pass) and keeps a reading for a day. A repository nothing has measured is treated as public for every act that would
 write a tracker id, so a wrong guess never leaks one. Sessions read the answer with `ccrc-api linking show` (mode, team
 key, override and the reading); the worker and coordinator skills and `ccrc-linear` state the rule by that mode.
+
+The team link will one day also weigh which Linear issues are attached to a repository's merged pull requests. That read
+waits for one live capture of Linear's answer, which the operator allowed once: a coordinator takes it with
+`overlord-api linking capture` (a body of `project` and `programme`; the caller must be the coordinator of that programme,
+and the programme must be homed in that project). The server asks every connected workspace about the project's recent merged pull
+requests (the PR sweep's own list, at most ten), keeps each answer or failure word, and replaces every workspace id, issue
+id, issue identifier and team key with a stand-in (`workspace-1`, `issue-1`, `TEAM-A-1`, `TEAM-A`) before it stores or
+answers anything. The project and the session that took it are stand-ins too (`project-1`, `session-1`), and a repository
+not measured public gets stand-ins for its URLs (an override of `public` does not count). No free text is kept: a failure
+keeps its word, the HTTP status and Linear's error codes, never Linear's message. The capture is taken once, even when
+every call failed: a second call answers `capture-taken` with when and by whom, and a coordinator of the same project also
+gets the stored capture, which is how a caller whose own call timed out reads it. Every call is granted from the Linear
+rate limits before the capture is taken: when a workspace is closed by Linear's own rate limit, or has fewer calls left
+than the capture needs, the answer is `rate-limited` with the wait, nothing is taken, and a later call can take it. It is
+kept in `~/.ccrc/linking-attached-capture.json` and changes no team link.
 
 ### Linear plans and automatic tickets
 

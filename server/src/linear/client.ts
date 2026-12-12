@@ -138,14 +138,21 @@ const isRateLimitedBody = (body: unknown): boolean =>
  * callers that ask the one rate service before each call and settle with its outcome (spec §6.7).
  */
 export type LinearCall =
-  | { ok: true; body: unknown }
-  | { ok: false; reason: 'rate-limited'; retryAfterS: number }
-  | { ok: false; reason: Exclude<LinearFailure, 'not-configured' | 'not-found' | 'rate-limited'>; /** D-9132: a non-2xx body with an `errors` array. */ answered?: unknown };
+  | { ok: true; body: unknown; /** `keepStatus` only. */ status?: number }
+  | { ok: false; reason: 'rate-limited'; retryAfterS: number; /** `keepStatus` only. */ status?: number }
+  | {
+    ok: false; reason: Exclude<LinearFailure, 'not-configured' | 'not-found' | 'rate-limited'>;
+    /** D-9132: a non-2xx body with an `errors` array. */ answered?: unknown;
+    /** `keepStatus` only. */ status?: number;
+  };
 
 /** The seams of one Linear call: the network, the deadline, and the clock a rate-limited answer's reset time is read
  *  against. Absent in production (`fetch`, eight seconds, `Date.now`). `keepErrors` (D-9132) asks for the `errors` body of a non-2xx
- *  refusal to come back as `answered`: only `runCcrcOp` asks, so no other caller's failure (several return it whole) carries a body. */
-export interface LinearNet { fetch?: FetchLike; timeoutMs?: number; now?: () => number; keepErrors?: boolean }
+ *  refusal to come back as `answered`: only `runCcrcOp` asks, so no other caller's failure (several return it whole) carries a body.
+ *  `keepStatus` (linear-hierarchy wave 8, the one attached-issues capture, #3123) asks for the HTTP status of the response beside
+ *  every answer a response produced (`status`; a thrown fetch or a deadline before any response has none): only `runCcrcOp` asks,
+ *  and only for the capture's own asks, so no other caller's answer changes. */
+export interface LinearNet { fetch?: FetchLike; timeoutMs?: number; now?: () => number; keepErrors?: boolean; keepStatus?: boolean }
 
 export async function callLinear(
   token: string,
@@ -176,7 +183,9 @@ export async function callLinear(
     // RATE-LIMITED (spec §6.7): a 429, or an `errors` entry with the `RATELIMITED` code whatever the status (Linear
     // refuses over its limit on a 200 and a 400 too). Its own arm, carrying the wait, so the caller can close the
     // slot until then; it is not a credential fault, and a title still degrades to the offline one.
-    const limited = (): LinearCall => ({ ok: false, reason: 'rate-limited', retryAfterS: waitOf(res.headers, (deps.now ?? Date.now)()) });
+    /** Every answer from here on came from this response: its status rides beside it for a caller that asked (`keepStatus`). */
+    const answer = (a: LinearCall): LinearCall => (deps.keepStatus === true ? { ...a, status: res.status } : a);
+    const limited = (): LinearCall => answer({ ok: false, reason: 'rate-limited', retryAfterS: waitOf(res.headers, (deps.now ?? Date.now)()) });
     if (res.status === 429) return limited();
 
     let body: unknown;
@@ -197,16 +206,16 @@ export async function callLinear(
       // flight, so it keeps its hold whatever its body says), only when it carries a NON-EMPTY `errors` array (an empty one says nothing)
       // and only for a caller that asked (`keepErrors`): `answered`, which `runCcrcOp` reads against the closed error table as it
       // reads a 200. It is never logged, journaled or sent on a wire.
-      if (res.status === 401) return { ok: false, reason: 'unauthorised' };
-      if (res.status === 403) return { ok: false, reason: 'forbidden' };
+      if (res.status === 401) return answer({ ok: false, reason: 'unauthorised' });
+      if (res.status === 403) return answer({ ok: false, reason: 'forbidden' });
       const refusal = res.status >= 400 && res.status < 500;
-      return deps.keepErrors === true && refusal && read && isRecord(body) && Array.isArray(body['errors']) && body['errors'].length > 0
-        ? { ok: false, reason: 'unreachable', answered: body } : { ok: false, reason: 'unreachable' };
+      return answer(deps.keepErrors === true && refusal && read && isRecord(body) && Array.isArray(body['errors']) && body['errors'].length > 0
+        ? { ok: false, reason: 'unreachable', answered: body } : { ok: false, reason: 'unreachable' });
     }
     // The deadline can fire while the body is still arriving; that is a
     // timeout, not a shape fault.
-    if (!read) return { ok: false, reason: ac.signal.aborted ? 'timeout' : 'malformed' };
-    return { ok: true, body };
+    if (!read) return answer({ ok: false, reason: ac.signal.aborted ? 'timeout' : 'malformed' });
+    return answer({ ok: true, body });
   } catch {
     // An abort is the deadline, and it is worth telling apart from a DNS
     // failure: one is worth retrying on the same input, the other means the

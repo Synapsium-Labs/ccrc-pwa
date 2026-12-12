@@ -23,12 +23,13 @@ import {
 import type { LinearAnswerRefusalWord } from './ops.js';
 import type { CcrcPass, LinearWriteAsk, LinearWritePolicy } from './policy.js';
 import { askWithDeadline } from './policyPoint.js';
-import { oneCallOutcome, type LinearRateService } from './rate.js';
+import { oneCallOutcome, type LinearRateTaker } from './rate.js';
 import { readLinearSlotKey, type LinearSlotRef } from './store.js';
 
 export interface CcrcCallDeps {
   ccrcDir: string;
-  rate: LinearRateService;
+  /** The one rate service, or the taker of a hold of it (`LinearRateService.hold`), whose calls were granted up front. */
+  rate: LinearRateTaker;
   journal: LinearJournal;
   policy: LinearWritePolicy;
   fetch?: FetchLike;
@@ -53,13 +54,20 @@ export interface CcrcOpAsk {
   /** The changed field names, from the op's closed list in the journal. */
   fields: readonly string[];
   input: CcrcOpInput;
+  /** Linear-hierarchy wave 8 (the one attached-issues capture, #3123): hand back the body Linear answered, parsed, beside the
+   *  outcome (`body`), on the answers that carried one: a success, a 200 the table refused, and a 4xx `errors` body
+   *  (`callLinear`'s `answered`) other than a 401's or a 403's, which `callLinear` answers by their status alone and never hands
+   *  back; and the HTTP status of the response (`status`, through `callLinear`'s `keepStatus`) on every answer a response produced. Only the capture asks, and it scrubs what it keeps before anything sees it; no other caller gets
+   *  either, so no body reaches a journal, a log or a wire through this path. A timeout before any response, a thrown fetch and
+   *  the share's own rate limit carry neither; a rate limit Linear answered carries its status and no body. */
+  keepBody?: true;
 }
 
 export type CcrcOpOutcome =
-  | { ok: true; value: Record<string, unknown>; created: string | null }
+  | { ok: true; value: Record<string, unknown>; created: string | null; /** `keepBody` only. */ body?: unknown; /** `keepBody` only. */ status?: number }
   /** `from`: who refused (P7). `share` is the one rate service's own limiter, answered BEFORE any call, so the write is proven
    *  unsent; `linear` is a 429 or a RATELIMITED body, which came from a call that went out. */
-  | { ok: false; word: 'rate-limited'; retryAfterS: number; from: 'share' | 'linear' }
+  | { ok: false; word: 'rate-limited'; retryAfterS: number; from: 'share' | 'linear'; /** `keepBody` only. */ status?: number }
   | {
     ok: false;
     word: 'policy-denied' | 'policy-unavailable' | 'journal-unavailable' | 'not-configured' | 'timeout' | 'unreachable'
@@ -71,6 +79,10 @@ export type CcrcOpOutcome =
      *  `success`. The word stays `unreachable` (spec §6.8's rule, unchanged for every other reader); this marks it apart from a
      *  transport failure, which never carries it. Set only on that answer, never on a timeout, a rate limit or a thrown fetch. */
     outsideTable?: true;
+    /** `keepBody` only: the body Linear answered, when one arrived (a refused 200, a 4xx `errors` body). */
+    body?: unknown;
+    /** `keepBody` only: the HTTP status of the response, when one arrived. */
+    status?: number;
   };
 
 type ObjectKind = 'initiative' | 'project' | 'milestone' | 'issue';
@@ -156,45 +168,51 @@ async function run(deps: CcrcCallDeps, ask: CcrcOpAsk): Promise<CcrcOpOutcome> {
     }
 
     sent = { ok: false, reason: 'unreachable' };
-    const r = await callLinear(k.key, row.document, row.variables(ask.input), { fetch: deps.fetch, timeoutMs: deps.timeoutMs, now: deps.now, keepErrors: true });
+    const r = await callLinear(k.key, row.document, row.variables(ask.input), {
+      fetch: deps.fetch, timeoutMs: deps.timeoutMs, now: deps.now, keepErrors: true, ...(ask.keepBody === true ? { keepStatus: true } : {}),
+    });
     sent = r;
+    /** `keepBody`'s status: the response's HTTP status, when one arrived, for the one caller that asked. */
+    const http = (): { status?: number } => (ask.keepBody === true && r.status !== undefined ? { status: r.status } : {});
+    /** `keepBody`'s answer: the body that arrived and its status, beside the outcome, for the one caller that asked. */
+    const kept = (body: unknown): { body?: unknown; status?: number } => (ask.keepBody === true ? { body, ...http() } : {});
     /** An answer outside the table's `success`: its word, journaled, and (D-9132) marked when it is the `unreachable` word of a body. */
-    const refused = (shaped: Extract<CcrcShaped, { ok: false }>): CcrcOpOutcome => {
+    const refused = (shaped: Extract<CcrcShaped, { ok: false }>, body: unknown): CcrcOpOutcome => {
       if (shaped.word === 'rate-limited') {
         // A RATELIMITED body on a 200 carries no wait: the fallback's, as `callLinear` reads a 429 with none.
         sent = { ok: false, reason: 'rate-limited', retryAfterS: LINEAR_RATE_LIMITED_FALLBACK_S };
         journalEnd('failed', 'rate-limited', null, decisionId);
-        return { ok: false, word: 'rate-limited', retryAfterS: LINEAR_RATE_LIMITED_FALLBACK_S, from: 'linear' };
+        return { ok: false, word: 'rate-limited', retryAfterS: LINEAR_RATE_LIMITED_FALLBACK_S, from: 'linear', ...http() };
       }
       const outcome = shaped.word === 'malformed' || shaped.word === 'unreachable' ? 'unknown' : 'failed';
       journalEnd(outcome, shaped.word, null, decisionId);
       // D-9132: a body was received and shaped, and its answer is outside the closed table (or not `success`): `unreachable` in word.
       const outsideTable = shaped.word === 'unreachable' ? { outsideTable: true as const } : {};
       return shaped.detail === undefined
-        ? { ok: false, word: shaped.word, maybeSent: write && outcome === 'unknown', ...outsideTable }
-        : { ok: false, word: shaped.word, maybeSent: write && outcome === 'unknown', detail: shaped.detail, ...outsideTable };
+        ? { ok: false, word: shaped.word, maybeSent: write && outcome === 'unknown', ...outsideTable, ...kept(body) }
+        : { ok: false, word: shaped.word, maybeSent: write && outcome === 'unknown', detail: shaped.detail, ...outsideTable, ...kept(body) };
     };
     if (!r.ok) {
       if (r.reason === 'rate-limited') {
         journalEnd('failed', 'rate-limited', null, decisionId);
-        return { ok: false, word: 'rate-limited', retryAfterS: r.retryAfterS, from: 'linear' };
+        return { ok: false, word: 'rate-limited', retryAfterS: r.retryAfterS, from: 'linear', ...http() };
       }
       // D-9132: a non-2xx answer that carried an `errors` body is read against the closed table as a 200 is. One the table calls a
       // success is no success on a failing status: it stays a plain `unreachable`.
       const answered = r.reason === 'unreachable' && r.answered !== undefined ? row.shape(r.answered) : null;
-      if (answered !== null && !answered.ok) return refused(answered);
+      if (answered !== null && !answered.ok) return refused(answered, r.answered);
       const c = callWord(r);
       journalEnd(c.outcome, c.word, null, decisionId);
-      return { ok: false, word: c.word, maybeSent: write && c.outcome === 'unknown' };
+      return { ok: false, word: c.word, maybeSent: write && c.outcome === 'unknown', ...http() };
     }
 
     const shaped = row.shape(r.body);
-    if (!shaped.ok) return refused(shaped);
+    if (!shaped.ok) return refused(shaped, r.body);
     // A session-grammar create is journaled by the issue's identifier; every other op by the created UUID.
     const identifier = shaped.value['identifier'];
     const result = row.journalOp === 'create' ? (typeof identifier === 'string' ? identifier : null) : shaped.created;
     journalEnd('ok', undefined, result, decisionId);
-    return { ok: true, value: shaped.value, created: shaped.created };
+    return { ok: true, value: shaped.value, created: shaped.created, ...kept(r.body) };
   } finally {
     deps.rate.settle(take.grant, sent === null ? { spent: 0, closeForS: null } : oneCallOutcome(sent));
   }

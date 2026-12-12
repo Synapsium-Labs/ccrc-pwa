@@ -9,22 +9,26 @@
 //
 // L4 DELIVERY around `teamLink.ts`'s pure counting (`tallyAttached`, and `attachedAnswer`'s rule that a count is a measurement
 // only when every slot asked answered): this file only asks and hands each slot's answer over; `readAttachedIssues` never throws.
-import { runCcrcOp, type CcrcCallDeps } from '../linear/ccrcCall.js';
+import { runCcrcOp, type CcrcCallDeps, type CcrcOpAsk } from '../linear/ccrcCall.js';
 import type { LinearRouteSlot } from '../linear/route.js';
 import { attachedAnswer, type AttachedIssue, type AttachedTally } from './teamLink.js';
+import { ATTACHED_URLS_MAX } from './attachedUrls.js';
 
-/** The most pull request URLs one read asks of each slot. */
-export const ATTACHED_URLS_MAX = 10;
+/** The most pull request URLs one read asks of each slot: declared beside the URL source that honours it (`attachedUrls.ts`). */
+export { ATTACHED_URLS_MAX };
+
+/** The one ask of a slot about one URL, as the reader sends it and the one capture sends it (`attachedCapture.ts`, linear-hierarchy
+ *  wave 8): the `team-link` pass is attribution only, on a read, so no journal row and no policy ask. */
+export const attachmentsAsk = (slot: LinearRouteSlot, url: string): CcrcOpAsk => ({
+  op: 'attachmentsForUrl', pass: 'team-link', lane: 'sync', slot: slot.ref, workspaceId: slot.workspaceId,
+  teamKey: null, target: null, fields: [], input: { url },
+});
 
 /** One slot's attached issues over every URL, or null at its first failure word (a slot that failed answers nothing). */
 async function readSlot(deps: CcrcCallDeps, slot: LinearRouteSlot, urls: readonly string[]): Promise<AttachedIssue[] | null> {
   const out: AttachedIssue[] = [];
   for (const url of urls) {
-    // The `team-link` pass is attribution only, on a read: no journal row, no policy ask.
-    const r = await runCcrcOp(deps, {
-      op: 'attachmentsForUrl', pass: 'team-link', lane: 'sync', slot: slot.ref, workspaceId: slot.workspaceId,
-      teamKey: null, target: null, fields: [], input: { url },
-    });
+    const r = await runCcrcOp(deps, attachmentsAsk(slot, url));
     if (!r.ok) return null;
     const nodes = r.value['nodes'];
     if (!Array.isArray(nodes)) return null;

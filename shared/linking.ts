@@ -141,6 +141,51 @@ export interface TeamConfirmAnswer {
   callId: number;
 }
 
+/** `POST /api/linking/attached-capture` (linear-hierarchy wave 8, the one live capture of the attached-issues read, #3123): a
+ *  coordinator of a programme homed in `project` asks the server to take the capture once. Closed: exactly these keys. The URLs
+ *  are the server's own (the pull request sweep's recent merged pull requests), never the caller's. */
+export interface AttachedCaptureBody { byId: string; byUuid: string; project: string; programme: string }
+
+/** Every refusal word `POST /api/linking/attached-capture` decides itself: the one list its handler answers from
+ *  (`refuseCapture`, `server/src/linking/routes.ts`), held both ways by `linking-door-refusals.test.ts`. The box token's
+ *  `unauthenticated` and the attribution check's words are the box-token lanes' own, passed through, and not in it.
+ *  `capture-taken` names when (`at`) and by whom (`by`, the capture's stand-in) the one capture was taken, and carries it
+ *  (`capture`) once it is stored, to a coordinator of the project it was taken for only. `rate-limited` names the wait
+ *  (`retryAfterS`) of a Linear workspace closed by Linear's own refusal or short of the calls the capture needs: the calls are
+ *  granted before the capture is taken, so nothing is taken then and a later call can take it. */
+export const ATTACHED_CAPTURE_REFUSALS = ['bad-request', 'unavailable', 'not-your-programme', 'run-unreadable', 'not-configured',
+  'no-urls', 'capture-taken', 'write-failed', 'rate-limited'] as const;
+export type AttachedCaptureRefusal = (typeof ATTACHED_CAPTURE_REFUSALS)[number];
+
+/** One attached issue as a capture keeps it, scrubbed: every value a stand-in (`issue-1`, `TEAM-A-1`, `TEAM-A`). */
+export interface AttachedCaptureNode { issueId: string; identifier: string; teamKey: string }
+
+/** One call of the capture (one slot, one URL): the parsed nodes, or the failure word `runCcrcOp` answered, never folded to
+ *  unmeasured. A success keeps `body`, the `data` member of the body Linear sent (the query's own selection, scrubbed like
+ *  everything else; any other member is dropped). A failure keeps no body and no message: `status` is the HTTP status of the
+ *  response, when one arrived, and `codes` the GraphQL error codes its body named (`extensions.code`, each in a code's grammar,
+ *  scrubbed), when it sent one; a 401 and a 403 carry no codes, since those are answered by their status alone, with no body.
+ *  `retryAfterS` and `from` ride a `rate-limited` word only, `maybeSent` and `outsideTable` the
+ *  other failure words, as `runCcrcOp` answered them. */
+export type AttachedCaptureCall =
+  | { url: string; ok: true; nodes: AttachedCaptureNode[]; body?: unknown }
+  | {
+    url: string; ok: false; word: string; retryAfterS?: number; from?: 'share' | 'linear'; maybeSent?: boolean;
+    outsideTable?: true; status?: number; codes?: string[];
+  };
+
+/** One routable Linear slot's calls, its workspace and the team keys its key reaches as stand-ins. */
+export interface AttachedCaptureSlot { workspace: string; teamKeys: string[]; calls: AttachedCaptureCall[] }
+
+/** The one capture, scrubbed: the project and its taker as stand-ins (`project-1`, `session-1`: the capture becomes a fixture of a
+ *  public repository), when it was taken, the URLs asked (as they are for a repository measured public, stand-ins otherwise),
+ *  and every slot's calls. */
+export interface AttachedCapture { project: string; at: number; by: string; urls: string[]; slots: AttachedCaptureSlot[] }
+
+/** `POST /api/linking/attached-capture`'s 200: the scrubbed capture, and whether the server stored it (a store that failed after
+ *  the capture still counts the capture as taken, and the answer is the caller's only copy). */
+export interface AttachedCaptureAnswer { ok: true; capture: AttachedCapture; stored: boolean }
+
 /** `POST /api/projects/:project/linking`: the operator's write. */
 export interface LinkingWriteBody {
   teamKey: string | null; override: LinkingOverride | null;
