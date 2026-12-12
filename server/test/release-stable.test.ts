@@ -13,7 +13,7 @@
 // network.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
@@ -598,22 +598,94 @@ describe('release-stable.yml: the install times reach the promotion', () => {
     expect(gate).toMatch(/^ {12}echo "run_id=\$\(cat "\$RUNNER_TEMP\/evidence-run"\)" >> "\$GITHUB_OUTPUT"$/m);
   });
 
-  it('promote holds exactly contents: write and actions: read', () => {
-    expect(job('promote')).toMatch(/^    permissions:\n      contents: write\n      actions: read(?!\n      [a-z-]+:)$/m);
+  const stepsOf = (j: string): string[] => j.split(/^(?= {6}- )/m).filter((s) => /^ {6}- /.test(s));
+  const JOB_IF = /^ {4}if: (always\(\) && .*)$/m;
+
+  // The release job boundary (D-6647): the write job `promote` downloads nothing from another run and holds no token
+  // for it. A read-only job, `install-times`, fetches the gate run's artifact and hands it over as one of THIS run's own.
+  it('install-times is a read-only job between full and promote: the gate run\'s times are fetched where no write token is held', () => {
+    const t = job('install-times');
+    expect(t).toMatch(/^ {4}needs: \[gate, full\]$/m);
+    expect(t.match(JOB_IF)?.[1], 'the same job if as promote').toBe(job('promote').match(JOB_IF)?.[1]);
+    expect(t).toMatch(/^ {4}runs-on: ubuntu-24\.04$/m);
+    expect(t).toMatch(/^ {4}timeout-minutes: 5$/m);
+    expect(t).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}actions: read(?!\n {6}[a-z-]+:)$/m);
+    expect(t).not.toMatch(/: write$/m);
+    expect(WF.indexOf('\n  install-times:')).toBeGreaterThan(WF.indexOf('\n  full:'));
+    expect(WF.indexOf('\n  install-times:')).toBeLessThan(WF.indexOf('\n  promote:'));
   });
 
-  it('promote downloads the gate run\'s install-times artifact, tolerating its absence, and passes the file to the script', () => {
-    const p = job('promote');
-    const steps = p.split(/^(?= {6}- )/m).filter((s) => /^ {6}- /.test(s));
-    const dl = steps.find((s) => /uses: actions\/download-artifact@v8$/m.test(s));
-    expect(dl, 'a download-artifact@v8 step').toBeDefined();
+  it('install-times downloads the gate run\'s artifact tolerating its absence, hands it over, and uploads the handover for one day', () => {
+    const steps = stepsOf(job('install-times'));
+    expect(steps).toHaveLength(3);
+    const [dl, hand, up] = steps as [string, string, string];
+    expect(dl).toMatch(/^ {6}- uses: actions\/download-artifact@v8$/m);
     expect(dl).toMatch(/^ {8}continue-on-error: true$/m);
     expect(dl).toMatch(/^ {10}name: install-times$/m);
-    expect(dl).toMatch(/^ {10}path: \$\{\{ runner\.temp \}\}\/install-times$/m);
+    expect(dl).toMatch(/^ {10}path: \$\{\{ runner\.temp \}\}\/gate-times$/m);
     expect(dl).toMatch(/^ {10}run-id: \$\{\{ needs\.gate\.outputs\.run_id \|\| github\.run_id \}\}$/m);
     expect(dl).toMatch(/^ {10}github-token: \$\{\{ github\.token \}\}$/m);
+    expect(hand).toMatch(/^ {8}run: \|$/m);
+    expect(up).toMatch(/^ {6}- uses: actions\/upload-artifact@v7$/m);
+    expect(up).toMatch(/^ {10}name: install-times-handover$/m);
+    expect(up).toMatch(/^ {10}path: \$\{\{ runner\.temp \}\}\/handover$/m);
+    expect(up).toMatch(/^ {10}if-no-files-found: error$/m);
+    expect(up).toMatch(/^ {10}retention-days: 1$/m);
+  });
+
+  // Pinned by EXECUTION: the handover step's own script is extracted and run on fixture directories.
+  it('the handover step copies a non-empty install-times.json, else writes absent.txt, and never both', () => {
+    const hand = stepsOf(job('install-times'))[1] as string;
+    const lines = hand.split('\n');
+    const at = lines.findIndex((l) => /^ {8}run: \|$/.test(l));
+    const body: string[] = [];
+    for (const l of lines.slice(at + 1)) {
+      if (l !== '' && !l.startsWith(' '.repeat(10))) break;
+      body.push(l.slice(10));
+    }
+    const script = body.join('\n').trimEnd() + '\n';
+    const runWith = (planted: string | null): { status: number | null, files: string[], json: string } => {
+      const temp = mkTmp('ccrc-relstable-handover-');
+      if (planted !== null) {
+        mkdirSync(join(temp, 'gate-times'), { recursive: true });
+        writeFileSync(join(temp, 'gate-times', 'install-times.json'), planted);
+      }
+      const f = join(temp, 'handover.sh');
+      writeFileSync(f, script);
+      const r = spawnSync('bash', ['--noprofile', '--norc', '-e', f], { env: { PATH: process.env.PATH ?? '', RUNNER_TEMP: temp }, encoding: 'utf8' });
+      const out = join(temp, 'handover');
+      const files = existsSync(out) ? readdirSync(out).sort() : [];
+      return { status: r.status, files, json: files.includes('install-times.json') ? readFileSync(join(out, 'install-times.json'), 'utf8') : '' };
+    };
+    const present = runWith('[{"platform":"x","seconds":1,"shaped":false,"bytes":2}]\n');
+    expect(present.status).toBe(0);
+    expect(present.files).toEqual(['install-times.json']);
+    expect(present.json).toBe('[{"platform":"x","seconds":1,"shaped":false,"bytes":2}]\n');
+    for (const planted of [null, '']) {
+      const absent = runWith(planted);
+      expect(absent.status, String(planted)).toBe(0);
+      expect(absent.files, String(planted)).toEqual(['absent.txt']);
+    }
+  });
+
+  it('promote holds exactly contents: write, and its needs name install-times while its job if does not', () => {
+    const p = job('promote');
+    expect(p).toMatch(/^ {4}permissions:\n {6}contents: write(?!\n {6}[a-z-]+:)$/m);
+    expect(p).toMatch(/^ {4}needs: \[gate, full, install-times\]$/m);
+    expect(p.match(JOB_IF)?.[1], 'a failed handover never blocks a promotion').not.toMatch(/install-times/);
+  });
+
+  it('promote downloads the handover artifact with a name and a path only, behind a step if, and passes the file to the script', () => {
+    const p = job('promote');
+    const steps = stepsOf(p);
+    const dl = steps.find((s) => /uses: actions\/download-artifact@v8$/m.test(s));
+    expect(dl, 'a download-artifact@v8 step').toBeDefined();
+    expect(dl).toMatch(/^ {8}if: needs\.install-times\.result == 'success'$/m);
+    expect(dl).toMatch(/^ {8}with:\n {10}name: install-times-handover\n {10}path: \$\{\{ runner\.temp \}\}\/release-in$/m);
+    expect(dl, 'no token, run id or continue-on-error').not.toMatch(/github-token|run-id|continue-on-error/);
     expect(steps.indexOf(dl as string), 'after the checkout').toBeGreaterThan(0);
-    expect(p).toMatch(/^ {8}run: bash deploy\/release-stable\.sh --install-times "\$RUNNER_TEMP\/install-times\/install-times\.json"$/m);
+    expect(p).toMatch(/^ {8}run: bash deploy\/release-stable\.sh --install-times "\$RUNNER_TEMP\/release-in\/install-times\.json"$/m);
+    expect(p, 'promote reads nothing of the gate run').not.toMatch(/gate\.outputs\.run_id|github-token/);
   });
 });
 

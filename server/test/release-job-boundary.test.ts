@@ -64,6 +64,9 @@ const NAME_BUNDLE = [
 const WRITE_NOTES = 'node deploy/release-notes.mjs --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release-notes.txt" || { echo "::warning::release.yml: could not write the release notes for $GITHUB_REF_NAME; publishing with an empty body"; : > "$RUNNER_TEMP/release-notes.txt"; }';
 const GH_PUBLISH = 'gh release create "$GITHUB_REF_NAME" release-out/* --verify-tag --prerelease --notes-file "$RUNNER_TEMP/release-notes.txt"';
 
+/** release-stable.yml's one script line, byte for byte: the file it names is the handover's. */
+const PROMOTE = 'bash deploy/release-stable.sh --install-times "$RUNNER_TEMP/release-in/install-times.json"';
+
 /** By file, then by write job. */
 const ALLOW: Readonly<Record<string, Readonly<Record<string, WriteAllowance>>>> = {
   'release-main.yml': {
@@ -99,11 +102,16 @@ const ALLOW: Readonly<Record<string, Readonly<Record<string, WriteAllowance>>>> 
   // Its job `if:` reads needs.* as a condition, never as a value.
   'release-stable.yml': {
     promote: {
-      uses: ['actions/checkout'],
-      runs: ['bash deploy/release-stable.sh'],
+      // The download is the read-only `install-times` job's handover (effortless
+      // install wave 11), THIS run's own artifact: exactly a name and a path under
+      // `release-in` (the guard's shared download rules), no token, no run id, and
+      // one step `if:` so a failed handover job leaves no failing step. The script
+      // uploads that file as a release asset and opens nothing of it.
+      uses: ['actions/checkout', 'actions/download-artifact'],
+      runs: [PROMOTE],
       needsIn: [],
-      env: { 'bash deploy/release-stable.sh': ['GH_TOKEN'] },
-      if: {},
+      env: { [PROMOTE]: ['GH_TOKEN'] },
+      if: { 'actions/download-artifact': "needs.install-times.result == 'success'" },
     },
   },
 };

@@ -22,7 +22,8 @@
 # nothing, and the next promotion fast-forwards past it.
 #
 # INSTALL TIMES (effortless install wave 11). The gate run's `install-times`
-# artifact (the install proof's measured times) is downloaded by `promote` and
+# artifact (the install proof's measured times) is read by the read-only
+# `install-times` job, handed to `promote` as an artifact of this run, and
 # uploaded to the promoted release by the script; an absent artifact is said
 # and never fails the promotion, since the install-e2e job's own result is
 # what gated.
@@ -102,8 +103,50 @@ jobs:
     with:
       mode: full
 
-  promote:
+  # The gate run's install times, fetched where no write token is held (the
+  # release job boundary, D-6647): `promote` holds the write grant and
+  # downloads nothing from another run. This job reads another run's artifact
+  # (actions: read) and hands it on as an artifact of THIS run, one day long.
+  # Its absence is written down in the handover, never a failure here; and
+  # `promote` does not wait on this job's result, so a failed handover never
+  # blocks a promotion.
+  install-times:
     needs: [gate, full]
+    if: always() && needs.gate.result == 'success' && (needs.gate.outputs.found == 'true' || (needs.full.result == 'success' && needs.full.outputs.verdict == 'green'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The run whose green full-suite the gate found, else the `full` call in
+      # this run.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: install-times
+          path: ${{ runner.temp }}/gate-times
+          run-id: ${{ needs.gate.outputs.run_id || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Hand the install times over
+        run: |
+          mkdir "$RUNNER_TEMP/handover"
+          if [ -s "$RUNNER_TEMP/gate-times/install-times.json" ]; then
+            cp "$RUNNER_TEMP/gate-times/install-times.json" "$RUNNER_TEMP/handover/install-times.json"
+          else
+            echo "no install-times artifact was found in the gate run" > "$RUNNER_TEMP/handover/absent.txt"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: install-times-handover
+          path: ${{ runner.temp }}/handover
+          if-no-files-found: error
+          retention-days: 1
+
+  promote:
+    needs: [gate, full, install-times]
     # `always()` because `full` is skipped whenever the gate found a green
     # full-suite job in a trusted run, and a skipped need would otherwise skip
     # this job too. The result
@@ -114,11 +157,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The script's own `gh` calls edit the release's flags and upload the
-    # install times to it (contents: write); the download below reads another
-    # run's artifact, which asks for actions: read. Nothing else.
+    # install times to it; nothing else. Reading another run's artifact is the
+    # read-only `install-times` job's, never this job's.
     permissions:
       contents: write
-      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -126,19 +168,18 @@ jobs:
           # tag must be present, not a shallow single-commit fetch.
           fetch-depth: 0
 
-      # The install proof's measured times, from the gate run: the run whose
-      # green full-suite the gate found, else the `full` call in this run. Its
-      # absence is said by the script and never fails the promotion — the
-      # time is a record, and the install-e2e job's own result is what gated.
+      # The handover `install-times` made: this run's own artifact, so it
+      # needs no token and no run id. When that job did not succeed the step
+      # is skipped, and the script says the file is absent and promotes
+      # anyway — the time is a record, and the install-e2e job's own result
+      # is what gated.
       - uses: actions/download-artifact@v8
-        continue-on-error: true
+        if: needs.install-times.result == 'success'
         with:
-          name: install-times
-          path: ${{ runner.temp }}/install-times
-          run-id: ${{ needs.gate.outputs.run_id || github.run_id }}
-          github-token: ${{ github.token }}
+          name: install-times-handover
+          path: ${{ runner.temp }}/release-in
 
       - name: Promote the release tagged at HEAD
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash deploy/release-stable.sh --install-times "$RUNNER_TEMP/install-times/install-times.json"
+        run: bash deploy/release-stable.sh --install-times "$RUNNER_TEMP/release-in/install-times.json"

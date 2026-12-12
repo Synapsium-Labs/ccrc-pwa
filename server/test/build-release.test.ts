@@ -1540,13 +1540,15 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
     expect(wf()).toMatch(/^concurrency:\n  group: release-stable\n  cancel-in-progress: false$/m);
   });
 
-  it('promote asks for contents: write and actions: read and nothing else — it flips flags and reads the gate run\'s install-times artifact, it signs nothing; the gate reads runs only', () => {
+  it('promote asks for contents: write and nothing else — it flips flags and uploads the install times, it signs nothing and reads no other run; the gate and install-times read runs only', () => {
     const src = wf();
     // The lookahead (as `expectAttestingWorkflow` above uses) forbids ANY
     // further permission line, not just the five named below — a
     // `deployments: write` added here would stay green against a bare
     // substring pin.
-    expect(stableJob('promote')).toMatch(/^    permissions:\n      contents: write\n      actions: read(?!\n      [a-z-]+:)$/m);
+    expect(stableJob('promote')).toMatch(/^    permissions:\n      contents: write(?!\n      [a-z-]+:)$/m);
+    // The read of another run's artifact is the read-only `install-times` job's (the release job boundary, D-6647).
+    expect(stableJob('install-times')).toMatch(/^    permissions:\n      contents: read\n      actions: read(?!\n      [a-z-]+:)$/m);
     // The one exception: `full` passes build-pwa's own `attestations: read` to the called ci.yml (a called job asking for
     // more than its caller grants fails the whole run before it starts). Read only, in `full` only.
     expect(src.replace(stableJob('full'), '')).not.toMatch(/(id-token|attestations|packages|pull-requests):/);
@@ -1558,12 +1560,12 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
     // workflow's jobs can never hold more than the calling job grants, and
     // select reads the trusted main artifacts and the same runs listing
     // (`actions: read`, ruling T4). `actions:` appears in `gate` and `full`
-    // and in `promote`, which reads the gate run's install-times artifact
+    // and in `install-times`, which reads the gate run's install-times artifact
     // (wave 11), and nowhere else in this file; `checks:` nowhere — nothing reads
     // check runs any more.
     expect(stableJob('gate')).toMatch(/^    permissions:\n      contents: read\n      actions: read(?!\n      [a-z-]+:)$/m);
     expect(stableJob('full')).toMatch(/^    permissions:\n      contents: read\n      actions: read\n      attestations: read(?!\n      [a-z-]+:)$/m);
-    expect(src.replace(stableJob('full'), '').replace(stableJob('gate'), '').replace(stableJob('promote'), ''), 'actions: outside gate, full and promote').not.toMatch(/actions:/);
+    expect(src.replace(stableJob('full'), '').replace(stableJob('gate'), '').replace(stableJob('install-times'), ''), 'actions: outside gate, full and install-times').not.toMatch(/actions:/);
     expect(src, 'nothing reads check runs any more').not.toMatch(/checks:/);
     expect(src.match(/: write$/gm), 'one write grant in the whole file — promote\'s').toHaveLength(1);
   });
@@ -1575,7 +1577,7 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
     // `fetch-depth: 0`/`timeout-minutes: 10` could sit anywhere, including a
     // comment, without a line anchor.
     expect(src).toMatch(/^          fetch-depth: 0$/m);
-    expect(src).toMatch(/^        run: bash deploy\/release-stable\.sh --install-times "\$RUNNER_TEMP\/install-times\/install-times\.json"$/m);
+    expect(src).toMatch(/^        run: bash deploy\/release-stable\.sh --install-times "\$RUNNER_TEMP\/release-in\/install-times\.json"$/m);
     expect(src).toContain('GH_TOKEN: ${{ github.token }}');
     // `full`'s one read grant for the called ci.yml is no attest step (pinned in the permissions case above).
     expect(src.match(/^      attestations: read$/gm), 'one attestations line, the called run\'s read grant').toHaveLength(1);
@@ -1590,9 +1592,9 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
   // full run this workflow starts by calling
   // ci.yml. The gate cannot live in a ruleset — checks from scheduled and
   // manually dispatched runs do not satisfy one.
-  it('has exactly three jobs, in order: gate, full, promote', () => {
+  it('has exactly four jobs, in order: gate, full, install-times, promote', () => {
     const ids = [...(wf().split(/^jobs:$/m)[1] ?? '').matchAll(/^  ([A-Za-z][\w-]*):$/gm)].map((m) => m[1]);
-    expect(ids).toEqual(['gate', 'full', 'promote']);
+    expect(ids).toEqual(['gate', 'full', 'install-times', 'promote']);
   });
 
   // The evidence is a RUN spec §8 names, judged by main-artifact.mjs (final
@@ -1722,7 +1724,7 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
 
   it('promote cannot run unless the gate found a green full-suite or the called full run said green', () => {
     const p = stableJob('promote');
-    expect(p).toMatch(/^    needs: \[gate, full\]$/m);
+    expect(p).toMatch(/^    needs: \[gate, full, install-times\]$/m);
     // `always()` because `full` is SKIPPED on the found path, and a skipped
     // need skips its dependants — then the result checks are what gate it.
     // `verdict == 'green'`, not just `result == 'success'`: a called run in
