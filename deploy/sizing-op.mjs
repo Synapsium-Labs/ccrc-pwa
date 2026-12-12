@@ -6,14 +6,15 @@
 //   sizing-op.mjs write <path>      `sizedEnvText(...)` to `<path>.tmp.<pid>.<hex>` beside the target (exclusive create,
 //                                   mode 0644, fsync), then a rename; the temp file is removed on any failure. Then
 //                                   one `KEY: from <old> to <new>` line per key that moved (`sizedEnvMoves`) on stdout.
-//                                   A target that is not a regular file (a FIFO, a link) is read as no before: no
-//                                   lines, and the rename replaces it.
+//                                   A target that does not resolve to a regular file (a FIFO, a link to one, a
+//                                   dangling link) is read as no before: no lines, and the rename replaces it. A link
+//                                   to a regular file is read through (review 5666, M2), and the rename replaces the link.
 //
 // Exit codes follow ccd/ccrc's table: 0 ok, 2 a usage error, 3 the machine could not be measured (a one-line
 // reason on stderr, and `write` writes nothing). The decision is `shared/sizing.mjs`'s; this file only measures
 // (memory, cores, `SwapTotal` of /proc/meminfo, 0 swap on macOS) and writes.
 import { randomBytes } from 'node:crypto';
-import { closeSync, fchmodSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fchmodSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { availableParallelism, cpus, totalmem } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -43,6 +44,11 @@ function measure() {
   return { memTotalBytes: totalmem(), cores: coresOf(cpus(), availableParallelism), swapTotalBytes: readSwapBytes(os), os };
 }
 
+/** Whether `p` itself is a symbolic link (false when it cannot be read at all). */
+function isLink(p) {
+  try { return lstatSync(p).isSymbolicLink(); } catch { return false; }
+}
+
 function fail(code, line) {
   process.stderr.write(`${line}\n`);
   return code;
@@ -61,11 +67,12 @@ function main(argv) {
     const s = deriveSizing(measure());
     if (s.kind !== 'measured') return fail(3, 'sizing-op: the machine could not be measured (memory, cores or swap unreadable)');
     // An exclusive create of an unpredictable name beside the target, flushed to disk, then the rename.
-    // What was there before, for the moved-key lines; absent reads as no file. Only a regular file is read: a FIFO would
-    // block the read and a link to a device never end it, so anything else, like any other failure, skips the lines and
-    // is left to the rename, as before the lines existed.
+    // What was there before, for the moved-key lines; absent reads as no file. Only what resolves to a regular file is
+    // read (`statSync` follows a link): a FIFO would block the read and a device never end it, so anything else, like any
+    // other failure, skips the lines and is left to the rename, as before the lines existed. `lstatSync` beside it keeps a
+    // dangling link from reading as absence (which would print a `from none` line for every key).
     let before;
-    try { before = lstatSync(target).isFile() ? readFileSync(target, 'utf8') : undefined; } catch (e) { before = e?.code === 'ENOENT' ? null : undefined; }
+    try { before = statSync(target).isFile() ? readFileSync(target, 'utf8') : undefined; } catch (e) { before = e?.code === 'ENOENT' && !isLink(target) ? null : undefined; }
     const tmp = join(dirname(target), `${basename(target)}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`);
     let fd = -1;
     try {

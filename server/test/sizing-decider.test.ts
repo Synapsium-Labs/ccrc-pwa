@@ -474,6 +474,60 @@ describe('deploy/sizing-op.mjs', () => {
     expect(readdirSync(dir)).toEqual(['sized.env']);
   });
 
+  // Review 5666, M2: the old file is read when it RESOLVES to a regular file, so a symlinked sized.env still prints its
+  // moved-key lines; the rename replaces the link itself and leaves the file it named alone.
+  it('write onto a symlink to a regular file prints the moved-key lines, and the rename replaces the link', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const real = path.join(dir, 'kept.env');
+    const target = path.join(dir, 'sized.env');
+    writeFileSync(real, 'CCRC_SWEEP_BATCH=99\n');
+    symlinkSync(real, target);
+    const j = JSON.parse(run('derive', '--json').stdout) as Sizing;
+    if (j.kind !== 'measured') throw new Error('unmeasured');
+    const r = run('write', target);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`CCRC_SWEEP_BATCH: from 99 to ${j.values.CCRC_SWEEP_BATCH.value}\n`);
+    expect(lstatSync(target).isFile()).toBe(true);
+    expect(readFileSync(real, 'utf8')).toBe('CCRC_SWEEP_BATCH=99\n');
+  });
+
+  // A link to a FIFO resolves to a FIFO: no read, so no block, as for the FIFO itself (the case above).
+  it('write onto a symlink to a FIFO finishes and prints no moved-key line', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const fifo = path.join(dir, 'pipe');
+    const target = path.join(dir, 'sized.env');
+    execFileSync('mkfifo', [fifo]);
+    symlinkSync(fifo, target);
+    const r = spawnSync(process.execPath, [OP, 'write', target], { encoding: 'utf8', timeout: 10_000 });
+    expect(r.error, 'the op must not block on the FIFO behind the link').toBeUndefined();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(lstatSync(target).isFile()).toBe(true);
+  });
+
+  // A dangling link is not absence either: no `from none` line for every key, and the rename replaces the link.
+  it('write onto a dangling symlink prints no moved-key line and replaces the link', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const target = path.join(dir, 'sized.env');
+    symlinkSync(path.join(dir, 'gone.env'), target);
+    const r = run('write', target);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(lstatSync(target).isFile()).toBe(true);
+  });
+
+  // Review 5660, R5: an old sized.env that exists but cannot be read is not absence: no moved-key lines (an absent file
+  // would print a `from none` line for every key), and the rename replaces it. Root reads it whatever its mode.
+  it.skipIf(process.getuid?.() === 0)('write onto an old sized.env that cannot be read prints no moved-key line and replaces it', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const target = path.join(dir, 'sized.env');
+    writeFileSync(target, 'CCRC_SWEEP_BATCH=99\n', { mode: 0o000 });
+    const r = run('write', target);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(readFileSync(target, 'utf8')).toBe(run('derive').stdout);
+  });
+
   // The core count is the machine's logical CPUs, as memory is the machine's memory: `availableParallelism()` honours the
   // CPU quota of the caller's cgroup (14 of 16 inside a session slice), so the derived counts would depend on the route.
   it('counts the machine\'s logical CPUs, not the caller\'s cgroup quota', () => {

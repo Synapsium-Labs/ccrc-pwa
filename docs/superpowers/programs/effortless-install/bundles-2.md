@@ -258,7 +258,8 @@ to create by hand."
   bundle is never run with a helper. No box-side code changes modes, and `tar` keeps the bit for a non-root user, so this
   is a thin proof, not a failure today.
 - Review 5596's G (follow-up `bundles-3`): a rollback to a build before this wave leaves `~/.ccrc/graphify-venv.env` where a
-  start left it (a unit that never started, or a start the rollback overtook). That build does not know the file, so nothing
+  start left it (an install interrupted between the write and the start, or a start the rollback overtook; a start that
+  `systemd-run` reports failed removes it, review 5659's F8). That build does not know the file, so nothing
   removes it: it stays 0600, holding the proxy, pip and CA values of that start, until a build with this wave's code starts
   the engine again and removes it first.
 - Review 5580's F6': the three job cases in `ccrc-install-graphify.test.ts` (the built venv, the wrong version, the failed

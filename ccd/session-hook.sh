@@ -6041,17 +6041,20 @@ fi
 # before the program, a redirection glued to the program name (`<prog>>/dev/null setup`), a sourced sizing script that takes its
 # verb from positional parameters (`set -- apply; source <script>`), a wrapper duration that is not read as a number (`timeout inf …`,
 # `timeout 1e3 …`, `timeout $T …`; `5`, `1.5`, `5s`, `1m` and `1d` are read and refused), a glob in the program name (`ccr? setup`,
-# `/usr/bin/ccr[c] setup`) and, since a final review, bash 5.3's `source -p PATH -- <the sizing script> apply` (a `-p` option
+# `/usr/bin/ccr[c] setup`) and, since guards-fix-2's whole-branch review, bash 5.3's `source -p PATH -- <the sizing script> apply` (a `-p` option
 # with an operand before `--`), which the rows do not read. THE WRAPPER TRADE (guards-fix-1), named beside `ssh -t` and `runuser`: a wrapper
 # followed by a redirection word (`sudo >/dev/null <prog> setup`, `nice >/dev/null …`, `timeout 5 >/dev/null …`) was refused on every
-# session by the merge base's match-anywhere setup row and is now allowed (for the sizing verb only the classifier's match-anywhere
-# row refused it there). For the setup verb the other listed classes split: a redirection before an
-# assignment, a here-string, `>|`, `{fd}>`, `timeout inf|1e3|$T` and five groups were refused on every session by that row and
-# are open now, while the glued redirection, the sourced script with positional parameters and the program-name globs were open
-# there too; for the sizing verb the merge base's hook had no row at all, and its classifier's match-anywhere row refused the same forms it
-# refused for setup (so the sizing trade is classifier-only). THE LEAD'S OWN BOUNDS (review 5574, F1): the lead
+# session by the match-anywhere setup row of the merge base, `4a35fe6f48`, and is now allowed (for the sizing verb only the
+# classifier's match-anywhere row refused it there). For the setup verb the other listed classes split: a redirection before an
+# assignment, a here-string, `>|`, `{fd}>`, `timeout inf|1e3|$T` and five nested `{` groups were refused on every session by that
+# row and are open now (five nested `(` groups are refused at both commits: a `(` cuts the piece), while the glued redirection and
+# the program-name globs were open there too. For the sizing verb the merge base's hook had no row at all, and its classifier's
+# match-anywhere row refused the same forms it refused for setup and also bash 5.3's `source -p PATH -- <the sizing script> apply`
+# and its dot twin, which are open now; the sourced sizing script with its verb in positional parameters was open there too (so
+# the sizing trade is classifier-only; measured in bundles-3, 2026-12-10). THE LEAD'S OWN BOUNDS (review 5574, F1): the lead
 # takes at most two keywords and four groups, `time` without a flag and `coproc` only before a simple command; three keywords,
-# `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested groups stay open. Closed in the same review, so no
+# `time -p` before a group or `!`, `coproc [NAME]` before a group and five nested `{` groups stay open (five nested `(` groups
+# are refused). Closed in the same review, so no
 # longer residuals: `source` and `.` of the sizing script (review 5574, and since guards-fix-2 also with `--`; a prefix of `SIZERUN`'s row only, not of the shared `RWRAP`, so sourcing
 # the setup script and prose such as `(both copies). <prog> <verb>` stay allowed), a brace group after a keyword, `time { … }` and
 # `function NAME { … }`. Instances: (I1b) a quoted assignment value that holds whitespace before the program

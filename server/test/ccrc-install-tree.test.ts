@@ -510,8 +510,9 @@ describe('ccrc install: the fixture tree', () => {
     // A case's own minimum only raises its bound (review 5250 F3): the landing pair's is at least 1.7 times their hosted
     // estimate, 1.6 times their slowest fleet-box median of 21.3 s.
     expect(LANDING_TWO_INSTALL_MS, 'the landing pair\'s bound fell under 1.7 times their hosted estimate').toBeGreaterThanOrEqual(Math.ceil(1.7 * 1.6 * 21_300));
-    // The personal-tmux.conf case's (bundles-3, T1): at least twice the 20,192 ms a loaded queue shard killed it at.
-    expect(PERSONAL_TMUX_CONF_MS, 'the personal-tmux.conf case\'s bound fell under twice its measured floor').toBeGreaterThanOrEqual(2 * 20_192);
+    // The personal-tmux.conf case's (bundles-3, T1): at least twice the 20,192 ms a loaded queue shard killed it at (the
+    // case's whole run time there, not a lower bound: review 5659, F10).
+    expect(PERSONAL_TMUX_CONF_MS, 'the personal-tmux.conf case\'s bound fell under twice its measured run time').toBeGreaterThanOrEqual(2 * 20_192);
     expect(wrapper, 'the count assertion is gone').toMatch(/expect\(installerRuns - before, [^\n]*\)\.toBe\(runs\);/);
     expect(fixture, 'runInstall no longer counts the install verb').toMatch(/if \(args\[0\] === 'install'\) installerRuns\+\+;/);
     expect(fixture, 'the bound is no longer held at the suite default').toMatch(/Math\.max\(platformDeadline\([^\n]*SUITE_CASE_MS\)/);

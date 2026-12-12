@@ -1215,8 +1215,10 @@ describe('install.sh bootstrap: the asset, the private Node, the install and the
     // doctor with the doctor's raw 1. The bootstrap tells that from a dead install the way `cmd_update` does (D-3114): the
     // completed-install record written BY THIS RUN (a new file identity: every tree writes it by temp file and `mv`) is the
     // evidence, and a step marker naming `_inst_installed` (the floor write died after the record) overrides it.
+    // Review 5760 N1: the go-on line says only what the arm proves (the record, so the spine completed), never the tree's
+    // age or a doctor verdict: a tree of this wave whose closing doctor dies by its own exit or a signal reaches it too.
     describe('an exit other than 0 and 3: the completed-install record this run wrote tells a finished install from a dead one', () => {
-      const WENT_ON = /^install\.sh: ccrc install exited \d+ but wrote its completed-install record in this run, so every step completed and its closing doctor failed/m;
+      const WENT_ON = /^install\.sh: ccrc install exited \d+ but wrote its completed-install record in this run, so its spine completed — going on to the setup and the final doctor$/m;
       const stopped = (rc: number): string => `install.sh: ccrc install exited ${rc} — stopping before the setup and the final doctor`;
 
       for (const [irc, drc] of [[1, 0], [1, 4], [5, 4]] as const) {

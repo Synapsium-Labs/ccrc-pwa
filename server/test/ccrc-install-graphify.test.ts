@@ -743,7 +743,9 @@ describe('the engine library, sourced (bundles-3)', () => {
     return { code: r.status ?? -1, out: r.stdout ?? Buffer.alloc(0), err: (r.stderr ?? Buffer.alloc(0)).toString('latin1') };
   };
 
-  it('_ge_job_env returns non-zero when a write fails', () => {
+  // Linux only (review 5659, F6): macOS has no /dev/full, so there the redirection fails before the function runs and the
+  // case would pass without `|| return 1`.
+  itLinux('_ge_job_env returns non-zero when a write fails', () => {
     const b = box('ccrc-gfx-lib-full-');
     const r = sh(b, '_ge_job_env > /dev/full; exit $?', { https_proxy: 'http://p.example.invalid:3128/' });
     expect(r.code, r.err).not.toBe(0);

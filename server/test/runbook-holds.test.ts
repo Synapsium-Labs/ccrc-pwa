@@ -807,4 +807,31 @@ describe('step 12 (the release round-trip) quotes what the release verbs actuall
     expect(ccrcSrc).toContain(`echo "${line}"`);
     expect(step12Section()).toContain(line);
   });
+
+  // Review 5760 N2: release mode always asks `_bs_consent`'s one question before anything else, unless `--yes` is given.
+  // The question, off `_bs_consent`'s own printf, so a reworded prompt reds here and not on a VM.
+  const consentQuestion = (): string => {
+    const m = /printf 'install\.sh: ([^']*\?[^']*) ' > \/dev\/tty/.exec(installShSrc);
+    expect(m, "_bs_consent's printf not found in install.sh").not.toBeNull();
+    return `install.sh: ${m![1]!}`;
+  };
+
+  it("step 12c names the bootstrap's consent question among the terminal's prompts, off _bs_consent's own printf", () => {
+    expect(consentQuestion()).toBe('install.sh: proceed with this plan? [y/N]');
+    expect(step12Sub('#### 12c.', '#### 12d.')).toContain(`\`${consentQuestion()}\``);
+  });
+
+  it("step 12f's reinstall passes --yes, so its NO prompts claim holds: the consent question is the one --yes skips", () => {
+    const s = step12Section();
+    const a = s.indexOf('#### 12f.');
+    expect(a, '#### 12f. not found in step 12').toBeGreaterThan(-1);
+    const sub = s.slice(a);
+    const reinstall = sub.split('\n').filter((l) => l.startsWith('bash install.sh --release'));
+    expect(reinstall).toEqual(['bash install.sh --release v0.0.2 --role fleet --yes']);
+    // `--yes` is what makes the claim true: it answers the consent question (install.sh's own --yes line).
+    expect(installShSrc).toContain('echo "install.sh: --yes: proceeding with this plan"');
+    const folded = sub.replace(/\s+/g, ' ');
+    expect(folded).toContain('It converges with NO prompts');
+    expect(folded).toContain(`\`--yes\` answers the consent question (\`${consentQuestion()}\`)`);
+  });
 });
