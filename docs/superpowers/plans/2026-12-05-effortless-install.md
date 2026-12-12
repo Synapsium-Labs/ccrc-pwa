@@ -110,9 +110,10 @@ These are the inputs most likely to bite a person, and no single wave's happy pa
 named wave.
 
 1. **Re-running the one command after an interruption** (Ctrl-C during the package install, or after the no-`sudo` stop).
-   It finishes the install. It does not download again an asset that finished, downloads the one the interrupt cut off
-   once more, adds no second profile line, and never uses a `.partial` download. Wave 8, test
-   `rerun after interrupt converges`.
+   It finishes the install. It reuses the private Node and Claude Code once they are in place, downloads `SHA256SUMS`
+   and the bundle again on each run that reaches them (staging is per run, D-9568), adds no second profile line, and
+   never uses a `.partial` download. Wave 8, test `rerun after interrupt converges`. (Amended by the coordinator on
+   2026-12-12, after wave 8's reviews found this item still said a finished asset is not downloaded again.)
 2. **An installed fleet box updating onto these releases.** Its updater reads line 1 and takes the platform-free tarball. It
    keeps its Node and gains no `sized.env`, so its effective settings are byte-identical before and after. Waves 3, 4, 5 and
    6.
