@@ -1,7 +1,8 @@
 # Effortless install, a follow-up under wave 12: the session slice's step down on update (`sizing-4`)
 
 Bound by the [index's global constraints](2026-12-05-effortless-install.md#global-constraints). Carries review 5651 of
-wave 12 (#4668, merged; calls 4735, 4736, 4743 and 4745), and fix round 1 on review 5660.
+wave 12 (#4668, merged; calls 4735, 4736, 4743 and 4745), and fix round 1 on review 5660 (call 4763; C1 ruled in scope by
+call 4764). Review 5666's minors were carried by call 4784 to follow-up `bootstrap-4`.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -44,7 +45,8 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
    inactive, which counts as 0); unmeasured (the call fails, no state line, an empty cgroup path, a missing or unreadable
    `memory.stat`, a missing or non-numeric field, or no systemd). The use is anon plus shmem from the slice's `memory.stat`,
    at the cgroup `systemctl --user show -p ControlGroup` names; never `MemoryCurrent`, which counts page cache (call 4745,
-   superseding 4743's reader).
+   superseding 4743's reader). That `show` is bounded at 10 s (`_plat_timeout 10`), so a user manager that does not
+   answer reads as unmeasured; fix round 1's F2 case pins the bound, on both sides since follow-up `bootstrap-4`.
 3. The margin is the larger of 1G and a tenth of the new cap. When the use plus the margin is above the new cap, or the
    use is unmeasured, the installed value is kept, and a WARN on stderr names the key, the from, the to, why, that a later
    update moves it, and the way out: pin `CCRC_SESSION_SLICE_MEMORY_MAX` in `ccrc.env` to move it now. Otherwise the value
@@ -52,7 +54,10 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
    unmeasured shape keeps, the installed value's included (fix round 1, C1): an installed drop-in that exists but cannot
    be read, or whose `MemoryMax=` `_slice_installed` refuses (`infinity`, a lower-case unit, two lines), is left as it
    stands under a sized value, its swap line too, with a WARN that ends with the same way out, and `sizing apply` says it
-   was not re-rendered. A box with no drop-in, or no `sized.env`, takes no new path.
+   was not re-rendered. A box with no drop-in, or no `sized.env`, takes no new path. When the sized value is one the slice
+   does not take (`88gb`) and the drop-in is refused too, the drop-in still stands, and the one WARN says there is no usable
+   sized value and the drop-in is left as it stands, never that the slice keeps the default (review 5666's F2, the
+   coordinator's ruling in follow-up `bootstrap-4`).
 4. `_inst_sizing` prints one line per sized key the rewrite changed, `KEY: from <old> to <new>`, `none` for an absent
    key, and nothing when nothing moved.
 
@@ -79,7 +84,9 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
 ## Notes
 
 - The guard's one systemd call, `systemctl --user show` of the session slice bounded at 10 s, is how rule 2 reads the
-  use; `ccd/ccrc` made no call about the slice before. It is not a deviation (fix round 1 ruling on review 5660, S6).
+  use; `ccd/ccrc` made no call about the slice before. It is not a deviation: rule 2 names the call since call 4745, and
+  its bound is now named there too. Review 5660 carried S6 (call 4763) rather than ruling it; follow-up `bootstrap-4`
+  measured it against rule 2 and found no departure, so it takes no D-number.
 
 ## Not in this plan
 
