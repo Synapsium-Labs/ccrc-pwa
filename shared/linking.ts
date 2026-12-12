@@ -164,7 +164,9 @@ export interface AttachedCaptureNode { issueId: string; identifier: string; team
  *  unmeasured. A success keeps `body`, the `data` member of the body Linear sent (the query's own selection, scrubbed like
  *  everything else; any other member is dropped). A failure keeps no body and no message: `status` is the HTTP status of the
  *  response, when one arrived, and `codes` the GraphQL error codes its body named (`extensions.code`, each in a code's grammar,
- *  scrubbed), when it sent one; a 401 and a 403 carry no codes, since those are answered by their status alone, with no body.
+ *  scrubbed), when it sent one: a 200 the table refused, or a 4xx other than a 401, a 403 or a 429. A rate limit (a 429, or a
+ *  `RATELIMITED` code on any status), a 5xx, a 401 and a 403 carry no codes, since `callLinear` answers those by their status
+ *  alone and hands back no body (review 5770's F2).
  *  `retryAfterS` and `from` ride a `rate-limited` word only, `maybeSent` and `outsideTable` the
  *  other failure words, as `runCcrcOp` answered them. */
 export type AttachedCaptureCall =
