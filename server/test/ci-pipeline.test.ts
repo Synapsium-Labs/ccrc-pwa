@@ -2868,4 +2868,21 @@ describe('install-e2e.yml: a called or dispatched workflow, read-only, with only
     expect(needs(e2eJob('times'))).toEqual(['linux', 'macos']);
     expect(jobKey(e2eJob('times'), 'if')).toBe('${{ !cancelled() }}');
   });
+
+  // Task 3b fix round 1 (G1): a red leg's times are still a measurement. A step with no status function gets an implicit
+  // `success() &&`, so the per-leg times upload must name `!cancelled()` itself, and a leg that died before measuring has
+  // no file (`warn`, not `error`).
+  it('each leg uploads its install-times file on a red run too (!cancelled()), warning rather than failing when there is none', () => {
+    const upload = (id: string) => {
+      const found = steps(e2eJob(id)).filter((st) => /^ {10}name: install-times-\$\{\{ matrix\.(distro|platform) \}\}$/m.test(st));
+      expect(found, `${id} should have exactly one install-times upload step`).toHaveLength(1);
+      return found[0]!;
+    };
+    expect(stepIf(upload('linux'))).toBe("${{ !cancelled() && matrix.case == 'one-command' }}");
+    expect(stepIf(upload('macos'))).toBe('${{ !cancelled() }}');
+    for (const id of ['linux', 'macos']) {
+      expect(upload(id), `${id}'s times upload`).toMatch(/^ {10}if-no-files-found: warn$/m);
+      expect(upload(id), `${id}'s times upload`).toContain('actions/upload-artifact@');
+    }
+  });
 });

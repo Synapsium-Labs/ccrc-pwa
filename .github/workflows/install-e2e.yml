@@ -116,12 +116,15 @@ jobs:
           path: ${{ runner.temp }}/e2e-logs
           if-no-files-found: warn
           retention-days: 14
+      # A red leg's times are still a measurement (drive.mjs writes the file before it judges anything after the
+      # install), and a step with no status function gets an implicit `success()`, so this one says `!cancelled()`.
+      # A leg that died before the finish asked anything has no file: a warning, not a second failure.
       - uses: actions/upload-artifact@v7
-        if: matrix.case == 'one-command'
+        if: ${{ !cancelled() && matrix.case == 'one-command' }}
         with:
           name: install-times-${{ matrix.distro }}
           path: ${{ runner.temp }}/install-times/install-times-${{ matrix.distro }}.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 90
 
   # The one command in a fresh admin user's login shell (macos-user.sh), after the formulae the bootstrap installs are
@@ -181,11 +184,13 @@ jobs:
           path: ${{ runner.temp }}/e2e-logs
           if-no-files-found: warn
           retention-days: 14
+      # As the Linux leg's: uploaded on a red run too, and a missing file is a warning.
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: install-times-${{ matrix.platform }}
           path: ${{ runner.temp }}/install-times/install-times-${{ matrix.platform }}.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 90
 
   # One artifact for the release: every one-command leg's times, merged (times.mjs). It runs whatever the legs did,

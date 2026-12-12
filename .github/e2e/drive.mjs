@@ -117,9 +117,26 @@ function interactive(ctx, cmd, label) {
     let tail = '';
     let chain = Promise.resolve();
     const proc = pty.spawn(command, argv, { name: 'xterm-256color', cols: 200, rows: 50, cwd: process.cwd(), env: process.env });
+    const settle = (exitCode) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ exitCode, timedOut, failure, captures: responder.captures(), tail: lib.redact(tail, ctx.password) });
+    };
+    // The first kill is a hangup. A child that ignores it (sudo relays the signal and waits for its script) is killed
+    // hard 10 s later, and if even that leaves no exit event the run is settled anyway, so the FAIL line and the times
+    // file are not lost to the job's own timeout.
+    const kill = () => {
+      proc.kill();
+      setTimeout(() => {
+        if (done) return;
+        try { process.kill(proc.pid, 'SIGKILL'); } catch { /* already gone */ }
+        setTimeout(() => settle(-1), 5 * 1000);
+      }, 10 * 1000);
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      proc.kill();
+      kill();
     }, INTERACTIVE_DEADLINE_MS);
     // A short pause before each answer: a program that changes the terminal's mode after printing its prompt can
     // discard what was typed ahead of it.
@@ -139,22 +156,18 @@ function interactive(ctx, cmd, label) {
       type(result.answers);
       if (result.failures.length > 0 && failure === null) {
         failure = result.failures[0];
-        chain = chain.then(() => sleep(1000)).then(() => { if (!done) proc.kill(); });
+        chain = chain.then(() => sleep(1000)).then(() => { if (!done) kill(); });
       }
     });
-    proc.onExit(({ exitCode }) => {
-      done = true;
-      clearTimeout(timer);
-      resolve({ exitCode, timedOut, failure, captures: responder.captures(), tail: lib.redact(tail, ctx.password) });
-    });
+    proc.onExit(({ exitCode }) => settle(exitCode));
   });
 }
 
 /** What ended an interactive run badly, as a sentence; null when it ended well. */
-function badEnd(run, what) {
+function badEnd(run, what, exitFailure = `${what} exited ${run.exitCode}`) {
   if (run.failure) return run.failure;
   if (run.timedOut) return `${what} did not finish within 25 minutes`;
-  if (run.exitCode !== 0) return `${what} exited ${run.exitCode}`;
+  if (run.exitCode !== 0) return exitFailure;
   return null;
 }
 
@@ -205,15 +218,22 @@ async function assertGitEmail(ctx) {
 
 async function assertSessionRunning(ctx) {
   const setup = await probe(ctx, 'cat "$HOME/.ccrc/setup.json"');
-  const id = lib.sessionIdOf(setup.stdout);
-  if (id === null) return `~/.ccrc/setup.json names no session (exit ${setup.code}, read ${JSON.stringify(head(setup.stdout, 160))})`;
+  // The finish records the session only when it saw it running within its own 30 s wait. A session that came up later
+  // leaves no id: it is `<account>-<project>`, and then `ccd ls` is the judge, for up to 60 s.
+  const account = lib.sessionIdOf(setup.stdout) === null ? await probe(ctx, lib.ACCOUNT_PROBE) : { stdout: '' };
+  const derived = lib.deriveSessionId(setup.stdout, account.stdout);
+  if (!derived.ok) return `${derived.reason} (setup.json: exit ${setup.code}, read ${JSON.stringify(head(setup.stdout, 160))})`;
+  const { id } = derived;
+  const seconds = derived.source === 'setup.json' ? 90 : 60;
+  if (derived.source === 'derived') say(`b: setup.json records no session; looking for ${id} in ccd ls`);
   let last = '';
   const answer = await poll(async () => {
     const ls = await probe(ctx, '"$HOME/.local/bin/ccd" ls');
     last = ls.stdout;
     return { ok: lib.isRunning(ls.stdout, id) };
-  }, { everyMs: 3000, deadlineMs: 90 * 1000 });
-  return answer.ok ? null : `session ${id} did not show running in ccd ls within 90 s (last answer: ${JSON.stringify(head(last, 240))})`;
+  }, { everyMs: 3000, deadlineMs: seconds * 1000 });
+  const how = derived.source === 'derived' ? ' (not recorded in setup.json; derived from the roster\'s first account and the project)' : '';
+  return answer.ok ? null : `session ${id}${how} did not show running in ccd ls within ${seconds} s (last answer: ${JSON.stringify(head(last, 240))})`;
 }
 
 async function assertConsole(ctx, captures) {
@@ -261,7 +281,27 @@ async function assertVenv(ctx) {
     const run = await probe(ctx, 'if [ -e "$HOME/.ccrc/graphify-venv" ] && [ ! -e "$HOME/.ccrc/graphify-venv.building" ]; then echo READY; fi');
     return { ok: run.stdout.includes('READY') };
   }, { everyMs: 10 * 1000, deadlineMs: 15 * MIN });
-  return ready.ok ? null : "the code map's venv build did not finish within 15 minutes";
+  if (ready.ok) return null;
+  return venvBoundPassed(ctx);
+}
+
+/**
+ * The bound passed: read the marker, ask whether its job is alive, and keep the build's log in --logs, so the first run
+ * on a runner explains itself (a dead build reads differently from a slow one, and macOS keeps no journal).
+ */
+async function venvBoundPassed(ctx) {
+  const markerRun = await probe(ctx, 'cat "$HOME/.ccrc/graphify-venv.building" 2>/dev/null');
+  const marker = markerRun.code === 0 && markerRun.stdout.trim() !== '' ? markerRun.stdout : null;
+  let alive = null;
+  if (marker !== null) {
+    const test = lib.venvAliveProbe(marker);
+    alive = test === null ? false : (await probe(ctx, test)).code === 0;
+  }
+  const logRun = await probe(ctx, `tail -n 2000 -- ${lib.venvLogWord(marker)} 2>&1`);
+  const logFile = path.join(ctx.args.logs, `venv-${ctx.args.platform}-${ctx.args.caseName}.log`);
+  writeFileSync(logFile, `${lib.redact(logRun.stdout, ctx.password)}\n--- tail exit ${logRun.timedOut ? 'timeout' : logRun.code} ---\n`);
+  say(`d: the venv build's log was kept in ${path.basename(logFile)}`);
+  return lib.venvBoundFailure({ marker, alive });
 }
 
 async function assertDoctor(ctx) {
@@ -274,24 +314,34 @@ async function assertDoctor(ctx) {
 
 // ───────────────────────────── the three cases ─────────────────────────────
 
+/** A byte reading, or null with the reason (a failed read is a failure to report, never a reason to stop). */
+function tryBytes(ctx, unmeasured) {
+  try {
+    return sampleBytes(ctx);
+  } catch (error) {
+    unmeasured.push(error.message);
+    return null;
+  }
+}
+
 async function installOneCommand(ctx, failures) {
-  const before = sampleBytes(ctx);
+  const unmeasured = [];
+  const before = tryBytes(ctx, unmeasured);
   const t0 = Date.now();
   say('one-command: running the one command under a terminal');
   const run = await interactive(ctx, lib.oneCommand(ctx.urls), 'one-command');
-  const after = sampleBytes(ctx);
+  const after = tryBytes(ctx, unmeasured);
   const tFirst = run.captures.firstQuestionMs;
   say(`one-command: ended (exit ${run.exitCode}); first question at ${tFirst === null ? 'never' : `${((tFirst - t0) / 1000).toFixed(1)} s`}`);
-  if (tFirst === null) {
-    failures.push("the finish never asked a question, so there is no time to record");
-  } else {
-    const record = lib.timesRecord({ platform: ctx.args.platform, shaped: ctx.linux, t0Ms: t0, tFirstMs: tFirst, bytes: after - before });
+  // The times file is written HERE, before any assertion runs and whatever they find: a red leg's time is still a
+  // measurement, and the gate's own failure comes back beside the record, not instead of it.
+  const outcome = lib.timesOutcome({ platform: ctx.args.platform, shaped: ctx.linux, t0Ms: t0, tFirstMs: tFirst, before, after, why: unmeasured.join('; ') });
+  if (outcome.record !== null) {
     mkdirSync(ctx.args.out, { recursive: true });
-    writeFileSync(path.join(ctx.args.out, `install-times-${ctx.args.platform}.json`), `${JSON.stringify(record)}\n`);
-    say(`times: ${JSON.stringify(record)}`);
-    const gate = lib.timesGate(record);
-    if (!gate.ok) failures.push(gate.reason);
+    writeFileSync(path.join(ctx.args.out, `install-times-${ctx.args.platform}.json`), `${JSON.stringify(outcome.record)}\n`);
   }
+  for (const note of outcome.notes) say(note);
+  failures.push(...outcome.failures);
   return run;
 }
 
@@ -300,8 +350,17 @@ async function installPlain(ctx, cmd, label, failures) {
   const run = await plain(ctx, cmd, INTERACTIVE_DEADLINE_MS);
   say(`${label}: ended (exit ${run.timedOut ? 'timeout' : run.code})`);
   appendFileSync(path.join(ctx.args.logs, `transcript-${ctx.args.platform}-${ctx.args.caseName}.log`), `\n===== ${label} (plain) =====\n${lib.redact(run.stdout + run.stderr, ctx.password)}\n`);
-  if (run.timedOut) failures.push(`${label} did not finish within 25 minutes`);
-  else if (run.code !== 0) failures.push(`${label} exited ${run.code}: ${head(run.stderr || run.stdout, 300)}`);
+  if (run.timedOut) {
+    failures.push(`${label} did not finish within 25 minutes`);
+    return run;
+  }
+  // The bootstrap's exit is its final doctor's, run before the finish: lib.bootstrapVerdict says whether it fails the case.
+  const verdict = lib.bootstrapVerdict(ctx.args.caseName, run.code);
+  if (verdict.notice !== null) {
+    say(verdict.notice);
+    appendFileSync(path.join(ctx.args.logs, `transcript-${ctx.args.platform}-${ctx.args.caseName}.log`), `\ndrive: ${verdict.notice}\n`);
+  }
+  if (!verdict.ok) failures.push(`${verdict.failure}: ${head(run.stderr || run.stdout, 300)}`);
   return run;
 }
 
@@ -323,7 +382,7 @@ async function runCase(ctx) {
   let finished = null;
   if (ctx.args.caseName === 'one-command') {
     finished = await installOneCommand(ctx, failures);
-    const bad = badEnd(finished, 'the one command');
+    const bad = badEnd(finished, 'the one command', lib.bootstrapVerdict('one-command', finished.exitCode).failure);
     if (bad) failures.unshift(bad);
   } else {
     const install = ctx.args.caseName === 'fallback' ? lib.fallbackInstall(ctx.urls) : lib.pipeInstall(ctx.urls);
@@ -387,7 +446,7 @@ function readEnv(file, names, what) {
 async function main(argv) {
   const parsed = lib.parseArgs(argv);
   if (!parsed.ok) {
-    console.error(`drive: ${parsed.error}`);
+    console.log(`drive: FAIL ${lib.argTag(argv)}: ${parsed.error}`);
     return 2;
   }
   const args = parsed.args;
