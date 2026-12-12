@@ -3,8 +3,16 @@
 // pull request join it in this file. Task 3 adds the session's read, `GET /api/linking`; Task 5 the template pull request.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type {
-  LinkingShowAnswer, TeamConfirmAnswer, TeamConfirmRefusal, TeamSuggestRefusal, TeamSuggestionAnswer,
+  AttachedCaptureAnswer, AttachedCaptureRefusal, LinkingShowAnswer, TeamConfirmAnswer, TeamConfirmRefusal, TeamSuggestRefusal,
+  TeamSuggestionAnswer,
 } from '../../../shared/linking.js';
+import type { ProjectLinkingWire } from '../../../shared/api.js';
+import type { CcrcCallDeps } from '../linear/ccrcCall.js';
+import { captureAttached } from './attachedCapture.js';
+import {
+  captureOnceVerdict, captureOwnerVerdict, captureReadyVerdict, parseAttachedCapture, scrubAttachedCapture,
+} from './attachedCapturePolicy.js';
+import { captureProjectKey, completeCapture, readCapture, reserveCapture } from './attachedCaptureStore.js';
 import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
 import type { Bus } from '../bus.js';
 import type { NoticeSink } from '../notice.js';
@@ -56,6 +64,14 @@ export interface LinkingRouteOpts {
   bus?: Bus;
   /** The server's build stamp the call records, as the call record's route records it; null where the build carries none. */
   build?: string | null;
+  /** Linear-hierarchy wave 8 (the one attached-issues capture, #3123): the ccrc home the capture's record lives in, the Linear call
+   *  deps (`runCcrcOp`'s: the central key, the one rate service; null when the server built no Linear services), and the project's
+   *  recent merged pull request URLs as the pull request sweep last read them (null when it has read none). Absent: `unavailable`. */
+  attachedCapture?: {
+    ccrcDir: string;
+    call: () => CcrcCallDeps | null;
+    mergedUrls: (project: string) => readonly string[] | null;
+  };
 }
 
 /** D-8808, D-8809: each team door's refuser, typed by its one vocabulary (`TEAM_SUGGEST_REFUSALS`, `TEAM_CONFIRM_REFUSALS`), so the
@@ -63,6 +79,9 @@ export interface LinkingRouteOpts {
 const refuseSuggest = (reply: FastifyReply, word: TeamSuggestRefusal, extra?: Parameters<typeof refuseRoute>[2]): FastifyReply =>
   refuseRoute(reply, word, extra);
 const refuseConfirm = (reply: FastifyReply, word: TeamConfirmRefusal, extra?: Parameters<typeof refuseRoute>[2]): FastifyReply =>
+  refuseRoute(reply, word, extra);
+/** Linear-hierarchy wave 8: the capture door's refuser, typed by `ATTACHED_CAPTURE_REFUSALS` as the team doors' are. */
+const refuseCapture = (reply: FastifyReply, word: AttachedCaptureRefusal, extra?: Parameters<typeof refuseRoute>[2]): FastifyReply =>
   refuseRoute(reply, word, extra);
 
 /** The identity pair's grammar: the client's SAFE_RE, bounded as the Linear proxy bounds it. */
@@ -290,6 +309,74 @@ export function registerLinkingRoutes(app: FastifyInstance, opts: LinkingRouteOp
     } catch (err) {
       return refuseConfirm(reply, 'write-failed', { detail: err instanceof Error ? err.message : String(err) });
     }
+  });
+
+  /**
+   * `POST /api/linking/attached-capture` (linear-hierarchy wave 8, #3123): the ONE live capture of the attached-issues read the
+   * operator allowed, taken by a coordinator through `ccrc-api linking capture`. A box-token machine lane (an `auth/gate.ts`
+   * EXEMPT entry): the token first (never the cookie), then the body's shape (`project` and `programme`; no URL, the URLs are the
+   * server's own), then the registry's attribution, then ownership (`captureOwnerVerdict`: the caller is the coordinator bound to
+   * the programme, and the programme is homed in the project; a read that threw is `run-unreadable`), then the project's linking
+   * reading, then the once-only record (`captureOnceVerdict`: a capture taken, or being taken, is `capture-taken` with when and by
+   * whom, and the stored capture once there is one, to a coordinator of the project it was taken for only; a record that cannot be
+   * read is `unavailable`), then `captureReadyVerdict` over what the door read: the URLs (the pull request sweep's recent merged
+   * pull requests; none is `no-urls`), the linking reading (a read that threw is `unavailable`), the Linear store (unreadable
+   * `unavailable`, no routable slot `not-configured`) and the Linear services. The door decides none of these itself, and nothing
+   * before this point takes the capture. Then the record is created `taking`, exclusively (a racing call reads `capture-taken`),
+   * every slot is asked every URL (`captureAttached`), the answer is scrubbed (`scrubAttachedCapture`: stand-ins, and no free
+   * text) before it is stored or answered, and the record is replaced by the finished capture. A capture whose every call failed
+   * is taken all the same. The 200 is the scrubbed capture and whether it was stored. It changes no team link decision: nothing
+   * reads the capture as evidence.
+   */
+  app.post('/api/linking/attached-capture', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+    onRequest: async (req: FastifyRequest, reply: FastifyReply) => {
+      const verdict = checkMailToken(opts.mailToken?.() ?? null, req.headers[MAIL_TOKEN_HEADER], 'POST /api/linking/attached-capture');
+      if (verdict !== 'ok') return refuseRoute(reply, 'unauthenticated', { detail: TOKEN_DETAIL[verdict] });
+      return undefined;
+    },
+  }, async (req, reply) => {
+    const parsed = parseAttachedCapture(req.body);
+    if (!parsed.ok) return refuseCapture(reply, 'bad-request', { detail: parsed.field });
+    const c = parsed.value;
+    const coord = opts.coord;
+    const cap = opts.attachedCapture;
+    if (coord === undefined || opts.attribute === undefined || cap === undefined) return refuseCapture(reply, 'unavailable');
+    const attributed = await opts.attribute(c.byId, c.byUuid);
+    if (!attributed.ok) return refuseRoute(reply, attributed.error, { detail: attributed.detail });
+    let ownerRead: { coordinates: boolean; home: string | null } | 'unmeasured';
+    try {
+      ownerRead = { coordinates: coord.claimsProgramme(c.byId, c.programme, c.byUuid), home: coord.programHome(c.programme) };
+    } catch { ownerRead = 'unmeasured'; }
+    const owner = captureOwnerVerdict(c, ownerRead);
+    if (!owner.ok) return refuseCapture(reply, owner.error, { detail: owner.detail });
+    // Read before the record is created, as the ownership read is: a throw here refuses, and never uses up the capture.
+    let measured: ProjectLinkingWire['measured'] | 'unmeasured';
+    try { measured = coord.linkingOf(c.project).measured; } catch { measured = 'unmeasured'; }
+    const projectKey = captureProjectKey(c.project);
+    const once = captureOnceVerdict(await readCapture(cap.ccrcDir), projectKey);
+    if (!once.ok) {
+      if (once.error === 'unavailable') return refuseCapture(reply, 'unavailable', { detail: once.detail });
+      return refuseCapture(reply, 'capture-taken', once.capture === undefined ? { at: once.at, by: once.by } : { at: once.at, by: once.by, capture: once.capture });
+    }
+    let store: LinearStoreRead | null = null;
+    if (opts.readLinearStore !== undefined) {
+      try { store = await opts.readLinearStore(); } catch { store = null; }
+    }
+    const ready = captureReadyVerdict({ urls: cap.mergedUrls(c.project), measured, store, call: cap.call() });
+    if (!ready.ok) return refuseCapture(reply, ready.error, { detail: ready.detail });
+    const at = now();
+    const reserved = await reserveCapture(cap.ccrcDir, { projectKey, at });
+    if (reserved === 'taken') {
+      const raced = captureOnceVerdict(await readCapture(cap.ccrcDir), projectKey);
+      return refuseCapture(reply, 'capture-taken', raced.ok || raced.error !== 'capture-taken' ? {} : { at: raced.at, by: raced.by });
+    }
+    if (reserved !== 'reserved') return refuseCapture(reply, 'write-failed', { detail: `the capture record could not be created (${reserved.failed})` });
+    const raw = await captureAttached(ready.call, ready.slots, ready.urls);
+    const capture = scrubAttachedCapture(raw, { at, publicUrls: ready.publicUrls });
+    const written = await completeCapture(cap.ccrcDir, projectKey, capture);
+    const answer: AttachedCaptureAnswer = { ok: true, capture, stored: written === 'written' };
+    return answer;
   });
 
   /**

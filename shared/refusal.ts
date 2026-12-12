@@ -453,6 +453,12 @@ export const PAGE_MEMORY_NOT_HELD = 'no-memory-here' as const;
  *  instead). Every other refusal a memory door answers reuses an older table's word with that table's status. */
 export const PAGE_MEMORY_REFUSALS = { 'bad-batch': 400, 'folder-unmeasured': 503, [PAGE_MEMORY_NOT_HELD]: 409 } as const;
 export type PageMemoryRefusal = keyof typeof PAGE_MEMORY_REFUSALS;
+/** The one attached-issues capture's own words (linear-hierarchy wave 8, `POST /api/linking/attached-capture`), each with its one
+ *  status, spread into `REFUSAL_STATUS` (`DOC_COMMENT_REFUSALS`' idiom); the door's whole vocabulary is
+ *  `linking.ts#ATTACHED_CAPTURE_REFUSALS`. CHOSEN, not measured: 409 both, a request the server's state refuses now: no merged
+ *  pull request URL the sweep has read (it may read one later), and a capture already taken (it stays taken). */
+export const ATTACHED_CAPTURE_OWN_REFUSALS = { 'no-urls': 409, 'capture-taken': 409 } as const;
+export type AttachedCaptureOwnRefusal = keyof typeof ATTACHED_CAPTURE_OWN_REFUSALS;
 /** The box frames read's own words (Desktop polish wave 187, `GET /api/testbox/frames`), each with its one status, spread into
  *  `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). CHOSEN, not measured: 400 for a build or a frame id the caller can fix, 404 for a
  *  frame with no stored text (set aside past the newest four builds, or never stored), 503 for a frames store the box could
@@ -574,6 +580,8 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | PageMemoryRefusal
   // The linking standard's words (D-8147): declared once, `linking.ts#LINKING_REFUSALS`, each with its status below.
   | LinkingRefusal
+  // The one attached-issues capture's own two words (linear-hierarchy wave 8): declared once, `ATTACHED_CAPTURE_OWN_REFUSALS` above.
+  | AttachedCaptureOwnRefusal
   // The plan verbs' and the hierarchy routes' words (Linear hierarchy design, D-8181): declared once, `plan.ts#PLAN_REFUSALS`.
   | PlanRefusal
   // The Shadow lanes card's own words, `lane-arm.ts#LANE_ARM_REFUSALS`: Live refused while a row's gate stands (review 2003
@@ -671,6 +679,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...ARTIFACT_MINT_REFUSALS,
   // Comments on a document section (spec 2026-11-30 §10): CHOSEN, each status declared once in `DOC_COMMENT_REFUSALS`.
   ...DOC_COMMENT_REFUSALS,
+  // The one attached-issues capture (linear-hierarchy wave 8): CHOSEN, each status declared once in `ATTACHED_CAPTURE_OWN_REFUSALS`.
+  ...ATTACHED_CAPTURE_OWN_REFUSALS,
   // Docs interactive pages' page memory (design 2026-12-04 §6.2, §6.3): CHOSEN, each status declared once in `PAGE_MEMORY_REFUSALS`.
   ...PAGE_MEMORY_REFUSALS,
   // The programme lifecycle's doors (W2): CHOSEN, each status declared once in `PROGRAMME_DOOR_REFUSALS`.

@@ -21,7 +21,7 @@
 #     this process's caller does not supply. Absent, it REFUSES; it never guesses
 #     a host. (A worker guessed one on 2026-08-25 and reported success against
 #     nothing.)
-#   * The route comes from ROUTES below, one-hundred-and-twenty-six rows, and nothing else; the
+#   * The route comes from ROUTES below, one-hundred-and-twenty-seven rows, and nothing else; the
 #     four claimant rows name the question door family's template, their only
 #     door since the old ones were retired (D-7324), refused here, unsent, when a
 #     current cap file says the server lacks `questions-v1` (D-7328); `runs
@@ -153,7 +153,7 @@ SAFE_RE='^[A-Za-z0-9_-]+$'
 # (`/api/questions/<ask|approval>-{id}/<rule|release>`): from Q3j it was their
 # fifth field, sent only while the server advertised `questions-v1` (D-7325), and
 # since the old doors were retired it is their path (D-7324). Every row has four.
-# One-hundred-and-twenty-six rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
+# One-hundred-and-twenty-seven rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
 # derives the count from the table below and reds if this line or the bullet at
 # the top of this file states a different one. The original rows were chosen on
 # 2026-08-26 by measuring the skill corpora; the standing executable-corpus
@@ -361,6 +361,10 @@ declare -A ROUTES=(
   # operator's name: the suggestion row's form (a body of `project`, `team` and `workspace`, the pane's pair spliced, a body naming
   # either refused). Its door is an Overlord door: the door process sends it fenced, and any other caller is refused by the gate.
   [linking.confirm]='POST|/api/linking/confirm|no|-'
+  # The one live capture of the attached-issues read (linear-hierarchy wave 8): a coordinator takes it for a project its programme
+  # is homed in, the suggestion row's form (a body of `project` and `programme`, the pane's pair spliced, a body naming either
+  # refused). The URLs are the server's own. Taken once: a second call answers `capture-taken`, with the stored capture.
+  [linking.capture]='POST|/api/linking/attached-capture|no|-'
   # The start report (Overlord W1a, spec §3.3.11): the session hook reports one SessionStart of its own session. `{id}` is the
   # session's id; the body (`fromId`, `fromUuid`, `startedUuid`, `reportId`, `source`, `model`, `rowIncarnation`, `reportedAt`) is
   # one JSON report, as the hook builds it or keeps it on one line of its spool.
@@ -1724,11 +1728,11 @@ main() {
     query+="${query:+&}byId=$DERIVED_ID&byUuid=$DERIVED_UUID"
   fi
 
-  # THE SUGGESTION AND CONFIRM DOORS' IDENTITY (D-8808, D-8809), the `calls.record` rule: a suggestion or a confirm is attributed
-  # to this pane, so a body that names `byId` or `byUuid` is REFUSED, unsent, and both are appended LAST from `derive_identity`,
-  # byId then byUuid (review 2039 F7, review 3245 A2: a parser keeps the later of two duplicate keys, so a spelling the textual
-  # test misses never outranks the pane's); a bodyless call is refused.
-  if [[ "$key" == 'linking.suggest' || "$key" == 'linking.confirm' ]]; then
+  # THE SUGGESTION, CONFIRM AND CAPTURE DOORS' IDENTITY (D-8808, D-8809, linear-hierarchy wave 8), the `calls.record` rule: a
+  # suggestion, a confirm or a capture is attributed to this pane, so a body that names `byId` or `byUuid` is REFUSED, unsent, and
+  # both are appended LAST from `derive_identity`, byId then byUuid (review 2039 F7, review 3245 A2: a parser keeps the later of two
+  # duplicate keys, so a spelling the textual test misses never outranks the pane's); a bodyless call is refused.
+  if [[ "$key" == 'linking.suggest' || "$key" == 'linking.confirm' || "$key" == 'linking.capture' ]]; then
     [[ -n "$body" ]] || refuse 'no-body' "${key/./ } needs a body on --json"
     local sb="${body//[[:space:]]/}"
     case "$sb" in

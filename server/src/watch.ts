@@ -108,6 +108,7 @@ import { PressureLane } from './pressureLane.js';
 import { AdaptiveCapLane } from './adaptiveCapLane.js';
 import { VisibilityLane, type TeamLinkInputs } from './linking/visibilityLane.js';
 import { ticketTally } from './linking/teamLink.js';
+import { mergedPullUrls } from './linking/attachedUrls.js';
 import { ProjectWalkCache, listProjects, ccdEnding } from './lifecycle.js';
 import { BackupLane } from './backupLane.js';
 import type { BackupHealth } from '../../shared/backup.js';
@@ -1176,6 +1177,10 @@ export class FleetWatcher {
   /** D-8405: each project's ticket ids per key (`ticketTally`) from the PR sweep's last full read of it: its branches, pull
    *  request titles and commits. Written by `prPass` alone and read by the team link; in memory, re-read every sweep. */
   private readonly ticketTallies = new Map<string, ReadonlyMap<string, number>>();
+  /** Linear-hierarchy wave 8 (#3123): each project's recent merged pull request URLs (`mergedPullUrls`) from the PR sweep's last
+   *  full read of it, newest first: the URL source of the one capture door and, later, of the issues Linear attaches to them.
+   *  Written by `prPass` alone, beside the tallies; in memory, re-read every sweep. Nothing here asks Linear. */
+  private readonly mergedPulls = new Map<string, readonly string[]>();
   private readonly projectWalk = new ProjectWalkCache();
   /** D-8126 (A7-5, review 2807 F6): the accounts whose `skill-ensure` call is still running, kept across the self-install
    *  lane's passes so an overdue call still holds its home (`SkillInstallLaneDeps.inFlight`). */
@@ -9374,6 +9379,12 @@ export class FleetWatcher {
     }
   }
 
+  /** Linear-hierarchy wave 8 (#3123): the project's recent merged pull request URLs as the PR sweep last read them, newest first,
+   *  or null when the sweep has read none of this project. The capture door's URL source; not a team link input. */
+  mergedPullUrlsOf(project: string): readonly string[] | null {
+    return this.mergedPulls.get(project) ?? null;
+  }
+
   /** D-8405: what the team link reads of the PR sweep's memory. */
   private teamLinkInputs(): TeamLinkInputs {
     return {
@@ -9492,6 +9503,8 @@ export class FleetWatcher {
       }
       // D-8405: the team link's evidence, from what this read already holds (no call of its own).
       this.ticketTallies.set(project, ticketTally(lines.filter(isFullLine).flatMap(ticketTexts)));
+      // Linear-hierarchy wave 8: the project's recent merged pull request URLs, from the same rows (no call of their own).
+      this.mergedPulls.set(project, mergedPullUrls(lines.filter(isFullLine).flatMap((l) => l.rows)));
       // THE BOUNDED TRAIN PROVER (D-7378), a separate step with its own timeout row: `pr-state --project` has no room
       // for a train read, so a member a merge train landed and closed reads `train-unread` (unmeasured) until its proof
       // is kept. One `ccd pr-train-prove` proves a few such members once and keeps the proofs; the NEXT sweep reads

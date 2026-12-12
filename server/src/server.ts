@@ -2501,6 +2501,16 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     readRecord: (id) => readSessionRecord(deps.io, deps.cfg, id),
     runCcd: deps.runCcd, fleetState: () => deps.fleetState, readLinearStore: () => readLinearStore(deps.cfg.ccrcDir),
     privateTrackerKeys: deps.cfg.privateTrackerKeys, gate, notice, bus, build: deps.build?.version ?? null,
+    // Linear-hierarchy wave 8 (#3123): the one attached-issues capture, through the plan sync's own call deps (the central key,
+    // the one rate service), and the URLs the watcher's PR sweep last read. No Linear services built: the door is `unavailable`.
+    attachedCapture: {
+      ccrcDir: deps.cfg.ccrcDir,
+      call: () => (deps.linearRate === undefined || deps.linearJournal === undefined || deps.linearPolicy === undefined ? null : {
+        ccrcDir: deps.cfg.ccrcDir, rate: deps.linearRate, journal: deps.linearJournal, policy: deps.linearPolicy,
+        fetch: deps.linear?.fetch, timeoutMs: deps.linear?.timeoutMs,
+      }),
+      mergedUrls: (project) => watcher?.mergedPullUrlsOf(project) ?? null,
+    },
   });
   // The Overlord's designation store and body (designation A), built once: the designation doors below and the continuity routes'
   // settle step (W1 sandbox B) share one body, with the stop route's own path as `stopCreated`, and so one owed-stop drain.
