@@ -1548,7 +1548,8 @@ describe('release-stable.yml: the thin promotion workflow (design 2026-09-20 §4
     // substring pin.
     expect(stableJob('promote')).toMatch(/^    permissions:\n      contents: write(?!\n      [a-z-]+:)$/m);
     // The read of another run's artifact is the read-only `install-times` job's (the release job boundary, D-6647).
-    expect(stableJob('install-times')).toMatch(/^    permissions:\n      contents: read\n      actions: read(?!\n      [a-z-]+:)$/m);
+    // `actions: read` alone (final fix wave of install wave 11): the job runs no checkout, so it asks for no `contents`.
+    expect(stableJob('install-times')).toMatch(/^    permissions:\n      actions: read(?!\n      [a-z-]+:)$/m);
     // The one exception: `full` passes build-pwa's own `attestations: read` to the called ci.yml (a called job asking for
     // more than its caller grants fails the whole run before it starts). Read only, in `full` only.
     expect(src.replace(stableJob('full'), '')).not.toMatch(/(id-token|attestations|packages|pull-requests):/);

@@ -619,7 +619,11 @@ describe('release-stable.yml: the install times reach the promotion', () => {
     expect(t.match(JOB_IF)?.[1], 'the same job if as promote').toBe(job('promote').match(JOB_IF)?.[1]);
     expect(t).toMatch(/^ {4}runs-on: ubuntu-24\.04$/m);
     expect(t).toMatch(/^ {4}timeout-minutes: 5$/m);
-    expect(t).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}actions: read(?!\n {6}[a-z-]+:)$/m);
+    // `actions: read` only (final fix wave, m-C): the cross-run download needs it, and the job runs no checkout, so it
+    // has no use for the repository and asks for no `contents` at all.
+    expect(t).toMatch(/^ {4}permissions:\n {6}actions: read(?!\n {6}[a-z-]+:)$/m);
+    expect(t).not.toMatch(/^ {6}contents:/m);
+    expect(t, 'no checkout, so no use for the repository').not.toContain('actions/checkout');
     expect(t).not.toMatch(/: write$/m);
     expect(WF.indexOf('\n  install-times:')).toBeGreaterThan(WF.indexOf('\n  full:'));
     expect(WF.indexOf('\n  install-times:')).toBeLessThan(WF.indexOf('\n  promote:'));
