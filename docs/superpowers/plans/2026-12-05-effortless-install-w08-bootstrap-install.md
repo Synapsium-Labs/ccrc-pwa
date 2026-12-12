@@ -62,8 +62,9 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
      step done, doctor failed) goes on to step 9. Any other exit stops the bootstrap before setup with exit 1, printing
      the install's own exit: the bootstrap's codes stay wave 7's list, so an install usage error (2) never reads as "no
      terminal without `--yes`". The one exception (D-9573): the staged install wrote its completed-install record in
-     this run and its step marker does not name `_inst_installed`, which is a release from before the exit 3 ending a
-     completed install under a failing doctor; that goes on to step 9 too.
+     this run and its step marker does not name `_inst_installed`; the arm proves that the install's spine completed in
+     this run, not the tree's age (a release from before the exit 3 is the case it was written for); that goes on to
+     step 9 too.
   9. Run `"$BS_BASH" ~/.local/bin/ccrc setup [--yes]`. Its exit does not stop the bootstrap. When the staged tree has
      no `ccd/ccrc-setup` (an older release) the finish is skipped with one printed line and the run goes on to step 10
      (D-9571).
@@ -189,5 +190,6 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
   install under a failing doctor with 1 (its doctor's own code), so the documented command, which stages the newest
   stable, would stop before the finish verb on every fresh box. The bootstrap goes on when the staged install wrote its
   completed-install record in this run (a new file identity; every tree writes it by temp file and `mv`) and the step
-  marker does not name `_inst_installed`, as `cmd_update` tells them apart (D-3114). Found by review 5731 (F1); the task
+  marker does not name `_inst_installed`, as `cmd_update` tells them apart (D-3114). The arm proves only that the install wrote its completed-install
+  record in this run, not the tree's age (review 5760's N1, fixed by #4765). Found by review 5731 (F1); the task
   note has the detail. The three plan sentences are amended.
