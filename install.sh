@@ -44,8 +44,9 @@
 # `ccrc install`'s own "every step done, the closing doctor failed": CHECKOUT
 # mode passes it through, RELEASE mode goes on past it to setup and its final doctor,
 # and past any other exit when the staged install wrote its completed-install record
-# in this run and its step marker does not name `_inst_installed` (a release from before the exit 3 ends a
-# completed install under a failing doctor with 1).
+# in this run and its step marker does not name `_inst_installed`, so its spine completed (a release from before
+# the exit 3 ends a completed install under a failing doctor with 1, and a closing doctor that dies by its own exit
+# or a signal ends one with that code; the record says only that the spine completed).
 # CHECKOUT mode touches nothing outside the checkout but what the verb
 # installs; a re-run repeats `npm ci` and the builds, and the verb converges.
 # RELEASE mode writes more itself: ~/.ccrc/node (the private Node),
@@ -255,8 +256,10 @@ BS_INSTALLED_FILE="${HOME:-}/.ccrc/installed"
 _bs_installed() { [ -e "$BS_INSTALLED_FILE" ] || [ -L "$BS_INSTALLED_FILE" ]; }
 # The record's FILE IDENTITY (D-9573): `absent` (neither `-e` nor a symlink), else its inode number, read with `ls -di`
 # (first field; the same on Linux and macOS). Every tree that writes the record writes a temp file and `mv`s it into place,
-# so each write is a new inode. rc 1 and no output when the identity cannot be read (ls fails, an empty or non-numeric
-# field): the caller then does NOT treat the record as written. This script only reads the record, never writes it.
+# so each write is a new inode. Absence is `_bs_installed`'s answer, so a record under a directory this user cannot
+# search reads `absent`, not unreadable. rc 1 and no output when `ls` cannot read the identity of a record that tests
+# present (ls fails, an empty or non-numeric field): the caller then does NOT treat the record as written. This script
+# only reads the record, never writes it.
 _bs_record_id() {
   local out="" id=""
   if ! _bs_installed; then echo absent; return 0; fi
@@ -267,7 +270,7 @@ _bs_record_id() {
   echo "$id"
 }
 # Whether the record was written BY THIS RUN, from its identity before the staged install ($1) and after it ($2): present
-# now, and absent before or a different inode. An identity that could not be read, either time, is never "written".
+# now, and absent before or a different inode. An identity `ls` could not read, either time, is never "written".
 _bs_record_written() {
   case "$1:$2" in
     unreadable:*|*:unreadable|*:absent) return 1 ;;
@@ -716,7 +719,9 @@ _bs_grant() {
 
 # The grant ends with the privileged block: the keep-alive is killed (its pid cleared, so the EXIT trap never kills a
 # recycled one) and `sudo -k` drops the cached credential. Claude Code's installer, the staged install and everything
-# after run with no live grant. Mode root has no grant to end.
+# after run with no live grant of ours. A standing passwordless sudo rule is not ours to end: under one those children
+# can still run sudo without a prompt (this script makes no sudo call after the packages step). Mode root has no grant
+# to end.
 _bs_grant_end() {
   if [ -n "$SUDO_KEEP" ]; then
     kill "$SUDO_KEEP" 2>/dev/null || :
@@ -1200,13 +1205,15 @@ if [ "$MODE" = release ]; then
   "$BS_BASH" "$STAGING/tree/ccd/ccrc" install ${PRIVATE_NODE_ARGS[@]+"${PRIVATE_NODE_ARGS[@]}"} ${PASS[@]+"${PASS[@]}"} < "$CHILD_IN" || RC=$?
   # 0 is done and 3 is done under a failing doctor (the install's own word). Any other exit stops here, as this script's 1,
   # so a usage error (2) of the verb never reads as the bootstrap's own, UNLESS the staged install wrote its completed-install
-  # record in this run (a new file identity) and its step marker does not name `_inst_installed`: then every step completed
-  # and the closing doctor failed, which a release from before the exit 3 reports as 1 (D-9573; `cmd_update` tells them apart
-  # the same way, D-3114). A marker naming `_inst_installed` is the floor write that died after the record: that stops.
+  # record in this run (a new file identity) and its step marker does not name `_inst_installed`: then its spine completed
+  # and only the closing doctor did not pass, which a release from before the exit 3 reports as 1, and a doctor that dies by
+  # its own exit or a signal reports with that code (D-9573; `cmd_update` tells them apart the same way, D-3114). The arm
+  # proves no more than that: not the tree's age, nor that a doctor verdict was produced. A marker naming `_inst_installed`
+  # is the floor write that died after the record: that stops.
   if [ "$RC" -ne 0 ] && [ "$RC" -ne 3 ]; then
     RECORD_AFTER="$(_bs_record_id)" || RECORD_AFTER=unreadable
     if _bs_record_written "$RECORD_BEFORE" "$RECORD_AFTER" && [ "$(_bs_install_step)" != _inst_installed ]; then
-      echo "install.sh: ccrc install exited $RC but wrote its completed-install record in this run, so every step completed and its closing doctor failed (a release from before the install's exit 3) — going on to the setup and the final doctor"
+      echo "install.sh: ccrc install exited $RC but wrote its completed-install record in this run, so its spine completed — going on to the setup and the final doctor"
     else
       echo "install.sh: ccrc install exited $RC — stopping before the setup and the final doctor" >&2
       exit 1
