@@ -67,9 +67,12 @@ _ge_building() {
 # `#`, `"`, `\`, a space); a `'` closes the quote and rides in double quotes ('"'"'), which systemd joins as a shell would. The
 # detached nohup arm inherits the caller's environment already, so only the transient unit needs this.
 # RESIDUAL: a value that is not valid UTF-8 is written unchanged, and systemd refuses an EnvironmentFile holding one
-# (`check_utf8ness_and_warn`, src/basic/env-file.c, v249): the unit does not start, the job never runs, the values file stays
-# until the next start removes it, and the next install reads the job as gone and starts again. A box whose proxy or CA
-# variable holds non-UTF-8 bytes never builds the engine through the unit.
+# (`check_utf8ness_and_warn`, src/basic/env-file.c, v249). The manager loads the file before it forks, so the start job
+# fails; `systemd-run` (run without `--no-block`) waits for it and exits non-zero, and `_ge_start` removes the marker and the
+# values file and returns 1, so every install reports the engine build as not started. A box whose proxy or CA variable holds
+# non-UTF-8 bytes never builds the engine through the unit. That check also logs the value in the manager's journal at error
+# level, the valid bytes in clear (only the invalid ones escaped), so such a value reaches a log there.
+# Read from systemd's source, not run against a real manager (review 5659, F1 and F3).
 _ge_job_env() {
   local n v sq="'" q="'\"'\"'"
   for n in http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY REQUESTS_CA_BUNDLE SSL_CERT_FILE \
@@ -89,14 +92,17 @@ _ge_start() {
   rm -f -- "$HOME/.ccrc/graphify.pin" "$envf"   # a values file a dead start left goes too
   if [ "${CCD_OS:-}" != darwin ] && _svc_have_user_manager; then
     # The values file is created 0600, named in the marker so the job removes it once systemd has read it, and removed here
-    # when the unit or its marker does not start. With `set -C` the `>` refuses a regular file standing at the path (the
-    # line above removed one, so a file there now was made by someone else, and the start fails rather than write into it),
-    # and a missing file is created exclusively, so the umask's 0600 is its mode from creation; noclobber does not refuse a
-    # FIFO or a device standing there. `set +x` first: a trace (`bash -x` of an install) never shows a value.
+    # when its own write fails, or when the unit or its marker does not start. With `set -C` the `>` refuses a regular file
+    # standing at the path (the line above removed one, so a file there now was made by someone else; the write fails, and
+    # the failure arm below removes that file and the start returns 1), and a missing file is created exclusively, so the
+    # umask's 0600 is its mode from creation; noclobber does not refuse a FIFO or a device standing there. `set +x` first: a
+    # trace (`bash -x` of an install) never shows a value.
     # RESIDUAL: `~/.ccrc` follows the caller's umask. No one install step owns its mode (many make it with a plain `mkdir
-    # -p`), so setting it here would be a second writer of that fact; the file's own 0600 keeps its bytes from other users.
-    # Under a umask that leaves `~/.ccrc` group- or world-writable another user could replace the file before systemd reads
-    # it, the same exposure every file in that directory has.
+    # -p`), so setting it here would be a second writer of that fact. A file this write created is 0600, which keeps its
+    # bytes from other users. Under a umask that leaves `~/.ccrc` group- or world-writable, another user can plant a FIFO,
+    # or a symlink to one, between the `rm` above and the write: noclobber does not refuse it, so the values go to that
+    # user's reader (and a FIFO with no reader hangs the install). The same exposure every file in that directory has
+    # (review 5659, F2 and F5).
     ( set +x; umask 077; set -C; _ge_job_env > "$envf" ) || { rm -f -- "$envf"; return 1; }
     printf 'unit=%s\nlog=%s\nenv=%s\n' "$unit" "$log" "$envf" > "$marker.tmp" && mv -f -- "$marker.tmp" "$marker" \
       || { rm -f -- "$envf"; return 1; }

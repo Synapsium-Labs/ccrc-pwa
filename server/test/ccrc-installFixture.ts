@@ -957,8 +957,9 @@ export const LANDING_TWO_INSTALL_MS = 60_000;
 /** The personal-tmux.conf case's bound (follow-up bundles-3, T1), passed to `itInstalls(1)` as `atLeastMs`. One install,
  *  but a loaded merge-queue shard killed it at the 20 s default (20,192 ms, ci run 48407731518, server 4/12, 2026-12-09),
  *  while that shard's other single-install cases of the file ran 10 to 13 s; the count's formula gives 30 s, 1.5 times that
- *  floor. 45 s is at least twice the measured floor, the family's convention. The pin in `ccrc-install-tree.test.ts` holds
- *  it there. */
+ *  reading. The 20,192 ms is the case's whole run time in that shard, not a lower bound (the body is synchronous, so the
+ *  timer could not cut it short; review 5659, F10). 45 s is at least twice that reading, the family's convention. The pin
+ *  in `ccrc-install-tree.test.ts` holds it there. */
 export const PERSONAL_TMUX_CONF_MS = 45_000;
 /** `it` for a case that runs `ccrc install` exactly `runs` times: the bound is `installBudgetMs(runs)`, and the case
  *  ends by measuring the count, so a budget never goes stale silently. The body is synchronous, as these cases are.

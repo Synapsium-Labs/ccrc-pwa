@@ -125,7 +125,7 @@ const CCRC: Record<string, Row> = {
   // The job unit's network values (0600, its EnvironmentFile): read once by systemd as the unit starts, then gone.
   'graphify-venv.env': st(
     'systemd, once, as the job unit\'s EnvironmentFile= when the unit starts',
-    'install `_ge_start` (`_ge_job_env`), on a box with a user manager; removed by the build job as it starts, by `_ge_start` when the unit or its marker does not start, and by the next start',
+    'install `_ge_start` (`_ge_job_env`), on a box with a user manager; removed by the build job as it starts, by `_ge_start` when its own write fails (a noclobber refusal of a file someone else made included) or the unit or its marker does not start, and by the next start',
     [],
     'no engine job is starting (the usual state: a started job removed it)'),
   'graphify.pin': st('ccd-graph-sweep, ccrc, doctor', 'install `_inst_graphify_engine`', ['both']),
