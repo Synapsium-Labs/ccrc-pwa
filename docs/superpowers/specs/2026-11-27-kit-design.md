@@ -13,7 +13,9 @@ session's kit from three layers (**role**, then **project**, then the programme'
 session at launch; the homes keep only their login and their history. Services that need a login (Linear, Figma,
 Atlassian…) are reached through one **ccrc MCP gateway** that holds the credentials on the server, so no secret sits in
 a home. The operator's goal: "for the user everything becomes ultra easy and centralised while remaining secure". The
-reader must check the decisions in §3 and the order of waves in §8.
+reader must check the decisions in §3 and the order of waves in §8. Flows is part of Kit: the operator can build a
+flow by chatting with a session, not only in the console editor. The session drafts; the operator reviews and publishes
+(Flows design §14.5).
 
 ## 1. Context
 
@@ -86,6 +88,7 @@ Each row is the operator's ruling (R1 to R5) or this design's call, marked as su
 | K14 | Where package bytes come from | a ccd download verb; the server over the agent link; the test box | The test box fetches and checks a package, as it captures Claude Code builds, and the existing capture delivery copies it to the fleet box; no new download path on the fleet box (design's call) | Proposed |
 | K15 | Trust | signatures only; trust a source once | The operator's Flows ruling of 2026-11-19 governs: trust a source once, on a notice. A package signed by a key the operator trusts is shown as verified. The sources the homes already install from are listed as trusted at the seed, for the operator to review (design's call) | Proposed |
 | K16 | Flows §14.3's install verb | build both; Kit's store serves Flows | Kit's store is the one install path; Flows wave 6 shrinks to "a flow's `requires` joins the union", and the Flows spec is amended to say so (design's call) | Proposed |
+| K17 | How Atlassian is reached (the operator's steer, 2026-12-04: "use the Teamwork Graph CLI instead of the MCP") | the remote MCP server through passthrough (W5); Atlassian's CLI, `twg`, in each session with its own sign-in; `twg` on the server behind the gateway | `twg` runs on the server, beside the held credential, and a session reaches it through a `twg` command in its kit that forwards to the gateway (§5.1). Running it in the sessions would put Atlassian's refresh token on the fleet box and need one sign-in per account home (§9), and its installer writes into the homes (R7). K6 stands for the other services; Atlassian is the first CLI arm (design's call on the operator's steer) | Proposed |
 
 ## 4. The model
 
@@ -131,7 +134,7 @@ The gateway is how a kit item that needs a login works without a secret in any h
 flowchart LR
   Sess["Session<br/>on any account"] -- "MCP over stdio" --> G["ccrc-mcp<br/>on the fleet box"]
   G -- "box token,<br/>session attribution" --> Srv["ccrc server<br/>gateway context"]
-  Srv -- "held credential" --> Svc["Service<br/>Linear, Figma, Atlassian"]
+  Srv -- "held credential" --> Svc["Service<br/>Linear or Figma"]
   Op["Operator<br/>signs in once, in the console"] --> Srv
 ```
 *Figure 2. A session reaches a service through ccrc: the session's MCP client talks to a small local `ccrc-mcp`
@@ -139,10 +142,9 @@ process, which calls the server with the box token and the session's identity; o
 
 - **One sign-in per service**, by the operator, in the console. The credential lives in a server-side slot (as the
   Linear key does today) and never reaches the fleet box, a home, a prompt or a transcript.
-- **Two kinds of adapter.** A service that already offers a remote MCP server with OAuth (Figma, Atlassian, Linear) is
-  reached by **passthrough**: the gateway forwards MCP calls to that server with the held token, so one adapter serves
-  them all. A service ccrc already proxies keeps its one owner: the gateway's Linear tools call the server's existing
-  Linear proxy, and `ccrc-api linear` stays beside them for scripts. A service with neither gets its own adapter.
+- **Service adapters.** Figma uses **remote MCP passthrough** with the held OAuth token. Linear keeps its one owner:
+  the gateway calls the server's existing Linear proxy, and `ccrc-api linear` stays beside it for scripts. Atlassian
+  uses the server-side CLI adapter in §5.1, not MCP passthrough. All three use the same gateway policy boundary.
 - **Every call carries the session's own launch credential** (R6): ccd mints one per launch, hands it to that session
   alone, and the server records it beside the session's pin. The gateway checks it, then the session's kit (a session
   whose kit does not name the service is refused), the outbound masker and a per-service rate budget. A Claude Code
@@ -154,6 +156,51 @@ process, which calls the server with the box token and the session's identity; o
   later work of its own (§11).
 - **Fallback, visible.** Until a service has an adapter, it keeps its per-home sign-in, and the console shows it as
   "signed in on N of M homes".
+
+### 5.1 Atlassian through its own CLI (amended 2026-12-04)
+
+The operator ruled on 2026-12-04 that Atlassian is reached through Atlassian's Teamwork Graph CLI, `twg`, instead of
+its remote MCP server (K17). `twg` covers Jira, Confluence and other Atlassian Cloud services and ships skills.
+The [W22 measurement note](../programs/kit/w5a-twg-measure.md) separates vendor claims, unsigned observations and
+open questions. Atlassian documents organisation-wide permissions that it enforces upstream. Those settings are
+separate from the CLI's help labels and the gateway's own permissions; neither a label nor a vendor permission
+can grant access through the gateway.
+
+```mermaid
+flowchart LR
+  Sess["Session<br/>on any account"] -- "twg and its arguments" --> Shim["twg command<br/>from the kit"]
+  Shim -- "launch credential,<br/>named operation and typed inputs" --> Srv["ccrc server<br/>gateway context"]
+  Srv -- "checked, server-built argv" --> Twg["twg<br/>on the server"]
+  Twg -- "held credential" --> Atl["Atlassian Cloud"]
+  Op["Operator<br/>signs in once, in the console"] --> Srv
+```
+*Figure 2a. A session types `twg` as Atlassian's skills expect, but the command in its kit forwards to the gateway;
+the real `twg` runs on the server, the only place that holds the credential.*
+
+- **Kit and server delivery are separate.** `ccrc-twg` carries Atlassian's captured skills and a forwarding command,
+  delivered through K14. The test box checks the pinned release before capture. The real binary is delivered and
+  pinned separately on the server, never in the fleet kit. This path does not run the vendor installer or let the
+  live binary update itself. Atlassian can still enforce a minimum version remotely.
+- **The gateway denies by default.** L1 checks launch credential, kit, role, the pinned versioned manifest of named
+  operations and typed inputs, and the service budget before the server builds argv. Vendor help is evidence for
+  writing the manifest, not permission. Sessions cannot call control commands. The first allow-list excludes
+  organisation administration, access management, merge, pipeline and delete. Reviewers and hand runs get only
+  explicitly granted reads; permitted writes require a named operation and a role grant. Every call is journalled
+  with its launch attribution, without raw sensitive output.
+- **Files and output are not forwarded verbatim.** File-bearing operations are refused by default. Any explicitly
+  approved operation mediates bounded bytes through server-owned scratch for that call; it accepts no caller-supplied
+  server path and returns none, including generated output paths. Classify refusals before masking: the measured
+  auth codes are distinct from a device-flow timeout, a usage error and a minimum-version refusal. Return only safe
+  status and projected data. Sanitise both streams and all fields, including error summaries, details and
+  remediation; neither server paths nor instructions to sign in or run an excluded control operation reach a session.
+- **Sign-in in the console, OAuth device grant only.** The Services row starts sign-in in a server-owned slot and
+  offers the verification address and code to the operator, not to a kit session. The unsigned probe observed the
+  PTY prompt and grant initiation, not completed sign-in. W23 must measure completion, granted scope and sites,
+  refresh, revocation and signed-in egress and files before relying on them. Test in server-side staging isolated
+  from the fleet and production slots, with a scratch site and a test-only identity unable to reach a real site.
+  Record sign-out, revocation and cleanup. No fleet sign-in or API-token fallback.
+- **Figma keeps W5 passthrough.** Once this arm is live, remove the old Atlassian MCP adapter from the catalog;
+  Atlassian has one path, not two.
 
 ## 6. Approaches considered
 
@@ -190,7 +237,8 @@ flowchart LR
   W1 --> W2["W2 ccrc package;<br/>live on one lane"]
   W2 --> W3["W3 All lanes live;<br/>homes untouched"]
   W2 --> W4["W4 Gateway:<br/>Linear first"]
-  W4 --> W5["W5 OAuth passthrough:<br/>Figma, Atlassian"]
+  W4 --> W5["W5 OAuth passthrough:<br/>Figma"]
+  W5 --> W5a["W5a Atlassian's CLI<br/>behind the gateway"]
   W3 --> W6["W6 Flow layer<br/>(Flows wave 6)"]
 ```
 *Figure 3. The waves and what each waits for: the gateway (W4) starts once one lane runs live (W2), beside W3; the
@@ -214,7 +262,12 @@ flow layer (W6) waits for W3 and for the Flows stack to land.*
    role's kit and a launch credential, for when a person wants the kit by hand.
 4. **The gateway, Linear first**: `ccrc-mcp`, the server side, attribution, the kit check and the masker, proved on the
    one service whose credential ccrc already holds.
-5. **OAuth passthrough**: the console's sign-in for a remote MCP service, then Figma and Atlassian, one at a time.
+5. **OAuth passthrough**: the console's sign-in for a remote MCP service, then Figma. (Built and proved on Atlassian's
+   MCP server before the operator's steer of 2026-12-04; Atlassian moves to 5a.)
+
+   5a. **Atlassian's CLI behind the gateway** (§5.1): W22 (5a.0) measures unsigned `twg` and records the constraints.
+   W23 (5a.1) builds the package, server arm and console sign-in behind a Shadow lanes row, and owns isolated
+   authenticated staging. Measurement of initiation is not signed-in acceptance.
 6. **The flow layer**: a pinned flow's `requires` joins the union (Flows wave 6, after the Flows stack lands).
 
 Later, not in this programme: another harness's last step (Flows §14.2's adapter seam), and an organisation's managed
@@ -242,6 +295,10 @@ The design has failed, even if it works, if:
   package brings, and a hook gets a warning line.
 - **Hooks are the risk**: a package's hook runs in every session that has it and can approve what a guard denies. The
   Overlord's role layer accepts no package with a hook unless the operator approves that package for the Overlord.
+- **The `twg` arm (§5.1)** runs one fixed server binary with server-built argv and no shell. Start with a cleared
+  environment and a fixed, explicit set of server-owned values. No session environment or alternative token or user
+  inputs are passed; any widening of the noncredential set requires explicit operator approval. The fleet box's exec
+  surface stays closed.
 
 ## 11. Where things stand
 
@@ -249,9 +306,15 @@ The design has failed, even if it works, if:
 - R1 to R5 (§1): layers role, project, flow; the whole kit; credentials held by ccrc; compose at launch; a programme.
 - R6 (2026-11-29): each session gets its own launch credential, useful on a single-person install too.
 - R7 (2026-11-29): running Claude Code by hand beside ccrc stays fully supported; the homes are never emptied.
+- The operator's steer (2026-12-04): Atlassian through its Teamwork Graph CLI instead of its MCP server (K17, §5.1).
+- The operator's steer (2026-12-04): Flows can be authored in session chat as well as in the console editor
+  (Flows design §14.5). Publishing and moving a programme stay separate operator acts.
 
 **Waiting on you**
 - K6 to K16 (§3) are this design's calls; approve them with the design, or change any.
+- K17's shape, with `twg` on the server behind the gateway and not in the sessions, is this design's call on your
+  steer. It keeps the done-condition "no credential on the fleet box". Overturn it if you want `twg` in the sessions
+  instead: that means Atlassian's token on the fleet box and one sign-in per account home.
 - If wave 0 finds a home's own items cannot be switched off at launch without editing the home, that comes back to you
   as a decision, because R7 rules out emptying the homes.
 

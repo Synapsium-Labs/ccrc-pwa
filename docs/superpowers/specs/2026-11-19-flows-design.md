@@ -11,9 +11,9 @@ ccrc's method — brainstorm, spec, plan, dispatch waves, re-measure wave-done, 
 three skills and as constants in the server. Nobody can change it without a ccrc release. This design makes the method
 **data**: a **Flow** is a graph of **blocks** joined by **outcome edges**, each block carrying the prompt a session is given
 when a programme reaches it. ccrc ships **templates** (its own flow, `ccrc`); a plugin may ship more (a lifecycle of its own,
-for one). The operator copies a template, edits it in the PWA — drag and drop on the desk, an outline on the phone — and
-publishes immutable versions. A programme **pins** the version it opened with, and moves to a later one only when the
-operator asks (§13 Q1). ccrc's fleet protocol (open a run, dispatch,
+for one). The operator can build a draft by chatting with a session (§14.5), or edit it in the PWA — drag and drop on
+the desk, an outline on the phone. The operator publishes immutable versions. A programme **pins** the version it opened
+with, and moves to a later one only when the operator asks (§13 Q1). ccrc's fleet protocol (open a run, dispatch,
 re-measured wave-done, the review handoff) appears as **locked blocks**: they can be placed, never edited or deleted,
 because the server's re-measurement depends on them. Wave 1 builds the definitions, their store and the editor; **nothing
 executes a flow until wave 3**, and then in shadow first.
@@ -52,8 +52,9 @@ to be programmatically managed, to be able to install plugins in the future and 
 
 ## 3. Goals, non-goals, anti-goals
 
-Goals: the method is data; the operator edits it in the PWA; templates ship from code and from plugins; a programme follows
-one pinned version; gates the server can measure are enforced; the PWA shows where every programme is on its flow.
+Goals: the method is data; the operator can build and refine a draft by chatting with a session or edit it directly in
+the PWA; templates ship from code and from plugins; a programme follows one pinned version; gates the server can measure
+are enforced; the PWA shows where every programme is on its flow.
 
 Non-goals: multi-user ownership; a hosted service for sharing flows (sharing is a file, §14); a generic workflow
 engine for anything but ccrc programmes; replacing Claude Code's own Workflow tool.
@@ -354,3 +355,21 @@ A flow states, per harness, one of three levels:
   policy hook forbids it.
 - They arrive through one new door with its own credential (not the operator's session, not the box token). It is a door
   like any other: it joins the door census, and `CoordStore` stays the one writer of the flow tables.
+
+### 14.5 Authoring a flow in session chat
+
+The operator can describe a method in plain language in a session they are already chatting with, refine it over
+several turns, and get a reviewable flow draft without recreating blocks and edges in Settings or editing JSON by hand.
+For example: "Start from the standard flow. If review finds issues, send them back to the worker and run review again."
+The console editor remains a full alternative, not a prerequisite for authoring.
+
+The initial design uses the existing `FlowDoc` and the draft-import path (§14.1): the session prepares a proposal, and
+Overlord validates it and shows the graph, prompts and package requirements before the operator accepts it as a draft.
+Validation errors must be specific enough to take back to the chat and fix. Model output is untrusted data, not an
+authorization: it cannot write a flow directly, unlock protocol blocks, install packages, publish, set a default, or
+move a running programme. Publishing still requires the operator's separate step-up for the exact draft shown.
+
+Acceptance: from a normal session conversation, create and refine a branching flow, bring it into Overlord for review
+without manually reconstructing it, and publish it by the existing operator action. Before that action no new version
+exists, and publishing by itself changes no running programme's pin. The build plan will settle how the proposal opens
+in the review screen; it does not need a new model provider or chat surface.

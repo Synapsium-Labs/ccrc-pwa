@@ -22,7 +22,8 @@ the operator approved that day.
 4. Claude Code run by hand in a home behaves as before Kit; `ccrc run` starts a hand session with the plain kit.
 5. Linear and at least one remote OAuth service work through the gateway with no credential on the fleet box.
 6. A pinned flow's required packages reach its sessions' kits.
-7. The operator edits a flow in the console and publishes immutable versions; ccrc ships its own template, and a
+7. The operator can create and refine a flow draft by chatting with a session, without rebuilding it in Settings,
+   or edit it directly in the console. The operator publishes immutable versions; ccrc ships its own template, and a
    plugin can ship more.
 8. Every programme follows one pinned flow version and moves only by the operator's Move to vN; the fleet protocol's
    blocks cannot be edited, removed or reordered.
@@ -33,6 +34,8 @@ fold Flows' requirements and goals into this programme rather than start a secon
 programme). The Flows design, with the operator's §13 rulings on Q1 to Q3, is part of Kit. Its built stack (#3082,
 #3112 to #3116) lands as Kit waves 7 to 12, and its later waves follow. Conditions 7 to 9 come from that design's goals.
 The operator approved them as written the same day (goals modification 135). The goals change itself is modification 132.
+The operator added chat-based authoring on 2026-12-04 (goals modification 188; Flows design §14.5). This is authoring
+work, separate from the live-engine integration and its gate reviews. The build plan will place it in the Kit sequence.
 
 ## Waves
 
@@ -42,25 +45,33 @@ The operator approved them as written the same day (goals modification 135). The
 | 2 | W1, PR A: model, decider, store, doors, read-only census of the homes | #3823 | done (merged 2026-11-29) | launch-kit |
 | 3 | W1, PR B: the console Kit place and its drift report | #3848 | done (merged 2026-11-30) | launch-kit |
 | 4 | W2, PR A: the `ccrc` package, the route's `kit` field and the pin, in shadow | #3875 | done (merged 2026-11-30) | launch-kit |
-| 5 | W2, PR B: the live arm for one lane (the reviewer role) | — | opened (run 4428) | launch-kit |
-| 6 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
-| 7 | Flows W1 and 1b: definitions, store, doors, editor and sharing (supersedes #3082) | #3904 | in fix round 1 (run 4434) | flows-built |
-| 8 | Flows W2: a programme pins a flow; the brief measured in shadow | #3112 | planned | flows-built |
-| 9 | Flows W3a: the programmes on a flow and where each one is | #3113 | planned | flows-built |
-| 10 | Flows W3b: the outcome door, recorded in shadow | #3114 | planned | flows-built |
-| 11 | Flows W4a: an attested gate reported with its evidence | #3115 | planned | flows-built |
-| 12 | Flows W5a: move a step on the diagram by pointer or keyboard | #3116 | planned | flows-built |
-| 13 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
-| 14 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
-| 15 | Flows: the engine live, after its shadow reading | — | planned | flows-live |
-| 16 | Flows W4b: the approval and PR-state gates | — | planned | flows-live |
+| 5 | W2, PR B: the live arm for one lane (the reviewer role) | #3913 | done (merged 2026-12-01) | launch-kit |
+| 6 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | #3975, #3980 | done (merged 2026-12-01, 2026-12-02) | launch-kit |
+| 7 | Flows W1 and 1b: definitions, store, doors, editor and sharing (supersedes #3082) | #3904 | done (merged 2026-11-30) | flows-built |
+| 8 | Flows W2: a programme pins a flow; the brief measured in shadow (supersedes #3112) | #3936 | done (merged 2026-12-01) | flows-built |
+| 9 | Flows W3a: the programmes on a flow and where each one is (supersedes #3113) | #3947 | done (merged 2026-12-01) | flows-built |
+| 10 | Flows W3b: the outcome door, recorded in shadow (supersedes #3114) | #3970 | done (merged 2026-12-01) | flows-built |
+| 11 | Flows W4a: an attested gate reported with its evidence (supersedes #3115) | #3991 | done (merged 2026-12-01) | flows-built |
+| 12 | Flows W5a: move a step on the diagram by pointer or keyboard (supersedes #3116) | #4011 | done (merged 2026-12-02) | flows-built |
+| 13 | W4: the gateway and the launch credential, Linear first | #4021, #4046 | done (merged 2026-12-02) | gateway |
+| 14 | W5: OAuth passthrough and the console sign-in | #4090, #4156 | done (merged 2026-12-03) | gateway |
+| 15 | Flows: the engine live, after its shadow reading (PR A: the Flows writes ask the account gate) | #4198, #4232 | done (merged 2026-12-04, 2026-12-07) | flows-live |
+| 16 | Flows W4b: the approval and PR-state gates | — | next (run opens once the programme's binding is handed over) | flows-live |
 | 17 | Flows: Move a programme to a newer flow version (Q1) | — | planned | flows-live |
 | 18 | Flows W5b: the canvas finished, and Hide a template (Q2) | — | planned | flows-live |
 | 19 | W6 with Flows W6: a flow's requires joins the kit; plugin templates (K16) | — | planned | flow-layer |
 | 20 | Flows W7: harness support levels and the policy hook | — | planned | flows-reach |
 | 21 | Flows W8: managed flows | — | planned | flows-reach |
+| 22 | W5a.0: measure Atlassian's `twg` CLI for the gateway's CLI arm (the operator's steer of 2026-12-04) | #4252 | done (merged 2026-12-06) | gateway |
+| 23 | W5a: the gateway's `twg` arm (K17, §5.1) | — | planned | gateway |
+| 24 | The package store: install creates the store under the ccrc home and stages every package a live layer names; a layer naming a package the store cannot hold is refused at the seed or at arming | — | planned (runs beside the Flows waves) | launch-kit |
+| B | The binding fix (spec `2026-12-08-kit-open-install-design.md` §2): a renewed coordinator keeps its programme, a same-id hand-over takes the current conversation, and a Hand over button | — | building (a plain PR, built by the coordinator's subagent while `kit` refuses its coordinator; the operator's go-ahead of 2026-12-08) | unblock |
+| 25 | Install a package: the door, the test box fetch and check, the confirm screen (that spec §3) | — | planned (waits on 24) | open-install |
+| 26 | The kit as JSON: the document door, Edit as JSON, `overlord kit show` and `apply` (§4) | — | planned (waits on 25) | open-install |
+| 27 | The Overlord's kit acts: the entrusted layer acts, and the command's kit rows built here to the Overlord design's H8, passkey-confirmed (§5) | — | planned (waits on 26) | open-install |
 
-Waves 7 to 12 land PRs already built for Flows. Each is brought onto today's main in a new PR from its own workspace.
+Waves 22 and 23 were added after the operator's steer of 2026-12-04 (Atlassian through its CLI). They run in
+the gateway epic, so the plan has 23 waves. Wave 24 was added on 2026-12-07 after the Kit launch incident, so the plan has 24 waves. Waves 7 to 12 land PRs already built for Flows. Each is brought onto today's main in a new PR from its own workspace.
 The stacked PR it supersedes is closed once it lands. Waves 1 to 6 and 7 onward run side by side, because they touch
 different files.
 
@@ -187,6 +198,48 @@ different files.
       goes live.
     - The writes work while sign-in is dark, as CLAUDE.md now says.
 
+- Wave 15 landed (2026-12-07). PR A (#4198) put the Flows writes behind the account gate. PR B (#4232) put the
+  engine's live arm behind the `flows-engine` Shadow lanes row, merged at the head review 5215 accepted (b6147296). PR B
+  needed six review rounds (4899, 4909, 4931, 4966, 5184, 5215). Main took migration slots 157, 159, 165 and 166 in turn
+  while the PR was open, so Flows' slot moved each time, and the coordinator lifted the round cap once, from 3 to 6.
+  Review 5184 A7, folded here: the first fast run on the 165 integration (76b80348) was red on typecheck, because a
+  Research fixture from main did not pass `recorded`. Commit d68b1200 fixed the fixture, and the task note's "narrower
+  typecheck passed" is about that fixed head.
+- Operator note (reviews 5184 A1 and 5215 A1): migration slots are positional. A `coord.db` that an unmerged head of
+  wave 15 PR B migrated (at 159 or 165) does not boot this build, and refuses loudly. No release can produce such a
+  file. Recreate any kept dev or test `coord.db` that ran one of those heads.
+- 2026-12-07: the programme's binding did not follow this coordinator's renewal (item 963). So `runs open` answers
+  `claimed-by-another` naming this session, and the ownership-checked doors answer `not-your-programme`. Only the
+  operator's hand-over moves a binding. Wave 16 opens, and run 4888 closes, once kit is handed to this session's
+  current conversation. Dispatch also waits on items 958 and 959 (the Kit launch incident: a live kit names packages
+  the fleet box does not hold, so launches are refused `package-absent`).
+- 2026-12-07, the Kit launch incident's cause and wave 24. The rows for plain sessions and for reviewers were set back to
+  Shadow at 05:14Z (items 958 and 959), and fresh reviewer launches start again: eight review runs across three
+  programmes were measured running under fresh child names. The row for workers was not covered and still read Live: a
+  worker dispatched at 05:27Z under a fresh name (work run 5252) was refused `package-absent` on the live path. A name that was refused before the switch stays refused, because its pin records the refusal. The cause
+  is a gap in Kit itself: ccd's live compose reads every non-ccrc package from the package store under the ccrc home,
+  and nothing on main creates or fills that store. Install stages only the ccrc package. The seed also recorded five
+  packages into the reviewer layer from the lanes' installed plugins, one of them at version `unknown`, which no store
+  directory can hold. A fleet admin session reported this, another coordinator passed it on, and this coordinator
+  measured the store absent on the fleet box. Wave 24 makes install or update create the store and stage each package a
+  live layer names. A layer naming a package the store cannot hold is refused at the seed or at arming, never at every
+  spawn. The operator's ruling, relayed with the report (2026-12-07): every setting ccrc reads is created by install
+  with defaults; nothing depends on a hand-made file. Until wave 24 lands, every Kit launch row stays at Shadow, the workers' row included, and item 842
+  (switch reviewers to their composed kit) waits on it. That switch is now in Settings › Debug › Shadow lanes, Kit for
+  reviewers.
+- 2026-12-07, workers back on Shadow. The operator set the workers' row to Shadow at 09:26Z (item 979, raised by
+  another programme's coordinator). Measured at 09:32Z in the fleet box's launch journal: the two held work runs, 5274
+  and 5252, were dispatched again under child names never used before. Each route was minted Shadow, each wrote the
+  expected `kit-shadow-refused` line, and each session reads running. Three more workers from other programmes launched
+  the same way, and no `kit-live-refused` line has been written since 09:26Z. All three Kit launch rows now read Shadow
+  until wave 24 lands.
+- 2026-12-07, run 4888 closed by the operator. Wave 15's work had landed: PR #4232 reads MERGED at its handoff commit.
+  At 19:27:49Z the operator closed the run, and it reads `failed`, with `closedBy` set to operator and no reason given.
+  Its worker workspace was then reclaimed, with nothing uncommitted left. The table still reads wave 15 as done, because
+  the run's state records how the run was closed, not what landed. The coordinator binding was still wedged after the
+  close. At about 19:30Z the server still answered that this session is not kit's coordinator, so no run is open and
+  wave 16 waits for the hand-over.
+
 ## Carried constraints
 
 - R7: no wave edits a home. A finding that something cannot be switched off without editing a home stops at the
@@ -235,21 +288,27 @@ different files.
 
 ## Next-wave brief
 
-Wave 5 (the spec's W2, PR B): the live arm for one lane, the reviewer role.
-- **Plan first.** The worker reads PR A's plan and task note, writes PR B's plan as a new plan file
-  (`docs/superpowers/plans/<date>-kit-w2-live-arm.md`), and mails it for the coordinator's yes before any code.
-- **The live arm:** with `kit-launch` live, ccd launches a reviewer on its pinned kit. It uses
-  `--setting-sources project,local`, each package by `--plugin-dir`, and the lane env, the status line and ccrc's
-  hook in the one `--settings`. There is no strict flag (wave 4's Task 1). The pin decides the launch. A swap, a
-  resume, a rescue or a supervisor restart relaunches on the same pin.
-- **Gates for the live arm, none optional** (Carried constraints): the pin write refusal (deny rule, hook arm,
-  installer copy, a red test, one deny-file change); the `ccrc:<skill>` name measured to resolve from a brief's words;
-  the gate lifting in the same PR as ccd's live arm; the drift row's package state; ccd's grammar held equal to the
-  server's; the Live confirm's shadow-log line.
-- **Unmeasured is never empty.** A launch whose pin, package or route cannot be read refuses with its own reason,
-  and never launches on a home's own setup.
-- **The switch stays the operator's.** PR B lands with the lane still shadow. A kit naming a package whose bytes are
-  not on the fleet box reads `package-absent` and refuses. So the reviewer lane goes live only after the operator
-  trims the reviewer role layer to the `ccrc` package, or a later wave delivers package bytes (K14). The coordinator
-  raises that choice as an item when PR B lands.
-- **Guards:** R7 (no home is edited) and the anti-goals of spec section 9.
+Wave 16 (Flows W4b): the approval and PR-state gates. Ticket `flows-w4b`.
+- **Plan first.** The worker reads the Flows design (§10 item 4, and Decision 1 of
+  `docs/superpowers/plans/2026-11-20-flows-w4a.md`, D-8897) and wave 15's plan
+  (`docs/superpowers/plans/2026-12-03-kit-flows-engine-live.md`). It writes W4b's plan as a new plan file and mails it
+  for the coordinator's yes before any code.
+- **The two gates.** `approval` raises a Waiting-on-you item and passes on the operator's tick. `pr-state` reads the PR
+  phase ccrc already measures and never measures a second time. Both still refuse in `decideOutcome` today. Each gate is
+  decided in L1 and acted on in L4, with one writer per fact.
+- **Shadow first.** Wave 15 put the engine's live arm behind the `flows-engine` Shadow lanes row. The new gates record
+  in shadow under the same row, and going live stays the operator's.
+- **Carried from wave 15's reviews (5184 and 5215), to fix in this wave:**
+  - Flows' migration (now slot 166) has no seed-found slot pin, no exact-statement pin and no upgrade case from 165
+    with existing `flow_outcomes` rows. Add them beside main's 163 and 164 pins in `server/test/coord-db.test.ts`
+    (5184 A2).
+  - `pwa/test/shadow-lanes-section.test.tsx` titles still say "listed last", and no PWA test renders the
+    flows-engine row, its extra confirm line or its 409 `shadow-record-short` refusal. Retitle the tests and add one
+    case like ask-class's (5184 A3).
+  - `server/src/coord/overlordStartPass.ts` reports a non-write consent verdict by its kind only, so a record-caused
+    `unreadable` would lose its detail. Carry the detail when the gate touches that pass (5184 A4).
+  - A comment in `server/test/run-close-switch.test.ts` reads as though slot 163 were kept on rewind. Fix the
+    wording (5215 A2).
+- **Migration slots are positional.** Take the next free slot on main at the time of writing, and re-measure it at
+  every land-sync.
+- **Guards:** R7 (no home is edited) and the anti-goals of the Kit spec's section 9.
