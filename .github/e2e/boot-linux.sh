@@ -9,8 +9,9 @@
 # What it does, in order:
 #   1. builds .github/e2e/Containerfile.<distro> as ccrc-e2e-<distro>, and makes an ed25519 key $RUNNER_TEMP/e2e-key;
 #   2. runs the container `ccrc-e2e` (hostname e2e-box) with systemd as PID 1: --privileged, --cgroupns=host, the host's
-#      cgroup tree and tmpfs on /run and /run/lock; waits up to 120 s for `systemctl is-system-running --wait` to say
-#      `running` or `degraded`, and prints the image's PRETTY_NAME;
+#      cgroup tree and tmpfs on /run and /run/lock; asks `systemctl is-system-running` every 2 s, for up to 120 s,
+#      until it says `running` or `degraded` (it passes no `--wait`: right after the container starts systemctl may answer
+#      `offline` at once), and prints the image's PRETTY_NAME;
 #   3. installs the public key as e2e-user's authorized_keys, reads the container's address and the bridge gateway, writes
 #      $RUNNER_TEMP/e2e-ssh-config and waits up to 60 s for `ssh e2e-box true`;
 #   4. CHECKS THE USER MANAGER: `systemctl --user show-environment` over ssh must exit 0 within 30 s. When it does not,
