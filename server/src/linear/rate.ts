@@ -221,7 +221,9 @@ export class LinearRateService implements LinearRateTaker {
    * closed by Linear's own refusal, whoever met it, as `take` is. Each call it draws is a grant of its own, settled through this
    * service's `settle` (a call never sent comes back to the lane there, and a `rate-limited` answer closes the slot). Any other
    * ask, and any ask past the hold, goes to `take` as it is. `release` gives back the calls never drawn, once; the holder calls
-   * it when it is done, whatever happened.
+   * it when it is done, whatever happened. A hold takes no session: it is for ccrc's own calls, its ask names none, and every
+   * call its taker draws is a grant with no session (an ask that names one goes to `take` as it is). So a drawn call never sent
+   * goes back to the lane only: a hold whose ask named a session would keep that call charged to the session (review 5770's F3).
    */
   hold(ask: LinearRateAsk): LinearRateHold {
     const t = this.take(ask);

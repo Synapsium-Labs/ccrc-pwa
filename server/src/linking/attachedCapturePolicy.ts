@@ -22,8 +22,11 @@
 // the `data` member of its body: GraphQL answers in `data` exactly the fields the query selects (an issue's id, identifier and
 // team key), and any other member Linear adds beside it is dropped. A failure keeps its word and `runCcrcOp`'s own fields, the
 // HTTP status of the response when one arrived, and the GraphQL error codes its body named (`extensions.code`, each in a code's
-// grammar, scrubbed, then cut to its bound): never a message, and never any other string of its body. A 401 and a 403 keep no
-// codes: `callLinear` answers both by their status alone and hands back no body (review 5767's A2).
+// grammar, scrubbed, then cut to its bound): never a message, and never any other string of its body. Codes come from a 200 the
+// table refused or a 4xx other than a 401, a 403 or a 429: `callLinear` hands back an `errors` body for those alone, and answers a
+// rate limit (a 429, or a `RATELIMITED` code on any status), a 5xx, a 401 and a 403 by their status alone, with no body (review
+// 5767's A2, review 5770's F2). A code holding a known word, whole or as
+// underscore-separated segments, is that word's stand-in whole (`StandIns.code`, review 5770's F1).
 //
 // THE ONCE-ONLY RULE. The capture is taken once: a record that names one, finished or still being taken, refuses every later
 // call `capture-taken`, naming when and by whom (the stand-in), and carrying the stored capture to a coordinator of the project it
@@ -176,9 +179,24 @@ class StandIns {
     });
   }
 
+  /** A GraphQL error code (review 5770's F1). `_` is a word character, so `text`'s known-word border never falls inside a code: a
+   *  code with a known word as one or more of its underscore-separated segments (`ENG_LIMIT`, `RATE_ENG_LIMIT`, `LIMIT_ENG`, team
+   *  key `Eng`) is that word's stand-in whole, exactly as a code that is the word whole is in `text`, so nothing partial of the
+   *  key survives. Any other code goes through `text`; a code's grammar holds no hyphen, so no UUID or identifier is in one. */
+  code(c: string): string {
+    const runs = `_${c.toLowerCase()}_`;
+    const word = this.knownWords().find((w) => runs.includes(`_${w.toLowerCase()}_`));
+    return this.text(word ?? c);
+  }
+
+  /** Every known word, longest first: the URL keys, the `owner/repo`s of a repository not measured public, and the team keys. */
+  private knownWords(): string[] {
+    return [...this.urlKeys.keys(), ...(this.publicUrls ? [] : [...this.slugs.keys()]), ...this.teams.keys()]
+      .sort((a, b) => b.length - a.length);
+  }
+
   private build(): RegExp {
-    const words = [...this.urlKeys.keys(), ...(this.publicUrls ? [] : [...this.slugs.keys()]), ...this.teams.keys()]
-      .sort((a, b) => b.length - a.length).map(escape);
+    const words = this.knownWords().map(escape);
     // An identifier is tried first at each place, so a key followed by a hyphen and digits takes an identifier's stand-in (a URL
     // key shaped like one, letters then a hyphen and digits, does too: still a stand-in). A known word stands alone between
     // non-word characters; a hyphen may border it (`AAA-related`). The pattern ignores case: the UUID and identifier grammars
@@ -222,7 +240,7 @@ function scrubCall(s: StandIns, url: string, o: RawCallOutcome): AttachedCapture
   if (o.status !== undefined) call.status = o.status;
   const codes = errorCodes(o.body);
   // Scrub first, then cut: a value the cut would split is already a stand-in.
-  if (codes !== null) call.codes = codes.map((c) => s.text(c).slice(0, ERROR_CODE_MAX));
+  if (codes !== null) call.codes = codes.map((c) => s.code(c).slice(0, ERROR_CODE_MAX));
   return call;
 }
 
@@ -239,8 +257,10 @@ export function scrubAttachedCapture(raw: RawCaptureInput, meta: { at: number; p
   return { project: CAPTURE_PROJECT, at: meta.at, by: CAPTURE_BY, urls, slots };
 }
 
-/** The identity pair's and the names' grammar: the linking doors' `IDENTITY_RE` (`policy.ts`, `routes.ts`), the client's SAFE_RE
- *  bounded to 128 characters, so a name with a dot is refused here, by its shape (review 5767's A4). */
+/** One grammar for all four body fields: letters, digits, `_` and `-`, at most 128 characters, so a name with a dot is refused
+ *  here, by its shape (review 5767's A4). For `byId` and `byUuid` it is the linking doors' `IDENTITY_RE` (`policy.ts`,
+ *  `routes.ts`). For `project` and `programme` it is stricter than those doors' project check, `isWsProject` (`shared/slug.ts`),
+ *  which allows a dot (review 5770's F4): a project whose name has a dot cannot take the capture through this door. */
 const NAME_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const BODY_KEYS = ['byId', 'byUuid', 'programme', 'project'] as const;
 

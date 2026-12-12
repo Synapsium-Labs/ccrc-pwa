@@ -8,12 +8,14 @@
 // THE GRANT (review 5767's A5). Every call is granted before the capture's record is created: `holdCapture` holds each slot's
 // worst case (one call per URL) from the one rate service at once (`LinearRateService.hold`, all or none), and each slot's calls
 // then go out through its hold's taker, so a lane closed or short at the start refuses before anything is taken, and nothing
-// else spends the held calls meanwhile. The door releases every hold when it is done (`releaseCaptureHolds`).
+// else spends the held calls meanwhile. The door releases every hold `holdCapture` returned when it is done
+// (`releaseCaptureHolds`); if `holdCapture` throws, it gives back the holds it took before the throw and rethrows (review
+// 5770's F6), so it returns no list for the door to release.
 //
 // L4 DELIVERY: it only asks and keeps; it decides nothing. What it returns is RAW (real ids, identifiers, team keys and
 // workspace ids, and Linear's free error text): its one caller, the capture door, passes it through `scrubAttachedCapture`
-// (`attachedCapturePolicy.ts`), which keeps no free text, before anything stores, logs or answers it. It never throws
-// (`runCcrcOp` never does) and logs nothing.
+// (`attachedCapturePolicy.ts`), which keeps no free text, before anything stores, logs or answers it. `captureAttached` never
+// throws (`runCcrcOp` never does); `holdCapture` rethrows what a hold throws, as above. Nothing here logs.
 //
 // It is NOT the attached-issues read: it never counts (no capture file names the tally or its answer), and it is reached from
 // the capture door only (both: `linking-attached-capture-reach.test.ts`). It never calls the reader's entry, and nothing builds
@@ -50,12 +52,20 @@ function outcomeOf(r: CcrcOpOutcome): RawCaptureOutcome {
 }
 
 /** Holds every slot's calls from the one rate service, one per URL, on the ask's own lane and slot (`attachmentsAsk`): every
- *  slot is asked, whatever another answered, so the door's verdict sees them all. */
+ *  slot is asked, whatever another answered, so the door's verdict sees them all. A hold that throws gives back every hold taken
+ *  before it, then the throw goes on (review 5770's F6): the caller gets no list to release, so nothing else could. */
 export function holdCapture(rate: LinearRateService, slots: readonly LinearRouteSlot[], urls: readonly string[]): CaptureHold[] {
-  return slots.map((slot) => {
-    const ask = attachmentsAsk(slot, urls[0] ?? '');
-    return { slot, hold: rate.hold({ lane: ask.lane, slot: ask.slot, calls: urls.length }) };
-  });
+  const holds: CaptureHold[] = [];
+  try {
+    for (const slot of slots) {
+      const ask = attachmentsAsk(slot, urls[0] ?? '');
+      holds.push({ slot, hold: rate.hold({ lane: ask.lane, slot: ask.slot, calls: urls.length }) });
+    }
+  } catch (e) {
+    releaseCaptureHolds(holds);
+    throw e;
+  }
+  return holds;
 }
 
 /** Gives back what each granted hold never drew. Once is enough; a second call gives nothing back. */

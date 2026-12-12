@@ -330,6 +330,28 @@ describe('POST /api/linking/attached-capture', () => {
     expect(rate.take({ lane: 'sync', slot: await slotRef('a'), calls: SYNC }).ok).toBe(true);
   });
 
+  // Review 5770's F6: a throw from a later slot's hold must not keep an earlier slot's grant. The case reds when the holds already
+  // taken are not given back on the throw (by `holdCapture` itself: the throw leaves the door no list to release).
+  it('a hold that throws on the second slot gives the first slot\'s grant back, and creates nothing', async () => {
+    app = await boot();
+    const real = rate.hold.bind(rate);
+    let n = 0;
+    vi.spyOn(rate, 'hold').mockImplementation((ask) => {
+      n += 1;
+      if (n === 2) throw new Error('the hold failed');
+      return real(ask);
+    });
+    const res = await capture(app, ok());
+    expect(res.statusCode).toBe(500);
+    expect(n).toBe(2);
+    expect(asked).toEqual([]);
+    expect(stored()).toBeNull();
+    vi.restoreAllMocks();
+    // Both lanes are whole: the first slot's held calls came back.
+    expect(rate.take({ lane: 'sync', slot: await slotRef('a'), calls: SYNC }).ok).toBe(true);
+    expect(rate.take({ lane: 'sync', slot: await slotRef('b'), calls: SYNC }).ok).toBe(true);
+  });
+
   it('a granted slot\'s calls are its own: another caller spending the rest of the lane mid-capture refuses none of them', async () => {
     app = await boot();
     const a = await slotRef('a');
