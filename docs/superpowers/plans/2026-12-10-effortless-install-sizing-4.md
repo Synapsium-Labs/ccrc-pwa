@@ -57,7 +57,9 @@ keep path (`_slice_installed`, `_slice_limit`) kept the installed value only for
    was not re-rendered. A box with no drop-in, or no `sized.env`, takes no new path. When the sized value is one the slice
    does not take (`88gb`) and the drop-in is refused too, the drop-in still stands, and the one WARN says there is no usable
    sized value and the drop-in is left as it stands, never that the slice keeps the default (review 5666's F2, the
-   coordinator's ruling in follow-up `bootstrap-4`).
+   coordinator's ruling in follow-up `bootstrap-4`). The one exception: a `sized.env` line the reader refuses (empty,
+   undecidable or unreadable) is not a sized value, so the 24G default is rendered over a refused drop-in (review 5762's
+   F1, a residual in the note).
 4. `_inst_sizing` prints one line per sized key the rewrite changed, `KEY: from <old> to <new>`, `none` for an absent
    key, and nothing when nothing moved.
 

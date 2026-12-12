@@ -144,6 +144,20 @@ All carried items are comments, notes and one test's platform gate; none changes
 - **TLS-only trust of the upstream installers, and linger inside the grant:** residuals as they stand (the brief).
 - **A3, A11, A13:** stay recorded in `bootstrap-2.md` (the brief).
 
+## Fix round 1 (review 5762): words only
+
+- [x] **F1, ruled words only (no code change, no new test, no D-number).** The F2 keep covers a sized value that parses
+  but is refused (`88gb`), not a `sized.env` line the reader refuses (empty, undecidable or unreadable): there the gate
+  is skipped and the 24G default is rendered over a refused drop-in. `deploy/ccrc.env.example` now says the drop-in
+  stands "whichever way a usable sized value points", and that such a line falls to the default rendered over the
+  drop-in. `sizing-4.md` records it as a residual (pre-existing gate, the sizing op never writes an empty key line, no
+  test pins it). The sizing-4 plan's rule 3 names the exception in one sentence, under the head commit's `Ledger-Edit:`
+  trailer.
+- [x] **A1.** Runbook step 12f names its premise: the reinstall asks nothing on a box still signed in after the
+  uninstall; on one that is not, the finish's sign-in steps can still ask. The sentence `runbook-holds` pins is
+  unchanged.
+- **Not changed:** the wave 8 plan's step 8 wording stays for the ledger's fold, as above.
+
 ## Guards and growth
 
 - `ccd/ccrc`: net +2 code lines in this follow-up (the `_slice_limit` `keeps` line and its default), under the growth cap

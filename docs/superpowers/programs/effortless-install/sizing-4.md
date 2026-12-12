@@ -142,6 +142,14 @@ lists each). This note records what was built, what was measured, and what the l
   including one below the renderer's floor (`0`, `512M`, a bare number), an update renders nothing there: a swap pin in
   `ccrc.env` and any change to the shipped template wait too, though the WARN names only the memory key. Fixing or
   removing the drop-in, or pinning the memory key, ends it (found by this round's own review pass).
+- **A sized line the reader refuses renders the default over a refused drop-in** (review 5762's F1, ruled words only in
+  follow-up `bootstrap-4`'s fix round 1). When `sized.env`'s `CCRC_SESSION_SLICE_MEMORY_MAX` line is empty, cannot be
+  decided, or the file cannot be read, `_ccrc_knob` refuses it and `KNOB_FROM` is not `sized`, so the step-down gate in
+  `_inst_slice_limits` is skipped and the stand arm never runs: `_slice_limit` falls to the 24G default, and that default
+  is rendered over an installed drop-in whose `MemoryMax=` the renderer refuses (`infinity`, a lower-case unit, two
+  lines). It stays because the gate is the merge base's, unchanged here, and the sizing op never writes an empty key
+  line. No test pins it: `slice-limits-step-down.test.ts` covers a refused value that parses
+  (`88gb`), and `slice-limits-config.test.ts` covers `6GB`.
 - **Removing the drop-in lifts the guard for one update** (review 5666's C, kept by its refuters as advisory). With no
   drop-in, an update takes no new path, so removing a stood drop-in and then updating while the slice's use is above the
   new cap renders the sized value unguarded, as on a box before this branch. The WARN's "fix or remove it" names that way

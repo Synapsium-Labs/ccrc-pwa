@@ -833,7 +833,8 @@ bash install.sh --release v0.0.2 --role fleet --yes
 
 It converges with NO prompts: `--yes` answers the consent question
 (`install.sh: proceed with this plan? [y/N]`) that release mode otherwise asks first, and runs the
-finish with `--yes` too; `~/.ccrc` survived the uninstall, so `agent.env`, the roster and
+finish with `--yes` too. That holds on a box still signed in after the uninstall, as this one is;
+on one that is not, the finish's sign-in steps can still ask on the terminal. `~/.ccrc` survived the uninstall, so `agent.env`, the roster and
 `ccrc.env`'s recorded role are all kept seed-once, and the closing doctor reports the same box you
 had. That is the whole stage-4 claim closed: install from a verified artifact, update N→N+1 with
 one command per box, uninstall to a box that reinstalls safely.
